@@ -21,6 +21,14 @@ data/
 recordings/
 benchmarks-local/
 *.log
+# Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
+spikes/**/probe.wav
+spikes/**/spike-log.txt
+# Model weights, wherever they appear.
+*.safetensors
+*.npz
+*.gguf
+*.mlmodel
 
 # Environments and build products.
 .venv/

@@ -1,7 +1,7 @@
 {
   "request_id": "0195e3f0-0ed5-7aaf-98cb-d87d5cc6ae39",
   "text": "First point.\nSecond point.",
-  "raw_text": "first point new line second point",
+  "raw_text": "First point. New line. Second point.",
   "polished": false,
   "polish_skipped_reason": "deadline",
   "asr_model": "parakeet-v3",

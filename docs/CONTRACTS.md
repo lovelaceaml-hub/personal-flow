@@ -8,15 +8,15 @@ The cross-language canon. Python (pydantic), the Mac app, and the iOS targets al
 |---|---|---|---|
 | `audio` | file | yes | Mac: 16 kHz mono PCM16 WAV. Phone/web: AAC `.m4a` or webm. Server decodes via bundled ffmpeg. |
 | `request_id` | UUID string | yes | client-generated; echoed everywhere |
-| `source` | string | yes | `mac` \| `iphone_app` \| `iphone_keyboard` \| `shortcut` \| `web` |
+| `source` | string | yes | `mac` \| `iphone_app` \| `iphone_keyboard` \| `shortcut` (reserved — no v1 producer; the Phase 2 Shortcut launches app/page instead of POSTing) \| `web` |
 | `polish` | string | no | `auto` (default; tier by length) \| `off` |
 | `polish_deadline_ms` | int | no | overrides settings default; `0` = wait forever (phone/web default) |
 
 **Auth:** requests carrying `X-Forwarded-For` (tailscale serve always sets it) require header `X-Device-Token` matching a stored token hash, else 401 `unauthorized`. Local loopback requests without XFF are exempt. Tokens NEVER appear in URLs or logs.
 
-**Deadline math:** the polish deadline is measured from `raw_ready` (ASR completion). ASR always runs to completion. If polish would exceed the deadline (or fails), respond with the vocab-corrected raw text (`polished: false`, `polish_skipped_reason` set) — clients paste that; polish finishes async as a history variant. Pasted text is never auto-replaced.
+**Deadline math:** the polish deadline is measured from `raw_ready` (ASR completion). ASR always runs to completion. If polish would exceed the deadline (or fails), respond with the fallback text (`polished: false`, `polish_skipped_reason` set) — clients paste that; polish finishes async as a history variant. Pasted text is never auto-replaced. **Fallback text = raw ASR output (Parakeet natively emits punctuation and capitalization) + the deterministic vocab pass + the deterministic newline-command conversion** (spoken "new line"/"new paragraph" → `\n`/`\n\n`, consuming adjacent sentence punctuation — see `dictate_response_fallback.json`). No other formatting happens without polish. Note: `polish_timeout`/`polish_failed` error codes can therefore never come from `/api/dictate` — they exist for `/api/repolish` and async-pickup surfaces only.
 
-**200 response:** see `contracts/fixtures/dictate_response_ok.json`. Fields: `request_id, text, raw_text, polished, polish_skipped_reason (null|deadline|disabled|too_short|worker_error), asr_model, polish_model, timings_ms{queue_wait,asr,vocab,polish,total}, history_id`.
+**200 response:** see `contracts/fixtures/dictate_response_ok.json`. Fields: `request_id, text, raw_text, polished, polish_skipped_reason (null|deadline|disabled|too_short|worker_error), asr_model, polish_model (null when polish skipped), timings_ms{queue_wait,asr,vocab,polish,total}, history_id`.
 
 **Idempotency:** duplicate `request_id` + same audio hash → current state of the original. Same `request_id` + different hash → 409 `request_conflict`.
 
@@ -59,7 +59,7 @@ App Group container/
 └── acks/<request_id>.json              keyboard writes: inserted|copied|dismissed
 ```
 
-Common envelope (see `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`.
+Common envelope (see `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`. Payload keys by kind — `command`: `{sequence: int, action: "start"|"stop"|"cancel"}`; `host_state`: `{host_session_id, generation, state, heartbeat_at, can_capture}`; `result`: `{state, text, is_polished, source, error_code}`; `ack`: `{outcome: "inserted"|"copied"|"dismissed", at}`.
 
 Darwin names: `com.anthony.personalflow.rec.start` / `.rec.stop` / `.rec.cancel` (keyboard → app), `com.anthony.personalflow.env.updated` (app → keyboard, posted after every write).
 

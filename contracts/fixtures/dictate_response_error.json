@@ -1,9 +1,9 @@
 {
   "error": {
-    "code": "polish_timeout",
-    "message": "Local polish took too long. Your dictated text is still available.",
-    "request_id": "6f1c9c1e-2b7a-4c1e-9b1a-7c3d2e4f5a6b",
+    "code": "asr_failure",
+    "message": "Transcription failed. Your recording is saved and can be retried.",
+    "request_id": "b7d2a911-4c63-4f2e-8a0d-1e9f6c3b5a84",
     "retryable": true,
-    "user_action": "Use the fallback text or retry from History."
+    "user_action": "Use Retry from the menu — the audio was kept."
   }
 }

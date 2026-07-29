@@ -150,7 +150,10 @@ def mode_warm(model_key: str) -> None:
             mx.clear_cache()
         out["fixtures"][name] = {
             "p50_ms": round(statistics.median(times)),
-            "p95_ms": round(statistics.quantiles(times, n=20)[18]) if len(times) >= 5 else round(max(times)),
+            # Audit fix 2026-07-29: with only 5 runs, quantile extrapolation
+            # invented tail values larger than any observed run. Report the
+            # honest observed max instead.
+            "max_ms": round(max(times)),
             "runs_ms": [round(t) for t in times],
             "text": text.strip(),
         }

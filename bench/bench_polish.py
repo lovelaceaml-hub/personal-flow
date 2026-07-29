@@ -268,27 +268,30 @@ def orchestrate() -> None:
           f"MLX peak {rss4b['mlx_peak_mb']} MB, RSS {rss4b['resident_rss_mb_parakeet_plus_4b']} MB")
 
     print("\n== GATES ==")
+    # Gates are judged on the RECOMMENDED short-tier model (audit fix 2026-07-29:
+    # previously judged the fastest candidate, which could pass while the shipped
+    # model failed). llama-1b is speed-only reference — disqualified on quality.
+    RECOMMENDED_SHORT = "qwen25-1.5b"
     ok = True
     for sk in SHORT_CANDIDATES:
         p50 = results[sk]["transcripts"]["short"]["p50_ms"]
         good = p50 <= GATE_SHORT_POLISH_MS
-        print(f"  short polish warm P50 ({sk}) {p50} ms <= {GATE_SHORT_POLISH_MS} ms   {'PASS' if good else 'FAIL'}")
-        if sk == SHORT_CANDIDATES[0]:
-            ok &= good  # overall gate judged on at least one viable candidate
-    best_short = min(SHORT_CANDIDATES, key=lambda k: results[k]["transcripts"]["short"]["p50_ms"])
-    ok = (results[best_short]["transcripts"]["short"]["p50_ms"] <= GATE_SHORT_POLISH_MS)
+        judged = " (gate)" if sk == RECOMMENDED_SHORT else " (info only)"
+        print(f"  short polish warm P50 ({sk}) {p50} ms <= {GATE_SHORT_POLISH_MS} ms   {'PASS' if good else 'FAIL'}{judged}")
+        if sk == RECOMMENDED_SHORT:
+            ok &= good
 
     mem = rss4b["mlx_active_mb"]
     good = mem <= GATE_COMBINED_RSS_MB
     ok &= good
     print(f"  parakeet + 4B resident memory (MLX active) {mem} MB <= {GATE_COMBINED_RSS_MB} MB   {'PASS' if good else 'FAIL'}")
 
-    pipe_ok = False
     for sk, c in combined.items():
         good = c["pipeline_p50_total_ms"] <= GATE_PIPELINE_MS
-        pipe_ok |= good
-        print(f"  end-to-end P50 (parakeet + {sk}) {c['pipeline_p50_total_ms']} ms <= {GATE_PIPELINE_MS} ms   {'PASS' if good else 'FAIL'}")
-    ok &= pipe_ok
+        judged = " (gate)" if sk == RECOMMENDED_SHORT else " (info only)"
+        print(f"  end-to-end P50 (parakeet + {sk}) {c['pipeline_p50_total_ms']} ms <= {GATE_PIPELINE_MS} ms   {'PASS' if good else 'FAIL'}{judged}")
+        if sk == RECOMMENDED_SHORT:
+            ok &= good
     print(f"\nOVERALL: {'PASS' if ok else 'FAIL'}")
 
     # Quality eyeball file: 5 transcripts, every model's cleanup.
