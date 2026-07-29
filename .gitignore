@@ -1,0 +1,40 @@
+# ALLOW-LIST gitignore (house convention): block everything, then re-allow known-safe paths.
+/*
+!/.gitignore
+!/README.md
+!/PLAN.md
+!/contracts/
+!/docs/
+!/daemon/
+!/mac-app/
+!/ios/
+!/shared/
+!/scripts/
+!/bench/
+!/spikes/
+
+# Runtime and private data are NEVER committed, wherever they appear.
+data/
+*.db
+*.sqlite
+*.sqlite3
+recordings/
+benchmarks-local/
+*.log
+
+# Environments and build products.
+.venv/
+__pycache__/
+*.pyc
+.build/
+DerivedData/
+node_modules/
+
+# Signing and provisioning material.
+*.mobileprovision
+*.p12
+*.cer
+*.ipa
+
+# OS noise.
+.DS_Store

@@ -1,0 +1,90 @@
+# Contracts v1 — frozen 2026-07-29
+
+The cross-language canon. Python (pydantic), the Mac app, and the iOS targets all validate against the golden examples in `contracts/fixtures/`. After Phase 1: **additive changes only** (new optional fields; never rename/remove/change meaning). Any change edits this file AND the fixtures in the same commit, or `test_contracts.py` fails.
+
+## POST /api/dictate (multipart/form-data)
+
+| field | type | required | notes |
+|---|---|---|---|
+| `audio` | file | yes | Mac: 16 kHz mono PCM16 WAV. Phone/web: AAC `.m4a` or webm. Server decodes via bundled ffmpeg. |
+| `request_id` | UUID string | yes | client-generated; echoed everywhere |
+| `source` | string | yes | `mac` \| `iphone_app` \| `iphone_keyboard` \| `shortcut` \| `web` |
+| `polish` | string | no | `auto` (default; tier by length) \| `off` |
+| `polish_deadline_ms` | int | no | overrides settings default; `0` = wait forever (phone/web default) |
+
+**Auth:** requests carrying `X-Forwarded-For` (tailscale serve always sets it) require header `X-Device-Token` matching a stored token hash, else 401 `unauthorized`. Local loopback requests without XFF are exempt. Tokens NEVER appear in URLs or logs.
+
+**Deadline math:** the polish deadline is measured from `raw_ready` (ASR completion). ASR always runs to completion. If polish would exceed the deadline (or fails), respond with the vocab-corrected raw text (`polished: false`, `polish_skipped_reason` set) — clients paste that; polish finishes async as a history variant. Pasted text is never auto-replaced.
+
+**200 response:** see `contracts/fixtures/dictate_response_ok.json`. Fields: `request_id, text, raw_text, polished, polish_skipped_reason (null|deadline|disabled|too_short|worker_error), asr_model, polish_model, timings_ms{queue_wait,asr,vocab,polish,total}, history_id`.
+
+**Idempotency:** duplicate `request_id` + same audio hash → current state of the original. Same `request_id` + different hash → 409 `request_conflict`.
+
+## Companion routes
+
+- `GET /api/dictations/{request_id}` — current state (used for async polish pickup).
+- `POST /api/dictations/{request_id}/cancel`
+- `POST /api/repolish` — `{history_id, engine:"claude"}` → new history VARIANT; never overwrites raw/local/delivered text. The only cloud path, always explicit.
+- `POST /api/command` (Phase 4) — `{request_id, instruction_text | instruction_audio, selection_text}` → `{rewritten_text}`; long tier; hard token cap; original selection stored to history first.
+- `POST /api/vocabulary/quick-learn` — `{history_id, wrong, correct}` → vocabulary pair.
+- Snippets CRUD — `{trigger_phrase, expansion, enabled}`; deterministic post-process expansion.
+- `GET /api/health` — resolved model revisions (must match the code registry), absolute ffmpeg path (must exist), queue depth, uptime.
+- History / settings / vocabulary CRUD; `GET /api/phone-status` (re-sign agent reports here).
+
+## Error taxonomy
+
+Body always: `{"error": {"code", "message", "request_id", "retryable", "user_action"}}` — see `contracts/fixtures/dictate_response_error.json`.
+
+| family | codes |
+|---|---|
+| input/audio | `invalid_request`, `request_conflict`, `unsupported_audio`, `audio_corrupt`, `audio_too_long` |
+| permission | `microphone_denied`, `accessibility_denied`, `keyboard_full_access_off`, `app_group_unavailable` |
+| service | `daemon_unreachable`, `model_missing`, `ffmpeg_missing`, `asr_failure`, `polish_failed`, `polish_timeout`, `worker_crashed`, `out_of_memory`, `busy_timeout` |
+| lifecycle | `cancelled`, `stale_request`, `queue_expired`, `session_dead`, `network_unreachable`, `secure_input_active`, `pasteboard_changed` |
+| auth/signing | `unauthorized`, `pairing_expired`, `profile_expiring`, `profile_expired`, `install_failed` |
+
+Rule: any non-200, malformed body, or client timeout → client shows an error state and NEVER pastes/inserts. Recorded audio stays on disk (saved before POST), so no dictation is ever lost. Logs carry request IDs and error codes — never transcript text, tokens, or clipboard contents.
+
+## App Group protocol (`group.com.anthony.personalflow`)
+
+Single-writer files, atomic temp-write + rename. Darwin notifications are wake-up HINTS only; the files are the truth — a missed notification must not lose an action.
+
+```
+App Group container/
+├── host-state.json                     app writes: session id, generation,
+│                                       foreground_ready|background_ready|recording|interrupted|expired,
+│                                       heartbeat, can_capture
+├── commands/<seq>-<uuid>.json          keyboard writes, append-only: start|stop|cancel
+├── results/<request_id>.json           app writes: state, text, is_polished, error
+└── acks/<request_id>.json              keyboard writes: inserted|copied|dismissed
+```
+
+Common envelope (see `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`.
+
+Darwin names: `com.anthony.personalflow.rec.start` / `.rec.stop` / `.rec.cancel` (keyboard → app), `com.anthony.personalflow.env.updated` (app → keyboard, posted after every write).
+
+Keyboard ack-timeout: after posting `rec.start`, wait 1.5 s for a result file showing `recording` with its request_id; no ack → honest dead-session UI ("Open Personal Flow to start a session"). Auto-insert only when request ID + keyboard instance ID + generation + expiry all match the live keyboard instance; otherwise show an explicit "Insert" button.
+
+## Inference queue (daemon/app/queue.py)
+
+SQLite is authoritative; the in-memory queue is only a wake-up mechanism. `Job{job_id, request_id, stage: asr|polish_local|repolish, priority, sequence, input_ref, model_key, not_after, attempt}`. Operations: `submit / cancel_request / next / succeed / fail / snapshot`.
+
+Pytest-pinned semantics:
+1. Exactly ONE consumer owns all MLX execution; strict FIFO within priority (mac/keyboard 10, web 20, repolish 80).
+2. A job whose `not_after` passed before starting fails `busy_timeout` without running.
+3. Cancel before start → `cancelled`; after start → the computed result is DISCARDED (stale-result rejection).
+4. Restart recovery: abandoned `running` jobs re-queue or fail terminally by attempt count.
+5. Idle-unload fires only when SQLite AND memory queues are verifiably empty for `idle_unload_seconds`; a job arriving during unload waits for reload.
+6. Stuck in-process ASR past its hard timeout → daemon exits; launchd restarts it (a thread cannot kill MLX work).
+
+## Polish worker protocol (JSONL over stdin/stdout; own process group; clean env; no shell)
+
+Request: `{"protocol_version":1, "job_id", "model":{"id","revision"}, "text", "profile_id", "max_new_tokens"}`
+Response: `{"protocol_version":1, "job_id", "ok", "text", "metrics":{"load_ms","generation_ms"}, "error"}`
+Malformed output, timeout, crash, or model switch → kill the process group; next request starts a fresh worker. kill == unload.
+
+## Settings keys (SQLite key/value, seeded on first run; snake_case)
+
+`schema_version=1, polish_enabled=true, polish_deadline_ms=2500` (from raw_ready), `polish_tier_threshold_chars=250, polish_max_tokens_short=400, polish_max_tokens_long=1200, asr_primary="parakeet-v3", asr_fallback="whisper-turbo", polish_short="qwen-short", polish_long="qwen-long", idle_unload_seconds=300, history_enabled=true, history_retention="30d" (7d|30d|3m|forever), max_audio_seconds=240, failed_audio_ttl_hours=24, hotkey="right_command", profile_default="general"`.
+
+Model KEYS are settings; model PINS are code — `daemon/app/models.py` maps key → `(hf_repo, revision_sha)`. A settings edit can never unpin a revision. Env vars (`PF_DATA_DIR`, `PF_PORT`, `PF_DEV`) are machine concerns only and never overlap settings.

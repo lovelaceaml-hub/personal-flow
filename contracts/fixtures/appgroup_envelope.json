@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "kind": "command",
+  "envelope_id": "1246604b-5d08-4b9f-a604-053139823a99",
+  "request_id": "ed3f2ff3-7351-4510-8856-c075df224f1e",
+  "revision": 1,
+  "created_at": "2026-07-29T15:32:11Z",
+  "expires_at": "2026-07-29T15:33:11Z",
+  "owner": {
+    "keyboard_instance_id": "94c79e39-5229-4b08-ab97-c0274480321e",
+    "generation": 18
+  },
+  "payload": {
+    "sequence": 43,
+    "action": "start"
+  }
+}

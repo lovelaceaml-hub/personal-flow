@@ -1,0 +1,17 @@
+{
+  "request_id": "0195e3f0-0ed5-7aaf-98cb-d87d5cc6ae39",
+  "text": "First point.\nSecond point.",
+  "raw_text": "first point new line second point",
+  "polished": false,
+  "polish_skipped_reason": "deadline",
+  "asr_model": "parakeet-v3",
+  "polish_model": null,
+  "timings_ms": {
+    "queue_wait": 4,
+    "asr": 1900,
+    "vocab": 2,
+    "polish": 2500,
+    "total": 4406
+  },
+  "history_id": 43
+}
