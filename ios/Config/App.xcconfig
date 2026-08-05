@@ -1,0 +1,13 @@
+#include "Shared.xcconfig"
+
+PRODUCT_NAME = Personal Flow
+PRODUCT_BUNDLE_IDENTIFIER = $(PF_BUNDLE_ID_PREFIX)
+INFOPLIST_FILE = Config/App-Info.plist
+CODE_SIGN_ENTITLEMENTS = Config/App.entitlements
+
+// A real Info.plist is checked in, so nothing is synthesised at build time — what ships is
+// what is reviewable in git.
+GENERATE_INFOPLIST_FILE = NO
+
+// The container app is a normal app: it may use the full UIKit surface.
+APPLICATION_EXTENSION_API_ONLY = NO

@@ -39,7 +39,34 @@ if git ls-files | grep -qE '(^data/|\.db$|\.sqlite|probe\.wav|spike-log|\.mobile
   say_fail "sensitive file tracked in git!"
 else say_ok "no sensitive files tracked"; fi
 
-# 5. Daemon (Phase >= 1 only — activates when the LaunchAgent exists)
+# 5. Swift side (Phase >= 0B) — the cross-language contract canon and the pure keyboard
+#    logic. Fast, no simulator, no device: these are the tests that must never go red.
+if [ -d shared/PersonalFlowContracts ]; then
+  if (cd shared/PersonalFlowContracts && swift test) >/dev/null 2>&1; then
+    say_ok "Swift contract tests pass (golden fixtures still match)"
+  else say_fail "Swift contract tests FAIL — Swift has drifted from contracts/fixtures/"; fi
+fi
+if [ -d ios/KeyboardCore ]; then
+  if (cd ios/KeyboardCore && swift test) >/dev/null 2>&1; then
+    say_ok "KeyboardCore tests pass (auto-insert policy + layout)"
+  else say_fail "KeyboardCore tests FAIL"; fi
+fi
+
+# 6. iOS project integrity (Phase >= 0B). The pbxproj is frozen; if it stops parsing or the
+#    scheme disappears, every later iOS phase is blocked.
+if [ -f ios/PersonalFlow.xcodeproj/project.pbxproj ]; then
+  if plutil -lint ios/PersonalFlow.xcodeproj/project.pbxproj >/dev/null 2>&1 \
+     && xcodebuild -list -project ios/PersonalFlow.xcodeproj 2>/dev/null | grep -q PersonalFlowKeyboard; then
+    say_ok "iOS project parses; both targets present"
+  else say_fail "ios/PersonalFlow.xcodeproj is damaged or a target is missing"; fi
+  # Signing lives ONLY in the xcconfig — a team id appearing in the pbxproj means someone
+  # edited the frozen project in Xcode's UI.
+  if grep -q "DEVELOPMENT_TEAM" ios/PersonalFlow.xcodeproj/project.pbxproj; then
+    say_fail "DEVELOPMENT_TEAM leaked into the pbxproj — signing belongs in ios/Config/Shared.xcconfig"
+  else say_ok "pbxproj still free of signing settings"; fi
+fi
+
+# 7. Daemon (Phase >= 1 only — activates when the LaunchAgent exists)
 if launchctl print "gui/$(id -u)/com.anthony.personal-flow" >/dev/null 2>&1; then
   OWNER=$(lsof -nP -iTCP:8825 -sTCP:LISTEN 2>/dev/null | tail -1 | awk '{print $1}')
   PID1=$(launchctl print "gui/$(id -u)/com.anthony.personal-flow" 2>/dev/null | awk '/pid =/{print $3; exit}')

@@ -1,0 +1,32 @@
+// Every signing setting for the iOS project lives HERE, never in the pbxproj.
+// The pbxproj is created once and frozen (PLAN.md guardrail "pbxproj churn"); signing
+// changes are config edits, reviewable as a one-line diff.
+
+DEVELOPMENT_TEAM = U68DJQ225F
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
+
+// Free Apple Developer team: 7-day provisioning profiles, 10 App IDs per rolling week,
+// 3 apps per device. Both bundle ids below count against that budget.
+PF_BUNDLE_ID_PREFIX = com.anthony.personalflow
+PF_APP_GROUP = group.com.anthony.personalflow
+
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+SWIFT_VERSION = 6.0
+TARGETED_DEVICE_FAMILY = 1
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SDKROOT = iphoneos
+// NOTE: always build this project with `-scheme PersonalFlow`, never `-target`. With
+// `-target`, each local Swift package builds into its own directory beside its own
+// Package.swift and the targets cannot see each other's modules — the failure surfaces as
+// the misleading "unable to resolve module dependency: 'PersonalFlowContracts'".
+
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+SWIFT_STRICT_CONCURRENCY = complete
+CLANG_ENABLE_MODULES = YES
+ALWAYS_SEARCH_USER_PATHS = NO
+
+// Speech never leaves the device on the normal path; no analytics, no third-party SDKs.
+OTHER_LDFLAGS =
+
+DEVELOPMENT_LANGUAGE = en

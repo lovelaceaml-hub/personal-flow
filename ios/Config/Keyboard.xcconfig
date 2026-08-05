@@ -1,0 +1,13 @@
+#include "Shared.xcconfig"
+
+PRODUCT_NAME = PersonalFlowKeyboard
+PRODUCT_BUNDLE_IDENTIFIER = $(PF_BUNDLE_ID_PREFIX).keyboard
+INFOPLIST_FILE = Config/Keyboard-Info.plist
+CODE_SIGN_ENTITLEMENTS = Config/Keyboard.entitlements
+GENERATE_INFOPLIST_FILE = NO
+
+// Enforced by the compiler: the keyboard and everything it links must stay inside the
+// app-extension API surface. This is what keeps a stray UIApplication call from shipping.
+APPLICATION_EXTENSION_API_ONLY = YES
+
+SKIP_INSTALL = YES

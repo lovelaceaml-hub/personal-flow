@@ -42,6 +42,15 @@ __pycache__/
 DerivedData/
 node_modules/
 
+# Xcode build products. `ios/<Package>/build/` appears when the project is built with
+# `-target` instead of `-scheme`; `.build-device/` is the device-build derived data used by
+# scripts/phone-gates.sh. Neither belongs in git.
+ios/build/
+ios/*/build/
+ios/.build-device/
+xcuserdata/
+*.xcuserstate
+
 # Signing and provisioning material.
 *.mobileprovision
 *.p12
