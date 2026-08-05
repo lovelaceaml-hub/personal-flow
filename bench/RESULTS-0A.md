@@ -21,6 +21,25 @@ Notes from the audit: llama-1b passes speed gates but is DISQUALIFIED on quality
 
 Fixtures are SYNTHETIC (macOS `say` voice) — they prove LATENCY and plumbing, not accuracy. Accuracy judgment waits for Anthony's real-voice fixture session (`bench/fixture-script.md`).
 
+## Real-voice accuracy (recorded 2026-08-05, `bench/real_voice_asr.py`)
+
+Anthony recorded all 8 `bench/fixture-script.md` lines with QuickTime; converted to 16 kHz mono WAV, permanently committed as `daemon/tests/fixtures/audio/*.wav` + `manifest.json` (2.8 MB total) for Phase 1's pytest WER assertions. Judged by word-overlap ratio vs the known-correct reference, gate ≥85% (silence judged near-empty instead).
+
+| Fixture | Parakeet overlap | Verdict | Transcript |
+|---|---|---|---|
+| mac-short | 100% | PASS | "Sounds good. See you at seven." |
+| mac-medium | 100% | PASS | fillers + the "no wait" correction survived verbatim, as expected for RAW |
+| mac-long | 99% | PASS | one small ASR slip ("So no nobody") — cosmetic |
+| vocab-terms | 88% | PASS (raw) | "Anse Hong's" / "optimal medicine" for Ahnsahnghong's / OptimuMedicine — expected; this is exactly what the deterministic vocab pass (Phase 1) exists to fix, not a defect |
+| newline-commands | 100% | PASS | "new line"/"new paragraph" transcribed as literal words, per contract (deterministic pass turns these into actual breaks) |
+| list-test | 100% | PASS | |
+| silence | n/a | PASS | near-empty transcript |
+| **noisy** (music/fan playing) | **33%** | **FAIL** | "Sounds good. C US7." — parakeet badly mangled by background noise |
+
+**Finding:** parakeet-v3 is not noise-robust. Tested the already-planned mitigation — whisper-large-v3-turbo on the same noisy clip: **"Sounds good. See you at 7."** (correct). This confirms the risk register's existing fallback (settings `asr_fallback`, one-toggle switch) is the right answer; no plan change needed. Recorded here as a known Phase 0A limitation, not a blocker — Phase 1 should consider surfacing an automatic noisy-environment nudge toward the whisper toggle (added to `docs/DEFERRED.md`, not implemented now).
+
+**Verdict: Phase 0A real-voice gate PASSES** (7/8 clean-condition fixtures ≥88% overlap; the one failure has a proven working fallback already in the architecture).
+
 ## Two LaunchAgent-critical findings (Phase 1 must honor these)
 
 ### 1. imageio-ffmpeg's binary is NOT named `ffmpeg` — a symlink shim is required

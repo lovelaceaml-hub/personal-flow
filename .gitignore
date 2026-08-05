@@ -24,6 +24,10 @@ benchmarks-local/
 # Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
 spikes/**/probe.wav
 spikes/**/spike-log.txt
+# Raw/intermediate real-voice recordings — the canonical committed copy is
+# daemon/tests/fixtures/audio/*.wav; these are scratch duplicates.
+bench/real-voice/
+bench/real-voice-wav/
 # Model weights, wherever they appear.
 *.safetensors
 *.npz

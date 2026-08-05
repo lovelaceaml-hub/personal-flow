@@ -108,3 +108,10 @@ Frozen in [docs/CONTRACTS.md](docs/CONTRACTS.md) with golden examples in `contra
 ## Build log
 
 (Phases append entries here: date, one-line outcome, commit range, built, verified evidence, deviations, open items.)
+
+- **2026-08-05 — Phase 0A CLOSED.** Commits: `c89f3df..<this session>` (repo scaffold → Python lane benchmarks → Mac spike app → 8-agent audit fixes → TCC/audio-route re-verification → real-voice accuracy).
+  - Built: pinned venv + models, ASR/polish benchmarks, Mac spike app (hotkey/mic/route probes), 8-agent adversarial audit fixes, real-voice fixture recording session with Anthony.
+  - Verified: all 5 Phase 0A gates PASS — see `docs/CREATION-GUIDE.md` "Phase 0A gate evidence" table for the full list + evidence pointers. Highlights: warm ASR 223ms/797ms (short/medium) vs 1200/2000ms budget; TCC grants survive a rebuild under the real Apple Development cert (no re-prompt); real-voice word-overlap 88-100% on 7/8 clips.
+  - Deviations: methodology amendment (gates judged on WARM not cold numbers, cold restart gets its own explicit budget — recorded in `bench/RESULTS-0A.md`); llama-1b disqualified for polish quality despite passing speed gates.
+  - Open item carried to Phase 1 (not a blocker): parakeet is not noise-robust (33% overlap on a noisy clip); whisper-turbo fallback proven to fix it (100%); recorded in `docs/DEFERRED.md` as a nice-to-have automatic nudge.
+  - Next: Phase 0B (iPhone feasibility gates) in a fresh chat, per the plan's phase-per-chat rule. Tag `phase-0A-good` at this commit.

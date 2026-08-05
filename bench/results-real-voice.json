@@ -1,0 +1,42 @@
+{
+  "list-test": {
+    "transcript": "We need three things. One, the projector. Two, the cables. Three, the schedule for Sunday.",
+    "overlap": 1.0,
+    "pass": true
+  },
+  "mac-long": {
+    "transcript": "Hi team, quick update on this week. The reports are almost ready and I want to walk through three things before Friday. First, the summary page now updates on its own. So no nobody needs to copy numbers by hand anymore. Second, I notice a few claims that need a second look and I'll send those in a separate message this afternoon. Third, and this is the important one, please double check your sections before Thursday evening, because I'd like to send the final version out first thing Friday morning. Thanks everyone.",
+    "overlap": 0.989010989010989,
+    "pass": true
+  },
+  "mac-medium": {
+    "transcript": "Um, um so I was thinking we could uh meet on Tuesday. No wait, make that Wednesday to go over the um the budget numbers.",
+    "overlap": 1.0,
+    "pass": true
+  },
+  "mac-short": {
+    "transcript": "Sounds good. See you at seven.",
+    "overlap": 1.0,
+    "pass": true
+  },
+  "newline-commands": {
+    "transcript": "First point, new line. Second point, new paragraph. Final thoughts go here.",
+    "overlap": 1.0,
+    "pass": true
+  },
+  "noisy": {
+    "transcript": "Sounds good. C US7.",
+    "overlap": 0.3333333333333333,
+    "pass": false
+  },
+  "silence": {
+    "transcript": "",
+    "overlap": null,
+    "pass": true
+  },
+  "vocab-terms": {
+    "transcript": "At Zion this sabbath, we discussed Anse Hong's teachings and afterward I emailed the optimal medicine billing team.",
+    "overlap": 0.875,
+    "pass": true
+  }
+}
