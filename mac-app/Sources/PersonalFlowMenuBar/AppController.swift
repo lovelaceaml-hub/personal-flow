@@ -368,7 +368,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(accessibility)
 
         menu.addItem(.separator())
-        let login = item("Start Personal Flow at Login", #selector(toggleLoginItem))
+        let login = item(
+            "Start Personal Flow at Login (\(LoginItem.statusText))", #selector(toggleLoginItem)
+        )
         login.state = LoginItem.isEnabled ? .on : .off
         login.isEnabled = LoginItem.isAvailable
         menu.addItem(login)

@@ -12,9 +12,21 @@ enum LoginItem {
         SMAppService.mainApp.status == .enabled
     }
 
-    /// True when macOS knows nothing about this bundle (unsigned / not installed).
-    static var isAvailable: Bool {
-        SMAppService.mainApp.status != .notFound
+    /// Deliberately always true. A greyed-out toggle is a dead end: it tells Anthony
+    /// something is wrong and gives him no way to find out what. The item stays clickable
+    /// and `setEnabled` reports the real reason instead (2026-08-05 — the toggle was grey
+    /// with no explanation and no way forward).
+    static var isAvailable: Bool { true }
+
+    /// The raw status, in words, shown in the menu so this is never a mystery.
+    static var statusText: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: return "on"
+        case .notRegistered: return "off"
+        case .requiresApproval: return "needs your approval"
+        case .notFound: return "macOS can't see this app"
+        @unknown default: return "unknown"
+        }
     }
 
     /// - Returns: nil on success, or a plain-language reason to show in the menu.
@@ -31,9 +43,17 @@ enum LoginItem {
             return nil
         } catch {
             FlowLog.failure("loginitem.failed", code: .installFailed)
-            // The one case worth naming: macOS parks the request in Login Items and waits
-            // for Anthony to allow it.
-            return "macOS needs you to allow Personal Flow in System Settings → General → Login Items."
+            switch SMAppService.mainApp.status {
+            case .requiresApproval:
+                return "Allow Personal Flow in System Settings → General → Login Items."
+            case .notFound:
+                // Launch Services does not recognise the bundle. Almost always means the
+                // running copy is not the installed one in /Applications.
+                return "macOS can't see this app. Quit it, then open /Applications/Personal Flow.app."
+            default:
+                return "Couldn't change the login setting. Add Personal Flow by hand in "
+                    + "System Settings → General → Login Items."
+            }
         }
     }
 }

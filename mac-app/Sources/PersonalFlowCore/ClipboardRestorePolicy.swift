@@ -78,8 +78,21 @@ public enum ClipboardRestoreDecision: Equatable, Sendable {
 public enum ClipboardRestorePolicy {
 
     /// How long to wait after synthesising Cmd+V before restoring the old clipboard.
-    /// Restoring immediately can beat the target app's read of the pasteboard.
-    public static let restoreDelay: TimeInterval = 0.20
+    ///
+    /// **This is a correctness value, not a cosmetic one.** Cmd+V is asynchronous: the
+    /// target app reads the pasteboard whenever it gets round to it. Restore too early and
+    /// the app reads the RESTORED clipboard — so it pastes the user's previous clipboard
+    /// contents instead of the dictation.
+    ///
+    /// 0.20 s was not enough. Anthony hit it on 2026-08-05 in Messages and in an Electron
+    /// app, both on the FIRST dictation into each — a cold app takes far longer to handle
+    /// its first paste than its second. 1.5 s clears that comfortably.
+    ///
+    /// The cost of waiting longer is only that the clipboard holds the dictated text for a
+    /// moment, which is text he just chose to paste anyway. The `changeCount` guard still
+    /// means anything he copies during the window wins and is never clobbered. Erring long
+    /// is therefore strictly safer than erring short.
+    public static let restoreDelay: TimeInterval = 1.5
 
     /// Decide what to do at paste time.
     ///

@@ -107,6 +107,14 @@ if ! ditto "$STAGE" "$DEST" 2>/dev/null; then
 fi
 echo "Installed: $DEST"
 
+# Re-register with Launch Services. The install replaces the whole bundle, which can leave
+# Launch Services holding a stale record — and when that happens `SMAppService.mainApp`
+# reports `.notFound`, so "Start at Login" is dead with no explanation (hit 2026-08-05).
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "$LSREGISTER" ]; then
+  "$LSREGISTER" -f "$DEST" && echo "Launch Services: re-registered"
+fi
+
 SPIKE_APP="/Applications/Personal Flow Spike.app"
 if [ -d "$SPIKE_APP" ]; then
   echo
