@@ -215,9 +215,13 @@ public final class DictationRecorder {
     public func finishRecording() -> (url: URL, seconds: Double)? {
         guard let writer, isRecording else { return nil }
         isRecording = false
+        // Detach the tap from the writer BEFORE closing it. The other order leaves the
+        // realtime thread still handing buffers to a writer that has already been marked
+        // closed, and those buffers are dropped — up to one buffer period (~85 ms) of the
+        // end of the sentence. Found by the Phase 3 review.
+        writerBox.current = nil
         let summary = writer.close()
         self.writer = nil
-        writerBox.current = nil
         return summary
     }
 
@@ -226,9 +230,9 @@ public final class DictationRecorder {
     public func cancelRecording() {
         guard let writer else { return }
         isRecording = false
+        writerBox.current = nil
         let summary = writer.close()
         self.writer = nil
-        writerBox.current = nil
         try? FileManager.default.removeItem(at: summary.url)
     }
 
@@ -240,9 +244,9 @@ public final class DictationRecorder {
 
     private func finishWriter() {
         guard let writer else { return }
+        writerBox.current = nil
         _ = writer.close()
         self.writer = nil
-        writerBox.current = nil
     }
 }
 

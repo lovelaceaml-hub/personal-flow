@@ -157,8 +157,7 @@ struct DictateRequestPersistenceTests {
             source: .iPhoneApp,
             audioFilename: "x.wav",
             createdAt: Date(timeIntervalSince1970: 1_770_000_000),
-            polishDeadlineMS: 0,
-            offlineText: "typed on device"
+            polishDeadlineMS: 0
         )
         let data = try ContractCoding.encoder.encode(request)
         #expect(try ContractCoding.decoder.decode(DictateRequest.self, from: data) == request)

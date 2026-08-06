@@ -283,25 +283,19 @@ public struct DictateRequest: Codable, Sendable, Equatable {
     /// `0` means "wait for it" — the phone default, because there is no cursor blinking
     /// on a phone the way there is under a Mac paste.
     public let polishDeadlineMS: Int
-    /// Present once the audio has been transcribed on-device because the Mac was
-    /// unreachable. Such a dictation is delivered immediately, unpolished, and re-sent
-    /// later so the Mac's history and polish catch up.
-    public let offlineText: String?
 
     public init(
         requestID: UUID,
         source: DictateSource,
         audioFilename: String,
         createdAt: Date,
-        polishDeadlineMS: Int = 0,
-        offlineText: String? = nil
+        polishDeadlineMS: Int = 0
     ) {
         self.requestID = requestID
         self.source = source
         self.audioFilename = audioFilename
         self.createdAt = createdAt
         self.polishDeadlineMS = polishDeadlineMS
-        self.offlineText = offlineText
     }
 
     enum CodingKeys: String, CodingKey {
@@ -310,7 +304,6 @@ public struct DictateRequest: Codable, Sendable, Equatable {
         case audioFilename = "audio_filename"
         case createdAt = "created_at"
         case polishDeadlineMS = "polish_deadline_ms"
-        case offlineText = "offline_text"
     }
 
     public func multipart(audio: Data) -> MultipartFormData {

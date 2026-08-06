@@ -33,6 +33,9 @@ public final class SessionHost {
     public private(set) var events: [Event] = []
     public private(set) var activity: Activity = .idle
     public private(set) var pendingCount = 0
+    /// Of `pendingCount`, how many the Mac has refused often enough that they will not be
+    /// tried again. Shown, rather than left as a silent lie about "it clears itself".
+    public private(set) var stuckCount = 0
     public private(set) var lastDictation: Delivered?
     public private(set) var reachability: DictateClient.Reachability = .notPaired
     public private(set) var offlineAvailability: OfflineTranscriber.Availability?
@@ -82,11 +85,18 @@ public final class SessionHost {
     private var activeOwner = Owner(keyboardInstanceID: UUID(), generation: 0)
     private var heartbeat: Timer?
     private var uploadTask: Task<Void, Never>?
+    private var retryTask: Task<Void, Never>?
+    /// The recording `deliver()` is sending right now, so the retry sweep skips it.
+    private var deliveringRequestID: UUID?
 
     /// A live microphone session costs battery and keeps the orange recording indicator
     /// lit, so an armed session that goes unused expires rather than running until the
     /// phone dies. Expiry is honest: the keyboard immediately says the session is gone.
     public static let idleTimeout: TimeInterval = 30 * 60
+
+    /// The daemon's own `max_audio_seconds` default. Recording past it produces a file the
+    /// Mac will refuse, so the phone stops at the same line and sends what it has.
+    public static let maximumRecordingSeconds: Double = 240
 
     public init(
         credentials: DeviceCredentials = DeviceCredentials(),
@@ -237,7 +247,16 @@ public final class SessionHost {
 
     private func beginRecording(requestID: UUID, source: DictateSource, owner: Owner?) {
         guard activeRequestID == nil else {
-            log("already recording — ignoring a second start")
+            // A second keyboard instance (a different app) asked to start while the first
+            // one's dictation is still open. Refusing silently used to leave that keyboard
+            // with nothing to read, so after 1.5 s it said "Open Personal Flow" — which is
+            // a lie: the app is running and busy. Say the true thing, and end the orphaned
+            // recording, because the keyboard that started it no longer exists to stop it.
+            log("a start arrived while \(activeRequestID?.uuidString.prefix(8) ?? "?") was still recording")
+            if let owner {
+                writeResult(requestID: requestID, owner: owner, state: "failed", errorCode: "busy_timeout")
+            }
+            finishRecording(owner: nil)
             return
         }
         guard microphone == .granted else {
@@ -338,6 +357,8 @@ public final class SessionHost {
     private func deliver(requestID: UUID, owner: Owner, seconds: Double) async {
         guard let entry = spool.entry(for: requestID) else { return }
         let audioURL = spool.audioURL(for: requestID)
+        deliveringRequestID = requestID
+        defer { deliveringRequestID = nil }
 
         do {
             let audio = try Data(contentsOf: audioURL)
@@ -349,6 +370,7 @@ public final class SessionHost {
                 id: requestID, text: response.text, isPolished: response.polished,
                 source: entry.request.source, at: Date(), offline: false
             )
+            touchSession()
             writeResult(requestID: requestID, owner: owner, state: "done",
                         text: response.text, isPolished: response.polished, errorCode: nil)
             log("delivered \(requestID.uuidString.prefix(8)) in \(response.timings.total) ms"
@@ -403,43 +425,74 @@ public final class SessionHost {
 
     /// Re-sends everything still in the spool. Called when pairing succeeds, when the Mac
     /// becomes reachable, and when the app comes back to the foreground.
+    /// After this many failed sends, a recording is treated as undeliverable rather than
+    /// retried forever. It is not deleted — `stuckCount` reports it and it stays on disk
+    /// until the 14-day sweep — but it stops blocking everything queued behind it.
+    public static let maximumAttempts = 6
+
     public func retryPending() {
         let waiting = spool.pending()
         guard !waiting.isEmpty else {
             pendingCount = 0
+            stuckCount = 0
             return
         }
-        Task { [weak self] in
+        // Triggered from init, pairing, every foreground, every reachability check and a
+        // button. Without this guard two overlapping runs upload the same recordings twice
+        // and race each other's `spool.complete`. Found by the Phase 3 review.
+        guard retryTask == nil else { return }
+
+        retryTask = Task { [weak self] in
+            defer { Task { @MainActor in self?.retryTask = nil } }
             guard let self else { return }
+            // One reachability check for the whole run, not one per entry.
+            guard await self.client.reachability().canUpload else { return }
+
             for entry in waiting {
-                guard await self.client.reachability().canUpload else { return }
-                let url = self.spool.audioURL(for: entry.request.requestID)
+                let requestID = entry.request.requestID
+                // Never race the live upload: `finishRecording` spools BEFORE it starts
+                // delivering, so a foreground transition at that moment used to pick up
+                // the very recording already in flight.
+                if requestID == self.deliveringRequestID { continue }
+                if entry.attempts >= Self.maximumAttempts { continue }
+
+                let url = self.spool.audioURL(for: requestID)
                 guard let audio = try? Data(contentsOf: url) else {
-                    self.spool.complete(entry.request.requestID)   // orphan; nothing to send
+                    self.spool.complete(requestID)                // orphan; nothing to send
                     continue
                 }
                 do {
-                    let response = try await self.client.dictate(entry, audio: audio, audioSeconds: 60)
-                    self.spool.complete(entry.request.requestID)
-                    self.log("re-sent \(entry.request.requestID.uuidString.prefix(8)) — the Mac has it now")
+                    let seconds = Double(audio.count) / (DictationAudioFormat.sampleRate * 2)
+                    let response = try await self.client.dictate(entry, audio: audio, audioSeconds: seconds)
+                    self.spool.complete(requestID)
+                    self.log("re-sent \(requestID.uuidString.prefix(8)) — the Mac has it now")
                     // Only replace what is on screen if this is the very dictation he is
                     // looking at; otherwise a background catch-up would overwrite newer text.
-                    if self.lastDictation?.id == entry.request.requestID {
+                    if self.lastDictation?.id == requestID {
                         self.lastDictation = Delivered(
-                            id: entry.request.requestID, text: response.text,
+                            id: requestID, text: response.text,
                             isPolished: response.polished, source: entry.request.source,
                             at: Date(), offline: false
                         )
                     }
+                } catch let error as DictateError {
+                    self.spool.recordAttempt(requestID, errorCode: error.code)
+                    if error.code == "daemon_unreachable" || error.code == "busy_timeout" {
+                        break        // the Mac went away again; everything else waits too
+                    }
+                    // The Mac answered and refused THIS recording — too long, corrupt, a
+                    // conflicting request id. Retrying it can never work, and returning
+                    // here used to abandon every newer recording behind it, permanently.
+                    self.log("the Mac refused \(requestID.uuidString.prefix(8)): \(error.code) — moving on")
+                    continue
                 } catch {
-                    self.spool.recordAttempt(
-                        entry.request.requestID,
-                        errorCode: (error as? DictateError)?.code ?? "daemon_unreachable"
-                    )
-                    return                                        // still down; try again later
+                    self.spool.recordAttempt(requestID, errorCode: "daemon_unreachable")
+                    break
                 }
             }
-            self.pendingCount = self.spool.pending().count
+            let remaining = self.spool.pending()
+            self.pendingCount = remaining.count
+            self.stuckCount = remaining.filter { $0.attempts >= Self.maximumAttempts }.count
         }
     }
 
@@ -570,11 +623,41 @@ public final class SessionHost {
         recordedSeconds = recorder.recordedSeconds
         inputLevel = recorder.inputLevel
         drainCommands()                     // the poll that makes the notification optional
+        sweepStaleResults()
+
+        // A recording that never receives a stop would otherwise hold the microphone open
+        // for as long as the phone has battery — and because the idle timer skips while a
+        // recording is active, nothing would ever end it. That is reachable: a second
+        // keyboard instance can orphan the first one's dictation. So the recording itself
+        // is capped, and capping it DELIVERS what was captured rather than dropping it.
+        if activeRequestID != nil, recordedSeconds >= Self.maximumRecordingSeconds {
+            log("recording hit the \(Int(Self.maximumRecordingSeconds))s cap — sending what was captured")
+            finishRecording(owner: nil)
+            return
+        }
+
         if let expiry = sessionExpiresAt, Date() >= expiry, recorder.isEngineRunning, activeRequestID == nil {
             endSession(reason: "idle for \(Int(Self.idleTimeout / 60)) minutes")
             return
         }
         publishHostState()
+    }
+
+    /// Result files are read and deleted by the keyboard that was waiting for them. Every
+    /// other one — an app-initiated dictation, a keyboard that gave up, an expired command
+    /// — has no reader, and used to stay in the shared container forever holding transcript
+    /// text. Found by the Phase 3 review: a privacy problem before it is a disk one.
+    private func sweepStaleResults() {
+        guard let container = AppGroup.containerURL() else { return }
+        let directory = AppGroup.directoryURL(container: container, .results)
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for url in urls where url.pathExtension == "json" {
+            guard let envelope = try? AppGroupIO.read(ResultPayload.self, from: url) else {
+                try? FileManager.default.removeItem(at: url)   // unreadable: no reader can use it either
+                continue
+            }
+            if envelope.isExpired() { try? FileManager.default.removeItem(at: url) }
+        }
     }
 
     private func observeSystemNotifications() {
@@ -608,15 +691,30 @@ public final class SessionHost {
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
             MainActor.assumeIsolated {
                 guard let self, self.recorder.isEngineRunning else { return }
-                if let requestID = self.activeRequestID {
-                    // Mid-dictation. The audio already on disk is at the old sample rate,
-                    // so continuing would splice two rates into one file. End it honestly.
-                    self.recorder.cancelRecording()
-                    self.activeRequestID = nil
-                    self.activity = .idle
-                    self.writeResult(requestID: requestID, owner: self.activeOwner,
-                                     state: "cancelled", errorCode: "cancelled")
-                    self.log("audio route changed mid-dictation (reason \(raw)) — stopped rather than splice rates")
+                // Only reasons that actually change the input device matter. Acting on all
+                // of them was a real bug (found by the Phase 3 review): `.categoryChange`
+                // is posted by our OWN `setCategory` + `setActive` when a session is armed,
+                // and by any other app taking a category — so a notification sound or an
+                // AirPods ear-detection blip used to tear down a live dictation.
+                let reason = AVAudioSession.RouteChangeReason(rawValue: raw)
+                let inputActuallyChanged: Bool
+                switch reason {
+                case .newDeviceAvailable, .oldDeviceUnavailable, .override,
+                     .routeConfigurationChange, .noSuitableRouteForCategory:
+                    inputActuallyChanged = true
+                default:
+                    inputActuallyChanged = false     // .categoryChange, .wakeFromSleep, .unknown
+                }
+                guard inputActuallyChanged else { return }
+
+                if self.activeRequestID != nil {
+                    // Mid-dictation, and the microphone really did change. The audio on disk
+                    // is at the old sample rate, so continuing would splice two rates into
+                    // one file. End it — but END it, do not throw it away: what he already
+                    // said is on disk and gets sent. Deleting it would break the contract's
+                    // "no dictation is ever lost" on a merely inconvenient event.
+                    self.log("audio route changed mid-dictation (reason \(raw)) — sending what was captured")
+                    self.finishRecording(owner: nil)
                 }
                 let recovered = self.recorder.handleRouteChange()
                 if !recovered && !self.recorder.isEngineRunning {

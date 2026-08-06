@@ -165,3 +165,92 @@ struct LayoutTests {
         #expect(!shift.producesUppercase)
     }
 }
+
+// MARK: - Regressions from the Phase 3 independent review
+
+@Suite("Phase 3 review regressions")
+struct Phase3ReviewRegressionTests {
+
+    private func result(
+        requestID: UUID, owner: Owner, text: String = "hello", expiresIn: TimeInterval = 300
+    ) -> Envelope<ResultPayload> {
+        let now = Date()
+        return Envelope(
+            kind: .result, requestID: requestID, createdAt: now,
+            expiresAt: now.addingTimeInterval(expiresIn), owner: owner,
+            payload: ResultPayload(state: "done", text: text, isPolished: true,
+                                   source: "iphone_keyboard", errorCode: nil)
+        )
+    }
+
+    @Test("a failure does not disable the mic key")
+    func failureDoesNotBrickTheKey() {
+        // The state he most wants to retry from is the one that just failed. `.failed` used
+        // to be treated as blocking, and nothing ever cleared it, so one unreachable-Mac
+        // dictation killed the key for the life of that keyboard instance.
+        #expect(KeyboardSession.Status.failed("Can't reach the Mac — it's saved").allowsDictation)
+        #expect(KeyboardSession.Status.deadSession.allowsDictation)
+        #expect(KeyboardSession.Status.idle.allowsDictation)
+
+        // The two that genuinely make the key useless: nothing the keyboard does can reach
+        // the app without them.
+        #expect(!KeyboardSession.Status.noFullAccess.allowsDictation)
+        #expect(!KeyboardSession.Status.appGroupUnavailable("x").allowsDictation)
+
+        // And a dictation already in flight still refuses a second one.
+        #expect(!KeyboardSession.Status.recording.allowsDictation)
+        #expect(!KeyboardSession.Status.uploading.allowsDictation)
+        #expect(!KeyboardSession.Status.waitingForHost.allowsDictation)
+    }
+
+    @Test("moving to another field in the same app offers a button instead of typing")
+    func fieldChangeBlocksAutoInsert() {
+        // iOS makes one extension instance per host APP, so instance + generation cannot
+        // see a move from a note's title to its body. The User Manual promises fields.
+        let instance = UUID()
+        let requestID = UUID()
+        let owner = Owner(keyboardInstanceID: instance, generation: 3)
+
+        let sameField = InsertPolicy.decide(
+            result: result(requestID: requestID, owner: owner),
+            identity: KeyboardIdentity(instanceID: instance, generation: 3,
+                                       awaitingRequestID: requestID,
+                                       documentRevision: 7, awaitingDocumentRevision: 7)
+        )
+        #expect(sameField == .autoInsert("hello"))
+
+        let movedOn = InsertPolicy.decide(
+            result: result(requestID: requestID, owner: owner),
+            identity: KeyboardIdentity(instanceID: instance, generation: 3,
+                                       awaitingRequestID: requestID,
+                                       documentRevision: 8, awaitingDocumentRevision: 7)
+        )
+        #expect(movedOn == .offerButton("hello", reason: .fieldChanged))
+    }
+
+    @Test("the field check runs last, so a clearer cause still wins the message")
+    func fieldChangeDoesNotMaskOtherCauses() {
+        // If the request id is wrong AND he moved, the reason shown should be the request
+        // mismatch — the more fundamental fact.
+        let instance = UUID()
+        let owner = Owner(keyboardInstanceID: instance, generation: 1)
+        let decision = InsertPolicy.decide(
+            result: result(requestID: UUID(), owner: owner),
+            identity: KeyboardIdentity(instanceID: instance, generation: 1,
+                                       awaitingRequestID: UUID(),
+                                       documentRevision: 2, awaitingDocumentRevision: 1)
+        )
+        #expect(decision == .offerButton("hello", reason: .requestMismatch))
+    }
+
+    @Test("the letters plane can end a sentence without switching planes")
+    func lettersPlaneHasPunctuation() {
+        let letters = KeyboardLayout.layout(for: .letters, hasGlobeKey: false).rows.flatMap { $0 }
+        #expect(letters.contains(.character(".")))
+        #expect(letters.contains(.character(",")))
+        // The other planes keep their own punctuation row and must not gain a second copy
+        // around the space bar.
+        let numbers = KeyboardLayout.layout(for: .numbers, hasGlobeKey: false).rows.last ?? []
+        #expect(!numbers.contains(.character(".")))
+    }
+}

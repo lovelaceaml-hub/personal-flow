@@ -6,150 +6,6 @@
 	<integer>12</integer>
 	<key>logs</key>
 	<dict>
-		<key>3B1443AB-4DB8-4D76-8E94-AEF4594F8962</key>
-		<dict>
-			<key>className</key>
-			<string>IDECommandLineBuildLog</string>
-			<key>documentTypeString</key>
-			<string>&lt;nil&gt;</string>
-			<key>domainType</key>
-			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
-			<key>fileName</key>
-			<string>3B1443AB-4DB8-4D76-8E94-AEF4594F8962.xcactivitylog</string>
-			<key>hasPrimaryLog</key>
-			<true/>
-			<key>primaryObservable</key>
-			<dict>
-				<key>highLevelStatus</key>
-				<string>S</string>
-				<key>totalNumberOfAnalyzerIssues</key>
-				<integer>0</integer>
-				<key>totalNumberOfErrors</key>
-				<integer>0</integer>
-				<key>totalNumberOfTestFailures</key>
-				<integer>0</integer>
-				<key>totalNumberOfWarnings</key>
-				<integer>0</integer>
-			</dict>
-			<key>signature</key>
-			<string>Resolve Packages</string>
-			<key>timeStartedRecording</key>
-			<real>807698319.40102899</real>
-			<key>timeStoppedRecording</key>
-			<real>807698321.29317796</real>
-			<key>title</key>
-			<string>Resolve Packages</string>
-			<key>uniqueIdentifier</key>
-			<string>3B1443AB-4DB8-4D76-8E94-AEF4594F8962</string>
-		</dict>
-		<key>5B195CF4-EA24-49FD-86F2-F6029E301DE3</key>
-		<dict>
-			<key>className</key>
-			<string>IDECommandLineBuildLog</string>
-			<key>documentTypeString</key>
-			<string>&lt;nil&gt;</string>
-			<key>domainType</key>
-			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
-			<key>fileName</key>
-			<string>5B195CF4-EA24-49FD-86F2-F6029E301DE3.xcactivitylog</string>
-			<key>hasPrimaryLog</key>
-			<true/>
-			<key>primaryObservable</key>
-			<dict>
-				<key>highLevelStatus</key>
-				<string>S</string>
-				<key>totalNumberOfAnalyzerIssues</key>
-				<integer>0</integer>
-				<key>totalNumberOfErrors</key>
-				<integer>0</integer>
-				<key>totalNumberOfTestFailures</key>
-				<integer>0</integer>
-				<key>totalNumberOfWarnings</key>
-				<integer>0</integer>
-			</dict>
-			<key>signature</key>
-			<string>Resolve Packages</string>
-			<key>timeStartedRecording</key>
-			<real>807698420.71094704</real>
-			<key>timeStoppedRecording</key>
-			<real>807698420.80913305</real>
-			<key>title</key>
-			<string>Resolve Packages</string>
-			<key>uniqueIdentifier</key>
-			<string>5B195CF4-EA24-49FD-86F2-F6029E301DE3</string>
-		</dict>
-		<key>601B5CCF-3A47-48AB-AEB2-C2CA5B11463B</key>
-		<dict>
-			<key>className</key>
-			<string>IDECommandLineBuildLog</string>
-			<key>documentTypeString</key>
-			<string>&lt;nil&gt;</string>
-			<key>domainType</key>
-			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
-			<key>fileName</key>
-			<string>601B5CCF-3A47-48AB-AEB2-C2CA5B11463B.xcactivitylog</string>
-			<key>hasPrimaryLog</key>
-			<true/>
-			<key>primaryObservable</key>
-			<dict>
-				<key>highLevelStatus</key>
-				<string>S</string>
-				<key>totalNumberOfAnalyzerIssues</key>
-				<integer>0</integer>
-				<key>totalNumberOfErrors</key>
-				<integer>0</integer>
-				<key>totalNumberOfTestFailures</key>
-				<integer>0</integer>
-				<key>totalNumberOfWarnings</key>
-				<integer>0</integer>
-			</dict>
-			<key>signature</key>
-			<string>Resolve Packages</string>
-			<key>timeStartedRecording</key>
-			<real>807698289.45815098</real>
-			<key>timeStoppedRecording</key>
-			<real>807698291.81968105</real>
-			<key>title</key>
-			<string>Resolve Packages</string>
-			<key>uniqueIdentifier</key>
-			<string>601B5CCF-3A47-48AB-AEB2-C2CA5B11463B</string>
-		</dict>
-		<key>93D5325F-16A4-44C4-8506-D62351D87305</key>
-		<dict>
-			<key>className</key>
-			<string>IDECommandLineBuildLog</string>
-			<key>documentTypeString</key>
-			<string>&lt;nil&gt;</string>
-			<key>domainType</key>
-			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
-			<key>fileName</key>
-			<string>93D5325F-16A4-44C4-8506-D62351D87305.xcactivitylog</string>
-			<key>hasPrimaryLog</key>
-			<true/>
-			<key>primaryObservable</key>
-			<dict>
-				<key>highLevelStatus</key>
-				<string>S</string>
-				<key>totalNumberOfAnalyzerIssues</key>
-				<integer>0</integer>
-				<key>totalNumberOfErrors</key>
-				<integer>0</integer>
-				<key>totalNumberOfTestFailures</key>
-				<integer>0</integer>
-				<key>totalNumberOfWarnings</key>
-				<integer>0</integer>
-			</dict>
-			<key>signature</key>
-			<string>Resolve Packages</string>
-			<key>timeStartedRecording</key>
-			<real>807698359.36660504</real>
-			<key>timeStoppedRecording</key>
-			<real>807698359.46350205</real>
-			<key>title</key>
-			<string>Resolve Packages</string>
-			<key>uniqueIdentifier</key>
-			<string>93D5325F-16A4-44C4-8506-D62351D87305</string>
-		</dict>
 		<key>AC876F8D-1CED-4DB7-8C42-D36C5BC0DC3E</key>
 		<dict>
 			<key>className</key>
@@ -186,7 +42,7 @@
 			<key>uniqueIdentifier</key>
 			<string>AC876F8D-1CED-4DB7-8C42-D36C5BC0DC3E</string>
 		</dict>
-		<key>F570C821-93B7-4F37-B4BC-6F6563486259</key>
+		<key>E5F9D85D-13B5-4E0A-9C37-F03A545EC9DC</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -195,7 +51,7 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>F570C821-93B7-4F37-B4BC-6F6563486259.xcactivitylog</string>
+			<string>E5F9D85D-13B5-4E0A-9C37-F03A545EC9DC.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
@@ -214,13 +70,13 @@
 			<key>signature</key>
 			<string>Resolve Packages</string>
 			<key>timeStartedRecording</key>
-			<real>807698375.98836303</real>
+			<real>807700110.39234996</real>
 			<key>timeStoppedRecording</key>
-			<real>807698376.08038104</real>
+			<real>807700113.10199106</real>
 			<key>title</key>
 			<string>Resolve Packages</string>
 			<key>uniqueIdentifier</key>
-			<string>F570C821-93B7-4F37-B4BC-6F6563486259</string>
+			<string>E5F9D85D-13B5-4E0A-9C37-F03A545EC9DC</string>
 		</dict>
 	</dict>
 </dict>

@@ -21,6 +21,10 @@ public protocol KeyboardTextTarget: AnyObject {
     /// The system keyboard click. Silent unless the user has key clicks on, exactly like
     /// Apple's own keyboard.
     func playClick()
+    /// Whether the keyboard is on screen with a live input session. `insertText` is a
+    /// **silent no-op** when it is not, so auto-inserting without checking would report
+    /// "Inserted" and throw the text away. (Found by the Phase 3 review.)
+    var canInsert: Bool { get }
     /// Field traits, recorded for the Phase 0B "keyboard availability in his real apps" gate.
     var fieldDescription: String { get }
 }
@@ -54,6 +58,9 @@ public struct KeyboardRootView: View {
         .padding(.vertical, 5)
         .font(.system(size: 22))
         .onAppear { syncAutoShift() }
+        // A gesture cancelled by the keyboard being torn down would otherwise leave the
+        // repeat timer deleting a character every 100 ms.
+        .onDisappear { stopBackspaceRepeat() }
     }
 
     private var layout: KeyboardLayout {
@@ -83,6 +90,8 @@ public struct KeyboardRootView: View {
                 Button("Insert") { insert(result) }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
+                Button { dismiss(result) } label: { Image(systemName: "xmark").font(.footnote) }
+                    .accessibilityLabel("Discard this dictation")
             }
 
             Button {
@@ -106,12 +115,23 @@ public struct KeyboardRootView: View {
     }
 
     private func insert(_ result: KeyboardSession.Status.Result) {
-        target?.insertText(result.text)
+        // Never claim an insert we cannot perform. With no live input session insertText
+        // does nothing at all, and clearing the result afterwards would lose his words
+        // while the status line said "Inserted".
+        guard let target, target.canInsert else { return }
+        target.insertText(result.text)
         // The ack is what lets the app log that the text really landed in a document,
         // rather than assuming it because a file was written.
         session.acknowledge(requestID: result.requestID, outcome: .inserted)
         session.clearResult()
         syncAutoShift()
+    }
+
+    /// Drop a result he does not want, and tell the app so — otherwise the Insert button
+    /// is the only way out of the state and the ack never gets written.
+    private func dismiss(_ result: KeyboardSession.Status.Result) {
+        session.acknowledge(requestID: result.requestID, outcome: .dismissed)
+        session.clearResult()
     }
 
     private var statusText: String {
@@ -232,10 +252,15 @@ public struct KeyboardRootView: View {
     /// The mic is the only key the blocking states disable — Anthony must always be able
     /// to keep typing, even when dictation is unavailable.
     private func isDisabled(_ key: Key) -> Bool {
-        key == .dictate && session.status.isBlocking && session.status != .deadSession
+        key == .dictate && !session.status.allowsDictation
     }
 
     // MARK: - Backspace repeat
+
+    /// iOS waits about this long before a held backspace starts repeating. Without the
+    /// lead-in, an ordinary ~250 ms tap deleted three characters: two from the repeat plus
+    /// one from the button's own action. (Found by the Phase 3 review.)
+    private static let backspaceRepeatDelay: TimeInterval = 0.45
 
     private func startBackspaceRepeat() {
         stopBackspaceRepeat()
@@ -245,6 +270,7 @@ public struct KeyboardRootView: View {
                 target?.playClick()
             }
         }
+        timer.fireDate = Date().addingTimeInterval(Self.backspaceRepeatDelay)
         RunLoop.main.add(timer, forMode: .common)
         backspaceTimer = timer
     }
@@ -287,8 +313,9 @@ public struct KeyboardRootView: View {
         case .dictate:
             switch session.status {
             case .recording: session.stopDictation()
-            case .deadSession, .idle, .failed: session.startDictation()
-            default: break              // busy: a second tap must not start a second dictation
+            case .resultReady(let result): dismiss(result)   // clear it, then he can dictate again
+            case .waitingForHost, .uploading: break          // busy: no second dictation on top
+            default: session.startDictation()
             }
         }
     }

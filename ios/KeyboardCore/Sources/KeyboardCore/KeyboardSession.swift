@@ -44,10 +44,26 @@ public final class KeyboardSession {
             }
         }
 
+        /// Shown in red. Says something is wrong — it does NOT mean the mic key is dead.
         public var isBlocking: Bool {
             switch self {
             case .noFullAccess, .appGroupUnavailable, .deadSession, .failed: return true
             default: return false
+            }
+        }
+
+        /// Whether tapping the mic key can start a dictation.
+        ///
+        /// A past failure must NOT disable it: the state a person most wants to retry from
+        /// is the one that just failed. Only the two settings-level problems — no Full
+        /// Access, no shared container — make the key genuinely useless, because nothing
+        /// the keyboard can do will reach the app. A dead session still allows a tap: it
+        /// writes a command, gets an honest refusal, and says so again. (Found by the
+        /// Phase 3 review: `.failed` used to brick the key for the life of the instance.)
+        public var allowsDictation: Bool {
+            switch self {
+            case .noFullAccess, .appGroupUnavailable: return false
+            default: return !isBusy
             }
         }
 
@@ -74,6 +90,9 @@ public final class KeyboardSession {
 
     private var sequence = 0
     private var awaitingRequestID: UUID?
+    /// The document revision at the moment this dictation started. If the field or the
+    /// cursor has moved since, the text is offered on a button rather than typed in.
+    private var awaitingDocumentRevision = 0
     private var ackDeadline: Date?
     private var pollTimer: Timer?
     private let hasFullAccess: Bool
@@ -122,6 +141,7 @@ public final class KeyboardSession {
         sequence += 1
         let requestID = UUID()
         awaitingRequestID = requestID
+        awaitingDocumentRevision = documentRevision
         status = .waitingForHost
 
         guard write(action: .start, requestID: requestID, container: container) else { return }
@@ -259,7 +279,8 @@ public final class KeyboardSession {
         let decision = InsertPolicy.decide(
             result: envelope,
             identity: KeyboardIdentity(
-                instanceID: instanceID, generation: generation, awaitingRequestID: awaitingRequestID
+                instanceID: instanceID, generation: generation, awaitingRequestID: awaitingRequestID,
+                documentRevision: documentRevision, awaitingDocumentRevision: awaitingDocumentRevision
             )
         )
         let isPolished = envelope.payload.isPolished
@@ -320,6 +341,18 @@ public final class KeyboardSession {
 
     public func clearResult() {
         status = hostAlive ? .idle : .deadSession
+    }
+
+    // MARK: - Document identity
+
+    /// Bumped by the view controller whenever the text input object or the selection
+    /// changes. It is deliberately coarse: a spurious bump only downgrades an auto-insert
+    /// to an Insert button, which is the safe direction. A missed one would put his words
+    /// in the wrong place.
+    public private(set) var documentRevision = 0
+
+    public func noteDocumentChanged() {
+        documentRevision += 1
     }
 
     // MARK: - Host state

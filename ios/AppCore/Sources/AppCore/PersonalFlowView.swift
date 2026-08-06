@@ -283,9 +283,25 @@ public struct PersonalFlowView: View {
                 systemImage: "tray.full"
             )
             .font(.callout)
-            Text("Nothing is lost. They will be sent as soon as the Mac is reachable.")
+            if host.stuckCount > 0 {
+                // Saying "they will be sent as soon as the Mac is reachable" while some of
+                // them never can be would be a comfortable lie. Name the ones that are
+                // stuck instead. (Found by the Phase 3 review.)
+                Label(
+                    "\(host.stuckCount) of them the Mac keeps refusing — those will not be sent",
+                    systemImage: "exclamationmark.triangle"
+                )
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.orange)
+                Text("They stay on this iPhone for two weeks in case they are needed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if host.pendingCount > host.stuckCount {
+                Text("The rest will be sent as soon as the Mac is reachable.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Button("Try again now") { host.retryPending() }
         }
     }

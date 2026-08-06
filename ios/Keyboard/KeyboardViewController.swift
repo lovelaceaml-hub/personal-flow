@@ -15,6 +15,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     private var session: KeyboardSession?
     private var heightConstraint: NSLayoutConstraint?
+    private var isOnScreen = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -44,6 +45,24 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         constraint.priority = .required - 1        // let the system win during rotation
         constraint.isActive = true
         heightConstraint = constraint
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        isOnScreen = true
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isOnScreen = false
+    }
+
+    /// Called when the text input object OR the selection changes — a different field, a
+    /// tap elsewhere in the same field, anything that moves the cursor. The session uses it
+    /// to refuse auto-insert into a place he has since moved away from.
+    override func textDidChange(_ textInput: (any UITextInput)?) {
+        super.textDidChange(textInput)
+        session?.noteDocumentChanged()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -103,6 +122,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         case .default: return "return"
         @unknown default: return "return"
         }
+    }
+
+    var canInsert: Bool {
+        // `insertText` is a silent no-op with no live input session, so an auto-insert that
+        // did not check would report success and lose the text.
+        isOnScreen && isViewLoaded && view.window != nil
     }
 
     func playClick() {

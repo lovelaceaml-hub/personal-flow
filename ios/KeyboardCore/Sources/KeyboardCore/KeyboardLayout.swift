@@ -67,7 +67,14 @@ public struct KeyboardLayout: Sendable {
             // The globe key is only shown when the system says another keyboard exists —
             // Apple requires it then, and showing a dead globe key otherwise is a lie.
             if hasGlobeKey { keys.append(.globe) }
-            keys.append(contentsOf: [.dictate, .space, .return(returnLabel)])
+            keys.append(.dictate)
+            // Comma and full stop live on the letters plane on every iOS keyboard. Without
+            // them, ending a sentence meant a trip to the 123 plane and back — the double
+            // space shortcut alone is not a substitute.
+            if plane == .letters { keys.append(.character(",")) }
+            keys.append(.space)
+            if plane == .letters { keys.append(.character(".")) }
+            keys.append(.return(returnLabel))
             return keys
         }()
 

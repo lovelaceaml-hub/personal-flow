@@ -59,18 +59,76 @@ proxy — not a stub, not loopback:
 | An unpaired client | refuses to send at all |
 | Reachability with the token | reachable |
 | Real dictation, `source=iphone_app`, real-voice fixture | `"Sounds good. See you at seven."`, **100% word overlap** |
-| Warm timing | **1808 ms** server total (asr 1107 / polish 694), 1846 ms wall clock in the client |
-| Cold timing (first after an idle unload) | 14902 ms — compare against the restart budget, never the warm gate |
+| Warm timing | **1775 ms** server total (asr 1139 / polish 628), 1833 ms wall clock in the client |
+| Cold timing (first after an idle unload) | 16212 ms — compare against the restart budget, never the warm gate |
 | Re-send the same `request_id` | same `history_id` — the retry is idempotent, history is not duplicated |
 | Same `request_id`, different audio | `request_conflict` |
 | Spool after delivery | audio and record both gone |
 
-**Tests:** 21 Swift contract (was 9) + 28 KeyboardCore (was 13) + 31 AppCore (new) + 69
+**Tests:** 21 Swift contract (was 9) + 32 KeyboardCore (was 13) + 31 AppCore (new) + 69
 Mac app + 213 daemon fast. All green. `scripts/smoke.sh` and `scripts/precommit.sh` both
 now run the AppCore suite.
 
 **Builds:** both iOS targets build clean for the simulator and for the device, and the
 device build is installed.
+
+## Ten defects found by an independent reviewer — all fixed
+
+A fresh agent with a different rubric (iOS concurrency and lifecycle / can the wrong text
+reach the wrong field / battery and resources / do the docs lie / data loss) read the whole
+change. The ones worth carrying forward:
+
+1. **A benign audio route change deleted the recording in progress.** The observer read the
+   reason and then ignored it, so *any* route change cancelled a live dictation and deleted
+   the file — and `setCategory`/`setActive` posts a `.categoryChange` route notification
+   itself, as does another app playing a sound. Now only reasons that really change the
+   input device act, and when one does the recording is **finished and sent**, not deleted.
+   The old behaviour broke "no dictation is ever lost" on a notification chime.
+2. **One failure bricked the mic key for the life of the keyboard instance.** `.failed` was
+   treated as blocking and nothing ever cleared it, so an unreachable Mac killed dictation
+   until he switched keyboards and back. `isBlocking` (shown in red) and `allowsDictation`
+   (can the key be tapped) are now separate questions.
+3. **Auto-insert fired into a different field in the same app**, while the User Manual
+   promised fields as well as apps — iOS makes one extension instance per host *app*, so
+   instance and generation could not see the move. The keyboard now carries a document
+   revision, bumped by `textDidChange`, and a change downgrades to the Insert button. A
+   spurious bump only costs a tap; a missed one would put his words in the wrong place.
+4. **One undeliverable recording blocked the whole retry queue for fourteen days.** The
+   loop `return`ed on *any* error, so a recording the Mac permanently refuses (too long,
+   corrupt, conflicting id) stopped every newer one behind it — which were then deleted by
+   the 14-day sweep. It now continues past a refusal, breaks only when the Mac is actually
+   unreachable, gives up after six attempts, and the app **says** how many are stuck instead
+   of promising they will clear.
+5. **Nothing capped a recording, and the idle timer skipped while one was open.** A second
+   keyboard instance could orphan the first one's dictation, and the microphone would then
+   stay open until the battery died (~2.7 GB of WAV a day). Recording is capped at the
+   daemon's own 240 s and the cap *delivers* what was captured. The orphaning path itself
+   now answers the second keyboard honestly instead of leaving it to time out into a false
+   "Open Personal Flow".
+6. **Backspace repeated instantly**, so an ordinary tap deleted three characters, and the
+   repeat timer was never cancelled if the keyboard was torn down mid-press.
+7. **`insert()` reported "Inserted" without evidence.** `insertText` is a silent no-op with
+   no live input session, so a dictation finishing after the keyboard was dismissed was
+   thrown away under a status line saying it had landed. It now checks and holds the result.
+8. **`results/*.json` were never cleaned up** — every app-initiated dictation and every
+   abandoned one left transcript text in the shared container permanently. Swept on expiry.
+9. **Concurrent `retryPending` runs** double-uploaded, including the recording `deliver()`
+   was sending at that moment.
+10. Smaller: the writer was closed while the tap could still hand it buffers (clipping up to
+    ~85 ms off the end of a sentence); `DictateRequest.offlineText` was dead code with an
+    aspirational comment; a result offered on a button had no way to be dismissed; and the
+    letters plane had no `.` or `,`.
+
+Four regression tests pin the ones that are testable without a device
+(`InsertPolicyTests.swift` → "Phase 3 review regressions").
+
+**The reviewer independently confirmed as sound** (do not re-examine): the audio tap closure
+(`@Sendable`, captures only the locked `WriterBox`, no MainActor inference — the Phase 0B
+crash class has not recurred anywhere); the `Timer.scheduledTimer` + `RunLoop.add(_, .common)`
+idiom; `InsertPolicy`'s ordering and its expiry-before-identity rule; `AppGroupIO`'s atomic
+writes and the `%09d` ordering; the token's handling end to end (Keychain only, header only,
+never in a URL, never in the App Group, never logged); `DictationSpool`'s locking; and
+`TypingBehavior`'s two rules.
 
 ## What is NOT verified, and cannot be from here
 

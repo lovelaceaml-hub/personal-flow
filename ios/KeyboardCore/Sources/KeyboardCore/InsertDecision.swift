@@ -20,6 +20,7 @@ public enum InsertDecision: Sendable, Equatable {
         case instanceMismatch = "instance_mismatch"
         case generationMismatch = "generation_mismatch"
         case expired
+        case fieldChanged = "field_changed"
         case notReady = "not_ready"
         case emptyText = "empty_text"
         case failed
@@ -38,11 +39,22 @@ public struct KeyboardIdentity: Sendable, Equatable {
     public let instanceID: UUID
     public let generation: Int
     public let awaitingRequestID: UUID?
+    /// The document revision now, and the one this dictation started in. iOS creates a new
+    /// extension instance per host APP, so the instance id alone cannot tell that he moved
+    /// from a note's title to its body, or tapped elsewhere in the same message — and the
+    /// User Manual promises fields, not only apps. (Added by the Phase 3 review.)
+    public let documentRevision: Int
+    public let awaitingDocumentRevision: Int
 
-    public init(instanceID: UUID, generation: Int, awaitingRequestID: UUID?) {
+    public init(
+        instanceID: UUID, generation: Int, awaitingRequestID: UUID?,
+        documentRevision: Int = 0, awaitingDocumentRevision: Int = 0
+    ) {
         self.instanceID = instanceID
         self.generation = generation
         self.awaitingRequestID = awaitingRequestID
+        self.documentRevision = documentRevision
+        self.awaitingDocumentRevision = awaitingDocumentRevision
     }
 }
 
@@ -80,6 +92,9 @@ public enum InsertPolicy {
         }
         guard result.owner.generation == identity.generation else {
             return .offerButton(text, reason: .generationMismatch)
+        }
+        guard identity.documentRevision == identity.awaitingDocumentRevision else {
+            return .offerButton(text, reason: .fieldChanged)
         }
         return .autoInsert(text)
     }
