@@ -41,10 +41,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         buildStatusItem()
         notifier.requestAuthorization()
 
-        // First launch: this is the prompt Anthony is asked to accept.
-        if Permissions.microphoneUndetermined() {
-            Permissions.requestMicrophone { _ in }
-        }
+        // Deliberately NO microphone prompt here. Firing it at launch — right behind the
+        // notifications prompt, from an agent app with no window that is not frontmost —
+        // is how macOS ends up showing neither, recording nothing, and leaving the app
+        // absent from System Settings with no way to switch it on (observed 2026-08-05).
+        // The prompt now happens where the intent is explicit: the first dictation, or
+        // clicking the Microphone line in the menu.
 
         hotkeys.onAction = { [weak self] action, now in
             self?.handle(action, at: now)
@@ -161,6 +163,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func startRecording(_ requestID: UUID) {
+        // The natural moment to ask for the microphone: he just tried to dictate, so the
+        // prompt explains itself. Asking at launch instead is what left the app with no
+        // TCC record and no line in System Settings (2026-08-05).
+        if Permissions.microphoneUndetermined() {
+            Permissions.requestMicrophone { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.send(.permissionsChanged(Permissions.current(), at: self.now()))
+                    self.refreshMenu()
+                }
+            }
+        }
+
         captureStartBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         do {
             try store.prepareDirectories()
@@ -342,7 +357,9 @@ final class AppController: NSObject, NSApplicationDelegate {
         let permissions = machine.permissions
         menu.addItem(disabledItem("Permissions"))
         let microphone = item(
-            (permissions.microphoneGranted ? "✓ " : "✗ ") + "Microphone…", #selector(openMicrophoneSettings)
+            (permissions.microphoneGranted ? "✓ " : "✗ ")
+                + "Microphone… (\(Permissions.microphoneStatusText()))",
+            #selector(openMicrophoneSettings)
         )
         let accessibility = item(
             (permissions.accessibilityGranted ? "✓ " : "✗ ") + "Accessibility…", #selector(openAccessibilitySettings)
@@ -414,9 +431,20 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func openMicrophoneSettings() {
         if Permissions.microphoneUndetermined() {
-            Permissions.requestMicrophone { _ in }
+            // Never asked yet: ask now, while he is looking at the menu he just clicked.
+            Permissions.requestMicrophone { [weak self] granted in
+                DispatchQueue.main.async {
+                    self?.send(.permissionsChanged(Permissions.current(), at: self?.now() ?? 0))
+                    self?.refreshMenu()
+                    if !granted { Permissions.openMicrophoneSettings() }
+                }
+            }
         } else {
+            // Already answered once, so only System Settings can change it. An app that has
+            // been denied IS listed there; if it is somehow absent, the TCC record needs
+            // clearing — the notification says how.
             Permissions.openMicrophoneSettings()
+            notifier.microphoneNeedsReset()
         }
     }
 

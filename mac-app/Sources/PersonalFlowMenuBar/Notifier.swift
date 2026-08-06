@@ -33,6 +33,17 @@ final class Notifier {
         UNUserNotificationCenter.current().add(request)
     }
 
+    /// The one case System Settings cannot fix on its own: macOS has a stale "denied" for
+    /// this app but does not list it, so there is no switch to turn on. Clearing the record
+    /// makes macOS ask again from scratch.
+    func microphoneNeedsReset() {
+        show(
+            "If Personal Flow isn't listed under Microphone, open Terminal and run: "
+            + "tccutil reset Microphone com.anthony.personal-flow-menubar — then reopen Personal Flow.",
+            title: "Microphone permission"
+        )
+    }
+
     func clear() {
         lastMessage = nil
     }

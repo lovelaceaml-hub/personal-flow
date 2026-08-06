@@ -46,6 +46,14 @@ final class AudioRecorder: @unchecked Sendable {
     // MARK: - Lifecycle
 
     func start(requestID: UUID, url: URL) throws {
+        // Refuse rather than record silence. AVAudioEngine starts happily without a
+        // microphone grant and hands back an empty file, which would look like a
+        // transcription failure instead of a permission problem.
+        guard Permissions.microphoneGranted() else {
+            FlowLog.failure("audio.no_permission", code: .microphoneDenied, requestID: requestID)
+            throw RecorderError.microphoneDenied
+        }
+
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
@@ -252,6 +260,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     enum RecorderError: LocalizedError {
+        case microphoneDenied
         case noInputDevice
         case converterUnavailable
         case engineStartFailed(String)
@@ -261,6 +270,7 @@ final class AudioRecorder: @unchecked Sendable {
 
         var errorDescription: String? {
             switch self {
+            case .microphoneDenied: return "microphone access is off"
             case .noInputDevice: return "no microphone available"
             case .converterUnavailable: return "unsupported input format"
             case .engineStartFailed(let detail): return "audio engine: \(detail)"
