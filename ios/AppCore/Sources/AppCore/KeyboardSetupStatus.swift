@@ -1,4 +1,3 @@
-#if os(iOS)
 import Foundation
 import PersonalFlowContracts
 
@@ -64,15 +63,19 @@ public struct KeyboardSetupStatus: Sendable, Equatable {
     /// The keyboard's bundle id, as it appears in the system keyboard list.
     static let keyboardBundleID = "com.anthony.personalflow.keyboard"
 
+    /// `container` is injectable purely so the decision table below can be tested with
+    /// `swift test` on the Mac. Everything it decides is a sentence Anthony reads and acts
+    /// on, and "which of these four is he told" is exactly the kind of thing that drifts
+    /// silently when it can only be checked by holding a phone.
     public static func current(
         isPaired: Bool,
         defaults: UserDefaults = .standard,
-        now: Date = Date()
+        container: URL? = AppGroup.containerURL()
     ) -> KeyboardSetupStatus {
         let installed = (defaults.object(forKey: "AppleKeyboards") as? [String])?
             .contains(keyboardBundleID)
 
-        guard let container = AppGroup.containerURL(),
+        guard let container,
               let envelope = try? AppGroupIO.read(
                   KeyboardStatePayload.self, from: AppGroup.keyboardStateURL(container: container)
               )
@@ -104,4 +107,3 @@ public struct KeyboardSetupStatus: Sendable, Equatable {
         return KeyboardSetupStatus(step: .ready, lastSeen: payload.seenAt, memorySummary: summary)
     }
 }
-#endif
