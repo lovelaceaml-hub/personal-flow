@@ -31,6 +31,11 @@
   the model can occasionally reword the trigger phrase out of existence. Not seen on the
   measured fixtures. If it ever bites, the fix is to expand into a placeholder before polish
   and swap it back afterwards — more machinery than the problem currently deserves.
+- **The phone holds an unsent recording in memory, not on disk** (Phase 2). The Mac app
+  writes audio to disk before it POSTs, so a dictation is never lost. A web page cannot do
+  that; after a failed upload the recording is kept in memory and offered back with **Try
+  sending it again**, but closing the tab loses it. A real fix means IndexedDB, or the
+  Phase 3 native app.
 - **Phone-side "paste last dictation"** — `GET /api/history/last` exists and the phone shows
   a Recent list, but there is no one-tap "give me the last one" on the Lock Screen.
 - Automatic noisy-environment nudge toward the whisper ASR fallback (parakeet-v3 measured 33% word-overlap on a real noisy clip vs whisper-turbo's 100%; the manual toggle already covers this, an automatic nudge is a nice-to-have) — see `bench/RESULTS-0A.md` real-voice section.

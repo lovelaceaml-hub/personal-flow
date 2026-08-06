@@ -124,6 +124,54 @@ acceptance and publication commit together. Writing the variant *after* `succeed
 just restore the Phase 1 defect it was guarding against; one transaction has neither window.
 `History.add_variant`/`set_state` take an optional `conn` to make that possible.
 
+## Thirteen more found by an independent reviewer — all fixed
+
+A fresh agent with a different rubric (authority / data loss / concurrency / privacy /
+does it actually work for him) read the whole change. Full list in the commit message of
+`9a69b1b`; the ones worth carrying forward:
+
+1. **A phone dictation was destroyed by any upload failure.** The audio lived only in
+   memory and was dropped in the `catch`, while `docs/CONTRACTS.md` and the User Manual
+   both promise "no dictation is ever lost". The recording is now kept and offered back
+   with **Try sending it again**, reusing the same `request_id` so `/api/dictate`'s
+   idempotency returns the original rather than duplicating it.
+2. **No client timeout on the phone.** `polish_deadline_ms=0` plus a wedged daemon meant
+   "Transcribing" forever with a dead button. Now `AbortSignal.timeout`, and the recording
+   survives it.
+3. **A 401 mid-upload wrote its explanation into an element the pairing screen had just
+   hidden.** `showError` falls back to the toast whenever the dictation screen is hidden.
+4. **Double-tapping the record button during Safari's permission sheet orphaned a live
+   `MediaStream`** — the orange recording dot stayed on for the life of the page.
+5. **The pairing throttle was a check-then-act race**: 32 concurrent claims all passed the
+   check before any recorded a failure, so 32 guesses were evaluated in a window meant to
+   allow 10. An attempt is now *reserved* before the code is compared and released on
+   success. A 32-thread test pins it.
+6. **`Database.write()` is now reentrant.** A `publish` callback that forgot `conn=` used
+   to roll the OUTER transaction back with an opaque error and a mystery retry. Nesting on
+   the same thread now joins the open transaction; only the outermost block commits.
+7. **A snippet trigger containing "new line"/"new paragraph" could be saved and could never
+   fire** — the newline pass eats the phrase before any lookup. Refused now, with the
+   reason. Expansions are capped at 2000 characters.
+8. **`GET /` and `/static` were undeclared unauthenticated surfaces.** Off-machine, `/` now
+   302s to `/phone` instead of serving a shell full of 401s. `test_phone_api.py` pins the
+   exhaustive ungated set — anything new answering 200 without a token is a hole or a
+   contract change.
+9. Clicking the word "on" beside a snippet flipped the checkbox and saved nothing.
+
+**Two overstated claims, both corrected.** "The AI cleanup never sees them" is true of the
+local model and false of **Re-polish with Claude**, which sits in the same history row —
+snippets are expanded into the `local_polished` variant and `/api/repolish` sends that
+variant to the CLI. And `CONTRACTS.md`'s bold fallback-text formula became false the moment
+snippets joined that path, in the same commit that documented them joining it.
+
+**The reviewer independently confirmed as sound** (do not re-examine): every route's guard,
+enumerated; `is_remote` fails closed (a loopback client that sets `X-Forwarded-For` itself
+gets 401 everywhere, and no header variant dodges it); `apply_snippets` against replacement
+syntax, regex metacharacters, self-reference, cascades and backtracking; the `publish`
+callback's transaction semantics; no token, code or transcript on any logging path; no XSS
+anywhere in either page; and that `smoke.sh`'s door check would go RED if tailscale ever
+stopped setting the header it depends on.
+
 ## Gotchas for the next session
 
 All Phase 0A/0B/1 gotchas still apply (the microphone entitlement, the TCC diagnostic

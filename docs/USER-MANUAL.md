@@ -171,6 +171,10 @@ bash /Users/anthony/Projects/personal-flow/scripts/serve-phone.sh
 **A snippet did not expand.** The cleanup occasionally rewords the trigger phrase before the
 snippet can fire. Say the trigger as its own short sentence, or pick a more distinctive one.
 
+**The phone says it couldn't reach the Mac.** Your recording is still there — tap **Try
+sending it again**. It sends the same recording, so you never have to say it twice. (Don't
+close the page first; the recording is only held while the page is open.)
+
 ---
 
 ## Not built yet
