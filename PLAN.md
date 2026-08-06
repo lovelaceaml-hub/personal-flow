@@ -182,3 +182,52 @@ Frozen in [docs/CONTRACTS.md](docs/CONTRACTS.md) with golden examples in `contra
   - **Independent review (fresh agent, rubric: iOS concurrency and lifecycle / can the wrong text reach the wrong field / battery and resources / do the docs lie / data loss) found TEN more defects, all fixed** — full list in `docs/HANDOFF.md`. The three that mattered most: **any** audio route change deleted the recording in progress, and `setCategory`/`setActive` posts one itself, so a notification chime mid-dictation broke "no dictation is ever lost"; a single failure left the keyboard's mic key **permanently disabled** for the life of that instance, which is exactly the state a person wants to retry from; and one undeliverable recording **blocked the entire retry queue for fourteen days**, after which the sweep deleted everything queued behind it, while the app told him "nothing is lost, they will be sent". Also: nothing capped a recording and the idle timer skipped while one was open (an orphaned dictation would hold the microphone until the battery died); `insert()` reported "Inserted" without checking the keyboard was still on screen; `results/*.json` accumulated transcript text in the shared container forever; concurrent retries double-uploaded; auto-insert could fire into a different field of the same app while the manual promised otherwise; backspace repeated with no lead-in so a tap deleted three characters; and the letters plane had no `.` or `,`. Four regression tests added. The reviewer independently confirmed the audio tap closure (the Phase 0B crash class has not recurred), `InsertPolicy`'s ordering, the App Group's atomic writes, the token's handling end to end, the spool's locking, and both typing rules as sound.
   - After the fixes: rebuilt, re-installed on the phone, and `scripts/verify-iphone-path.sh` re-run GREEN — **1775 ms warm** (asr 1139 / polish 628), 100% word overlap, retry still idempotent. 21 + 32 + 31 + 69 Swift and 213 daemon tests green; `precommit.sh` GREEN; `smoke.sh` GREEN (the Mac path is untouched).
   - Next: Phase 4 (Command Mode on the Mac) in a fresh chat.
+
+## Amendment 2026-08-06 — the session ceremony is wrong, and the plan's premise is why
+
+Anthony's verdict after first real use: *"It doesn't let me dictate from the keyboard. It just
+says to open it up to start a session… I want to be able to use it the same way that Wispr Flow
+is done."* He is right, and the fault is in this plan, not in the build.
+
+**The premise that was never tested.** The Architecture section states, flatly:
+*"keyboard extensions cannot record or launch the app"*. Everything else on the iPhone side —
+the foreground-armed session, the App Group command files, the honest dead-session state, the
+30-minute expiry — exists only to work around that sentence. Phase 0B tested App Groups,
+background capture, the command round trip, extension memory and keyboard availability. **It
+never tested that sentence.** It was inherited as fact from the planning session.
+
+**What is now known:**
+- The audio APIs are *not* extension-forbidden: `AVAudioSession`/`AVAudioEngine` compile in the
+  keyboard target under `APPLICATION_EXTENSION_API_ONLY = YES` (2026-08-06).
+- Anthony's own reference screenshots of Wispr Flow's iOS app show no session concept anywhere:
+  its app is a console (Home / Dictionary / Snippets / Style / Scratchpad) and its keyboard is
+  advertised as working "in any app" on its own.
+- `MicrophoneProbe` (shared package) measures the runtime half — permission, session activation,
+  engine start, real buffers — from inside the real keyboard extension, and reports through the
+  app's `diagnostics.json`.
+
+**The corrected architecture, if the probe passes.** The keyboard becomes the primary client and
+the app becomes a console, which is what the product should have been:
+
+- Keyboard: mic key → record 16 kHz mono WAV into the App Group → POST `/api/dictate` → insert.
+  No session, no app trip, no ceremony. Wispr parity.
+- The plan's guardrail *"keyboard extension never loads ML, never owns network retries"* keeps its
+  first half absolutely (no ML, ever) and loses its second half: an extension that cannot upload
+  cannot dictate without the app, and that is the whole complaint. **Retries** still belong to the
+  app — the keyboard hands a failed recording to the App Group and the app drains it later.
+- The token must therefore be reachable from the extension: a shared `keychain-access-groups`
+  entitlement, not the app-private item Phase 3 used.
+- Memory: measured 11.1 MB used / 165.9 MB available in the 0B gate. Recording plus one POST fits;
+  re-measure it as a gate, do not assume.
+- `SessionHost` keeps the *app*-side dictation path and the spool. The command-file protocol stays
+  for the app's own use, and the dead-session UI becomes unreachable in normal use rather than
+  being the first thing Anthony ever saw.
+
+**If the probe fails**, the ceremony is a real iOS constraint rather than an inherited assumption,
+and it must be said to him plainly in those terms — with the probe output as evidence.
+
+**Also captured from the reference screenshots** (product intel, not scope for now): Wispr's app is
+five tabs — Home (history, grouped by day, with a Retry affordance on failures), Dictionary,
+Snippets, Style (a tone preset, changeable from the keyboard itself), Scratchpad. His live Wispr
+data to migrate in Phase 5: ~12 dictionary words (incl. Codex, Tibo, WAPLE, Sabbath, Anthony) and
+3 snippets (`my Flow referral`, `my email address`, `organize thoughts prompt`).
