@@ -1,78 +1,180 @@
-# HANDOFF — state as of Phase 3 build complete (2026-08-06)
+# HANDOFF — state as of Phase 3B build complete (2026-08-06)
 
 **Phases 0A, 0B and 1 are closed and tagged. Phase 2 is built and verified. Phase 3 is
-built, and its Mac-provable half is verified against the real daemon.** Dictation works on
-the Mac (hold Right Command), from the iPhone browser, and — pending Anthony's walkthrough —
-from a real custom keyboard in any app on the iPhone.
+built. Phase 3B replaced Phase 3's session ceremony: the iPhone keyboard now records and
+uploads on its own.** Dictation works on the Mac (hold Right Command), from the iPhone
+browser, and — pending Anthony's walkthrough — from the Personal Flow keyboard in any app,
+**with the container app closed**.
 
-Two things wait on Anthony, both in `docs/CHECKLISTS.md`: the ~6-minute Phase 2 phone setup
-and the ~12-minute Phase 3 iPhone walkthrough. Those are what earn `phase-2-good` and
-`phase-3-good`.
+One thing waits on Anthony: the ~8-minute walkthrough in `docs/CHECKLISTS.md` →
+"Phase 3B". It supersedes the Phase 3 and Phase 2 walkthroughs (its step 1 covers what
+they were going to cover) and it is what earns `phase-3B-good`.
 
 **Anthony is using this daily.** Anything that breaks the Mac dictation path breaks his
 actual workflow — run `scripts/smoke.sh` before touching code, and `mac-app/` is read-only.
 
+## Why Phase 3B exists — read this before changing the iPhone side
+
+Phase 3 shipped a keyboard that could not dictate on its own. It wrote a command file into
+the App Group, and the **container app** recorded and uploaded; if the app was not already
+open and armed, the keyboard said "Open Personal Flow to start a session". Anthony's verdict
+after first real use: *"It doesn't let me dictate from the keyboard. It just says to open it
+up to start a session… I want to be able to use it the same way that Wispr Flow is done."*
+
+The fault was in PLAN.md, not the build. Its Architecture section asserted flatly that
+**"keyboard extensions cannot record or launch the app"**, and the entire iPhone design —
+the foreground-armed session, the durable command files, the honest dead-session state, the
+30-minute expiry — existed only to work around that sentence. Phase 0B tested App Groups,
+background capture, the command round trip, extension memory and keyboard availability. **It
+never tested that sentence.** It was inherited as fact from the planning session.
+
+A screenshot of another keyboard mid-dictation — orange microphone indicator lit in the iOS
+status bar, no containing app open — settled it on this exact iPhone. The premise was dead
+and the ceremony went with it.
+
+The durable lesson: **an inherited constraint that shapes an entire architecture must be one
+of the things a feasibility phase actually tests.** 0B tested eight things and not the one
+the design was built around.
+
 ## State of the machine
-- Repo at `~/Projects/personal-flow`, branch `phase/3-keyboard`. Tags: `phase-0A-good`,
-  `phase-0B-good`, `phase-1-good`.
+- Repo at `~/Projects/personal-flow`, branch `phase/3b-keyboard-product`. Tags:
+  `phase-0A-good`, `phase-0B-good`, `phase-1-good`.
 - **Daemon installed and running**: LaunchAgent `com.anthony.personal-flow`, port 8825,
   data in `~/.personal-flow/`. Reinstall with `scripts/install-daemon.sh` (idempotent).
-  **Nothing in `daemon/` changed in Phase 3** — the phone needed no new route.
-- **Menu-bar app installed**: `/Applications/Personal Flow.app`. Untouched in Phase 3.
+  **Nothing in `daemon/` changed in Phase 3 or 3B** — the keyboard needed no new route.
+- **Menu-bar app installed**: `/Applications/Personal Flow.app`. Untouched since Phase 1.
 - **Tailnet**: `tailscale serve --https=8444` → `http://127.0.0.1:8825`. Phone URL
   `https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone`.
-- **NEW: the iPhone app + keyboard are installed on Anthony's iPhone 16 Pro Max**
-  (bundle `com.anthony.personalflow`, keyboard `.keyboard`), built 2026-08-06 from
-  `scripts/phone-gates.sh`'s build path. App Groups **GRANTED** on both profiles.
-- **Profiles expire Wed 12 Aug 2026** (7-day free-team limit). After that the app will not
-  launch until `scripts/phone-gates.sh --reinstall` is run. That re-install is also the
-  outstanding 0B open item: confirm the new expiry really is ~7 days out.
+- **The iPhone app + keyboard are installed on Anthony's iPhone 16 Pro Max**, rebuilt
+  2026-08-06 with the Phase 3B entitlements. App Groups **GRANTED** on both profiles;
+  **`keychain-access-groups` granted as `U68DJQ225F.*`**, which covers the new shared group.
+- **Profiles expire Wed 12 Aug 2026.** After that the app will not launch until
+  `scripts/phone-gates.sh --reinstall` is run. That re-install is also the outstanding 0B
+  open item: confirm the new expiry really is ~7 days out.
 - Ports: 8825 = live daemon (launchd only), 8826 = dev + e2e, 8444 = tailscale serve.
   **Never touch 8823** (personal-plaud).
-- **No phones are paired right now.** The verification device and dictation created by
-  `scripts/verify-iphone-path.sh` are deleted by the script itself; confirmed absent.
+- **Anthony's iPhone is paired.** Phase 3B moved that pairing from an app-private Keychain
+  item into the shared access group; he must not be asked for a code again. If the app ever
+  shows the pairing screen after an update, the migration failed — that is a bug, not a
+  setup step.
 
-## What Phase 3 built
+## What Phase 3B built
 
 | Piece | Where |
 |---|---|
-| Dictate/pairing wire types + multipart | `shared/PersonalFlowContracts/Sources/…/DictateAPI.swift` |
-| Keychain token, endpoint, paired device | `ios/AppCore/…/DeviceCredentials.swift`, `DaemonEndpoint.swift` |
-| Durable spool (audio on disk before POST) | `ios/AppCore/…/DictationSpool.swift` |
-| HTTP client, whole error taxonomy | `ios/AppCore/…/DictateClient.swift` |
-| Recording → 16 kHz mono PCM16 WAV | `ios/AppCore/…/DictationRecorder.swift`, `DictationAudioFormat.swift` |
-| On-device fallback | `ios/AppCore/…/OfflineTranscriber.swift` |
-| The session host (commands → capture → upload → result) | `ios/AppCore/…/SessionHost.swift` |
-| The app's UI | `ios/AppCore/…/PersonalFlowView.swift` |
-| Keyboard states, typing rules | `ios/KeyboardCore/…/KeyboardSession.swift`, `TypingBehavior.swift`, `KeyboardRootView.swift` |
-| Mac-side end-to-end harness | `ios/AppCore/Sources/VerifyPhonePath/`, `scripts/verify-iphone-path.sh` |
+| The keyboard's own record → upload → insert | `ios/KeyboardCore/…/KeyboardDictation.swift` |
+| Start pill, recording panel, level meter | `ios/KeyboardCore/…/KeyboardRootView.swift` |
+| Shared Keychain access group + migration | `ios/KeyboardCore/…/DeviceCredentials.swift` |
+| Keyboard audio session policy (ducks, releases) | `ios/KeyboardCore/…/DictationRecorder.swift` |
+| The console's HTTP client | `ios/AppCore/…/ConsoleClient.swift`, `ConsoleStore.swift` |
+| Home / Dictionary / Snippets / Settings | `ios/AppCore/…/PersonalFlowView.swift` |
+| "Finish setup" evidence | `ios/AppCore/…/KeyboardSetupStatus.swift` |
+| Draining the keyboard's spool too | `ios/AppCore/…/SessionHost.swift` |
+| `keyboard-state.json`, `keyboard-spool/` | `shared/…/AppGroup.swift`, `Envelope.swift` |
 
-## Verified working (Phase 3)
+### The structural change worth knowing about
 
-**`scripts/verify-iphone-path.sh` — GREEN.** It runs the *shipping* `DictateClient` and
-`DictationSpool` from the Mac against the *real* daemon over the *real* `tailscale serve`
-proxy — not a stub, not loopback:
+**`KeyboardCore` is now the extension-safe core, and `AppCore` depends on it** — the
+opposite of what the names suggest. `DeviceCredentials`, `DaemonEndpoint`, `DictateClient`,
+`DictationSpool`, `DictationRecorder` and `DictationAudioFormat` all moved there, and
+`AppCore/Sources/AppCore/SharedCore.swift` re-exports them with `@_exported import
+KeyboardCore` so every existing `import AppCore` call site is unchanged.
 
-| Check | Result |
-|---|---|
-| Pair with a real single-use code over the tailnet | 43-character token, device created |
-| An unpaired client | refuses to send at all |
-| Reachability with the token | reachable |
-| Real dictation, `source=iphone_app`, real-voice fixture | `"Sounds good. See you at seven."`, **100% word overlap** |
-| Warm timing | **1775 ms** server total (asr 1139 / polish 628), 1833 ms wall clock in the client |
-| Cold timing (first after an idle unload) | 16212 ms — compare against the restart budget, never the warm gate |
-| Re-send the same `request_id` | same `history_id` — the retry is idempotent, history is not duplicated |
-| Same `request_id`, different audio | `request_conflict` |
-| Spool after delivery | audio and record both gone |
+Why not a fourth package: a new local package would have to be registered in
+`ios/PersonalFlow.xcodeproj/project.pbxproj`, which is frozen. `KeyboardCore` is already
+registered and already linked by the Keyboard target, so this direction cost **zero pbxproj
+churn**. The pbxproj was not touched in Phase 3B either.
 
-**Tests:** 21 Swift contract (was 9) + 32 KeyboardCore (was 13) + 31 AppCore (new) + 69
-Mac app + 213 daemon fast. All green. `scripts/smoke.sh` and `scripts/precommit.sh` both
-now run the AppCore suite.
+`KeyboardCoreExportTests` fails if the re-export is ever removed, so it cannot vanish
+quietly and take a dozen call sites with it.
 
-**Builds:** both iOS targets build clean for the simulator and for the device, and the
-device build is installed.
+## Verified working (Phase 3B)
 
-## Ten defects found by an independent reviewer — all fixed
+- **`scripts/verify-iphone-path.sh` — GREEN** after the move. Shipping `DictateClient` and
+  `DictationSpool`, from the Mac, against the real daemon over the real `tailscale serve`
+  proxy: pairing with a single-use code, an unpaired client refusing to send, a real-voice
+  fixture back as `"Sounds good. See you at seven."` at **100% word overlap in 1502 ms warm**
+  (asr 908 / polish 588), the same `request_id` returning the same `history_id`, a different
+  audio under the same id refused `request_conflict`, and the spool empty afterwards.
+- **Both signed binaries carry the shared Keychain group.** `codesign -d --entitlements`
+  on `Personal Flow.app` and on `PlugIns/PersonalFlowKeyboard.appex` both show
+  `keychain-access-groups = ["U68DJQ225F.com.anthony.personalflow.shared"]` and the App
+  Group. This is the strongest evidence obtainable without the phone in hand: the
+  entitlement survived signing on a free team.
+- **Tests:** 70 KeyboardCore (was 32) + 7 AppCore + 21 Swift contract + 69 Mac app + 213
+  daemon fast. All green. `scripts/precommit.sh` GREEN. `scripts/smoke.sh` green on every
+  check (the Mac path is untouched).
+- **Both iOS targets build clean** for simulator and device; the device build is installed.
+
+## What is NOT verified, and cannot be from here
+
+The microphone inside an extension, the shared Keychain read from the extension at runtime,
+and the keyboard itself all need the phone in a person's hands. `docs/CHECKLISTS.md` →
+"Phase 3B" is that walkthrough, ~8 minutes. Until it is run, the honest statement is "built,
+and everything provable from the Mac is proven".
+
+## How the Phase 3B pieces actually work
+
+**The keyboard makes exactly one upload attempt.** The plan's guardrail was "the keyboard
+extension never loads ML, never owns network retries". The first half is kept absolutely —
+no model ever runs in the extension. The second half was given up deliberately, because an
+extension that cannot upload cannot dictate without the app, which is the whole complaint.
+What survives is the *retry* half: a recording the keyboard could not deliver stays in
+`keyboard-spool/` in the shared container, in the same `DictationSpool` format the app
+already uses, and `SessionHost` drains both spools oldest-first when it next runs.
+
+**The consequence, stated plainly: offline dictation from the keyboard arrives later, not
+instantly.** The on-device `SpeechTranscriber` fallback is ML and therefore lives in the
+app. With the Mac unreachable the keyboard says the recording was saved, and the words turn
+up in History rather than in the field.
+
+**The token is a Keychain item in a shared access group, not a file.** Both binaries declare
+`$(AppIdentifierPrefix)com.anthony.personalflow.shared`. A shared access group is enforced
+by the signature on both binaries; a token file in the App Group container would be enforced
+by nothing. The migration off the Phase 3 app-private item writes the shared copy, reads it
+back, and only then deletes the old one — and it names the app-private group **explicitly**,
+because `SecItemDelete` with no access group deletes every match in every accessible group
+and would have destroyed the token it had just written.
+
+**The audio session ducks rather than stops.** `.playAndRecord` + `.duckOthers`, not
+`.record`: `.record` would kill a podcast mid-sentence and not bring it back. Not
+`.mixWithOthers` either — audio at full volume out of the speaker goes straight back into
+the microphone. The engine is stopped and the session deactivated after every dictation, so
+the orange indicator is lit while he speaks and not for as long as the keyboard is up.
+
+**`keyboard-state.json` exists because the app cannot ask iOS two things about its own
+extension**: whether Full Access is on (`hasFullAccess` is readable only from inside the
+extension) and whether the shared Keychain group actually works at runtime. The keyboard
+writes both down. That is what lets the "Finish setup" card tell "no Full Access" apart from
+"paired, but the keyboard cannot see it" — which reads to a person as "not paired" and is
+not the same problem at all.
+
+## Gotchas for the next session
+
+All Phase 0A/0B/1/2/3 gotchas still apply. New ones:
+
+- **`SecItemDelete` with no `kSecAttrAccessGroup` deletes across every accessible group.**
+  Once a binary declares more than one group, any Keychain query that does not name one is
+  a search across all of them. The credential migration names both groups explicitly for
+  exactly this reason.
+- **`AppGroup.Probe` has no public initialiser**, deliberately — the only honest way to get
+  one is to actually try the container. Anything needing to hold one before probing must
+  make it optional.
+- **`Section("Title") { … } footer: { … }` does not exist in SwiftUI.** A titled section
+  with a footer must be `Section { … } header: { … } footer: { … }`. The compiler's error
+  points at the string, not the footer.
+- **`swift test` on the Mac does not compile the keyboard's dictation code at all** — both
+  `KeyboardDictation` and `KeyboardRootView` are behind `#if os(iOS)` / `#if canImport(UIKit)`.
+  A green `swift test` proves nothing about them. Always also run
+  `xcodebuild build -scheme PersonalFlow -destination 'generic/platform=iOS Simulator'`.
+- **`KeyboardSession` is no longer on the dictation path** but is still in the package, and
+  `SessionHost` still implements the other side of its protocol. It is kept for the app's
+  own dictation and for a possible Command Mode on iPhone; if Phase 6 is dropped, delete it
+  then rather than letting it rot as scenery.
+
+## Phase 3 history (kept — its lessons still apply)
+
+### Ten defects found by an independent reviewer in Phase 3 — all fixed
 
 A fresh agent with a different rubric (iOS concurrency and lifecycle / can the wrong text
 reach the wrong field / battery and resources / do the docs lie / data loss) read the whole
@@ -130,20 +232,26 @@ writes and the `%09d` ordering; the token's handling end to end (Keychain only, 
 never in a URL, never in the App Group, never logged); `DictationSpool`'s locking; and
 `TypingBehavior`'s two rules.
 
-## What is NOT verified, and cannot be from here
+### How the Phase 3 pieces work — with one paragraph now WRONG
 
-The microphone, the App Group at runtime, and the keyboard itself need the phone in a
-person's hands. `docs/CHECKLISTS.md` → "Phase 3" is that walkthrough, ~12 minutes. Until it
-is run, the honest statement is "built, and everything provable from the Mac is proven".
+> **Superseded by Phase 3B.** The paragraph below is kept because it is the clearest
+> statement of the belief the whole Phase 3 iPhone design rested on, and because a reader
+> who finds it elsewhere in git history should be able to find the correction here. Its
+> second sentence — "a keyboard extension can neither record nor launch its container" — is
+> **false about recording**. A keyboard extension with Full Access records perfectly well.
+> There is no session and no arming step any more. Everything else in this Phase 3 section
+> is still accurate and still describes the app's own dictation path.
 
-## How the Phase 3 pieces actually work
-
-**A session is armed by opening the app, and only by that.** iOS refuses to let a suspended
+~~**A session is armed by opening the app, and only by that.** iOS refuses to let a suspended
 app start an audio session, and a keyboard extension can neither record nor launch its
 container. So `SessionHost.startSession()` checks it is actually foreground-active and
 refuses otherwise. Once the engine is running it keeps running in the background (the
 `audio` background mode), which is what makes all-day keyboard dictation possible from one
-app-open. It ends after 30 unused minutes so the microphone is not held open in his pocket.
+app-open. It ends after 30 unused minutes so the microphone is not held open in his pocket.~~
+
+The `SessionHost` session still exists and still works — it is what the **app's own** dictate
+button uses, and the `audio` background mode is still why a long app-side recording survives
+the screen going off. It is simply no longer on the keyboard's path.
 
 **The engine stays warm between dictations.** Activating a session and starting an engine
 costs a few hundred milliseconds; paying that per mic tap is the difference between instant
@@ -178,9 +286,7 @@ and polish catch up. Assets are re-checked on every use — `AssetInventory` can
 sent as `X-Device-Token`, never in a URL, and never written to the App Group container the
 keyboard can read. The keyboard has no network path at all.
 
-## Gotchas for the next session
-
-All Phase 0A/0B/1/2 gotchas still apply. New ones:
+### Phase 3 gotchas — all still true
 
 - **`@Sendable` on an audio tap closure is not enough on its own.** Capturing `self` — a
   `@MainActor` class — inside it re-introduces the exact Phase 0B `EXC_BREAKPOINT` crash,
@@ -200,7 +306,7 @@ All Phase 0A/0B/1/2 gotchas still apply. New ones:
 - **Build the Xcode project with `-scheme PersonalFlow`, never `-target`** (Phase 0B note,
   still true): with `-target` the local packages cannot see each other's modules.
 
-## Contracts
+### Phase 3 contract amendments
 
 `docs/CONTRACTS.md` v1 with Phase 3's amendments, all additive, all in the file:
 1. The result payload's `state` values are pinned: `recording` → `uploading` → terminal,
@@ -212,7 +318,7 @@ All Phase 0A/0B/1/2 gotchas still apply. New ones:
 No frozen field changed meaning. The golden fixtures in `contracts/fixtures/` are untouched
 and all three runtimes still validate against them.
 
-## Deviations from plan
+### Phase 3 deviations from plan
 
 - **The checkpoint ladder was not run as eight separate device installs.** The plan says no
   code for rung N+1 until rung N is verified on the physical phone. Rungs 1–5 of the ladder
@@ -232,18 +338,37 @@ and all three runtimes still validate against them.
   `scripts/verify-iphone-path.sh`. Xcode links only the AppCore library product, so it never
   reaches the phone.
 
+## Deviations from plan (Phase 3B)
+
+- **`KeyboardCore` holds app code now, and `AppCore` depends on it.** The plan's skeleton
+  names KeyboardCore as the keyboard's local package. Inverting the dependency was the only
+  way to share the dictation client with the extension without registering a fourth local
+  package in the frozen pbxproj. Said plainly because the names now under-describe what is
+  in them.
+- **The `,` and `.` keys were removed from the letters plane**, per the Phase 3B plan. This
+  reverses a Phase 3 review fix. The plan's stated reason — "neither iOS's stock keyboard
+  nor the reference has them" — is wrong about iOS's stock keyboard, which does have both.
+  It was implemented as written because it is Anthony's recorded instruction and it matches
+  the reference he asked to match; the cost is that a comma is now a trip to `123`, since
+  the double-space shortcut only ever produces a full stop. One line puts them back.
+- **The checkpoint ladder was again not run as separate device installs**, for the same
+  reason Phase 3 gave: what is genuinely device-only is one walkthrough. Each rung had a
+  build gate and a test gate, and the whole upload path was re-verified from the Mac against
+  the real daemon before the single install.
+- **The Phase 2 and Phase 3 walkthroughs are superseded** by the Phase 3B one rather than
+  being run first. Their step 1 was pairing, which is already done and now migrated.
+
 ## Next phase entry
 
-- Current: **Phase 4 (Command Mode on the Mac)** in a fresh chat — but Anthony's Phase 3
-  walkthrough should be run first, because it is what closes this phase.
+- Current: **Phase 4 (Command Mode on the Mac)** in a fresh chat — but Anthony's Phase 3B
+  walkthrough (`docs/CHECKLISTS.md` → "Phase 3B", ~8 minutes) should be run first, because
+  it is what closes this phase and earns `phase-3B-good`.
 - **DO-NOT-TOUCH in Phase 4:** `ios/` is read-only. `daemon/` gains `/api/command` and that
   is a contract amendment in the same commit as the fixtures. `contracts/` and
-  `docs/CONTRACTS.md` are additive-only.
-  `ios/PersonalFlow.xcodeproj/project.pbxproj` is still frozen — it was not touched in
-  Phase 3, and the file-system-synchronised groups are why adding six source files needed no
-  project edit.
+  `docs/CONTRACTS.md` are additive-only. `ios/PersonalFlow.xcodeproj/project.pbxproj` is
+  still frozen — it was not touched in Phase 3 or Phase 3B.
 - **Hotkey pairing to respect in Phase 4:** paste-last is **double-tap Right Option**, and
   Command Mode is planned as **hold Right Option**. They coexist by construction
   (`DoubleTapDetector` refuses to treat a hold as the first tap) — do not re-bind blind.
 - **Due now, from 0B:** re-verify the 7-day profile reset on or after **2026-08-12** with
-  `scripts/phone-gates.sh --reinstall`.
+  `scripts/phone-gates.sh --reinstall`. The profiles in use today expire that day.

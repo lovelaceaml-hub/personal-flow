@@ -4,9 +4,9 @@
 
 - **Website:** **LIVE on this Mac** — history, dictionary, snippets, phone pairing and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
 - **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
-- **iPhone keyboard:** the **Personal Flow** app is installed on Anthony's iPhone — open it, tap **Start a session**, then dictate straight into any app from the keyboard's mic key
+- **iPhone keyboard:** installed on Anthony's iPhone — switch to the **Personal Flow** keyboard in any app, tap **Start**, speak, tap **Done**. No app to open, nothing to keep running
 - **iPhone browser:** [https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone) — tap, speak, tap; pair it once from the Phone tab (tailnet only, needs Tailscale on)
-- **Status:** **Working on the Mac, from the iPhone browser, and from the iPhone keyboard** — Phase 3 built 2026-08-06 and installed on the phone; its Mac-provable half is verified against the real service (`scripts/verify-iphone-path.sh`, warm 1.8 s end to end). Waiting on Anthony: the ~6-minute [Phase 2 phone setup](docs/CHECKLISTS.md#phase-2--anthonys-phone-setup-about-6-minutes-all-on-the-iphone) and the ~12-minute [Phase 3 iPhone walkthrough](docs/CHECKLISTS.md#phase-3--anthonys-iphone-walkthrough-about-12-minutes-all-on-the-iphone). Next: Phase 4 (Command Mode on the Mac)
+- **Status:** **Working on the Mac, from the iPhone browser, and from the iPhone keyboard on its own** — Phase 3B built and installed on the phone 2026-08-06; the keyboard now records and uploads without the app (the session step is gone). Everything provable from the Mac is verified against the real service (`scripts/verify-iphone-path.sh`, warm 1.5 s end to end). Waiting on Anthony: the ~8-minute [Phase 3B walkthrough](docs/CHECKLISTS.md#phase-3b--the-keyboard-on-its-own-about-8-minutes-all-on-the-iphone), which supersedes the Phase 2 and Phase 3 ones. Next: Phase 4 (Command Mode on the Mac)
 - **Docs:**
   - [User Manual](docs/USER-MANUAL.md) — how to use it
   - [Setup Guide](docs/SETUP-GUIDE.md) — how to install or run it

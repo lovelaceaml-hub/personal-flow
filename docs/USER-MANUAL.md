@@ -182,26 +182,29 @@ close the page first; the recording is only held while the page is open.)
 This is the one that removes the copying and pasting: dictate **straight into whatever app
 you are typing in** — Messages, Mail, Notes, anything.
 
-**First time only** (about 12 minutes — the full steps are in
-[Checklists](CHECKLISTS.md#phase-3--anthonys-iphone-walkthrough-about-12-minutes-all-on-the-iphone)):
+**First time only** (about 8 minutes — the full steps are in
+[Checklists](CHECKLISTS.md#phase-3b--the-keyboard-on-its-own-about-8-minutes-all-on-the-iphone)):
 open the **Personal Flow app** on the phone, pair it with the six-digit code from the Mac's
 **Phone** tab, then Settings → General → Keyboard → Keyboards → **Add New Keyboard… →
 Personal Flow**, and turn on **Allow Full Access**.
 
 ### Every time you want to dictate
 
-1. Open **Personal Flow** and tap **Start a session**.
-2. Go to any app. Switch to the Personal Flow keyboard with the globe key.
-3. Tap the **microphone key**, speak, tap it again. The text types itself in.
+1. In any app, switch to the Personal Flow keyboard with the globe key.
+2. Tap **Start** — the white button above the letters.
+3. Speak. Tap **Done**. The text types itself in.
 
-**Why you have to open the app first.** iOS will not let an app start listening unless it
-is on screen — that is a rule of the operating system, not something that can be worked
-around. Once a session is running it keeps going in the background, even with the screen
-off, so you only do this once and then dictate all day. A session ends by itself after 30
-unused minutes so it is not holding the microphone open in your pocket.
+That is all of it. **You do not open the app first.** There is no session to start and
+nothing to keep alive; the keyboard records and sends on its own, and the app can be
+completely closed.
 
-When the session has ended, the keyboard says **"Open Personal Flow to start a session"**
-instead of quietly doing nothing.
+While you are speaking, the keys are replaced by a panel that says **Listening**, names the
+microphone it is using, and shows the sound level so you can see it is hearing you. **✕**
+throws the dictation away; **Done** sends it.
+
+The orange microphone dot in the status bar goes out the moment you tap Done — the keyboard
+holds the microphone only while you are actually speaking. If music or a podcast is
+playing, it dips while you dictate and comes back by itself.
 
 ### What the keyboard does besides dictate
 
@@ -221,7 +224,14 @@ appearing in the wrong message a minute later would be much worse than one extra
 
 ### When the Mac is not reachable
 
-The phone writes the text out itself and labels it **"Written on this iPhone"**. That
+**From the keyboard**, it tells you it could not reach the Mac and that the recording was
+**saved**. Open Personal Flow when you are back on the network and it sends it — the words
+land in your History rather than in the field you were typing in. The keyboard never runs a
+speech model itself; that is a deliberate rule, because a model inside a keyboard gets shut
+down by iOS mid-sentence.
+
+**From the app's own dictate button**, the phone writes the text out itself and labels it
+**"Written on this iPhone"**. That
 version has no dictionary, no snippets and no cleanup — it is the rough one. The recording
 stays on the phone, and the moment the Mac is reachable it is sent over properly and lands
 in your history. Nothing is ever lost: **"Waiting for the Mac"** in the app tells you how
