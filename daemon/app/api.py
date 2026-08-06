@@ -1,0 +1,459 @@
+"""HTTP surface. FastAPI, one uvicorn worker, no import-time model loads.
+
+The centrepiece is the **deadline valve** in `/api/dictate`:
+
+    ASR always runs to completion. The polish deadline starts at `raw_ready` (ASR
+    completion), not at request start, so a two-minute dictation still gets polished.
+    If polish has not finished within `polish_deadline_ms`, we stop WAITING and return
+    the vocab-corrected raw text — but the polish job keeps running and lands in history
+    as a variant. Pasted text is never auto-replaced.
+
+That last sentence is why the valve is a wait timeout and not a job timeout. Killing the
+job at the deadline would be easier and would lose the polish Anthony was promised.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+import uuid
+from pathlib import Path
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .asr import resolved_revisions
+from .config import CONFIG, resolve_ffmpeg
+from .consumer import Consumer
+from .db import Database
+from .errors import PFError
+from .history import KIND_CLAUDE, KIND_LOCAL, KIND_RAW, History
+from .prompts import should_skip_polish
+from .queue import JobQueue, priority_for
+from .settings import Settings
+
+log = logging.getLogger("personal-flow.api")
+
+VALID_SOURCES = {"mac", "iphone_app", "iphone_keyboard", "shortcut", "web"}
+# How long the API will wait for transcription before telling the client it failed. The
+# consumer's own watchdog exits the process well before this, so hitting it means the
+# request sat behind a lot of queued work.
+ASR_WAIT_S = 300.0
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+
+def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> FastAPI:
+    config = CONFIG if data_dir is None else CONFIG.__class__(
+        data_dir=Path(data_dir), port=CONFIG.port, dev=CONFIG.dev
+    )
+    config.ensure_dirs()
+
+    db = Database(config.db_path)
+    queue = JobQueue(db)
+    settings = Settings(db)
+    history = History(db)
+    consumer = Consumer(db, queue)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if start_consumer and not consumer.is_alive():
+            consumer.start()
+        yield
+        consumer.stop()
+
+    app = FastAPI(title="Personal Flow", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.config = config
+    app.state.db = db
+    app.state.queue = queue
+    app.state.settings = settings
+    app.state.history = history
+    app.state.consumer = consumer
+    app.state.started_at = time.time()
+
+    @app.exception_handler(PFError)
+    def _pf_error(_request: Request, exc: PFError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content=exc.body())
+
+    # -- auth --------------------------------------------------------------
+
+    def require_device(request: Request) -> None:
+        """Loopback is exempt; anything arriving through tailscale serve is not.
+
+        tailscale serve always sets X-Forwarded-For, so its presence is the signal that
+        this request came from off-machine. The token is a header, never a URL parameter,
+        and only its hash is stored.
+        """
+        if "x-forwarded-for" not in request.headers:
+            return
+        token = request.headers.get("x-device-token", "")
+        if not token:
+            raise PFError("unauthorized")
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        row = db.conn.execute(
+            "SELECT id FROM devices WHERE token_hash = ?", (digest,)
+        ).fetchone()
+        if row is None:
+            raise PFError("unauthorized")
+        with db.write() as conn:
+            conn.execute("UPDATE devices SET last_seen = ? WHERE id = ?", (time.time(), row["id"]))
+
+    # -- dictation ---------------------------------------------------------
+
+    @app.post("/api/dictate")
+    def dictate(
+        request: Request,
+        # Every field is optional at the framework level and validated by hand, because
+        # FastAPI's own 422 body does not match our frozen error contract.
+        audio: UploadFile | None = File(None),
+        request_id: str | None = Form(None),
+        source: str | None = Form(None),
+        polish: str = Form("auto"),
+        polish_deadline_ms: str | None = Form(None),
+    ) -> JSONResponse:
+        require_device(request)
+        request_id = _validate_uuid(request_id)
+        if source not in VALID_SOURCES:
+            raise PFError("invalid_request", request_id=request_id,
+                          message=f"source must be one of {', '.join(sorted(VALID_SOURCES))}.")
+        if polish not in {"auto", "off"}:
+            raise PFError("invalid_request", request_id=request_id,
+                          message="polish must be 'auto' or 'off'.")
+        if polish_deadline_ms is not None:
+            try:
+                polish_deadline_ms = int(polish_deadline_ms)  # type: ignore[assignment]
+            except ValueError:
+                raise PFError("invalid_request", request_id=request_id,
+                              message="polish_deadline_ms must be a whole number.") from None
+        if audio is None:
+            raise PFError("invalid_request", request_id=request_id, message="audio is required.")
+
+        payload = audio.file.read()
+        if not payload:
+            raise PFError("audio_corrupt", request_id=request_id)
+        digest = hashlib.sha256(payload).hexdigest()
+
+        existing = history.by_request(request_id)
+        if existing is not None:
+            # Idempotency: same audio -> the original's current state; different audio is
+            # a client bug we must not silently accept.
+            if existing["audio_sha256"] != digest:
+                raise PFError("request_conflict", request_id=request_id)
+            return JSONResponse(_state_response(history, request_id))
+
+        profile_id = str(settings.get("profile_default"))
+        suffix = Path(audio.filename or "audio.wav").suffix or ".wav"
+        audio_path = config.recordings_dir / f"{request_id}{suffix}"
+        audio_path.write_bytes(payload)
+
+        dictation_id = history.create(
+            request_id=request_id,
+            source=source,
+            profile_id=profile_id,
+            audio_sha256=digest,
+            audio_path=str(audio_path),
+            audio_seconds=None,
+        )
+
+        started = time.perf_counter()
+        asr_job = queue.submit(
+            request_id=request_id,
+            stage="asr",
+            priority=priority_for(source, "asr"),
+            input_ref=str(audio_path),
+        )
+        state, result, error = queue.wait_for_job(asr_job.job_id, ASR_WAIT_S)
+        if state != "done" or result is None:
+            raise PFError(error or "asr_failure", request_id=request_id)
+
+        raw_ready = time.perf_counter()
+        queue_wait_ms = _queue_wait_ms(queue, asr_job.job_id)
+        timings = {
+            "queue_wait": queue_wait_ms,
+            "asr": int(result["asr_ms"]),
+            "vocab": int(result["vocab_ms"]),
+            "polish": 0,
+            "total": 0,
+        }
+        fallback_text = result["fallback_text"]
+
+        skip_reason = None
+        if polish == "off":
+            skip_reason = "disabled"
+        elif not settings.get("polish_enabled"):
+            skip_reason = "disabled"
+        else:
+            skip_reason = should_skip_polish(fallback_text)
+
+        if skip_reason is not None:
+            return _finish(
+                history, dictation_id, request_id, fallback_text, result,
+                polished=False, reason=skip_reason, polish_model=None, timings=timings,
+                started=started,
+            )
+
+        polish_job = queue.submit(
+            request_id=request_id,
+            stage="polish_local",
+            priority=priority_for(source, "polish_local"),
+            input_ref=json.dumps(
+                {"dictation_id": dictation_id, "text": fallback_text, "profile_id": profile_id}
+            ),
+        )
+        history.set_state(dictation_id, "polishing")
+
+        deadline_ms = (
+            int(settings.get("polish_deadline_ms"))
+            if polish_deadline_ms is None
+            else int(polish_deadline_ms)
+        )
+        # 0 means "wait for it" (the phone/web default) — there is no cursor blinking.
+        wait_s = ASR_WAIT_S if deadline_ms == 0 else deadline_ms / 1000.0
+        pstate, presult, perror = queue.wait_for_job(polish_job.job_id, wait_s)
+        timings["polish"] = round((time.perf_counter() - raw_ready) * 1000)
+
+        if pstate == "done" and presult is not None:
+            return _finish(
+                history, dictation_id, request_id, presult["text"], result,
+                polished=True, reason=None, polish_model=presult.get("polish_model"),
+                timings=timings, started=started,
+            )
+
+        # Deadline missed, or polish failed. Either way the client pastes the fallback and
+        # the job (if still running) finishes into history on its own.
+        reason = "deadline" if pstate in {"queued", "running"} else "worker_error"
+        if pstate == "failed" and perror in {"polish_timeout", "polish_failed", "worker_crashed"}:
+            reason = "worker_error"
+        return _finish(
+            history, dictation_id, request_id, fallback_text, result,
+            polished=False, reason=reason, polish_model=None, timings=timings, started=started,
+        )
+
+    @app.get("/api/dictations/{request_id}")
+    def get_dictation(request: Request, request_id: str) -> JSONResponse:
+        require_device(request)
+        return JSONResponse(_state_response(history, _validate_uuid(request_id)))
+
+    @app.post("/api/dictations/{request_id}/cancel")
+    def cancel_dictation(request: Request, request_id: str) -> dict:
+        require_device(request)
+        request_id = _validate_uuid(request_id)
+        record = history.by_request(request_id)
+        if record is None:
+            raise PFError("not_found", request_id=request_id)
+        cancelled = queue.cancel_request(request_id)
+        history.set_state(record["id"], "cancelled", error_code="cancelled")
+        return {"request_id": request_id, "cancelled_jobs": cancelled}
+
+    @app.post("/api/repolish")
+    def repolish(request: Request, body: dict) -> dict:
+        """The only cloud path in the product, and only on an explicit press."""
+        require_device(request)
+        history_id = int(body.get("history_id", 0))
+        engine = str(body.get("engine", "claude"))
+        if engine != "claude":
+            raise PFError("invalid_request", message="engine must be 'claude'.")
+        record = history.by_id(history_id)
+        if record is None:
+            raise PFError("not_found")
+        source_variant = history.variant(history_id, KIND_LOCAL) or history.variant(history_id, KIND_RAW)
+        if source_variant is None:
+            raise PFError("not_found", message="That dictation has no text to re-polish.")
+
+        job = queue.submit(
+            request_id=record["request_id"],
+            stage="repolish",
+            priority=priority_for(record["source"], "repolish"),
+            input_ref=json.dumps({"dictation_id": history_id, "text": source_variant["text"]}),
+        )
+        state, result, error = queue.wait_for_job(job.job_id, 180.0)
+        if state != "done" or result is None:
+            raise PFError(error or "polish_failed", request_id=record["request_id"])
+        return {"history_id": history_id, "kind": KIND_CLAUDE, "text": result["text"]}
+
+    # -- history / settings / vocabulary -----------------------------------
+
+    @app.get("/api/history")
+    def get_history(request: Request, limit: int = 50, offset: int = 0) -> dict:
+        require_device(request)
+        return {"items": history.recent(limit=limit, offset=offset)}
+
+    @app.get("/api/history/last")
+    def get_last(request: Request) -> dict:
+        """Backs the paste-last-dictation hotkey in the Mac app."""
+        require_device(request)
+        record = history.latest_delivered()
+        if record is None:
+            raise PFError("not_found", message="Nothing has been dictated yet.")
+        return {
+            "history_id": record["id"],
+            "request_id": record["request_id"],
+            "text": record["delivered_text"],
+            "polished": bool(record["delivered_polished"]),
+        }
+
+    @app.delete("/api/history/{history_id}")
+    def delete_history(request: Request, history_id: int) -> dict:
+        require_device(request)
+        if not history.delete(history_id):
+            raise PFError("not_found")
+        return {"deleted": history_id}
+
+    @app.get("/api/settings")
+    def get_settings(request: Request) -> dict:
+        require_device(request)
+        return settings.all()
+
+    @app.put("/api/settings")
+    def put_settings(request: Request, body: dict) -> dict:
+        require_device(request)
+        settings.update(body)
+        return settings.all()
+
+    @app.get("/api/vocabulary")
+    def get_vocabulary(request: Request) -> dict:
+        require_device(request)
+        rows = db.conn.execute("SELECT * FROM vocabulary ORDER BY id DESC").fetchall()
+        return {"items": [dict(row) for row in rows]}
+
+    @app.post("/api/vocabulary")
+    def add_vocabulary(request: Request, body: dict) -> dict:
+        require_device(request)
+        wrong = str(body.get("wrong", "")).strip()
+        correct = str(body.get("correct", "")).strip()
+        profile_id = str(body.get("profile_id", "general")).strip() or "general"
+        if not wrong or not correct:
+            raise PFError("invalid_request", message="Both the misheard text and the correction are required.")
+        with db.write() as conn:
+            conn.execute(
+                "INSERT INTO vocabulary(wrong, correct, profile_id, enabled, created_at) "
+                "VALUES (?, ?, ?, 1, ?) "
+                "ON CONFLICT(profile_id, wrong) DO UPDATE SET correct = excluded.correct, enabled = 1",
+                (wrong, correct, profile_id, time.time()),
+            )
+        return {"wrong": wrong, "correct": correct, "profile_id": profile_id}
+
+    @app.delete("/api/vocabulary/{entry_id}")
+    def delete_vocabulary(request: Request, entry_id: int) -> dict:
+        require_device(request)
+        with db.write() as conn:
+            deleted = conn.execute("DELETE FROM vocabulary WHERE id = ?", (entry_id,)).rowcount
+        if not deleted:
+            raise PFError("not_found")
+        return {"deleted": entry_id}
+
+    # -- health ------------------------------------------------------------
+
+    @app.get("/api/health")
+    def health() -> dict:
+        ffmpeg = resolve_ffmpeg()
+        revisions = resolved_revisions()
+        return {
+            "ok": all(entry["present"] for entry in revisions.values()) and bool(ffmpeg),
+            "uptime_s": round(time.time() - app.state.started_at, 1),
+            "port": config.port,
+            "dev": config.dev,
+            "data_dir": str(config.data_dir),
+            "ffmpeg": {"path": ffmpeg, "exists": bool(ffmpeg and Path(ffmpeg).exists())},
+            "models": revisions,
+            "queue": queue.snapshot(),
+            "consumer": consumer.status(),
+            "settings": settings.all(),
+        }
+
+    # -- web UI ------------------------------------------------------------
+
+    if WEB_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+        @app.get("/")
+        def index() -> FileResponse:
+            return FileResponse(WEB_DIR / "index.html")
+
+    return app
+
+
+# -- helpers ----------------------------------------------------------------
+
+
+def _validate_uuid(value: str | None) -> str:
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, AttributeError, TypeError):
+        raise PFError("invalid_request", message="request_id must be a UUID.") from None
+
+
+def _queue_wait_ms(queue: JobQueue, job_id: str) -> int:
+    row = queue.db.conn.execute(
+        "SELECT created_at, started_at FROM jobs WHERE job_id = ?", (job_id,)
+    ).fetchone()
+    if row is None or row["started_at"] is None:
+        return 0
+    return max(0, round((row["started_at"] - row["created_at"]) * 1000))
+
+
+def _finish(
+    history: History,
+    dictation_id: int,
+    request_id: str,
+    text: str,
+    asr_result: dict,
+    *,
+    polished: bool,
+    reason: str | None,
+    polish_model: str | None,
+    timings: dict[str, int],
+    started: float,
+) -> JSONResponse:
+    timings["total"] = round((time.perf_counter() - started) * 1000)
+    history.mark_delivered(dictation_id, text, polished=polished)
+    history.set_timings(dictation_id, timings)
+    if not polished:
+        history.set_state(dictation_id, "raw_ready" if reason == "deadline" else "done",
+                          polish_skipped_reason=reason)
+    else:
+        history.set_state(dictation_id, "done", polish_model=polish_model,
+                          polish_skipped_reason=None)
+    return JSONResponse(
+        {
+            "request_id": request_id,
+            "text": text,
+            "raw_text": asr_result["raw_text"],
+            "polished": polished,
+            "polish_skipped_reason": reason,
+            "asr_model": asr_result["asr_model"],
+            "polish_model": polish_model,
+            "timings_ms": timings,
+            "history_id": dictation_id,
+        }
+    )
+
+
+def _state_response(history: History, request_id: str) -> dict:
+    record = history.by_request(request_id)
+    if record is None:
+        raise PFError("not_found", request_id=request_id)
+    variants = history.variants(record["id"])
+    best = None
+    for kind in (KIND_CLAUDE, KIND_LOCAL, KIND_RAW):
+        match = [v for v in variants if v["kind"] == kind]
+        if match:
+            best = match[-1]
+            break
+    return {
+        "request_id": request_id,
+        "text": record["delivered_text"] or (best["text"] if best else None),
+        "raw_text": next((v["text"] for v in variants if v["kind"] == KIND_RAW), None),
+        "polished": bool(record["delivered_polished"]),
+        "polish_skipped_reason": record["polish_skipped_reason"],
+        "asr_model": record["asr_model"],
+        "polish_model": record["polish_model"],
+        "timings_ms": json.loads(record["timings_json"]) if record["timings_json"] else None,
+        "history_id": record["id"],
+        "state": record["state"],
+        "variants": [{"kind": v["kind"], "text": v["text"], "model": v["model"]} for v in variants],
+    }

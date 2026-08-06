@@ -1,0 +1,320 @@
+"""The single consumer thread. Exactly one of these exists, and it owns all MLX work.
+
+Why one: MLX on this machine is not safely concurrent, and two transcriptions racing for
+Metal memory is how you turn a 950 ms job into a 27 s job (Phase 0A). Every stage — ASR,
+local polish, Claude re-polish — is a queue job, and this thread runs them one at a time
+in priority order.
+
+Two hard behaviours worth calling out:
+
+- **Stuck ASR exits the process.** Parakeet runs in-process, so if a transcription wedges
+  inside a Metal kernel there is no way to cancel it from Python. A watchdog thread
+  notices and `os._exit`s; launchd restarts the daemon within seconds and `queue.recover()`
+  re-queues the abandoned job. Deliberately blunt, and honest about it.
+- **Idle unload needs both queues verifiably empty.** `queue.idle_seconds()` returns 0.0
+  whenever anything is queued or running, so a job arriving mid-idle simply prevents the
+  unload; a job arriving mid-*unload* waits for the reload because it cannot be claimed
+  until this thread comes back round the loop.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from .asr import ASREngine
+from .audio import decode_to_wav16k, wav_duration_seconds
+from .config import CONFIG
+from .db import Database
+from .errors import PFError
+from .history import KIND_CLAUDE, KIND_LOCAL, KIND_RAW, History
+from .polish import PolishSupervisor
+from .prompts import clean_model_output, should_skip_polish
+from .queue import JobQueue
+from .settings import Settings
+from .vocab import VocabPair, apply_vocabulary, deterministic_pass, vocabulary_hint
+
+# A transcription that has not returned in this long is wedged, not slow: the longest
+# measured real transcription on this machine was ~6 s (whisper, 40 s clip).
+ASR_HARD_TIMEOUT_S = 180.0
+EXIT_STUCK_ASR = 87
+
+log = __import__("logging").getLogger("personal-flow.consumer")
+
+
+def load_vocabulary(db: Database, profile_id: str) -> list[VocabPair]:
+    rows = db.conn.execute(
+        "SELECT wrong, correct FROM vocabulary WHERE enabled = 1 AND profile_id IN ('general', ?)",
+        (profile_id,),
+    ).fetchall()
+    return [VocabPair(row["wrong"], row["correct"]) for row in rows]
+
+
+class Consumer(threading.Thread):
+    def __init__(self, db: Database, queue: JobQueue) -> None:
+        super().__init__(name="mlx-consumer", daemon=True)
+        self.db = db
+        self.queue = queue
+        self.settings = Settings(db)
+        self.history = History(db)
+        self.asr = ASREngine()
+        self.polisher = PolishSupervisor()
+        self._stop = threading.Event()
+        # Watchdog state, written here and read by the watchdog thread.
+        self._asr_started_at: float | None = None
+        self._asr_job_id: str | None = None
+        self._last_prune = 0.0
+
+    # -- lifecycle ---------------------------------------------------------
+
+    def stop(self) -> None:
+        self._stop.set()
+        self.queue.poke()
+        self.polisher.kill()
+
+    def run(self) -> None:
+        threading.Thread(target=self._watchdog, name="asr-watchdog", daemon=True).start()
+        recovered = self.queue.recover()
+        if recovered["requeued"] or recovered["failed"]:
+            log.warning("restart recovery: %s", recovered)
+
+        while not self._stop.is_set():
+            job = self.queue.next()
+            if job is None:
+                self._maybe_idle_unload()
+                self._maybe_prune()
+                self.queue.wait_for_work(timeout=1.0)
+                continue
+            try:
+                self._run_job(job)
+            except PFError as exc:
+                retry = exc.code in {"worker_crashed", "busy_timeout"}
+                self.queue.fail(job.job_id, exc.code, retry=retry)
+                self._record_job_failure(job, exc.code)
+            except Exception:  # noqa: BLE001 — a consumer crash must not take the daemon down
+                log.exception("job %s (%s) failed unexpectedly", job.job_id, job.stage)
+                self.queue.fail(job.job_id, "worker_crashed", retry=True)
+                self._record_job_failure(job, "worker_crashed")
+
+    def _watchdog(self) -> None:
+        while not self._stop.is_set():
+            time.sleep(5.0)
+            started = self._asr_started_at
+            if started is None:
+                continue
+            if time.monotonic() - started > ASR_HARD_TIMEOUT_S:
+                log.error(
+                    "ASR job %s wedged past %.0fs — exiting so launchd can restart us",
+                    self._asr_job_id, ASR_HARD_TIMEOUT_S,
+                )
+                os._exit(EXIT_STUCK_ASR)
+
+    # -- stages ------------------------------------------------------------
+
+    def _run_job(self, job) -> None:
+        if job.stage == "asr":
+            self._run_asr(job)
+        elif job.stage == "polish_local":
+            self._run_polish(job)
+        elif job.stage == "repolish":
+            self._run_repolish(job)
+        else:  # unreachable: submit() validates the stage
+            self.queue.fail(job.job_id, "invalid_request")
+
+    def _run_asr(self, job) -> None:
+        record = self.history.by_request(job.request_id)
+        if record is None:
+            self.queue.fail(job.job_id, "invalid_request")
+            return
+        profile_id = record["profile_id"]
+        source = Path(job.input_ref)
+
+        self.history.set_state(record["id"], "transcribing")
+        primary = job.model_key or str(self.settings.get("asr_primary"))
+        started = time.perf_counter()
+        self._asr_started_at = time.monotonic()
+        self._asr_job_id = job.job_id
+        try:
+            wav = decode_to_wav16k(
+                source,
+                CONFIG.recordings_dir / f"{job.request_id}-16k.wav",
+                request_id=job.request_id,
+            )
+            duration = wav_duration_seconds(wav)
+            max_seconds = int(self.settings.get("max_audio_seconds"))
+            if duration is not None and duration > max_seconds:
+                raise PFError("audio_too_long", request_id=job.request_id)
+            raw_text = self.asr.transcribe(wav, primary, request_id=job.request_id)
+        finally:
+            self._asr_started_at = None
+            self._asr_job_id = None
+            if (converted := CONFIG.recordings_dir / f"{job.request_id}-16k.wav").exists() \
+                    and converted != source:
+                converted.unlink(missing_ok=True)
+        asr_ms = round((time.perf_counter() - started) * 1000)
+
+        vocab_started = time.perf_counter()
+        pairs = load_vocabulary(self.db, profile_id)
+        fallback_text = deterministic_pass(raw_text, pairs)
+        vocab_ms = round((time.perf_counter() - vocab_started) * 1000)
+
+        accepted = self.queue.succeed(
+            job.job_id,
+            {
+                "raw_text": raw_text,
+                "fallback_text": fallback_text,
+                "asr_model": primary,
+                "asr_ms": asr_ms,
+                "vocab_ms": vocab_ms,
+                "audio_seconds": duration,
+            },
+        )
+        if not accepted:
+            return  # cancelled mid-flight: the result is discarded, nothing is written
+
+        self.history.add_variant(record["id"], KIND_RAW, raw_text, model=primary)
+        self.history.set_state(
+            record["id"], "raw_ready", asr_model=primary, audio_seconds=duration
+        )
+        # The recording did its job; the contract says it goes now.
+        self.history.discard_audio(record["id"])
+
+    def _run_polish(self, job) -> None:
+        payload = json.loads(job.input_ref)
+        dictation_id = int(payload["dictation_id"])
+        text = payload["text"]
+        profile_id = payload.get("profile_id", "general")
+
+        pairs = load_vocabulary(self.db, profile_id)
+        model_key = job.model_key or self._tier_for(text)
+        max_tokens = int(
+            self.settings.get(
+                "polish_max_tokens_long"
+                if model_key == str(self.settings.get("polish_long"))
+                else "polish_max_tokens_short"
+            )
+        )
+        result = self.polisher.polish(
+            job_id=job.job_id,
+            text=text,
+            model_key=model_key,
+            max_new_tokens=max_tokens,
+            vocabulary_hint=vocabulary_hint(pairs),
+            profile_id=profile_id,
+            request_id=job.request_id,
+        )
+        # Belt and braces: re-run the vocabulary pass over the model's output so a model
+        # that "corrected" a proper noun back to a common word cannot win. Idempotent.
+        polished = apply_vocabulary(clean_model_output(result.text, fallback=text), pairs)
+
+        if not self.queue.succeed(
+            job.job_id,
+            {"text": polished, "polish_model": model_key, "polish_ms": result.generation_ms},
+        ):
+            return
+        self.history.add_variant(dictation_id, KIND_LOCAL, polished, model=model_key)
+        self.history.set_state(dictation_id, "done", polish_model=model_key)
+
+    def _run_repolish(self, job) -> None:
+        """The ONLY path that leaves this Mac, and only because Anthony pressed a button.
+
+        Runs the `claude` CLI with an empty working directory and a stripped environment
+        so no project instructions, skills, or MCP servers can rewrite the request — a
+        lesson carried over from personal-plaud, where a templated run came back as chat.
+        """
+        payload = json.loads(job.input_ref)
+        dictation_id = int(payload["dictation_id"])
+        text = payload["text"]
+
+        from .prompts import SYSTEM_PROMPT
+
+        claude = Path.home() / ".local" / "bin" / "claude"
+        if not claude.exists():
+            raise PFError("polish_failed", request_id=job.request_id,
+                          message="The claude command isn't installed on this Mac.")
+        try:
+            proc = subprocess.run(
+                [str(claude), "-p", "--model", "claude-sonnet-5", f"{SYSTEM_PROMPT}\n\n---\n\n{text}"],
+                cwd="/tmp",
+                capture_output=True,
+                text=True,
+                timeout=120,
+                env={
+                    "PATH": "/usr/bin:/bin:/usr/local/bin",
+                    "HOME": os.environ.get("HOME", str(Path.home())),
+                    "CLAUDE_DISABLE_PROJECT_CONFIG": "1",
+                },
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise PFError("polish_timeout", request_id=job.request_id) from exc
+        if proc.returncode != 0 or not proc.stdout.strip():
+            raise PFError("polish_failed", request_id=job.request_id)
+
+        polished = clean_model_output(proc.stdout, fallback=text)
+        if not self.queue.succeed(job.job_id, {"text": polished, "polish_model": "claude"}):
+            return
+        self.history.add_variant(dictation_id, KIND_CLAUDE, polished, model="claude-sonnet-5")
+
+    # -- helpers -----------------------------------------------------------
+
+    def _tier_for(self, text: str) -> str:
+        threshold = int(self.settings.get("polish_tier_threshold_chars"))
+        key = "polish_long" if len(text) > threshold else "polish_short"
+        return str(self.settings.get(key))
+
+    def _record_job_failure(self, job, code: str) -> None:
+        try:
+            if job.stage == "asr":
+                record = self.history.by_request(job.request_id)
+                if record and self.queue.result(job.job_id)[0] == "failed":
+                    self.history.set_state(record["id"], "failed", error_code=code)
+            elif job.stage in {"polish_local", "repolish"}:
+                payload = json.loads(job.input_ref)
+                dictation_id = int(payload["dictation_id"])
+                if self.queue.result(job.job_id)[0] == "failed":
+                    # The raw text was already delivered; a failed polish is a note in
+                    # history, not a failed dictation.
+                    self.history.set_state(dictation_id, "done", error_code=code)
+        except Exception:  # noqa: BLE001
+            log.exception("could not record failure for job %s", job.job_id)
+
+    def _maybe_idle_unload(self) -> None:
+        idle_for = int(self.settings.get("idle_unload_seconds"))
+        if idle_for <= 0:
+            return
+        if self.queue.idle_seconds() < idle_for:
+            return
+        if self.asr.loaded_key is not None:
+            log.info("idle %ss — unloading ASR model", idle_for)
+            self.asr.unload()
+        if self.polisher.alive():
+            log.info("idle %ss — killing polish worker (kill == unload)", idle_for)
+            self.polisher.kill()
+
+    def _maybe_prune(self) -> None:
+        now = time.time()
+        if now - self._last_prune < 3600:
+            return
+        self._last_prune = now
+        removed = self.history.prune(
+            retention=str(self.settings.get("history_retention")),
+            failed_audio_ttl_hours=int(self.settings.get("failed_audio_ttl_hours")),
+            now=now,
+        )
+        if removed["dictations_deleted"] or removed["audio_removed"]:
+            log.info("retention pass: %s", removed)
+
+    # -- health ------------------------------------------------------------
+
+    def status(self) -> dict:
+        return {
+            "asr_loaded": self.asr.loaded_key,
+            "polish_loaded": self.polisher.loaded_key,
+            "polish_worker_alive": self.polisher.alive(),
+            "mlx_active_mb": ASREngine.active_memory_mb(),
+            "idle_seconds": round(self.queue.idle_seconds(), 1),
+        }
