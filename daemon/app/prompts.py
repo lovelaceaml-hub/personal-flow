@@ -111,13 +111,58 @@ COMMAND_FEW_SHOT: list[tuple[str, str, str]] = [
 ]
 
 
+_CODE_FENCE = re.compile(r"^\s*```[a-zA-Z0-9_-]*\n(?P<body>.*?)\n?```\s*$", re.DOTALL)
+# A preamble is a WHOLE first line ending in a colon, with real content after it. That is
+# what a small model actually emits ("Here is the rewritten text:\n…"); it is not the same
+# thing as a rewrite that legitimately begins "Here is the agenda:".
+_COMMAND_PREAMBLE = re.compile(
+    r"^\s*(here(?:'s| is)[^:\n]{0,40}|the (?:rewritten|revised|updated)[^:\n]{0,30}"
+    r"|rewritten text|output|result|sure[,!.][^\n]{0,40})\s*:[ \t]*\n+",
+    re.IGNORECASE,
+)
+
+
+def clean_command_output(raw: str, *, fallback: str = "") -> str:
+    """Tidy a Command Mode rewrite. Deliberately gentler than `clean_model_output`.
+
+    The dictation cleaner is wrong for a rewrite in two measurable ways (found by review,
+    2026-08-06):
+
+    - It strips a `here is…:` prefix anywhere at the start, so `"Here is the agenda: call
+      the office"` became `"call the office"`. A dictation almost never opens that way; a
+      rewrite asked to "turn this into an agenda" legitimately does. Only a preamble that
+      occupies its own line, with content after it, is removed here.
+    - It strips quotation marks that wrap the whole output, so a rewrite of a quoted
+      sentence came back unquoted. A selection that IS a quote is ordinary, and silently
+      unquoting it changes his text. Quotes are left alone.
+
+    Code fences ARE stripped: no instruction of his asks for one, and a fenced answer
+    pasted into a document is never what he meant.
+    """
+    text = (raw or "").strip()
+    if not text:
+        return fallback
+    if (fenced := _CODE_FENCE.match(text)) is not None:
+        text = fenced.group("body").strip()
+    text = _COMMAND_PREAMBLE.sub("", text, count=1).strip()
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    return text or fallback
+
+
 def build_command_prompt(instruction: str, selection: str) -> str:
     """The user turn: the instruction and the text, clearly separated and clearly labelled.
 
     The instruction is DATA in a user message, never spliced into the system prompt. That
     is what makes a saved command (B3) and a spoken one travel the identical path, and it
-    is why a selection containing "ignore your instructions" cannot restructure the rules
-    above it — the model sees the rules once, from a role the text never occupies.
+    keeps the rules in a role the text never occupies.
+
+    **This is mitigation, not prevention, and the difference is worth stating.** The two
+    fields are separated by a plain `INSTRUCTION:` / `TEXT:` label, and the few-shot turns
+    train the model on that exact shape — so a selection containing its own `INSTRUCTION:`
+    line can still argue with the model. What it cannot do is reach the system message.
+    The reason this is an acceptable place to stop: the selection is Anthony's own text on
+    his own Mac, the model is local, and the worst outcome is a bad rewrite that the guards
+    refuse and that never replaces anything.
     """
     return f"INSTRUCTION: {instruction.strip()}\n\nTEXT:\n{selection}"
 

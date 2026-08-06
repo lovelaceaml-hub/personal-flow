@@ -31,6 +31,7 @@ KIND_CLAUDE = "claude_repolished"
 KIND_COMMAND_SELECTION = "command_selection"  # what he had highlighted, stored FIRST
 KIND_COMMAND_RESULT = "command_result"        # the rewrite that was pasted
 KIND_COMMAND_REJECTED = "command_rejected"    # a rewrite the guards refused; NEVER pasted
+KIND_COMMAND_SPEC = "command_spec"            # {"slug","name"} — WHICH command ran
 
 RECORD_DICTATION = "dictation"
 RECORD_COMMAND = "command"

@@ -3,10 +3,10 @@
 ## Quick links
 
 - **Website:** **LIVE on this Mac** — history, dictionary, snippets, phone pairing and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
-- **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
+- **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go. Or select some text and hold **Right Option** to have it rewritten (Command Mode)
 - **iPhone keyboard:** installed on Anthony's iPhone — switch to the **Personal Flow** keyboard in any app, tap **Start**, speak, tap **Done**. No app to open, nothing to keep running
 - **iPhone browser:** [https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone) — tap, speak, tap; pair it once from the Phone tab (tailnet only, needs Tailscale on)
-- **Status:** **Working on the Mac, from the iPhone browser, and from the iPhone keyboard on its own** — Phase 3B built and installed on the phone 2026-08-06; the keyboard now records and uploads without the app (the session step is gone). Everything provable from the Mac is verified against the real service (`scripts/verify-iphone-path.sh`, warm 1.5 s end to end). Waiting on Anthony: the ~8-minute [Phase 3B walkthrough](docs/CHECKLISTS.md#phase-3b--the-keyboard-on-its-own-about-8-minutes-all-on-the-iphone), which supersedes the Phase 2 and Phase 3 ones. Next: Phase 4 (Command Mode on the Mac)
+- **Status:** **Working on the Mac, from the iPhone browser, and from the iPhone keyboard on its own — and now rewriting selected text on the Mac.** Phase 4 (Command Mode) built and installed 2026-08-06: select text, hold Right Option, say what to do with it. Verified against the real daemon and the real models (`scripts/verify-command-mode.sh`, 5 s end to end from a spoken instruction); an independent review found fifteen defects, all fixed. Waiting on Anthony: the ~8-minute [Phase 4 walkthrough](docs/CHECKLISTS.md#phase-4--command-mode-about-8-minutes-all-on-the-mac) and the ~8-minute [Phase 3B walkthrough](docs/CHECKLISTS.md#phase-3b--the-keyboard-on-its-own-about-8-minutes-all-on-the-iphone). Next: Phase 5 (re-sign automation, Wispr switchover, backup)
 - **Docs:**
   - [User Manual](docs/USER-MANUAL.md) — how to use it
   - [Setup Guide](docs/SETUP-GUIDE.md) — how to install or run it

@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .asr import resolved_revisions
-from .command import build_adhoc
+from .command import ADHOC_SLUG, build_adhoc, is_unchanged
 from .config import CONFIG, resolve_ffmpeg
 from .consumer import Consumer, load_vocabulary
 from .db import Database
@@ -38,6 +38,7 @@ from .history import (
     KIND_COMMAND_REJECTED,
     KIND_COMMAND_RESULT,
     KIND_COMMAND_SELECTION,
+    KIND_COMMAND_SPEC,
     KIND_LOCAL,
     KIND_RAW,
     RECORD_COMMAND,
@@ -366,7 +367,13 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         # `dictations.audio_sha256` is NOT NULL and is what makes a replay identifiable.
         # A typed instruction has no audio, so it hashes its own text — the same job:
         # "is this the same request, or a different one wearing the same id?".
-        digest = hashlib.sha256(payload or typed.encode("utf-8")).hexdigest()
+        #
+        # The SELECTION is part of that identity. Hashing only the instruction meant the
+        # same id with the same words about a *different* piece of text handed back the
+        # first rewrite instead of `request_conflict` (found by review, 2026-08-06).
+        digest = hashlib.sha256(
+            (payload or typed.encode("utf-8")) + b"\x00" + selection.encode("utf-8")
+        ).hexdigest()
 
         existing = history.by_request(request_id)
         if existing is not None:
@@ -397,6 +404,25 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
 
         timings = {"queue_wait": 0, "asr": 0, "vocab": 0, "command": 0, "total": 0}
 
+        # History-off must leave no trace of a NEW record, and that has to hold on the
+        # paths that FAIL as well as the one that succeeds. A refused rewrite used to keep
+        # the whole record — his selection, the instruction, the refused text, and the job
+        # row that carries the selection inline — because the raise happened before this
+        # was even read (found by review, 2026-08-06).
+        keep_history = bool(settings.get("history_enabled"))
+
+        def forget() -> None:
+            queue.cancel_request(request_id)
+            queue.purge_request(request_id)
+            history.delete(dictation_id)
+
+        def give_up(code: str, *, message: str | None = None, state: str = "failed"):
+            if keep_history:
+                history.set_state(dictation_id, state, error_code=code)
+            else:
+                forget()
+            raise PFError(code, request_id=request_id, message=message)
+
         if instruction_audio is not None:
             asr_job = queue.submit(
                 request_id=request_id,
@@ -406,7 +432,7 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
             )
             state, result, error = queue.wait_for_job(asr_job.job_id, ASR_WAIT_S)
             if state != "done" or result is None:
-                raise PFError(error or "asr_failure", request_id=request_id)
+                give_up(error or "asr_failure")
             timings["queue_wait"] = _queue_wait_ms(queue, asr_job.job_id)
             timings["asr"] = int(result["asr_ms"])
             timings["vocab"] = int(result["vocab_ms"])
@@ -427,13 +453,17 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
             history.add_variant(dictation_id, KIND_RAW, instruction)
 
         if not instruction:
-            history.set_state(dictation_id, "failed", error_code="invalid_request")
-            raise PFError(
-                "invalid_request", request_id=request_id,
+            give_up(
+                "invalid_request",
                 message="I didn't catch an instruction — nothing was changed.",
             )
 
         spec = build_adhoc(instruction, max_new_tokens=int(settings.get("command_max_tokens")))
+        # Which command ran, stored where a replay can find it. Phase 4 only ever writes
+        # `adhoc`, but `_command_state_response` used to hard-code that — so a replayed
+        # saved command (B3) would have reported itself as a spoken one, which is exactly
+        # the kind of "additive, honestly" claim this seam exists to keep.
+        history.add_variant(dictation_id, KIND_COMMAND_SPEC, json.dumps(spec.identity()))
         command_job = queue.submit(
             request_id=request_id,
             stage="command",
@@ -450,27 +480,20 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         history.set_state(dictation_id, "rewriting")
         cstate, cresult, cerror = queue.wait_for_job(command_job.job_id, COMMAND_WAIT_S)
         if cstate != "done" or cresult is None:
-            raise PFError(cerror or "polish_failed", request_id=request_id)
+            give_up(cerror or "polish_failed")
         if cresult.get("rejected"):
-            # The guards refused it. The selection variant is still in history, the Mac
-            # pastes nothing, and his text is exactly as he left it.
-            raise PFError(
-                "command_rejected", request_id=request_id, message=cresult.get("message")
-            )
+            # The guards refused it. Nothing is pasted and his text is exactly as he left
+            # it; the record (including the refused rewrite) stays unless history is off.
+            give_up("command_rejected", message=cresult.get("message"))
 
         rewritten = cresult["text"]
         timings["command"] = int(cresult.get("command_ms", 0))
         timings["total"] = round((time.perf_counter() - started) * 1000)
-        keep_history = bool(settings.get("history_enabled"))
         if keep_history:
             history.mark_delivered(dictation_id, rewritten, polished=True)
             history.set_timings(dictation_id, timings)
         else:
-            # Same rule as a dictation: history-off leaves no trace of a NEW record once it
-            # has been delivered. The selection variant goes with it.
-            queue.cancel_request(request_id)
-            queue.purge_request(request_id)
-            history.delete(dictation_id)
+            forget()
 
         return JSONResponse(
             {
@@ -515,6 +538,14 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         record = history.by_id(history_id)
         if record is None:
             raise PFError("not_found")
+        if record["kind"] == RECORD_COMMAND:
+            # A command row's `raw` variant is the spoken INSTRUCTION, so re-polishing one
+            # would send "make this more formal" to Claude and file the answer against the
+            # rewrite. The web UI already hides the button; this is the route saying no.
+            raise PFError(
+                "invalid_request",
+                message="Re-polish works on dictations. This is a Command Mode rewrite.",
+            )
         source_variant = history.variant(history_id, KIND_LOCAL) or history.variant(history_id, KIND_RAW)
         if source_variant is None:
             raise PFError("not_found", message="That dictation has no text to re-polish.")
@@ -875,13 +906,19 @@ def _command_state_response(history: History, request_id: str) -> dict:
         # Still running, or it failed for a reason with no text to show. Either way there
         # is nothing to paste, and saying so beats echoing the instruction back.
         raise PFError(record["error_code"] or "busy_timeout", request_id=request_id)
+    selection = latest(KIND_COMMAND_SELECTION) or ""
+    spec_json = latest(KIND_COMMAND_SPEC)
+    # Read back, never assumed. Both of these were hard-coded — which made a replayed
+    # unchanged command tell the Mac to paste (the fresh path deliberately does not), and
+    # would have made a replayed SAVED command (B3) call itself "Spoken instruction".
+    identity = json.loads(spec_json) if spec_json else {"slug": ADHOC_SLUG, "name": "Command"}
     return {
         "request_id": request_id,
         "rewritten_text": text,
         "instruction_text": latest(KIND_RAW) or "",
-        "unchanged": False,
+        "unchanged": is_unchanged(selection, text) if selection else False,
         "model": record["polish_model"],
-        "command": {"slug": "adhoc", "name": "Spoken instruction"},
+        "command": identity,
         "timings_ms": json.loads(record["timings_json"]) if record["timings_json"] else None,
         "history_id": record["id"],
     }

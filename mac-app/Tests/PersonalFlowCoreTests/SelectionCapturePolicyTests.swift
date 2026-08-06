@@ -130,3 +130,65 @@ struct SelectionReplaceTests {
         }
     }
 }
+
+@Suite("Phase 4 review regressions")
+struct Phase4ReviewRegressionTests {
+
+    @Test("a different selection in the SAME app is not replaced")
+    func selectionChangedIsRefused() {
+        // A command takes seconds. Highlighting something else while it works is ordinary,
+        // and that other text is recorded NOWHERE — replacing it would be the one
+        // unrecoverable outcome this feature has.
+        let action = SelectionCapturePolicy.decideReplace(
+            secureInputActive: false,
+            frontmostBundleIDNow: "com.apple.TextEdit",
+            bundleIDAtCapture: "com.apple.TextEdit",
+            selectionNow: "something else he highlighted while waiting",
+            selectionAtCapture: "the sentence the rewrite was made from"
+        )
+        #expect(action == .copyOnly(.selectionChanged))
+    }
+
+    @Test("the same selection still replaces")
+    func sameSelectionReplaces() {
+        let text = "the sentence the rewrite was made from"
+        #expect(SelectionCapturePolicy.decideReplace(
+            secureInputActive: false,
+            frontmostBundleIDNow: "com.apple.TextEdit",
+            bundleIDAtCapture: "com.apple.TextEdit",
+            selectionNow: text, selectionAtCapture: text
+        ) == .replace)
+    }
+
+    @Test("an app that cannot report its selection is NOT treated as a mismatch")
+    func unverifiableStillReplaces() {
+        // Every app that needs the ⌘C fallback answers nil here. Refusing on nil would
+        // leave Command Mode working only where Accessibility works, which is most of the
+        // apps it is least needed in.
+        #expect(SelectionCapturePolicy.decideReplace(
+            secureInputActive: false,
+            frontmostBundleIDNow: "com.microsoft.VSCode",
+            bundleIDAtCapture: "com.microsoft.VSCode",
+            selectionNow: nil, selectionAtCapture: "whatever he selected"
+        ) == .replace)
+    }
+
+    @Test("a changed app still outranks a changed selection in the message")
+    func appChangeWins() {
+        #expect(SelectionCapturePolicy.decideReplace(
+            secureInputActive: false,
+            frontmostBundleIDNow: "com.apple.Safari",
+            bundleIDAtCapture: "com.apple.TextEdit",
+            selectionNow: "x", selectionAtCapture: "y"
+        ) == .copyOnly(.applicationChanged))
+    }
+
+    @Test("the ⌘C fallback waits as long as the paste path learned to wait")
+    func copyTimeoutMatchesTheLesson() {
+        // Phase 1 bug #3: a cold app took >200 ms to handle its first paste and needed
+        // 1.5 s. The apps that need this fallback are that same class, so 0.6 s reported
+        // "nothing was selected" about text that was plainly selected.
+        #expect(SelectionCapturePolicy.copyFallbackTimeout >= 1.0)
+        #expect(SelectionCapturePolicy.copyFallbackLateGrace > 0)
+    }
+}

@@ -44,6 +44,11 @@ public enum CommandPasteRefusal: String, Equatable, Sendable {
     /// selection, so pasting into a different app would overwrite something that was never
     /// part of this command.
     case applicationChanged
+    /// Same app, but what is highlighted NOW is not what the rewrite was made from. A
+    /// command takes seconds; selecting something else while it works is ordinary, and
+    /// pasting would replace text that was never part of the command and is recorded
+    /// nowhere (found by review, 2026-08-06).
+    case selectionChanged
     case noFrontmostApplication
 }
 
@@ -56,11 +61,17 @@ public enum SelectionCapturePolicy {
 
     /// How long to wait for a synthesised ⌘C to actually change the pasteboard.
     ///
-    /// ⌘C is asynchronous in the same way ⌘V is (docs/HANDOFF.md, Phase 1 bug #3: a cold
-    /// app took longer than 200 ms to handle its first paste). Polling `changeCount` until
-    /// this expires is the only honest way to tell "the app has not copied yet" from "there
-    /// was nothing to copy". Erring long only costs a moment before the pill appears.
-    public static let copyFallbackTimeout: TimeInterval = 0.6
+    /// ⌘C is asynchronous in the same way ⌘V is, and this project has already measured how
+    /// slow that can be: docs/HANDOFF.md, Phase 1 bug #3 — a COLD app took longer than
+    /// 200 ms to handle its first paste, and the fix was to allow 1.5 s. The same class of
+    /// app is exactly the one that needs this fallback (Electron, web views), so 1.2 s.
+    /// Erring long costs a moment before the pill says "listening"; erring short reports
+    /// "nothing was selected" about text that is plainly selected.
+    public static let copyFallbackTimeout: TimeInterval = 1.2
+    /// After giving up, keep watching this long for a LATE copy. The app may still be about
+    /// to answer, and if it does, that answer lands on Anthony's clipboard — so the
+    /// restore has to still be waiting for it.
+    public static let copyFallbackLateGrace: TimeInterval = 1.5
     /// How often to look while waiting.
     public static let copyFallbackPollInterval: TimeInterval = 0.02
 
@@ -109,10 +120,17 @@ public enum SelectionCapturePolicy {
     /// - Parameters:
     ///   - frontmostBundleIDNow: re-read immediately before pasting, never cached.
     ///   - bundleIDAtCapture: what was in front when the selection was read.
+    ///   - selectionNow: `kAXSelectedTextAttribute` read again immediately before pasting,
+    ///     or nil when the app cannot answer. **nil means "cannot verify", not "changed"** —
+    ///     the whole ⌘C-fallback class of apps (Electron, some web views) never answers,
+    ///     and refusing there would leave Command Mode working only where AX works.
+    ///   - selectionAtCapture: what the rewrite was actually made from.
     public static func decideReplace(
         secureInputActive: Bool,
         frontmostBundleIDNow: String?,
-        bundleIDAtCapture: String?
+        bundleIDAtCapture: String?,
+        selectionNow: String? = nil,
+        selectionAtCapture: String? = nil
     ) -> CommandPasteAction {
         if secureInputActive {
             return .copyOnly(.secureInputActive)
@@ -122,6 +140,9 @@ public enum SelectionCapturePolicy {
         }
         guard now == bundleIDAtCapture else {
             return .copyOnly(.applicationChanged)
+        }
+        if let selectionNow, let selectionAtCapture, selectionNow != selectionAtCapture {
+            return .copyOnly(.selectionChanged)
         }
         return .replace
     }
@@ -135,6 +156,9 @@ public enum SelectionCapturePolicy {
         case .applicationChanged:
             return "You switched apps, so nothing was replaced. The rewrite is on the "
                 + "clipboard — press ⌘V where you want it."
+        case .selectionChanged:
+            return "You selected something else while it was working, so nothing was "
+                + "replaced. The rewrite is on the clipboard — press ⌘V where you want it."
         case .noFrontmostApplication:
             return "No app was in front, so nothing was replaced. The rewrite is on the "
                 + "clipboard — press ⌘V where you want it."

@@ -99,6 +99,14 @@ class CommandSpec:
             "max_new_tokens": self.max_new_tokens,
         }
 
+    def identity(self) -> dict:
+        """What ran, as the client sees it and as a replay reads it back out of history.
+
+        Stored as its own history variant rather than recomputed, because Phase 4 is the
+        only version that can safely *assume* the answer.
+        """
+        return {"slug": self.slug, "name": self.name}
+
     @classmethod
     def from_payload(cls, payload: dict) -> "CommandSpec":
         return cls(

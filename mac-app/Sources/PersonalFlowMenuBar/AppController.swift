@@ -30,6 +30,9 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var permissionTimer: Timer?
     private var tapWindowWork: DispatchWorkItem?
     private var maxDurationWork: DispatchWorkItem?
+    /// Command Mode's own backstop. Separate from the dictation one on purpose: a
+    /// single shared field let whichever flow armed second cancel the other's cap.
+    private var commandMaxDurationWork: DispatchWorkItem?
     private var holdTimerWork: DispatchWorkItem?
     private var inFlight: Task<Void, Never>?
     private var commandInFlight: Task<Void, Never>?
@@ -175,7 +178,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             FlowLog.event("request.cancelled", requestID: requestID)
 
         case .deleteRecording(let requestID):
-            recorder.discard()
+            // Named, not blanket: two flows share one recorder, and an unconditional
+            // discard let one flow's cancel stop the other's live recording.
+            recorder.discard(requestID: requestID)
             store.delete(requestID)
 
         case .paste(let requestID, let text, _):
@@ -214,7 +219,18 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .armHoldTimer(let deadline):
             holdTimerWork?.cancel()
             holdTimerWork = schedule(at: deadline) { [weak self] in
-                self?.sendCommand(.holdElapsed(at: self?.now() ?? deadline))
+                guard let self else { return }
+                // The gate is re-checked HERE, not only when the key went down. A press is
+                // deliberately not "busy" while it might still turn out to be a tap, so
+                // Anthony can start a dictation inside that quarter-second — and this is
+                // the moment Command Mode would otherwise take the one microphone out from
+                // under it (found by review, 2026-08-06).
+                guard FlowGate.mayStartCommand(dictationBusy: self.machine.isBusy) else {
+                    self.notifier.show(FlowGate.commandBusyMessage)
+                    self.sendCommand(.escPressed(at: self.now()))
+                    return
+                }
+                self.sendCommand(.holdElapsed(at: self.now()))
             }
 
         case .cancelHoldTimer:
@@ -223,6 +239,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         case .captureSelection(let requestID):
             commandBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            // Collapse the two pasteboard writers into a sequence before reading. If a
+            // dictation's restore is still pending, the ⌘C fallback would otherwise
+            // snapshot OUR text and hand that back as his clipboard.
+            paster.settlePendingRestore(requestID: requestID)
             selectionReader.read { [weak self] outcome, source in
                 guard let self else { return }
                 // Two literal names rather than one interpolated one: `FlowLog` takes a
@@ -249,8 +269,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             startCommandRecording(requestID)
 
         case .armMaxDuration(let requestID, let deadline):
-            maxDurationWork?.cancel()
-            maxDurationWork = schedule(at: deadline) { [weak self] in
+            commandMaxDurationWork?.cancel()
+            commandMaxDurationWork = schedule(at: deadline) { [weak self] in
                 self?.sendCommand(
                     .maxDurationReached(requestID: requestID, at: self?.now() ?? deadline)
                 )
@@ -264,7 +284,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             selectionReader.cancel()
 
         case .finalizeRecording(let requestID):
-            maxDurationWork?.cancel()
+            commandMaxDurationWork?.cancel()
             switch recorder.stopAndFinalize() {
             case .success:
                 sendCommandLater(.audioReady(requestID: requestID, at: now()))
@@ -286,15 +306,27 @@ final class AppController: NSObject, NSApplicationDelegate {
             commandInFlight?.cancel()
             commandInFlight = nil
             FlowLog.event("command.cancelled", requestID: requestID)
+            // Tell the daemon too. Dropping the connection only stops us listening; the
+            // rewrite would otherwise finish and be recorded as having replaced his text.
+            Task { [commandClient] in await commandClient.cancel(requestID: requestID) }
 
         case .deleteRecording(let requestID):
-            recorder.discard()
+            recorder.discard(requestID: requestID)
             store.delete(requestID)
 
         case .pasteReplacement(let requestID, let text):
             let action = paster.replaceSelection(
-                text: text, requestID: requestID, capturedInBundleID: commandBundleID
+                text: text,
+                requestID: requestID,
+                capturedInBundleID: commandBundleID,
+                // Read again, right now. Same app is not the same SELECTION: a command
+                // takes seconds, and highlighting something else while it works is
+                // ordinary. That other text is recorded nowhere, so replacing it would be
+                // the one unrecoverable outcome this feature has.
+                selectionNow: selectionReader.currentAccessibilitySelection(),
+                selectionAtCapture: commandMachine.lastReplaced?.text
             )
+            commandBundleID = nil
             if case .copyOnly(let refusal) = action {
                 notifier.show(SelectionCapturePolicy.message(for: refusal))
             }
@@ -579,13 +611,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
-        switch status {
-        case .recording:
-            menu.addItem(item("Stop Dictation and Send", #selector(stopFromMenu)))
-        case .working:
-            menu.addItem(disabledItem("Working…"))
-        default:
-            menu.addItem(item("Start Dictation (hands-free)", #selector(startFromMenu)))
+        // Command Mode borrows the dictation icons, so the ACTION has to be chosen from the
+        // command machine, not from the icon. "Stop Dictation and Send" during a command
+        // switched on `machine.state`, found `.idle`, and did nothing at all — a dead
+        // control on the one surface whose job is to be honest (found by review).
+        if commandMachine.isBusy {
+            menu.addItem(item("Cancel Command Mode  (or press Esc)", #selector(cancelCommandFromMenu)))
+        } else {
+            switch status {
+            case .recording:
+                menu.addItem(item("Stop Dictation and Send", #selector(stopFromMenu)))
+            case .working:
+                menu.addItem(disabledItem("Working…"))
+            default:
+                menu.addItem(item("Start Dictation (hands-free)", #selector(startFromMenu)))
+            }
         }
 
         let pasteLast = item("Paste Last Dictation  (double-tap Right ⌥)", #selector(pasteLastFromMenu))
@@ -682,6 +722,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     @objc private func pasteLastFromMenu() { send(.pasteLastRequested(at: now())) }
     @objc private func retryFromMenu() { send(.retryRequested(at: now())) }
+
+    @objc private func cancelCommandFromMenu() { sendCommand(.escPressed(at: now())) }
 
     @objc private func copyReplacedFromMenu() {
         applyCommand(commandMachine.copyReplacedEffects())

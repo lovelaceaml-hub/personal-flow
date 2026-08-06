@@ -28,6 +28,7 @@ from app.history import (
     KIND_COMMAND_REJECTED,
     KIND_COMMAND_RESULT,
     KIND_COMMAND_SELECTION,
+    KIND_COMMAND_SPEC,
     KIND_RAW,
 )
 
@@ -193,10 +194,14 @@ def test_the_command_record_carries_the_selection_the_instruction_and_the_rewrit
 
     assert record["kind"] == "command"
     assert record["delivered_text"] == REWRITTEN
-    assert variants_of(api, body["history_id"]) == {
-        KIND_COMMAND_SELECTION: SELECTION,
-        KIND_RAW: "make this more formal",
-        KIND_COMMAND_RESULT: REWRITTEN,
+    variants = variants_of(api, body["history_id"])
+    assert variants[KIND_COMMAND_SELECTION] == SELECTION
+    assert variants[KIND_RAW] == "make this more formal"
+    assert variants[KIND_COMMAND_RESULT] == REWRITTEN
+    # Which command ran is stored too, so a replay reads it rather than assuming.
+    assert json.loads(variants[KIND_COMMAND_SPEC])["slug"] == "adhoc"
+    assert set(variants) == {
+        KIND_COMMAND_SELECTION, KIND_RAW, KIND_COMMAND_RESULT, KIND_COMMAND_SPEC
     }
 
 
@@ -420,3 +425,102 @@ def test_command_is_token_gated_off_machine(api):
     )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
+
+
+# -- history-off must hold on the failure paths too -------------------------
+
+def test_history_off_leaves_no_trace_when_the_rewrite_is_REFUSED(api):
+    """The success path always cleaned up; the refusal path kept everything — his
+    selection, the instruction, the refused rewrite, and the job row that carries the
+    selection inline (found by review, 2026-08-06)."""
+    api.start_stub(rejected="too_short", command_answer="Reschedule it.")
+    api.app_state.settings.set("history_enabled", False)
+    assert post_command(api).status_code == 409
+
+    conn = api.app_state.db.conn
+    assert conn.execute("SELECT COUNT(*) c FROM dictations").fetchone()["c"] == 0
+    assert conn.execute("SELECT COUNT(*) c FROM variants").fetchone()["c"] == 0
+    assert conn.execute("SELECT COUNT(*) c FROM jobs").fetchone()["c"] == 0
+
+
+def test_history_off_leaves_no_trace_when_the_command_stage_FAILS(api):
+    api.start_stub(command_fails=True)
+    api.app_state.settings.set("history_enabled", False)
+    assert post_command(api).status_code == 500
+
+    conn = api.app_state.db.conn
+    assert conn.execute("SELECT COUNT(*) c FROM dictations").fetchone()["c"] == 0
+    assert conn.execute("SELECT COUNT(*) c FROM variants").fetchone()["c"] == 0
+
+
+def test_history_off_leaves_no_trace_when_the_instruction_was_inaudible(api):
+    api.start_stub(instruction="   ")
+    api.app_state.settings.set("history_enabled", False)
+    assert post_command(api).status_code == 400
+    assert api.app_state.db.conn.execute(
+        "SELECT COUNT(*) c FROM dictations"
+    ).fetchone()["c"] == 0
+
+
+def test_with_history_on_a_refusal_still_keeps_the_record(api):
+    """The other half of the same rule: history-ON must not lose the evidence."""
+    api.start_stub(rejected="too_short", command_answer="Reschedule it.")
+    assert post_command(api).status_code == 409
+    row = api.app_state.db.conn.execute(
+        "SELECT id FROM dictations WHERE kind = 'command'"
+    ).fetchone()
+    assert variants_of(api, row["id"])[KIND_COMMAND_SELECTION] == SELECTION
+
+
+# -- identity of a replayed command -----------------------------------------
+
+def test_the_same_id_with_a_DIFFERENT_selection_is_a_conflict(api):
+    """The selection is half the request. Hashing only the instruction meant the same id
+    about a different piece of text handed back the first rewrite."""
+    api.start_stub()
+    request_id = str(uuid.uuid4())
+    assert post_command(api, request_id=request_id).status_code == 200
+    clash = post_command(
+        api, request_id=request_id, selection_text="something else entirely, and longer"
+    )
+    assert clash.status_code == 409
+    assert clash.json()["error"]["code"] == "request_conflict"
+
+
+def test_a_replayed_unchanged_command_still_reports_unchanged(api):
+    """It used to hard-code `false`, so a replay told the Mac to paste text over itself —
+    the one thing the fresh path deliberately refuses to do."""
+    api.start_stub(command_answer=SELECTION)
+    request_id = str(uuid.uuid4())
+    assert post_command(api, request_id=request_id).json()["unchanged"] is True
+    assert post_command(api, request_id=request_id).json()["unchanged"] is True
+
+
+def test_which_command_ran_is_stored_and_read_back_rather_than_assumed(api):
+    """The B3 seam: a replayed SAVED command must not call itself "Spoken instruction"."""
+    api.start_stub()
+    request_id = str(uuid.uuid4())
+    body = post_command(api, request_id=request_id).json()
+    assert json.loads(
+        variants_of(api, body["history_id"])[KIND_COMMAND_SPEC]
+    ) == {"slug": "adhoc", "name": "Spoken instruction"}
+
+    # Rewrite the stored identity as a saved command would, and the replay must follow it.
+    api.app_state.db.conn.execute(
+        "UPDATE variants SET text = ? WHERE dictation_id = ? AND kind = ?",
+        (json.dumps({"slug": "prompt-engineer", "name": "Prompt Engineer"}),
+         body["history_id"], KIND_COMMAND_SPEC),
+    )
+    replay = post_command(api, request_id=request_id).json()
+    assert replay["command"] == {"slug": "prompt-engineer", "name": "Prompt Engineer"}
+
+
+# -- re-polish is for dictations -------------------------------------------
+
+def test_repolish_refuses_a_command_rather_than_sending_the_instruction_to_claude(api):
+    api.start_stub()
+    body = post_command(api).json()
+    response = api.post("/api/repolish", json={"history_id": body["history_id"],
+                                               "engine": "claude"})
+    assert response.status_code == 400
+    assert "Command Mode" in response.json()["error"]["message"]

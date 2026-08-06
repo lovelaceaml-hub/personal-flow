@@ -43,12 +43,18 @@ final class Paster {
     /// else's paragraph.
     @discardableResult
     func replaceSelection(
-        text: String, requestID: UUID, capturedInBundleID: String?
+        text: String,
+        requestID: UUID,
+        capturedInBundleID: String?,
+        selectionNow: String? = nil,
+        selectionAtCapture: String? = nil
     ) -> CommandPasteAction {
         let action = SelectionCapturePolicy.decideReplace(
             secureInputActive: IsSecureEventInputEnabled(),
             frontmostBundleIDNow: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-            bundleIDAtCapture: capturedInBundleID
+            bundleIDAtCapture: capturedInBundleID,
+            selectionNow: selectionNow,
+            selectionAtCapture: selectionAtCapture
         )
         if case .copyOnly(let refusal) = action {
             // Named per reason rather than squeezed into one code: `pasteboard_changed` means
@@ -60,6 +66,8 @@ final class Paster {
                                 requestID: requestID)
             case .applicationChanged:
                 FlowLog.event("command.replace_blocked_app_changed", requestID: requestID)
+            case .selectionChanged:
+                FlowLog.event("command.replace_blocked_selection_changed", requestID: requestID)
             case .noFrontmostApplication:
                 FlowLog.event("command.replace_blocked_no_frontmost", requestID: requestID)
             }
@@ -119,6 +127,20 @@ final class Paster {
             guard let self, self.restoreGeneration == generation else { return }  // superseded
             self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
+    }
+
+    /// Settle any restore that is still pending, right now, instead of at its deadline.
+    ///
+    /// There is exactly one owner of "Anthony's real clipboard, temporarily displaced by
+    /// our text", and it is this object. Command Mode's ⌘C fallback is a SECOND writer to
+    /// the same pasteboard: if it snapshots while a restore is pending it captures OUR
+    /// dictated text, restores that, and Paster's own restore then correctly declines
+    /// (the change count moved) — leaving his real clipboard gone for good. Calling this
+    /// first collapses the two writers back into a sequence (found by review, 2026-08-06).
+    func settlePendingRestore(requestID: UUID) {
+        guard let saved = pendingSaved, let changeCount = pendingChangeCount else { return }
+        restoreGeneration &+= 1  // the scheduled one is now superseded
+        restore(saved, changeCountAfterOurWrite: changeCount, requestID: requestID)
     }
 
     /// Copy without pasting (secure input, or the caller just wants it on the clipboard).

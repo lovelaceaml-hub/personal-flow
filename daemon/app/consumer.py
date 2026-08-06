@@ -42,7 +42,7 @@ from .history import (
     History,
 )
 from .polish import PolishSupervisor
-from .prompts import clean_model_output, should_skip_polish
+from .prompts import clean_command_output, clean_model_output, should_skip_polish
 from .queue import JobQueue
 from .settings import Settings
 from .vocab import (
@@ -327,11 +327,15 @@ class Consumer(threading.Thread):
             profile_id=profile_id,
             request_id=job.request_id,
         )
+        # `clean_command_output`, NOT the dictation cleaner: the latter strips a leading
+        # "here is …:" anywhere and strips quotes wrapping the whole answer, both of which
+        # a legitimate rewrite can contain (see its docstring).
+        #
         # `fallback=""` on purpose: for polish, falling back to the input is the right
         # answer. For a command it is not — returning the selection unchanged as if it were
         # a rewrite would paste over his text with itself and call it done. An empty result
         # must reach the guard and be refused.
-        rewritten = apply_vocabulary(clean_model_output(result.text, fallback=""), pairs)
+        rewritten = apply_vocabulary(clean_command_output(result.text, fallback=""), pairs)
         verdict = evaluate_rewrite(
             selection=selection,
             instruction=spec.instruction,
@@ -377,7 +381,7 @@ class Consumer(threading.Thread):
             )
             self.history.set_state(dictation_id, "done", polish_model=model_key, conn=conn)
 
-        self.queue.succeed(
+        accepted = self.queue.succeed(
             job.job_id,
             {
                 "rejected": None,
@@ -388,6 +392,10 @@ class Consumer(threading.Thread):
             },
             publish=publish,
         )
+        if not accepted:
+            # Cancelled while the model was running. `_run_asr` has always checked this;
+            # a command that ignored it left a record reading "rewriting" forever.
+            self.history.set_state(dictation_id, "cancelled", error_code="cancelled")
 
     def _run_repolish(self, job) -> None:
         """The ONLY path that leaves this Mac, and only because Anthony pressed a button.

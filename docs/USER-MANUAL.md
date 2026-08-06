@@ -48,9 +48,13 @@ Things worth saying: *"make this more formal"*, *"turn this into three bullet po
 started, so you can always get it back:
 
 - **⌘Z** in whatever app you are in. The rewrite arrives as an ordinary paste, so the app's
-  own undo puts your text straight back. This is the quickest way.
-- The menu bar → **Copy the Text Command Mode Replaced**, then ⌘V.
-- The history page → the command's card → **Copy your original text**.
+  own undo puts your text straight back. This is the quickest and the most reliable way,
+  and it is the one to reach for first.
+- The menu bar → **Copy the Text Command Mode Replaced**, then ⌘V. This remembers only the
+  most recent one, and only until Personal Flow quits.
+- The history page → the command's card → **Copy your original text**. This is the one that
+  lasts — unless you have turned **Keep history** off in Settings, in which case a command
+  leaves no record at all and ⌘Z is your only way back.
 
 **When it refuses.** If the rewrite comes back empty, cut off, far shorter than what you
 selected, or far longer, Personal Flow **does not paste it** — your text is left exactly as
@@ -70,8 +74,10 @@ take fifteen.
 **It never runs on a password field.** If macOS says a secure field has focus, Command Mode
 reads nothing, records nothing and sends nothing.
 
-**If you switch apps** while it is thinking, the rewrite goes to your clipboard instead of
-being pasted — because the selection it was told about is in the app you left.
+**If you switch apps, or select something else** while it is thinking, the rewrite goes to
+your clipboard instead of being pasted, and the menu tells you which happened. Neither is
+what the command was about, and replacing text it was never given is the one mistake that
+would leave you with nothing to undo to.
 
 ---
 

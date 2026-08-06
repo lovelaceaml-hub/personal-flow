@@ -479,30 +479,50 @@ struct LimitsAndMenuTests {
 @Suite("Double-tap detection for paste-last")
 struct DoubleTapDetectorTests {
 
-    @Test("two quick taps fire once")
+    /// It fires on the second key-UP, not the second key-DOWN. Key-down cannot tell a
+    /// second TAP from the start of a HOLD, and "tap, then hold" is a natural way to reach
+    /// for Command Mode — which used to paste the last dictation into his document AND
+    /// cancel the command he was starting (found by review, 2026-08-06).
+
+    @Test("two quick taps fire once, on the second release")
     func twoTapsFire() {
         var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
-        #expect(detector.keyDown(at: 0) == false)
-        detector.keyUp(at: 0.05)
-        #expect(detector.keyDown(at: 0.20) == true)
-        detector.keyUp(at: 0.25)
+        detector.keyDown(at: 0)
+        #expect(detector.keyUp(at: 0.05) == false)
+        detector.keyDown(at: 0.20)
+        #expect(detector.keyUp(at: 0.25) == true)
         // A third tap must start a fresh pair, not fire again.
-        #expect(detector.keyDown(at: 0.40) == false)
+        detector.keyDown(at: 0.40)
+        #expect(detector.keyUp(at: 0.45) == false)
     }
 
     @Test("a hold is never the first half of a double-tap — Phase 4 owns the hold gesture")
     func holdDoesNotArm() {
         var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
-        #expect(detector.keyDown(at: 0) == false)
-        detector.keyUp(at: 2.0) // a two-second hold
-        #expect(detector.keyDown(at: 2.1) == false)
+        detector.keyDown(at: 0)
+        #expect(detector.keyUp(at: 2.0) == false) // a two-second hold
+        detector.keyDown(at: 2.1)
+        #expect(detector.keyUp(at: 2.15) == false)
+    }
+
+    @Test("TAP then HOLD is Command Mode, and pastes nothing")
+    func tapThenHoldNeverPastes() {
+        var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
+        detector.keyDown(at: 0)
+        #expect(detector.keyUp(at: 0.05) == false)   // tap
+        detector.keyDown(at: 0.20)                   // inside the window…
+        #expect(detector.keyUp(at: 1.50) == false)   // …but held: Command Mode's gesture
+        // And that hold must not leave a half-pair armed for the next press either.
+        detector.keyDown(at: 1.60)
+        #expect(detector.keyUp(at: 1.65) == false)
     }
 
     @Test("a slow second tap does not fire")
     func slowSecondTap() {
         var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
-        _ = detector.keyDown(at: 0)
-        detector.keyUp(at: 0.05)
-        #expect(detector.keyDown(at: 0.60) == false)
+        detector.keyDown(at: 0)
+        #expect(detector.keyUp(at: 0.05) == false)
+        detector.keyDown(at: 0.60)
+        #expect(detector.keyUp(at: 0.65) == false)
     }
 }

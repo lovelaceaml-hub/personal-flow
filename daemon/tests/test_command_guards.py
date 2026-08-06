@@ -209,3 +209,54 @@ def test_the_few_shot_teaches_both_refusals_at_once():
 def test_the_vocabulary_hint_reaches_the_system_prompt_like_it_does_for_polish():
     messages = build_command_messages("x", "y", vocabulary_hint="OptimuMedicine, Ahnsahnghong")
     assert "OptimuMedicine" in messages[0]["content"]
+
+
+# -- cleaning a rewrite, as opposed to cleaning a dictation ------------------
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        # The two the dictation cleaner got wrong. A rewrite asked to produce an agenda
+        # legitimately opens "Here is the agenda:", and a selection that IS a quote must
+        # come back still quoted.
+        ("Here is the agenda: call the office", "Here is the agenda: call the office"),
+        ('"Hello there, my friend."', '"Hello there, my friend."'),
+        ("Output: 1. one 2. two", "Output: 1. one 2. two"),
+        # A preamble on its OWN line, with content after it, is what a small model really
+        # emits — and that is removed.
+        ("Here is the rewritten text:\nCall the office.", "Call the office."),
+        ("Sure, here you go:\n\nCall the office.", "Call the office."),
+        # Code fences never survive: no instruction of his asks for one.
+        ("```\nCall the office.\n```", "Call the office."),
+        ("```markdown\n- one\n- two\n```", "- one\n- two"),
+        # Structure inside the answer is his, and is left alone.
+        ("- one\n- two", "- one\n- two"),
+        ("Line one.  \nLine two.  ", "Line one.\nLine two."),
+    ],
+)
+def test_a_rewrite_is_cleaned_more_gently_than_a_dictation(raw, expected):
+    from app.prompts import clean_command_output
+
+    assert clean_command_output(raw, fallback="FALLBACK") == expected
+
+
+def test_an_empty_rewrite_falls_back_so_the_guard_can_refuse_it():
+    from app.prompts import clean_command_output
+
+    # The consumer passes fallback="" on purpose: an empty answer must reach the guard,
+    # not be quietly replaced by the selection.
+    assert clean_command_output("   ", fallback="") == ""
+    assert clean_command_output("```\n\n```", fallback="") == ""
+
+
+def test_the_dictation_cleaner_still_behaves_as_it_did():
+    """The gentler cleaner is a SECOND function, not a change to the polish path."""
+    from app.prompts import clean_model_output
+
+    assert clean_model_output("Here is the cleaned text: hello", fallback="x") == "hello"
+    assert clean_model_output('"hello"', fallback="x") == "hello"
+
+
+def test_a_spec_reports_which_command_ran():
+    spec = build_adhoc("make this formal", max_new_tokens=1200)
+    assert spec.identity() == {"slug": "adhoc", "name": "Spoken instruction"}

@@ -54,6 +54,23 @@ public struct CommandClient: Sendable {
         }
     }
 
+    /// Tell the daemon to stop, best effort.
+    ///
+    /// Abandoning the URLSession task only stops the Mac LISTENING. The daemon carries on,
+    /// finishes the rewrite and marks it delivered — so history then showed a rewrite, as
+    /// the thing that replaced his text, for a command he explicitly cancelled (found by
+    /// review, 2026-08-06). There is an inherent race with a rewrite that is already
+    /// finishing; the daemon only rewrites the state of a dictation that has not delivered,
+    /// so losing the race is harmless.
+    public func cancel(requestID: UUID) async {
+        var urlRequest = URLRequest(
+            url: config.baseURL.appendingPathComponent("api/dictations/\(requestID.uuidString)/cancel")
+        )
+        urlRequest.httpMethod = "POST"
+        urlRequest.timeoutInterval = 5
+        _ = try? await transport.send(urlRequest)
+    }
+
     func interpret(
         data: Data, response: HTTPURLResponse, request: CommandRequest
     ) -> CommandOutcome {

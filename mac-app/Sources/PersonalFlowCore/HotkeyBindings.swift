@@ -37,7 +37,15 @@ public struct HotkeyBindings: Sendable, Equatable {
 }
 
 /// Recognises "tap the modifier twice, quickly" and — just as importantly — refuses to
-/// recognise a HOLD as the first half of one. Pure, clock-free, injectable thresholds.
+/// recognise a HOLD as either half of one. Pure, clock-free, injectable thresholds.
+///
+/// **It fires on the second key-UP, not the second key-DOWN**, and that is a correctness
+/// choice rather than a stylistic one. Firing on key-down cannot tell a second TAP from the
+/// start of a HOLD, so "tap, then hold" — which is a perfectly natural way to reach for
+/// Command Mode a moment after pasting — pasted the last dictation into whatever Anthony
+/// was typing in AND cancelled the command he was starting (found by review, 2026-08-06).
+/// Waiting for the release costs at most `holdThreshold`, which is imperceptible on a
+/// gesture that is a tap by definition.
 public struct DoubleTapDetector: Sendable, Equatable {
     /// A press shorter than this is a tap.
     public let holdThreshold: TimeInterval
@@ -46,29 +54,38 @@ public struct DoubleTapDetector: Sendable, Equatable {
 
     private var downAt: Timestamp?
     private var lastTapEndedAt: Timestamp?
+    /// This press began inside the window, so it COULD be the second tap — if it turns out
+    /// to be a tap at all.
+    private var pressCouldCompletePair = false
 
     public init(holdThreshold: TimeInterval = 0.25, window: TimeInterval = 0.40) {
         self.holdThreshold = holdThreshold
         self.window = window
     }
 
-    /// - Returns: true when this key-down completes a double-tap.
-    public mutating func keyDown(at now: Timestamp) -> Bool {
+    public mutating func keyDown(at now: Timestamp) {
         downAt = now
-        guard let lastTapEndedAt, now - lastTapEndedAt <= window else { return false }
-        // Consumed: a third tap has to start a fresh pair, so a nervous flurry of taps
-        // cannot paste the same text three times.
-        self.lastTapEndedAt = nil
-        self.downAt = nil
-        return true
+        pressCouldCompletePair = lastTapEndedAt.map { now - $0 <= window } ?? false
     }
 
-    public mutating func keyUp(at now: Timestamp) {
+    /// - Returns: true when this release completes a double-tap.
+    public mutating func keyUp(at now: Timestamp) -> Bool {
         defer { downAt = nil }
         guard let downAt, now - downAt < holdThreshold else {
-            lastTapEndedAt = nil // it was a hold — Phase 4's gesture, not ours
-            return
+            // A hold. It is Command Mode's gesture, and it also cannot be the first half of
+            // a future pair.
+            lastTapEndedAt = nil
+            pressCouldCompletePair = false
+            return false
+        }
+        if pressCouldCompletePair {
+            // Consumed: a third tap has to start a fresh pair, so a nervous flurry of taps
+            // cannot paste the same text three times.
+            lastTapEndedAt = nil
+            pressCouldCompletePair = false
+            return true
         }
         lastTapEndedAt = now
+        return false
     }
 }

@@ -1,17 +1,115 @@
-# HANDOFF — state as of Phase 3B build complete (2026-08-06)
+# HANDOFF — state as of Phase 4 build complete (2026-08-06)
 
-**Phases 0A, 0B and 1 are closed and tagged. Phase 2 is built and verified. Phase 3 is
-built. Phase 3B replaced Phase 3's session ceremony: the iPhone keyboard now records and
-uploads on its own.** Dictation works on the Mac (hold Right Command), from the iPhone
-browser, and — pending Anthony's walkthrough — from the Personal Flow keyboard in any app,
-**with the container app closed**.
+**Phases 0A, 0B and 1 are closed and tagged. Phases 2, 3 and 3B are built and verified.
+Phase 4 adds Command Mode on the Mac.** Dictation works on the Mac (hold Right Command),
+from the iPhone browser, and from the Personal Flow keyboard in any app with the container
+app closed. And now: select text anywhere on the Mac, **hold Right Option**, say what to do
+with it, let go, and the selection is replaced by a locally-generated rewrite.
 
-One thing waits on Anthony: the ~8-minute walkthrough in `docs/CHECKLISTS.md` →
-"Phase 3B". It supersedes the Phase 3 and Phase 2 walkthroughs (its step 1 covers what
-they were going to cover) and it is what earns `phase-3B-good`.
+Two things wait on Anthony, and either can be done first:
+- the ~8-minute walkthrough in `docs/CHECKLISTS.md` → **"Phase 4"** (earns `phase-4-good`);
+- the ~8-minute walkthrough in `docs/CHECKLISTS.md` → **"Phase 3B"** (earns `phase-3B-good`).
 
-**Anthony is using this daily.** Anything that breaks the Mac dictation path breaks his
-actual workflow — run `scripts/smoke.sh` before touching code, and `mac-app/` is read-only.
+**Anthony is using this daily.** Anything that breaks Mac dictation breaks his actual
+workflow — run `scripts/smoke.sh` before touching code.
+
+## Read this before touching the Mac side
+
+**`mac-app/` is no longer read-only.** The Phase 3B handoff said it was; that meant "while
+you are working on the phone". Phase 4 changed `AppController`, `HotkeyManager`, `Paster`
+and `AudioRecorder`, and added six files. The DO-NOT-TOUCH list for the NEXT phase is at the
+bottom of this document.
+
+**One microphone, two flows.** `DictationStateMachine` (Phase 1) and `CommandStateMachine`
+(Phase 4) are separate types that share one `AudioRecorder`. `FlowGate` keeps them apart,
+and it is consulted in **two** places, not one: when the key goes down, and again when the
+hold resolves 250 ms later. The second check is not optional — a press is deliberately not
+"busy" while it might still turn out to be a tap, and that quarter-second is long enough to
+start a dictation into. `AudioRecorder.start()` now also refuses outright if something is
+already recording, so a missed gate cannot silently truncate a recording in progress.
+
+**Right Option does two jobs.** Double-tap = paste-last (Phase 1). Hold = Command Mode
+(Phase 4). `DoubleTapDetector` fires on the second key-**UP**, not the key-down, because
+key-down cannot tell a second tap from the start of a hold — "tap, then hold" used to paste
+the last dictation into his document *and* cancel the command he was starting.
+
+## The Phase 4 shape, in one screen
+
+| Piece | Where |
+|---|---|
+| The route, and the ordering that keeps his text safe | `daemon/app/api.py` → `POST /api/command` |
+| `CommandSpec`, `GuardPolicy`, `evaluate_rewrite` (pure) | `daemon/app/command.py` |
+| The rewrite prompt, its few-shot, and `clean_command_output` | `daemon/app/prompts.py` |
+| The `command` queue stage | `daemon/app/consumer.py` → `_run_command` |
+| The first schema migration (`dictations.kind`) | `daemon/app/db.py` → `ADDED_COLUMNS` |
+| The gesture, as a pure machine | `mac-app/…/PersonalFlowCore/CommandStateMachine.swift` |
+| Reading and replacing a selection (pure policy) | `mac-app/…/PersonalFlowCore/SelectionCapture.swift` |
+| The AX read and the ⌘C fallback | `mac-app/…/PersonalFlowMenuBar/SelectionReader.swift` |
+| The non-activating overlay pill | `mac-app/…/PersonalFlowMenuBar/CommandPill.swift` |
+| The one pasteboard implementation both paths use | `mac-app/…/PersonalFlowMenuBar/Paster.swift`, `PasteboardIO.swift` |
+
+**The safety contract is an ORDERING, and it is the answer to the plan's risk-register row
+"Command Mode destroys a selection":** validate → **write the original selection to
+history** → transcribe the instruction → rewrite → guard → deliver. His text is on disk
+before the model is asked for anything. A rewrite that comes back empty, truncated, or
+outside the command's word-ratio band is refused: nothing is pasted and the selection is
+exactly as he left it.
+
+**Guards belong to the command, not the route.** `docs/WISPR-GAP-ANALYSIS.md` item B3 adds
+saved commands, one of which (Prompt Engineer) legitimately returns several times its input.
+`EXPANDING` exists beside `REWRITE` in `command.py` and is tested, so B3 is a table and a
+settings tab rather than a rewrite of this module.
+
+## Verified working (Phase 4)
+
+- **`scripts/verify-command-mode.sh` — GREEN** against the real daemon and the real models.
+  A spoken instruction (synthetic voice) transcribed as *"Make this shorter."* and applied
+  in **5 s end to end**; a typed instruction in **1 s warm**; the response matching
+  `docs/CONTRACTS.md` field for field; the original selection stored beside the rewrite; an
+  idempotent replay; three refusals; and paste-last still excluding commands. It cleans up
+  every record it creates.
+- **`scripts/e2e-launchagent.sh` — GREEN** under a real LaunchAgent on 8826, including a
+  real command rewrite through the long tier, the selection-in-history check, and the
+  empty-selection refusal. Its transcript-leak grep now covers the command fixture's words
+  too, and passes.
+- **Tests:** 285 daemon fast + 16 slow, 131 Mac Swift, 21 contract + 78 KeyboardCore + 14
+  AppCore. `precommit.sh` GREEN.
+- **The live database migrated cleanly**: `dictations.kind` present, 113 dictations intact,
+  all correctly reading `dictation`.
+- `/Applications/Personal Flow.app` is rebuilt, signed, installed and running; the
+  designated requirement is unchanged, so the TCC grants carried over.
+
+## What is NOT verified, and cannot be from here
+
+Everything that involves another application reacting to a synthesised keystroke: reading a
+selection out of TextEdit/Notes/Safari/Electron, the overlay pill actually appearing without
+stealing focus, and the ⌘V that replaces the selection. `Paster` was refactored so dictation
+and Command Mode share one implementation — the dictation path is behaviourally identical
+line by line and 131 tests cover the pure half, but **the AppKit half is only exercised by
+Anthony pressing keys**. That is `docs/CHECKLISTS.md` → "Phase 4", ~8 minutes.
+
+## Gotchas for the next session
+
+All earlier gotchas still apply. New ones:
+
+- **SwiftPM's build database fails with `disk I/O error` for any package under
+  `~/Projects` on this Mac.** The build SUCCEEDS and the product is correct, but the exit
+  code is non-zero — which made `smoke.sh` report passing tests as failures and made
+  `build-macapp.sh` abort before installing. Measured: the same package builds cleanly from
+  `~/` or `/tmp`, and plain SQLite writing 20,000 rows under `~/Projects` is fine, so it is
+  specific to how SwiftPM opens that file. `scripts/swift-scratch.sh` moves the scratch
+  directory to `~/.personal-flow/swiftpm/` and every script sources it. **If you run
+  `swift test` by hand, pass `--scratch-path` or you will get a false failure.**
+- **A stale SwiftPM cache silently SKIPS new test files.** During this phase `swift test`
+  reported 69 passing tests, cheerfully, while three new test files were not compiled at
+  all. `rm -rf .build` fixed it. Watch the test COUNT, not just the colour.
+- **`FlowLog` takes a `StaticString`**, so a log event name can never be interpolated. When
+  a new event needs to distinguish two cases, write two literal names.
+- **`say` is macOS's speech synthesiser.** A shell helper function called `say` shadows it,
+  which is how `verify-command-mode.sh` first tried to speak the string `-r`.
+- **`clean_model_output` is for dictations only.** It strips a leading `here is…:` and
+  quotes wrapping the whole output — both of which a legitimate REWRITE can contain.
+  Command Mode uses `clean_command_output`, which is gentler by design.
 
 ## Why Phase 3B exists — read this before changing the iPhone side
 
@@ -238,6 +336,80 @@ against the `UNIQUE` request_id; cancel and dismissal-while-recording leaving no
 no live session; and that `mac-app/`, `daemon/` and `contracts/` are byte-identical since
 before Phase 3.
 
+## Fifteen defects found by an independent reviewer in Phase 4 — all fixed
+
+A fresh agent with its own rubric (can the selection be destroyed / two gestures on one key
+/ two machines and one microphone / clipboard safety / Phase 1 regressions / the migration /
+privacy and prompt injection / do the docs lie / is B3 really additive) read the whole
+change. The ones worth carrying forward:
+
+1. **`FlowGate` was only consulted on key-down.** A press is deliberately not "busy" while
+   it might still be a tap, so pressing Right ⌘ inside that 250 ms started a dictation —
+   and then the hold timer fired, re-checked nothing, and called `start()` on the same
+   `AudioRecorder`, replacing the dictation's file mid-recording. The gate is now checked
+   again when the hold resolves, `AudioRecorder.start()` refuses if something is already
+   recording, the two flows have separate max-duration timers, and `discard(requestID:)`
+   only stops the recording it names.
+2. **The ⌘C fallback never restored his clipboard on cancel.** `cancel()` killed the poll,
+   and the restore lived only in the success branch — so releasing the key or pressing Esc
+   during the read left the selection sitting on his pasteboard with his own item (an image,
+   some RTF, a list of file URLs) gone. Cancel now means "stop caring about the answer", not
+   "stop the restore".
+3. **Nor on timeout** — and the budget was 0.6 s against this project's own finding that a
+   cold app needs 1.5 s. It is 1.2 s, and a late copy is still watched for and undone.
+4. **Starting a command inside a dictation's restore window destroyed the real clipboard.**
+   The fallback snapshotted while `Paster` still owed a restore, capturing Personal Flow's
+   own dictated text; Paster's restore then correctly declined because the change count had
+   moved. `Paster.settlePendingRestore()` collapses the two writers into a sequence.
+5. **A rewrite replaced whatever was selected at paste time, not what it was made from.**
+   Same app, different selection — ordinary during a multi-second command — and the
+   collateral text is recorded nowhere. The selection is re-read through Accessibility
+   before pasting; a mismatch copies instead. `nil` means "cannot verify" and still pastes,
+   because every app that needs the ⌘C fallback answers nil.
+6. **History-off kept everything when a rewrite was refused.** The raise happened before
+   `history_enabled` was read, so a refusal left the selection, the instruction, the refused
+   text and the job row that carries the selection inline. Every exit now goes through one
+   `give_up`.
+7. **The dictation text-cleaner mutilated legitimate rewrites.** `"Here is the agenda: call
+   the office"` → `"call the office"`; `'"Hello there."'` lost its quotation marks. A
+   dictation rarely opens that way; a rewrite asked for an agenda does. `clean_command_output`
+   only removes a preamble that occupies its own line, and never touches quotes.
+8. **Tap-then-hold pasted the last dictation AND cancelled the command.** `DoubleTapDetector`
+   fired on key-down, which cannot tell a second tap from the start of a hold. It fires on
+   the second key-up now.
+9. **A lost key-up stranded Command Mode for four minutes and locked out dictation.** The
+   tap is re-enabled after a timeout but the key state was never resynced, and a busy
+   Command Mode answers every Right ⌘ with "finish the command first".
+   `resyncModifiers()` asks the OS what is actually held.
+10. **The menu offered "Stop Dictation and Send" during a command, and it did nothing.**
+    The icon is shared; the ACTION now comes from the command machine.
+11. **Esc during the rewrite abandoned the client but not the daemon**, which finished and
+    marked the rewrite delivered — so history claimed a cancelled command had replaced his
+    text. The cancel now reaches `POST /api/dictations/{id}/cancel` too.
+12. **The idempotency hash ignored `selection_text`**, so the same id about a different
+    piece of text returned the first rewrite instead of `request_conflict`.
+13. **`_command_state_response` hard-coded `unchanged: false` and `adhoc`.** A replayed
+    unchanged command told the Mac to paste text over itself, and a replayed *saved* command
+    would have called itself "Spoken instruction". Both are read back from history now —
+    which is also the one concrete gap the reviewer found in the B3-is-additive story.
+14. **`/api/repolish` accepted a command's `history_id`** and would have sent the spoken
+    instruction to Claude with the dictation prompt.
+15. **`_run_command` ignored `queue.succeed`'s return value**, so a command cancelled while
+    the model ran left a record reading "rewriting" forever.
+
+Nine regression tests (`Phase4ReviewRegressionTests` in Swift, plus the history-off,
+identity and cleaner suites in Python) pin the ones that are testable without a device.
+
+**The reviewer independently confirmed as sound** (do not re-examine): the migration, end to
+end on the live database, including that a rollback to a pre-Phase-4 daemon is safe; that
+`Paster`'s refactor introduced **no Phase 1 regression** (compared line by line against
+`origin/main` — the carry-forward, the change-count condition, the supersede check, the
+1.5 s delay and the secure-input early return are all identical); that the selection really
+is written to history before the model runs; the guards' ordering and the `EXPANDING` seam;
+that no selection or instruction text reaches any log; that `latest_delivered` correctly
+excludes commands; that secure input is refused at the READ rather than at the paste; and
+`scripts/swift-scratch.sh`'s diagnosis.
+
 ## Phase 3 history (kept — its lessons still apply)
 
 ### Ten defects found by an independent reviewer in Phase 3 — all fixed
@@ -426,15 +598,19 @@ and all three runtimes still validate against them.
 
 ## Next phase entry
 
-- Current: **Phase 4 (Command Mode on the Mac)** in a fresh chat — but Anthony's Phase 3B
-  walkthrough (`docs/CHECKLISTS.md` → "Phase 3B", ~8 minutes) should be run first, because
-  it is what closes this phase and earns `phase-3B-good`.
-- **DO-NOT-TOUCH in Phase 4:** `ios/` is read-only. `daemon/` gains `/api/command` and that
-  is a contract amendment in the same commit as the fixtures. `contracts/` and
-  `docs/CONTRACTS.md` are additive-only. `ios/PersonalFlow.xcodeproj/project.pbxproj` is
-  still frozen — it was not touched in Phase 3 or Phase 3B.
-- **Hotkey pairing to respect in Phase 4:** paste-last is **double-tap Right Option**, and
-  Command Mode is planned as **hold Right Option**. They coexist by construction
-  (`DoubleTapDetector` refuses to treat a hold as the first tap) — do not re-bind blind.
+- Current: **Phase 5 (re-sign automation + Wispr switchover + docs/backup)** in a fresh
+  chat — but Anthony's Phase 4 walkthrough (`docs/CHECKLISTS.md` → "Phase 4", ~8 minutes)
+  should be run first, because it is what closes this phase and earns `phase-4-good`.
+- **DO-NOT-TOUCH in Phase 5:** `daemon/app/` and `mac-app/` are read-only unless a
+  switchover step genuinely requires a change — Phase 5 is scripts, docs and the migration
+  of his Wispr dictionary. `ios/PersonalFlow.xcodeproj/project.pbxproj` is still frozen and
+  has not been touched since Phase 0B. `contracts/` and `docs/CONTRACTS.md` stay
+  additive-only.
+- **Branch state to sort out before Phase 5:** `main` has Phases 1–3 plus the gap analysis.
+  `phase/3b-keyboard-product` and `phase/4-command-mode` are both unmerged, and Phase 4
+  contains Phase 3B. Neither has its walkthrough yet, so neither is tagged.
+- **The daemon runs from the working tree** (`WorkingDirectory=.../personal-flow/daemon`),
+  so his LIVE daemon is Phase 4 code today even though `main` is not.
 - **Due now, from 0B:** re-verify the 7-day profile reset on or after **2026-08-12** with
-  `scripts/phone-gates.sh --reinstall`. The profiles in use today expire that day.
+  `scripts/phone-gates.sh --reinstall`. The profiles in use expire that day, and after that
+  the iPhone app will not launch until it is re-installed.

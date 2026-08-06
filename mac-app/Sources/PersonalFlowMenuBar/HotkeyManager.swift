@@ -97,12 +97,40 @@ final class HotkeyManager {
         tap = nil
     }
 
+    /// Reconcile what we believe is held with what is actually held, and publish the
+    /// key-ups we missed. Safe to call at any time; it does nothing when nothing changed.
+    private func resyncModifiers() {
+        let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+        let now = ProcessInfo.processInfo.systemUptime
+        let dictateHeld = flags & DeviceFlag.rightCommand != 0
+        let commandHeld = flags & DeviceFlag.rightOption != 0
+
+        if dictateKeyDown && !dictateHeld {
+            dictateKeyDown = false
+            FlowLog.event("hotkey.resync_dictate_up")
+            onAction?(.dictateUp, now)
+        }
+        if commandKeyDown && !commandHeld {
+            commandKeyDown = false
+            FlowLog.event("hotkey.resync_command_up")
+            // Deliberately NOT fed to the double-tap detector: a release we only inferred
+            // must not be able to paste anything.
+            onAction?(.commandUp, now)
+        }
+    }
+
     private func handle(type: CGEventType, event: CGEvent) {
         // macOS disables a tap that ever takes too long to answer. Silently losing the
         // dictation key would look exactly like a broken app, so re-arm it immediately.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             FlowLog.event("hotkey.tap_reenabled")
+            // A key-up that happened while the tap was off is gone for good. Before Phase 4
+            // that cost a dictation; now it can also strand Command Mode in `.recording`
+            // until its four-minute cap, and a busy Command Mode answers every Right ⌘ with
+            // "finish the command first" — so a dropped event would take his daily
+            // dictation with it. Ask the OS what is actually held instead of assuming.
+            resyncModifiers()
             return
         }
 
@@ -130,11 +158,12 @@ final class HotkeyManager {
             commandKeyDown = down
             onAction?(down ? .commandDown : .commandUp, now)
             if down {
-                // Order matters: the command hold is armed above, and a completed
-                // double-tap disarms it, so one press can never be both.
-                if pasteLastDetector.keyDown(at: now) { onAction?(.pasteLast, now) }
-            } else {
-                pasteLastDetector.keyUp(at: now)
+                pasteLastDetector.keyDown(at: now)
+            } else if pasteLastDetector.keyUp(at: now) {
+                // Order matters: `.commandUp` above has already resolved the press as a
+                // tap, so the command machine is idle by the time paste-last fires and one
+                // press can never be both gestures.
+                onAction?(.pasteLast, now)
             }
 
         default:
