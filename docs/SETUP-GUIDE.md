@@ -14,6 +14,7 @@ full paths so it can be pasted anywhere.
 | Your data | `~/.personal-flow/` | History database, logs, in-flight recordings |
 | Models | Hugging Face cache | ~7.6 GB, pinned to exact revisions |
 | Phone access | `tailscale serve --https=8444` → `127.0.0.1:8825` | Lets the iPhone reach the service over the tailnet |
+| iPhone app + keyboard | `Personal Flow` on the phone, bundle `com.anthony.personalflow` | The custom keyboard and the app that holds the microphone session |
 
 Nothing runs as root. **The service still binds `127.0.0.1` only** — Tailscale terminates
 the connection on your private network and forwards it to loopback, so nothing is exposed
@@ -61,6 +62,21 @@ Then pair the phone: Mac → [http://127.0.0.1:8825](http://127.0.0.1:8825) → 
 **Show pairing code**, and type the six digits on the phone. Full steps in
 [CHECKLISTS.md](CHECKLISTS.md#phase-2--anthonys-phone-setup-about-6-minutes-all-on-the-iphone).
 
+**6. The iPhone app and keyboard.** Plug the iPhone in (or leave it on the same Wi-Fi once
+it has been paired to Xcode at least once), then:
+
+```bash
+bash /Users/anthony/Projects/personal-flow/scripts/phone-gates.sh
+```
+
+That builds both targets, decodes the provisioning profiles so the App Group entitlement is
+verified rather than assumed, and installs the app. Setup on the phone itself — pairing,
+adding the keyboard, Full Access — is in
+[CHECKLISTS.md](CHECKLISTS.md#phase-3--anthonys-iphone-walkthrough-about-12-minutes-all-on-the-iphone).
+
+**The free Apple account gives seven-day profiles.** When the app suddenly refuses to open,
+that is why. Re-run the command above with `--reinstall`; automating it is Phase 5.
+
 ---
 
 ## Checking it works
@@ -70,6 +86,17 @@ bash /Users/anthony/Projects/personal-flow/scripts/smoke.sh
 ```
 
 Under a minute. Green means the whole chain works, including one real dictation.
+
+For the iPhone's networking specifically — pairing, the token gate, the upload, the
+idempotent retry, all against the real service over the real tailnet:
+
+```bash
+bash /Users/anthony/Projects/personal-flow/scripts/verify-iphone-path.sh
+```
+
+It creates a throwaway paired device and one dictation, then deletes both. It does not
+touch the phone; the microphone, the keyboard and the shared container are only provable on
+the device itself, which is what the Phase 3 checklist covers.
 
 Or just open [http://127.0.0.1:8825](http://127.0.0.1:8825) — the pill at the top right
 says **Ready** when everything is fine.

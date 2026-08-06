@@ -163,12 +163,76 @@ to have on a Lock Screen or the Action Button.
 - [ ] Note `expires:` from the first run of `scripts/phone-gates.sh`.
 - [ ] Later, run `scripts/phone-gates.sh` again (over Wi-Fi, no cable) and confirm a NEW `expires:` roughly 7 days out. This is what Phase 5's re-sign automation depends on; if it does not reset, say so before building that automation.
 
-## Phase 3 — iPhone keyboard
-- Typing feel: latency, autocapitalize, double-space period, globe switch, dark mode.
-- Dictation into iMessage, Notes, Safari field, one third-party app.
-- All three insert scenarios: same-instance auto-insert, changed-field "Insert" button, dead-session state.
-- Phone-call interruption mid-session → honest dead-session state. Airplane mode → offline fallback text (marked unpolished).
-- Session expiry → "needs session" pill. Memory gauge under cap.
+## Phase 3 — Anthony's iPhone walkthrough (about 12 minutes, all on the iPhone)
+
+**Personal Flow is already installed on your iPhone.** Everything below is on the phone
+except where it says otherwise. Anything that goes wrong: the app's **Settings › Share
+diagnostics** button hands over everything Claude needs.
+
+Profiles expire **Wed 12 Aug 2026**. If the app refuses to open after that, that is the
+7-day free-account limit, not a bug — say so and it gets re-installed in a minute.
+
+### 1. Pair the app with the Mac (2 minutes)
+1. On the **Mac**, open [Personal Flow's settings](http://127.0.0.1:8825) → **Phone** tab →
+   **Show pairing code**.
+2. On the **iPhone**, open **Personal Flow**. Type those six digits. Tap **Pair this iPhone**.
+3. Allow the microphone when it asks.
+- [ ] The app shows "Session ended" with a **Start a session** button.
+
+### 2. Dictate inside the app first (1 minute)
+This proves the Mac path before the keyboard is involved.
+1. Tap **Start a session**, then the big microphone.
+2. Say: *"Testing the iPhone. This is dictation number one."* Tap it again to stop.
+- [ ] The text appears under **Last dictation**, cleaned up, within a couple of seconds.
+      (The very first one after the Mac has been idle can take ~15 seconds. That is the
+      Mac loading its models, and only happens once.)
+
+### 3. Turn the keyboard on (2 minutes)
+1. Settings → General → Keyboard → Keyboards → **Add New Keyboard…** → **Personal Flow**.
+2. Tap **Personal Flow** in that list and turn on **Allow Full Access**.
+- [ ] Both done. (Without Full Access the keyboard still types — it just says the mic is
+      unavailable instead of pretending.)
+
+### 4. Type on it (3 minutes)
+Open **Notes**, tap the globe until Personal Flow appears.
+- [ ] Letters, numbers (**123**) and symbols (**#+=**) all type.
+- [ ] The first letter of the note is capital without you pressing shift.
+- [ ] Type "hello." then space-space → it becomes "hello. " with a capital next letter.
+- [ ] Tap shift twice → caps lock. Tap once more → off.
+- [ ] Hold backspace → it keeps deleting.
+- [ ] Switch the phone to dark mode → the keyboard follows.
+- [ ] In Safari's address bar the return key says **go**; in Messages it says something
+      sensible too.
+
+### 5. Dictate from the keyboard (2 minutes)
+Still in Notes, with Personal Flow up.
+1. Open **Personal Flow** and tap **Start a session**. Go back to Notes.
+2. Tap the **microphone key** on the keyboard. Say a sentence. Tap it again.
+- [ ] The status line goes "Listening…" → "Writing it out…" → the text lands in the note
+      by itself.
+- [ ] Do the same in **Messages** and in one app that is not Apple's.
+
+### 6. The three things that must be honest (2 minutes)
+- [ ] **Dead session.** In Personal Flow tap **End session**. Go back to Notes and tap the
+      mic key → it says *"Open Personal Flow to start a session"* and types nothing.
+- [ ] **Insert button.** Start a session, tap the mic in Notes, speak, tap to stop, and
+      **immediately switch to another app** while it is working. When you come back there
+      should be an **Insert** button rather than text appearing on its own.
+- [ ] **Password field.** Open any sign-in page in Safari and tap the password box →
+      Personal Flow must **not** appear. iOS's own keyboard shows instead.
+
+### 7. No Mac (optional, 2 minutes)
+1. In Personal Flow → **Settings**, download the English speech model if it offers to.
+2. Turn on **Airplane Mode**. Dictate in the app.
+- [ ] Text still appears, labelled *"Written on this iPhone"*.
+- [ ] Turn Airplane Mode off → within a few seconds "Waiting for the Mac" clears by itself.
+
+### If something goes wrong
+- **"Not reachable"** — Tailscale off on either device, or the Mac's daemon is down.
+  `scripts/smoke.sh` on the Mac says which.
+- **The keyboard's mic key is grey** — Full Access is off (step 3), or the session ended
+  (step 5.1).
+- **The app won't open at all** — the 7-day profile expired. Re-install takes a minute.
 
 ## Phase 4 — Command Mode
 - Rewrite drills in TextEdit/Notes/Safari; Esc cancels; empty selection → notify; secure field → refuses.

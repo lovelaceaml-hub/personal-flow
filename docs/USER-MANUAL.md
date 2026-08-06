@@ -177,8 +177,62 @@ close the page first; the recording is only held while the page is open.)
 
 ---
 
+## The iPhone keyboard
+
+This is the one that removes the copying and pasting: dictate **straight into whatever app
+you are typing in** — Messages, Mail, Notes, anything.
+
+**First time only** (about 12 minutes — the full steps are in
+[Checklists](CHECKLISTS.md#phase-3--anthonys-iphone-walkthrough-about-12-minutes-all-on-the-iphone)):
+open the **Personal Flow app** on the phone, pair it with the six-digit code from the Mac's
+**Phone** tab, then Settings → General → Keyboard → Keyboards → **Add New Keyboard… →
+Personal Flow**, and turn on **Allow Full Access**.
+
+### Every time you want to dictate
+
+1. Open **Personal Flow** and tap **Start a session**.
+2. Go to any app. Switch to the Personal Flow keyboard with the globe key.
+3. Tap the **microphone key**, speak, tap it again. The text types itself in.
+
+**Why you have to open the app first.** iOS will not let an app start listening unless it
+is on screen — that is a rule of the operating system, not something that can be worked
+around. Once a session is running it keeps going in the background, even with the screen
+off, so you only do this once and then dictate all day. A session ends by itself after 30
+unused minutes so it is not holding the microphone open in your pocket.
+
+When the session has ended, the keyboard says **"Open Personal Flow to start a session"**
+instead of quietly doing nothing.
+
+### What the keyboard does besides dictate
+
+It is a full QWERTY keyboard, so it works even when the Mac is off: capital letter at the
+start of a sentence, double-space for a full stop, double-tap shift for caps lock, hold
+backspace to keep deleting, numbers and symbols, and the return key says whatever the field
+needs ("go", "send", "search").
+
+It deliberately **does not appear in password fields** — iOS shows its own keyboard there
+and Personal Flow never sees what you type.
+
+### Insert, rather than typing it in for you
+
+If you switch apps or fields while a dictation is still coming back, the keyboard will not
+type it in on its own — it shows an **Insert** button instead. That is on purpose: text
+appearing in the wrong message a minute later would be much worse than one extra tap.
+
+### When the Mac is not reachable
+
+The phone writes the text out itself and labels it **"Written on this iPhone"**. That
+version has no dictionary, no snippets and no cleanup — it is the rough one. The recording
+stays on the phone, and the moment the Mac is reachable it is sent over properly and lands
+in your history. Nothing is ever lost: **"Waiting for the Mac"** in the app tells you how
+many are queued, and it clears itself.
+
+Turn the phone's own speech model on in **Settings → Download the English speech model**.
+Without it, an unreachable Mac simply means "saved, try again later".
+
+---
+
 ## Not built yet
 
-The iPhone **keyboard** (dictating straight into any app without copying and pasting) is
-Phase 3, and **Command Mode** — select text, hold a second key, speak an instruction, and
-have it rewritten in place — is Phase 4.
+**Command Mode** — select text, hold a second key, speak an instruction, and have it
+rewritten in place — is Phase 4.

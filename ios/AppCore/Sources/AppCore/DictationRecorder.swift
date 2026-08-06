@@ -44,9 +44,8 @@ public final class DictationRecorder {
         }
     }
 
-    /// What the daemon wants, verbatim. `nonisolated` because the writer reads it from its
-    /// own queue, off the main actor.
-    public nonisolated static let targetSampleRate: Double = 16_000
+    /// What the daemon wants, verbatim — see `DictationAudioFormat`.
+    public nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
 
     private let engine = AVAudioEngine()
     private var writer: RecordingWriter?
@@ -280,12 +279,7 @@ private final class RecordingWriter: @unchecked Sendable {
     private var closed = false
 
     init(url: URL, sourceFormat: AVAudioFormat) throws {
-        guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatInt16,
-            sampleRate: DictationRecorder.targetSampleRate,
-            channels: 1,
-            interleaved: false
-        ) else {
+        guard let targetFormat = DictationAudioFormat.processingFormat() else {
             throw DictationRecorder.RecorderError.formatUnavailable("could not build the 16 kHz mono target format")
         }
         guard let converter = AVAudioConverter(from: sourceFormat, to: targetFormat) else {
@@ -300,15 +294,7 @@ private final class RecordingWriter: @unchecked Sendable {
         // Both are Int16 mono 16 kHz, so no second conversion happens inside AVAudioFile.
         self.file = try AVAudioFile(
             forWriting: url,
-            settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM,
-                AVSampleRateKey: DictationRecorder.targetSampleRate,
-                AVNumberOfChannelsKey: 1,
-                AVLinearPCMBitDepthKey: 16,
-                AVLinearPCMIsFloatKey: false,
-                AVLinearPCMIsBigEndianKey: false,
-                AVLinearPCMIsNonInterleaved: false
-            ],
+            settings: DictationAudioFormat.fileSettings,
             commonFormat: .pcmFormatInt16,
             interleaved: false
         )

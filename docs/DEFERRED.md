@@ -39,3 +39,31 @@
 - **Phone-side "paste last dictation"** — `GET /api/history/last` exists and the phone shows
   a Recent list, but there is no one-tap "give me the last one" on the Lock Screen.
 - Automatic noisy-environment nudge toward the whisper ASR fallback (parakeet-v3 measured 33% word-overlap on a real noisy clip vs whisper-turbo's 100%; the manual toggle already covers this, an automatic nudge is a nice-to-have) — see `bench/RESULTS-0A.md` real-voice section.
+
+## From Phase 3 (iPhone keyboard)
+
+- **A session has to be armed by opening the app.** iOS will not let a suspended app start
+  an audio session, and a keyboard extension can neither record nor launch its container.
+  The app is opened once, the session then survives in the background. Anything that claims
+  to remove that step is either a background-audio trick that Apple rejects or a lie about
+  when the microphone was live. Revisit only if Apple changes the rule.
+- **The session expires after 30 unused minutes.** A live microphone costs battery and
+  keeps the orange indicator lit. The number is a constant, not a setting; make it one if
+  he ever finds it wrong.
+- **A route change mid-dictation ends the dictation** (AirPods connecting while he is
+  speaking). The audio already on disk is at the old sample rate and splicing a new rate
+  into the same file would produce a chipmunk mid-sentence. The honest fix is to close the
+  first file and open a second, then send both — more machinery than the problem deserves
+  until it actually bites.
+- **The keyboard has no autocorrect and no predictive bar.** Decided in the plan
+  ("autocorrect lighter than Apple's either way, accepted"). What it has instead is
+  auto-capitalisation, the double-space full stop, and dictation.
+- **No in-keyboard history or snippet picker.** The keyboard deliberately holds no data and
+  no credential; anything it displayed would have to come through the App Group. If he
+  wants paste-last on the phone, `GET /api/history/last` already exists.
+- **The iPhone app has no history list.** The Mac's page and the phone web page both have
+  one, and the app's job is the session. A "Recent" tab would be a third copy of the same
+  view to keep correct.
+- **`VerifyPhonePath` cannot cover the microphone, the App Group or the keyboard.** It
+  drives the shipping client against the real daemon from the Mac, which is everything
+  between "audio on disk" and "text back". The rest is the manual checklist, by necessity.

@@ -48,8 +48,15 @@ if [ -d shared/PersonalFlowContracts ]; then
 fi
 if [ -d ios/KeyboardCore ]; then
   if (cd ios/KeyboardCore && swift test) >/dev/null 2>&1; then
-    say_ok "KeyboardCore tests pass (auto-insert policy + layout)"
+    say_ok "KeyboardCore tests pass (insert policy, layout, typing rules)"
   else say_fail "KeyboardCore tests FAIL"; fi
+fi
+# Phase >= 3: the container app's pure logic — credentials, endpoint, spool, HTTP client
+# against a stub, and the recording format the daemon's hot path depends on.
+if [ -d ios/AppCore ]; then
+  if (cd ios/AppCore && swift test) >/dev/null 2>&1; then
+    say_ok "AppCore tests pass (credentials, spool, client, audio format)"
+  else say_fail "AppCore tests FAIL"; fi
 fi
 # Phase >= 1: the Mac app's pure logic — state machine, clipboard policy, contract decoding.
 if [ -d mac-app ]; then

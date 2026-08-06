@@ -26,7 +26,7 @@ else
 fi
 
 # 2. Swift: the contract canon and both app packages.
-for pkg in shared/PersonalFlowContracts ios/KeyboardCore mac-app; do
+for pkg in shared/PersonalFlowContracts ios/KeyboardCore ios/AppCore mac-app; do
   [ -d "$pkg" ] || continue
   if (cd "$pkg" && swift build >/dev/null 2>&1 && swift test >/tmp/pf-swift.log 2>&1); then
     ok "swift test: $pkg"

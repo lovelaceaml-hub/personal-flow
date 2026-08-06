@@ -21,6 +21,11 @@ let package = Package(
             name: "AppCore",
             dependencies: [.product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")]
         ),
-        .testTarget(name: "AppCoreTests", dependencies: ["AppCore"])
+        .testTarget(name: "AppCoreTests", dependencies: ["AppCore"]),
+        // Mac-only verification harness, run by scripts/verify-iphone-path.sh. It drives
+        // the SHIPPING client against the real daemon over the real tailnet proxy, so the
+        // upload path is proven by something other than a stub. Xcode links only the
+        // AppCore library product, so nothing here reaches the phone.
+        .executableTarget(name: "VerifyPhonePath", dependencies: ["AppCore"])
     ]
 )

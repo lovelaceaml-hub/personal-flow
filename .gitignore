@@ -48,6 +48,10 @@ node_modules/
 ios/build/
 ios/*/build/
 ios/.build-device/
+# `.build-sim/` is the simulator-build derived data (about half a gigabyte). Phase 3 caught
+# it being staged by `git add -A` because the `.build/` rule above only matches that exact
+# directory name.
+ios/.build-sim/
 xcuserdata/
 *.xcuserstate
 

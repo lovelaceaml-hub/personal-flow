@@ -72,6 +72,12 @@ Darwin names: `com.anthony.personalflow.rec.start` / `.rec.stop` / `.rec.cancel`
 
 Keyboard ack-timeout: after posting `rec.start`, wait 1.5 s for a result file showing `recording` with its request_id; no ack → honest dead-session UI ("Open Personal Flow to start a session"). Auto-insert only when request ID + keyboard instance ID + generation + expiry all match the live keyboard instance; otherwise show an explicit "Insert" button.
 
+**Result states (Phase 3, additive — the field existed in v1, its values are pinned here).** `results/<request_id>.json` is rewritten in place as one dictation progresses: `recording` → `uploading` → one terminal state (`done`, `failed`, `cancelled`, `expired`, `session_dead`). `recording` and `uploading` are **progress, not answers**: the keyboard shows them and keeps waiting; only a terminal state is consumed and the file deleted. Anything the keyboard does not recognise is treated as progress, never as text to insert.
+
+**How long the keyboard waits (Phase 3).** The 1.5 s ack-timeout applies only until the *first* progress state arrives — it answers "is anything listening?". After that there is no fixed deadline, because there is no honest one: ASR plus polish takes as long as it takes, and the Mac's first dictation after an idle unload was measured at ~15 s. The keyboard instead requires `host-state.json`'s heartbeat to stay fresh (<15 s); a stale heartbeat means the app died and the keyboard says so. An absolute cap of 420 s exists so a wedged app cannot leave a spinner up forever. A recording is never lost by any of these paths — the app spooled it to disk before the first byte was sent.
+
+**`is_polished` on the result is load-bearing (Phase 3).** When the Mac is unreachable the container app transcribes on-device with `SpeechTranscriber` and delivers `state: "done"` with `is_polished: false`. That text has had **no** vocabulary pass, **no** snippet expansion and **no** cleanup, and the recording stays spooled so the Mac redoes it properly later. The keyboard and the app both label it rather than passing it off as a finished dictation.
+
 ## Inference queue (daemon/app/queue.py)
 
 SQLite is authoritative; the in-memory queue is only a wake-up mechanism. `Job{job_id, request_id, stage: asr|polish_local|repolish, priority, sequence, input_ref, model_key, not_after, attempt}`. Operations: `submit / cancel_request / next / succeed / fail / snapshot`.
