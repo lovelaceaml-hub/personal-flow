@@ -54,7 +54,21 @@ class History:
             )
             return int(cursor.lastrowid)
 
-    def set_state(self, dictation_id: int, state: str, *, now: float | None = None, **fields: Any) -> None:
+    def set_state(
+        self,
+        dictation_id: int,
+        state: str,
+        *,
+        now: float | None = None,
+        conn: Any | None = None,
+        **fields: Any,
+    ) -> None:
+        """Update a dictation's state.
+
+        `conn` joins an open transaction instead of starting one — used by the consumer so
+        that publishing a result and accepting its job commit together (see
+        `JobQueue.succeed`). `db.write()` cannot nest, so this is how a caller shares it.
+        """
         now = time.time() if now is None else now
         allowed = {
             "delivered_text", "delivered_polished", "polish_skipped_reason", "asr_model",
@@ -65,11 +79,13 @@ class History:
             raise ValueError(f"unknown dictation fields: {sorted(unknown)}")
         assignments = ", ".join(f"{key} = ?" for key in fields)
         clause = f", {assignments}" if assignments else ""
-        with self.db.write() as conn:
-            conn.execute(
-                f"UPDATE dictations SET state = ?, updated_at = ?{clause} WHERE id = ?",
-                (state, now, *fields.values(), dictation_id),
-            )
+        sql = f"UPDATE dictations SET state = ?, updated_at = ?{clause} WHERE id = ?"
+        params = (state, now, *fields.values(), dictation_id)
+        if conn is not None:
+            conn.execute(sql, params)
+            return
+        with self.db.write() as owned:
+            owned.execute(sql, params)
 
     def set_timings(self, dictation_id: int, timings: dict[str, int], *, now: float | None = None) -> None:
         now = time.time() if now is None else now
@@ -81,22 +97,19 @@ class History:
 
     def add_variant(
         self, dictation_id: int, kind: str, text: str, *, model: str | None = None,
-        now: float | None = None,
+        now: float | None = None, conn: Any | None = None,
     ) -> int:
+        """Add a variant. `conn` joins an open transaction — see `set_state`."""
         now = time.time() if now is None else now
-        with self.db.write() as conn:
-            cursor = conn.execute(
-                "INSERT INTO variants(dictation_id, kind, text, model, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (dictation_id, kind, text, model, now),
-            )
-            return int(cursor.lastrowid)
-
-    def delete_variant(self, variant_id: int) -> None:
-        """Compensating delete for a variant written just before its job turned out to be
-        cancelled. See the write-then-succeed ordering in consumer.py."""
-        with self.db.write() as conn:
-            conn.execute("DELETE FROM variants WHERE id = ?", (variant_id,))
+        sql = (
+            "INSERT INTO variants(dictation_id, kind, text, model, created_at) "
+            "VALUES (?, ?, ?, ?, ?)"
+        )
+        params = (dictation_id, kind, text, model, now)
+        if conn is not None:
+            return int(conn.execute(sql, params).lastrowid)
+        with self.db.write() as owned:
+            return int(owned.execute(sql, params).lastrowid)
 
     def mark_delivered(
         self, dictation_id: int, text: str, *, polished: bool, now: float | None = None

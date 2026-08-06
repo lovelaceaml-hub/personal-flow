@@ -164,14 +164,16 @@ class Consumer(threading.Thread):
         fallback_text = deterministic_pass(raw_text, pairs)
         vocab_ms = round((time.perf_counter() - vocab_started) * 1000)
 
-        # Ordering matters: the variant is written BEFORE the job is marked done, so a
-        # client that polls the moment it sees "done" always finds a complete record.
-        # If the job turns out to have been cancelled, the variant is removed again —
-        # cancellation is rare, an inconsistent read would not be.
-        variant_id = self.history.add_variant(record["id"], KIND_RAW, raw_text, model=primary)
-        self.history.set_state(
-            record["id"], "raw_ready", asr_model=primary, audio_seconds=duration
-        )
+        # The variant and the job's "done" commit together: `publish` runs inside
+        # succeed()'s transaction and only if the job was not cancelled while running. A
+        # client polling on "done" therefore always finds a complete record, and a
+        # cancelled job never publishes anything at all — not even briefly.
+        def publish(conn) -> None:
+            self.history.add_variant(record["id"], KIND_RAW, raw_text, model=primary, conn=conn)
+            self.history.set_state(
+                record["id"], "raw_ready", asr_model=primary, audio_seconds=duration, conn=conn
+            )
+
         accepted = self.queue.succeed(
             job.job_id,
             {
@@ -182,9 +184,9 @@ class Consumer(threading.Thread):
                 "vocab_ms": vocab_ms,
                 "audio_seconds": duration,
             },
+            publish=publish,
         )
         if not accepted:
-            self.history.delete_variant(variant_id)
             self.history.set_state(record["id"], "cancelled", error_code="cancelled")
             return
 
@@ -219,27 +221,33 @@ class Consumer(threading.Thread):
         # that "corrected" a proper noun back to a common word cannot win. Idempotent.
         polished = apply_vocabulary(polished, pairs)
 
-        # Same write-then-succeed ordering as the ASR stage, for the same reason.
-        variant_id = self.history.add_variant(dictation_id, KIND_LOCAL, polished, model=model_key)
+        # Same publish-inside-succeed atomicity as the ASR stage, for the same reasons.
         # `polish_model` describes the DELIVERED text. When the valve already released the
         # raw text, this polish is a variant that arrived late, so the dictation's
         # polish_model stays null — the contract says it is null whenever polish was
         # skipped, and the variant row carries the model regardless.
         record = self.history.by_id(dictation_id)
         delivered_polished = bool(record and record["delivered_polished"])
-        if delivered_polished or (record and record["delivered_text"] is None):
-            self.history.set_state(dictation_id, "done", polish_model=model_key)
-        else:
-            self.history.set_state(dictation_id, "done")
-        if not self.queue.succeed(
+        names_model = delivered_polished or (record and record["delivered_text"] is None)
+
+        def publish(conn) -> None:
+            self.history.add_variant(
+                dictation_id, KIND_LOCAL, polished, model=model_key, conn=conn
+            )
+            if names_model:
+                self.history.set_state(dictation_id, "done", polish_model=model_key, conn=conn)
+            else:
+                self.history.set_state(dictation_id, "done", conn=conn)
+
+        self.queue.succeed(
             job.job_id,
             {
                 "text": polished,
                 "polish_model": model_key,
                 "polish_ms": round((time.perf_counter() - started) * 1000),
             },
-        ):
-            self.history.delete_variant(variant_id)
+            publish=publish,
+        )
 
     def _run_repolish(self, job) -> None:
         """The ONLY path that leaves this Mac, and only because Anthony pressed a button.
@@ -287,11 +295,15 @@ class Consumer(threading.Thread):
             raise PFError("polish_failed", request_id=job.request_id)
 
         polished = clean_model_output(proc.stdout, fallback=text)
-        variant_id = self.history.add_variant(
-            dictation_id, KIND_CLAUDE, polished, model="claude-sonnet-5"
+
+        def publish(conn) -> None:
+            self.history.add_variant(
+                dictation_id, KIND_CLAUDE, polished, model="claude-sonnet-5", conn=conn
+            )
+
+        self.queue.succeed(
+            job.job_id, {"text": polished, "polish_model": "claude"}, publish=publish
         )
-        if not self.queue.succeed(job.job_id, {"text": polished, "polish_model": "claude"}):
-            self.history.delete_variant(variant_id)
 
     def _polish_preserving_breaks(
         self, *, job, text: str, model_key: str, max_tokens: int, hint: str, profile_id: str

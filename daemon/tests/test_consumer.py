@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -169,18 +170,72 @@ def test_audio_longer_than_the_cap_is_rejected(consumer, tmp_path, monkeypatch):
     assert (state, error) == ("failed", "audio_too_long")
 
 
-def test_a_cancelled_dictation_writes_no_variant(consumer, tmp_path):
+def _blocking_transcriber(consumer, monkeypatch):
+    """Pin the consumer inside ASR until the test lets go.
+
+    The earlier version of these tests submitted a job and cancelled it on the next line,
+    assuming the consumer had not finished in between. With an instant fake transcriber it
+    often HAD finished — a completed dictation keeping its variant is correct behaviour,
+    not a bug, so the test failed intermittently (caught by smoke, 2026-08-05). Blocking
+    inside ASR makes "cancelled while running" a fact instead of a hope.
+    """
+    running = threading.Event()
+    release = threading.Event()
+
+    def transcribe(*_args, **_kwargs):
+        running.set()
+        release.wait(10.0)
+        return consumer.transcript
+
+    monkeypatch.setattr(consumer.asr, "transcribe", transcribe)
+    return running, release
+
+
+def test_a_cancel_while_running_discards_the_result(consumer, tmp_path, monkeypatch):
+    """Semantic 3, second half: the computed result is thrown away, variant included."""
+    running, release = _blocking_transcriber(consumer, monkeypatch)
     history = History(consumer.db)
     audio = tmp_path / "c.wav"
     audio.write_bytes(b"RIFF")
     dictation_id = history.create(request_id="cancel-me", source="mac", profile_id="general",
                                   audio_sha256="x", audio_path=str(audio), audio_seconds=2.0)
+
+    job = consumer.queue.submit(request_id="cancel-me", stage="asr", priority=10,
+                                input_ref=str(audio))
+    assert running.wait(10.0), "the consumer never picked the job up"
     consumer.queue.cancel_request("cancel-me")
+    release.set()
+
+    state, _, error = consumer.queue.wait_for_job(job.job_id, 10.0)
+    assert (state, error) == ("cancelled", "cancelled")
+    assert history.variants(dictation_id) == []
+
+
+def test_a_cancel_before_the_job_starts_never_runs_it(consumer, tmp_path, monkeypatch):
+    """Semantic 3, first half: a queued job that is cancelled is retired, never claimed."""
+    running, release = _blocking_transcriber(consumer, monkeypatch)
+    history = History(consumer.db)
+    busy = tmp_path / "busy.wav"
+    busy.write_bytes(b"RIFF")
+    history.create(request_id="busy", source="mac", profile_id="general",
+                   audio_sha256="x", audio_path=str(busy), audio_seconds=2.0)
+    consumer.queue.submit(request_id="busy", stage="asr", priority=10, input_ref=str(busy))
+    assert running.wait(10.0), "the consumer never picked the blocking job up"
+
+    # The consumer is now stuck inside ASR, so this one is provably still queued.
+    audio = tmp_path / "c.wav"
+    audio.write_bytes(b"RIFF")
+    dictation_id = history.create(request_id="cancel-me", source="mac", profile_id="general",
+                                  audio_sha256="x", audio_path=str(audio), audio_seconds=2.0)
     job = consumer.queue.submit(request_id="cancel-me", stage="asr", priority=10,
                                 input_ref=str(audio))
     consumer.queue.cancel_request("cancel-me")
-    consumer.queue.wait_for_job(job.job_id, 10.0)
+    release.set()
+
+    state, _, error = consumer.queue.wait_for_job(job.job_id, 10.0)
+    assert (state, error) == ("cancelled", "cancelled")
     assert history.variants(dictation_id) == []
+    assert consumer.queue.get(job.job_id).state == "cancelled"
 
 
 # -- vocabulary -------------------------------------------------------------

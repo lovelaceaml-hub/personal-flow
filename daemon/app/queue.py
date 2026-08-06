@@ -27,7 +27,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from .db import Database
 
@@ -192,9 +192,31 @@ class JobQueue:
                 ).fetchone()
                 return Job.from_row(claimed)
 
-    def succeed(self, job_id: str, result: dict, *, now: float | None = None) -> bool:
+    def succeed(
+        self,
+        job_id: str,
+        result: dict,
+        *,
+        publish: Callable[[Any], None] | None = None,
+        now: float | None = None,
+    ) -> bool:
         """Record a result. Returns False when the job was cancelled while running, in
-        which case the result is DISCARDED and nothing downstream may use it."""
+        which case the result is DISCARDED and nothing downstream may use it.
+
+        `publish` is the caller's own writes — the history variant, the dictation state —
+        executed on THIS transaction's connection and only when the result is accepted.
+        Passing them in rather than writing them beforehand is what makes acceptance and
+        publication one atomic step:
+
+        - written first and compensated afterwards, a cancelled job briefly published a
+          variant that it then deleted, and a reader could see it (caught by an
+          intermittent test failure, 2026-08-06);
+        - written afterwards, a client polling on `done` could read a job with no variant
+          yet (the Phase 1 defect that put the writes first in the first place).
+
+        One transaction has neither window. The callback runs inside `db.write()`, so it
+        must use the connection it is handed and must not open a nested transaction.
+        """
         now = time.time() if now is None else now
         with self.db.write() as conn:
             row = conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
@@ -206,13 +228,19 @@ class JobQueue:
                     "finished_at = ? WHERE job_id = ?",
                     (now, job_id),
                 )
-                self._notify(job_id)
-                return False
-            conn.execute(
-                "UPDATE jobs SET state = 'done', result_json = ?, finished_at = ?, "
-                "error_code = NULL WHERE job_id = ?",
-                (json.dumps(result), now, job_id),
-            )
+                rejected = True
+            else:
+                if publish is not None:
+                    publish(conn)
+                conn.execute(
+                    "UPDATE jobs SET state = 'done', result_json = ?, finished_at = ?, "
+                    "error_code = NULL WHERE job_id = ?",
+                    (json.dumps(result), now, job_id),
+                )
+                rejected = False
+        if rejected:
+            self._notify(job_id)
+            return False
         self._last_activity = time.monotonic()
         self._notify(job_id)
         return True
