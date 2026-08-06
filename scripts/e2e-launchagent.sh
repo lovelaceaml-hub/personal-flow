@@ -247,8 +247,11 @@ fi
 
 # Phase 2 privacy rule: a device token is a credential and must never be written down.
 # Both the token itself and any pairing code.
-if grep -qF "$PHONE_TOKEN" "$DATA_DIR/logs/e2e.log" || grep -qF "$TOKEN" "$DATA_DIR/logs/e2e.log" \
-   || grep -qE "\b$PAIR_CODE\b" "$DATA_DIR/logs/e2e.log"; then
+# `-e` is load-bearing: a url-safe base64 token can begin with "-", which grep would then
+# read as an option. Without it the check died with "grep: Invalid argument" and the ||
+# chain reported OK — a leak detector that cannot fail is worse than none.
+if grep -qF -e "$PHONE_TOKEN" "$DATA_DIR/logs/e2e.log" || grep -qF -e "$TOKEN" "$DATA_DIR/logs/e2e.log" \
+   || grep -qE -e "(^|[^0-9])$PAIR_CODE([^0-9]|$)" "$DATA_DIR/logs/e2e.log"; then
   bad "A DEVICE TOKEN OR PAIRING CODE LEAKED INTO THE LOG"
 else
   ok "no tokens or pairing codes in the log"

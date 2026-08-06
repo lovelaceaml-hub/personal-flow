@@ -243,8 +243,12 @@ async function loadSnippets() {
   const list = $('#snippet-list');
   try {
     const { items } = await api('/api/snippets');
+    // The trigger and expansion ride along in data attributes rather than being read back
+    // out of the rendered text: the label wraps the trigger in curly quotes, and a trigger
+    // that happened to start with one would be corrupted the moment he toggled it off.
     list.innerHTML = items.length
-      ? items.map((item) => `<div class="row" data-id="${item.id}">
+      ? items.map((item) => `<div class="row" data-id="${item.id}"
+            data-trigger="${escapeHTML(item.trigger_phrase)}" data-expansion="${escapeHTML(item.expansion)}">
           <div class="label"><span>“${escapeHTML(item.trigger_phrase)}”</span>
           <small>${escapeHTML(item.expansion)}</small></div>
           <label class="toggle"><input type="checkbox" data-act="toggle" ${item.enabled ? 'checked' : ''}> on</label>
@@ -286,8 +290,7 @@ $('#snippet-list').addEventListener('click', async (event) => {
     if (button.dataset.act === 'delete') {
       await api(`/api/snippets/${id}`, { method: 'DELETE' });
     } else {
-      const trigger = row.querySelector('.label span').textContent.replace(/^“|”$/g, '');
-      await saveSnippet(trigger, row.querySelector('.label small').textContent, button.checked);
+      await saveSnippet(row.dataset.trigger, row.dataset.expansion, button.checked);
       toast(button.checked ? 'On' : 'Off');
     }
   } catch (err) {
