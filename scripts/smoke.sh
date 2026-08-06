@@ -110,5 +110,22 @@ else
   echo "  --   daemon LaunchAgent not installed yet (expected before Phase 1 close) — daemon checks skipped"
 fi
 
+# 8. Phone door (Phase >= 2). The daemon must be reachable from the tailnet AND shut to
+#    anything without a token. Both halves matter: a share that stopped working means no
+#    phone dictation, and a share that answers without a token would be a hole.
+PHONE_URL=$(curl -fsS -m 8 http://127.0.0.1:8825/api/pairing 2>/dev/null \
+  | daemon/.venv/bin/python -c 'import json,sys; print((json.load(sys.stdin)["serve"] or {}).get("url") or "")' 2>/dev/null)
+if [ -n "$PHONE_URL" ]; then
+  BASE_URL=${PHONE_URL%/phone}
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$PHONE_URL")" = "200" ] \
+    && say_ok "phone page reachable over the tailnet" \
+    || say_fail "phone page NOT reachable at $PHONE_URL"
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$BASE_URL/api/history")" = "401" ] \
+    && say_ok "tailnet requests without a token are refused (401)" \
+    || say_fail "the tailnet door is OPEN without a token — check require_device"
+else
+  echo "  --   tailscale serve not set up yet (run scripts/serve-phone.sh) — phone checks skipped"
+fi
+
 echo "== smoke: $([ $FAIL -eq 0 ] && echo GREEN || echo RED) =="
 exit $FAIL

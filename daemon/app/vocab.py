@@ -42,6 +42,12 @@ class VocabPair:
     correct: str
 
 
+@dataclass(frozen=True)
+class Snippet:
+    trigger_phrase: str
+    expansion: str
+
+
 def apply_newline_commands(text: str) -> str:
     """Turn spoken "new line"/"new paragraph" into real breaks.
 
@@ -100,6 +106,50 @@ def apply_vocabulary(text: str, pairs: list[VocabPair]) -> str:
         if correct is None:
             return match.group(0)
         return _match_case(match.group(0), correct)
+
+    return pattern.sub(replace, text)
+
+
+def apply_snippets(text: str, snippets: list[Snippet]) -> str:
+    """Expand spoken trigger phrases into their saved text.
+
+    Same matching machinery as `apply_vocabulary` — word boundaries, whitespace-tolerant
+    multi-word triggers, longest trigger first, ONE left-to-right pass — with two
+    deliberate differences:
+
+    - **The expansion is verbatim.** Vocabulary mirrors the case of what it replaced,
+      because it is correcting a word. A snippet is exact text Anthony saved, so its case,
+      punctuation and line breaks are inserted as typed.
+    - **One pass is a safety property, not just an optimisation.** It means an expansion
+      can never contain a trigger that expands again: no cascade, no chance of building
+      text he never saved, and no way to construct a non-terminating pair.
+
+    Where this runs matters and is documented in consumer.py: snippets expand LAST, after
+    polish, so the local model never gets the chance to reword saved text.
+    """
+    if not text or not snippets:
+        return text
+
+    usable = [s for s in snippets if s.trigger_phrase.strip()]
+    if not usable:
+        return text
+    usable.sort(key=lambda s: len(s.trigger_phrase), reverse=True)
+
+    lookup: dict[str, str] = {}
+    alternatives: list[str] = []
+    for snippet in usable:
+        key = _normalize(snippet.trigger_phrase)
+        if key in lookup:
+            continue  # first (longest) entry wins
+        lookup[key] = snippet.expansion
+        alternatives.append(r"\s+".join(re.escape(word) for word in snippet.trigger_phrase.split()))
+
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)", re.IGNORECASE)
+
+    def replace(match: re.Match[str]) -> str:
+        # Returning the expansion from the function (rather than as a replacement string)
+        # is what keeps $ and \1 in Anthony's saved text literal.
+        return lookup.get(_normalize(match.group(0)), match.group(0))
 
     return pattern.sub(replace, text)
 

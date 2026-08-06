@@ -68,6 +68,18 @@ function variantBlock(kind, label, text) {
   return `<div class="variant ${kind}"><div class="label">${label}</div><div class="text">${escapeHTML(text)}</div></div>`;
 }
 
+/** True while a quick-learn form is open on a card.
+ *
+ * The history list re-renders from scratch every ten seconds. If that happens while
+ * Anthony is halfway through typing a correction, his half-typed words vanish and the
+ * form closes with no explanation — the refresh replaced the whole card. So the refresh
+ * waits. Nothing is lost by waiting: the only thing it would have added is a dictation he
+ * can see the moment he closes the form.
+ */
+function isEditingHistory() {
+  return $('#history-list form.learn:not(.hidden)') !== null;
+}
+
 async function loadHistory() {
   const list = $('#history-list');
   try {
@@ -97,9 +109,16 @@ async function loadHistory() {
         ${variantBlock('claude', 'Re-polished with Claude', claude)}
         <div class="actions">
           <button data-act="copy">Copy</button>
+          <button data-act="learn">It misheard this</button>
           <button data-act="repolish">Re-polish with Claude</button>
           <button data-act="delete" class="danger">Delete</button>
         </div>
+        <form class="learn hidden">
+          <input name="wrong" placeholder="What it heard" required>
+          <span class="arrow">→</span>
+          <input name="correct" placeholder="What you meant" required>
+          <button type="submit">Save to dictionary</button>
+        </form>
       </div>`;
     }).join('');
   } catch (err) {
@@ -117,6 +136,18 @@ $('#history-list').addEventListener('click', async (event) => {
   if (act === 'copy') {
     await navigator.clipboard.writeText(card.querySelector('.text').textContent);
     toast('Copied');
+    return;
+  }
+  if (act === 'learn') {
+    // Dictionary quick-learn. Deliberately one explicit tap: decision log §22 rules out
+    // Wispr's silent watching of what he types.
+    const form = card.querySelector('form.learn');
+    form.classList.toggle('hidden');
+    if (!form.classList.contains('hidden')) {
+      const selected = String(window.getSelection()).trim();
+      form.wrong.value = selected;
+      (selected ? form.correct : form.wrong).focus();
+    }
     return;
   }
   if (act === 'delete') {
@@ -141,6 +172,26 @@ $('#history-list').addEventListener('click', async (event) => {
       button.disabled = false;
       button.textContent = 'Re-polish with Claude';
     }
+  }
+});
+
+$('#history-list').addEventListener('submit', async (event) => {
+  if (!event.target.matches('form.learn')) return;
+  event.preventDefault();
+  const form = event.target;
+  const id = Number(form.closest('.card').dataset.id);
+  try {
+    await api('/api/vocabulary/quick-learn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ history_id: id, wrong: form.wrong.value, correct: form.correct.value }),
+    });
+    form.reset();
+    form.classList.add('hidden');
+    toast('Saved — it will get that right next time');
+    loadVocabulary();
+  } catch (err) {
+    toast(err.message);
   }
 });
 
@@ -184,6 +235,139 @@ $('#vocab-list').addEventListener('click', async (event) => {
   const id = event.target.closest('.row').dataset.id;
   await api(`/api/vocabulary/${id}`, { method: 'DELETE' }).catch((e) => toast(e.message));
   loadVocabulary();
+});
+
+// -- snippets ---------------------------------------------------------------
+
+async function loadSnippets() {
+  const list = $('#snippet-list');
+  try {
+    const { items } = await api('/api/snippets');
+    list.innerHTML = items.length
+      ? items.map((item) => `<div class="row" data-id="${item.id}">
+          <div class="label"><span>“${escapeHTML(item.trigger_phrase)}”</span>
+          <small>${escapeHTML(item.expansion)}</small></div>
+          <label class="toggle"><input type="checkbox" data-act="toggle" ${item.enabled ? 'checked' : ''}> on</label>
+          <button class="danger" data-act="delete">Remove</button>
+        </div>`).join('')
+      : '<div class="empty">No snippets yet.</div>';
+  } catch (err) {
+    list.innerHTML = `<div class="empty">${escapeHTML(err.message)}</div>`;
+  }
+}
+
+async function saveSnippet(trigger, expansion, enabled) {
+  await api('/api/snippets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ trigger_phrase: trigger, expansion, enabled }),
+  });
+}
+
+$('#snippet-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  try {
+    await saveSnippet(form.trigger_phrase.value, form.expansion.value, true);
+    form.reset();
+    toast('Saved');
+    loadSnippets();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$('#snippet-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-act]');
+  if (!button) return;
+  const row = button.closest('.row');
+  const id = row.dataset.id;
+  try {
+    if (button.dataset.act === 'delete') {
+      await api(`/api/snippets/${id}`, { method: 'DELETE' });
+    } else {
+      const trigger = row.querySelector('.label span').textContent.replace(/^“|”$/g, '');
+      await saveSnippet(trigger, row.querySelector('.label small').textContent, button.checked);
+      toast(button.checked ? 'On' : 'Off');
+    }
+  } catch (err) {
+    toast(err.message);
+  }
+  loadSnippets();
+});
+
+// -- phone pairing ----------------------------------------------------------
+
+let pairCountdown = null;
+
+function renderPairing(state) {
+  const serve = state.serve || {};
+  const notice = $('#serve-state');
+  if (serve.serving) {
+    notice.className = 'notice ok';
+    notice.innerHTML = `On your iPhone, open <strong>${escapeHTML(serve.url)}</strong>`;
+  } else {
+    notice.className = 'notice bad';
+    notice.textContent = serve.message || 'The phone address is not set up yet.';
+  }
+
+  const box = $('#pair-code-box');
+  clearInterval(pairCountdown);
+  if (state.code) {
+    const tickCode = () => {
+      const left = Math.max(0, Math.round(state.code.expires_at - Date.now() / 1000));
+      if (left <= 0) { clearInterval(pairCountdown); loadPairing(); return; }
+      box.innerHTML = `<span class="digits">${escapeHTML(state.code.code)}</span>
+        <small>expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}</small>`;
+    };
+    tickCode();
+    pairCountdown = setInterval(tickCode, 1000);
+    box.classList.remove('hidden');
+    $('#pair-start').textContent = 'New code';
+    $('#pair-cancel').classList.remove('hidden');
+  } else {
+    box.classList.add('hidden');
+    $('#pair-start').textContent = 'Show pairing code';
+    $('#pair-cancel').classList.add('hidden');
+  }
+
+  $('#device-list').innerHTML = state.devices.length
+    ? state.devices.map((device) => `<div class="row" data-id="${device.id}">
+        <div class="label"><span>${escapeHTML(device.name)}</span>
+        <small>${device.last_seen ? `last used ${whenText(device.last_seen)}` : 'not used yet'}</small></div>
+        <button class="danger" data-act="revoke">Unpair</button>
+      </div>`).join('')
+    : '<div class="empty">No phones paired yet.</div>';
+}
+
+async function loadPairing() {
+  try {
+    renderPairing(await api('/api/pairing'));
+  } catch (err) {
+    $('#serve-state').textContent = err.message;
+  }
+}
+
+$('#pair-start').addEventListener('click', async () => {
+  try { renderPairing(await api('/api/pairing/code', { method: 'POST' })); }
+  catch (err) { toast(err.message); }
+});
+
+$('#pair-cancel').addEventListener('click', async () => {
+  try { renderPairing(await api('/api/pairing/code', { method: 'DELETE' })); }
+  catch (err) { toast(err.message); }
+});
+
+$('#device-list').addEventListener('click', async (event) => {
+  if (!event.target.matches('[data-act="revoke"]')) return;
+  const id = event.target.closest('.row').dataset.id;
+  try {
+    await api(`/api/devices/${id}`, { method: 'DELETE' });
+    toast('Unpaired — that phone stops working immediately');
+  } catch (err) {
+    toast(err.message);
+  }
+  loadPairing();
 });
 
 // -- settings ---------------------------------------------------------------
@@ -266,9 +450,19 @@ async function loadHealth() {
 function refresh() {
   loadHistory();
   loadVocabulary();
+  loadSnippets();
   loadSettings();
+  loadPairing();
   loadHealth();
 }
 
 refresh();
-setInterval(() => { loadHistory(); loadHealth(); }, 10000);
+setInterval(() => {
+  if (!isEditingHistory()) loadHistory();
+  loadHealth();
+}, 10000);
+// The pairing panel polls faster while a code is on screen, so "Paired phones" fills in
+// the moment the phone claims it and Anthony can see that it worked.
+setInterval(() => {
+  if (!$('#pair-code-box').classList.contains('hidden')) loadPairing();
+}, 3000);

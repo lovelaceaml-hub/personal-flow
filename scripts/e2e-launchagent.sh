@@ -149,6 +149,65 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' -
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/settings")
 [ "$CODE" = "200" ] && ok "loopback stays exempt" || bad "loopback rejected ($CODE)"
 
+# Phase 2. The pairing door, exercised the way a real phone uses it: the Mac issues a code
+# on loopback, the "phone" (a forwarded request) trades it for a token, and that token then
+# works where it should and nowhere it shouldn't.
+PAIR_CODE=$(curl -fsS -X POST "$BASE/api/pairing/code" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["code"]["code"])')
+[ ${#PAIR_CODE} -eq 6 ] && ok "pairing code issued ($PAIR_CODE)" || bad "no pairing code issued"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 100.64.0.9' \
+  -H 'Content-Type: application/json' -d '{"code":"000000","device_name":"wrong"}' "$BASE/api/pairing/claim")
+[ "$CODE" = "401" ] && ok "wrong pairing code -> 401" || bad "wrong code accepted ($CODE)"
+
+PHONE_TOKEN=$(curl -fsS -X POST -H 'X-Forwarded-For: 100.64.0.9' -H 'Content-Type: application/json' \
+  -d "{\"code\":\"$PAIR_CODE\",\"device_name\":\"e2e phone\"}" "$BASE/api/pairing/claim" \
+  | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+[ ${#PHONE_TOKEN} -ge 32 ] && ok "phone claimed a token over the proxy" || bad "claim failed"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 100.64.0.9' \
+  -H 'Content-Type: application/json' -d "{\"code\":\"$PAIR_CODE\",\"device_name\":\"again\"}" "$BASE/api/pairing/claim")
+[ "$CODE" = "401" ] && ok "a claimed code cannot be reused -> 401" || bad "code was reusable ($CODE)"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' \
+  -H "X-Device-Token: $PHONE_TOKEN" "$BASE/api/history")
+[ "$CODE" = "200" ] && ok "paired phone reads history" || bad "paired phone refused ($CODE)"
+
+# A phone token must NOT be able to mint another token or unpair anything.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-For: 100.64.0.9' \
+  -H "X-Device-Token: $PHONE_TOKEN" "$BASE/api/pairing/code")
+[ "$CODE" = "401" ] && ok "phone cannot mint a pairing code -> 401" || bad "phone minted a code ($CODE)"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' "$BASE/phone")
+[ "$CODE" = "200" ] && ok "phone page loads with no token (it has to)" || bad "phone page unreachable ($CODE)"
+
+# A real phone-shaped dictation: m4a, source=web, over the proxy, with the token.
+RID=$(uuidgen)
+curl -fsS -m 300 -H 'X-Forwarded-For: 100.64.0.9' -H "X-Device-Token: $PHONE_TOKEN" \
+  -F "audio=@$ROOT/bench/synthetic/SYNTHETIC-short.m4a" -F "request_id=$RID" -F "source=web" \
+  -F "polish_deadline_ms=0" "$BASE/api/dictate" \
+  | "$PY" -c 'import json,sys; b=json.load(sys.stdin); assert b["text"].strip(); print("       phone dictation: {}ms total -> {!r}".format(b["timings_ms"]["total"], b["text"][:50]))' \
+  && ok "phone dictation over the proxy" || bad "phone dictation failed"
+
+# Revoking must bite immediately.
+DEV_ID=$(curl -fsS "$BASE/api/pairing" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["devices"][-1]["id"])')
+curl -fsS -X DELETE "$BASE/api/devices/$DEV_ID" >/dev/null
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' \
+  -H "X-Device-Token: $PHONE_TOKEN" "$BASE/api/history")
+[ "$CODE" = "401" ] && ok "revoked phone stops working at once -> 401" || bad "revoked token still works ($CODE)"
+
+# Snippets expand deterministically, and the token never appears in a log line.
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"trigger_phrase":"e2e snippet phrase","expansion":"EXPANDED-VERBATIM"}' "$BASE/api/snippets" >/dev/null \
+  && ok "snippet saved" || bad "snippet save failed"
+(cd "$ROOT" && "$PY" -c "$(cat <<'PY'
+import sys
+sys.path.insert(0, "daemon")
+from app.vocab import Snippet, apply_snippets
+out = apply_snippets("please write e2e snippet phrase here", [Snippet("e2e snippet phrase", "EXPANDED-VERBATIM")])
+assert out == "please write EXPANDED-VERBATIM here", out
+PY
+)") && ok "snippet expansion is deterministic" || bad "snippet expansion wrong"
+
 # Crash recovery: kill -9 the daemon and prove launchd brings it back and it still serves.
 kill -9 "$PID2" 2>/dev/null
 sleep 8
@@ -184,6 +243,15 @@ if grep -qiE "see you at seven|sounds good|projector|budget numbers|Wednesday" "
   grep -inE "see you at seven|sounds good|projector|budget numbers|Wednesday" "$DATA_DIR/logs/e2e.log" | head -5
 else
   ok "no transcript text in the log"
+fi
+
+# Phase 2 privacy rule: a device token is a credential and must never be written down.
+# Both the token itself and any pairing code.
+if grep -qF "$PHONE_TOKEN" "$DATA_DIR/logs/e2e.log" || grep -qF "$TOKEN" "$DATA_DIR/logs/e2e.log" \
+   || grep -qE "\b$PAIR_CODE\b" "$DATA_DIR/logs/e2e.log"; then
+  bad "A DEVICE TOKEN OR PAIRING CODE LEAKED INTO THE LOG"
+else
+  ok "no tokens or pairing codes in the log"
 fi
 
 echo "== e2e: $([ $FAIL -eq 0 ] && echo GREEN || echo RED) =="

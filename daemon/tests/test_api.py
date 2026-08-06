@@ -32,7 +32,7 @@ class StubConsumer(threading.Thread):
     """Stands in for the MLX consumer: same queue contract, canned results."""
 
     def __init__(self, queue, history, db, *, raw_text="sounds good see you at seven",
-                 polish_delay=0.0, polish_fails=False):
+                 polish_delay=0.0, polish_fails=False, polish_echoes=False):
         super().__init__(daemon=True)
         self.queue = queue
         self.history = history
@@ -40,13 +40,19 @@ class StubConsumer(threading.Thread):
         self.raw_text = raw_text
         self.polish_delay = polish_delay
         self.polish_fails = polish_fails
+        # When True the "polish" returns its input unchanged. Used by tests that care
+        # about what happens AROUND the model (snippet expansion) rather than to the text.
+        self.polish_echoes = polish_echoes
         self.stop_flag = threading.Event()
         self.polished_at: float | None = None
+        # Exactly what the polish stage was handed — the evidence that snippet expansions
+        # never reach the model.
+        self.seen_polish_input: str | None = None
 
     def run(self) -> None:
-        from app.consumer import load_vocabulary
+        from app.consumer import load_snippets, load_vocabulary
         from app.history import KIND_LOCAL, KIND_RAW
-        from app.vocab import deterministic_pass
+        from app.vocab import apply_snippets, deterministic_pass
 
         while not self.stop_flag.is_set():
             job = self.queue.next()
@@ -55,12 +61,16 @@ class StubConsumer(threading.Thread):
                 continue
             if job.stage == "asr":
                 record = self.history.by_request(job.request_id)
-                # Mirrors the real consumer: the deterministic pass uses Anthony's
-                # vocabulary, which is exactly what makes the fallback path trustworthy.
-                pairs = load_vocabulary(self.db, record["profile_id"] if record else "general")
-                fallback = deterministic_pass(self.raw_text, pairs)
+                profile = record["profile_id"] if record else "general"
+                # Mirrors the real consumer, including the split that keeps snippet
+                # expansions away from the model: polish_input is vocabulary + newline
+                # commands, fallback_text is that plus expansions.
+                pairs = load_vocabulary(self.db, profile)
+                polish_input = deterministic_pass(self.raw_text, pairs)
+                fallback = apply_snippets(polish_input, load_snippets(self.db, profile))
                 if self.queue.succeed(job.job_id, {
                     "raw_text": self.raw_text, "fallback_text": fallback,
+                    "polish_input": polish_input,
                     "asr_model": "parakeet-v3", "asr_ms": 480, "vocab_ms": 1,
                     "audio_seconds": 2.5,
                 }) and record:
@@ -69,10 +79,14 @@ class StubConsumer(threading.Thread):
             elif job.stage == "polish_local":
                 time.sleep(self.polish_delay)
                 payload = json.loads(job.input_ref)
+                self.seen_polish_input = payload["text"]
                 if self.polish_fails:
                     self.queue.fail(job.job_id, "polish_failed")
                     continue
-                polished = "Sounds good, see you at seven."
+                polished = payload["text"] if self.polish_echoes else "Sounds good, see you at seven."
+                polished = apply_snippets(
+                    polished, load_snippets(self.db, payload.get("profile_id", "general"))
+                )
                 if self.queue.succeed(job.job_id, {"text": polished, "polish_model": "qwen-short"}):
                     self.history.add_variant(payload["dictation_id"], KIND_LOCAL, polished,
                                              model="qwen-short")

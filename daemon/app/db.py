@@ -108,6 +108,35 @@ CREATE TABLE IF NOT EXISTS devices (
     created_at REAL NOT NULL,
     last_seen  REAL
 );
+
+-- Phase 2. A pairing code is a short-lived, single-use bearer of authority: whoever types
+-- it into the phone page gets a device token. At most one is ever outstanding (issuing a
+-- new one deletes the old), it expires in minutes, and the row is DELETED the moment it
+-- is claimed or expires — so a live code is never sitting in the database.
+--
+-- The code is stored in the clear on purpose. It is six digits, so a hash would be
+-- brute-forced in milliseconds by anyone who could read this file, and storing it plainly
+-- lets the Mac's own settings page redisplay it after a refresh. What actually protects
+-- pairing is the short life, the single use, the tailnet-only reachability, and the
+-- failed-attempt throttle in pairing.py.
+CREATE TABLE IF NOT EXISTS pairings (
+    id         INTEGER PRIMARY KEY,
+    code       TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL
+);
+
+-- Phase 2 voice snippets: a spoken trigger phrase expands to saved text. Deterministic,
+-- like vocabulary — a lookup table always fires, a language model sometimes does.
+CREATE TABLE IF NOT EXISTS snippets (
+    id             INTEGER PRIMARY KEY,
+    trigger_phrase TEXT NOT NULL,
+    expansion      TEXT NOT NULL,
+    profile_id     TEXT NOT NULL DEFAULT 'general',
+    enabled        INTEGER NOT NULL DEFAULT 1,
+    created_at     REAL NOT NULL,
+    UNIQUE(profile_id, trigger_phrase)
+);
 """
 
 # docs/CONTRACTS.md "Settings keys". Seeded on first run; snake_case; values are TEXT

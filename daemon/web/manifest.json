@@ -1,0 +1,14 @@
+{
+  "name": "Personal Flow",
+  "short_name": "Flow",
+  "description": "Dictate on your iPhone; your Mac does the transcription.",
+  "start_url": "/phone",
+  "scope": "/phone",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101014",
+  "theme_color": "#101014",
+  "icons": [
+    { "src": "/static/icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

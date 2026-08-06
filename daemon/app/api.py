@@ -33,9 +33,11 @@ from .consumer import Consumer
 from .db import Database
 from .errors import PFError
 from .history import KIND_CLAUDE, KIND_LOCAL, KIND_RAW, History
+from .pairing import Pairing
 from .prompts import should_skip_polish
 from .queue import JobQueue, priority_for
 from .settings import Settings
+from .tailnet import serve_info
 
 log = logging.getLogger("personal-flow.api")
 
@@ -58,6 +60,7 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
     settings = Settings(db)
     history = History(db)
     consumer = Consumer(db, queue)
+    pairing = Pairing(db)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -73,34 +76,59 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
     app.state.settings = settings
     app.state.history = history
     app.state.consumer = consumer
+    app.state.pairing = pairing
     app.state.started_at = time.time()
 
     @app.exception_handler(PFError)
     def _pf_error(_request: Request, exc: PFError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content=exc.body())
 
+    @app.middleware("http")
+    async def _revalidate_assets(request: Request, call_next):
+        """Make the browser check for a new version of the UI on every load.
+
+        The phone page gets pinned to the home screen and then lives in Safari's cache. A
+        fix shipped here would otherwise reach the Mac immediately and the phone never —
+        the worst kind of update, because both look like they worked. `no-cache` means
+        "revalidate", not "do not store": with the ETag StaticFiles already sends, an
+        unchanged file is a 304 and costs nothing.
+        """
+        response = await call_next(request)
+        if request.url.path.startswith("/static") or request.url.path in {"/", "/phone"}:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     # -- auth --------------------------------------------------------------
+
+    def is_remote(request: Request) -> bool:
+        """True when the request came through `tailscale serve` rather than loopback.
+
+        tailscale serve always sets X-Forwarded-For and the daemon binds 127.0.0.1 only,
+        so the header's presence is the signal that this request came from off-machine.
+        """
+        return "x-forwarded-for" in request.headers
 
     def require_device(request: Request) -> None:
         """Loopback is exempt; anything arriving through tailscale serve is not.
 
-        tailscale serve always sets X-Forwarded-For, so its presence is the signal that
-        this request came from off-machine. The token is a header, never a URL parameter,
-        and only its hash is stored.
+        The token is a header, never a URL parameter, and only its hash is stored.
         """
-        if "x-forwarded-for" not in request.headers:
+        if not is_remote(request):
             return
-        token = request.headers.get("x-device-token", "")
-        if not token:
+        device = pairing.device_for_token(request.headers.get("x-device-token", ""))
+        if device is None:
             raise PFError("unauthorized")
-        digest = hashlib.sha256(token.encode()).hexdigest()
-        row = db.conn.execute(
-            "SELECT id FROM devices WHERE token_hash = ?", (digest,)
-        ).fetchone()
-        if row is None:
-            raise PFError("unauthorized")
-        with db.write() as conn:
-            conn.execute("UPDATE devices SET last_seen = ? WHERE id = ?", (time.time(), row["id"]))
+        pairing.touch(device["id"])
+
+    def require_local(request: Request) -> None:
+        """Refuse anything that did not originate on this Mac.
+
+        Pairing and device management grant and revoke authority. A stolen phone token
+        must not be able to mint a second token or unpair the rest of Anthony's devices,
+        so these routes are loopback-only — you have to be sitting at the Mac.
+        """
+        if is_remote(request):
+            raise PFError("unauthorized", message="Do this on the Mac, in Personal Flow's Settings.")
 
     # -- dictation ---------------------------------------------------------
 
@@ -180,6 +208,9 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
             "total": 0,
         }
         fallback_text = result["fallback_text"]
+        # What the polish model is given: vocabulary and newline commands applied, snippet
+        # expansions NOT (consumer.py explains why). Older job rows predate the field.
+        polish_input = result.get("polish_input", fallback_text)
 
         skip_reason = None
         if polish == "off":
@@ -187,7 +218,7 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         elif not settings.get("polish_enabled"):
             skip_reason = "disabled"
         else:
-            skip_reason = should_skip_polish(fallback_text)
+            skip_reason = should_skip_polish(polish_input)
 
         # Decision log §7: the history-off toggle affects NEW dictations only. Nothing
         # already stored is touched; this dictation simply leaves no trace once it has
@@ -215,7 +246,7 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
             stage="polish_local",
             priority=priority_for(source, "polish_local"),
             input_ref=json.dumps(
-                {"dictation_id": dictation_id, "text": fallback_text, "profile_id": profile_id}
+                {"dictation_id": dictation_id, "text": polish_input, "profile_id": profile_id}
             ),
         )
         history.set_state(dictation_id, "polishing")
@@ -378,6 +409,124 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
             raise PFError("not_found")
         return {"deleted": entry_id}
 
+    @app.post("/api/vocabulary/quick-learn")
+    def quick_learn(request: Request, body: dict) -> dict:
+        """"It misheard this — fix it", from a history row.
+
+        The only thing this adds over the plain vocabulary route is that it takes the
+        dictation's own profile, so a correction learned from church dictation lands in
+        the church profile rather than leaking across the work boundary. Decision log
+        §22: this is one explicit tap, never silent watching of what Anthony types.
+        """
+        require_device(request)
+        wrong = str(body.get("wrong", "")).strip()
+        correct = str(body.get("correct", "")).strip()
+        if not wrong or not correct:
+            raise PFError("invalid_request",
+                          message="Both the misheard words and the correction are required.")
+        if wrong.lower() == correct.lower():
+            raise PFError("invalid_request",
+                          message="Those are the same — type what it should have said.")
+        record = history.by_id(int(body.get("history_id", 0)))
+        if record is None:
+            raise PFError("not_found", message="That dictation is no longer in history.")
+        profile_id = record["profile_id"] or "general"
+        with db.write() as conn:
+            conn.execute(
+                "INSERT INTO vocabulary(wrong, correct, profile_id, enabled, created_at) "
+                "VALUES (?, ?, ?, 1, ?) "
+                "ON CONFLICT(profile_id, wrong) DO UPDATE SET correct = excluded.correct, enabled = 1",
+                (wrong, correct, profile_id, time.time()),
+            )
+        return {"wrong": wrong, "correct": correct, "profile_id": profile_id}
+
+    # -- snippets ----------------------------------------------------------
+
+    @app.get("/api/snippets")
+    def get_snippets(request: Request) -> dict:
+        require_device(request)
+        rows = db.conn.execute("SELECT * FROM snippets ORDER BY id DESC").fetchall()
+        return {"items": [dict(row) for row in rows]}
+
+    @app.post("/api/snippets")
+    def add_snippet(request: Request, body: dict) -> dict:
+        require_device(request)
+        trigger = str(body.get("trigger_phrase", "")).strip()
+        expansion = str(body.get("expansion", ""))
+        profile_id = str(body.get("profile_id", "general")).strip() or "general"
+        enabled = body.get("enabled", True)
+        if not trigger or not expansion.strip():
+            raise PFError("invalid_request",
+                          message="A snippet needs both a phrase to say and the text it becomes.")
+        with db.write() as conn:
+            conn.execute(
+                "INSERT INTO snippets(trigger_phrase, expansion, profile_id, enabled, created_at) "
+                "VALUES (?, ?, ?, ?, ?) "
+                "ON CONFLICT(profile_id, trigger_phrase) DO UPDATE SET "
+                "expansion = excluded.expansion, enabled = excluded.enabled",
+                (trigger, expansion, profile_id, 1 if enabled else 0, time.time()),
+            )
+        return {"trigger_phrase": trigger, "expansion": expansion, "profile_id": profile_id,
+                "enabled": bool(enabled)}
+
+    @app.delete("/api/snippets/{entry_id}")
+    def delete_snippet(request: Request, entry_id: int) -> dict:
+        require_device(request)
+        with db.write() as conn:
+            deleted = conn.execute("DELETE FROM snippets WHERE id = ?", (entry_id,)).rowcount
+        if not deleted:
+            raise PFError("not_found")
+        return {"deleted": entry_id}
+
+    # -- pairing (loopback only) -------------------------------------------
+
+    def pairing_state(now: float | None = None) -> dict:
+        code = pairing.active(now=now)
+        return {
+            "code": code,
+            "devices": pairing.devices(),
+            "serve": serve_info(),
+        }
+
+    @app.get("/api/pairing")
+    def get_pairing(request: Request) -> dict:
+        require_local(request)
+        return pairing_state()
+
+    @app.post("/api/pairing/code")
+    def new_pairing_code(request: Request) -> dict:
+        require_local(request)
+        pairing.issue()
+        return pairing_state()
+
+    @app.delete("/api/pairing/code")
+    def cancel_pairing_code(request: Request) -> dict:
+        require_local(request)
+        pairing.cancel()
+        return pairing_state()
+
+    @app.post("/api/pairing/claim")
+    def claim_pairing_code(body: dict) -> dict:
+        """The ONE route with no token — a phone has nothing to authenticate with yet.
+
+        It is still only reachable from Anthony's own tailnet (the daemon binds loopback
+        and `tailscale serve` is tailnet-only), the code lives ten minutes, it is single
+        use, and pairing.py throttles wrong guesses. The token is returned here and never
+        again.
+        """
+        claimed = pairing.claim(
+            str(body.get("code", "")).strip(), str(body.get("device_name", ""))
+        )
+        log.info("device paired: id=%s", claimed["device_id"])  # never the token
+        return claimed
+
+    @app.delete("/api/devices/{device_id}")
+    def revoke_device(request: Request, device_id: int) -> dict:
+        require_local(request)
+        if not pairing.revoke(device_id):
+            raise PFError("not_found")
+        return {"revoked": device_id}
+
     # -- health ------------------------------------------------------------
 
     @app.get("/api/health")
@@ -409,6 +558,17 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         @app.get("/")
         def index() -> FileResponse:
             return FileResponse(WEB_DIR / "index.html")
+
+        @app.get("/phone")
+        def phone() -> FileResponse:
+            """The iPhone recording page.
+
+            Served without a token on purpose: a phone that has not paired yet has nothing
+            to authenticate with, and it needs this page in order to type the code. The
+            page itself contains no history and no settings — every byte of Anthony's data
+            behind it comes from a token-gated API call.
+            """
+            return FileResponse(WEB_DIR / "phone.html")
 
     return app
 

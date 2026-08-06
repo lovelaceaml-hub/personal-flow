@@ -20,6 +20,8 @@
 <nav>
   <button class="tab active" data-tab="history">History</button>
   <button class="tab" data-tab="vocabulary">Dictionary</button>
+  <button class="tab" data-tab="snippets">Snippets</button>
+  <button class="tab" data-tab="phone">Phone</button>
   <button class="tab" data-tab="settings">Settings</button>
 </nav>
 
@@ -41,6 +43,31 @@
       <button type="submit">Add</button>
     </form>
     <div id="vocab-list" class="list">Loading…</div>
+  </section>
+
+  <section id="snippets" class="panel hidden">
+    <p class="hint">Say the phrase, get the text. Expansions are inserted exactly as typed
+      — the AI cleanup never sees them, so a signature or address comes out unchanged.
+      Pick a phrase you would not say by accident.</p>
+    <form id="snippet-form">
+      <input name="trigger_phrase" placeholder="What you say (e.g. insert my signature)" required>
+      <textarea name="expansion" rows="3" placeholder="What it becomes" required></textarea>
+      <button type="submit">Save snippet</button>
+    </form>
+    <div id="snippet-list" class="list">Loading…</div>
+  </section>
+
+  <section id="phone" class="panel hidden">
+    <p class="hint">Dictate from your iPhone; this Mac does the transcription. Your phone
+      reaches it over Tailscale — nothing is exposed to the internet.</p>
+    <div id="serve-state" class="notice">Checking…</div>
+    <div class="pair-box">
+      <div id="pair-code-box" class="code hidden"></div>
+      <button id="pair-start">Show pairing code</button>
+      <button id="pair-cancel" class="ghost hidden">Cancel</button>
+    </div>
+    <h2>Paired phones</h2>
+    <div id="device-list" class="list">Loading…</div>
   </section>
 
   <section id="settings" class="panel hidden">

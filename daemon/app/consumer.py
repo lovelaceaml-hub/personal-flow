@@ -37,7 +37,14 @@ from .polish import PolishSupervisor
 from .prompts import clean_model_output, should_skip_polish
 from .queue import JobQueue
 from .settings import Settings
-from .vocab import VocabPair, apply_vocabulary, deterministic_pass, vocabulary_hint
+from .vocab import (
+    Snippet,
+    VocabPair,
+    apply_snippets,
+    apply_vocabulary,
+    deterministic_pass,
+    vocabulary_hint,
+)
 
 # A transcription that has not returned in this long is wedged, not slow: the longest
 # measured real transcription on this machine was ~6 s (whisper, 40 s clip).
@@ -53,6 +60,15 @@ def load_vocabulary(db: Database, profile_id: str) -> list[VocabPair]:
         (profile_id,),
     ).fetchall()
     return [VocabPair(row["wrong"], row["correct"]) for row in rows]
+
+
+def load_snippets(db: Database, profile_id: str) -> list[Snippet]:
+    rows = db.conn.execute(
+        "SELECT trigger_phrase, expansion FROM snippets "
+        "WHERE enabled = 1 AND profile_id IN ('general', ?)",
+        (profile_id,),
+    ).fetchall()
+    return [Snippet(row["trigger_phrase"], row["expansion"]) for row in rows]
 
 
 class Consumer(threading.Thread):
@@ -161,7 +177,17 @@ class Consumer(threading.Thread):
 
         vocab_started = time.perf_counter()
         pairs = load_vocabulary(self.db, profile_id)
-        fallback_text = deterministic_pass(raw_text, pairs)
+        # Two texts come out of this stage, and the difference is the whole snippet design:
+        #   polish_input  — vocabulary + newline commands. What the local model sees.
+        #   fallback_text — the above PLUS snippet expansions. What gets pasted if polish
+        #                   is skipped or misses its deadline.
+        # Snippets are deliberately kept away from the model. A snippet expansion is exact
+        # text Anthony saved — an address block, a signature — and a 1.5B model asked to
+        # tidy a paragraph will happily reword it. The cost of expanding afterwards is that
+        # a polish which paraphrases the trigger phrase loses the expansion; that is a
+        # visible non-event he can repeat, where a silently reworded signature is not.
+        polish_input = deterministic_pass(raw_text, pairs)
+        fallback_text = apply_snippets(polish_input, load_snippets(self.db, profile_id))
         vocab_ms = round((time.perf_counter() - vocab_started) * 1000)
 
         # The variant and the job's "done" commit together: `publish` runs inside
@@ -179,6 +205,7 @@ class Consumer(threading.Thread):
             {
                 "raw_text": raw_text,
                 "fallback_text": fallback_text,
+                "polish_input": polish_input,
                 "asr_model": primary,
                 "asr_ms": asr_ms,
                 "vocab_ms": vocab_ms,
@@ -220,6 +247,9 @@ class Consumer(threading.Thread):
         # Belt and braces: re-run the vocabulary pass over the model's output so a model
         # that "corrected" a proper noun back to a common word cannot win. Idempotent.
         polished = apply_vocabulary(polished, pairs)
+        # Snippets expand here, on the model's output, for the reason spelled out in
+        # _run_asr: saved text must never pass through the model.
+        polished = apply_snippets(polished, load_snippets(self.db, profile_id))
 
         # Same publish-inside-succeed atomicity as the ASR stage, for the same reasons.
         # `polish_model` describes the DELIVERED text. When the valve already released the
