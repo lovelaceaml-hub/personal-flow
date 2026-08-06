@@ -59,8 +59,36 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$STAGE/Contents/Info.plist"
 
-codesign --force --options runtime --sign "$IDENTITY" "$STAGE"
+# Entitlements. `--options runtime` (the hardened runtime) is required for a stable TCC
+# identity, but it also HARD-DENIES the microphone unless the app carries
+# com.apple.security.device.audio-input. Without it macOS does not prompt, does not record
+# a decision, and therefore never lists the app under Privacy & Security > Microphone —
+# leaving a "denied" the user has no way to reach. Diagnosed 2026-08-05 after the app
+# reported denied while BOTH TCC databases held no microphone row for it at all.
+ENTITLEMENTS="$STAGE/../PersonalFlow.entitlements"
+cat > "$ENTITLEMENTS" <<'ENTEOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.device.audio-input</key><true/>
+</dict>
+</plist>
+ENTEOF
+plutil -lint "$ENTITLEMENTS" >/dev/null
+
+codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$STAGE"
 codesign -dv "$STAGE" 2>&1 | grep -E 'Identifier|Authority' | head -4
+
+# Prove the entitlement actually made it into the signature — a silent omission here is
+# exactly the failure this block exists to prevent.
+if codesign -d --entitlements - --xml "$STAGE" 2>/dev/null | plutil -p - 2>/dev/null \
+     | grep -q "com.apple.security.device.audio-input"; then
+  echo "Microphone entitlement: present"
+else
+  echo "ERROR: the audio-input entitlement is missing from the signature."
+  exit 1
+fi
 
 # A running copy holds its own binary open; quitting first is what makes a re-run idempotent.
 if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
