@@ -5,7 +5,10 @@ thing outstanding is Anthony's own hands-on walkthrough (`docs/CHECKLISTS.md` �
 which is what closes the phase formally. Phase 2 may start in a fresh chat.
 
 ## State of the machine
-- Repo at `~/Projects/personal-flow`, branch `phase/1-mac-end-to-end`.
+- Repo at `~/Projects/personal-flow`, **merged to `main` and pushed** (`7e4e267`).
+  **The `phase-1-good` tag is deliberately NOT set yet** — the plan's phase-close rule is
+  e2e *and* checklist, and Anthony's walkthrough is the checklist. Tag it once he has run
+  `docs/CHECKLISTS.md` → "Phase 1".
 - **Daemon installed and running**: LaunchAgent `com.anthony.personal-flow`, port 8825,
   data in `~/.personal-flow/`. Reinstall with `scripts/install-daemon.sh` (idempotent).
 - **Menu-bar app installed**: `/Applications/Personal Flow.app`, bundle id
