@@ -114,6 +114,7 @@ public final class SessionHost {
         startHeartbeat()
         log("host \(hostSessionID.uuidString.prefix(8)) ready; app group \(appGroup.availability.rawValue)")
         publishHostState()
+        writeDiagnosticsFile()
 
         Task { await refreshReachability() }
     }
@@ -641,7 +642,11 @@ public final class SessionHost {
             return
         }
         publishHostState()
+        diagnosticsTicks += 1
+        if diagnosticsTicks % 8 == 0 { writeDiagnosticsFile() }   // ~every 12 s
     }
+
+    private var diagnosticsTicks = 0
 
     /// Result files are read and deleted by the keyboard that was waiting for them. Every
     /// other one — an app-initiated dictation, a keyboard that gave up, an expired command
@@ -758,6 +763,41 @@ public final class SessionHost {
                 Task { @MainActor in self?.drainCommands() }
             }
         }
+    }
+
+    /// Writes the state of the world into the app's OWN container, where it can be pulled
+    /// off the device with `devicectl … --domain-type appDataContainer` and read directly.
+    ///
+    /// This exists because of a wasted hour on 2026-08-06: the App Group container looked
+    /// empty from the Mac and there was no way to tell "the entitlement is not working" from
+    /// "the tool is showing me a different view" without asking Anthony to read a screen to
+    /// me. A file the app writes about itself settles it, and it costs nothing.
+    public func writeDiagnosticsFile() {
+        let payload: [String: Any] = [
+            "written_at": ISO8601DateFormatter().string(from: Date()),
+            "build": "phase3",
+            "app_group": [
+                "availability": appGroup.availability.rawValue,
+                "container_path": appGroup.containerPath ?? "",
+                "detail": appGroup.detail ?? "",
+                "usable": appGroup.isUsable
+            ],
+            "paired": credentials.isPaired,
+            "endpoint": credentials.endpoint.displayText,
+            "microphone": microphone == .granted ? "granted"
+                : (microphone == .denied ? "denied" : "undetermined"),
+            "session_live": recorder.isEngineRunning,
+            "state": state.rawValue,
+            "pending_uploads": pendingCount,
+            "reachability": String(describing: reachability),
+            "recent_log": events.prefix(30).map { $0.text }
+        ]
+        let url = spool.audioDirectory
+            .deletingLastPathComponent()          // …/PersonalFlow
+            .appendingPathComponent("diagnostics.json", isDirectory: false)
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+        else { return }
+        try? data.write(to: url, options: [.atomic])
     }
 
     // MARK: - Log
