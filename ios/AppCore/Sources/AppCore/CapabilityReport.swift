@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import PersonalFlowContracts
 import Speech
@@ -176,3 +177,4 @@ public struct CapabilityReport: Codable, Sendable {
         return text
     }
 }
+#endif

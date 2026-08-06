@@ -1,3 +1,4 @@
+#if os(iOS)
 import PersonalFlowContracts
 import SwiftUI
 
@@ -125,3 +126,4 @@ public struct SessionView: View {
         return text
     }
 }
+#endif

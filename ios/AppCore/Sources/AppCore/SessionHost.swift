@@ -1,3 +1,4 @@
+#if os(iOS)
 import AVFoundation
 import Foundation
 import PersonalFlowContracts
@@ -417,3 +418,4 @@ private final class CaptureCounters: @unchecked Sendable {
         )
     }
 }
+#endif
