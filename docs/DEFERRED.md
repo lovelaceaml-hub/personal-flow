@@ -128,3 +128,36 @@ Sent mid-phase; none of it is Phase 3B scope, and it is here so it is not lost:
   is the single source of truth rather than a cloud account.
 - **Usage insights** (words dictated, words per minute, most-used apps). Everything needed
   is already in the `dictations` table.
+
+### Phase 4 (Command Mode) — recorded, not built
+
+- **Saved commands (Wispr's "Transforms").** This is `docs/WISPR-GAP-ANALYSIS.md` item B3
+  and it is the natural next step: a handful of named, saved instructions with optional
+  shortcuts, plus the fixed **Prompt Engineer** one. Phase 4 was deliberately built for it —
+  the thing that runs is a `CommandSpec` (slug, name, instruction, guard, token cap), the
+  guard is a property of the spec rather than a constant, and `command{slug,name}` is already
+  on the wire carrying `adhoc`. B3 adds a `commands` table, a Settings tab, and a second
+  producer of specs; it should not need to change `api.py`, `consumer.py` or `command.py`'s
+  shape. **`EXPANDING` already exists beside `REWRITE` in `daemon/app/command.py` and is
+  tested**, because Prompt Engineer legitimately returns several times its input and a
+  rewrite-shaped guard would refuse it.
+- **No Retry for a failed command.** A dictation retries because its audio is the thing that
+  would otherwise be lost. A command's audio is one sentence he can say again, and re-running
+  a rewrite against a selection that may have moved is a worse offer than "nothing changed,
+  try again". If Command Mode ever gets expensive enough that this stings, the recording is
+  still on disk for `failed_audio_ttl_hours`.
+- **Command Mode is Mac-only.** The iPhone keyboard dictates but does not rewrite a
+  selection. Already listed as optional Phase 6; the App Group command protocol that Phase 3B
+  left in place is what it would use.
+- **The overlay pill has no level meter.** It shows state and elapsed seconds. A real input
+  meter is gap-analysis item A2, which also wants the pill reused for ordinary dictation —
+  `CommandPill` is deliberately generic enough to be that, but nothing points dictation at it
+  yet.
+- **The ⌘C fallback cannot tell "nothing selected" from "this app does not support copy".**
+  Both look like a pasteboard that never changed, so both report "nothing was selected". An
+  app that supports neither Accessibility nor ⌘C would therefore be diagnosed wrongly, and
+  the honest fix is a per-app note in the manual once one is actually found.
+- **`scripts/smoke.sh` leaves its test dictation in Anthony's history**, one row per run,
+  and always the same fixture sentence. That predates Phase 4 (the oldest examples are from
+  Phase 1) and is why "Sounds good. See you at seven." appears repeatedly on the history
+  page. Deleting it needs the id, which the script currently throws away.

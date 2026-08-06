@@ -22,10 +22,53 @@ final class Paster {
 
     @discardableResult
     func deliver(text: String, requestID: UUID, startedInBundleID: String?) -> PasteDecision {
+        let decision = ClipboardRestorePolicy.decidePaste(
+            secureInputActive: IsSecureEventInputEnabled(),
+            frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            bundleIDAtCaptureStart: startedInBundleID
+        )
+        if let code = decision.errorCode {
+            FlowLog.failure("paste.blocked", code: code, requestID: requestID)
+        }
+        put(text: text, requestID: requestID, paste: decision.shouldPaste)
+        return decision
+    }
+
+    /// Command Mode (Phase 4): replace the selection that is still highlighted.
+    ///
+    /// A plain ⌘V is what replaces it — the selection was read, not consumed. The decision
+    /// is stricter than a dictation's on purpose: a dictation only ADDS text, so pasting
+    /// into whatever is in front now is right; a command REPLACES a selection, and if he
+    /// switched apps while the model was working, "whatever is in front now" is somebody
+    /// else's paragraph.
+    @discardableResult
+    func replaceSelection(
+        text: String, requestID: UUID, capturedInBundleID: String?
+    ) -> CommandPasteAction {
+        let action = SelectionCapturePolicy.decideReplace(
+            secureInputActive: IsSecureEventInputEnabled(),
+            frontmostBundleIDNow: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            bundleIDAtCapture: capturedInBundleID
+        )
+        if case .copyOnly(let refusal) = action {
+            FlowLog.failure(
+                "command.replace_blocked",
+                code: refusal == .secureInputActive ? .secureInputActive : .pasteboardChanged,
+                requestID: requestID
+            )
+        }
+        put(text: text, requestID: requestID, paste: action == .replace)
+        return action
+    }
+
+    /// Write our text to the pasteboard and, when allowed, synthesise ⌘V — then hand the
+    /// old clipboard back. The single implementation both paths go through, so the
+    /// snapshot-carrying and change-count rules cannot diverge between them.
+    private func put(text: String, requestID: UUID, paste: Bool) {
         let pasteboard = NSPasteboard.general
 
-        // A restore may still be pending from the dictation before this one — the
-        // "two dictations back to back" drill hits this within the 200 ms window. Taking a
+        // A restore may still be pending from the delivery before this one — the "two
+        // dictations back to back" drill hits this inside the restore window. Taking a
         // fresh snapshot now would capture OUR OWN previous text and later write it onto
         // the clipboard as if it were his. Carry the older snapshot forward instead; it is
         // the real clipboard. Only do so if nothing else has touched the pasteboard since
@@ -39,33 +82,24 @@ final class Paster {
         restoreGeneration &+= 1
         let generation = restoreGeneration
 
-        let decision = ClipboardRestorePolicy.decidePaste(
-            secureInputActive: IsSecureEventInputEnabled(),
-            frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-            bundleIDAtCaptureStart: startedInBundleID
-        )
-
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         let changeCountAfterOurWrite = pasteboard.changeCount
 
         FlowLog.paste(
-            decision.shouldPaste ? "paste.delivered" : "paste.copy_only",
+            paste ? "paste.delivered" : "paste.copy_only",
             requestID: requestID,
             bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
             characters: text.count
         )
-        if let code = decision.errorCode {
-            FlowLog.failure("paste.blocked", code: code, requestID: requestID)
-        }
 
-        guard decision.shouldPaste else {
-            // Secure input: the text is safely on the clipboard and the caller tells him so.
-            // Nothing is restored — replacing the clipboard now would take away the only
-            // copy of what he just said. Any older debt is dropped for the same reason.
+        guard paste else {
+            // The text is safely on the clipboard and the caller tells him so. Nothing is
+            // restored — replacing the clipboard now would take away the only copy of what
+            // he just said. Any older debt is dropped for the same reason.
             pendingSaved = nil
             pendingChangeCount = nil
-            return decision
+            return
         }
 
         synthesizeCommandV()
@@ -78,7 +112,6 @@ final class Paster {
             guard let self, self.restoreGeneration == generation else { return }  // superseded
             self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
-        return decision
     }
 
     /// Copy without pasting (secure input, or the caller just wants it on the clipboard).
@@ -91,19 +124,10 @@ final class Paster {
     // MARK: - Pasteboard
 
     /// Every item, every type. An image, some RTF or a list of file URLs must survive a
-    /// dictation — a string-only save would hand back a broken clipboard.
+    /// dictation — a string-only save would hand back a broken clipboard. Shared with
+    /// Command Mode's ⌘C fallback since Phase 4; the behaviour is unchanged.
     private func snapshot(_ pasteboard: NSPasteboard) -> PasteboardSnapshot {
-        var items: [[String: Data]] = []
-        for item in pasteboard.pasteboardItems ?? [] {
-            var stored: [String: Data] = [:]
-            for type in item.types {
-                if let data = item.data(forType: type) {
-                    stored[type.rawValue] = data
-                }
-            }
-            items.append(stored)
-        }
-        return PasteboardSnapshot(changeCount: pasteboard.changeCount, items: items)
+        PasteboardIO.snapshot(pasteboard)
     }
 
     private func restore(_ saved: PasteboardSnapshot, changeCountAfterOurWrite: Int, requestID: UUID) {
@@ -122,16 +146,8 @@ final class Paster {
         case .skipNothingSaved:
             FlowLog.event("clipboard.nothing_to_restore", requestID: requestID)
         case .restore:
-            let items = saved.items.map { stored -> NSPasteboardItem in
-                let item = NSPasteboardItem()
-                for (type, data) in stored {
-                    item.setData(data, forType: NSPasteboard.PasteboardType(type))
-                }
-                return item
-            }
-            pasteboard.clearContents()
-            pasteboard.writeObjects(items)
-            FlowLog.measurement("clipboard.restored", requestID: requestID, value: items.count)
+            let count = PasteboardIO.write(saved, to: pasteboard)
+            FlowLog.measurement("clipboard.restored", requestID: requestID, value: count)
         }
     }
 

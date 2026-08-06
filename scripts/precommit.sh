@@ -9,6 +9,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/swift-scratch.sh
+source "$ROOT/scripts/swift-scratch.sh"
 FAIL=0
 ok()  { echo "  OK   $1"; }
 bad() { echo "  FAIL $1"; FAIL=1; }
@@ -28,7 +30,9 @@ fi
 # 2. Swift: the contract canon and both app packages.
 for pkg in shared/PersonalFlowContracts ios/KeyboardCore ios/AppCore mac-app; do
   [ -d "$pkg" ] || continue
-  if (cd "$pkg" && swift build >/dev/null 2>&1 && swift test >/tmp/pf-swift.log 2>&1); then
+  name="$(basename "$pkg")"
+  if (cd "$pkg" && pf_swift "$name" build >/dev/null 2>&1 \
+        && pf_swift "$name" test >/tmp/pf-swift.log 2>&1); then
     ok "swift test: $pkg"
   else
     bad "swift test: $pkg"; tail -20 /tmp/pf-swift.log

@@ -4,9 +4,14 @@ Run as: `python -m app.polish_worker` with a clean environment, its own process 
 and no shell. It speaks JSONL over stdin/stdout, one JSON document per line:
 
     request  {"protocol_version":1, "job_id", "model":{"id","revision"}, "text",
-              "profile_id", "max_new_tokens", "vocabulary_hint"?}
+              "profile_id", "max_new_tokens", "vocabulary_hint"?,
+              "task"?: "polish"|"command", "instruction"?}
     response {"protocol_version":1, "job_id", "ok", "text",
               "metrics":{"load_ms","generation_ms"}, "error"}
+
+`task` is additive (Phase 4) and defaults to `polish`. `task: "command"` means Command
+Mode: `text` is the selection Anthony highlighted and `instruction` is what he said to do
+with it. Same process, same model, a different prompt.
 
 Why a child process rather than a thread: **kill == unload**. A language model loaded
 into MLX cannot be reliably freed from inside the process, and a thread cannot be
@@ -138,16 +143,34 @@ def _common_prefix_length(a: list[int], b: list[int]) -> int:
     return index
 
 
-def handle(worker: Worker, request: dict) -> dict:
-    from .prompts import build_messages
+def build_request_messages(request: dict) -> list[dict[str, str]]:
+    """Pick the prompt for this request's task.
 
+    `task` is additive (Phase 4) and defaults to `polish`, so a request written before
+    Command Mode existed still means exactly what it did. `command` carries a second text —
+    the instruction — and gets an entirely different system prompt; `KeyError` on a missing
+    `instruction` is deliberate, because the supervisor turns it into `invalid_request`
+    rather than quietly polishing a selection nobody asked to polish.
+    """
+    from .prompts import build_command_messages, build_messages
+
+    hint = request.get("vocabulary_hint", "")
+    task = request.get("task", "polish")
+    if task == "command":
+        return build_command_messages(
+            request["instruction"], request["text"], vocabulary_hint=hint
+        )
+    return build_messages(request["text"], vocabulary_hint=hint)
+
+
+def handle(worker: Worker, request: dict) -> dict:
     job_id = request.get("job_id")
     model = request.get("model") or {}
     try:
         worker.ensure(model["id"], model["revision"])
         started = time.perf_counter()
         text, finish_reason = worker.generate(
-            build_messages(request["text"], vocabulary_hint=request.get("vocabulary_hint", "")),
+            build_request_messages(request),
             int(request.get("max_new_tokens", 400)),
         )
         generation_ms = round((time.perf_counter() - started) * 1000)

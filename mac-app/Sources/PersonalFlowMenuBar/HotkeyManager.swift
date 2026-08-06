@@ -16,6 +16,10 @@ final class HotkeyManager {
         case dictateUp
         case cancel
         case pasteLast
+        /// Right ⌥ pressed. Whether this becomes Command Mode depends on how long it is
+        /// held, which `CommandStateMachine` decides — this is only the raw press.
+        case commandDown
+        case commandUp
     }
 
     /// Called on the main thread with a monotonic timestamp.
@@ -25,6 +29,7 @@ final class HotkeyManager {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var dictateKeyDown = false
+    private var commandKeyDown = false
     private var pasteLastDetector: DoubleTapDetector
 
     /// Device-dependent modifier bits (IOKit's `NX_DEVICE*` masks). `CGEventFlags` alone only
@@ -115,8 +120,18 @@ final class HotkeyManager {
             onAction?(down ? .dictateDown : .dictateUp, now)
 
         case .flagsChanged where keyCode == bindings.pasteLast:
+            // ONE physical key, two gestures. Double-tap Right ⌥ is paste-last (Phase 1);
+            // HOLDING Right ⌥ is Command Mode (Phase 4). They coexist by construction —
+            // `DoubleTapDetector` refuses to read a hold as the first half of a tap-tap,
+            // and `CommandStateMachine` does nothing until the hold threshold passes. The
+            // raw press is published either way and the two machines sort it out.
             let down = event.flags.rawValue & DeviceFlag.rightOption != 0
+            guard down != commandKeyDown else { return }  // ignore repeats
+            commandKeyDown = down
+            onAction?(down ? .commandDown : .commandUp, now)
             if down {
+                // Order matters: the command hold is armed above, and a completed
+                // double-tap disarms it, so one press can never be both.
                 if pasteLastDetector.keyDown(at: now) { onAction?(.pasteLast, now) }
             } else {
                 pasteLastDetector.keyUp(at: now)

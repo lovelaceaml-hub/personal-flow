@@ -16,7 +16,7 @@ so the two do not fight while you are trying both.
 
 ---
 
-## All four gestures
+## All the gestures
 
 | You do this | What happens |
 |---|---|
@@ -25,9 +25,53 @@ so the two do not fight while you are trying both.
 | **Tap** Right Command once (while hands-free) | Stops and types |
 | **Press Esc** while recording | Cancels — nothing is typed |
 | **Double-tap Right Option** | Types your last dictation again |
+| **Hold** Right Option, say what to do, release | **Command Mode** — rewrites whatever you have selected |
 
 A single stray tap of Right Command does nothing — it is thrown away, because half a
 second of room noise is not a dictation.
+
+Right Option does two different jobs and they do not clash: a quick **double-tap** pastes
+your last dictation, and **holding** it starts Command Mode. Nothing happens at all until
+you have held it for a quarter of a second, so a tap can never start a rewrite by accident.
+
+---
+
+## Command Mode — rewriting text you have already written
+
+Select some text. **Hold Right Option**, say what you want done with it, and let go.
+A moment later the selected text is replaced by the rewrite.
+
+Things worth saying: *"make this more formal"*, *"turn this into three bullet points"*,
+*"shorten this to one sentence"*, *"fix the grammar"*, *"make this friendlier"*.
+
+**Nothing is speculative about your original text.** It is saved before the rewrite is even
+started, so you can always get it back:
+
+- **⌘Z** in whatever app you are in. The rewrite arrives as an ordinary paste, so the app's
+  own undo puts your text straight back. This is the quickest way.
+- The menu bar → **Copy the Text Command Mode Replaced**, then ⌘V.
+- The history page → the command's card → **Copy your original text**.
+
+**When it refuses.** If the rewrite comes back empty, cut off, far shorter than what you
+selected, or far longer, Personal Flow **does not paste it** — your text is left exactly as
+it was and the menu tells you what happened. Say the instruction differently and try again.
+You can see the rewrite it refused on the history page, marked "Refused — never pasted".
+
+**When nothing changes.** If the model decides the instruction cannot be applied, it hands
+your text back unchanged, and Personal Flow says so rather than pasting your paragraph over
+itself.
+
+**A small pill appears** at the bottom of the screen while it is working: reading the
+selection, listening, then rewriting, with the seconds counting up. Press **Esc** any time
+to cancel. A command takes longer than a dictation — it uses the bigger model on all of the
+text you selected — so a few seconds is normal, and the first one after an idle spell can
+take fifteen.
+
+**It never runs on a password field.** If macOS says a secure field has focus, Command Mode
+reads nothing, records nothing and sends nothing.
+
+**If you switch apps** while it is thinking, the rewrite goes to your clipboard instead of
+being pasted — because the selection it was told about is in the app you left.
 
 ---
 
@@ -244,5 +288,8 @@ Without it, an unreachable Mac simply means "saved, try again later".
 
 ## Not built yet
 
-**Command Mode** — select text, hold a second key, speak an instruction, and have it
-rewritten in place — is Phase 4.
+**Saved commands.** Command Mode takes whatever you say each time. Naming a few rewrites
+you use often — "Formal email", "Bullet points", "Prompt Engineer" — and giving them their
+own shortcuts is the next step after this one, and the daemon route was built ready for it.
+
+**Command Mode on the iPhone.** The keyboard dictates; it does not yet rewrite a selection.

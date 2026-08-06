@@ -148,6 +148,54 @@ class PolishSupervisor:
         profile_id: str = "general",
         request_id: str | None = None,
     ) -> PolishResult:
+        return self._run(
+            job_id=job_id,
+            model_key=model_key,
+            request_id=request_id,
+            payload={
+                "text": text,
+                "profile_id": profile_id,
+                "max_new_tokens": max_new_tokens,
+                "vocabulary_hint": vocabulary_hint,
+            },
+        )
+
+    def command(
+        self,
+        *,
+        job_id: str,
+        instruction: str,
+        selection: str,
+        model_key: str,
+        max_new_tokens: int,
+        vocabulary_hint: str = "",
+        profile_id: str = "general",
+        request_id: str | None = None,
+    ) -> PolishResult:
+        """Command Mode (Phase 4): rewrite `selection` by applying `instruction`.
+
+        Same worker, same process lifecycle, same kill-is-unload rule — only the prompt
+        differs, chosen by `task` on the wire. Sharing the process is deliberate: two
+        resident language models on a 16 GB M1 Pro is exactly the memory contention Phase
+        0A's single-consumer rule exists to prevent.
+        """
+        return self._run(
+            job_id=job_id,
+            model_key=model_key,
+            request_id=request_id,
+            payload={
+                "task": "command",
+                "instruction": instruction,
+                "text": selection,
+                "profile_id": profile_id,
+                "max_new_tokens": max_new_tokens,
+                "vocabulary_hint": vocabulary_hint,
+            },
+        )
+
+    def _run(
+        self, *, job_id: str, model_key: str, request_id: str | None, payload: dict
+    ) -> PolishResult:
         if model_key not in MODELS:
             raise PFError("model_missing", request_id=request_id,
                           message=f"Unknown polish model: {model_key}")
@@ -163,10 +211,7 @@ class PolishSupervisor:
             "protocol_version": 1,
             "job_id": job_id,
             "model": {"id": repo, "revision": revision},
-            "text": text,
-            "profile_id": profile_id,
-            "max_new_tokens": max_new_tokens,
-            "vocabulary_hint": vocabulary_hint,
+            **payload,
         }
 
         assert self._proc is not None and self._proc.stdin is not None

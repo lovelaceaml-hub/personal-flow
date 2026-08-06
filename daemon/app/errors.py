@@ -64,6 +64,14 @@ CATALOG: dict[str, tuple[int, str, bool, str]] = {
     "network_unreachable": (503, "This Mac couldn't be reached.", True, "Check Tailscale and try again."),
     "secure_input_active": (409, "A password field is active, so nothing was pasted.", False,
                             "The text was copied — paste it yourself when it's safe."),
+    # Phase 4. The rewrite came back and the guards refused it, so nothing was pasted and
+    # the selection is untouched. Retryable because saying the instruction differently is
+    # very often all it takes.
+    "command_rejected": (409, "That rewrite didn't look right, so your text was left alone.", True,
+                         "Nothing changed. Try again, or word the instruction differently."),
+    # Phase 4. He held the Command key with nothing selected.
+    "no_selection": (400, "Nothing was selected, so there was nothing to rewrite.", False,
+                     "Select some text first, then hold Right ⌥ and say what to do with it."),
     "pasteboard_changed": (409, "The clipboard changed, so it was left alone.", False, "Nothing to do."),
     "not_found": (404, "That item doesn't exist.", False, "Refresh and try again."),
     # auth / signing

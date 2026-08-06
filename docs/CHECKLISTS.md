@@ -308,7 +308,73 @@ the `phase-3B-good` tag.
 
 ---
 
-## Phase 4 — Command Mode
-- Rewrite drills in TextEdit/Notes/Safari; Esc cancels; empty selection → notify; secure field → refuses.
+## Phase 4 — Command Mode (about 8 minutes, all on the Mac)
+
+Everything provable from the Mac without a person is already green. What is left needs a
+human, because it is about what other applications actually do when a keystroke is
+synthesised at them.
+
+**Before you start:** the daemon is running (the menu-bar icon is there) and Personal Flow
+has **Microphone** and **Accessibility**. Command Mode uses both.
+
+### 1. The basic gesture (2 minutes)
+
+In **TextEdit**, type a scrappy sentence — *"we need to reschedule the meeting cause half
+the team is out friday and the room is double booked anyway"* — then select it.
+
+- [ ] **Hold Right Option.** A pill appears at the bottom of the screen: "Command… reading
+      selection", then "Command… listening" with the seconds counting.
+- [ ] Say *"make this more formal"* and **let go**. The pill says "rewriting", then the
+      selected text is replaced.
+- [ ] Press **⌘Z**. Your original sentence comes straight back. (This is the undo that
+      matters — check it works before you trust the feature on anything real.)
+
+### 2. The other three apps (2 minutes)
+
+Same drill — select, hold, speak, release — in each:
+
+- [ ] **Notes**
+- [ ] **Safari**, in a text box (any comment field or a search box with a sentence in it)
+- [ ] **Messages**, or any Electron app you use
+
+Say something different in each: *"turn this into bullet points"*, *"shorten this to one
+sentence"*, *"fix the grammar"*. Tell me if any app replaced the wrong thing, or added the
+rewrite instead of replacing.
+
+### 3. The refusals — these are the ones that matter (2 minutes)
+
+- [ ] **Nothing selected.** Click into an empty TextEdit document, select nothing, hold
+      Right Option for a second. It must tell you nothing was selected and record nothing.
+      **The pill must disappear.**
+- [ ] **A password field.** Open any sign-in screen, click into the password box, select
+      nothing, hold Right Option. It must refuse and say a password field is active. It
+      must not record.
+- [ ] **Esc cancels.** Select a sentence, hold Right Option, start talking, press **Esc**
+      while still holding. The pill goes, nothing is pasted, your text is untouched.
+- [ ] **Switching apps mid-rewrite.** Select a sentence in TextEdit, hold Right Option, say
+      *"make this longer and more detailed"*, release, and immediately click into a
+      different app. The rewrite must land on your **clipboard** with a message, and must
+      **not** be pasted into the app you switched to.
+
+### 4. The two keys on one finger (1 minute)
+
+- [ ] **Double-tap Right Option** — pastes your last dictation, exactly as before. Command
+      Mode must not start.
+- [ ] **Hold Right Option** — Command Mode starts. Paste-last must not fire.
+- [ ] Hold Right **Command** during a command, and hold Right **Option** during a
+      dictation: each must say "finish the other one first" rather than doing something odd.
+
+### 5. Getting your text back (1 minute)
+
+- [ ] Run one command, then the menu bar → **Copy the Text Command Mode Replaced** → ⌘V
+      somewhere. Your original text comes back.
+- [ ] Open [127.0.0.1:8825](http://127.0.0.1:8825). The command shows as its own card,
+      marked **Command Mode**, with what you said, what replaced it, and your original text
+      underneath. **Copy your original text** works there too.
+
+### Then
+
+Tell me it passed, or tell me exactly what happened — especially the app name if a rewrite
+landed in the wrong place. That is what closes Phase 4 and earns the `phase-4-good` tag.
 
 (Boxes get checked with dates + notes in the Build log, not here.)

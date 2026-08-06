@@ -28,17 +28,27 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .asr import resolved_revisions
+from .command import build_adhoc
 from .config import CONFIG, resolve_ffmpeg
-from .consumer import Consumer
+from .consumer import Consumer, load_vocabulary
 from .db import Database
 from .errors import PFError
-from .history import KIND_CLAUDE, KIND_LOCAL, KIND_RAW, History
+from .history import (
+    KIND_CLAUDE,
+    KIND_COMMAND_REJECTED,
+    KIND_COMMAND_RESULT,
+    KIND_COMMAND_SELECTION,
+    KIND_LOCAL,
+    KIND_RAW,
+    RECORD_COMMAND,
+    History,
+)
 from .pairing import Pairing
 from .prompts import should_skip_polish
 from .queue import JobQueue, priority_for
 from .settings import Settings
 from .tailnet import serve_info
-from .vocab import NEWLINE_COMMANDS
+from .vocab import NEWLINE_COMMANDS, apply_vocabulary
 
 log = logging.getLogger("personal-flow.api")
 
@@ -51,6 +61,11 @@ MAX_EXPANSION_CHARS = 2000
 # consumer's own watchdog exits the process well before this, so hitting it means the
 # request sat behind a lot of queued work.
 ASR_WAIT_S = 300.0
+# Command Mode has no deadline valve, and deliberately so: `/api/dictate` can release the
+# raw text when polish is slow because raw text is still Anthony's words. A command has no
+# equivalent — half a rewrite is not a rewrite — so it waits, and the Mac's own hard
+# timeout is what protects him from waiting forever.
+COMMAND_WAIT_S = 300.0
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
@@ -291,6 +306,184 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
             # than let it try to write a variant to a deleted dictation.
             forget()
         return response
+
+    # -- command mode (Phase 4) --------------------------------------------
+
+    @app.post("/api/command")
+    def command(
+        request: Request,
+        # Same hand-validation-not-pydantic reason as `/api/dictate`: FastAPI's own 422
+        # body is not the frozen error shape.
+        instruction_audio: UploadFile | None = File(None),
+        request_id: str | None = Form(None),
+        source: str | None = Form("mac"),
+        selection_text: str | None = Form(None),
+        instruction_text: str | None = Form(None),
+    ) -> JSONResponse:
+        """Rewrite the text Anthony had selected, by applying what he just said about it.
+
+        **Read `docs/WISPR-GAP-ANALYSIS.md` item B3 before changing the shape of this
+        route.** It is built around a `CommandSpec`, not a bare instruction string, so that
+        B3's saved commands are a new *producer* of specs rather than a rewrite of this
+        code. `command.slug`/`command.name` are on the wire today (carrying `adhoc`) for
+        the same reason: a client that renders them needs no change when a saved command
+        starts filling them in.
+
+        The ordering below is the safety contract:
+
+            validate → **store the selection in history** → transcribe → rewrite → guard
+
+        The selection is on disk before the model is asked for anything. Everything after
+        that point can fail, be refused, or be cancelled without his text being at risk.
+        """
+        require_device(request)
+        request_id = _validate_uuid(request_id)
+        if source not in VALID_SOURCES:
+            raise PFError("invalid_request", request_id=request_id,
+                          message=f"source must be one of {', '.join(sorted(VALID_SOURCES))}.")
+
+        selection = selection_text or ""
+        if not selection.strip():
+            raise PFError("no_selection", request_id=request_id)
+        max_chars = int(settings.get("command_max_selection_chars"))
+        if len(selection) > max_chars:
+            raise PFError(
+                "invalid_request", request_id=request_id,
+                message=f"That selection is {len(selection)} characters; the limit is "
+                        f"{max_chars}. Select less, or raise it in Settings.",
+            )
+
+        typed = (instruction_text or "").strip()
+        if bool(instruction_audio) == bool(typed):
+            raise PFError(
+                "invalid_request", request_id=request_id,
+                message="Send exactly one of instruction_audio or instruction_text.",
+            )
+
+        payload = instruction_audio.file.read() if instruction_audio is not None else b""
+        if instruction_audio is not None and not payload:
+            raise PFError("audio_corrupt", request_id=request_id)
+        # `dictations.audio_sha256` is NOT NULL and is what makes a replay identifiable.
+        # A typed instruction has no audio, so it hashes its own text — the same job:
+        # "is this the same request, or a different one wearing the same id?".
+        digest = hashlib.sha256(payload or typed.encode("utf-8")).hexdigest()
+
+        existing = history.by_request(request_id)
+        if existing is not None:
+            if existing["kind"] != RECORD_COMMAND or existing["audio_sha256"] != digest:
+                raise PFError("request_conflict", request_id=request_id)
+            return JSONResponse(_command_state_response(history, request_id))
+
+        profile_id = str(settings.get("profile_default"))
+        audio_path = None
+        if instruction_audio is not None:
+            suffix = Path(instruction_audio.filename or "audio.wav").suffix or ".wav"
+            audio_path = config.recordings_dir / f"{request_id}{suffix}"
+            audio_path.write_bytes(payload)
+
+        started = time.perf_counter()
+        dictation_id = history.create(
+            request_id=request_id,
+            source=source,
+            profile_id=profile_id,
+            audio_sha256=digest,
+            audio_path=str(audio_path) if audio_path else None,
+            audio_seconds=None,
+            kind=RECORD_COMMAND,
+        )
+        # THE promise from PLAN.md's risk register, kept before anything else can happen:
+        # the original selection is in history before a single token is generated.
+        history.add_variant(dictation_id, KIND_COMMAND_SELECTION, selection)
+
+        timings = {"queue_wait": 0, "asr": 0, "vocab": 0, "command": 0, "total": 0}
+
+        if instruction_audio is not None:
+            asr_job = queue.submit(
+                request_id=request_id,
+                stage="asr",
+                priority=priority_for(source, "asr"),
+                input_ref=str(audio_path),
+            )
+            state, result, error = queue.wait_for_job(asr_job.job_id, ASR_WAIT_S)
+            if state != "done" or result is None:
+                raise PFError(error or "asr_failure", request_id=request_id)
+            timings["queue_wait"] = _queue_wait_ms(queue, asr_job.job_id)
+            timings["asr"] = int(result["asr_ms"])
+            timings["vocab"] = int(result["vocab_ms"])
+            # Vocabulary ONLY. Not `polish_input` (which has also had spoken "new line"
+            # turned into real breaks) and not `fallback_text` (which has also had snippets
+            # expanded). Both of those passes exist to shape text that gets pasted; an
+            # instruction is never pasted, and a snippet expanding inside "make this more
+            # formal" would be nonsense.
+            instruction = apply_vocabulary(
+                result["raw_text"], load_vocabulary(db, profile_id)
+            ).strip()
+        else:
+            instruction = typed
+            # A command row's `raw` variant is "what he asked for", and history reads it
+            # that way. Nothing wrote one on the typed path, so a typed command showed a
+            # rewrite with no visible instruction — true, and useless for working out why
+            # the rewrite came out the way it did.
+            history.add_variant(dictation_id, KIND_RAW, instruction)
+
+        if not instruction:
+            history.set_state(dictation_id, "failed", error_code="invalid_request")
+            raise PFError(
+                "invalid_request", request_id=request_id,
+                message="I didn't catch an instruction — nothing was changed.",
+            )
+
+        spec = build_adhoc(instruction, max_new_tokens=int(settings.get("command_max_tokens")))
+        command_job = queue.submit(
+            request_id=request_id,
+            stage="command",
+            priority=priority_for(source, "command"),
+            input_ref=json.dumps(
+                {
+                    "dictation_id": dictation_id,
+                    "selection": selection,
+                    "profile_id": profile_id,
+                    **spec.to_payload(),
+                }
+            ),
+        )
+        history.set_state(dictation_id, "rewriting")
+        cstate, cresult, cerror = queue.wait_for_job(command_job.job_id, COMMAND_WAIT_S)
+        if cstate != "done" or cresult is None:
+            raise PFError(cerror or "polish_failed", request_id=request_id)
+        if cresult.get("rejected"):
+            # The guards refused it. The selection variant is still in history, the Mac
+            # pastes nothing, and his text is exactly as he left it.
+            raise PFError(
+                "command_rejected", request_id=request_id, message=cresult.get("message")
+            )
+
+        rewritten = cresult["text"]
+        timings["command"] = int(cresult.get("command_ms", 0))
+        timings["total"] = round((time.perf_counter() - started) * 1000)
+        keep_history = bool(settings.get("history_enabled"))
+        if keep_history:
+            history.mark_delivered(dictation_id, rewritten, polished=True)
+            history.set_timings(dictation_id, timings)
+        else:
+            # Same rule as a dictation: history-off leaves no trace of a NEW record once it
+            # has been delivered. The selection variant goes with it.
+            queue.cancel_request(request_id)
+            queue.purge_request(request_id)
+            history.delete(dictation_id)
+
+        return JSONResponse(
+            {
+                "request_id": request_id,
+                "rewritten_text": rewritten,
+                "instruction_text": instruction,
+                "unchanged": bool(cresult.get("unchanged")),
+                "model": cresult.get("model"),
+                "command": {"slug": spec.slug, "name": spec.name},
+                "timings_ms": timings,
+                "history_id": dictation_id if keep_history else None,
+            }
+        )
 
     @app.get("/api/dictations/{request_id}")
     def get_dictation(request: Request, request_id: str) -> JSONResponse:
@@ -659,13 +852,55 @@ def _finish(
     )
 
 
+def _command_state_response(history: History, request_id: str) -> dict:
+    """The answer to a replayed `POST /api/command` with the same id and the same input.
+
+    Shaped exactly like a fresh success so an idempotent retry needs no special case on the
+    Mac — except that a command whose guards refused it re-raises the refusal rather than
+    handing back a rewrite the first attempt already declined to paste.
+    """
+    record = history.by_request(request_id)
+    if record is None:
+        raise PFError("not_found", request_id=request_id)
+    variants = history.variants(record["id"])
+
+    def latest(kind: str) -> str | None:
+        matches = [v["text"] for v in variants if v["kind"] == kind]
+        return matches[-1] if matches else None
+
+    if record["error_code"] == "command_rejected":
+        raise PFError("command_rejected", request_id=request_id)
+    text = record["delivered_text"] or latest(KIND_COMMAND_RESULT)
+    if text is None:
+        # Still running, or it failed for a reason with no text to show. Either way there
+        # is nothing to paste, and saying so beats echoing the instruction back.
+        raise PFError(record["error_code"] or "busy_timeout", request_id=request_id)
+    return {
+        "request_id": request_id,
+        "rewritten_text": text,
+        "instruction_text": latest(KIND_RAW) or "",
+        "unchanged": False,
+        "model": record["polish_model"],
+        "command": {"slug": "adhoc", "name": "Spoken instruction"},
+        "timings_ms": json.loads(record["timings_json"]) if record["timings_json"] else None,
+        "history_id": record["id"],
+    }
+
+
 def _state_response(history: History, request_id: str) -> dict:
     record = history.by_request(request_id)
     if record is None:
         raise PFError("not_found", request_id=request_id)
     variants = history.variants(record["id"])
     best = None
-    for kind in (KIND_CLAUDE, KIND_LOCAL, KIND_RAW):
+    # For a command record the `raw` variant is the spoken INSTRUCTION, not the answer, so
+    # preferring it would report "make this more formal" as the dictation's text.
+    preference = (
+        (KIND_COMMAND_RESULT, KIND_COMMAND_REJECTED, KIND_RAW)
+        if record["kind"] == RECORD_COMMAND
+        else (KIND_CLAUDE, KIND_LOCAL, KIND_RAW)
+    )
+    for kind in preference:
         match = [v for v in variants if v["kind"] == kind]
         if match:
             best = match[-1]
