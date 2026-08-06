@@ -47,14 +47,67 @@ public final class DictationRecorder {
     /// What the daemon wants, verbatim — see `DictationAudioFormat`.
     public nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
 
+    /// How the audio session is configured. The app and the keyboard want different things
+    /// from the same recorder, and the difference is not cosmetic.
+    public struct SessionPolicy: Sendable {
+        public let category: AVAudioSession.Category
+        public let mode: AVAudioSession.Mode
+        public let options: AVAudioSession.CategoryOptions
+
+        /// The container app: it may also play, and it keeps the engine warm across a whole
+        /// session, so routing to the speaker and allowing a Bluetooth headset is right.
+        public static let app = SessionPolicy(
+            category: .playAndRecord, mode: .measurement,
+            options: [.allowBluetoothHFP, .defaultToSpeaker]
+        )
+
+        /// The keyboard: duck whatever is playing, capture, and get out of the way.
+        ///
+        /// `.duckOthers` rather than the obvious `.record` category, and the difference is
+        /// the whole point. `.record` **stops** other audio: dictating a reply while a
+        /// podcast is playing would kill the podcast, and it would not come back on its
+        /// own. Ducking lowers it for the few seconds he is speaking and `setActive(false,
+        /// .notifyOthersOnDeactivation)` brings it straight back. Not `.mixWithOthers`
+        /// either — audio at full volume out of the speaker is audio going back into the
+        /// microphone, and the Mac would be asked to transcribe both.
+        ///
+        /// The engine is stopped and the session deactivated after every dictation, so the
+        /// orange microphone indicator is lit exactly while he is speaking, and not for the
+        /// whole time the keyboard happens to be on screen.
+        public static let keyboard = SessionPolicy(
+            category: .playAndRecord, mode: .measurement,
+            options: [.allowBluetoothHFP, .defaultToSpeaker, .duckOthers]
+        )
+
+        public init(
+            category: AVAudioSession.Category,
+            mode: AVAudioSession.Mode,
+            options: AVAudioSession.CategoryOptions
+        ) {
+            self.category = category
+            self.mode = mode
+            self.options = options
+        }
+    }
+
     private let engine = AVAudioEngine()
+    private let policy: SessionPolicy
     private var writer: RecordingWriter?
     private var tapInstalled = false
 
     public private(set) var isEngineRunning = false
     public private(set) var isRecording = false
 
-    public init() {}
+    public init(policy: SessionPolicy = .app) {
+        self.policy = policy
+    }
+
+    /// The name of the input the microphone is actually coming from — "iPhone Microphone",
+    /// "AirPods Pro". Shown while recording so "is it hearing me, and through what?" is
+    /// answerable without guessing.
+    public var inputRouteName: String? {
+        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName
+    }
 
     // MARK: - Permission
 
@@ -79,10 +132,7 @@ public final class DictationRecorder {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(
-                .playAndRecord, mode: .measurement,
-                options: [.allowBluetoothHFP, .defaultToSpeaker]
-            )
+            try session.setCategory(policy.category, mode: policy.mode, options: policy.options)
             try session.setActive(true)
         } catch {
             throw RecorderError.sessionFailed(error.localizedDescription)

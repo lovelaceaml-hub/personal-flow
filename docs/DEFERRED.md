@@ -67,3 +67,55 @@
 - **`VerifyPhonePath` cannot cover the microphone, the App Group or the keyboard.** It
   drives the shipping client against the real daemon from the Mac, which is everything
   between "audio on disk" and "text back". The rest is the manual checklist, by necessity.
+
+## From Phase 3B (the keyboard became the product)
+
+Two Phase 3 entries above are now **obsolete and were wrong**, and are left in place so the
+correction is legible rather than tidy:
+
+- *"A session has to be armed by opening the app."* False. The claim rested on
+  `keyboard extensions cannot record`, which PLAN.md asserted and never tested. A keyboard
+  extension with Full Access records perfectly well; Anthony's own screenshot of another
+  keyboard mid-dictation, orange indicator lit and no app open, was the disproof. There is
+  no session and no arming step any more.
+- *"The iPhone app has no history list."* It has one now — the app became a console, and
+  "the app's job is the session" stopped being true along with the session.
+
+Genuinely deferred, decided in this phase:
+
+- **Offline dictation from the keyboard arrives later, not instantly.** The keyboard holds
+  the no-ML rule absolutely, so when the Mac is unreachable it spools the recording and the
+  app transcribes or re-sends it when it next runs. The alternative — routing back through
+  the App Group command protocol to borrow the app's `SpeechTranscriber` — is real
+  machinery for the rare case, and it would reintroduce "open the app" as a dependency for
+  exactly the situation where he cannot.
+- **A dictation whose upload finishes after the keyboard is dismissed is not inserted.** It
+  is not lost: the upload succeeded, so it is in the Mac's history and in the app's Home
+  tab. iOS destroys the extension instance when it leaves the screen and there is no field
+  left to insert into, so anything else would be a claim we cannot honour.
+- **`,` and `.` are off the letters plane again** (Phase 3B plan, Anthony's instruction,
+  following the reference keyboard). The double-space shortcut produces a full stop and
+  never a comma, so a comma is now a trip to the `123` plane. One line in `KeyboardLayout`
+  puts them back.
+- **The ☰ button is diagnostics, not a menu.** The reference has a menu there; we have one
+  compact status line, which is what the memory gate needs to be readable. A real menu is
+  worth it only once there is a second thing to put in it.
+
+### From Anthony's Wispr feature breakdown (2026-08-06) — recorded, not built
+
+Sent mid-phase; none of it is Phase 3B scope, and it is here so it is not lost:
+
+- **Styles** — a tone preset (professional / casual / …) applied at polish time and
+  switchable from the keyboard itself. The closest thing we have is one fixed polish prompt.
+  This is the largest genuinely-missing feature and it is mostly a daemon change.
+- **Scratchpad** — a notes surface in the app with quick capture and tabs.
+- **Spoken AI editing** ("make this shorter", "summarise this"). Phase 4's Command Mode is
+  this on the Mac; the iPhone version is already listed as optional Phase 6.
+- **Automatic punctuation from pauses and intonation**, rather than the explicit
+  "new line" / "new paragraph" commands we honour deterministically. Parakeet already emits
+  punctuation; this would be a measurable-quality question, not a feature switch.
+- **Syntax awareness for code** (camelCase, file paths) and **file tagging** in editors.
+- **Cross-device sync of dictionary/snippets/history** — we get this free, because the Mac
+  is the single source of truth rather than a cloud account.
+- **Usage insights** (words dictated, words per minute, most-used apps). Everything needed
+  is already in the `dictations` table.

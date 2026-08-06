@@ -61,12 +61,15 @@ App Group container/
 ├── host-state.json                     app writes: session id, generation,
 │                                       foreground_ready|background_ready|recording|interrupted|expired,
 │                                       heartbeat, can_capture
+├── keyboard-state.json                 keyboard writes (Phase 3B): has_full_access,
+│                                       app_group_usable, can_read_credentials, seen_at, memory
 ├── commands/<seq>-<uuid>.json          keyboard writes, append-only: start|stop|cancel
 ├── results/<request_id>.json           app writes: state, text, is_polished, error
-└── acks/<request_id>.json              keyboard writes: inserted|copied|dismissed
+├── acks/<request_id>.json              keyboard writes: inserted|copied|dismissed
+└── keyboard-spool/<request_id>.{wav,json}   keyboard writes (Phase 3B), app drains
 ```
 
-Common envelope (see `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`. Payload keys by kind — `command`: `{sequence: int, action: "start"|"stop"|"cancel"}`; `host_state`: `{host_session_id, generation, state, heartbeat_at, can_capture}`; `result`: `{state, text, is_polished, source, error_code}`; `ack`: `{outcome: "inserted"|"copied"|"dismissed", at}`.
+Common envelope (see `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`. Payload keys by kind — `command`: `{sequence: int, action: "start"|"stop"|"cancel"}`; `host_state`: `{host_session_id, generation, state, heartbeat_at, can_capture}`; `result`: `{state, text, is_polished, source, error_code}`; `ack`: `{outcome: "inserted"|"copied"|"dismissed", at}`; `keyboard_state` (Phase 3B, additive): `{has_full_access, app_group_usable, can_read_credentials, seen_at, memory_used_mb, memory_available_mb}` — `request_id` is null, as it describes a keyboard rather than a request.
 
 Darwin names: `com.anthony.personalflow.rec.start` / `.rec.stop` / `.rec.cancel` (keyboard → app), `com.anthony.personalflow.env.updated` (app → keyboard, posted after every write).
 
@@ -75,6 +78,18 @@ Keyboard ack-timeout: after posting `rec.start`, wait 1.5 s for a result file sh
 **Result states (Phase 3, additive — the field existed in v1, its values are pinned here).** `results/<request_id>.json` is rewritten in place as one dictation progresses: `recording` → `uploading` → one terminal state (`done`, `failed`, `cancelled`, `expired`, `session_dead`). `recording` and `uploading` are **progress, not answers**: the keyboard shows them and keeps waiting; only a terminal state is consumed and the file deleted. Anything the keyboard does not recognise is treated as progress, never as text to insert.
 
 **How long the keyboard waits (Phase 3).** The 1.5 s ack-timeout applies only until the *first* progress state arrives — it answers "is anything listening?". After that there is no fixed deadline, because there is no honest one: ASR plus polish takes as long as it takes, and the Mac's first dictation after an idle unload was measured at ~15 s. The keyboard instead requires `host-state.json`'s heartbeat to stay fresh (<15 s); a stale heartbeat means the app died and the keyboard says so. An absolute cap of 420 s exists so a wedged app cannot leave a spinner up forever. A recording is never lost by any of these paths — the app spooled it to disk before the first byte was sent.
+
+## Phase 3B — the keyboard is a direct `/api/dictate` client (additive)
+
+Phase 3 said, in this file and in PLAN.md: *the keyboard never owns a network path; dictation goes app → daemon and never keyboard → daemon.* That is no longer true, and the change is deliberate. An extension that cannot upload cannot dictate without the app being opened first, which was the entire complaint. So:
+
+- **The keyboard POSTs `/api/dictate` itself**, with `source: iphone_keyboard` (already a valid source in v1) and `polish_deadline_ms: 0`. No daemon route changed; `daemon/` was not touched in this phase.
+- **The token lives in a shared Keychain access group**, `$(AppIdentifierPrefix)com.anthony.personalflow.shared`, declared identically in `ios/Config/App.entitlements` and `Keyboard.entitlements`. It is still a Keychain item, still sent as `X-Device-Token`, still never in a URL, never logged, and never written into the App Group container as a file. The free team's profile grants `U68DJQ225F.*`, which covers it (decoded 2026-08-06).
+- **The daemon endpoint moved to the App Group `UserDefaults` suite**, because an app extension has its own `standard` defaults and would otherwise not know the Mac's address. Both are migrated once, by the app, from the Phase 3 app-private storage.
+- **Retries are still the app's.** A recording the keyboard could not deliver stays in `keyboard-spool/` in the shared container, in exactly the `DictationSpool` format the app already uses. `SessionHost` sweeps and drains both spools, oldest first across the two. The keyboard makes one attempt and never retries.
+- **No ML in the keyboard, ever.** Unchanged and non-negotiable. The on-device `SpeechTranscriber` fallback stays in the app, which means a keyboard dictation taken while the Mac is unreachable arrives later, in history, rather than instantly in the field.
+- **`keyboard-state.json`** (envelope kind `keyboard_state`, additive): `{has_full_access, app_group_usable, can_read_credentials, seen_at, memory_used_mb, memory_available_mb}`. The app cannot read `hasFullAccess` about its own extension, and only the extension can prove the shared Keychain group survived signing; this is how the "Finish setup" card knows which of those is wrong.
+- **The command/result/ack protocol is unchanged and still implemented on both sides**, but the shipping keyboard no longer writes commands. It remains for the app's own dictation path and for a future Command Mode on iPhone.
 
 **`is_polished` on the result is load-bearing (Phase 3).** When the Mac is unreachable the container app transcribes on-device with `SpeechTranscriber` and delivers `state: "done"` with `is_polished: false`. That text has had **no** vocabulary pass, **no** snippet expansion and **no** cleanup, and the recording stays spooled so the Mac redoes it properly later. The keyboard and the app both label it rather than passing it off as a finished dictation.
 

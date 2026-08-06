@@ -1,7 +1,7 @@
 import Foundation
 import PersonalFlowContracts
 import Testing
-@testable import AppCore
+@testable import KeyboardCore
 
 // MARK: - Helpers
 

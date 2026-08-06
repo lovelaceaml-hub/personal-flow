@@ -63,6 +63,8 @@ public enum EnvelopeKind: String, Codable, Sendable {
     case hostState = "host_state"
     case result
     case ack
+    /// Phase 3B, additive: keyboard → app, written to `keyboard-state.json`.
+    case keyboardState = "keyboard_state"
 }
 
 public struct Owner: Codable, Sendable, Equatable {
@@ -128,6 +130,49 @@ public enum HostState: String, Codable, Sendable {
     case recording
     case interrupted
     case expired
+}
+
+/// keyboard → app, written to `keyboard-state.json` (Phase 3B, additive).
+///
+/// It exists for one question the container app genuinely cannot answer about itself:
+/// whether the keyboard is installed and has Full Access. `UIInputViewController.hasFullAccess`
+/// is only readable from inside the extension, so the keyboard writes the answer down and
+/// the app reads it to decide whether to show the "Finish setup" card. A missing or stale
+/// file means "not set up yet" — which is the safe direction, because the cost of showing
+/// the card once too often is a glance, and the cost of hiding it is a dead end.
+public struct KeyboardStatePayload: Codable, Sendable, Equatable {
+    public let hasFullAccess: Bool
+    public let appGroupUsable: Bool
+    /// Whether the token was actually readable from the extension. This is the one thing
+    /// that proves the shared Keychain access group survived signing, and it is the
+    /// difference between "not paired" and "paired, but the keyboard cannot see it".
+    public let canReadCredentials: Bool
+    public let seenAt: Date
+    /// Recording-plus-upload footprint, so the extension memory gate can be re-measured
+    /// from the app rather than by reading a keyboard's status line out loud.
+    public let memoryUsedMB: Double
+    public let memoryAvailableMB: Double
+
+    public init(
+        hasFullAccess: Bool, appGroupUsable: Bool, canReadCredentials: Bool,
+        seenAt: Date, memoryUsedMB: Double, memoryAvailableMB: Double
+    ) {
+        self.hasFullAccess = hasFullAccess
+        self.appGroupUsable = appGroupUsable
+        self.canReadCredentials = canReadCredentials
+        self.seenAt = seenAt
+        self.memoryUsedMB = memoryUsedMB
+        self.memoryAvailableMB = memoryAvailableMB
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hasFullAccess = "has_full_access"
+        case appGroupUsable = "app_group_usable"
+        case canReadCredentials = "can_read_credentials"
+        case seenAt = "seen_at"
+        case memoryUsedMB = "memory_used_mb"
+        case memoryAvailableMB = "memory_available_mb"
+    }
 }
 
 /// app → keyboard, written to `results/<request_id>.json`.
