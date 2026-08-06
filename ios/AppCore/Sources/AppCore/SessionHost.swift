@@ -1,30 +1,61 @@
 #if os(iOS)
 import AVFoundation
 import Foundation
+import Observation
 import PersonalFlowContracts
 import UIKit
 
-/// Phase 0B gate: "foreground-started background capture + command-file round-trip +
-/// interruption honesty".
+/// The container app: the only part of the iPhone product that records audio, holds a
+/// credential, or talks to the Mac.
 ///
-/// The three things this has to prove, and how:
-/// 1. **Background capture** — the session is started in the foreground (a suspended app
-///    cannot start one), then keeps running once the app is backgrounded. Proof is
-///    `secondsCapturedWhileBackgrounded` climbing while the app is not on screen.
-/// 2. **Command round-trip** — commands arrive as durable FILES. Darwin notifications only
-///    wake us; a 2-second poll drains the same directory, so a dropped notification
-///    delays an action but can never lose one.
-/// 3. **Interruption honesty** — a phone call marks the session `interrupted` and it stays
-///    that way. Nothing auto-resumes; the keyboard is told to say "open Personal Flow".
+/// The shape is forced by two iOS facts, both proven on Anthony's phone in Phase 0B:
+/// a keyboard extension cannot record and cannot launch its container app, and a suspended
+/// app cannot start an audio session from the background. So a session is **started in the
+/// foreground** — by opening the app — and then survives in the background, and the
+/// keyboard asks it for things through durable files in the App Group. Darwin notifications
+/// only wake us up; the files are the truth, so a dropped notification delays an action and
+/// can never lose one.
+///
+/// When the session is gone, the keyboard says "Open Personal Flow" and means it. There is
+/// no fake auto-restart, because a session that silently restarted would claim to have
+/// heard words it never captured.
 @MainActor
-public final class SessionHost: ObservableObject {
+@Observable
+public final class SessionHost {
 
-    public struct CaptureStats: Sendable, Equatable {
-        public var framesCaptured: UInt64 = 0
-        public var secondsCaptured: Double = 0
-        public var secondsCapturedWhileBackgrounded: Double = 0
-        public var lastBufferAt: Date?
-        public var sampleRate: Double = 0
+    // MARK: - Published state
+
+    public private(set) var state: HostState = .foregroundReady
+    public private(set) var appGroup: AppGroup.Probe
+    public private(set) var microphone: AVAudioApplication.recordPermission
+    public private(set) var lastError: String?
+    /// Newest first, capped. Carries no transcript text — logs never do.
+    public private(set) var events: [Event] = []
+    public private(set) var activity: Activity = .idle
+    public private(set) var pendingCount = 0
+    public private(set) var lastDictation: Delivered?
+    public private(set) var reachability: DictateClient.Reachability = .notPaired
+    public private(set) var offlineAvailability: OfflineTranscriber.Availability?
+    public private(set) var recordedSeconds: Double = 0
+    public private(set) var inputLevel: Float = 0
+    /// When the idle timer will end the session and the keyboard will need the app again.
+    public private(set) var sessionExpiresAt: Date?
+
+    public enum Activity: Equatable, Sendable {
+        case idle
+        case recording(source: DictateSource)
+        case uploading
+        case transcribingOnDevice
+    }
+
+    public struct Delivered: Identifiable, Sendable, Equatable {
+        public let id: UUID
+        public let text: String
+        public let isPolished: Bool
+        public let source: DictateSource
+        public let at: Date
+        /// True when this came from the on-device fallback and the Mac has yet to see it.
+        public let offline: Bool
     }
 
     public struct Event: Identifiable, Sendable {
@@ -33,223 +64,474 @@ public final class SessionHost: ObservableObject {
         public let text: String
     }
 
-    @Published public private(set) var state: HostState = .foregroundReady
-    @Published public private(set) var capture = CaptureStats()
-    @Published public private(set) var events: [Event] = []
-    @Published public private(set) var appGroup: AppGroup.Probe
-    @Published public private(set) var memory: MemoryProbe = .current()
-    @Published public private(set) var commandsProcessed = 0
-    @Published public private(set) var microphoneAuthorized = false
+    // MARK: - Collaborators
+
+    public let credentials: DeviceCredentials
+    private let recorder = DictationRecorder()
+    private let spool: DictationSpool
+    private let offline = OfflineTranscriber()
+    private var client: DictateClient
+
+    // MARK: - Session identity
 
     public let hostSessionID = UUID()
     private var generation = 0
     private var lastSequence = 0
-    private let engine = AVAudioEngine()
-    private var heartbeat: Timer?
-    private let counters = CaptureCounters()
     private var activeRequestID: UUID?
-    /// The keyboard instance we last heard from — echoed back so it can verify ownership.
-    private var lastKnownOwner = Owner(keyboardInstanceID: UUID(), generation: 0)
+    private var activeSource: DictateSource = .iPhoneApp
+    private var activeOwner = Owner(keyboardInstanceID: UUID(), generation: 0)
+    private var heartbeat: Timer?
+    private var uploadTask: Task<Void, Never>?
 
-    public init() {
-        appGroup = AppGroup.probe()
+    /// A live microphone session costs battery and keeps the orange recording indicator
+    /// lit, so an armed session that goes unused expires rather than running until the
+    /// phone dies. Expiry is honest: the keyboard immediately says the session is gone.
+    public static let idleTimeout: TimeInterval = 30 * 60
+
+    public init(
+        credentials: DeviceCredentials = DeviceCredentials(),
+        spool: DictationSpool = DictationSpool(directory: DictationSpool.defaultDirectory())
+    ) {
+        self.credentials = credentials
+        self.spool = spool
+        self.client = DictateClient(credentials: credentials)
+        self.appGroup = AppGroup.probe()
+        self.microphone = DictationRecorder.microphoneStatus()
+
+        spool.sweep()
+        pendingCount = spool.pending().count
         observeSystemNotifications()
         startHeartbeat()
-        log("host session \(hostSessionID.uuidString.prefix(8)) ready; app group: \(appGroup.availability.rawValue)")
+        log("host \(hostSessionID.uuidString.prefix(8)) ready; app group \(appGroup.availability.rawValue)")
         publishHostState()
+
+        Task { await refreshReachability() }
     }
 
-    // MARK: - Capture
+    // MARK: - Permissions and pairing
 
-    public func requestMicrophoneAccess() async {
-        microphoneAuthorized = await AVAudioApplication.requestRecordPermission()
-        log("microphone permission: \(microphoneAuthorized ? "granted" : "DENIED")")
+    public func requestMicrophone() async {
+        _ = await DictationRecorder.requestMicrophone()
+        microphone = DictationRecorder.microphoneStatus()
+        log("microphone: \(microphone == .granted ? "granted" : "not granted")")
     }
 
-    /// MUST be called while the app is in the foreground. iOS will not let a suspended or
-    /// background-launched app begin an audio session — that limitation is the entire
-    /// reason the iPhone architecture opens the app to start a session.
-    public func startCapture() {
-        guard state != .recording else { return }
+    public func pair(code: String) async -> Result<PairedDevice, DictateError> {
+        let name = UIDevice.current.name
+        do {
+            let claim = try await client.pair(code: code, deviceName: name)
+            try credentials.save(claim: claim)
+            client = DictateClient(credentials: credentials)
+            log("paired with the Mac as device \(claim.deviceID)")
+            await refreshReachability()
+            retryPending()
+            return .success(PairedDevice(deviceID: claim.deviceID, deviceName: claim.deviceName, pairedAt: Date()))
+        } catch let error as DictateError {
+            log("pairing refused: \(error.code)")
+            return .failure(error)
+        } catch {
+            return .failure(.unreachable(error.localizedDescription))
+        }
+    }
+
+    public func unpair() {
+        try? credentials.forget()
+        client = DictateClient(credentials: credentials)
+        reachability = .notPaired
+        log("unpaired — the token was deleted from the Keychain")
+    }
+
+    public func setEndpoint(_ endpoint: DaemonEndpoint) {
+        credentials.endpoint = endpoint
+        client = DictateClient(credentials: credentials)
+        Task { await refreshReachability() }
+    }
+
+    public func refreshReachability() async {
+        reachability = await client.reachability()
+        if reachability == .reachable { retryPending() }
+    }
+
+    public func refreshOfflineAvailability() async {
+        offlineAvailability = await offline.availability()
+    }
+
+    public func downloadOfflineModel(progress: @Sendable @escaping (Double) -> Void) async -> String? {
+        do {
+            try await offline.installAssets(progress: progress)
+            await refreshOfflineAvailability()
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: - Session
+
+    public var isSessionLive: Bool { recorder.isEngineRunning }
+
+    /// Arms the session. Must run in the foreground — that is the iOS constraint the whole
+    /// architecture is built around, so it is checked rather than assumed.
+    public func startSession() {
         guard UIApplication.shared.applicationState == .active else {
-            log("REFUSED to start capture from a non-active app state — this is the real iOS constraint, not a bug")
+            log("refused to arm a session from the background — iOS does not allow it")
+            return
+        }
+        guard !recorder.isEngineRunning else {
+            touchSession()
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothHFP, .defaultToSpeaker])
-            try session.setActive(true)
-        } catch {
+            try recorder.startEngine()
+            generation += 1
             state = .foregroundReady
-            log("capture FAILED to activate audio session: \(error.localizedDescription)")
+            lastError = nil
+            touchSession()
+            log("session armed (generation \(generation)) — the keyboard can dictate now")
+        } catch let error as DictationRecorder.RecorderError {
+            lastError = error.errorDescription
+            log("could not arm the session: \(error.code)")
+        } catch {
+            lastError = error.localizedDescription
+        }
+        publishHostState()
+    }
+
+    public func endSession(reason: String) {
+        uploadTask?.cancel()
+        recorder.cancelRecording()
+        recorder.stopEngine()
+        activity = .idle
+        sessionExpiresAt = nil
+        state = .expired
+        log("session ended (\(reason))")
+        publishHostState()
+    }
+
+    private func touchSession() {
+        sessionExpiresAt = Date().addingTimeInterval(Self.idleTimeout)
+    }
+
+    // MARK: - Dictation, from either surface
+
+    /// Dictation started from the app's own screen. Same pipeline as the keyboard's — one
+    /// path, so there is only one set of behaviour to get right.
+    public func startDictationFromApp() {
+        if !recorder.isEngineRunning { startSession() }
+        beginRecording(requestID: UUID(), source: .iPhoneApp, owner: nil)
+    }
+
+    public func stopDictationFromApp() {
+        finishRecording(owner: nil)
+    }
+
+    public func cancelDictation() {
+        guard let requestID = activeRequestID else { return }
+        recorder.cancelRecording()
+        activity = .idle
+        activeRequestID = nil
+        writeResult(requestID: requestID, owner: activeOwner, state: "cancelled", errorCode: "cancelled")
+        state = currentReadyState
+        publishHostState()
+    }
+
+    private func beginRecording(requestID: UUID, source: DictateSource, owner: Owner?) {
+        guard activeRequestID == nil else {
+            log("already recording — ignoring a second start")
+            return
+        }
+        guard microphone == .granted else {
+            lastError = "Personal Flow needs the microphone."
+            if let owner {
+                writeResult(requestID: requestID, owner: owner, state: "failed", errorCode: "microphone_denied")
+            }
+            return
+        }
+        guard recorder.isEngineRunning else {
+            // The honest answer, and the one the whole design is built to give: a session
+            // has to be armed from the foreground, so the keyboard is told to open the app.
+            if let owner {
+                writeResult(requestID: requestID, owner: owner, state: "session_dead", errorCode: "session_dead")
+            }
+            state = .expired
             publishHostState()
             return
         }
-        beginTapInstallation(attempt: 1)
+
+        do {
+            try recorder.beginRecording(to: spool.audioURL(for: requestID))
+            activeRequestID = requestID
+            activeSource = source
+            if let owner { activeOwner = owner }
+            activity = .recording(source: source)
+            state = .recording
+            recordedSeconds = 0
+            touchSession()
+            log("recording \(requestID.uuidString.prefix(8)) from \(source.rawValue)")
+            if let owner {
+                writeResult(requestID: requestID, owner: owner, state: "recording", errorCode: nil)
+            }
+        } catch {
+            lastError = error.localizedDescription
+            if let owner {
+                writeResult(requestID: requestID, owner: owner, state: "failed", errorCode: "asr_failure")
+            }
+        }
+        publishHostState()
     }
 
-    /// On real hardware (never in the simulator) `inputNode.inputFormat(forBus:)` can
-    /// briefly report 0 channels / 0 Hz right after the audio session activates, before
-    /// the route has finished settling. Calling `installTap` with that format throws an
-    /// Objective-C exception — NOT a Swift `Error` — which `do`/`catch` cannot stop and
-    /// which crashes the whole app instantly with no log line. So the format is validated
-    /// BEFORE `installTap` is ever called, and a momentarily-invalid format is retried
-    /// briefly rather than risking the crash. (First hit on real hardware 2026-08-05.)
-    private func beginTapInstallation(attempt: Int) {
-        let input = engine.inputNode
-        let format = input.inputFormat(forBus: 0)
+    private func finishRecording(owner: Owner?) {
+        guard let requestID = activeRequestID else { return }
+        let source = activeSource
+        let resultOwner = owner ?? activeOwner
+        activeRequestID = nil
+        state = currentReadyState
 
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            guard attempt <= 5 else {
-                state = .foregroundReady
-                log("capture FAILED: input format never became valid after \(attempt) attempts "
-                    + "(\(format.sampleRate) Hz / \(format.channelCount) ch)")
-                publishHostState()
-                return
-            }
-            log("input format not ready yet (\(format.sampleRate) Hz / \(format.channelCount) ch) — retry \(attempt)/5")
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                self?.beginTapInstallation(attempt: attempt + 1)
-            }
+        guard let finished = recorder.finishRecording() else {
+            writeResult(requestID: requestID, owner: resultOwner, state: "failed", errorCode: "asr_failure")
+            activity = .idle
+            publishHostState()
             return
         }
 
-        counters.reset(sampleRate: format.sampleRate)
-        input.removeTap(onBus: 0)
-        // `@Sendable` here is load-bearing, not decoration: this closure is written inside
-        // a method of the @MainActor class SessionHost, so without it Swift silently infers
-        // MainActor isolation for the closure and inserts a runtime check that the current
-        // queue is the main queue. installTap's block actually runs on Core Audio's
-        // realtime IO thread — the check fails and traps (EXC_BREAKPOINT / SIGTRAP),
-        // killing the app instantly with no catchable error and no log line. Confirmed via
-        // a symbolicated device crash log 2026-08-05: the crash stack was
-        // dispatch_assert_queue_fail → swift_task_checkIsolatedSwift →
-        // closure #2 in SessionHost.beginTapInstallation(attempt:). `@Sendable` forces the
-        // closure out of that inference so it runs, correctly, off the main actor.
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { @Sendable [counters] buffer, _ in
-            // Realtime audio thread: no allocation, no main-actor hops, no logging.
-            counters.add(frames: UInt64(buffer.frameLength))
+        // Under a fifth of a second is a mis-tap, not a dictation. Uploading it would cost
+        // a round trip to be told there is no speech in it.
+        guard finished.seconds >= 0.2 else {
+            try? FileManager.default.removeItem(at: finished.url)
+            writeResult(requestID: requestID, owner: resultOwner, state: "cancelled", errorCode: "cancelled")
+            activity = .idle
+            log("recording was too short to be speech — discarded")
+            publishHostState()
+            return
         }
-        engine.prepare()
+
+        let request = DictateRequest(
+            requestID: requestID,
+            source: source,
+            audioFilename: spool.audioURL(for: requestID).lastPathComponent,
+            createdAt: Date(),
+            polishDeadlineMS: 0
+        )
         do {
-            try engine.start()
-            generation += 1
-            state = .recording
-            log("capture started (generation \(generation), \(Int(format.sampleRate)) Hz)")
+            // On disk BEFORE the POST — the contract's promise that no dictation is lost.
+            try spool.enqueue(request)
+            pendingCount = spool.pending().count
         } catch {
-            input.removeTap(onBus: 0)
-            state = .foregroundReady
-            log("capture FAILED to start engine: \(error.localizedDescription)")
+            writeResult(requestID: requestID, owner: resultOwner, state: "failed", errorCode: "asr_failure")
+            activity = .idle
+            log("could not save the recording: \(error.localizedDescription)")
+            publishHostState()
+            return
+        }
+
+        activity = .uploading
+        writeResult(requestID: requestID, owner: resultOwner, state: "uploading", errorCode: nil)
+        publishHostState()
+
+        uploadTask = Task { [weak self] in
+            await self?.deliver(requestID: requestID, owner: resultOwner, seconds: finished.seconds)
+        }
+    }
+
+    // MARK: - Delivery
+
+    private func deliver(requestID: UUID, owner: Owner, seconds: Double) async {
+        guard let entry = spool.entry(for: requestID) else { return }
+        let audioURL = spool.audioURL(for: requestID)
+
+        do {
+            let audio = try Data(contentsOf: audioURL)
+            let response = try await client.dictate(entry, audio: audio, audioSeconds: seconds)
+            spool.complete(requestID)
+            pendingCount = spool.pending().count
+            activity = .idle
+            lastDictation = Delivered(
+                id: requestID, text: response.text, isPolished: response.polished,
+                source: entry.request.source, at: Date(), offline: false
+            )
+            writeResult(requestID: requestID, owner: owner, state: "done",
+                        text: response.text, isPolished: response.polished, errorCode: nil)
+            log("delivered \(requestID.uuidString.prefix(8)) in \(response.timings.total) ms"
+                + (response.polished ? "" : " (unpolished: \(response.polishSkippedReason ?? "?"))"))
+        } catch let error as DictateError {
+            spool.recordAttempt(requestID, errorCode: error.code)
+            await fallBackOffline(requestID: requestID, owner: owner, after: error)
+        } catch {
+            spool.recordAttempt(requestID, errorCode: "daemon_unreachable")
+            await fallBackOffline(requestID: requestID, owner: owner,
+                                  after: .unreachable(error.localizedDescription))
         }
         publishHostState()
     }
 
-    public func stopCapture(reason: String) {
-        guard engine.isRunning || state == .recording else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        state = UIApplication.shared.applicationState == .active ? .foregroundReady : .backgroundReady
-        log("capture stopped (\(reason)) after \(String(format: "%.1f", capture.secondsCaptured))s, "
-            + "\(String(format: "%.1f", capture.secondsCapturedWhileBackgrounded))s of it backgrounded")
-        publishHostState()
+    /// The Mac could not answer. If it is a *reachability* problem, transcribe on the device
+    /// so he still gets his words, mark it unpolished, and keep the recording so the Mac can
+    /// do it properly later. If the Mac answered and refused, that is not a network problem
+    /// and inventing a local transcription would only hide it.
+    private func fallBackOffline(requestID: UUID, owner: Owner, after error: DictateError) async {
+        let worthFallingBackOn = ["daemon_unreachable", "busy_timeout"].contains(error.code)
+        guard worthFallingBackOn else {
+            activity = .idle
+            lastError = error.message
+            writeResult(requestID: requestID, owner: owner, state: "failed", errorCode: error.code)
+            log("failed \(requestID.uuidString.prefix(8)): \(error.code)")
+            return
+        }
+
+        activity = .transcribingOnDevice
+        log("Mac unreachable (\(error.code)) — transcribing on the iPhone instead")
+        do {
+            let text = try await offline.transcribe(fileURL: spool.audioURL(for: requestID))
+            activity = .idle
+            lastDictation = Delivered(
+                id: requestID, text: text, isPolished: false,
+                source: activeSource, at: Date(), offline: true
+            )
+            // is_polished false is not decoration: it is what tells the keyboard, and him,
+            // that this text has had no vocabulary pass, no snippets and no cleanup.
+            writeResult(requestID: requestID, owner: owner, state: "done",
+                        text: text, isPolished: false, errorCode: nil)
+            log("transcribed on the iPhone; kept for the Mac to redo properly")
+        } catch {
+            activity = .idle
+            lastError = error.localizedDescription
+            let code = (error as? OfflineTranscriber.OfflineError)?.code ?? "asr_failure"
+            writeResult(requestID: requestID, owner: owner, state: "failed", errorCode: code)
+            log("on-device transcription failed too: \(code) — the recording is kept")
+        }
+    }
+
+    /// Re-sends everything still in the spool. Called when pairing succeeds, when the Mac
+    /// becomes reachable, and when the app comes back to the foreground.
+    public func retryPending() {
+        let waiting = spool.pending()
+        guard !waiting.isEmpty else {
+            pendingCount = 0
+            return
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            for entry in waiting {
+                guard await self.client.reachability().canUpload else { return }
+                let url = self.spool.audioURL(for: entry.request.requestID)
+                guard let audio = try? Data(contentsOf: url) else {
+                    self.spool.complete(entry.request.requestID)   // orphan; nothing to send
+                    continue
+                }
+                do {
+                    let response = try await self.client.dictate(entry, audio: audio, audioSeconds: 60)
+                    self.spool.complete(entry.request.requestID)
+                    self.log("re-sent \(entry.request.requestID.uuidString.prefix(8)) — the Mac has it now")
+                    // Only replace what is on screen if this is the very dictation he is
+                    // looking at; otherwise a background catch-up would overwrite newer text.
+                    if self.lastDictation?.id == entry.request.requestID {
+                        self.lastDictation = Delivered(
+                            id: entry.request.requestID, text: response.text,
+                            isPolished: response.polished, source: entry.request.source,
+                            at: Date(), offline: false
+                        )
+                    }
+                } catch {
+                    self.spool.recordAttempt(
+                        entry.request.requestID,
+                        errorCode: (error as? DictateError)?.code ?? "daemon_unreachable"
+                    )
+                    return                                        // still down; try again later
+                }
+            }
+            self.pendingCount = self.spool.pending().count
+        }
     }
 
     // MARK: - Command files (the durable channel)
 
-    /// Drains `commands/` in sequence order. Called from the Darwin notification AND from
-    /// the heartbeat, so the poll is the safety net that makes the notification optional.
     public func drainCommands() {
         guard let container = AppGroup.containerURL() else { return }
         let urls = (try? AppGroupIO.pendingCommandURLs(container: container)) ?? []
         for url in urls {
             guard let envelope = try? AppGroupIO.read(CommandPayload.self, from: url) else {
-                log("discarding unreadable command file \(url.lastPathComponent)")
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
             defer { try? FileManager.default.removeItem(at: url) }
 
-            guard envelope.payload.sequence > lastSequence else {
-                log("ignoring replayed command seq \(envelope.payload.sequence) (already at \(lastSequence))")
-                continue
-            }
+            // A replayed or out-of-order file is ignored, never acted on twice.
+            guard envelope.payload.sequence > lastSequence else { continue }
             lastSequence = envelope.payload.sequence
-            lastKnownOwner = envelope.owner
 
-            if envelope.isExpired() {
-                log("command seq \(envelope.payload.sequence) \(envelope.payload.action.rawValue) EXPIRED — refusing")
-                writeResult(for: envelope, state: "expired", errorCode: "stale_request")
+            guard !envelope.isExpired() else {
+                writeResult(requestID: envelope.requestID, owner: envelope.owner,
+                            state: "expired", errorCode: "stale_request")
                 continue
             }
             apply(envelope)
-            commandsProcessed += 1
         }
+        drainAcks(container: container)
     }
 
     private func apply(_ envelope: Envelope<CommandPayload>) {
-        let requestID = envelope.requestID
-        log("command seq \(envelope.payload.sequence): \(envelope.payload.action.rawValue)")
-
+        guard let requestID = envelope.requestID else { return }
+        touchSession()
         switch envelope.payload.action {
         case .start:
             guard state != .interrupted, state != .expired else {
-                // Honest refusal: the keyboard will show "Open Personal Flow".
-                writeResult(for: envelope, state: "session_dead", errorCode: "session_dead")
+                writeResult(requestID: requestID, owner: envelope.owner,
+                            state: "session_dead", errorCode: "session_dead")
                 return
             }
-            activeRequestID = requestID
-            startCapture()
-            writeResult(
-                for: envelope,
-                state: state == .recording ? "recording" : "failed",
-                errorCode: state == .recording ? nil : "microphone_denied"
-            )
+            beginRecording(requestID: requestID, source: .iPhoneKeyboard, owner: envelope.owner)
         case .stop:
-            stopCapture(reason: "keyboard stop")
-            // The spike does not transcribe; Phase 3 replaces this placeholder text with
-            // the daemon's response. What is being proven here is the round trip.
-            writeResult(for: envelope, state: "done", text: "(0B spike: captured "
-                        + String(format: "%.1f", capture.secondsCaptured) + "s)", errorCode: nil)
-            activeRequestID = nil
+            finishRecording(owner: envelope.owner)
         case .cancel:
-            stopCapture(reason: "keyboard cancel")
-            writeResult(for: envelope, state: "cancelled", errorCode: "cancelled")
+            recorder.cancelRecording()
             activeRequestID = nil
+            activity = .idle
+            state = currentReadyState
+            writeResult(requestID: requestID, owner: envelope.owner, state: "cancelled", errorCode: "cancelled")
+            publishHostState()
         }
     }
 
+    /// The keyboard writes an ack once text has actually landed in the document. Nothing
+    /// depends on it, but an un-drained directory grows forever, and the log line is the
+    /// only record that insertion really happened.
+    private func drainAcks(container: URL) {
+        let directory = AppGroup.directoryURL(container: container, .acks)
+        let urls = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for url in urls where url.pathExtension == "json" {
+            if let envelope = try? AppGroupIO.read(AckPayload.self, from: url) {
+                log("keyboard \(envelope.payload.outcome.rawValue) the text")
+            }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    // MARK: - Writing to the App Group
+
     private func writeResult(
-        for command: Envelope<CommandPayload>,
-        state resultState: String,
-        text: String? = nil,
-        errorCode: String?
+        requestID: UUID?, owner: Owner, state resultState: String,
+        text: String? = nil, isPolished: Bool = false, errorCode: String?
     ) {
-        guard let container = AppGroup.containerURL(), let requestID = command.requestID else { return }
+        guard let requestID, let container = AppGroup.containerURL() else { return }
         let now = Date()
         let envelope = Envelope(
             kind: .result,
             requestID: requestID,
             createdAt: now,
+            // Long enough that a slow polish still lands inside it, short enough that text
+            // cannot be auto-inserted into whatever he happens to be doing an hour later.
             expiresAt: now.addingTimeInterval(300),
-            owner: command.owner,      // echo the keyboard's identity so it can verify ownership
+            owner: owner,                 // echoed verbatim so the keyboard can prove ownership
             payload: ResultPayload(
-                state: resultState, text: text, isPolished: false,
-                source: "iphone_keyboard", errorCode: errorCode
+                state: resultState, text: text, isPolished: isPolished,
+                source: activeSource.rawValue, errorCode: errorCode
             )
         )
-        do {
-            try AppGroupIO.write(envelope, to: AppGroup.resultURL(container: container, requestID: requestID))
-            DarwinNotification.envelopeUpdated.post()
-            log("result → \(resultState)\(errorCode.map { " (\($0))" } ?? "")")
-        } catch {
-            log("FAILED to write result: \(error.localizedDescription)")
-        }
+        try? AppGroupIO.write(envelope, to: AppGroup.resultURL(container: container, requestID: requestID))
+        DarwinNotification.envelopeUpdated.post()
     }
 
     private func publishHostState() {
-        memory = .current()
         guard let container = AppGroup.containerURL() else { return }
         let now = Date()
         let envelope = Envelope(
@@ -257,33 +539,41 @@ public final class SessionHost: ObservableObject {
             requestID: nil,
             createdAt: now,
             expiresAt: now.addingTimeInterval(30),
-            owner: lastKnownOwner,
+            owner: activeOwner,
             payload: HostStatePayload(
                 hostSessionID: hostSessionID,
                 generation: generation,
                 state: state,
                 heartbeatAt: now,
-                canCapture: state == .recording || state == .foregroundReady || state == .backgroundReady
+                canCapture: recorder.isEngineRunning && microphone == .granted
             )
         )
         try? AppGroupIO.write(envelope, to: AppGroup.hostStateURL(container: container))
         DarwinNotification.envelopeUpdated.post()
     }
 
-    // MARK: - Lifecycle, interruptions, heartbeat
+    private var currentReadyState: HostState {
+        UIApplication.shared.applicationState == .active ? .foregroundReady : .backgroundReady
+    }
+
+    // MARK: - Heartbeat and lifecycle
 
     private func startHeartbeat() {
-        heartbeat = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
-        // Keep the heartbeat running while the UI is being scrolled.
-        RunLoop.main.add(heartbeat!, forMode: .common)
+        RunLoop.main.add(timer, forMode: .common)
+        heartbeat = timer
     }
 
     private func tick() {
-        let snapshot = counters.snapshot()
-        capture = snapshot
-        drainCommands()          // poll backstop — a missed Darwin notification cannot lose a command
+        recordedSeconds = recorder.recordedSeconds
+        inputLevel = recorder.inputLevel
+        drainCommands()                     // the poll that makes the notification optional
+        if let expiry = sessionExpiresAt, Date() >= expiry, recorder.isEngineRunning, activeRequestID == nil {
+            endSession(reason: "idle for \(Int(Self.idleTimeout / 60)) minutes")
+            return
+        }
         publishHostState()
     }
 
@@ -291,30 +581,25 @@ public final class SessionHost: ObservableObject {
         let center = NotificationCenter.default
 
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
-            // Read the value out here: a Notification is not Sendable, so carrying `note`
-            // itself across the actor boundary is a Swift 6 data race.
+            // Read the value out here: a Notification is not Sendable, so carrying it
+            // across the actor boundary is a Swift 6 data race.
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
             MainActor.assumeIsolated {
-                guard let self else { return }
-                if AVAudioSession.InterruptionType(rawValue: raw) == .began {
-                    self.engine.stop()
-                    self.state = .interrupted
-                    self.log("INTERRUPTED (phone call / Siri) — session marked dead, no auto-resume by design")
-                    self.publishHostState()
-                } else {
-                    // Deliberately no resume. The contract says the keyboard shows an
-                    // honest "open Personal Flow" state; a silent restart would lie about
-                    // what was captured during the gap.
-                    self.log("interruption ended — session stays dead until Anthony reopens the app")
+                guard let self, AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
+                // A call or Siri took the microphone. Whatever was being recorded is
+                // incomplete, and there is no auto-resume: silently continuing would
+                // produce a transcript with a hole in it that reads as though he never
+                // said the missing words.
+                if let requestID = self.activeRequestID {
+                    self.recorder.cancelRecording()
+                    self.activeRequestID = nil
+                    self.writeResult(requestID: requestID, owner: self.activeOwner,
+                                     state: "session_dead", errorCode: "session_dead")
                 }
-            }
-        }
-
-        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.state = .expired
-                self.log("media services were RESET — session expired")
+                self.recorder.stopEngine(deactivateSession: false)
+                self.activity = .idle
+                self.state = .interrupted
+                self.log("interrupted (call or Siri) — session dead until you reopen the app")
                 self.publishHostState()
             }
         }
@@ -322,16 +607,40 @@ public final class SessionHost: ObservableObject {
         center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt ?? 0
             MainActor.assumeIsolated {
-                self?.log("audio route change (reason \(raw)); engine running: \(self?.engine.isRunning == true)")
+                guard let self, self.recorder.isEngineRunning else { return }
+                if let requestID = self.activeRequestID {
+                    // Mid-dictation. The audio already on disk is at the old sample rate,
+                    // so continuing would splice two rates into one file. End it honestly.
+                    self.recorder.cancelRecording()
+                    self.activeRequestID = nil
+                    self.activity = .idle
+                    self.writeResult(requestID: requestID, owner: self.activeOwner,
+                                     state: "cancelled", errorCode: "cancelled")
+                    self.log("audio route changed mid-dictation (reason \(raw)) — stopped rather than splice rates")
+                }
+                let recovered = self.recorder.handleRouteChange()
+                if !recovered && !self.recorder.isEngineRunning {
+                    self.state = .expired
+                    self.log("audio route changed (reason \(raw)) and the session could not be rebuilt")
+                }
+                self.publishHostState()
+            }
+        }
+
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.recorder.stopEngine(deactivateSession: false)
+                self.state = .expired
+                self.log("media services were reset — session expired")
+                self.publishHostState()
             }
         }
 
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.counters.setBackgrounded(true)
                 if self.state == .foregroundReady { self.state = .backgroundReady }
-                self.log("app backgrounded — capture running: \(self.engine.isRunning)")
                 self.publishHostState()
             }
         }
@@ -339,10 +648,10 @@ public final class SessionHost: ObservableObject {
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.counters.setBackgrounded(false)
                 if self.state == .backgroundReady { self.state = .foregroundReady }
-                self.log("app foregrounded after \(String(format: "%.1f", self.capture.secondsCapturedWhileBackgrounded))s of background capture")
+                self.microphone = DictationRecorder.microphoneStatus()
                 self.publishHostState()
+                Task { await self.refreshReachability() }
             }
         }
 
@@ -357,65 +666,23 @@ public final class SessionHost: ObservableObject {
 
     public func log(_ text: String) {
         events.insert(Event(at: Date(), text: text), at: 0)
-        if events.count > 200 { events.removeLast(events.count - 200) }
+        if events.count > 120 { events.removeLast(events.count - 120) }
     }
 
     public func exportText() -> String {
         let formatter = ISO8601DateFormatter()
         let header = """
-        Personal Flow — Phase 0B session host log
+        Personal Flow — iPhone diagnostics
         host_session_id: \(hostSessionID)
         state: \(state.rawValue)   generation: \(generation)
         app_group: \(appGroup.availability.rawValue) \(appGroup.containerPath ?? "-")
-        commands_processed: \(commandsProcessed)
-        capture: \(String(format: "%.1f", capture.secondsCaptured))s total, \
-        \(String(format: "%.1f", capture.secondsCapturedWhileBackgrounded))s backgrounded, \
-        \(capture.framesCaptured) frames @ \(Int(capture.sampleRate)) Hz
-        memory: \(memory.summary)
+        paired: \(credentials.isPaired)   endpoint: \(credentials.endpoint.displayText)
+        reachability: \(reachability)   pending uploads: \(pendingCount)
+        microphone: \(microphone == .granted ? "granted" : "not granted")
+        memory: \(MemoryProbe.current().summary)
 
         """
         return header + events.reversed().map { "\(formatter.string(from: $0.at))  \($0.text)" }.joined(separator: "\n")
-    }
-}
-
-/// Lock-guarded counters written from the realtime audio thread and read from the main
-/// actor. Deliberately not an actor — an actor hop is not allowed in an audio tap.
-private final class CaptureCounters: @unchecked Sendable {
-    private let lock = NSLock()
-    private var frames: UInt64 = 0
-    private var backgroundFrames: UInt64 = 0
-    private var sampleRate: Double = 0
-    private var lastBufferAt: Date?
-    private var isBackgrounded = false
-
-    func reset(sampleRate: Double) {
-        lock.lock(); defer { lock.unlock() }
-        frames = 0; backgroundFrames = 0; lastBufferAt = nil
-        self.sampleRate = sampleRate
-    }
-
-    func add(frames count: UInt64) {
-        lock.lock(); defer { lock.unlock() }
-        frames += count
-        if isBackgrounded { backgroundFrames += count }
-        lastBufferAt = Date()
-    }
-
-    func setBackgrounded(_ value: Bool) {
-        lock.lock(); defer { lock.unlock() }
-        isBackgrounded = value
-    }
-
-    func snapshot() -> SessionHost.CaptureStats {
-        lock.lock(); defer { lock.unlock() }
-        let rate = sampleRate > 0 ? sampleRate : 1
-        return SessionHost.CaptureStats(
-            framesCaptured: frames,
-            secondsCaptured: Double(frames) / rate,
-            secondsCapturedWhileBackgrounded: Double(backgroundFrames) / rate,
-            lastBufferAt: lastBufferAt,
-            sampleRate: sampleRate
-        )
     }
 }
 #endif

@@ -4,10 +4,17 @@ import UIKit
 
 /// Thin shell only — the keyboard's behaviour lives in the local `KeyboardCore` package.
 /// Nothing here may import AppCore or any ML: a keyboard extension has the tightest memory
-/// budget in the system and must stay a dumb, fast typing surface.
-final class KeyboardViewController: UIInputViewController, KeyboardTextTarget {
+/// budget in the system and must stay a dumb, fast typing surface. It also owns no network
+/// path at all; dictation is asked for through the App Group and performed by the app.
+/// `UIInputViewAudioFeedback` is what makes `UIDevice.playInputClick()` audible at all —
+/// without the conformance the call is a silent no-op, which looks like working code.
+final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, UIInputViewAudioFeedback {
+
+    var enableInputClicksWhenVisible: Bool { true }
+
 
     private var session: KeyboardSession?
+    private var heightConstraint: NSLayoutConstraint?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -31,7 +38,24 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget {
         root.didMove(toParent: self)
 
         // A custom keyboard has no intrinsic height; without this it collapses to nothing.
-        view.heightAnchor.constraint(equalToConstant: 260).isActive = true
+        // The constraint is kept so the height can follow the device instead of being one
+        // number that is right on exactly one phone.
+        let constraint = view.heightAnchor.constraint(equalToConstant: preferredHeight)
+        constraint.priority = .required - 1        // let the system win during rotation
+        constraint.isActive = true
+        heightConstraint = constraint
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        heightConstraint?.constant = preferredHeight
+    }
+
+    /// Four key rows plus the status line. Proportional to the screen so it is not
+    /// oversized on a small phone and not cramped on a large one, clamped either way.
+    private var preferredHeight: CGFloat {
+        let screen = view.window?.windowScene?.screen.bounds.height ?? UIScreen.main.bounds.height
+        return min(300, max(230, screen * 0.32))
     }
 
     // MARK: - KeyboardTextTarget
@@ -49,6 +73,42 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget {
 
     var needsGlobeKey: Bool {
         needsInputModeSwitchKey
+    }
+
+    var textBeforeCursor: String? {
+        textDocumentProxy.documentContextBeforeInput
+    }
+
+    var autocapitalization: TypingBehavior.Autocapitalization {
+        switch textDocumentProxy.autocapitalizationType ?? .sentences {
+        case .none: return .none
+        case .words: return .words
+        case .allCharacters: return .allCharacters
+        case .sentences: return .sentences
+        @unknown default: return .sentences
+        }
+    }
+
+    var returnKeyLabel: String {
+        switch textDocumentProxy.returnKeyType ?? .default {
+        case .go: return "go"
+        case .google, .search, .yahoo: return "search"
+        case .join: return "join"
+        case .next: return "next"
+        case .route: return "route"
+        case .send: return "send"
+        case .done: return "done"
+        case .continue: return "continue"
+        case .emergencyCall: return "call"
+        case .default: return "return"
+        @unknown default: return "return"
+        }
+    }
+
+    func playClick() {
+        // Honours the user's "Keyboard Clicks" setting on its own — this is silent when he
+        // has them off, which is the behaviour Apple's keyboard has.
+        UIDevice.current.playInputClick()
     }
 
     /// Recorded for the Phase 0B gate "keyboard availability in his real apps

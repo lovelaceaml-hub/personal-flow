@@ -18,13 +18,44 @@ public final class KeyboardSession {
         case appGroupUnavailable(String)
         case waitingForHost          // command written, waiting for the app to answer
         case recording
+        /// The app has the audio and is talking to the Mac. A separate state because it is
+        /// the one that can legitimately take many seconds — a cold model load on the Mac
+        /// was measured at ~15 s — and a spinner that says "starting" for fifteen seconds
+        /// reads as broken.
+        case uploading
         case deadSession             // honest: "Open Personal Flow to start a session"
-        case resultReady(String, autoInserted: Bool)
+        case resultReady(Result)
         case failed(String)
+
+        /// Carries the request id so the ack names the dictation it is acknowledging, and
+        /// `isPolished` so an on-device fallback can be shown as the lesser thing it is
+        /// rather than passed off as a finished dictation.
+        public struct Result: Equatable, Sendable {
+            public let requestID: UUID
+            public let text: String
+            public let autoInserted: Bool
+            public let isPolished: Bool
+
+            public init(requestID: UUID, text: String, autoInserted: Bool, isPolished: Bool) {
+                self.requestID = requestID
+                self.text = text
+                self.autoInserted = autoInserted
+                self.isPolished = isPolished
+            }
+        }
 
         public var isBlocking: Bool {
             switch self {
             case .noFullAccess, .appGroupUnavailable, .deadSession, .failed: return true
+            default: return false
+            }
+        }
+
+        /// True while the app owes us an answer — the mic key must not start a second
+        /// dictation on top of one already in flight.
+        public var isBusy: Bool {
+            switch self {
+            case .waitingForHost, .recording, .uploading: return true
             default: return false
             }
         }
@@ -43,6 +74,7 @@ public final class KeyboardSession {
 
     private var sequence = 0
     private var awaitingRequestID: UUID?
+    private var ackDeadline: Date?
     private var pollTimer: Timer?
     private let hasFullAccess: Bool
     private let container: URL?
@@ -51,6 +83,11 @@ public final class KeyboardSession {
     /// Ack timeout from docs/CONTRACTS.md: after posting `rec.start`, wait 1.5 s for a
     /// result showing `recording`; no ack → honest dead-session UI.
     public static let ackTimeout: TimeInterval = 1.5
+
+    /// The absolute ceiling on one dictation, however healthy everything looks. Generous
+    /// because the Mac's first dictation after an idle unload was measured at ~15 s and a
+    /// four-minute recording is allowed; finite because a spinner with no end is a bug.
+    public static let hardCap: TimeInterval = 420
 
     public init(hasFullAccess: Bool) {
         self.hasFullAccess = hasFullAccess
@@ -92,8 +129,7 @@ public final class KeyboardSession {
 
         // The notification is only a hint. If no result appears within the ack timeout we
         // tell the truth rather than spinning forever.
-        let deadline = Date().addingTimeInterval(Self.ackTimeout)
-        schedulePolling(until: deadline, requestID: requestID)
+        schedulePolling(requestID: requestID, ackDeadline: Date().addingTimeInterval(Self.ackTimeout))
     }
 
     public func stopDictation() {
@@ -102,7 +138,11 @@ public final class KeyboardSession {
         guard write(action: .stop, requestID: requestID, container: container) else { return }
         DarwinNotification.recordStop.post()
         status = .waitingForHost
-        schedulePolling(until: Date().addingTimeInterval(10), requestID: requestID)
+        // No flat deadline here. Transcription plus polish takes as long as it takes — a
+        // cold Mac was measured at ~15 s — so what is watched instead is whether the app is
+        // still alive and still making progress. A fixed timeout would either give up on a
+        // slow but perfectly healthy dictation or wait forever on a dead one.
+        schedulePolling(requestID: requestID, ackDeadline: Date().addingTimeInterval(Self.ackTimeout))
     }
 
     public func cancelDictation() {
@@ -141,8 +181,19 @@ public final class KeyboardSession {
 
     // MARK: - Results
 
-    private func schedulePolling(until deadline: Date, requestID: UUID) {
+    /// Waits for the app's answer.
+    ///
+    /// Two different failures have to be told apart. *Nothing acknowledged the command* —
+    /// the app is not running, so say "Open Personal Flow" straight away, after
+    /// `ackTimeout`. *The app acknowledged and is working* — then the only honest limit is
+    /// whether it is still alive, which its heartbeat answers, plus an absolute cap so a
+    /// wedged app cannot leave a spinner up forever.
+    private func schedulePolling(requestID: UUID, ackDeadline: Date) {
         pollTimer?.invalidate()
+        // Main-actor state rather than a captured `var`: a mutable capture crossing into
+        // the timer's closure is a Swift 6 data race, and the compiler is right.
+        self.ackDeadline = ackDeadline
+        let hardCap = Date().addingTimeInterval(Self.hardCap)
         // The Timer instance is never captured by the inner Task — under Swift 6 strict
         // concurrency, sending a Timer across the actor boundary is a data race.
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -150,18 +201,39 @@ public final class KeyboardSession {
                 guard let self else { return }
                 self.memory = .current()
                 self.refreshHostState()
+
                 if self.consumeResult(requestID: requestID) {
                     self.pollTimer?.invalidate()
-                } else if Date() >= deadline {
-                    self.pollTimer?.invalidate()
-                    if self.status == .waitingForHost {
-                        self.status = .deadSession
-                        self.note("no answer within \(Self.ackTimeout)s — dead session")
-                    }
+                    return
+                }
+                // Any progress state is an acknowledgement: the app has the command.
+                if self.status == .recording || self.status == .uploading {
+                    self.ackDeadline = .distantFuture
+                }
+                let now = Date()
+                if now >= (self.ackDeadline ?? .distantFuture) {
+                    self.finishWaiting(.deadSession, "no answer within \(Self.ackTimeout)s — dead session")
+                } else if !self.hostAlive {
+                    // The app died mid-dictation. The recording is still on its disk, so
+                    // this is not "lost", but this keyboard is not getting an answer.
+                    self.finishWaiting(.deadSession, "the app stopped answering — dead session")
+                } else if now >= hardCap {
+                    self.finishWaiting(
+                        .failed("The Mac is taking too long. Open Personal Flow."),
+                        "gave up after \(Int(Self.hardCap))s"
+                    )
                 }
             }
         }
         RunLoop.main.add(pollTimer!, forMode: .common)
+    }
+
+    private func finishWaiting(_ newStatus: Status, _ reason: String) {
+        pollTimer?.invalidate()
+        guard status.isBusy else { return }
+        status = newStatus
+        awaitingRequestID = nil
+        note(reason)
     }
 
     /// Returns true when a terminal result was consumed.
@@ -171,9 +243,17 @@ public final class KeyboardSession {
         let url = AppGroup.resultURL(container: container, requestID: requestID)
         guard let envelope = try? AppGroupIO.read(ResultPayload.self, from: url) else { return false }
 
-        if envelope.payload.state == "recording" {
+        // Progress, not an answer. Both are reported so the mic key can show what is
+        // actually happening instead of one undifferentiated spinner.
+        switch envelope.payload.state {
+        case "recording":
             status = .recording
-            return false            // not terminal — keep waiting for the stop result
+            return false
+        case "uploading":
+            status = .uploading
+            return false
+        default:
+            break
         }
 
         let decision = InsertPolicy.decide(
@@ -182,22 +262,44 @@ public final class KeyboardSession {
                 instanceID: instanceID, generation: generation, awaitingRequestID: awaitingRequestID
             )
         )
+        let isPolished = envelope.payload.isPolished
         switch decision {
         case .autoInsert(let text):
-            status = .resultReady(text, autoInserted: true)
+            status = .resultReady(.init(requestID: requestID, text: text,
+                                        autoInserted: true, isPolished: isPolished))
             note("auto-insert allowed (identity fully matched)")
         case .offerButton(let text, let reason):
-            status = .resultReady(text, autoInserted: false)
+            status = .resultReady(.init(requestID: requestID, text: text,
+                                        autoInserted: false, isPolished: isPolished))
             note("Insert BUTTON required: \(reason.rawValue)")
         case .none(let reason):
             status = reason == .failed
-                ? .failed(envelope.payload.errorCode ?? envelope.payload.state)
+                ? .failed(Self.message(for: envelope.payload.errorCode ?? envelope.payload.state))
                 : .idle
             note("no insert: \(reason.rawValue)")
         }
         try? FileManager.default.removeItem(at: url)
         awaitingRequestID = nil
         return true
+    }
+
+    /// The error taxonomy is precise, and precisely useless on a keyboard's one line of
+    /// status. Each code becomes the shortest sentence that tells him what to do about it;
+    /// anything unrecognised falls through as the raw code, which is still better than a
+    /// generic "something went wrong" that hides which code it was.
+    nonisolated static func message(for code: String) -> String {
+        switch code {
+        case "microphone_denied": return "Turn on the microphone in Settings"
+        case "session_dead", "stale_request": return "Open Personal Flow to start a session"
+        case "unauthorized": return "Pair this iPhone in Personal Flow"
+        case "daemon_unreachable", "network_unreachable": return "Can't reach the Mac — it's saved"
+        case "busy_timeout": return "The Mac didn't answer — it's saved"
+        case "model_missing": return "No Mac and no offline model — it's saved"
+        case "asr_failure", "audio_corrupt": return "That recording couldn't be read"
+        case "app_group_unavailable": return "Shared storage unavailable"
+        case "keyboard_full_access_off": return "Turn on Full Access in Settings"
+        default: return code
+        }
     }
 
     /// Called by the view once the text has actually been placed in the document.

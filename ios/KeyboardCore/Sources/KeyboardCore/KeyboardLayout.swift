@@ -16,7 +16,10 @@ public enum Key: Sendable, Equatable {
     case backspace
     case plane(KeyboardPlane, label: String)
     case space
-    case `return`
+    /// The label is the field's own return key type — "go" in Safari's address bar,
+    /// "search" in a search field, "send" in Messages. A key that always says "return"
+    /// in a field that means "send" is a keyboard lying about what it does.
+    case `return`(String)
     case globe
     /// Personal Flow's own key — hold to dictate.
     case dictate
@@ -40,7 +43,7 @@ public enum Key: Sendable, Equatable {
         case .backspace: return "Backspace"
         case .plane(_, let label): return label
         case .space: return "Space"
-        case .return: return "Return"
+        case .return(let label): return label.capitalized
         case .globe: return "Next keyboard"
         case .dictate: return "Dictate with Personal Flow"
         }
@@ -50,7 +53,11 @@ public enum Key: Sendable, Equatable {
 public struct KeyboardLayout: Sendable {
     public let rows: [[Key]]
 
-    public static func layout(for plane: KeyboardPlane, hasGlobeKey: Bool) -> KeyboardLayout {
+    public static func layout(
+        for plane: KeyboardPlane,
+        hasGlobeKey: Bool,
+        returnLabel: String = "return"
+    ) -> KeyboardLayout {
         let bottomRow: [Key] = {
             var keys: [Key] = []
             switch plane {
@@ -60,7 +67,7 @@ public struct KeyboardLayout: Sendable {
             // The globe key is only shown when the system says another keyboard exists —
             // Apple requires it then, and showing a dead globe key otherwise is a lie.
             if hasGlobeKey { keys.append(.globe) }
-            keys.append(contentsOf: [.dictate, .space, .return])
+            keys.append(contentsOf: [.dictate, .space, .return(returnLabel)])
             return keys
         }()
 

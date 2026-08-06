@@ -1,0 +1,55 @@
+{
+  "object" : {
+    "artifacts" : [
+
+    ],
+    "dependencies" : [
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "appcore",
+          "kind" : "fileSystem",
+          "location" : "/Users/anthony/Projects/personal-flow/ios/AppCore",
+          "name" : "AppCore"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/anthony/Projects/personal-flow/ios/AppCore"
+        },
+        "subpath" : "appcore"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "keyboardcore",
+          "kind" : "fileSystem",
+          "location" : "/Users/anthony/Projects/personal-flow/ios/KeyboardCore",
+          "name" : "KeyboardCore"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/anthony/Projects/personal-flow/ios/KeyboardCore"
+        },
+        "subpath" : "keyboardcore"
+      },
+      {
+        "basedOn" : null,
+        "packageRef" : {
+          "identity" : "personalflowcontracts",
+          "kind" : "fileSystem",
+          "location" : "/Users/anthony/Projects/personal-flow/shared/PersonalFlowContracts",
+          "name" : "PersonalFlowContracts"
+        },
+        "state" : {
+          "name" : "fileSystem",
+          "path" : "/Users/anthony/Projects/personal-flow/shared/PersonalFlowContracts"
+        },
+        "subpath" : "personalflowcontracts"
+      }
+    ],
+    "prebuilts" : [
+
+    ]
+  },
+  "version" : 7
+}

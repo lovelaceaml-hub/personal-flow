@@ -1,0 +1,69 @@
+import Foundation
+
+/// The small habits that decide whether a keyboard feels like a keyboard.
+///
+/// Auto-capitalising the first word of a sentence and turning a double space into a full
+/// stop are two of the handful of things every iOS user has in their fingers without ever
+/// having been told. Getting them wrong is not a missing feature — it is a keyboard that
+/// feels broken. They are pure functions here, with tests, rather than conditions buried in
+/// a view, because they are decided from the text around the cursor and that is exactly the
+/// kind of logic that rots quietly.
+public enum TypingBehavior {
+
+    /// Mirrors `UITextAutocapitalizationType` without importing UIKit, so this file still
+    /// builds and tests on the Mac.
+    public enum Autocapitalization: Sendable, Equatable {
+        case none, words, sentences, allCharacters
+    }
+
+    /// Whether shift should be on for the next character.
+    ///
+    /// `before` is the document text preceding the cursor, which is all a keyboard
+    /// extension gets — and it can be `nil` (an empty field) or truncated by the system, so
+    /// the rules only ever look at its tail.
+    public static func shouldCapitalizeNext(
+        before: String?,
+        mode: Autocapitalization
+    ) -> Bool {
+        switch mode {
+        case .none, .words:
+            return false
+        case .allCharacters:
+            return true
+        case .sentences:
+            break
+        }
+
+        guard let before, !before.isEmpty else { return true }   // start of the field
+        // Trailing spaces do not end a sentence, they follow one. A single trailing space
+        // after "Hi." still means the next word starts a sentence.
+        var tail = Substring(before)
+        while let last = tail.last, last == " " || last == "\u{00A0}" { tail = tail.dropLast() }
+        guard let last = tail.last else { return true }           // nothing but spaces
+        if last.isNewline { return true }
+        guard ".!?".contains(last) else { return false }
+        // A sentence-ending mark only starts a new sentence once it has been followed by a
+        // space. "Hi." with the cursor right after the stop is still mid-word territory.
+        return before.hasSuffix(" ") || before.hasSuffix("\u{00A0}")
+    }
+
+    /// iOS's window for the double-space shortcut. Two spaces a minute apart are two
+    /// spaces; two spaces in the same breath are a full stop.
+    public static let doubleSpaceWindow: TimeInterval = 1.0
+
+    /// Whether this space should become ". " — replacing the space already typed.
+    ///
+    /// Refused after anything that is not a word: a double space following a full stop, an
+    /// existing space, or the start of the field would produce "..", " ." or a leading
+    /// stop, all of which are worse than the extra space he asked for.
+    public static func completesSentence(
+        before: String?,
+        secondsSincePreviousSpace: TimeInterval
+    ) -> Bool {
+        guard secondsSincePreviousSpace <= doubleSpaceWindow else { return false }
+        guard let before, before.hasSuffix(" ") else { return false }
+        let withoutSpace = before.dropLast()
+        guard let previous = withoutSpace.last else { return false }
+        return previous.isLetter || previous.isNumber || ")]}\"'".contains(previous)
+    }
+}

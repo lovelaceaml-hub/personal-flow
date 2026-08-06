@@ -2,15 +2,26 @@
 import SwiftUI
 import UIKit
 
-/// What the keyboard is allowed to do to the document. Kept as a protocol so the view can
-/// be previewed and reasoned about without a live `UIInputViewController`.
+/// What the keyboard is allowed to do to the document, and what it is allowed to know
+/// about it. Kept as a protocol so the view can be previewed and reasoned about without a
+/// live `UIInputViewController`.
 @MainActor
 public protocol KeyboardTextTarget: AnyObject {
     func insertText(_ text: String)
     func deleteBackward()
     func advanceToNextInputMode()
     var needsGlobeKey: Bool { get }
-    /// Field traits, used for the Phase 0B "keyboard availability in his real apps" gate.
+    /// The document text before the cursor — all a keyboard extension gets, and what the
+    /// auto-capitalisation and double-space rules are decided from. `nil` in a field the
+    /// system will not share (a secure field never renders this keyboard at all).
+    var textBeforeCursor: String? { get }
+    var autocapitalization: TypingBehavior.Autocapitalization { get }
+    /// "return", "go", "search"… whatever this field's return key should say.
+    var returnKeyLabel: String { get }
+    /// The system keyboard click. Silent unless the user has key clicks on, exactly like
+    /// Apple's own keyboard.
+    func playClick()
+    /// Field traits, recorded for the Phase 0B "keyboard availability in his real apps" gate.
     var fieldDescription: String { get }
 }
 
@@ -18,8 +29,12 @@ public struct KeyboardRootView: View {
     @State private var session: KeyboardSession
     @State private var plane: KeyboardPlane = .letters
     @State private var shift: ShiftState = .oneShot   // iOS starts a sentence capitalised
+    @State private var shiftIsAutomatic = true
     @State private var lastShiftTap = Date.distantPast
+    @State private var lastSpaceAt = Date.distantPast
     @State private var showDiagnostics = false
+    @State private var pressedKey: Key?
+    @State private var backspaceTimer: Timer?
     private weak var target: (any KeyboardTextTarget)?
 
     public init(session: KeyboardSession, target: any KeyboardTextTarget) {
@@ -38,10 +53,15 @@ public struct KeyboardRootView: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 5)
         .font(.system(size: 22))
+        .onAppear { syncAutoShift() }
     }
 
     private var layout: KeyboardLayout {
-        KeyboardLayout.layout(for: plane, hasGlobeKey: target?.needsGlobeKey ?? false)
+        KeyboardLayout.layout(
+            for: plane,
+            hasGlobeKey: target?.needsGlobeKey ?? false,
+            returnLabel: target?.returnKeyLabel ?? "return"
+        )
     }
 
     // MARK: - Status
@@ -51,7 +71,7 @@ public struct KeyboardRootView: View {
         HStack(spacing: 8) {
             Text(statusText)
                 .font(.footnote)
-                .foregroundStyle(session.status.isBlocking ? .red : .secondary)
+                .foregroundStyle(statusTint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
@@ -59,13 +79,10 @@ public struct KeyboardRootView: View {
 
             // An explicit Insert button whenever ownership could not be proven — the
             // contract forbids silently typing text we cannot attribute to this field.
-            if case .resultReady(let text, let autoInserted) = session.status, !autoInserted {
-                Button("Insert") {
-                    target?.insertText(text)
-                    session.clearResult()
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+            if case .resultReady(let result) = session.status, !result.autoInserted {
+                Button("Insert") { insert(result) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
             }
 
             Button {
@@ -84,9 +101,17 @@ public struct KeyboardRootView: View {
     private var statusToken: String { String(describing: session.status) }
 
     private func autoInsertIfAllowed() {
-        guard case .resultReady(let text, true) = session.status else { return }
-        target?.insertText(text)
+        guard case .resultReady(let result) = session.status, result.autoInserted else { return }
+        insert(result)
+    }
+
+    private func insert(_ result: KeyboardSession.Status.Result) {
+        target?.insertText(result.text)
+        // The ack is what lets the app log that the text really landed in a document,
+        // rather than assuming it because a file was written.
+        session.acknowledge(requestID: result.requestID, outcome: .inserted)
         session.clearResult()
+        syncAutoShift()
     }
 
     private var statusText: String {
@@ -96,21 +121,32 @@ public struct KeyboardRootView: View {
         case .appGroupUnavailable: return "Shared storage unavailable"
         case .waitingForHost: return "Starting…"
         case .recording: return "Listening… tap the mic to stop"
+        case .uploading: return "Writing it out…"
         case .deadSession: return "Open Personal Flow to start a session"
-        case .resultReady(_, let auto): return auto ? "Inserted" : "Ready to insert"
+        case .resultReady(let result):
+            if !result.isPolished { return result.autoInserted ? "Inserted (not cleaned up)" : "Ready to insert (not cleaned up)" }
+            return result.autoInserted ? "Inserted" : "Ready to insert"
         case .failed(let message): return message
+        }
+    }
+
+    private var statusTint: Color {
+        switch session.status {
+        case .recording: return .red
+        case .resultReady(let result) where !result.isPolished: return .orange
+        default: return session.status.isBlocking ? .red : .secondary
         }
     }
 
     private var diagnostics: some View {
         // The keyboard's height is fixed (see KeyboardViewController) and every row of key
-        // caps below this competes for the same space. A multi-line diagnostics block was
+        // caps below competes for the same space. A multi-line diagnostics block was
         // getting silently squeezed and ellipsis-truncated before it ever reached the
         // memory figure — found on real hardware 2026-08-05 while checking the Phase 0B
         // "extension memory" gate. One compact horizontally-scrolling line survives any
         // amount of vertical squeeze instead of truncating the exact number we need to read.
         ScrollView(.horizontal, showsIndicators: false) {
-            Text(session.diagnosticsText)
+            Text(session.diagnosticsText + "  field \(target?.fieldDescription ?? "?")")
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -138,8 +174,8 @@ public struct KeyboardRootView: View {
                     Text(label).font(.system(size: 15))
                 case .space:
                     Text("space").font(.system(size: 14)).foregroundStyle(.secondary)
-                case .return:
-                    Text("return").font(.system(size: 14))
+                case .return(let label):
+                    Text(label).font(.system(size: 14))
                 case .globe:
                     Image(systemName: "globe")
                 case .dictate:
@@ -148,18 +184,30 @@ public struct KeyboardRootView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 42)
             .background(keyBackground(key), in: .rect(cornerRadius: 5))
+            // A key that does not visibly react feels dead even when it worked. This is
+            // the cheapest honest substitute for Apple's key pop, which extensions cannot use.
+            .opacity(pressedKey == key ? 0.55 : 1)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .layoutPriority(key.relativeWidth)
         .accessibilityLabel(key.accessibilityLabel)
         .disabled(isDisabled(key))
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in if pressedKey != key { pressedKey = key } }
+                .onEnded { _ in pressedKey = nil }
+        )
+        .onLongPressGesture(minimumDuration: 0.4, perform: {}, onPressingChanged: { pressing in
+            guard key == .backspace else { return }
+            pressing ? startBackspaceRepeat() : stopBackspaceRepeat()
+        })
     }
 
     private var micSymbol: String {
         switch session.status {
         case .recording: return "mic.fill"
-        case .waitingForHost: return "mic.badge.plus"
+        case .waitingForHost, .uploading: return "mic.badge.plus"
         case .noFullAccess, .appGroupUnavailable, .deadSession, .failed: return "mic.slash"
         default: return "mic"
         }
@@ -168,6 +216,7 @@ public struct KeyboardRootView: View {
     private var micTint: Color {
         switch session.status {
         case .recording: return .red
+        case .uploading, .waitingForHost: return .orange
         case .noFullAccess, .appGroupUnavailable, .deadSession, .failed: return .secondary
         default: return .accentColor
         }
@@ -186,33 +235,94 @@ public struct KeyboardRootView: View {
         key == .dictate && session.status.isBlocking && session.status != .deadSession
     }
 
+    // MARK: - Backspace repeat
+
+    private func startBackspaceRepeat() {
+        stopBackspaceRepeat()
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            Task { @MainActor in
+                target?.deleteBackward()
+                target?.playClick()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        backspaceTimer = timer
+    }
+
+    private func stopBackspaceRepeat() {
+        backspaceTimer?.invalidate()
+        backspaceTimer = nil
+        syncAutoShift()
+    }
+
+    // MARK: - Typing
+
     private func handle(_ key: Key) {
+        target?.playClick()
         switch key {
         case .character(let text):
             target?.insertText(shift.producesUppercase ? text.uppercased() : text)
             shift.consumedByCharacter()
+            shiftIsAutomatic = false
+            // Punctuation on the numbers plane returns to letters, the way iOS does.
             if plane != .letters, ".,?!'".contains(text) { plane = .letters }
+            syncAutoShift()
         case .shift:
             let now = Date()
             shift.tapped(withinDoubleTapWindow: now.timeIntervalSince(lastShiftTap) < 0.3)
             lastShiftTap = now
+            shiftIsAutomatic = false
         case .backspace:
             target?.deleteBackward()
+            syncAutoShift()
         case .plane(let next, _):
             plane = next
         case .space:
-            target?.insertText(" ")
-            shift.consumedByCharacter()
+            handleSpace()
         case .return:
             target?.insertText("\n")
+            syncAutoShift()
         case .globe:
             target?.advanceToNextInputMode()
         case .dictate:
             switch session.status {
             case .recording: session.stopDictation()
-            case .deadSession, .idle: session.startDictation()
-            default: break
+            case .deadSession, .idle, .failed: session.startDictation()
+            default: break              // busy: a second tap must not start a second dictation
             }
+        }
+    }
+
+    private func handleSpace() {
+        let now = Date()
+        let elapsed = now.timeIntervalSince(lastSpaceAt)
+        lastSpaceAt = now
+
+        if TypingBehavior.completesSentence(before: target?.textBeforeCursor, secondsSincePreviousSpace: elapsed) {
+            // Replace the space already in the document with ". ".
+            target?.deleteBackward()
+            target?.insertText(". ")
+            lastSpaceAt = .distantPast     // the new space must not chain into another stop
+        } else {
+            target?.insertText(" ")
+        }
+        shift.consumedByCharacter()
+        syncAutoShift()
+    }
+
+    /// Turns shift on at the start of a sentence, and only while he has not overridden it.
+    /// A manual shift (or caps lock) is left alone — nothing is more irritating than a
+    /// keyboard undoing a deliberate press.
+    private func syncAutoShift() {
+        guard shift != .locked else { return }
+        let wanted = TypingBehavior.shouldCapitalizeNext(
+            before: target?.textBeforeCursor,
+            mode: target?.autocapitalization ?? .sentences
+        )
+        if wanted {
+            if shift == .off { shift = .oneShot; shiftIsAutomatic = true }
+        } else if shiftIsAutomatic, shift == .oneShot {
+            shift = .off
         }
     }
 }
