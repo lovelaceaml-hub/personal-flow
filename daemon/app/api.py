@@ -24,7 +24,7 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .asr import resolved_revisions
@@ -38,10 +38,15 @@ from .prompts import should_skip_polish
 from .queue import JobQueue, priority_for
 from .settings import Settings
 from .tailnet import serve_info
+from .vocab import NEWLINE_COMMANDS
 
 log = logging.getLogger("personal-flow.api")
 
 VALID_SOURCES = {"mac", "iphone_app", "iphone_keyboard", "shortcut", "web"}
+# A snippet expansion is pasted verbatim into a dictation and copied into a history
+# variant. A very long one on a common trigger multiplies across a whole dictation, so it
+# is capped — generously, since a signature block or a standard paragraph is the point.
+MAX_EXPANSION_CHARS = 2000
 # How long the API will wait for transcription before telling the client it failed. The
 # consumer's own watchdog exits the process well before this, so hitting it means the
 # request sat behind a lot of queued work.
@@ -458,6 +463,19 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         if not trigger or not expansion.strip():
             raise PFError("invalid_request",
                           message="A snippet needs both a phrase to say and the text it becomes.")
+        # A trigger containing "new line"/"new paragraph" can be saved but can never fire:
+        # the deterministic newline pass runs first and eats the phrase out of the text
+        # before any snippet is looked up. Saying "Saved" to a snippet that is structurally
+        # incapable of working is worse than refusing it.
+        if NEWLINE_COMMANDS.search(trigger):
+            raise PFError(
+                "invalid_request",
+                message="Don't use \"new line\" or \"new paragraph\" in a trigger — those "
+                        "become real line breaks before the snippet is looked up.",
+            )
+        if len(expansion) > MAX_EXPANSION_CHARS:
+            raise PFError("invalid_request",
+                          message=f"That expansion is longer than {MAX_EXPANSION_CHARS} characters.")
         with db.write() as conn:
             conn.execute(
                 "INSERT INTO snippets(trigger_phrase, expansion, profile_id, enabled, created_at) "
@@ -556,7 +574,17 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
         @app.get("/")
-        def index() -> FileResponse:
+        def index(request: Request):
+            """The Mac settings shell — and a signpost for a phone that lands here.
+
+            A browser navigating to a page cannot send the device-token header, so this
+            route cannot be token-gated without locking the phone out of its own app. It
+            carries no data (every panel behind it is gated and returns 401), but a phone
+            that opened the bare address used to get a wall of "Request failed (401)" with
+            no hint that /phone existed. Off-machine requests go where they meant to go.
+            """
+            if is_remote(request):
+                return RedirectResponse("/phone", status_code=302)
             return FileResponse(WEB_DIR / "index.html")
 
         @app.get("/phone")

@@ -248,3 +248,112 @@ def test_the_worker_reloads_when_only_the_revision_changes():
     assert reloaded["called"] is False
     recorder.ensure("repo", "sha-new")
     assert reloaded["called"] is True, "a pin bump must force a reload"
+
+
+# -- Phase 2 independent review (2026-08-06) --------------------------------
+#
+# An independent reviewer with a different rubric (authority / data loss / concurrency /
+# privacy / does it work for him) found thirteen issues. These pin the ones that live in
+# the daemon; the rest are in the phone page and the docs.
+
+def test_a_snippet_trigger_containing_new_line_is_refused(api):
+    """It could be saved but could never fire — the newline pass eats the phrase first."""
+    for trigger in ("new line thing", "say New Paragraph now", "NEW LINE"):
+        response = api.post("/api/snippets",
+                                   json={"trigger_phrase": trigger, "expansion": "x"})
+        assert response.status_code == 400, trigger
+        assert "line breaks" in response.json()["error"]["message"]
+    # ...and an ordinary trigger with the word "line" in it is still fine.
+    assert api.post("/api/snippets",
+                           json={"trigger_phrase": "sign off line", "expansion": "Regards"}
+                           ).status_code == 200
+
+
+def test_a_giant_expansion_is_refused(api):
+    from app.api import MAX_EXPANSION_CHARS
+
+    ok = api.post("/api/snippets",
+                         json={"trigger_phrase": "big one", "expansion": "x" * MAX_EXPANSION_CHARS})
+    assert ok.status_code == 200
+    too_big = api.post("/api/snippets",
+                              json={"trigger_phrase": "bigger", "expansion": "x" * (MAX_EXPANSION_CHARS + 1)})
+    assert too_big.status_code == 400
+
+
+def test_the_pairing_throttle_holds_under_concurrent_claims(db):
+    """Rebinding the failure list dropped appends from other threads: a window meant to
+    allow ten guesses evaluated 41 at 32 threads."""
+    import threading
+
+    from app.errors import PFError
+    from app.pairing import MAX_FAILED_CLAIMS, Pairing
+
+    pairing = Pairing(db)
+    pairing.issue(now=1000.0)
+    evaluated = []
+    lock = threading.Lock()
+
+    def guess() -> None:
+        try:
+            pairing.claim("000000", "attacker", now=1000.0)
+        except PFError as exc:
+            with lock:
+                # A throttled call never got as far as comparing the code.
+                evaluated.append("wait" not in (exc.message or "").lower())
+
+    threads = [threading.Thread(target=guess) for _ in range(32)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sum(evaluated) <= MAX_FAILED_CLAIMS, (
+        f"{sum(evaluated)} guesses were evaluated; the limit is {MAX_FAILED_CLAIMS}"
+    )
+
+
+def test_a_nested_write_joins_the_open_transaction_instead_of_failing(db):
+    """A `publish` callback that forgets `conn=` used to roll the OUTER transaction back
+    with an opaque error. Nesting is now safe and only the outer block commits."""
+    with db.write() as conn:
+        conn.execute("INSERT INTO settings(key, value) VALUES ('outer', '1') "
+                     "ON CONFLICT(key) DO UPDATE SET value = '1'")
+        with db.write() as inner:
+            assert inner is conn
+            inner.execute("INSERT INTO settings(key, value) VALUES ('inner', '2') "
+                          "ON CONFLICT(key) DO UPDATE SET value = '2'")
+    rows = dict(db.conn.execute("SELECT key, value FROM settings WHERE key IN ('outer','inner')").fetchall())
+    assert rows == {"outer": "1", "inner": "2"}
+
+
+def test_a_failure_inside_a_nested_write_still_rolls_the_whole_thing_back(db):
+    import pytest as _pytest
+
+    with _pytest.raises(RuntimeError):
+        with db.write() as conn:
+            conn.execute("INSERT INTO settings(key, value) VALUES ('rolled', 'x') "
+                         "ON CONFLICT(key) DO UPDATE SET value = 'x'")
+            with db.write():
+                raise RuntimeError("boom")
+    assert db.conn.execute("SELECT 1 FROM settings WHERE key = 'rolled'").fetchone() is None
+
+
+def test_a_publish_callback_that_nests_a_write_now_succeeds(db):
+    """The whole point of making write() reentrant: the mistake stops being fatal."""
+    from app.history import History
+    from app.queue import JobQueue
+
+    queue = JobQueue(db)
+    history = History(db)
+    dictation_id = history.create(request_id="nested", source="mac", profile_id="general",
+                                  audio_sha256="x", audio_path=None, audio_seconds=1.0)
+    job = queue.submit(request_id="nested", stage="asr", priority=10, input_ref="/tmp/a.wav")
+    queue.next()
+
+    def publish(_conn) -> None:
+        # Deliberately WRONG: ignores the connection it was handed.
+        history.add_variant(dictation_id, "raw", "hello there", model="parakeet-v3")
+
+    assert queue.succeed(job.job_id, {"raw_text": "hello there"}, publish=publish) is True
+    assert [v["text"] for v in history.variants(dictation_id)] == ["hello there"]
+    assert queue.result(job.job_id)[0] == "done"

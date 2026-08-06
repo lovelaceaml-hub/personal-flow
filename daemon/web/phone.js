@@ -29,6 +29,9 @@ let startedAt = 0;
 let tick = null;
 let lastHistoryId = null;
 let busy = false;
+// The recording waiting to be sent (or re-sent after a failure), with the request id it
+// must keep across retries. Cleared only once the Mac has actually accepted it.
+let pending = null;
 
 // -- plumbing ---------------------------------------------------------------
 
@@ -83,6 +86,13 @@ function setStatus(text, kind) {
 }
 
 function showError(message) {
+  // #error lives inside the dictation screen. If a 401 has just swapped us to the pairing
+  // screen, writing there would file the explanation into a hidden element and he would
+  // see the pairing form appear for no stated reason. Toast is outside both screens.
+  if ($('#screen-flow').classList.contains('hidden')) {
+    toast(message);
+    return;
+  }
   const el = $('#error');
   el.textContent = message;
   el.classList.remove('hidden');
@@ -174,28 +184,45 @@ function pickMimeType() {
 
 async function beginRecording() {
   clearError();
+  hideRetry();
   $('#result').classList.add('hidden');
   document.body.classList.remove('has-result');
   if (!navigator.mediaDevices || !window.MediaRecorder) {
     showError('This browser cannot record audio. Open this page in Safari.');
     return;
   }
+
+  // `busy` from the very first line, not just during the upload. Asking for the microphone
+  // blocks on Safari's permission sheet, and a second tap while that sheet is up used to
+  // re-enter here and overwrite `stream` — orphaning the first one, which then stayed live
+  // for the life of the page with the orange recording dot still on.
+  busy = true;
   try {
+    releaseMicrophone();  // never acquire a second stream while one is open
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
-  } catch (err) {
-    showError('Microphone access is off for this page. Allow it in Safari settings and try again.');
-    return;
-  }
 
-  const { type, extension } = pickMimeType();
-  chunks = [];
-  recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-  recorder.extension = extension;
-  recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
-  recorder.onstop = () => upload(recorder.extension);
-  recorder.start();
+    const { type, extension } = pickMimeType();
+    chunks = [];
+    recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    recorder.extension = extension;
+    recorder.ondataavailable = (event) => { if (event.data && event.data.size) chunks.push(event.data); };
+    recorder.onstop = () => upload(recorder.extension);
+    recorder.start();
+  } catch (err) {
+    // Includes a refused microphone AND anything MediaRecorder throws on the way up. Both
+    // must leave the microphone closed and the button usable again.
+    releaseMicrophone();
+    recorder = null;
+    showError(err && err.name === 'NotAllowedError'
+      ? 'Microphone access is off for this page. Allow it in Safari settings and try again.'
+      : 'This phone could not start recording. Close the page and open it again.');
+    setStatus('Ready');
+    return;
+  } finally {
+    busy = false;
+  }
 
   startedAt = Date.now();
   document.body.classList.add('recording');
@@ -205,11 +232,16 @@ async function beginRecording() {
   tick = setInterval(updateTimer, 200);
 }
 
+// Stop a couple of seconds short of the server's cap. The recorded file decodes marginally
+// longer than the wall-clock timer says, and going over comes back `audio_too_long` — a
+// rejection for a dictation he actually finished.
+const LIMIT_MARGIN_S = 2;
+
 function updateTimer() {
   const seconds = (Date.now() - startedAt) / 1000;
   const shown = Math.floor(seconds);
   $('#timer').textContent = `${Math.floor(shown / 60)}:${String(shown % 60).padStart(2, '0')}`;
-  if (seconds >= maxSeconds) {
+  if (seconds >= Math.max(5, maxSeconds - LIMIT_MARGIN_S)) {
     toast(`Stopped at the ${Math.round(maxSeconds / 60)}-minute limit.`);
     endRecording();
   }
@@ -256,31 +288,70 @@ async function upload(extension) {
     setStatus('Ready');
     return;
   }
+  // Hold on to the recording and its request id. The Mac app writes its audio to disk
+  // before it POSTs so a dictation is never lost; a web page cannot do that, but it can at
+  // least refuse to throw the recording away the moment the upload fails. Retrying reuses
+  // the SAME request id, which /api/dictate treats as idempotent for identical audio — so
+  // a retry after a partial success returns the original result instead of duplicating it.
+  pending = { blob, extension, requestId: uuid() };
+  await send();
+}
 
+/** How long the phone waits before giving up on the Mac.
+ *
+ * The phone asks the daemon to wait for the polish (`polish_deadline_ms=0`), so a slow
+ * answer is normal — but "normal" has to end somewhere. Without this the fetch could hang
+ * forever behind a wedged daemon with the button disabled and no way forward but a reload,
+ * which used to mean losing the recording. The contract calls this case `busy_timeout`.
+ */
+function uploadTimeoutMs() {
+  return (maxSeconds + 120) * 1000;
+}
+
+async function send() {
+  if (!pending) return;
   busy = true;
+  clearError();
+  hideRetry();
   setStatus('Transcribing', 'live');
   $('#timer').textContent = '';
   document.body.classList.add('working');
 
   const form = new FormData();
-  form.append('audio', blob, `dictation.${extension}`);
-  form.append('request_id', uuid());
+  form.append('audio', pending.blob, `dictation.${pending.extension}`);
+  form.append('request_id', pending.requestId);
   form.append('source', 'web');
   // 0 = wait for the polish. See the note at the top of this file.
   form.append('polish_deadline_ms', '0');
 
   try {
-    const body = await api('/api/dictate', { method: 'POST', body: form });
+    const options = { method: 'POST', body: form };
+    if (window.AbortSignal && AbortSignal.timeout) options.signal = AbortSignal.timeout(uploadTimeoutMs());
+    const body = await api('/api/dictate', options);
+    pending = null;
     showResult(body);
     loadRecent();
   } catch (err) {
-    showError(err.message);
+    const timedOut = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    showError(timedOut ? 'The Mac did not answer in time. Your recording is still here.' : err.message);
+    // The recording is still in memory, so offer it rather than making him say it again.
+    showRetry();
     setStatus('Ready');
   } finally {
     busy = false;
     document.body.classList.remove('working');
   }
 }
+
+function showRetry() {
+  if (pending) $('#retry').classList.remove('hidden');
+}
+
+function hideRetry() {
+  $('#retry').classList.add('hidden');
+}
+
+$('#retry').addEventListener('click', () => { if (!busy) send(); });
 
 const SKIP_REASON_TEXT = {
   deadline: 'cleanup ran out of time — this is the raw text',

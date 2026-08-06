@@ -28,6 +28,7 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
+import threading
 import time
 
 from .db import Database
@@ -57,6 +58,11 @@ class Pairing:
     def __init__(self, db: Database) -> None:
         self.db = db
         self._failures: list[float] = []
+        # FastAPI runs sync endpoints on a thread pool, so concurrent claims really do race
+        # here. Without this lock the filtered list was rebound while other threads were
+        # still appending to the old one, dropping their failures: measured 41 guesses
+        # evaluated in a window meant to allow 10.
+        self._failures_lock = threading.Lock()
 
     # -- codes -------------------------------------------------------------
 
@@ -87,7 +93,12 @@ class Pairing:
     def claim(self, code: str, device_name: str, *, now: float | None = None) -> dict:
         """Trade a code for a device token. Raises rather than returning a failure."""
         now = time.time() if now is None else now
-        if self._throttled(now):
+        # Take a slot in the budget BEFORE looking at the code. Checking the count first and
+        # recording the failure afterwards is a check-then-act race: thirty-two concurrent
+        # claims all passed the check before any of them had recorded anything, and all
+        # thirty-two got evaluated. Reserving up front makes the limit hold no matter how
+        # many threads arrive at once; a successful claim gives its slot back.
+        if not self._reserve(now):
             raise PFError(
                 "unauthorized",
                 message="Too many wrong codes. Wait a minute, then try again.",
@@ -100,10 +111,8 @@ class Pairing:
         if row is None:
             # Either nothing was issued or it timed out. Both mean the same thing to
             # whoever is holding a phone: get a fresh code from the Mac.
-            self._note_failure(now)
             raise PFError("pairing_expired")
         if not secrets.compare_digest(str(row["code"]), str(code or "")):
-            self._note_failure(now)
             raise PFError("unauthorized", message="That code doesn't match. Check the Mac.")
 
         token = secrets.token_urlsafe(TOKEN_BYTES)
@@ -115,6 +124,7 @@ class Pairing:
                 (name, token_hash(token), now),
             )
             device_id = int(cursor.lastrowid)
+        self._release(now)  # it wasn't a wrong guess after all
         return {"token": token, "device_id": device_id, "device_name": name}
 
     # -- devices -----------------------------------------------------------
@@ -150,14 +160,26 @@ class Pairing:
         with self.db.write() as conn:
             conn.execute("DELETE FROM pairings WHERE expires_at <= ?", (now,))
 
-    def _note_failure(self, now: float) -> None:
-        self._failures.append(now)
-        del self._failures[:-MAX_FAILED_CLAIMS]
+    def _reserve(self, now: float) -> bool:
+        """Claim one of this window's attempts. False means the budget is spent.
 
-    def _throttled(self, now: float) -> bool:
-        recent = [at for at in self._failures if now - at < FAILED_CLAIM_WINDOW_S]
-        self._failures = recent
-        return len(recent) >= MAX_FAILED_CLAIMS
+        Mutating in place rather than rebinding matters too: a rebind under concurrency
+        discards whatever another thread appended between the read and the assignment.
+        """
+        with self._failures_lock:
+            self._failures[:] = [at for at in self._failures if now - at < FAILED_CLAIM_WINDOW_S]
+            if len(self._failures) >= MAX_FAILED_CLAIMS:
+                return False
+            self._failures.append(now)
+            return True
+
+    def _release(self, now: float) -> None:
+        """Give a reserved attempt back after a claim turns out to have been correct."""
+        with self._failures_lock:
+            try:
+                self._failures.remove(now)
+            except ValueError:
+                pass
 
 
 def _clean_name(name: str) -> str:

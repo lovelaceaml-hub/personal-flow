@@ -281,3 +281,28 @@ def test_a_disabled_snippet_does_not_expand(api):
 def test_snippets_are_reachable_from_the_phone(api):
     headers = phone_headers(pair_a_phone(api)["token"])
     assert api.get("/api/snippets", headers=headers).status_code == 200
+
+
+# -- what an unauthenticated tailnet request can actually reach --------------
+
+def test_the_only_things_reachable_without_a_token_are_the_page_and_its_assets(api):
+    """Pinned because CONTRACTS.md names this set. Anything new that answers 200 here is
+    either a hole or a documentation change — never a silent third thing."""
+    open_paths = ["/phone", "/static/phone.js", "/static/phone.css", "/static/manifest.json"]
+    for path in open_paths:
+        assert api.get(path, headers=PHONE).status_code == 200, path
+
+    gated = ["/api/health", "/api/history", "/api/settings", "/api/snippets",
+             "/api/vocabulary", "/api/pairing", "/api/history/last"]
+    for path in gated:
+        assert api.get(path, headers=PHONE).status_code == 401, path
+
+
+def test_a_phone_that_opens_the_bare_address_is_sent_to_its_own_page(api):
+    """It cannot send a token on a page navigation, so `/` cannot be gated — but a wall of
+    401s with no signpost is a dead end."""
+    response = api.get("/", headers=PHONE, follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/phone"
+    # On the Mac itself it is still the settings app.
+    assert "Personal Flow" in api.get("/").text

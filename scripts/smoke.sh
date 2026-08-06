@@ -123,6 +123,11 @@ if [ -n "$PHONE_URL" ]; then
   [ "$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$BASE_URL/api/history")" = "401" ] \
     && say_ok "tailnet requests without a token are refused (401)" \
     || say_fail "the tailnet door is OPEN without a token — check require_device"
+  # The loopback-only routes, checked through the REAL proxy rather than a hand-set header:
+  # these are what stop a phone minting itself another token or unpairing his other devices.
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 15 "$BASE_URL/api/pairing")" = "401" ] \
+    && say_ok "pairing management is refused over the tailnet (401)" \
+    || say_fail "pairing management answered over the tailnet — check require_local"
 else
   echo "  --   tailscale serve not set up yet (run scripts/serve-phone.sh) — phone checks skipped"
 fi

@@ -187,15 +187,35 @@ class Database:
 
     @contextmanager
     def write(self) -> Iterator[sqlite3.Connection]:
-        """Serialize multi-statement writes across threads and commit as one unit."""
+        """Serialize multi-statement writes across threads and commit as one unit.
+
+        **Reentrant.** A nested `write()` on the same thread joins the transaction already
+        open instead of starting a second one, and only the outermost block commits. The
+        lock alone is not enough for that — it is reentrant, so a nested call used to sail
+        past it and then fail on `BEGIN IMMEDIATE`, rolling back the OUTER transaction and
+        leaving the caller with a mysterious retry rather than an error pointing at the
+        real mistake. `JobQueue.succeed()` hands a caller-supplied callback a live
+        connection, so this is a mistake worth making impossible rather than documenting.
+        """
         with self._write_lock:
+            depth = getattr(self._local, "write_depth", 0)
             conn = self.conn
+            if depth:
+                self._local.write_depth = depth + 1
+                try:
+                    yield conn
+                finally:
+                    self._local.write_depth = depth
+                return
             conn.execute("BEGIN IMMEDIATE")
+            self._local.write_depth = 1
             try:
                 yield conn
             except BaseException:
                 conn.execute("ROLLBACK")
                 raise
+            finally:
+                self._local.write_depth = 0
             conn.execute("COMMIT")
 
     def close(self) -> None:

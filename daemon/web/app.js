@@ -282,7 +282,12 @@ $('#snippet-form').addEventListener('submit', async (event) => {
 });
 
 $('#snippet-list').addEventListener('click', async (event) => {
-  const button = event.target.closest('[data-act]');
+  // Clicking the word "on" beside the checkbox targets the <label>, and `closest` walks
+  // UP, so it used to find nothing and return early — while the browser had already
+  // flipped the checkbox. The row then showed "off" until the next refresh silently
+  // snapped it back. Look inside the label too.
+  const button = event.target.closest('[data-act]')
+    || (event.target.querySelector && event.target.querySelector('[data-act]'));
   if (!button) return;
   const row = button.closest('.row');
   const id = row.dataset.id;

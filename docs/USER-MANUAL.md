@@ -83,9 +83,14 @@ or not the AI cleanup runs.
 **Snippets** — say a phrase, get a block of text. Add `insert my signature` → your name and
 church, and every time you say those words while dictating, the saved text appears in full.
 
-> Snippets are inserted **exactly as you typed them** — the AI cleanup never sees them, so
-> an address, a signature or a set of numbers cannot be reworded. Pick a trigger phrase you
-> would not say by accident: "insert my signature" is safe, "my email" is not.
+> Snippets are inserted **exactly as you typed them** — the local cleanup never sees them,
+> so an address, a signature or a set of numbers cannot be reworded. Pressing **Re-polish
+> with Claude** on that dictation *does* send them, like everything else in it.
+>
+> Pick a trigger phrase you would not say by accident: "insert my signature" is safe, "my
+> email" is not. Don't put "new line" or "new paragraph" in a trigger — those become real
+> line breaks before the snippet is looked up, so it could never fire. Personal Flow
+> refuses to save one.
 
 **Phone** — see the next section.
 

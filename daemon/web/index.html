@@ -47,8 +47,10 @@
 
   <section id="snippets" class="panel hidden">
     <p class="hint">Say the phrase, get the text. Expansions are inserted exactly as typed
-      — the AI cleanup never sees them, so a signature or address comes out unchanged.
-      Pick a phrase you would not say by accident.</p>
+      — the local cleanup never sees them, so a signature or address comes out unchanged.
+      (<strong>Re-polish with Claude</strong> does see them, like everything else in that
+      dictation.) Pick a phrase you would not say by accident, and don't use the words
+      “new line” or “new paragraph” in it.</p>
     <form id="snippet-form">
       <input name="trigger_phrase" placeholder="What you say (e.g. insert my signature)" required>
       <textarea name="expansion" rows="3" placeholder="What it becomes" required></textarea>

@@ -30,7 +30,7 @@ from dataclasses import dataclass
 # before a spoken command as a comma ("First point, new line."), and keeping it leaves a
 # comma dangling at the end of a line. Observed on the real newline-commands fixture,
 # 2026-08-05. Only a comma — a full stop is the speaker's sentence, not an artefact.
-_NEWLINE_COMMANDS = re.compile(
+NEWLINE_COMMANDS = re.compile(
     r"[,]?[ \t]*\b(?P<cmd>new\s+(?:line|paragraph))\b[ \t]*[.,;:!?]?[ \t]*",
     re.IGNORECASE,
 )
@@ -60,7 +60,7 @@ def apply_newline_commands(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
         return "\n\n" if "paragraph" in match.group("cmd").lower() else "\n"
 
-    out = _NEWLINE_COMMANDS.sub(replace, text)
+    out = NEWLINE_COMMANDS.sub(replace, text)
     # A command at the very start or end leaves a dangling break; nobody wants that.
     out = re.sub(r"[ \t]+\n", "\n", out)
     out = re.sub(r"\n[ \t]+", "\n", out)
