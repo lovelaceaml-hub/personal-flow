@@ -1,9 +1,16 @@
 # Manual walkthrough checklists (run at phase close; paste results into PLAN.md Build log)
 
-## Phase 1 — Anthony's walkthrough (about 10 minutes, once)
+## Phase 1 — Anthony's walkthrough
 
-Everything is installed and the automated checks are green. This is the part only a human
-can do: proving it feels right in your real apps.
+**COMPLETED 2026-08-06. All items pass.** Four real bugs were found by running it, all
+fixed and re-tested (see the PLAN.md Build log). Kept below as the procedure to re-run
+after any change to the paste path, the hotkeys, or signing.
+
+Results: dictation worked in all five apps; **password field correctly refused to paste**;
+clipboard safety passed (image survived, mid-dictation copy not clobbered); all gestures
+passed; Start at Login is on. The two failures found — the first dictation into Messages
+and into an Electron app pasting the PREVIOUS clipboard, and a dead Start-at-Login toggle —
+were fixed and both retested green.
 
 **Before you start**, open the menu-bar icon. If it says a permission is missing, click
 that line — it opens the right settings pane. You need **Microphone** and **Accessibility**.

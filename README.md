@@ -4,7 +4,7 @@
 
 - **Website:** **LIVE on this Mac** — history, dictionary and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
 - **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
-- **Status:** **Working on the Mac** (Phase 1 done). Next: your ~10-minute walkthrough — see [what to do](docs/CHECKLISTS.md#phase-1--anthonys-walkthrough-about-10-minutes-once). Then Phase 2 (iPhone)
+- **Status:** **Working on the Mac and in daily use** — Phase 1 closed 2026-08-06, walkthrough passed in all five apps. Next: Phase 2 (iPhone dictation over Tailscale)
 - **Docs:**
   - [User Manual](docs/USER-MANUAL.md) — how to use it
   - [Setup Guide](docs/SETUP-GUIDE.md) — how to install or run it

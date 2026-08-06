@@ -1,14 +1,17 @@
-# HANDOFF — state as of Phase 1 close (2026-08-05)
+# HANDOFF — state as of Phase 1 CLOSE (2026-08-06)
 
-**Phase 1 is CODE-COMPLETE and running.** Dictation works end to end on the Mac. The one
-thing outstanding is Anthony's own hands-on walkthrough (`docs/CHECKLISTS.md` → "Phase 1"),
-which is what closes the phase formally. Phase 2 may start in a fresh chat.
+**Phase 1 is CLOSED.** Dictation works end to end on the Mac and Anthony's walkthrough
+passed in his own five apps, including the password-field drill. Phase 2 starts in a fresh
+chat.
+
+**Anthony is now using this daily.** Anything that breaks the Mac dictation path breaks his
+actual workflow — run `scripts/smoke.sh` before touching code, and `mac-app/` is read-only
+for Phase 2.
 
 ## State of the machine
-- Repo at `~/Projects/personal-flow`, **merged to `main` and pushed** (`7e4e267`).
-  **The `phase-1-good` tag is deliberately NOT set yet** — the plan's phase-close rule is
-  e2e *and* checklist, and Anthony's walkthrough is the checklist. Tag it once he has run
-  `docs/CHECKLISTS.md` → "Phase 1".
+- Repo at `~/Projects/personal-flow`, `main`, pushed, tagged **`phase-1-good`**.
+- **Start at Login is ON.** The daemon LaunchAgent also has `RunAtLoad`, so both halves come
+  back by themselves after a reboot.
 - **Daemon installed and running**: LaunchAgent `com.anthony.personal-flow`, port 8825,
   data in `~/.personal-flow/`. Reinstall with `scripts/install-daemon.sh` (idempotent).
 - **Menu-bar app installed**: `/Applications/Personal Flow.app`, bundle id
