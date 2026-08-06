@@ -1,5 +1,11 @@
 # Deferred ideas (record here, never implement early)
 
+> Candidates sourced from outside this project — read against an external Wispr Flow product
+> analysis — live in [WISPR-GAP-ANALYSIS.md](WISPR-GAP-ANALYSIS.md), not here. Three entries
+> below now have evidence behind them from that reading: **per-app polish tone** (→ B2),
+> **settings keys for the bindings** (→ A6), and **the snippet-paraphrase fix** (→ C5, which
+> also records the trigger that should promote it).
+
 - Streaming ASR on Mac (start transcribing mid-speech) — optional Phase 6.
 - Per-app polish tone (casual Messages / formal email) — optional Phase 6.
 - Command Mode on iPhone — optional Phase 6.
