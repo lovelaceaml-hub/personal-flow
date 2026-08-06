@@ -231,3 +231,53 @@ five tabs — Home (history, grouped by day, with a Retry affordance on failures
 Snippets, Style (a tone preset, changeable from the keyboard itself), Scratchpad. His live Wispr
 data to migrate in Phase 5: ~12 dictionary words (incl. Codex, Tibo, WAPLE, Sabbath, Anthony) and
 3 snippets (`my Flow referral`, `my email address`, `organize thoughts prompt`).
+
+### Confirmed 2026-08-06 by Anthony's own screenshots — a keyboard CAN record
+
+`IMG_4240` is the proof and it is not ambiguous: the Wispr Flow **keyboard** is mid-dictation —
+"Listening / iPhone Microphone", a live waveform, ✕ / style / ✓ controls — with **the orange
+microphone indicator lit in the iOS status bar** and no containing app opened. A shipping product
+does, on this exact iPhone, the thing this plan asserted was impossible.
+
+So the premise is dead, and with it the session ceremony. `MicrophoneProbe` is now a diagnostic
+for *our* implementation, not the decision — the decision is made.
+
+### Phase 3B — the keyboard becomes the product (next chat)
+
+**Goal, in Anthony's words:** *"the same way that Wispr Flow is done."* Tap, speak, tap. No app.
+
+**Keyboard (`ios/Keyboard` + `KeyboardCore`)**
+1. Records directly: `AVAudioSession` + `AVAudioEngine` → 16 kHz mono PCM16 WAV in the App Group
+   (the daemon's hot path — reuse `DictationAudioFormat`, do not re-derive it).
+2. Uploads directly: `POST /api/dictate`, `source=iphone_keyboard`. The token must therefore be
+   reachable from the extension — add a shared `keychain-access-groups` entitlement to BOTH
+   targets and move `DeviceCredentials` onto it. This is the one real entitlement change.
+3. Keeps the guardrail's first half absolutely: **no ML in the keyboard, ever.** Loses its second
+   half deliberately — an extension that cannot upload cannot dictate without the app, which is
+   the entire complaint. Failed uploads are handed to the App Group and drained by the app's
+   existing spool + retry, which already exists and already works.
+4. **Re-measure extension memory as a gate** (0B baseline: 11.1 MB used / 165.9 MB available).
+   Recording plus one POST should fit easily; prove it rather than assume it.
+
+**Keyboard UI, following the reference (`IMG_4239`, `IMG_4240`)**
+- Idle: a row above the keys — ☰ on the left, a large white **Start** pill with a waveform glyph on
+  the right. Dictation is a prominent control, not a small key competing with letters.
+- Recording: the key rows are **replaced** by a panel — ✕ cancel (left), ✓ done (right), an
+  animated level meter, and "Listening" plus the input route name.
+- Bottom row matches iOS and the reference: `123` · space · `return`. Drop the mic key (it moved to
+  the pill) and drop the `,`/`.` keys added on 2026-08-06 — neither iOS's stock keyboard nor the
+  reference has them, and the double-space full stop already covers it.
+
+**Container app becomes a console, not a launcher** (`IMG_4233`–`IMG_4238`)
+- Tabs: **Home** (history, grouped by day, retry affordance on failures) · **Dictionary** ·
+  **Snippets** · **Settings**. Every one of these is already served by the daemon —
+  `/api/history`, `/api/vocabulary`, `/api/snippets` — so this is a client, not new backend.
+- A "keyboard needs to be set up" card with a **Finish setup** button when the keyboard is not
+  enabled or Full Access is off, instead of today's silent dead end.
+- Keep the app's own dictate button and the spool. `SessionHost`'s command-file protocol stays for
+  the app's own use; the dead-session UI stops being the first thing he ever sees.
+
+**What must not regress:** the Mac (`mac-app/`, untouched), the daemon (untouched — no new route is
+needed), the phone web page, and the pairing model. `docs/CONTRACTS.md` gains the keyboard as a
+direct `/api/dictate` client; the App Group protocol stays for app-side dictation and for handing
+failed uploads back.
