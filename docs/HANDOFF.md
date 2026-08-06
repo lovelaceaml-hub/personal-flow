@@ -125,6 +125,42 @@ audio-tap handling, the write-then-succeed ordering, the variant cascade, the vo
 pass's idempotence, `FlowLog`'s privacy-by-construction API, the web UI escaping, a clean
 `git ls-files`, and that the benchmark numbers match `bench/results-phase1.json` exactly.
 
+## The microphone bug (2026-08-05, after Phase 1 close) — read this before touching signing
+
+Symptom: the menu said the microphone was missing, and clicking through to System Settings
+showed **no Personal Flow row at all**, so there was nothing to switch on.
+
+**Cause: `--options runtime` (the hardened runtime) HARD-DENIES the microphone unless the
+app is signed with `com.apple.security.device.audio-input`.** The app was signed with the
+hardened runtime and no entitlements file. macOS therefore denied instantly — no prompt, no
+recorded decision — and **an app with no recorded decision is not listed in System
+Settings**. Both TCC databases were checked and held no microphone row for the bundle id.
+
+Accessibility was granted the whole time because it is not gated by that entitlement. One
+permission working while the other silently could not is the fingerprint of this bug.
+
+`scripts/build-macapp.sh` now writes an entitlements plist, signs with it, and **fails the
+build** if the entitlement is missing from the resulting signature. Re-signing did not
+change the designated requirement, so the existing Accessibility grant survived.
+
+A second, independent bug was fixed on the way (it would have bitten once the entitlement
+was in place): the app requested the microphone **at launch**, immediately behind the
+notifications prompt, from an `LSUIElement` agent that is not frontmost — macOS routinely
+defers or drops a prompt in that situation. The request now happens on the first dictation
+or on clicking the Microphone menu line, the app activates itself first, `AudioRecorder`
+refuses to record without a grant instead of capturing silence, and the menu shows the raw
+status (`never asked` / `denied` / `granted`).
+
+**Diagnostic recipe worth keeping.** Both TCC databases are readable without sudo:
+```
+sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
+  "select service, client, auth_value from access where client like '%personal-flow%';"
+sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
+  "select service, client, auth_value from access where client like '%personal-flow%';"
+```
+`auth_value` 2 = allowed, 0 = denied. **No row at all means macOS never got to ask** — look
+at entitlements and the hardened runtime, not at the permission UI.
+
 ## Gotchas for the next session
 
 All Phase 0A and 0B gotchas still apply. New ones:

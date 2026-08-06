@@ -74,6 +74,20 @@ exits if a transcription ever wedges, because a restart is the only reliable way
 update. Remove Personal Flow from System Settings → Privacy & Security → Accessibility,
 then add it again.
 
+**Personal Flow isn't listed under Privacy & Security → Microphone.** macOS only lists apps
+it has actually asked about. If the app is missing from that list entirely, it was denied
+before any prompt could happen — rebuild it, which re-applies the microphone entitlement:
+
+```bash
+bash /Users/anthony/Projects/personal-flow/scripts/build-macapp.sh
+```
+
+If it is still missing after that, clear the stale record and reopen the app:
+
+```bash
+tccutil reset Microphone com.anthony.personal-flow-menubar
+```
+
 **Models missing:**
 
 ```bash
