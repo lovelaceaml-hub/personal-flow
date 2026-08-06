@@ -51,11 +51,18 @@ final class Paster {
             bundleIDAtCapture: capturedInBundleID
         )
         if case .copyOnly(let refusal) = action {
-            FlowLog.failure(
-                "command.replace_blocked",
-                code: refusal == .secureInputActive ? .secureInputActive : .pasteboardChanged,
-                requestID: requestID
-            )
+            // Named per reason rather than squeezed into one code: `pasteboard_changed` means
+            // the CLIPBOARD changed, and using it for "he switched apps" would make the one
+            // log line that explains a surprising outcome say the wrong thing.
+            switch refusal {
+            case .secureInputActive:
+                FlowLog.failure("command.replace_blocked", code: .secureInputActive,
+                                requestID: requestID)
+            case .applicationChanged:
+                FlowLog.event("command.replace_blocked_app_changed", requestID: requestID)
+            case .noFrontmostApplication:
+                FlowLog.event("command.replace_blocked_no_frontmost", requestID: requestID)
+            }
         }
         put(text: text, requestID: requestID, paste: action == .replace)
         return action

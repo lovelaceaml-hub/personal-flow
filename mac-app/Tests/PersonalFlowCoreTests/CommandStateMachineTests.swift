@@ -324,7 +324,7 @@ struct CommandResultTests {
         let effects = machine.handle(.requestFailed(
             requestID: fixedID,
             error: DictationError(
-                code: ErrorCode("command_rejected"),
+                code: .commandRejected,
                 message: "That rewrite didn't look right, so your text was left alone.",
                 requestID: fixedID, retryable: true,
                 userAction: "Nothing changed. Try again."

@@ -156,7 +156,7 @@ struct CommandResponseTests {
         guard case .failure(let error) = outcome else {
             Issue.record("expected a failure"); return
         }
-        #expect(error.code == ErrorCode("command_rejected"))
+        #expect(error.code == .commandRejected)
         #expect(error.message.contains("left alone"))
         #expect(error.userAction.contains("Nothing changed"))
     }
@@ -172,7 +172,7 @@ struct CommandResponseTests {
         guard case .failure(let error) = outcome else {
             Issue.record("expected a failure"); return
         }
-        #expect(error.code == ErrorCode("no_selection"))
+        #expect(error.code == .noSelection)
     }
 
     @Test("a non-200 with an unreadable body is still a failure")
