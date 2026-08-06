@@ -105,6 +105,7 @@ public final class KeyboardDictation {
 
     private let instanceID: UUID
     private let hasFullAccess: Bool
+    private let appGroupProbe: AppGroup.Probe
     private let container: URL?
     private let credentials: DeviceCredentials
     private let client: DictateClient
@@ -126,6 +127,7 @@ public final class KeyboardDictation {
     ) {
         self.instanceID = instanceID
         self.hasFullAccess = hasFullAccess
+        self.appGroupProbe = appGroup
         self.credentials = credentials
         self.client = DictateClient(credentials: credentials, transport: transport)
         self.recorder = DictationRecorder(policy: .keyboard)
@@ -302,6 +304,11 @@ public final class KeyboardDictation {
             phase = .failed(message: "The Mac's answer could not be read — saved", keptForRetry: true)
         }
         activeRequestID = nil
+        // Re-measure and rewrite the state file HERE, not at launch. The extension memory
+        // gate has to be judged on a keyboard that has just recorded and posted a
+        // multipart body — measuring a keyboard that has only ever typed would be
+        // benchmark theatre, and this project has a guardrail against exactly that.
+        recordMemoryHighWaterMark()
     }
 
     /// A keyboard has one short line of status. The taxonomy's own messages are precise and
@@ -351,7 +358,8 @@ public final class KeyboardDictation {
     /// `hasFullAccess` is readable only from inside the extension, and whether the shared
     /// Keychain group survived signing is only provable by trying to read it from here. The
     /// app needs both to show an honest "Finish setup" card, so they are written down.
-    private func writeKeyboardState(appGroup: AppGroup.Probe) {
+    private func writeKeyboardState(appGroup: AppGroup.Probe? = nil) {
+        let appGroup = appGroup ?? appGroupProbe
         guard let container else { return }
         let now = Date()
         let probe = MemoryProbe.current()
@@ -374,12 +382,11 @@ public final class KeyboardDictation {
         DarwinNotification.envelopeUpdated.post()
     }
 
-    /// Re-measures and rewrites the state file after a dictation, so the extension memory
-    /// gate is measured at its real peak — recording plus one in-memory multipart POST —
-    /// and not on a keyboard that has only ever typed.
-    public func recordMemoryHighWaterMark(appGroup: AppGroup.Probe) {
+    /// Re-measures and rewrites the state file, so the number the app shows under
+    /// Settings › Keyboard is the footprint after a real dictation rather than at launch.
+    public func recordMemoryHighWaterMark() {
         memory = .current()
-        writeKeyboardState(appGroup: appGroup)
+        writeKeyboardState()
     }
 }
 #endif
