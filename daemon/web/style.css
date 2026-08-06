@@ -1,0 +1,99 @@
+/* Plain CSS, no framework, no build step. Light and dark both, because the menu-bar app
+   opens this at any hour. */
+:root {
+  --bg: #fbfbfd;
+  --panel: #ffffff;
+  --ink: #16181d;
+  --muted: #6b7280;
+  --line: #e3e5ea;
+  --accent: #3d5afe;
+  --raw: #8a6d3b;
+  --ok: #1a7f4b;
+  --bad: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d; --panel: #1e2128; --ink: #eceef2; --muted: #9aa2b1;
+    --line: #2c313b; --accent: #8ba4ff; --raw: #d3b57a; --ok: #6bd39b; --bad: #ff8a80;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 22px 10px;
+}
+h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+
+.pill {
+  font-size: 12px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); background: var(--panel);
+}
+.pill.ok { color: var(--ok); border-color: currentColor; }
+.pill.bad { color: var(--bad); border-color: currentColor; }
+
+nav { display: flex; gap: 4px; padding: 0 22px; border-bottom: 1px solid var(--line); }
+.tab {
+  appearance: none; background: none; border: 0; border-bottom: 2px solid transparent;
+  padding: 8px 12px; font: inherit; color: var(--muted); cursor: pointer;
+}
+.tab.active { color: var(--ink); border-bottom-color: var(--accent); }
+
+main { padding: 18px 22px 60px; max-width: 900px; }
+.panel.hidden { display: none; }
+.hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+
+.list { display: flex; flex-direction: column; gap: 10px; }
+
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px;
+}
+.card .meta {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: center;
+  font-size: 12px; color: var(--muted); margin-bottom: 8px;
+}
+.card .text { white-space: pre-wrap; word-break: break-word; }
+.card .variant { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.card .variant .label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.card .variant.raw .label { color: var(--raw); }
+.actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+button, select, input {
+  font: inherit; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px;
+}
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .55; cursor: default; }
+
+#vocab-form { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; flex-wrap: wrap; }
+#vocab-form input { flex: 1 1 200px; }
+.arrow { color: var(--muted); }
+
+.row { display: flex; align-items: center; justify-content: space-between; gap: 14px;
+       background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.row .label { display: flex; flex-direction: column; }
+.row .label small { color: var(--muted); font-size: 12px; }
+
+.diagnostics { margin-top: 22px; }
+.diagnostics summary { color: var(--muted); cursor: pointer; font-size: 13px; }
+.diagnostics pre {
+  overflow-x: auto; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px; font-size: 12px;
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+  background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 999px;
+  font-size: 13px; box-shadow: 0 6px 22px rgba(0,0,0,.22);
+}
+.toast.hidden { display: none; }
+.empty { color: var(--muted); padding: 26px 0; text-align: center; }

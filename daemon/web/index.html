@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personal Flow</title>
+<!--
+  Vanilla only. PLAN.md guardrail: "web scope creep -> vanilla files only, feature cap
+  (history/settings/vocab/phone-record), anything more goes back to Anthony." There is no
+  build step, no framework, and precommit.sh fails if a package.json ever appears here.
+-->
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Personal Flow</h1>
+  <div id="health" class="pill" title="Background service status">checking…</div>
+</header>
+
+<nav>
+  <button class="tab active" data-tab="history">History</button>
+  <button class="tab" data-tab="vocabulary">Dictionary</button>
+  <button class="tab" data-tab="settings">Settings</button>
+</nav>
+
+<main>
+  <section id="history" class="panel">
+    <p class="hint">Every dictation, newest first. <strong>Raw</strong> is exactly what was
+      heard; <strong>Cleaned</strong> is the local AI pass. Nothing here was ever sent
+      anywhere unless you press “Re-polish with Claude”.</p>
+    <div id="history-list" class="list">Loading…</div>
+  </section>
+
+  <section id="vocabulary" class="panel hidden">
+    <p class="hint">Words the transcriber keeps getting wrong. These are fixed exactly,
+      every time, whether or not the AI cleanup runs.</p>
+    <form id="vocab-form">
+      <input name="wrong" placeholder="What it hears (e.g. anse hong)" required>
+      <span class="arrow">→</span>
+      <input name="correct" placeholder="What you meant (e.g. Ahnsahnghong)" required>
+      <button type="submit">Add</button>
+    </form>
+    <div id="vocab-list" class="list">Loading…</div>
+  </section>
+
+  <section id="settings" class="panel hidden">
+    <p class="hint">Changes save as soon as you make them.</p>
+    <div id="settings-form" class="list">Loading…</div>
+    <details class="diagnostics">
+      <summary>Diagnostics</summary>
+      <pre id="health-json">…</pre>
+    </details>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

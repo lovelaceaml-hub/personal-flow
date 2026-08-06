@@ -39,9 +39,11 @@ Body always: `{"error": {"code", "message", "request_id", "retryable", "user_act
 |---|---|
 | input/audio | `invalid_request`, `request_conflict`, `unsupported_audio`, `audio_corrupt`, `audio_too_long` |
 | permission | `microphone_denied`, `accessibility_denied`, `keyboard_full_access_off`, `app_group_unavailable` |
-| service | `daemon_unreachable`, `model_missing`, `ffmpeg_missing`, `asr_failure`, `polish_failed`, `polish_timeout`, `worker_crashed`, `out_of_memory`, `busy_timeout` |
+| service | `daemon_unreachable`, `model_missing`, `ffmpeg_missing`, `asr_failure`, `polish_failed`, `polish_timeout`, `worker_crashed`, `out_of_memory`, `busy_timeout`, `invalid_response` |
 | lifecycle | `cancelled`, `stale_request`, `queue_expired`, `session_dead`, `network_unreachable`, `secure_input_active`, `pasteboard_changed` |
 | auth/signing | `unauthorized`, `pairing_expired`, `profile_expiring`, `profile_expired`, `install_failed` |
+
+`invalid_response` is **client-generated only** (added Phase 1, additive): it names the "200 with an unparseable body" case that the rule below requires clients to handle. The daemon never sends it. A hard client timeout is reported as `busy_timeout`.
 
 Rule: any non-200, malformed body, or client timeout → client shows an error state and NEVER pastes/inserts. Recorded audio stays on disk (saved before POST), so no dictation is ever lost. Logs carry request IDs and error codes — never transcript text, tokens, or clipboard contents.
 

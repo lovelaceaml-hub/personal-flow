@@ -21,12 +21,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# Matches the command phrase plus ONLY its own trailing sentence punctuation and the
-# whitespace around it. Punctuation *before* the phrase is kept — canon is
+# Matches the command phrase plus its own trailing sentence punctuation and the whitespace
+# around it. Sentence-ENDING punctuation before the phrase is kept — canon is
 # contracts/fixtures/dictate_response_fallback.json, where
 # "First point. New line. Second point." becomes "First point.\nSecond point."
+#
+# A COMMA immediately before the phrase is dropped, though: parakeet writes the pause
+# before a spoken command as a comma ("First point, new line."), and keeping it leaves a
+# comma dangling at the end of a line. Observed on the real newline-commands fixture,
+# 2026-08-05. Only a comma — a full stop is the speaker's sentence, not an artefact.
 _NEWLINE_COMMANDS = re.compile(
-    r"[ \t]*\b(?P<cmd>new\s+(?:line|paragraph))\b[ \t]*[.,;:!?]?[ \t]*",
+    r"[,]?[ \t]*\b(?P<cmd>new\s+(?:line|paragraph))\b[ \t]*[.,;:!?]?[ \t]*",
     re.IGNORECASE,
 )
 

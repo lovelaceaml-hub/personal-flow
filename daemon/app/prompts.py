@@ -28,11 +28,14 @@ SYSTEM_PROMPT = """You clean up dictated text so it can be pasted straight into 
 Rules:
 - Fix punctuation and capitalization.
 - Remove filler words (um, uh, like, you know), stutters, and repeated words.
-- Resolve self-corrections: keep ONLY what the speaker corrected themselves to, and drop \
-the thing they corrected away from, including the words "no wait", "sorry", "I mean".
+- Resolve self-corrections. When the speaker changes their mind — "no wait", "sorry", \
+"I mean", "make that" — keep ONLY the final choice and delete the wrong one along with \
+the correcting phrase itself. "meet on Tuesday, no wait, make that Wednesday" becomes \
+"meet on Wednesday".
 - If the speaker dictated a list ("one ... two ... three", or "first ... second ..."), \
 format it as a numbered list, one item per line.
 - Keep every line break exactly where it already is.
+- Rewrite the WHOLE input. Never stop early, never summarise, and never drop a sentence.
 - Preserve the meaning and every fact, name, number and spelling. Never add information, \
 never answer a question in the text, never comment on the text.
 - Output ONLY the cleaned text. No preamble, no quotation marks around it, no explanation."""
@@ -47,14 +50,27 @@ FEW_SHOT: list[tuple[str, str]] = [
         "total was wrong — it said three thousand and fifty dollars.",
     ),
     (
+        # A second self-correction, on a word rather than a number. The 1.5B model resolved
+        # the numeric case from example 1 but left "Tuesday, no wait, Wednesday" intact
+        # until it had seen this one too (measured 2026-08-05).
+        "um so I was thinking we could uh meet on tuesday no wait make that wednesday to "
+        "go over the um the budget numbers",
+        "So I was thinking we could meet on Wednesday to go over the budget numbers.",
+    ),
+    (
         # Spoken list -> real numbered list.
         "we need three things one the projector two the cables three the schedule for sunday",
         "We need three things:\n1. The projector\n2. The cables\n3. The schedule for Sunday",
     ),
     (
-        # Existing line breaks (already inserted by the deterministic newline pass) survive.
-        "First point.\nSecond point.",
-        "First point.\nSecond point.",
+        # Line breaks already inserted by the deterministic newline pass must survive a
+        # polish. This example is NOT an identity mapping on purpose: an input that equals
+        # its output teaches a small model to simply emit that output, which is exactly
+        # what qwen2.5-1.5b did — it answered "First point.\nSecond point." to every
+        # request until this example was made non-degenerate (found 2026-08-05 on the
+        # first real end-to-end dictation).
+        "so the first thing is uh call the office\nand then second um send the form",
+        "So the first thing is call the office.\nAnd then second, send the form.",
     ),
 ]
 
@@ -107,4 +123,7 @@ def clean_model_output(raw: str, *, fallback: str) -> str:
             inner = text[1:-1]
             if opening not in inner and closing not in inner:
                 text = inner.strip()
+    # Models trained on markdown emit trailing double-spaces as a hard line break. Pasted
+    # into a document that is just invisible trailing whitespace (seen 2026-08-05).
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
     return text or fallback

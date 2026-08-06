@@ -92,6 +92,12 @@ class History:
             )
             return int(cursor.lastrowid)
 
+    def delete_variant(self, variant_id: int) -> None:
+        """Compensating delete for a variant written just before its job turned out to be
+        cancelled. See the write-then-succeed ordering in consumer.py."""
+        with self.db.write() as conn:
+            conn.execute("DELETE FROM variants WHERE id = ?", (variant_id,))
+
     def mark_delivered(
         self, dictation_id: int, text: str, *, polished: bool, now: float | None = None
     ) -> None:

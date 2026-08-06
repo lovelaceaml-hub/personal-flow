@@ -50,6 +50,12 @@ CATALOG: dict[str, tuple[int, str, bool, str]] = {
     "out_of_memory": (500, "This Mac ran out of memory for the model.", True,
                       "Close a few apps and try again."),
     "busy_timeout": (503, "That request waited too long behind other work.", True, "Try again."),
+    # Client-generated only — a 200 whose body the client cannot parse. The contract's
+    # "malformed body -> never paste" rule requires a name for this failure, and it had
+    # none; added in Phase 1 as an additive change (docs/CONTRACTS.md updated to match).
+    # The daemon never emits it; it exists so both runtimes use the same word.
+    "invalid_response": (500, "The reply from the background service didn't make sense.", True,
+                         "Try again — the recording was kept."),
     # lifecycle
     "cancelled": (409, "That dictation was cancelled.", False, "Start a new one."),
     "stale_request": (409, "That result arrived too late to use.", False, "Start a new dictation."),

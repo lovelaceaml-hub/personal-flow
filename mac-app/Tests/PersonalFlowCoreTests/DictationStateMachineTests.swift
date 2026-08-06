@@ -1,0 +1,508 @@
+import Foundation
+import Testing
+@testable import PersonalFlowCore
+
+/// PLAN.md guardrail: "every module's first test commit includes timeout/crash/stale/cancel/
+/// malformed". The cancel, stale, error and auto-stop cases below are in the same commit as
+/// the happy path on purpose.
+private let fixedID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
+private let otherID = UUID(uuidString: "99999999-8888-7777-6666-555555555555")!
+
+private func makeMachine(
+    holdThreshold: TimeInterval = 0.25,
+    tapWindow: TimeInterval = 0.40,
+    maxSeconds: TimeInterval = 240,
+    permissions: PermissionState = .unknown
+) -> DictationStateMachine {
+    DictationStateMachine(
+        timing: DictationTiming(
+            holdThreshold: holdThreshold, tapWindow: tapWindow, maxRecordingSeconds: maxSeconds
+        ),
+        permissions: permissions,
+        makeRequestID: { fixedID }
+    )
+}
+
+private func okResponse(requestID: UUID = fixedID, text: String = "Hello there.") -> DictateResponse {
+    DictateResponse(
+        requestID: requestID, text: text, rawText: "hello there", polished: true,
+        polishSkippedReason: nil, asrModel: "parakeet-v3", polishModel: "qwen-short",
+        timingsMS: DictateTimings(queueWait: 1, asr: 200, vocab: 1, polish: 300, total: 502),
+        historyID: 1
+    )
+}
+
+private let serviceError = DictationError(
+    code: .asrFailure, message: "Transcription failed.", requestID: fixedID,
+    retryable: true, userAction: "Use Retry from the menu."
+)
+
+@Suite("Hold mode")
+struct HoldModeTests {
+
+    @Test("hold, speak, release → record then finalize then submit then paste")
+    func happyPath() {
+        var machine = makeMachine()
+
+        let down = machine.handle(.hotkeyDown(at: 100.0))
+        #expect(down == [
+            .startRecording(requestID: fixedID),
+            .armMaxDuration(requestID: fixedID, deadline: 340.0)
+        ])
+        #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: false))
+
+        // Released well past the 250 ms hold threshold.
+        let up = machine.handle(.hotkeyUp(at: 102.0))
+        #expect(up == [.finalizeRecording(requestID: fixedID)])
+        #expect(machine.state == .finalizing(requestID: fixedID))
+
+        // The POST is only issued once the wav is closed — capture-to-disk FIRST.
+        let ready = machine.handle(.audioReady(requestID: fixedID, at: 102.1))
+        #expect(ready == [.submit(requestID: fixedID)])
+        #expect(machine.state == .transcribing(requestID: fixedID))
+
+        let answered = machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 102.7))
+        #expect(answered == [
+            .paste(requestID: fixedID, text: "Hello there.", polished: true),
+            .deleteRecording(requestID: fixedID)
+        ])
+        #expect(machine.state == .idle)
+        #expect(machine.lastDictation?.text == "Hello there.")
+    }
+
+    @Test("submit never precedes the closed file")
+    func submitRequiresAudioReady() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        let effects = machine.handle(.hotkeyUp(at: 1))
+        #expect(effects.contains(.submit(requestID: fixedID)) == false)
+        #expect(effects == [.finalizeRecording(requestID: fixedID)])
+    }
+
+    @Test("a response for a dictation that is still recording is ignored")
+    func responseBeforeSubmitIsIgnored() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        let effects = machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 0.5))
+        #expect(effects.isEmpty)
+        #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: false))
+    }
+}
+
+@Suite("Hands-free toggle mode")
+struct HandsFreeTests {
+
+    @Test("tap-tap starts hands-free and the key can be released")
+    func tapTapStarts() {
+        var machine = makeMachine()
+
+        machine.handle(.hotkeyDown(at: 10.00))
+        let firstUp = machine.handle(.hotkeyUp(at: 10.08)) // 80 ms — a tap
+        #expect(firstUp == [.armTapWindow(requestID: fixedID, deadline: 10.48)])
+        #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: true))
+
+        let secondDown = machine.handle(.hotkeyDown(at: 10.20)) // inside the 400 ms window
+        #expect(secondDown == [.modeEngaged(requestID: fixedID, mode: .handsFree)])
+        #expect(machine.state == .recording(requestID: fixedID, mode: .handsFree, awaitingSecondTap: false))
+
+        // The second tap's release must NOT stop the recording.
+        #expect(machine.handle(.hotkeyUp(at: 10.27)).isEmpty)
+        #expect(machine.state == .recording(requestID: fixedID, mode: .handsFree, awaitingSecondTap: false))
+
+        // The tap window timer fires late; hands-free is already engaged, so it does nothing.
+        #expect(machine.handle(.tapWindowExpired(requestID: fixedID, at: 10.48)).isEmpty)
+        #expect(machine.state == .recording(requestID: fixedID, mode: .handsFree, awaitingSecondTap: false))
+    }
+
+    @Test("recording is continuous across the tap-tap — the same request id throughout")
+    func oneContinuousRecording() {
+        var machine = makeMachine()
+        let start = machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 0.05))
+        machine.handle(.hotkeyDown(at: 0.15))
+        // Only ONE startRecording was ever emitted: nothing said during the gesture is lost.
+        #expect(start.filter { if case .startRecording = $0 { return true } else { return false } }.count == 1)
+        #expect(machine.currentRequestID == fixedID)
+    }
+
+    @Test("a later single tap stops hands-free and submits")
+    func singleTapStops() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 0.05))
+        machine.handle(.hotkeyDown(at: 0.15))
+        machine.handle(.hotkeyUp(at: 0.20))
+
+        // 30 seconds of hands-free dictation later:
+        let stop = machine.handle(.hotkeyDown(at: 30.0))
+        #expect(stop == [.finalizeRecording(requestID: fixedID)])
+        #expect(machine.state == .finalizing(requestID: fixedID))
+        #expect(machine.handle(.hotkeyUp(at: 30.05)).isEmpty) // the stop tap's release
+        #expect(machine.state == .finalizing(requestID: fixedID))
+    }
+
+    @Test("one stray tap with no second tap discards the recording silently")
+    func strayTapDiscards() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 0.05))
+
+        let expired = machine.handle(.tapWindowExpired(requestID: fixedID, at: 0.45))
+        #expect(expired == [.deleteRecording(requestID: fixedID)])
+        #expect(machine.state == .idle)
+        // Nothing was submitted and nothing was pasted: 50 ms of room tone is not a dictation.
+        #expect(expired.contains { if case .submit = $0 { return true } else { return false } } == false)
+    }
+
+    @Test("the hold threshold is the only thing separating a hold from a tap")
+    func thresholdBoundary() {
+        var holding = makeMachine(holdThreshold: 0.25)
+        holding.handle(.hotkeyDown(at: 0))
+        #expect(holding.handle(.hotkeyUp(at: 0.25)) == [.finalizeRecording(requestID: fixedID)])
+
+        var tapping = makeMachine(holdThreshold: 0.25)
+        tapping.handle(.hotkeyDown(at: 0))
+        #expect(tapping.handle(.hotkeyUp(at: 0.249)) == [.armTapWindow(requestID: fixedID, deadline: 0.649)])
+    }
+
+    @Test("a second tap arriving after the window is a fresh gesture, not hands-free")
+    func lateSecondTapDoesNotEngage() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 0.05))
+        machine.handle(.tapWindowExpired(requestID: fixedID, at: 0.45)) // discarded
+        #expect(machine.state == .idle)
+
+        let effects = machine.handle(.hotkeyDown(at: 0.60))
+        #expect(effects.contains(.startRecording(requestID: fixedID)))
+        #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: false))
+    }
+}
+
+@Suite("Cancel, stale results and errors")
+struct CancelAndErrorTests {
+
+    @Test("Esc while recording throws the audio away and pastes nothing")
+    func escCancelsRecording() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        let effects = machine.handle(.escPressed(at: 1))
+        #expect(effects == [.deleteRecording(requestID: fixedID)])
+        #expect(machine.state == .idle)
+
+        // Releasing the still-held hotkey afterwards must not resurrect the dictation.
+        #expect(machine.handle(.hotkeyUp(at: 1.5)).isEmpty)
+        #expect(machine.state == .idle)
+    }
+
+    @Test("Esc mid-flight cancels the request, and a late answer is DISCARDED")
+    func escCancelsInFlightAndRejectsStaleResult() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let cancel = machine.handle(.escPressed(at: 1.2))
+        #expect(cancel == [.cancelInFlight(requestID: fixedID), .deleteRecording(requestID: fixedID)])
+        #expect(machine.state == .idle)
+
+        // The daemon answers anyway. Nothing may be pasted.
+        let late = machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 2.0))
+        #expect(late.isEmpty)
+        #expect(machine.state == .idle)
+        #expect(machine.lastDictation == nil)
+    }
+
+    @Test("a response for a different request id is discarded")
+    func staleRequestIDIsDiscarded() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let stale = machine.handle(.responseReceived(requestID: otherID, response: okResponse(requestID: otherID), at: 1.5))
+        #expect(stale.isEmpty)
+        #expect(machine.state == .transcribing(requestID: fixedID))
+    }
+
+    @Test("a response whose BODY echoes a different id errors instead of pasting")
+    func mismatchedEchoIsAnError() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let effects = machine.handle(
+            .responseReceived(requestID: fixedID, response: okResponse(requestID: otherID), at: 1.5)
+        )
+        #expect(effects.count == 1)
+        #expect(effects.contains { if case .paste = $0 { return true } else { return false } } == false)
+        guard case .error(let error) = machine.state else {
+            Issue.record("expected an error state, got \(machine.state)")
+            return
+        }
+        #expect(error.code == .staleRequest)
+    }
+
+    @Test("a failed request is terminal, keeps the audio, and never pastes")
+    func failureIsTerminal() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let effects = machine.handle(.requestFailed(requestID: fixedID, error: serviceError, at: 3.0))
+        #expect(effects == [.presentError(serviceError)])
+        #expect(machine.state == .error(serviceError))
+        // The wav is NOT deleted — that is what makes Retry possible.
+        #expect(effects.contains(.deleteRecording(requestID: fixedID)) == false)
+        #expect(machine.retryableRequestID == fixedID)
+
+        // Esc does not clear an error: it is pressed for a hundred other reasons and would
+        // hide the one message explaining the failure.
+        #expect(machine.handle(.escPressed(at: 3.5)).isEmpty)
+        #expect(machine.state == .error(serviceError))
+
+        // Retry re-POSTs the audio that is still on disk.
+        #expect(machine.handle(.retryRequested(at: 4.0)) == [.submit(requestID: fixedID)])
+        #expect(machine.state == .transcribing(requestID: fixedID))
+    }
+
+    @Test("a hard timeout behaves exactly like any other failure — error, no paste")
+    func timeoutNeverPastes() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let timeout = DictationError.hardTimeout(requestID: fixedID, seconds: 30)
+        let effects = machine.handle(.requestFailed(requestID: fixedID, error: timeout, at: 31.0))
+        #expect(effects == [.presentError(timeout)])
+        #expect(effects.contains { if case .paste = $0 { return true } else { return false } } == false)
+        #expect(machine.menuStatus == .error(.busyTimeout))
+    }
+
+    @Test("a malformed response body errors and keeps the audio for retry")
+    func malformedResponseIsAnError() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let malformed = DictationError.malformedResponse(requestID: fixedID)
+        machine.handle(.requestFailed(requestID: fixedID, error: malformed, at: 2.0))
+        #expect(machine.state == .error(malformed))
+        #expect(machine.retryableRequestID == fixedID)
+    }
+
+    @Test("an error only clears on an explicit action")
+    func errorClearing() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+        machine.handle(.requestFailed(requestID: fixedID, error: serviceError, at: 2.0))
+
+        machine.handle(.clearErrorRequested(at: 2.5))
+        #expect(machine.state == .idle)
+        #expect(machine.menuStatus == .idle)
+    }
+
+    @Test("starting the next dictation clears a stale error")
+    func newDictationClearsError() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+        machine.handle(.requestFailed(requestID: fixedID, error: serviceError, at: 2.0))
+
+        let effects = machine.handle(.hotkeyDown(at: 5.0))
+        #expect(effects.contains(.startRecording(requestID: fixedID)))
+        #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: false))
+    }
+
+    @Test("audio that fails to record is an error, not a submit")
+    func audioFailureNeverSubmits() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+
+        let failure = DictationError.audioCaptureFailed(requestID: fixedID, detail: "input device lost")
+        let effects = machine.handle(.audioFailed(requestID: fixedID, error: failure, at: 1.2))
+        #expect(effects == [.presentError(failure), .deleteRecording(requestID: fixedID)])
+        #expect(machine.state == .error(failure))
+        #expect(machine.retryableRequestID == nil) // there is no usable file
+        #expect(machine.handle(.retryRequested(at: 2)) == [.notify("There is no saved recording to retry.")])
+    }
+
+    @Test("audio finishing after a cancel is deleted, not submitted")
+    func lateAudioAfterCancelIsDeleted() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.escPressed(at: 1.05))
+
+        let late = machine.handle(.audioReady(requestID: fixedID, at: 1.2))
+        #expect(late == [.deleteRecording(requestID: fixedID)])
+        #expect(machine.state == .idle)
+    }
+}
+
+@Suite("Limits, permissions and menu actions")
+struct LimitsAndMenuTests {
+
+    @Test("the max-audio cap auto-stops honestly and still submits what was said")
+    func maxDurationAutoStops() {
+        var machine = makeMachine(maxSeconds: 240)
+        machine.handle(.hotkeyDown(at: 0))
+
+        let effects = machine.handle(.maxDurationReached(requestID: fixedID, at: 240))
+        #expect(effects == [
+            .finalizeRecording(requestID: fixedID),
+            .notify("Reached the 4-minute limit — sending what was recorded.")
+        ])
+        #expect(machine.state == .finalizing(requestID: fixedID))
+        // The hotkey is still physically down; its release must not do anything.
+        #expect(machine.handle(.hotkeyUp(at: 241)).isEmpty)
+        #expect(machine.state == .finalizing(requestID: fixedID))
+    }
+
+    @Test("a max-duration timer for an old request is ignored")
+    func staleMaxDurationIgnored() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        #expect(machine.handle(.maxDurationReached(requestID: otherID, at: 240)).isEmpty)
+        #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: false))
+    }
+
+    @Test("without microphone permission nothing records and the menu says why")
+    func missingMicrophone() {
+        var machine = makeMachine(
+            permissions: PermissionState(microphoneGranted: false, accessibilityGranted: true)
+        )
+        #expect(machine.menuStatus == .needsPermission(.microphone))
+
+        let effects = machine.handle(.hotkeyDown(at: 0))
+        #expect(effects.count == 1)
+        #expect(effects.contains { if case .startRecording = $0 { return true } else { return false } } == false)
+        guard case .error(let error) = machine.state else {
+            Issue.record("expected an error state")
+            return
+        }
+        #expect(error.code == .microphoneDenied)
+    }
+
+    @Test("without Accessibility the app says that instead")
+    func missingAccessibility() {
+        var machine = makeMachine(
+            permissions: PermissionState(microphoneGranted: true, accessibilityGranted: false)
+        )
+        #expect(machine.menuStatus == .needsPermission(.accessibility))
+        machine.handle(.hotkeyDown(at: 0))
+        guard case .error(let error) = machine.state else {
+            Issue.record("expected an error state")
+            return
+        }
+        #expect(error.code == .accessibilityDenied)
+    }
+
+    @Test("granting permission at runtime unblocks dictation")
+    func permissionsCanBeGranted() {
+        var machine = makeMachine(
+            permissions: PermissionState(microphoneGranted: false, accessibilityGranted: true)
+        )
+        machine.handle(.permissionsChanged(
+            PermissionState(microphoneGranted: true, accessibilityGranted: true), at: 1
+        ))
+        #expect(machine.menuStatus == .idle)
+        #expect(machine.handle(.hotkeyDown(at: 2)).contains(.startRecording(requestID: fixedID)))
+    }
+
+    @Test("paste-last replays the last successful dictation, and says so when there is none")
+    func pasteLast() {
+        var machine = makeMachine()
+        #expect(machine.handle(.pasteLastRequested(at: 0)) == [.notify("No dictation to paste yet.")])
+
+        machine.handle(.hotkeyDown(at: 1))
+        machine.handle(.hotkeyUp(at: 2))
+        machine.handle(.audioReady(requestID: fixedID, at: 2.1))
+        machine.handle(.responseReceived(requestID: fixedID, response: okResponse(text: "Kept text."), at: 2.5))
+
+        #expect(machine.handle(.pasteLastRequested(at: 3)) == [
+            .paste(requestID: fixedID, text: "Kept text.", polished: true)
+        ])
+    }
+
+    @Test("paste-last refuses to fire in the middle of a dictation")
+    func pasteLastDuringDictation() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+        machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 1.5))
+
+        machine.handle(.hotkeyDown(at: 2))
+        #expect(machine.handle(.pasteLastRequested(at: 2.5)) == [.notify("Finish the current dictation first.")])
+    }
+
+    @Test("a second dictation started mid-flight is refused rather than losing the first")
+    func rapidDoubleDictation() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+
+        let effects = machine.handle(.hotkeyDown(at: 1.2))
+        #expect(effects == [.notify("Still finishing the last dictation — one moment.")])
+        #expect(machine.state == .transcribing(requestID: fixedID))
+    }
+
+    @Test("menu status tracks the machine exactly")
+    func menuStatusTracksState() {
+        var machine = makeMachine()
+        #expect(machine.menuStatus == .idle)
+        machine.handle(.hotkeyDown(at: 0))
+        #expect(machine.menuStatus == .recording(.hold))
+        machine.handle(.hotkeyUp(at: 0.05))
+        machine.handle(.hotkeyDown(at: 0.1))
+        #expect(machine.menuStatus == .recording(.handsFree))
+        machine.handle(.hotkeyUp(at: 0.15))
+        machine.handle(.hotkeyDown(at: 5))
+        #expect(machine.menuStatus == .working)
+        machine.handle(.audioReady(requestID: fixedID, at: 5.1))
+        #expect(machine.menuStatus == .working)
+        machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 5.5))
+        #expect(machine.menuStatus == .idle)
+    }
+}
+
+@Suite("Double-tap detection for paste-last")
+struct DoubleTapDetectorTests {
+
+    @Test("two quick taps fire once")
+    func twoTapsFire() {
+        var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
+        #expect(detector.keyDown(at: 0) == false)
+        detector.keyUp(at: 0.05)
+        #expect(detector.keyDown(at: 0.20) == true)
+        detector.keyUp(at: 0.25)
+        // A third tap must start a fresh pair, not fire again.
+        #expect(detector.keyDown(at: 0.40) == false)
+    }
+
+    @Test("a hold is never the first half of a double-tap — Phase 4 owns the hold gesture")
+    func holdDoesNotArm() {
+        var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
+        #expect(detector.keyDown(at: 0) == false)
+        detector.keyUp(at: 2.0) // a two-second hold
+        #expect(detector.keyDown(at: 2.1) == false)
+    }
+
+    @Test("a slow second tap does not fire")
+    func slowSecondTap() {
+        var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
+        _ = detector.keyDown(at: 0)
+        detector.keyUp(at: 0.05)
+        #expect(detector.keyDown(at: 0.60) == false)
+    }
+}

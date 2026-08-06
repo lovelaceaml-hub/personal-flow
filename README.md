@@ -2,8 +2,9 @@
 
 ## Quick links
 
-- **Website:** runs on this Mac — settings and history at http://127.0.0.1:8825 (not live yet; Phase 1)
-- **Status:** In progress — Phase 0B (iPhone feasibility tests). Mac-side gates done; waiting on ~10 minutes with the iPhone — see [what to do](docs/CHECKLISTS.md#phase-0b--iphone-feasibility-gates)
+- **Website:** **LIVE on this Mac** — history, dictionary and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
+- **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
+- **Status:** **Working on the Mac** (Phase 1 done). Next: your ~10-minute walkthrough — see [what to do](docs/CHECKLISTS.md#phase-1--anthonys-walkthrough-about-10-minutes-once). Then Phase 2 (iPhone)
 - **Docs:**
   - [User Manual](docs/USER-MANUAL.md) — how to use it
   - [Setup Guide](docs/SETUP-GUIDE.md) — how to install or run it

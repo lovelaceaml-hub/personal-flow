@@ -40,6 +40,13 @@ class Worker:
         self.tokenizer = None
         self.loaded_id: str | None = None
         self.load_ms = 0
+        # Prompt cache. Every request shares a long, identical prefix (the system message
+        # plus four few-shot pairs, ~500 tokens), and re-processing it costs ~1.5-2 s of
+        # the 2.5 s deadline. Keeping the cache across requests removes that cost.
+        # `_cached_ids` is the exact token sequence the cache currently represents, so a
+        # divergence is detected by comparison rather than assumed away.
+        self._cache = None
+        self._cached_ids: list[int] = []
 
     def ensure(self, model_id: str, revision: str) -> None:
         if self.loaded_id == model_id and self.model is not None:
@@ -53,16 +60,54 @@ class Worker:
         self.model, self.tokenizer = load(path)
         self.loaded_id = model_id
         self.load_ms = round((time.perf_counter() - started) * 1000)
+        self._reset_cache()
 
-    def generate(self, messages: list[dict[str, str]], max_new_tokens: int) -> str:
+    def _reset_cache(self) -> None:
+        from mlx_lm.models.cache import make_prompt_cache
+
+        self._cache = make_prompt_cache(self.model) if self.model is not None else None
+        self._cached_ids = []
+
+    def generate(self, messages: list[dict[str, str]], max_new_tokens: int, *, use_cache: bool = True) -> str:
         from mlx_lm.generate import stream_generate
+        from mlx_lm.models.cache import can_trim_prompt_cache, trim_prompt_cache
 
         prompt = self.tokenizer.apply_chat_template(
             messages, add_generation_prompt=True, tokenize=False
         )
+        ids = self.tokenizer.encode(prompt)
+
+        feed: list[int] | str = prompt
+        cache = None
+        if use_cache and self._cache is not None:
+            shared = _common_prefix_length(self._cached_ids, ids)
+            # Always leave at least one token to actually process; a zero-length feed has
+            # nothing to generate from.
+            shared = min(shared, len(ids) - 1)
+            drop = len(self._cached_ids) - shared
+            if drop > 0 and not (can_trim_prompt_cache(self._cache) and trim_prompt_cache(self._cache, drop) == drop):
+                self._reset_cache()
+                shared = 0
+            if self._cache is not None:
+                cache = self._cache
+                feed = ids[shared:]
+                self._cached_ids = list(ids)
+
         pieces: list[str] = []
-        for response in stream_generate(self.model, self.tokenizer, prompt, max_tokens=max_new_tokens):
+        generated = 0
+        kwargs = {"prompt_cache": cache} if cache is not None else {}
+        for response in stream_generate(
+            self.model, self.tokenizer, feed, max_tokens=max_new_tokens, **kwargs
+        ):
             pieces.append(response.text)
+            generated += 1
+
+        if cache is not None:
+            # The cache now also holds the tokens we just generated. Trim them off so it
+            # represents exactly `_cached_ids` again — otherwise the next request's prefix
+            # comparison would be against a sequence that includes this answer.
+            if not (can_trim_prompt_cache(cache) and trim_prompt_cache(cache, generated) == generated):
+                self._reset_cache()
         return "".join(pieces).strip()
 
     @staticmethod
@@ -73,6 +118,14 @@ class Worker:
             mx.clear_cache()
         except Exception:  # noqa: BLE001
             pass
+
+
+def _common_prefix_length(a: list[int], b: list[int]) -> int:
+    limit = min(len(a), len(b))
+    index = 0
+    while index < limit and a[index] == b[index]:
+        index += 1
+    return index
 
 
 def handle(worker: Worker, request: dict) -> dict:

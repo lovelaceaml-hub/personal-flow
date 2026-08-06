@@ -172,6 +172,39 @@ def test_a_16k_mono_wav_skips_conversion_entirely(tmp_path):
 
 # -- polish, judged as invariants ------------------------------------------
 
+def test_the_prompt_cache_changes_speed_and_nothing_else():
+    """The cache reuses the ~500-token system+few-shot prefix across requests.
+
+    A mis-trimmed cache would not crash — it would quietly generate different text, and
+    that text gets pasted into Anthony's documents. So the test is byte equality against
+    the uncached path, not "looks reasonable".
+    """
+    from huggingface_hub import snapshot_download
+
+    from app.models import MODELS
+    from app.polish_worker import Worker
+    from app.prompts import build_messages
+
+    cases = [
+        "Um, um so I was thinking we could uh meet on Tuesday. No wait, make that Wednesday.",
+        "We need three things. One, the projector. Two, the cables. Three, the schedule.",
+        "can you send the invoice to um to mark no sorry send it to rachel instead",
+    ]
+    repo, revision = MODELS["qwen-short"]
+    snapshot_download(repo, revision=revision, local_files_only=True)
+
+    def run(use_cache: bool) -> list[str]:
+        worker = Worker()
+        worker.ensure(repo, revision)
+        out = []
+        for case in cases:
+            out.append(worker.generate(build_messages(case), 400, use_cache=use_cache))
+            worker.clear_cache()
+        return out
+
+    assert run(False) == run(True)
+
+
 def test_polish_removes_fillers_and_keeps_every_fact():
     from app.polish import PolishSupervisor
     from app.prompts import clean_model_output

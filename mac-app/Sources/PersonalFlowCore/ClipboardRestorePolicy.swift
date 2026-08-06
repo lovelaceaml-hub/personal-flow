@@ -1,0 +1,123 @@
+import Foundation
+
+/// A full snapshot of the pasteboard: EVERY item, EVERY type, as raw data.
+///
+/// Deliberately not "the string that was on the clipboard". If Anthony had an image, some
+/// RTF, or a list of file URLs copied when he started dictating, a string-only save would
+/// hand him back a broken clipboard afterwards — which is worse than not restoring at all.
+public struct PasteboardSnapshot: Equatable, Sendable {
+    /// `NSPasteboard.changeCount` at the moment of the snapshot.
+    public let changeCount: Int
+    /// One dictionary per pasteboard item: type identifier → bytes.
+    public let items: [[String: Data]]
+
+    public init(changeCount: Int, items: [[String: Data]]) {
+        self.changeCount = changeCount
+        self.items = items
+    }
+
+    public var isEmpty: Bool { items.allSatisfy(\.isEmpty) }
+}
+
+/// What to do INSTEAD of pasting, when pasting is not allowed.
+public enum CopyOnlyReason: String, Equatable, Sendable {
+    /// macOS secure input is on (a password field somewhere has focus). Synthesising Cmd+V
+    /// into it is both futile and unsafe, so the text goes to the clipboard and Anthony is
+    /// told where to find it.
+    case secureInputActive
+    /// Nothing is frontmost to paste into (e.g. only the Desktop).
+    case noFrontmostApplication
+}
+
+public enum PasteAction: Equatable, Sendable {
+    case paste
+    case copyOnly(CopyOnlyReason)
+}
+
+public struct PasteDecision: Equatable, Sendable {
+    public let action: PasteAction
+    /// The frontmost app changed between starting the recording and pasting. Not a veto —
+    /// the app in front NOW is the one he is looking at — but it is logged (bundle id only)
+    /// because "it pasted into the wrong window" is otherwise impossible to diagnose.
+    public let frontmostAppChanged: Bool
+
+    public init(action: PasteAction, frontmostAppChanged: Bool) {
+        self.action = action
+        self.frontmostAppChanged = frontmostAppChanged
+    }
+
+    public var shouldPaste: Bool { action == .paste }
+
+    /// The contract code this decision corresponds to, for logging. Nil when we pasted —
+    /// and also nil for "nothing frontmost", which the taxonomy has no code for and which
+    /// is not an error anyway (the text is safely on the clipboard).
+    public var errorCode: ErrorCode? {
+        switch action {
+        case .paste, .copyOnly(.noFrontmostApplication): return nil
+        case .copyOnly(.secureInputActive): return .secureInputActive
+        }
+    }
+}
+
+public enum ClipboardRestoreDecision: Equatable, Sendable {
+    /// The pasteboard is exactly as we left it → safe to put the old contents back.
+    case restore
+    /// Something else wrote to the pasteboard after we did (he copied something during the
+    /// dictation). Restoring now would silently destroy his newer clipboard, so we don't.
+    case skipUserChanged
+    /// There was nothing on the pasteboard to begin with.
+    case skipNothingSaved
+}
+
+/// Every decision around the Cmd+V paste, as pure functions.
+///
+/// The AppKit side of the paste (reading NSPasteboard, synthesising the keystroke) is a thin
+/// shell in the executable target; all the judgement lives here so docs/CHECKLISTS.md's
+/// "Phase 1 — Mac paste matrix" drills can be exercised by `swift test` first and by hand
+/// second.
+public enum ClipboardRestorePolicy {
+
+    /// How long to wait after synthesising Cmd+V before restoring the old clipboard.
+    /// Restoring immediately can beat the target app's read of the pasteboard.
+    public static let restoreDelay: TimeInterval = 0.20
+
+    /// Decide what to do at paste time.
+    ///
+    /// - Parameters:
+    ///   - secureInputActive: `IsSecureEventInputEnabled()`.
+    ///   - frontmostBundleID: the app that is frontmost RIGHT NOW (re-read immediately
+    ///     before pasting, never the value cached when recording started).
+    ///   - bundleIDAtCaptureStart: what was frontmost when the recording began.
+    public static func decidePaste(
+        secureInputActive: Bool,
+        frontmostBundleID: String?,
+        bundleIDAtCaptureStart: String?
+    ) -> PasteDecision {
+        let changed = frontmostBundleID != bundleIDAtCaptureStart
+        if secureInputActive {
+            return PasteDecision(action: .copyOnly(.secureInputActive), frontmostAppChanged: changed)
+        }
+        guard frontmostBundleID != nil else {
+            return PasteDecision(action: .copyOnly(.noFrontmostApplication), frontmostAppChanged: changed)
+        }
+        return PasteDecision(action: .paste, frontmostAppChanged: changed)
+    }
+
+    /// Decide whether the saved clipboard may be put back.
+    ///
+    /// - Parameters:
+    ///   - saved: the snapshot taken BEFORE we wrote our text.
+    ///   - changeCountAfterOurWrite: what `changeCount` became when we wrote our text.
+    ///   - changeCountNow: `changeCount` at restore time.
+    public static func decideRestore(
+        saved: PasteboardSnapshot,
+        changeCountAfterOurWrite: Int,
+        changeCountNow: Int
+    ) -> ClipboardRestoreDecision {
+        // Order matters: "he copied something" wins even when we had nothing to restore,
+        // so the log tells the truth about why nothing was put back.
+        guard changeCountNow == changeCountAfterOurWrite else { return .skipUserChanged }
+        guard !saved.isEmpty else { return .skipNothingSaved }
+        return .restore
+    }
+}

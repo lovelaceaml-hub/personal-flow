@@ -51,6 +51,19 @@ if [ -d ios/KeyboardCore ]; then
     say_ok "KeyboardCore tests pass (auto-insert policy + layout)"
   else say_fail "KeyboardCore tests FAIL"; fi
 fi
+# Phase >= 1: the Mac app's pure logic — state machine, clipboard policy, contract decoding.
+if [ -d mac-app ]; then
+  if (cd mac-app && swift test) >/dev/null 2>&1; then
+    say_ok "Mac app tests pass (state machine, clipboard policy, contracts)"
+  else say_fail "Mac app tests FAIL"; fi
+fi
+# Phase >= 1: the daemon's fast, model-free tier. Red here means the queue, the
+# deterministic passes, or the API contract has drifted.
+if [ -x daemon/.venv/bin/python ]; then
+  if (cd daemon && .venv/bin/python -m pytest -q -m "not slow") >/tmp/pf-smoke-pytest.log 2>&1; then
+    say_ok "daemon tests pass ($(grep -Eo '[0-9]+ passed' /tmp/pf-smoke-pytest.log | tail -1))"
+  else say_fail "daemon tests FAIL — see /tmp/pf-smoke-pytest.log"; fi
+fi
 
 # 6. iOS project integrity (Phase >= 0B). The pbxproj is frozen; if it stops parsing or the
 #    scheme disappears, every later iOS phase is blocked.
@@ -76,8 +89,22 @@ if launchctl print "gui/$(id -u)/com.anthony.personal-flow" >/dev/null 2>&1; the
   if curl -fsS -m 10 http://127.0.0.1:8825/api/health >/dev/null 2>&1; then
     say_ok "health endpoint answers"
     # One real dictation POST proves models+queue+ffmpeg in one shot.
-    RESP=$(curl -fsS -m 30 -F "audio=@bench/synthetic/SYNTHETIC-short.wav" -F "request_id=$(uuidgen)" -F "source=mac" http://127.0.0.1:8825/api/dictate 2>/dev/null)
-    echo "$RESP" | grep -q '"text"' && say_ok "real dictation round-trip" || say_fail "dictation POST failed: $RESP"
+    RESP=$(curl -fsS -m 120 -F "audio=@daemon/tests/fixtures/audio/mac-short.wav" -F "request_id=$(uuidgen)" -F "source=mac" http://127.0.0.1:8825/api/dictate 2>/dev/null)
+    if echo "$RESP" | grep -q '"text"'; then
+      say_ok "real dictation round-trip: $(echo "$RESP" | sed -n 's/.*"total": *\([0-9]*\).*/\1ms total/p')"
+    else say_fail "dictation POST failed: $RESP"; fi
+    # The models the daemon actually resolved must be the ones pinned in code.
+    if curl -fsS -m 10 http://127.0.0.1:8825/api/health | daemon/.venv/bin/python -c '
+import json, sys
+sys.path.insert(0, "daemon")
+from app.models import MODELS
+h = json.load(sys.stdin)
+for key, (repo, sha) in MODELS.items():
+    assert h["models"][key]["revision"] == sha, key
+assert h["ffmpeg"]["exists"], "ffmpeg"
+' 2>/dev/null; then
+      say_ok "health revisions match the code registry; ffmpeg resolves"
+    else say_fail "health revisions or ffmpeg path do not match the registry"; fi
   else say_fail "health endpoint not answering on 8825"; fi
 else
   echo "  --   daemon LaunchAgent not installed yet (expected before Phase 1 close) — daemon checks skipped"

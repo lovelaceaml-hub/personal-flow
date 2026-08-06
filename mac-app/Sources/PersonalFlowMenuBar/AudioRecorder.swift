@@ -1,0 +1,273 @@
+import AVFoundation
+import Foundation
+import PersonalFlowCore
+
+/// 16 kHz mono PCM16 capture straight to disk, using the AVAudioEngine + AVAudioConverter
+/// loop proven on this Mac in Phase 0A (`spikes/macspike/Sources/FlowSpike/main.swift`).
+///
+/// The contract this class exists to keep: **the wav is fully written and CLOSED before the
+/// POST is issued.** That single ordering is why a hung daemon, a crash, or a timeout can
+/// never lose something Anthony said — the audio is already on disk and Retry can re-send it.
+///
+/// NOT a `@MainActor` type, and the tap closure is explicitly `@Sendable`. Phase 0B bug #1
+/// (docs/HANDOFF.md): Swift silently infers `@MainActor` isolation for a closure written
+/// inside a `@MainActor` class, and an `AVAudioEngine` tap actually runs on Core Audio's
+/// realtime thread — the mismatch traps with `EXC_BREAKPOINT` on real hardware and never
+/// reproduces in a simulator or a unit test.
+final class AudioRecorder: @unchecked Sendable {
+
+    struct Session {
+        let requestID: UUID
+        let url: URL
+    }
+
+    private let engine = AVAudioEngine()
+    private let lock = NSLock()
+
+    // Everything below is touched from BOTH the realtime tap and the main thread, so every
+    // access goes through `lock`. The critical sections are a few pointer reads.
+    private var file: AVAudioFile?
+    private var converter: AVAudioConverter?
+    private var session: Session?
+    private var captureError: String?
+
+    private var configurationObserver: (any NSObjectProtocol)?
+
+    /// The target the daemon expects from a Mac client (docs/CONTRACTS.md).
+    private static let targetFormat = AVAudioFormat(
+        commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true
+    )!
+
+    var isRecording: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return session != nil
+    }
+
+    // MARK: - Lifecycle
+
+    func start(requestID: UUID, url: URL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try? FileManager.default.removeItem(at: url)
+
+        let input = engine.inputNode
+        let native = input.inputFormat(forBus: 0)
+        guard native.sampleRate > 0, native.channelCount > 0 else {
+            throw RecorderError.noInputDevice
+        }
+        guard let converter = AVAudioConverter(from: native, to: Self.targetFormat) else {
+            throw RecorderError.converterUnavailable
+        }
+        let file = try AVAudioFile(
+            forWriting: url, settings: Self.targetFormat.settings,
+            commonFormat: .pcmFormatInt16, interleaved: true
+        )
+
+        lock.lock()
+        self.file = file
+        self.converter = converter
+        self.session = Session(requestID: requestID, url: url)
+        self.captureError = nil
+        lock.unlock()
+
+        installTap(format: native)
+        observeConfigurationChanges()
+
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            finishFile()
+            throw RecorderError.engineStartFailed(error.localizedDescription)
+        }
+        FlowLog.event("audio.started", requestID: requestID)
+    }
+
+    /// Stops the engine and CLOSES the file, then reports the closed URL. Nothing may POST
+    /// before this completion runs.
+    func stopAndFinalize() -> Result<Session, any Error> {
+        lock.lock()
+        let session = self.session
+        let error = self.captureError
+        lock.unlock()
+
+        guard let session else { return .failure(RecorderError.notRecording) }
+
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        finishFile()
+        removeConfigurationObserver()
+
+        if let error {
+            return .failure(RecorderError.captureFailed(error))
+        }
+        // A wav header alone is 44 bytes; anything at or below that holds no audio at all.
+        let attributes = try? FileManager.default.attributesOfItem(atPath: session.url.path)
+        let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+        guard size > 44 else {
+            return .failure(RecorderError.emptyRecording)
+        }
+        FlowLog.measurement("audio.finalized", requestID: session.requestID, value: size)
+        return .success(session)
+    }
+
+    /// Stop without keeping anything (Esc, or a stray tap that never became a dictation).
+    func discard() {
+        guard isRecording else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        finishFile()
+        removeConfigurationObserver()
+    }
+
+    // MARK: - Capture
+
+    private func installTap(format: AVAudioFormat) {
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        // `@Sendable` is LOAD-BEARING here — see the class comment and docs/HANDOFF.md.
+        input.installTap(onBus: 0, bufferSize: 2048, format: format) { @Sendable [weak self] buffer, _ in
+            self?.append(buffer)
+        }
+    }
+
+    private func append(_ buffer: AVAudioPCMBuffer) {
+        lock.lock()
+        guard let converter, let file else { lock.unlock(); return }
+        lock.unlock()
+
+        let ratio = Self.targetFormat.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
+        guard let output = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: capacity) else {
+            return
+        }
+
+        // The converter's input block is declared `@Sendable`, so the one-shot "here is the
+        // buffer, then I have nothing more" state lives in a reference box rather than in
+        // captured local vars. Same logic as the Phase 0A spike, expressed so Swift 6 can
+        // see that it is safe.
+        var conversionError: NSError?
+        let source = SingleBufferSource(buffer)
+        converter.convert(to: output, error: &conversionError) { _, status in
+            source.next(status)
+        }
+
+        if let conversionError {
+            record(failure: "convert:\(conversionError.code)")
+            return
+        }
+        do {
+            try file.write(from: output)
+        } catch {
+            record(failure: "write")
+        }
+    }
+
+    private func record(failure: String) {
+        lock.lock()
+        if captureError == nil { captureError = failure }
+        lock.unlock()
+    }
+
+    private func finishFile() {
+        lock.lock()
+        // Releasing the AVAudioFile is what flushes and closes it — the wav header is only
+        // correct once this has happened.
+        file = nil
+        converter = nil
+        session = nil
+        lock.unlock()
+    }
+
+    // MARK: - Route changes (AirPods in or out mid-dictation)
+
+    private func observeConfigurationChanges() {
+        guard configurationObserver == nil else { return }
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            self?.recoverFromConfigurationChange()
+        }
+    }
+
+    private func removeConfigurationObserver() {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+        }
+        configurationObserver = nil
+    }
+
+    /// Proven to fire on this Mac when AirPods connect or disconnect. The engine stops itself
+    /// and the input format changes underneath us, so the tap and the converter both have to
+    /// be rebuilt — but the FILE stays open, so the dictation continues instead of being lost.
+    private func recoverFromConfigurationChange() {
+        guard isRecording else { return }
+        let native = engine.inputNode.inputFormat(forBus: 0)
+        FlowLog.measurement("audio.route_changed", value: Int(native.sampleRate))
+        guard native.sampleRate > 0 else {
+            // The device vanished entirely. Another notification arrives when a new one
+            // appears; until then there is nothing to rebuild.
+            return
+        }
+        guard let rebuilt = AVAudioConverter(from: native, to: Self.targetFormat) else {
+            record(failure: "converter_after_route_change")
+            return
+        }
+        lock.lock()
+        converter = rebuilt
+        lock.unlock()
+
+        installTap(format: native)
+        if !engine.isRunning {
+            engine.prepare()
+            do {
+                try engine.start()
+                FlowLog.event("audio.route_recovered")
+            } catch {
+                record(failure: "restart_after_route_change")
+            }
+        }
+    }
+
+    /// Hands one captured buffer to `AVAudioConverter` exactly once. Only ever touched from
+    /// the single synchronous `convert` call that created it, which is why `@unchecked` is
+    /// honest here rather than a shortcut.
+    private final class SingleBufferSource: @unchecked Sendable {
+        private var buffer: AVAudioPCMBuffer?
+
+        init(_ buffer: AVAudioPCMBuffer) {
+            self.buffer = buffer
+        }
+
+        func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
+            guard let buffer else {
+                status.pointee = .noDataNow
+                return nil
+            }
+            self.buffer = nil
+            status.pointee = .haveData
+            return buffer
+        }
+    }
+
+    enum RecorderError: LocalizedError {
+        case noInputDevice
+        case converterUnavailable
+        case engineStartFailed(String)
+        case captureFailed(String)
+        case emptyRecording
+        case notRecording
+
+        var errorDescription: String? {
+            switch self {
+            case .noInputDevice: return "no microphone available"
+            case .converterUnavailable: return "unsupported input format"
+            case .engineStartFailed(let detail): return "audio engine: \(detail)"
+            case .captureFailed(let detail): return "capture: \(detail)"
+            case .emptyRecording: return "nothing was recorded"
+            case .notRecording: return "not recording"
+            }
+        }
+    }
+}

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -162,6 +163,14 @@ class Consumer(threading.Thread):
         fallback_text = deterministic_pass(raw_text, pairs)
         vocab_ms = round((time.perf_counter() - vocab_started) * 1000)
 
+        # Ordering matters: the variant is written BEFORE the job is marked done, so a
+        # client that polls the moment it sees "done" always finds a complete record.
+        # If the job turns out to have been cancelled, the variant is removed again —
+        # cancellation is rare, an inconsistent read would not be.
+        variant_id = self.history.add_variant(record["id"], KIND_RAW, raw_text, model=primary)
+        self.history.set_state(
+            record["id"], "raw_ready", asr_model=primary, audio_seconds=duration
+        )
         accepted = self.queue.succeed(
             job.job_id,
             {
@@ -174,12 +183,10 @@ class Consumer(threading.Thread):
             },
         )
         if not accepted:
-            return  # cancelled mid-flight: the result is discarded, nothing is written
+            self.history.delete_variant(variant_id)
+            self.history.set_state(record["id"], "cancelled", error_code="cancelled")
+            return
 
-        self.history.add_variant(record["id"], KIND_RAW, raw_text, model=primary)
-        self.history.set_state(
-            record["id"], "raw_ready", asr_model=primary, audio_seconds=duration
-        )
         # The recording did its job; the contract says it goes now.
         self.history.discard_audio(record["id"])
 
@@ -198,26 +205,31 @@ class Consumer(threading.Thread):
                 else "polish_max_tokens_short"
             )
         )
-        result = self.polisher.polish(
-            job_id=job.job_id,
+        started = time.perf_counter()
+        polished = self._polish_preserving_breaks(
+            job=job,
             text=text,
             model_key=model_key,
-            max_new_tokens=max_tokens,
-            vocabulary_hint=vocabulary_hint(pairs),
+            max_tokens=max_tokens,
+            hint=vocabulary_hint(pairs),
             profile_id=profile_id,
-            request_id=job.request_id,
         )
         # Belt and braces: re-run the vocabulary pass over the model's output so a model
         # that "corrected" a proper noun back to a common word cannot win. Idempotent.
-        polished = apply_vocabulary(clean_model_output(result.text, fallback=text), pairs)
+        polished = apply_vocabulary(polished, pairs)
 
+        # Same write-then-succeed ordering as the ASR stage, for the same reason.
+        variant_id = self.history.add_variant(dictation_id, KIND_LOCAL, polished, model=model_key)
+        self.history.set_state(dictation_id, "done", polish_model=model_key)
         if not self.queue.succeed(
             job.job_id,
-            {"text": polished, "polish_model": model_key, "polish_ms": result.generation_ms},
+            {
+                "text": polished,
+                "polish_model": model_key,
+                "polish_ms": round((time.perf_counter() - started) * 1000),
+            },
         ):
-            return
-        self.history.add_variant(dictation_id, KIND_LOCAL, polished, model=model_key)
-        self.history.set_state(dictation_id, "done", polish_model=model_key)
+            self.history.delete_variant(variant_id)
 
     def _run_repolish(self, job) -> None:
         """The ONLY path that leaves this Mac, and only because Anthony pressed a button.
@@ -246,6 +258,11 @@ class Consumer(threading.Thread):
                 env={
                     "PATH": "/usr/bin:/bin:/usr/local/bin",
                     "HOME": os.environ.get("HOME", str(Path.home())),
+                    # USER is load-bearing: without it the claude CLI cannot find its
+                    # stored credentials and answers "Not logged in · Please run /login"
+                    # even though the same command works in a normal shell. Bisected
+                    # 2026-08-05; HOME alone is not enough.
+                    "USER": os.environ.get("USER", ""),
                     "CLAUDE_DISABLE_PROJECT_CONFIG": "1",
                 },
             )
@@ -255,9 +272,49 @@ class Consumer(threading.Thread):
             raise PFError("polish_failed", request_id=job.request_id)
 
         polished = clean_model_output(proc.stdout, fallback=text)
+        variant_id = self.history.add_variant(
+            dictation_id, KIND_CLAUDE, polished, model="claude-sonnet-5"
+        )
         if not self.queue.succeed(job.job_id, {"text": polished, "polish_model": "claude"}):
-            return
-        self.history.add_variant(dictation_id, KIND_CLAUDE, polished, model="claude-sonnet-5")
+            self.history.delete_variant(variant_id)
+
+    def _polish_preserving_breaks(
+        self, *, job, text: str, model_key: str, max_tokens: int, hint: str, profile_id: str
+    ) -> str:
+        """Polish the text without letting the model undo Anthony's line breaks.
+
+        A break in this text is never incidental — it is there because he said "new line"
+        or "new paragraph" and the deterministic pass honoured it. Asking a 1.5B model to
+        preserve breaks does not work reliably: measured 2026-08-05, qwen2.5-1.5b flattened
+        "First point.\\nSecond point.\\n\\nFinal thoughts." into one line even with an
+        explicit instruction and a worked example.
+
+        So when (and only when) the text contains breaks, each block is polished on its own
+        and the original separators are put back verbatim. The structure then cannot be
+        lost, because the model never sees it. Multi-block dictations cost one generation
+        per block; the deadline valve covers that — and the fallback it releases already
+        has the correct breaks.
+        """
+        if "\n" not in text:
+            result = self.polisher.polish(
+                job_id=job.job_id, text=text, model_key=model_key, max_new_tokens=max_tokens,
+                vocabulary_hint=hint, profile_id=profile_id, request_id=job.request_id,
+            )
+            return clean_model_output(result.text, fallback=text)
+
+        pieces = re.split(r"(\n+)", text)
+        out: list[str] = []
+        for index, piece in enumerate(pieces):
+            if piece.startswith("\n") or should_skip_polish(piece) is not None:
+                out.append(piece)  # separators and too-short blocks pass through untouched
+                continue
+            result = self.polisher.polish(
+                job_id=f"{job.job_id}#{index}", text=piece, model_key=model_key,
+                max_new_tokens=max_tokens, vocabulary_hint=hint, profile_id=profile_id,
+                request_id=job.request_id,
+            )
+            out.append(clean_model_output(result.text, fallback=piece))
+        return "".join(out)
 
     # -- helpers -----------------------------------------------------------
 

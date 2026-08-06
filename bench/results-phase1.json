@@ -1,0 +1,22 @@
+{
+  "mac-short": {
+    "asr_p50": 456,
+    "asr_max": 924,
+    "polish_p50": 465,
+    "polish_max": 595,
+    "total_p50": 885,
+    "total_max": 1258,
+    "polished": "5/5",
+    "text": "Sounds good. See you at seven."
+  },
+  "mac-medium": {
+    "asr_p50": 1607,
+    "asr_max": 1696,
+    "polish_p50": 581,
+    "polish_max": 648,
+    "total_p50": 2243,
+    "total_max": 2261,
+    "polished": "5/5",
+    "text": "So I was thinking we could meet on Wednesday to go over the budget numbers."
+  }
+}

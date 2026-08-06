@@ -1,12 +1,62 @@
 # Manual walkthrough checklists (run at phase close; paste results into PLAN.md Build log)
 
-## Phase 1 — Mac paste matrix
-- Dictate into: TextEdit, Notes, Safari textarea, Messages, one Electron app.
-- Secure field drill: macOS password field → must show notification + copy-only, never paste.
-- Clipboard drills: image on clipboard before dictation (restored after); copy something DURING polish (must NOT be clobbered).
-- Esc-cancel mid-dictation; rapid double dictation; hands-free toggle (tap-tap start / tap stop); paste-last hotkey.
-- Hotkey: hold vs tap; during another app's shortcuts; menu-bar states; relaunch after login.
-- AirPods connect/disconnect mid-dictation; dictation right after wake.
+## Phase 1 — Anthony's walkthrough (about 10 minutes, once)
+
+Everything is installed and the automated checks are green. This is the part only a human
+can do: proving it feels right in your real apps.
+
+**Before you start**, open the menu-bar icon. If it says a permission is missing, click
+that line — it opens the right settings pane. You need **Microphone** and **Accessibility**.
+
+### 1. The five apps (5 minutes)
+In each one, click into a text area, **hold Right Command**, say *"testing personal flow,
+this is dictation number one"*, and let go.
+
+- [ ] TextEdit
+- [ ] Notes
+- [ ] Safari — any text box (a search field or a comment box)
+- [ ] Messages — type to yourself
+- [ ] One Electron app (Slack, VS Code, Discord — whichever you have open)
+
+Write down anything that felt wrong: text landing in the wrong place, a delay you noticed,
+characters missing at the start.
+
+### 2. The password-field drill (1 minute) — this one matters
+- [ ] Open any website's login page and click into the **password** field.
+- [ ] Hold Right Command and say something.
+- [ ] **Expected: nothing is typed.** You get a notification saying it was copied instead.
+      If text ever appears in a password field, stop and say so — that is a serious bug.
+
+### 3. Clipboard safety (2 minutes)
+- [ ] Copy an **image** (screenshot something, Cmd+C). Dictate into TextEdit. Then paste
+      (Cmd+V) — **your image should still be there**, not the dictation.
+- [ ] Start a long dictation. **While it is thinking**, copy some other text. The dictation
+      still types, and your newly copied text must **not** be clobbered.
+
+### 4. The gestures (2 minutes)
+- [ ] **Tap-tap** Right Command, put your hands down, talk for 20 seconds, then **tap once**
+      to stop. (Hands-free mode.)
+- [ ] Start a dictation and press **Esc** — nothing should be typed.
+- [ ] **Double-tap Right Option** — your last dictation is typed again.
+- [ ] Tap Right Command once and do nothing. Nothing should happen at all.
+- [ ] Two dictations back to back, quickly.
+
+### 5. Real conditions (1 minute)
+- [ ] Connect or disconnect AirPods **while recording** — it should keep going.
+- [ ] Close the lid, reopen, and dictate immediately.
+- [ ] Restart the Mac, log in, and check the menu-bar icon comes back on its own.
+
+### 6. Make it yours
+- [ ] Open [http://127.0.0.1:8825](http://127.0.0.1:8825) → **Dictionary** and add the words
+      that always come out wrong. Suggested starters: `anse hong` → `Ahnsahnghong`,
+      `optimal medicine` → `OptimuMedicine`, `zion` → `Zion`.
+- [ ] In **History**, press **Re-polish with Claude** on one dictation to see what it does.
+- [ ] Turn on "Start at login" from the menu-bar icon.
+
+### Then
+Use it as your daily driver for **one good week** alongside Wispr Flow (Wispr still owns the
+Fn key, Personal Flow owns Right Command). After that week, Phase 5 does the switchover
+checklist and cancels the subscription.
 
 ## Phase 0B — iPhone feasibility gates
 

@@ -1,56 +1,140 @@
-# HANDOFF — state as of Phase 0B close (2026-08-05)
+# HANDOFF — state as of Phase 1 close (2026-08-05)
 
-**Phase 0B is CLOSED. All 8 gates PASS.** Phase 1 (Mac end-to-end) may start in a fresh chat.
+**Phase 1 is CODE-COMPLETE and running.** Dictation works end to end on the Mac. The one
+thing outstanding is Anthony's own hands-on walkthrough (`docs/CHECKLISTS.md` → "Phase 1"),
+which is what closes the phase formally. Phase 2 may start in a fresh chat.
 
 ## State of the machine
-- Repo at `~/Projects/personal-flow`, `main`, clean at this commit.
-- Apple Development identity: `Apple Development: alovelace144@gmail.com (KV5DSY76JL)`, team `U68DJQ225F`. Unchanged from 0A.
-- Python venv `daemon/.venv` (3.13.12) with pinned models; `HF_HUB_OFFLINE=1` at runtime; ffmpeg shim at `daemon/.venv/bin/ffmpeg`. Unchanged from 0A.
-- Mac spike app still at `/Applications/Personal Flow Spike.app` — delete it once Phase 1 installs the real menu-bar app.
-- `ios/PersonalFlow.xcodeproj` exists, builds clean for simulator AND device, and is installed on **Anthony's real iPhone 16 Pro Max** (`00008140-001260823EE2801C`, iOS 26.5.2) as well as the iPhone 17 Pro simulator.
-- Developer Mode is ON on Anthony's iPhone, it is paired to this Mac (cable), and the Personal Flow keyboard is added with Full Access granted.
-- Both provisioning profiles (app + keyboard) expire **2026-08-12** — see the 7-day-reset open item below.
-- Ports 8825/8826 free; tailnet 8444 free. Wispr Flow still installed and owns Fn.
+- Repo at `~/Projects/personal-flow`, branch `phase/1-mac-end-to-end`.
+- **Daemon installed and running**: LaunchAgent `com.anthony.personal-flow`, port 8825,
+  data in `~/.personal-flow/`. Reinstall with `scripts/install-daemon.sh` (idempotent).
+- **Menu-bar app installed**: `/Applications/Personal Flow.app`, bundle id
+  `com.anthony.personal-flow-menubar`, signed `Apple Development: alovelace144@gmail.com
+  (KV5DSY76JL)`, team `U68DJQ225F`.
+- **The Phase 0A spike app was moved to `~/.Trash`** — it carried the SAME bundle id as the
+  real app, which confuses TCC. Rebuildable from `spikes/macspike` via
+  `scripts/build-macspike.sh` if ever needed.
+- Accessibility + Microphone grants carried over from the spike (same bundle id, same
+  signing identity) — the event tap was created on first launch with no prompt.
+- Python venv `daemon/.venv` (3.13.12), pinned models, ffmpeg shim — unchanged from 0A.
+- iOS project and phone: unchanged from 0B. Profiles still expire **2026-08-12**.
+- Ports: 8825 = live daemon (launchd only), 8826 = dev + e2e. **8823 belongs to
+  personal-plaud — never touch it.**
 
-## Verified working (Phase 0B — ALL 8 GATES PASS)
-Full evidence table: `spikes/phase0b-evidence/README.md`. Highlights:
+## Verified working (Phase 1)
 
-1. **KeyboardKit licence — DECIDED: do not use it.** Pinned tag 10.7.3 is a "Closed Source License" with no clear grant of use, a closed `binaryTarget`, and the LicenseKit enforcement runtime — unacceptable inside the keyboard extension. `ios/KeyboardCore/` holds our own native QWERTY instead. `spikes/keyboardkit-license/VERDICT.md`.
-2. **Xcode project — PASS.** Created once, frozen, all signing in `ios/Config/*.xcconfig`.
-3. **App Groups on a free team — HARD GATE, PASS.** Both profiles carry the entitlement; confirmed twice (decoded profile + live runtime probe on the phone). The keyboard architecture is alive on the free account — no $99/year needed.
-4. **Background capture — PASS.** 527.6s captured with the screen off, real 48kHz audio, no crash.
-5. **Command round trip, interruption honesty, extension memory (11.1MB/165.9MB), keyboard availability (Notes + secure-field correctness), SpeechTranscriber/Foundation Models availability — all PASS**, each with real on-device evidence.
-6. 22 Swift tests green (9 contract, 13 keyboard policy), run by `scripts/smoke.sh` along with pbxproj integrity checks.
+**Warm end-to-end latency, real fixtures, live daemon** (`bench/bench_phase1.py`,
+results in `bench/results-phase1.json`):
 
-## Two real bugs found and fixed on real hardware (Phase 1 should know about both)
-1. **A `@MainActor` class can silently make an unrelated closure `@MainActor`-isolated too.** `SessionHost`'s `AVAudioEngine` tap closure crashed instantly (`EXC_BREAKPOINT`/`SIGTRAP`) on real hardware — never in the simulator — because Swift inferred MainActor isolation for a closure that actually runs on Core Audio's realtime thread, then trapped when the runtime check failed. Fixed with an explicit `@Sendable` on the closure. **Any closure handed to a realtime/background/C-callback API from inside a `@MainActor` type needs this same explicit annotation** — audit for it in Phase 1's daemon-facing Swift code (the client/paster, hotkey capture).
-2. **A fixed-height SwiftUI container can silently truncate content to an ellipsis with no visible error.** The keyboard's diagnostics text was being squeezed out of existence before it ever showed the number the gate needed. Fixed by making it a single horizontally-scrollable line. Worth remembering for any other fixed-height UI (the keyboard itself, menu-bar popovers).
+| Fixture | ASR P50 | Polish P50 | TOTAL P50 | Polished | Gate |
+|---|---|---|---|---|---|
+| mac-short | 456 ms | 465 ms | **885 ms** | 5/5 | PASS (asr ≤1200, total ≤4000) |
+| mac-medium | 1607 ms | 581 ms | **2243 ms** | 5/5 | PASS (asr ≤2000, total ≤5000) |
 
-Both crash logs were pulled directly off the device (`xcrun devicectl device info files --domain-type systemCrashLogs` + `device copy from`) and hand-symbolicated against the local debug build — documented in `spikes/phase0b-evidence/README.md` as a reusable technique.
+Reproduce: `daemon/.venv/bin/python bench/bench_phase1.py --runs 5 --json`
 
-## Contracts
-- CONTRACTS.md v1 still frozen; no amendments. Swift types match the golden fixture exactly (9 tests enforce it).
-- Interpretation, not an amendment: `request_id` is optional in the Swift envelope type because `host-state.json` describes a session, not a request; command/result/ack always carry one.
+**Tests:** 139 fast (model-free) + 16 slow (real inference on Anthony's own recorded voice)
++ 69 Swift in `mac-app` + 22 Swift in the contracts/keyboard packages. All green.
 
-## Deviations from plan
-- Added a second local package **`ios/AppCore/`** (plan named only KeyboardCore) so the container app's logic also stays out of the frozen pbxproj.
-- `KeyboardCore` and `PersonalFlowContracts` declare `.macOS(.v14)` solely so their pure logic runs under `swift test` with no simulator.
-- A minimal real QWERTY (letters/numbers/symbols, shift/caps-lock, globe, backspace, dictate key) was built now rather than deferred to Phase 3, because gate 8 needed something typeable. It is Phase 3's first ladder rung, not extra scope.
+**`scripts/e2e-launchagent.sh` — GREEN.** Under a real LaunchAgent on 8826: PID stable,
+health pins match the code registry, real dictation from WAV *and* m4a (proving the ffmpeg
+shim), token 401/200, `kill -9` → launchd restart → dictation still works → history
+survived, no tracebacks, and **no transcript text in the log**.
+
+**Quality, judged on real output, not vibes:**
+- `"Um, um so I was thinking we could uh meet on Tuesday. No wait, make that Wednesday to go
+  over the um the budget numbers."` → `"So I was thinking we could meet on Wednesday to go
+  over the budget numbers."` (self-correction resolved, fillers gone)
+- Spoken list → real numbered list.
+- Spoken "new line"/"new paragraph" → real breaks that survive the polish.
+- Re-polish with Claude verified working end to end (the only cloud path).
+
+## Six real defects found and fixed during Phase 1 — all worth knowing
+
+1. **A truncated WAV reached the model unchecked.** A recording cut short by a crash keeps a
+   valid-looking header advertising frames that were never written, so every validation
+   passed. `audio.py:is_target_wav` now verifies the promised bytes exist; a short file is
+   routed through ffmpeg, which salvages the intact audio rather than losing the dictation.
+2. **An identity few-shot taught the model to parrot it.** The polish prompt had an example
+   whose output equalled its input (`"First point.\nSecond point."`). qwen2.5-1.5b then
+   answered that string to *every* request — deterministically, on real dictations. **Never
+   put an identity mapping in a few-shot for a small model.**
+3. **The model flattened line breaks no matter what the prompt said.** Instruction plus
+   worked example did not hold. Blocks are now polished independently and the separators
+   re-joined by code (`consumer.py:_polish_preserving_breaks`), so the model never sees the
+   structure it was destroying.
+4. **A NameError in the live polish path.** Survived the unit tests because `test_api.py`
+   substitutes a stub consumer, so the real `Consumer._run_polish` had no coverage.
+   `tests/test_consumer.py` now drives the actual consumer with a fake worker.
+5. **A job was marked done before its variant was written.** A client polling on "done"
+   could read an incomplete record. Both stages now write history first and compensate if
+   the job turns out to have been cancelled.
+6. **`claude -p` cannot find its credentials without `USER` in the environment.** It answers
+   *"Not logged in · Please run /login"* under a stripped env even when the same command
+   works in a shell. `HOME` alone is not enough. Bisected; fixed in `consumer.py`.
 
 ## Gotchas for the next session
-All Phase 0A gotchas still apply (ffmpeg shim, `mx.clear_cache()`, `mlx.core.get_active_memory()`, polish prompt few-shot, qwen3-4b reload ~8.4s, first cold run ~14s, parakeet not noise-robust). Phase 0B additions:
 
-- **`@Sendable` is load-bearing on any closure inside a `@MainActor` type that runs off the main thread** (audio taps, dispatch queues, C callbacks) — see bug #1 above. This will matter again in Phase 1's Mac app.
-- **Build with `-scheme PersonalFlow`, never `-target`** — `-target` builds each local package into its own directory and they can't see each other.
-- **`containerURL(forSecurityApplicationGroupIdentifier:)` is not an availability test** on macOS — use `AppGroup.probe()`.
-- **`GENERATE_INFOPLIST_FILE = NO` means the plist needs its own identity keys**, else install fails with "Missing bundle ID" after a clean build succeeds.
-- **Pulling a device crash log without Xcode's GUI:** `xcrun devicectl device info files --device <udid> --domain-type systemCrashLogs`, search by the app's *display* name (may contain a space), then `device copy from` to pull the `.ips`. Each is two JSON documents; the second has symbolicated-enough frames for a debug build.
-- **Developer Mode's toggle doesn't appear in Settings until the phone has been cable-connected and trusted once** — if Anthony says he can't find it, that's the fix, not a missing iOS feature.
-- For simulator builds, read `*-Simulated.xcent` in `Build/Intermediates.noindex/…` for real entitlements — `codesign -d --entitlements` shows an empty dict and misleads.
+All Phase 0A and 0B gotchas still apply. New ones:
+
+- **`python -` reads its script from stdin, so it cannot also receive piped data there.**
+  `curl ... | python - <<'PY'` silently gets the wrong stdin. Use `python -c "$(cat <<'PY' ... PY
+  )"`. This bit three scripts.
+- **`launchctl bootout` is asynchronous.** Bootstrapping again too soon gives
+  `Bootstrap failed: 5: Input/output error`. Both install scripts now poll until the job
+  is really gone.
+- **The prompt cache is load-bearing for the deadline.** The system + few-shot prefix is
+  ~560 tokens and re-processing it cost 1–2 s of the 2.5 s budget. `polish_worker.py` keeps
+  an mlx-lm prompt cache across requests, trimming generated tokens off afterwards. A slow
+  test asserts the cached path produces **byte-identical** output to the uncached path —
+  keep that test; a mis-trimmed cache does not crash, it quietly produces different text.
+- **This machine is currently 2–4× slower than it was on 2026-07-29.** Re-running Phase 0A's
+  own `bench/bench_polish.py --model qwen25-1.5b` today gives long-transcript P50 6502 ms
+  where 0A recorded 1476 ms. Personal-plaud's daemon is resident on 8823 and the system has
+  swapped heavily (641k pageouts). **Compare against a fresh 0A bench run, not the committed
+  0A table, before concluding anything is a regression.**
+- **The MLX memory rules from 0A are enforced in code and must stay**: `mx.clear_cache()`
+  after every job, `mlx.core.get_active_memory()` for memory (RSS is blind to Metal).
+- **Model KEYS are settings; model PINS are code.** `settings.set("asr_primary", ...)`
+  rejects anything not in `app/models.py`. A test pins this.
+
+## Contracts
+
+`docs/CONTRACTS.md` v1, with two **additive** Phase 1 changes, both documented in the file:
+1. `invalid_response` added to the service family — client-generated only, for "200 with a
+   body the client cannot parse". The daemon never emits it. A hard client timeout is
+   reported as `busy_timeout`.
+2. The polish worker request gained an optional `vocabulary_hint` field.
+
+Interpretations, not amendments:
+- `timings_ms` always carries five integers. A stage that did not run emits `0`, never
+  `null`. The Mac app decodes all five as required and a test pins it.
+- `error.request_id` is nullable in practice — a request rejected before parsing has no id
+  to echo.
+
+## Deviations from plan
+- **Voice snippets and dictionary quick-learn were NOT built.** The plan assigns both to
+  Phase 2; the Phase 1 web UI has manual dictionary CRUD only. Correct per the plan, noted
+  here because the Phase 1 bullet's "list auto-formatting" sits next to them.
+- The Mac app does not depend on `shared/PersonalFlowContracts`; the dictate types are
+  Mac/daemon-only and that package is App-Group/extension focused. Cost: the snake_case
+  coding convention is expressed twice. A future phase may consolidate.
+- `bench/bench_phase1.py` is new (the plan named no Phase 1 bench). It exists so the
+  latency claims above have a committed, re-runnable command.
 
 ## Next phase entry
-- Current: **Phase 1 (Mac end-to-end)** in a fresh chat, per the plan's phase-per-chat rule.
-- DO-NOT-TOUCH: `contracts/`, `docs/CONTRACTS.md` (frozen v1). `ios/PersonalFlow.xcodeproj/project.pbxproj` is frozen — any edit needs its own justified commit; signing changes go only in `ios/Config/*.xcconfig`.
-- Open item, not a blocker: re-verify the 7-day profile reset on or after 2026-08-12 with `scripts/phone-gates.sh --reinstall` — confirm a NEW ~7-day-out `expires:`.
-- Open item, not a blocker: exercise the keyboard in Messages/Mail/a third-party app/a phone-pad field — low-risk, can happen alongside Phase 1 or 2 work.
-- Anthony's hands-on for 0B: done (~10 min setup + on-device checks, completed 2026-08-05).
+- Current: **Phase 2 (phone web + token API + Shortcut + snippets + quick-learn)** in a
+  fresh chat.
+- **DO-NOT-TOUCH in Phase 2:** `mac-app/` is read-only. `contracts/` and `docs/CONTRACTS.md`
+  are frozen (additive only). `ios/PersonalFlow.xcodeproj/project.pbxproj` is frozen.
+- The device-token machinery Phase 2 needs already exists: the `devices` table, the
+  `X-Forwarded-For` + `X-Device-Token` check, and 401/200 e2e coverage. Phase 2 adds the
+  pairing UI, `phone.html`, and `tailscale serve --https=8444`.
+- **Hotkey pairing to respect in Phase 4:** paste-last is **double-tap Right Option**, and
+  Command Mode is planned as **hold Right Option**. They coexist by construction
+  (`DoubleTapDetector` refuses to treat a hold as the first tap) — do not re-bind blind.
+- Open item from 0B, now due: re-verify the 7-day profile reset on or after **2026-08-12**
+  with `scripts/phone-gates.sh --reinstall`.
+- Open item from 0B: exercise the iPhone keyboard in Messages/Mail/a third-party app.
+- **Anthony's hands-on for Phase 1:** the 5-app walkthrough + secure-field drill in
+  `docs/CHECKLISTS.md`. About 10 minutes. Nothing else is blocking.
