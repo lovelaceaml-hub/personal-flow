@@ -87,6 +87,9 @@ public final class KeyboardSession {
     public private(set) var hostState: HostState?
     public private(set) var memory: MemoryProbe = .current()
     public private(set) var log: [String] = []
+    /// Result of the one-shot "can a keyboard record?" measurement. See MicrophoneProbe —
+    /// it decides whether the open-the-app-first ceremony is necessary or merely inherited.
+    public private(set) var micProbe: MicrophoneProbe?
 
     private var sequence = 0
     private var awaitingRequestID: UUID?
@@ -125,7 +128,25 @@ public final class KeyboardSession {
             note("ready; instance \(instanceID.uuidString.prefix(8))")
             refreshHostState()
             observeHost()
+            runMicrophoneProbeOnce()
         }
+    }
+
+    /// Runs at most once per install. It costs under a second and writes its answer into
+    /// the App Group so it can be read off the device without asking Anthony to read a
+    /// keyboard's status line to me.
+    private func runMicrophoneProbeOnce() {
+        #if os(iOS)
+        if let existing = MicrophoneProbe.lastResult() {
+            micProbe = existing
+            return
+        }
+        Task { @MainActor in
+            let result = await MicrophoneProbe.run()
+            self.micProbe = result
+            self.note(result.summary)
+        }
+        #endif
     }
 
     // MARK: - Commands
@@ -397,7 +418,8 @@ public final class KeyboardSession {
         + "full-access \(hasFullAccess ? "on" : "OFF")  "
         + "group \(probe.availability.rawValue)  "
         + "host \(hostState?.rawValue ?? "unknown")\(hostAlive ? "" : " (dead)")  "
-        + "mem \(memory.summary)"
+        + "mem \(memory.summary)  "
+        + (micProbe.map { "MIC \($0.outcome.rawValue)" } ?? "MIC pending")
     }
 
     private func note(_ text: String) {

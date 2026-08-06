@@ -46,13 +46,34 @@ public struct KeyboardRootView: View {
         self.target = target
     }
 
+    private static let keySpacing: CGFloat = 5
+
     public var body: some View {
-        VStack(spacing: 6) {
-            statusBar
-            if showDiagnostics { diagnostics }
-            ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 5) { ForEach(Array(row.enumerated()), id: \.offset) { _, key in keyView(key) } }
+        // Widths are computed, not implied.
+        //
+        // This used to be `.frame(maxWidth: .infinity)` on every key plus a
+        // `.layoutPriority(key.relativeWidth)`. That reads like "make the space bar four
+        // times wider", and it is not what layoutPriority does: an HStack offers space to
+        // its HIGHEST-priority child first, and a child that accepts infinite width takes
+        // all of it. So the space bar (priority 4) swallowed the entire bottom row and
+        // every other key on it — 123, the globe, the microphone, return — collapsed to
+        // nothing. The letter rows looked fine because all their keys share one priority,
+        // which is exactly why typing "Hello" in the Phase 0B gate never caught it.
+        //
+        // Anthony found it the only way it could be found: by trying to type a number.
+        GeometryReader { proxy in
+            VStack(spacing: 6) {
+                statusBar
+                if showDiagnostics { diagnostics }
+                ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: Self.keySpacing) {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, key in
+                            keyView(key).frame(width: width(of: key, in: row, available: proxy.size.width))
+                        }
+                    }
+                }
             }
+            .frame(maxWidth: .infinity)
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 5)
@@ -61,6 +82,16 @@ public struct KeyboardRootView: View {
         // A gesture cancelled by the keyboard being torn down would otherwise leave the
         // repeat timer deleting a character every 100 ms.
         .onDisappear { stopBackspaceRepeat() }
+    }
+
+    /// Every key in a row is `relativeWidth` units wide, and the units divide whatever is
+    /// left after the gaps. A row therefore always fills the width exactly, on any phone.
+    private func width(of key: Key, in row: [Key], available: CGFloat) -> CGFloat {
+        let units = row.reduce(0) { $0 + $1.relativeWidth }
+        guard units > 0 else { return 0 }
+        let gaps = Self.keySpacing * CGFloat(max(0, row.count - 1))
+        let unit = max(0, available - gaps) / CGFloat(units)
+        return unit * CGFloat(key.relativeWidth)
     }
 
     private var layout: KeyboardLayout {
@@ -204,13 +235,12 @@ public struct KeyboardRootView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 42)
             .background(keyBackground(key), in: .rect(cornerRadius: 5))
+            .contentShape(.rect)
             // A key that does not visibly react feels dead even when it worked. This is
             // the cheapest honest substitute for Apple's key pop, which extensions cannot use.
             .opacity(pressedKey == key ? 0.55 : 1)
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
-        .layoutPriority(key.relativeWidth)
         .accessibilityLabel(key.accessibilityLabel)
         .disabled(isDisabled(key))
         .simultaneousGesture(

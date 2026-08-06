@@ -6,7 +6,7 @@
 	<integer>12</integer>
 	<key>logs</key>
 	<dict>
-		<key>C62EA378-1F19-4074-8014-02E60C3DFC9F</key>
+		<key>1A824C31-C265-40C9-97A4-F807D87B2BD6</key>
 		<dict>
 			<key>className</key>
 			<string>IDECommandLineBuildLog</string>
@@ -15,13 +15,13 @@
 			<key>domainType</key>
 			<string>Xcode.IDEActivityLogDomainType.BuildLog</string>
 			<key>fileName</key>
-			<string>C62EA378-1F19-4074-8014-02E60C3DFC9F.xcactivitylog</string>
+			<string>1A824C31-C265-40C9-97A4-F807D87B2BD6.xcactivitylog</string>
 			<key>hasPrimaryLog</key>
 			<true/>
 			<key>primaryObservable</key>
 			<dict>
 				<key>highLevelStatus</key>
-				<string>S</string>
+				<string>W</string>
 				<key>totalNumberOfAnalyzerIssues</key>
 				<integer>0</integer>
 				<key>totalNumberOfErrors</key>
@@ -29,7 +29,7 @@
 				<key>totalNumberOfTestFailures</key>
 				<integer>0</integer>
 				<key>totalNumberOfWarnings</key>
-				<integer>0</integer>
+				<integer>4</integer>
 			</dict>
 			<key>schemeIdentifier-containerName</key>
 			<string>PersonalFlow project</string>
@@ -40,13 +40,13 @@
 			<key>signature</key>
 			<string>Building project PersonalFlow with scheme PersonalFlow and configuration Debug</string>
 			<key>timeStartedRecording</key>
-			<real>807698472.217134</real>
+			<real>807701844.94417596</real>
 			<key>timeStoppedRecording</key>
-			<real>807698481.07263899</real>
+			<real>807701861.44589698</real>
 			<key>title</key>
 			<string>Building project PersonalFlow with scheme PersonalFlow and configuration Debug</string>
 			<key>uniqueIdentifier</key>
-			<string>C62EA378-1F19-4074-8014-02E60C3DFC9F</string>
+			<string>1A824C31-C265-40C9-97A4-F807D87B2BD6</string>
 		</dict>
 	</dict>
 </dict>
