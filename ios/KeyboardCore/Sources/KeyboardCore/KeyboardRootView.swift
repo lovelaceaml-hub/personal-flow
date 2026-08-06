@@ -78,7 +78,12 @@ public struct KeyboardRootView: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 5)
         .font(.system(size: 22))
-        .onAppear { syncAutoShift() }
+        .onAppear {
+            syncAutoShift()
+            // A dictation that finished while the keyboard was off screen is waiting. Now
+            // that there is a live input session again, try it.
+            autoInsertIfAllowed()
+        }
         // A gesture cancelled by the keyboard being torn down would otherwise leave the
         // repeat timer deleting a character every 100 ms.
         .onDisappear { stopBackspaceRepeat() }
@@ -254,8 +259,11 @@ public struct KeyboardRootView: View {
         case .recording: return nil
         case .uploading: return nil
         case .ready(let ready):
-            if !ready.isPolished { return ready.mayAutoInsert ? "Inserted, not cleaned up" : "Not cleaned up" }
-            return ready.mayAutoInsert ? nil : "Ready to insert"
+            // `.ready` means "not in the document yet" — a successful insert calls
+            // clearResult() and leaves this state immediately. Saying "Inserted" here was a
+            // flat lie in exactly the case where nothing had been inserted at all.
+            // (Found by the Phase 3B review.)
+            return ready.isPolished ? "Ready to insert" : "Ready to insert · not cleaned up"
         case .failed(let message, _): return message
         }
     }
@@ -370,7 +378,14 @@ public struct KeyboardRootView: View {
         // Never claim an insert we cannot perform. With no live input session insertText
         // does nothing at all, and clearing the result afterwards would lose his words
         // while the status line said "Inserted". (Found by the Phase 3 review.)
-        guard let target, target.canInsert else { return }
+        //
+        // Returning silently was not enough either: the phase stayed "ready to auto-insert"
+        // forever, so no Insert button appeared and the only enabled control discarded the
+        // text. It is downgraded to a button instead. (Found by the Phase 3B review.)
+        guard let target, target.canInsert else {
+            dictation.demoteToManualInsert()
+            return
+        }
         target.insertText(ready.text)
         dictation.clearResult()
         syncAutoShift()

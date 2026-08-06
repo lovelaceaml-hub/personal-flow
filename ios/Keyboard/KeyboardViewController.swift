@@ -74,10 +74,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
-        // A keyboard that leaves the screen mid-recording would otherwise hold the
+        // A keyboard that leaves the screen while capturing would otherwise hold the
         // microphone — and the orange indicator — with no visible way to stop it. The
         // recording is thrown away rather than sent, because he did not finish it.
-        if case .recording = dictation?.phase { dictation?.cancel() }
+        //
+        // `.preparing` counts, and that is the whole point of routing through
+        // `stopIfCapturing`: the first-ever tap sits in `.preparing` behind the system
+        // microphone alert, and a check for `.recording` alone would sail straight past it.
+        // An upload already in flight is deliberately left running. (Phase 3B review.)
+        dictation?.stopIfCapturing()
     }
 
     /// Called when the text input object OR the selection changes — a different field, a

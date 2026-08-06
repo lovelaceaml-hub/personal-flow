@@ -280,7 +280,16 @@ public final class DeviceCredentials: @unchecked Sendable {
             sharedDefaults.set(legacyEndpoint, forKey: Key.endpoint)
         }
 
-        guard sharedStore.secret(for: Key.token) == nil else { return false }
+        // Once is once. Without this flag, "Unpair this iPhone" followed by a relaunch could
+        // resurrect the pairing: `forget()` deletes the legacy copy with `try?`, and if that
+        // one delete failed, the next launch would find a token in the old group and dutifully
+        // move it back in. A one-way flag makes that impossible. (Phase 3B review.)
+        let migratedKey = "credentials_migrated_to_shared_group"
+        guard !sharedDefaults.bool(forKey: migratedKey) else { return false }
+        guard sharedStore.secret(for: Key.token) == nil else {
+            sharedDefaults.set(true, forKey: migratedKey)
+            return false
+        }
         // `legacyStore` has no access group, so this search covers every group the app is
         // entitled to — including the app-private one the Phase 3 item was written into.
         // The legacy store names the app-private group EXPLICITLY, and that is load-bearing
@@ -307,6 +316,7 @@ public final class DeviceCredentials: @unchecked Sendable {
         // person re-pairing a phone for no reason.
         try? legacyStore.setSecret(nil, for: Key.token)
         try? legacyStore.setSecret(nil, for: Key.device)
+        sharedDefaults.set(true, forKey: migratedKey)
         return true
     }
 }

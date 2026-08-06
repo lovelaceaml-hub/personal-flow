@@ -40,6 +40,12 @@ public struct PersonalFlowView: View {
         }
         .task {
             refreshSetup()
+            // Restored after the Phase 3B review found it dropped in the rewrite. Without
+            // it nothing ever presents the microphone prompt, the dictate button is enabled
+            // and does nothing, and — worse — an app with no recorded decision never gets a
+            // row in Settings, so there is nothing to switch on either. This is the same
+            // shape as the Phase 1 Mac bug that cost a walkthrough.
+            if host.microphone == .undetermined { await host.requestMicrophone() }
             await host.refreshOfflineAvailability()
         }
     }

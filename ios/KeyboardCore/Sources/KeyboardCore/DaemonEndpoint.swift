@@ -49,8 +49,28 @@ public struct DaemonEndpoint: Codable, Sendable, Equatable {
         return text
     }
 
+    /// A path only. **`appendingPathComponent` percent-escapes everything it is given**, so
+    /// a `?` handed to this method becomes `%3F` and the daemon answers 404 — verified
+    /// against the live daemon: `GET /api/history?limit=5` → 200, `GET /api/history%3Flimit=5`
+    /// → 404. Anything with a query string must use `url(path:query:)`.
     public func url(path: String) -> URL {
         baseURL.appendingPathComponent(path.hasPrefix("/") ? String(path.dropFirst()) : path)
+    }
+
+    /// A path plus query items, built through `URLComponents` so `?` and `=` survive as
+    /// syntax rather than being escaped into the path.
+    ///
+    /// Never put anything private in here: `docs/CONTRACTS.md` — "Tokens NEVER appear in
+    /// URLs or logs" — and a URL is the one part of a request that ends up in logs, in
+    /// history and in screen recordings.
+    public func url(path: String, query: [String: String]) -> URL {
+        let base = url(path: path)
+        guard !query.isEmpty,
+              var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+        else { return base }
+        components.queryItems = query.sorted { $0.key < $1.key }
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        return components.url ?? base
     }
 
     public var dictateURL: URL { url(path: "api/dictate") }

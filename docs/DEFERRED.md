@@ -89,10 +89,13 @@ Genuinely deferred, decided in this phase:
   the App Group command protocol to borrow the app's `SpeechTranscriber` — is real
   machinery for the rare case, and it would reintroduce "open the app" as a dependency for
   exactly the situation where he cannot.
-- **A dictation whose upload finishes after the keyboard is dismissed is not inserted.** It
-  is not lost: the upload succeeded, so it is in the Mac's history and in the app's Home
-  tab. iOS destroys the extension instance when it leaves the screen and there is no field
-  left to insert into, so anything else would be a claim we cannot honour.
+- **A dictation whose upload finishes after the keyboard is dismissed is not typed in
+  automatically.** It is not lost in either sense: the upload succeeded, so it is in the
+  Mac's history and in the app's Home tab, *and* if that keyboard instance comes back on
+  screen the text is waiting on an **Insert** button. (The first version of this entry
+  asserted that iOS destroys the extension instance when it leaves the screen, and used that
+  to justify doing nothing. That is not reliable, and the review caught the state it left
+  behind: a status line reading "Inserted", no button, and a discard as the only control.)
 - **`,` and `.` are off the letters plane again** (Phase 3B plan, Anthony's instruction,
   following the reference keyboard). The double-space shortcut produces a full stop and
   never a comma, so a comma is now a trip to the `123` plane. One line in `KeyboardLayout`

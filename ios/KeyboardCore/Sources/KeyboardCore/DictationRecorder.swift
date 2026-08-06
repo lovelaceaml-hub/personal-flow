@@ -10,10 +10,12 @@ import Foundation
 /// one. The microphone hands us 48 kHz float, so an `AVAudioConverter` does the resampling
 /// here, where a CPU has cycles to spare, rather than on the Mac while Anthony waits.
 ///
-/// The engine stays running between dictations. Activating an audio session and starting
-/// an engine costs a few hundred milliseconds, and paying that on every tap of the mic key
-/// would be the difference between "instant" and "sluggish" on the one interaction he
-/// performs dozens of times a day.
+/// **Whether the engine stays warm between dictations depends on the `SessionPolicy`.**
+/// Under `.app` it does: activating a session and starting an engine costs a few hundred
+/// milliseconds, and the app holds one session across many dictations. Under `.keyboard` it
+/// deliberately does not — the keyboard stops the engine and deactivates the session after
+/// every dictation, trading those milliseconds for an orange microphone indicator that is
+/// lit only while he is actually speaking.
 @MainActor
 public final class DictationRecorder {
 
@@ -69,7 +71,9 @@ public final class DictationRecorder {
         /// own. Ducking lowers it for the few seconds he is speaking and `setActive(false,
         /// .notifyOthersOnDeactivation)` brings it straight back. Not `.mixWithOthers`
         /// either — audio at full volume out of the speaker is audio going back into the
-        /// microphone, and the Mac would be asked to transcribe both.
+        /// microphone, and the Mac would be asked to transcribe both. (`.duckOthers`
+        /// implies `.mixWithOthers`; the distinction being drawn is against mixing at FULL
+        /// volume, which is what `.mixWithOthers` alone would give.)
         ///
         /// The engine is stopped and the session deactivated after every dictation, so the
         /// orange microphone indicator is lit exactly while he is speaking, and not for the
@@ -122,10 +126,16 @@ public final class DictationRecorder {
 
     // MARK: - Engine
 
-    /// Starts the audio session and the engine. MUST be called while the app is in the
-    /// foreground: iOS will not let a suspended or background-launched app begin an audio
-    /// session, and that single limitation is the reason the iPhone architecture starts a
-    /// session by opening the app.
+    /// Starts the audio session and the engine.
+    ///
+    /// In the **app**, this must be called while it is in the foreground: iOS will not let a
+    /// suspended or background-launched app begin an audio session. That limitation is real
+    /// and still shapes `SessionHost`.
+    ///
+    /// It is **not** why Phase 3 made the keyboard go through the app — that was a separate
+    /// claim, "a keyboard extension cannot record", which was never tested and is false. A
+    /// keyboard extension with Full Access starts a session here directly, in response to a
+    /// tap, which is a foreground event by definition.
     public func startEngine() throws {
         guard !isEngineRunning else { return }
         guard Self.microphoneStatus() == .granted else { throw RecorderError.microphoneDenied }

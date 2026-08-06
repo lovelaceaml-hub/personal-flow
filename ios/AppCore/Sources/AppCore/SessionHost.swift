@@ -485,6 +485,10 @@ public final class SessionHost {
                 // the very recording already in flight.
                 if requestID == self.deliveringRequestID { continue }
                 if entry.attempts >= Self.maximumAttempts { continue }
+                // Claimed by the keyboard's own upload, in another process. `deliveringRequestID`
+                // only ever covered this app's in-flight send; the keyboard's needs a claim
+                // on disk, because there is no shared memory to check. (Phase 3B review.)
+                if entry.isClaimed() { continue }
 
                 let url = spool.audioURL(for: requestID)
                 guard let audio = try? Data(contentsOf: url) else {

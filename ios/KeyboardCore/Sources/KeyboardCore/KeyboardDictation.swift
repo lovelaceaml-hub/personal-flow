@@ -29,13 +29,9 @@ import PersonalFlowContracts
 @Observable
 public final class KeyboardDictation {
 
-    /// The absolute ceiling on one recording. The daemon refuses longer audio anyway, and
-    /// the cap *delivers* what was captured rather than throwing it away.
-    public static let maximumSeconds: Double = 240
-
-    /// Below this, there is nothing to transcribe and the daemon would only answer with an
-    /// error. Saying so immediately is faster and truer than a round trip.
-    public static let minimumSeconds: Double = 0.35
+    /// See `DictationLimits` — the numbers live there so the Mac can test them.
+    public static let maximumSeconds = DictationLimits.maximumRecordingSeconds
+    public static let minimumSeconds = DictationLimits.minimumRecordingSeconds
 
     public enum Phase: Equatable, Sendable {
         case idle
@@ -52,9 +48,10 @@ public final class KeyboardDictation {
         public struct Ready: Equatable, Sendable {
             public let text: String
             public let isPolished: Bool
-            /// False when the document moved while he was speaking — then the text is
-            /// offered on a button instead of typed straight in.
-            public let mayAutoInsert: Bool
+            /// False when the document moved while he was speaking, or when an auto-insert
+            /// was attempted and could not be performed — then the text is offered on a
+            /// button instead of typed straight in.
+            public var mayAutoInsert: Bool
         }
 
         public var isBusy: Bool {
@@ -62,6 +59,11 @@ public final class KeyboardDictation {
             case .preparing, .recording, .uploading: return true
             default: return false
             }
+        }
+
+        public var isUploading: Bool {
+            if case .uploading = self { return true }
+            return false
         }
     }
 
@@ -112,6 +114,9 @@ public final class KeyboardDictation {
     private let spool: DictationSpool?
     private let recorder: DictationRecorder
     private var ticker: Timer?
+    /// Set by `cancel()`. The only way to stop `start()`'s async Task, which can be
+    /// suspended on a permission prompt when the keyboard is dismissed.
+    private var cancelRequested = false
     private var activeRequestID: UUID?
     private var revisionAtStart = 0
     /// Supplied by the view controller: bumped whenever the field or the cursor moves.
@@ -162,6 +167,18 @@ public final class KeyboardDictation {
         // back, switch keyboards away and back again, then it works".
         if blocker == .notPaired, credentials.token != nil { blocker = nil }
         guard allowsDictation, let spool else { return }
+
+        // Refuse BEFORE recording, not after. The old code let him tap Start, say a whole
+        // sentence and tap Done, and only then discover there was no token to send it with.
+        // Finding out at the end is worse than finding out at the start in every way.
+        // (Found by the Phase 3B review.)
+        guard credentials.token != nil else {
+            blocker = .notPaired
+            phase = .failed(message: Blocker.notPaired.message, keptForRetry: false)
+            return
+        }
+
+        cancelRequested = false
         phase = .preparing
         revisionAtStart = documentRevision()
 
@@ -178,6 +195,17 @@ public final class KeyboardDictation {
                 return
             }
             blocker = blocker == .microphoneDenied ? nil : blocker
+
+            // The keyboard can be dismissed WHILE this Task is suspended, and the window is
+            // not theoretical — it is exactly when the system microphone alert is on screen
+            // the first time. Without this check the engine would start on an off-screen
+            // keyboard with no control to stop it, hold the microphone (and the orange
+            // indicator) until the cap fired, and then upload four minutes of whatever the
+            // room was doing. (Found by the Phase 3B review.)
+            guard !cancelRequested else {
+                phase = .idle
+                return
+            }
 
             let requestID = UUID()
             do {
@@ -247,18 +275,46 @@ public final class KeyboardDictation {
     }
 
     public func cancel() {
+        cancelRequested = true
         stopTicking()
         if recorder.isRecording { recorder.cancelRecording() }
         recorder.stopEngine()
-        if let spool, let requestID = activeRequestID { spool.complete(requestID) }
+        // Only a recording that never became a request is deleted here. Once `finish()` has
+        // spooled it, `activeRequestID` still points at it during the upload — and that one
+        // must survive, so `cancel()` is never called from the uploading phase.
+        if let spool, let requestID = activeRequestID, !phase.isUploading { spool.complete(requestID) }
         activeRequestID = nil
         phase = .idle
+    }
+
+    /// Called when the keyboard leaves the screen. Anything holding the microphone is
+    /// stopped; an upload already in flight is left alone, because its audio is spooled and
+    /// its answer is still worth having.
+    public func stopIfCapturing() {
+        switch phase {
+        case .preparing, .recording: cancel()
+        default: break
+        }
     }
 
     /// Called by the view once the text has been put in the document (or thrown away).
     public func clearResult() {
         activeRequestID = nil
         phase = .idle
+    }
+
+    /// The view tried to auto-insert and the document would not take it — no live input
+    /// session, because the keyboard had left the screen by the time the Mac answered.
+    ///
+    /// The text must NOT be dropped and must NOT be described as inserted. Downgrading to
+    /// the Insert button is the only honest state: it is the same thing shown when the
+    /// cursor moved mid-dictation, and it gives him a control that puts the words where he
+    /// wants them. Before this, the status line said "Inserted", no button appeared, and
+    /// the only enabled control discarded the dictation. (Found by the Phase 3B review.)
+    public func demoteToManualInsert() {
+        guard case .ready(var ready) = phase, ready.mayAutoInsert else { return }
+        ready.mayAutoInsert = false
+        phase = .ready(ready)
     }
 
     // MARK: - Upload
@@ -270,6 +326,12 @@ public final class KeyboardDictation {
             activeRequestID = nil
             return
         }
+        // Claim it before the POST. The app drains this same directory, and "tap Done, then
+        // open Personal Flow to watch it land" is the most natural thing in the world —
+        // which used to fire the app's retry sweep at the very request already in flight,
+        // race two POSTs for one `request_id`, and produce a spurious failure on the happy
+        // path. (Found by the Phase 3B review.)
+        spool.beginAttempt(request.requestID)
         let spooled = spool.entry(for: request.requestID) ?? SpooledDictation(request: request)
 
         do {
@@ -285,20 +347,21 @@ public final class KeyboardDictation {
             ))
             memory = .current()
         } catch let error as DictateError {
+            // **The recording is NEVER deleted here, whatever the error says.** It used to
+            // be deleted for any `retryable == false` code, which meant a revoked token —
+            // fixable in seconds by re-pairing — destroyed his words, and so did
+            // `audio_too_long`. `SessionHost` has never deleted on a refusal; the two sides
+            // now agree, and `docs/CONTRACTS.md`'s "no dictation is ever lost" is true
+            // again. What a permanently-refused recording gets instead is the app's attempt
+            // counter, its "the Mac keeps refusing these" line, and the 14-day sweep.
+            // (Found by the Phase 3B review.)
             spool.recordAttempt(request.requestID, errorCode: error.code)
-            if error.retryable {
-                // Left in the shared spool on purpose. The app drains it — that is the half
-                // of the old guardrail that survives — so this is "not lost", not "failed".
-                DarwinNotification.envelopeUpdated.post()
-                phase = .failed(
-                    message: shortMessage(for: error) + " — saved, Personal Flow will send it",
-                    keptForRetry: true
-                )
-            } else {
-                spool.complete(request.requestID)
-                if error.code == "unauthorized" { blocker = .notPaired }
-                phase = .failed(message: shortMessage(for: error), keptForRetry: false)
-            }
+            DarwinNotification.envelopeUpdated.post()
+            if error.code == "unauthorized" { blocker = .notPaired }
+            phase = .failed(
+                message: shortMessage(for: error) + " — saved, Personal Flow will send it",
+                keptForRetry: true
+            )
         } catch {
             spool.recordAttempt(request.requestID, errorCode: "invalid_response")
             phase = .failed(message: "The Mac's answer could not be read — saved", keptForRetry: true)

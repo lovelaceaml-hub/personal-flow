@@ -98,7 +98,9 @@ public struct ConsoleClient: Sendable {
     // MARK: - Reads
 
     public func history(limit: Int = 100) async throws -> [HistoryItem] {
-        try await get(Items<HistoryItem>.self, path: "api/history?limit=\(limit)").items
+        // `query:`, not a `?` inside the path — `appendingPathComponent` would escape it to
+        // `%3F` and every load of the Home tab would 404. (Found by the Phase 3B review.)
+        try await get(Items<HistoryItem>.self, path: "api/history", query: ["limit": String(limit)]).items
     }
 
     public func vocabulary() async throws -> [VocabularyItem] {
@@ -143,9 +145,9 @@ public struct ConsoleClient: Sendable {
 
     // MARK: - Plumbing
 
-    private func request(path: String, method: String) throws -> URLRequest {
+    private func request(path: String, method: String, query: [String: String] = [:]) throws -> URLRequest {
         guard let token = credentials.token else { throw DictateError.notPaired }
-        var request = URLRequest(url: credentials.endpoint.url(path: path))
+        var request = URLRequest(url: credentials.endpoint.url(path: path, query: query))
         request.httpMethod = method
         request.timeoutInterval = 20
         // Header, never a URL parameter. docs/CONTRACTS.md: "Tokens NEVER appear in URLs".
@@ -153,8 +155,8 @@ public struct ConsoleClient: Sendable {
         return request
     }
 
-    private func get<T: Decodable>(_ type: T.Type, path: String) async throws -> T {
-        let (data, http) = try await perform(try request(path: path, method: "GET"))
+    private func get<T: Decodable>(_ type: T.Type, path: String, query: [String: String] = [:]) async throws -> T {
+        let (data, http) = try await perform(try request(path: path, method: "GET", query: query))
         try check(http, data: data)
         do {
             return try JSONDecoder().decode(type, from: data)
