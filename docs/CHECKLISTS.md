@@ -65,6 +65,63 @@ Use it as your daily driver for **one good week** alongside Wispr Flow (Wispr st
 Fn key, Personal Flow owns Right Command). After that week, Phase 5 does the switchover
 checklist and cancels the subscription.
 
+## Phase 2 — Anthony's phone setup (about 6 minutes, all on the iPhone)
+
+Everything on the Mac side is already done and verified: the daemon is shared with your
+tailnet on port 8444, and pairing, snippets and quick-learn are all live. This is the part
+only you can do.
+
+### 1. Open the page on your iPhone (2 minutes)
+- [ ] On the Mac, open [http://127.0.0.1:8825](http://127.0.0.1:8825) → **Phone**. The green
+      box shows the exact address.
+- [ ] On the iPhone, open **Safari** and type that address:
+      **`https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone`**
+      (Tailscale has to be on — it usually is. There is no shorter address: the security
+      certificate is issued for that full name.)
+- [ ] You should see **"Pair this phone"**. If Safari says it cannot connect, check that
+      Tailscale is on, then run `scripts/serve-phone.sh` on the Mac.
+
+### 2. Pair it (1 minute)
+- [ ] On the Mac: **Phone** tab → **Show pairing code**. Six big digits appear.
+- [ ] Type them on the iPhone, name the phone, tap **Pair**.
+- [ ] The Mac's "Paired phones" list should show it within a few seconds.
+- [ ] The code expires in 10 minutes and works once. If you miss it, tap **New code**.
+
+### 3. Add it to your Home Screen (1 minute)
+- [ ] In Safari, tap the **Share** button → **Add to Home Screen** → **Add**.
+- [ ] Open it from the Home Screen. It should fill the screen with no Safari chrome.
+
+### 4. Dictate (1 minute)
+- [ ] Tap the blue microphone. Safari asks for the microphone the first time — **Allow**.
+- [ ] Say a sentence or two, then tap again to stop.
+- [ ] The text appears, already cleaned up, and is copied for you. Tap **Copy** if the
+      automatic copy did not take (Safari sometimes only allows it from a tap).
+- [ ] Paste it somewhere to confirm.
+
+### 5. The "Flow Dictate" Shortcut (1 minute)
+This is only a fast way to open the page — it holds **no key and no token**, so it is safe
+to have on a Lock Screen or the Action Button.
+- [ ] Open **Shortcuts** → **+** → search for **Open URLs** → add it.
+- [ ] Paste: `https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone`
+- [ ] Rename the shortcut **Flow Dictate**, then **Done**.
+- [ ] Optional: Settings → Action Button → Shortcut → Flow Dictate. Or add it to the Lock
+      Screen, or say "Hey Siri, Flow Dictate".
+
+### 6. Try the two new things (any time, on either device)
+- [ ] **Snippets** tab on the Mac: add `insert my signature` → your name and church. Then
+      dictate a sentence ending in "insert my signature" and watch it expand exactly as
+      typed.
+- [ ] **It misheard this** on any History row (or **Fix a word** on the phone): type what it
+      heard and what you meant. The next dictation gets it right.
+
+### If something goes wrong
+- **"This phone is not paired any more."** — the Mac unpaired it, or you tapped Unpair.
+  Get a new code from the Mac.
+- **The page will not load** — Tailscale off on either device, the Mac asleep (it is set
+  never to sleep), or the daemon down. `scripts/smoke.sh` on the Mac tells you which.
+- **Recording does nothing** — Safari's microphone permission. Settings → Safari →
+  Microphone, or the **aA** menu in the address bar → Website Settings.
+
 ## Phase 0B — iPhone feasibility gates
 
 **CLOSED 2026-08-05. All 8 gates PASS on Anthony's iPhone 16 Pro Max.** Full evidence: `spikes/phase0b-evidence/README.md`. Kept below as the reference procedure for future re-verification (e.g. the 7-day profile reset check, or re-running after a phase change).

@@ -71,10 +71,23 @@ Claude**.
 > this Mac, and only when you press it. It adds a new version — it never replaces the
 > original or the raw.
 
+Each row also has **It misheard this**. Tap it, type what it heard and what you meant, and
+that correction goes straight into the Dictionary — the next dictation gets it right. If
+you select the wrong words in the text first, they are filled in for you.
+
 **Dictionary** — words the transcriber keeps getting wrong. Type what it hears on the left
 and what you meant on the right. Good first entries: `anse hong` → `Ahnsahnghong`,
 `optimal medicine` → `OptimuMedicine`, `zion` → `Zion`. These are applied exactly, whether
 or not the AI cleanup runs.
+
+**Snippets** — say a phrase, get a block of text. Add `insert my signature` → your name and
+church, and every time you say those words while dictating, the saved text appears in full.
+
+> Snippets are inserted **exactly as you typed them** — the AI cleanup never sees them, so
+> an address, a signature or a set of numbers cannot be reworded. Pick a trigger phrase you
+> would not say by accident: "insert my signature" is safe, "my email" is not.
+
+**Phone** — see the next section.
 
 **Settings** — the ones worth knowing:
 
@@ -85,6 +98,34 @@ or not the AI cleanup runs.
 | Keep history for | 7 days / 30 days / 3 months / forever. Default 30 days |
 | Speech model | Switch to `whisper-turbo` if you dictate somewhere noisy — it handles background noise far better |
 | Longest recording | Default 4 minutes |
+
+---
+
+## Dictating from your iPhone
+
+Open **[https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone)**
+on the phone. Tap the big microphone, speak, tap again. The text comes back cleaned up and
+is copied ready to paste.
+
+Your phone is talking to **this Mac**, over Tailscale, on your own private network. Nothing
+is published to the internet, and your voice still never leaves your own hardware — the
+Mac does all the transcription, exactly as it does for the keyboard.
+
+**First time only** (about 6 minutes — the full steps are in
+[Checklists](CHECKLISTS.md#phase-2--anthonys-phone-setup-about-6-minutes-all-on-the-iphone)):
+
+1. On the Mac: **Phone** tab → **Show pairing code**.
+2. On the iPhone: open the address above, type the six digits, tap **Pair**.
+3. Safari → **Share** → **Add to Home Screen**, so it opens like an app.
+
+The code works once and expires in ten minutes. The phone remembers its key afterwards; the
+Mac's **Phone** tab lists every paired phone and **Unpair** cuts one off immediately.
+
+On the phone you also get **Fix a word** (the same one-tap dictionary correction) and a
+**Recent** list you can copy from.
+
+Two honest limits: the Mac has to be awake — yours never sleeps — and Tailscale has to be
+on. If the page will not load, that is almost always which one is off.
 
 ---
 
@@ -112,10 +153,23 @@ your clipboard instead — paste it yourself when it is safe.
 **It was noisy and the transcript is nonsense.** Switch the speech model to `whisper-turbo`
 in Settings. It is slower but far better with background noise.
 
+**The phone says "This phone is not paired any more."** Someone tapped Unpair, or you did.
+Get a fresh code from the Mac's **Phone** tab.
+
+**The phone page will not load at all.** Tailscale is off on the phone or the Mac, or the
+Mac is off. If Tailscale is fine, run this on the Mac and read the last two lines:
+
+```bash
+bash /Users/anthony/Projects/personal-flow/scripts/serve-phone.sh
+```
+
+**A snippet did not expand.** The cleanup occasionally rewords the trigger phrase before the
+snippet can fire. Say the trigger as its own short sentence, or pick a more distinctive one.
+
 ---
 
 ## Not built yet
 
-The iPhone keyboard, the phone recording page, voice snippets, one-tap dictionary
-corrections from History, and Command Mode (select text, speak an instruction, have it
-rewritten) are Phases 2 to 4.
+The iPhone **keyboard** (dictating straight into any app without copying and pasting) is
+Phase 3, and **Command Mode** — select text, hold a second key, speak an instruction, and
+have it rewritten in place — is Phase 4.

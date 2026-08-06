@@ -26,8 +26,10 @@ The cross-language canon. Python (pydantic), the Mac app, and the iOS targets al
 - `POST /api/dictations/{request_id}/cancel`
 - `POST /api/repolish` — `{history_id, engine:"claude"}` → new history VARIANT; never overwrites raw/local/delivered text. The only cloud path, always explicit.
 - `POST /api/command` (Phase 4) — `{request_id, instruction_text | instruction_audio, selection_text}` → `{rewritten_text}`; long tier; hard token cap; original selection stored to history first.
-- `POST /api/vocabulary/quick-learn` — `{history_id, wrong, correct}` → vocabulary pair.
-- Snippets CRUD — `{trigger_phrase, expansion, enabled}`; deterministic post-process expansion.
+- `POST /api/vocabulary/quick-learn` — `{history_id, wrong, correct}` → vocabulary pair. **Built Phase 2.** The pair is written into *that dictation's* `profile_id`, not the default, so a correction learned from church dictation stays in the church profile. Rejects a blank half, `wrong == correct` (case-insensitively), and an unknown `history_id` (404).
+- Snippets CRUD — `{trigger_phrase, expansion, enabled}`; deterministic post-process expansion. **Built Phase 2** as `GET/POST /api/snippets`, `DELETE /api/snippets/{id}`, with an additive `profile_id` (default `general`), matching vocabulary. POST upserts on `(profile_id, trigger_phrase)`. **Expansion runs LAST, after polish, on both the raw-fallback and polished paths** — the local model never sees a saved expansion, so an address or signature is inserted exactly as typed. The cost, recorded deliberately: a polish that paraphrases the trigger phrase away loses the expansion (a visible non-event he can repeat), which is preferable to a silently reworded signature.
+- **Pairing (Phase 2, additive).** `POST /api/pairing/claim` — `{code, device_name}` → `{token, device_id, device_name}`. **The only unauthenticated route in the product**, because a phone that has not paired has nothing to authenticate with; it is reachable only from the tailnet, the code is single-use and expires in 10 minutes, and wrong guesses are throttled at 10/minute. Everything else in this family is **loopback-only** (a request carrying `X-Forwarded-For` gets 401): `GET /api/pairing` → `{code, devices, serve}`, `POST /api/pairing/code` (issues, replacing any outstanding one), `DELETE /api/pairing/code`, `DELETE /api/devices/{id}`. Device listings never contain a token or a token hash.
+- `GET /phone` — the phone recording page. Served without a token, deliberately and necessarily; it carries none of Anthony's data.
 - `GET /api/health` — resolved model revisions (must match the code registry), absolute ffmpeg path (must exist), queue depth, uptime.
 - History / settings / vocabulary CRUD; `GET /api/phone-status` (re-sign agent reports here).
 
@@ -42,6 +44,8 @@ Body always: `{"error": {"code", "message", "request_id", "retryable", "user_act
 | service | `daemon_unreachable`, `model_missing`, `ffmpeg_missing`, `asr_failure`, `polish_failed`, `polish_timeout`, `worker_crashed`, `out_of_memory`, `busy_timeout`, `invalid_response` |
 | lifecycle | `cancelled`, `stale_request`, `queue_expired`, `session_dead`, `network_unreachable`, `secure_input_active`, `pasteboard_changed` |
 | auth/signing | `unauthorized`, `pairing_expired`, `profile_expiring`, `profile_expired`, `install_failed` |
+
+**ASR stage result (internal, additive in Phase 2).** The ASR job's result payload gained `polish_input` alongside `fallback_text`. `polish_input` is the vocabulary + newline-command text — what the polish model is given. `fallback_text` is that plus snippet expansions — what the client pastes when polish is skipped. A result without `polish_input` (a job row written before Phase 2) falls back to `fallback_text`.
 
 `invalid_response` is **client-generated only** (added Phase 1, additive): it names the "200 with an unparseable body" case that the rule below requires clients to handle. The daemon never sends it. A hard client timeout is reported as `busy_timeout`.
 

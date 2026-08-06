@@ -17,4 +17,20 @@
 - Settings keys for the paste-last binding and the hold/tap thresholds — Phase 1 bakes them
   into `HotkeyBindings`/`DictationTiming` constants; `hotkey` is the only binding in settings.
 - A dedicated error code for a hard client timeout (Phase 1 reuses `busy_timeout`).
+- **A QR code for pairing** (Phase 2). Typing `https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone`
+  on a phone is the clumsiest 30 seconds in the whole product, and it is a once-ever cost.
+  A QR would fix it, but a hand-rolled encoder cannot be verified without scanning it with
+  his actual phone, and a silently wrong QR is worse than typing. Revisit if he ever has to
+  re-pair often.
+- **The phone's token lives in `localStorage`, not the iOS Keychain** (Phase 2). The
+  contract says Keychain, and the Phase 3 native app will use it; a web page has no access
+  to the Keychain, so the browser's own storage is the only option there. It is per-origin,
+  per-device, and cleared by "Unpair this phone".
+- **A snippet whose trigger the polish paraphrases away does not expand** (Phase 2). Snippets
+  deliberately expand after polish so the model never rewrites saved text; the trade is that
+  the model can occasionally reword the trigger phrase out of existence. Not seen on the
+  measured fixtures. If it ever bites, the fix is to expand into a placeholder before polish
+  and swap it back afterwards — more machinery than the problem currently deserves.
+- **Phone-side "paste last dictation"** — `GET /api/history/last` exists and the phone shows
+  a Recent list, but there is no one-tap "give me the last one" on the Lock Screen.
 - Automatic noisy-environment nudge toward the whisper ASR fallback (parakeet-v3 measured 33% word-overlap on a real noisy clip vs whisper-turbo's 100%; the manual toggle already covers this, an automatic nudge is a nice-to-have) — see `bench/RESULTS-0A.md` real-voice section.

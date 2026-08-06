@@ -2,9 +2,10 @@
 
 ## Quick links
 
-- **Website:** **LIVE on this Mac** — history, dictionary and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
+- **Website:** **LIVE on this Mac** — history, dictionary, snippets, phone pairing and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
 - **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
-- **Status:** **Working on the Mac and in daily use** — Phase 1 closed 2026-08-06, walkthrough passed in all five apps. Next: Phase 2 (iPhone dictation over Tailscale)
+- **iPhone:** [https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone) — tap, speak, tap; pair it once from the Phone tab (tailnet only, needs Tailscale on)
+- **Status:** **Working on the Mac and from the iPhone browser** — Phase 2 built and verified 2026-08-06 (pairing, phone page, voice snippets, one-tap dictionary corrections). Waiting on Anthony's ~6-minute phone setup ([Checklists](docs/CHECKLISTS.md#phase-2--anthonys-phone-setup-about-6-minutes-all-on-the-iphone)). Next: Phase 3 (the real iPhone keyboard)
 - **Docs:**
   - [User Manual](docs/USER-MANUAL.md) — how to use it
   - [Setup Guide](docs/SETUP-GUIDE.md) — how to install or run it

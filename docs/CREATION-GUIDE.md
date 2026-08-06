@@ -46,3 +46,37 @@ Latency evidence: `bench/results-phase1.json` — warm end-to-end 885 ms (short)
 Chosen model pins: see `daemon/app/models.py` (parakeet-v3 primary ASR, whisper-turbo fallback, qwen-short/qwen-long polish tiers — SHAs pinned in code, never in settings).
 
 Permanent fixtures for Phase 1 tests: `daemon/tests/fixtures/audio/*.wav` (real voice, Anthony, 2026-08-05) + `manifest.json` (reference transcripts).
+
+## Phase 2 — the two decisions that shaped the phone
+
+**1. The door is the design.** The phone reaches the daemon through `tailscale serve`, which
+means the daemon never binds anything but loopback and nothing is published to the internet.
+Everything else follows from taking that door seriously: a request carrying `X-Forwarded-For`
+came from off-machine and needs a device token; the routes that *hand out* authority (issue a
+pairing code, unpair a device) refuse anything that did not come from loopback, so a stolen
+phone token cannot mint a second token or unpair his other devices; and the one route that
+cannot require a token — `POST /api/pairing/claim`, because a phone has nothing to
+authenticate with yet — is protected by being single-use, ten minutes long, and throttled at
+ten wrong guesses a minute.
+
+The pairing code is stored in the clear on purpose. Six digits would fall to a hash in
+milliseconds, so hashing it would buy nothing and cost the ability to redisplay the code
+after a page refresh. What actually protects it is written above.
+
+**2. Saved text must not pass through a language model.** A voice snippet is exact text —
+a signature, an address, a set of numbers. Anthony typed it because he wants those
+characters. So expansion happens *after* the polish, on both the fast raw path and the
+polished path, and the transcription stage now emits two texts: `polish_input` for the model
+and `fallback_text` (with expansions) for the client. A test asserts that what the polish
+stage received never contains an expansion.
+
+That ordering has a cost, and it is the honest one: if the polish rewords the trigger phrase
+before the expansion can fire, the snippet does not expand. A missing expansion is a visible
+non-event he can repeat. A silently reworded signature is not.
+
+The same instinct as Phase 1's third decision, one level up: structure the model cannot see
+is structure it cannot destroy.
+
+Latency evidence: a real AAC/m4a dictation from the phone, through the tailnet proxy, warm:
+**1917 ms** total (1238 ASR, 674 polish). Cold, straight after a daemon restart: 14926 ms —
+which is the restart budget, not the per-dictation gate.

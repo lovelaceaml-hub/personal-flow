@@ -13,8 +13,11 @@ full paths so it can be pasted anywhere.
 | Menu-bar app | `/Applications/Personal Flow.app` | The hotkey, the microphone, the typing |
 | Your data | `~/.personal-flow/` | History database, logs, in-flight recordings |
 | Models | Hugging Face cache | ~7.6 GB, pinned to exact revisions |
+| Phone access | `tailscale serve --https=8444` → `127.0.0.1:8825` | Lets the iPhone reach the service over the tailnet |
 
-Nothing runs as root. Nothing listens on the network — the service binds `127.0.0.1` only.
+Nothing runs as root. **The service still binds `127.0.0.1` only** — Tailscale terminates
+the connection on your private network and forwards it to loopback, so nothing is exposed
+to the internet, and every phone request needs a device token.
 
 ---
 
@@ -43,6 +46,20 @@ bash /Users/anthony/Projects/personal-flow/scripts/build-macapp.sh
 - **Notifications** — optional; used to tell you when a password field blocked a paste.
 
 **4. Start at login.** Use the menu-bar icon's "Start at login" toggle.
+
+**5. Phone access** (only needed once, or if it ever stops working).
+
+```bash
+bash /Users/anthony/Projects/personal-flow/scripts/serve-phone.sh
+```
+
+It refuses to touch port 8444 if another project is already using it, and it prints the
+exact address to open on the iPhone. To stop sharing:
+`bash /Users/anthony/Projects/personal-flow/scripts/serve-phone.sh --off`
+
+Then pair the phone: Mac → [http://127.0.0.1:8825](http://127.0.0.1:8825) → **Phone** →
+**Show pairing code**, and type the six digits on the phone. Full steps in
+[CHECKLISTS.md](CHECKLISTS.md#phase-2--anthonys-phone-setup-about-6-minutes-all-on-the-iphone).
 
 ---
 
@@ -93,6 +110,19 @@ tccutil reset Microphone com.anthony.personal-flow-menubar
 ```bash
 bash /Users/anthony/Projects/personal-flow/scripts/fetch-models.sh
 ```
+
+**The phone can't reach the Mac.** Check Tailscale is on and running on both devices, then:
+
+```bash
+bash /Users/anthony/Projects/personal-flow/scripts/serve-phone.sh
+```
+
+It prints the real address, and `smoke.sh` checks the same thing every session (it verifies
+the page answers over the tailnet *and* that the door is still shut without a token).
+
+**The phone shows an old version of the page.** It should not — the daemon now tells the
+browser to revalidate. If it happens anyway, on the iPhone: Settings → Apps → Safari →
+Clear History and Website Data, then reopen the page and pair again.
 
 ---
 

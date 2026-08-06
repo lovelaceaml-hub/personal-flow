@@ -1,231 +1,193 @@
-# HANDOFF — state as of Phase 1 CLOSE (2026-08-06)
+# HANDOFF — state as of Phase 2 build complete (2026-08-06)
 
-**Phase 1 is CLOSED.** Dictation works end to end on the Mac and Anthony's walkthrough
-passed in his own five apps, including the password-field drill. Phase 2 starts in a fresh
-chat.
+**Phases 0A, 0B and 1 are closed and tagged. Phase 2 is built and verified end to end over
+the real tailnet.** Dictation works on the Mac (hold Right Command) and from the iPhone
+browser. The one thing outstanding is Anthony's own ~6-minute phone setup
+(`docs/CHECKLISTS.md` → "Phase 2"), which is what closes the phase formally. Phase 3 starts
+in a fresh chat.
 
-**Anthony is now using this daily.** Anything that breaks the Mac dictation path breaks his
-actual workflow — run `scripts/smoke.sh` before touching code, and `mac-app/` is read-only
-for Phase 2.
+**Anthony is using this daily.** Anything that breaks the Mac dictation path breaks his
+actual workflow — run `scripts/smoke.sh` before touching code, and `mac-app/` is read-only.
 
 ## State of the machine
-- Repo at `~/Projects/personal-flow`, `main`, pushed, tagged **`phase-1-good`**.
+- Repo at `~/Projects/personal-flow`, `main`, pushed. Tags: `phase-0A-good`,
+  `phase-0B-good`, `phase-1-good`. Tag `phase-2-good` once Anthony has run the Phase 2
+  checklist.
 - **Start at Login is ON.** The daemon LaunchAgent also has `RunAtLoad`, so both halves come
   back by themselves after a reboot.
 - **Daemon installed and running**: LaunchAgent `com.anthony.personal-flow`, port 8825,
   data in `~/.personal-flow/`. Reinstall with `scripts/install-daemon.sh` (idempotent).
 - **Menu-bar app installed**: `/Applications/Personal Flow.app`, bundle id
   `com.anthony.personal-flow-menubar`, signed `Apple Development: alovelace144@gmail.com
-  (KV5DSY76JL)`, team `U68DJQ225F`.
+  (KV5DSY76JL)`, team `U68DJQ225F`. Microphone + Accessibility granted.
+- **NEW: the daemon is shared with the tailnet.** `tailscale serve --https=8444` →
+  `http://127.0.0.1:8825`, set up by `scripts/serve-phone.sh`, persistent across reboots
+  (`--bg` lives in tailscaled's state, not in this repo). Phone URL:
+  `https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone`. Undo with
+  `scripts/serve-phone.sh --off`.
 - **The Phase 0A spike app was moved to `~/.Trash`** — it carried the SAME bundle id as the
   real app, which confuses TCC. Rebuildable from `spikes/macspike` via
   `scripts/build-macspike.sh` if ever needed.
-- Accessibility + Microphone grants carried over from the spike (same bundle id, same
-  signing identity) — the event tap was created on first launch with no prompt.
 - Python venv `daemon/.venv` (3.13.12), pinned models, ffmpeg shim — unchanged from 0A.
-- iOS project and phone: unchanged from 0B. Profiles still expire **2026-08-12**.
-- Ports: 8825 = live daemon (launchd only), 8826 = dev + e2e. **8823 belongs to
-  personal-plaud — never touch it.**
+- iOS project and phone: unchanged from 0B. **Profiles expire 2026-08-12** — the open 0B
+  item (re-verify the 7-day reset) is now due.
+- Ports: 8825 = live daemon (launchd only), 8826 = dev + e2e, **8444 = tailscale serve**.
+  Other projects on this tailnet: 443 → personal-plaud (8823), 8443 → the-room (8091),
+  10000 → 3012. **Never touch 8823.** `serve-phone.sh` refuses to steal an occupied slot.
+- **No phones are paired right now.** Everything created during verification — the test
+  device, a test snippet, a test vocabulary entry and four test dictations — was removed
+  from the live database afterwards.
 
-## Verified working (Phase 1)
+## Verified working (Phase 2)
 
-**Warm end-to-end latency, real fixtures, live daemon** (`bench/bench_phase1.py`,
-results in `bench/results-phase1.json`):
+All of the below ran against the **real** `tailscale serve` proxy, not a simulated
+`X-Forwarded-For` header:
 
-| Fixture | ASR P50 | Polish P50 | TOTAL P50 | Polished | Gate |
-|---|---|---|---|---|---|
-| mac-short | 309 ms | 226 ms | **535 ms** | 5/5 | PASS (asr ≤1200, total ≤4000) |
-| mac-medium | 439 ms | 287 ms | **726 ms** | 5/5 | PASS (asr ≤2000, total ≤5000) |
+| Check | Result |
+|---|---|
+| `/phone` over the tailnet, no token | 200 (it has to load — that is where he types the code) |
+| `/api/history` over the tailnet, no token | 401 `unauthorized` |
+| Wrong pairing code | 401, and the real code survives the typo |
+| Correct code → token | 43-char token; only its SHA-256 is stored |
+| Same code a second time | 401 `pairing_expired` (single use) |
+| `/api/history` with the token | 200 |
+| Phone tries to mint a code / unpair a device | 401 (loopback-only) |
+| Real m4a dictation, `source=web`, `polish_deadline_ms=0` | polished text back, **1917 ms warm** (asr 1238, polish 674) |
+| Revoke the device, retry | 401 immediately |
 
-(An earlier run on a busier machine gave 885 ms and 2243 ms — also passing. The spread
-between those two runs is machine load, not code; see the measurement note below.)
+The first request after a daemon restart took 14926 ms (cold model load). **Compare cold
+against the restart budget, never against the warm gate.**
 
-Reproduce: `daemon/.venv/bin/python bench/bench_phase1.py --runs 5 --json`
+**Snippet expansion, live:** a snippet `budget numbers → "Q3 BUDGET PACK v4 (do not reword)"`
+turned a real dictation into *"So I was thinking we could meet on Wednesday to go over the
+Q3 BUDGET PACK v4 (do not reword)."* — the polished output carries the saved text
+**verbatim**, casing and parenthetical intact, because the model never saw it.
 
-**Tests:** 139 fast (model-free) + 16 slow (real inference on Anthony's own recorded voice)
-+ 69 Swift in `mac-app` + 22 Swift in the contracts/keyboard packages. All green.
+**Quick-learn, live:** a correction saved from the phone changed the very next dictation.
 
-**`scripts/e2e-launchagent.sh` — GREEN.** Under a real LaunchAgent on 8826: PID stable,
-health pins match the code registry, real dictation from WAV *and* m4a (proving the ffmpeg
-shim), token 401/200, `kill -9` → launchd restart → dictation still works → history
-survived, and no tracebacks. The privacy check greps the log for **every content word from
-the fixtures that run dictated** — a real check, but scoped to those fixtures, not a
-general proof that no transcript can ever be logged.
+**Tests:** 205 fast (model-free) + 16 slow (real inference) + 69 Swift in `mac-app` + 22
+Swift in the contracts/keyboard packages. All green. 48 of the fast tests are new:
+`test_snippets.py` (13), `test_pairing.py` (15), `test_phone_api.py` (20).
 
-**Quality, judged on real output, not vibes:**
-- `"Um, um so I was thinking we could uh meet on Tuesday. No wait, make that Wednesday to go
-  over the um the budget numbers."` → `"So I was thinking we could meet on Wednesday to go
-  over the budget numbers."` (self-correction resolved, fillers gone)
-- Spoken list → real numbered list.
-- Spoken "new line"/"new paragraph" → real breaks that survive the polish.
-- Re-polish with Claude verified working end to end (the only cloud path).
+**`scripts/e2e-launchagent.sh` — GREEN**, now including the whole pairing path, a phone
+dictation over the proxy, revocation biting immediately, and a check that **no device token
+or pairing code ever reaches the log**.
 
-## Six real defects found and fixed during Phase 1 — all worth knowing
+**`scripts/smoke.sh`** gained the phone-door check: the page must answer over the tailnet
+*and* the API must still refuse a request with no token. Both halves fail loudly.
 
-1. **A truncated WAV reached the model unchecked.** A recording cut short by a crash keeps a
-   valid-looking header advertising frames that were never written, so every validation
-   passed. `audio.py:is_target_wav` now verifies the promised bytes exist; a short file is
-   routed through ffmpeg, which salvages the intact audio rather than losing the dictation.
-2. **An identity few-shot taught the model to parrot it.** The polish prompt had an example
-   whose output equalled its input (`"First point.\nSecond point."`). qwen2.5-1.5b then
-   answered that string to *every* request — deterministically, on real dictations. **Never
-   put an identity mapping in a few-shot for a small model.**
-3. **The model flattened line breaks no matter what the prompt said.** Instruction plus
-   worked example did not hold. Blocks are now polished independently and the separators
-   re-joined by code (`consumer.py:_polish_preserving_breaks`), so the model never sees the
-   structure it was destroying.
-4. **A NameError in the live polish path.** Survived the unit tests because `test_api.py`
-   substitutes a stub consumer, so the real `Consumer._run_polish` had no coverage.
-   `tests/test_consumer.py` now drives the actual consumer with a fake worker.
-5. **A job was marked done before its variant was written.** A client polling on "done"
-   could read an incomplete record. Both stages now write history first and compensate if
-   the job turns out to have been cancelled.
-6. **`claude -p` cannot find its credentials without `USER` in the environment.** It answers
-   *"Not logged in · Please run /login"* under a stripped env even when the same command
-   works in a shell. `HOME` alone is not enough. Bisected; fixed in `consumer.py`.
+## How the Phase 2 pieces actually work
 
-## Nine more defects found by the independent reviewer — all fixed
+**Pairing (`daemon/app/pairing.py`).** Six-digit code, ten-minute life, single use, at most
+one outstanding (issuing a new one deletes the old), row deleted on claim or expiry. Ten
+failed claims in a minute closes the door for the rest of that minute — including for the
+correct code, because the limit belongs to the endpoint, not to knowing the answer. The
+token is returned exactly once; only `sha256(token)` is stored. `POST /api/pairing/claim` is
+the only unauthenticated route in the product and CONTRACTS.md says so out loud. Everything
+else in the family is loopback-only, so a stolen phone token cannot mint another token or
+unpair his other devices.
 
-A fresh reviewer with a different rubric (data loss, concurrency, privacy, honesty of
-claims) read the whole diff. It found things the builder's own tests did not:
+**The code is stored in the clear, deliberately.** Six digits would fall to a hash in
+milliseconds, and storing it plainly lets the settings page redisplay it after a refresh.
+What protects pairing is the short life, the single use, tailnet-only reachability, and the
+throttle.
 
-1. **Transcripts survived deletion and retention.** `jobs.input_ref` and `jobs.result_json`
-   hold the dictation text inline, and nothing ever deleted a job row. Pressing **Delete**
-   in the web UI, and the 30-day retention pass, both left the text in the database —
-   verified against the live DB (87 job rows for 42 dictations). Deletion and retention now
-   purge job rows, and finished jobs are purged on a 60-second cycle regardless.
-2. **`history_enabled` was a dead switch.** The UI offered "Keep history", saved it, and
-   nothing read it. A privacy toggle that does nothing is worse than no toggle. Now wired:
-   with it off the dictation is still delivered, then the record, its variants and its job
-   rows are removed; already-stored history is never touched (decision log §7).
-3. **A polish that hit the token cap was pasted mid-sentence.** No completeness check
-   existed. The worker now reports `finish_reason`, and a truncated rewrite — or one that
-   lost more than half the words — falls back to the unpolished text.
-4. **The transcript was passed to `claude` in argv**, readable by any process via `ps`.
-   Now on stdin. (Found independently and fixed before the review landed.)
-5. **A dying polish worker's reader thread could poison its replacement's queue**, killing a
-   freshly loaded worker. The queue is now captured at spawn instead of read from `self`.
-6. **`wait_for_job` leaked a `threading.Event` on every missed deadline** — unbounded on a
-   Mac that never sleeps.
-7. **`/api/health` was not token-gated**, and Phase 2 puts a tailnet proxy in front of it.
-8. **Back-to-back dictations could restore the previous dictation as "his clipboard"** — the
-   second `deliver` snapshotted our own text while the first restore was still pending.
-   `Paster` now carries the real snapshot forward and supersedes the stale restore.
-9. Smaller: cancelling a delivered dictation rewrote its state; `polish_model` was set on a
-   dictation whose delivered text was unpolished (contradicting the contract);
-   `Worker.ensure` ignored the revision, so a pin bump would not force a reload.
+**Snippets expand LAST, after polish, on both paths.** `_run_asr` now produces two texts:
+`polish_input` (vocabulary + newline commands — what the model sees) and `fallback_text`
+(that plus expansions — what gets pasted if polish is skipped). `_run_polish` re-applies
+expansions to the model's output. A test asserts the polish stage's input never contains an
+expansion. The trade, recorded in `docs/DEFERRED.md`: a polish that paraphrases the trigger
+phrase away loses the expansion. That is a visible non-event he can repeat; a silently
+reworded signature would not be.
 
-Sixteen regression tests in `daemon/tests/test_review_fixes.py` pin all of it.
+**`daemon/app/tailnet.py` asks tailscale, it does not guess.** `tailscale serve status
+--json`, cached 20 s, never raising. A settings page that cannot reach the binary says so
+instead of printing a URL that does not work.
 
-**Two claims the reviewer called overstated, both now corrected:** the e2e privacy check
-greps a fixture-scoped word list rather than proving no transcript can ever be logged; and
-`/api/history/last` is NOT wired to the Mac app's paste-last (which replays an in-memory
-copy). Both docstrings and this file now say so.
+## Three defects found by using it, all fixed
+1. **`.hidden` had no CSS rule** outside `.panel`/`.toast`, so the pairing panel showed an
+   empty code box and a Cancel button with nothing to cancel. Anything the JS hides now
+   actually hides.
+2. **The ten-second history refresh wiped out a quick-learn form mid-typing** — the whole
+   card was replaced under him. The refresh now waits while a form is open.
+3. **`/static` was cacheable**, so a fix would reach the Mac immediately and the phone —
+   pinned to the Home Screen, living in Safari's cache — never. Assets now revalidate
+   (`Cache-Control: no-cache` plus the ETag StaticFiles already sends).
 
-The reviewer also confirmed as genuinely sound: the mlx-lm prompt-cache trimming (verified
-against the installed `mlx_lm/generate.py` in every termination branch), the `@Sendable`
-audio-tap handling, the write-then-succeed ordering, the variant cascade, the vocabulary
-pass's idempotence, `FlowLog`'s privacy-by-construction API, the web UI escaping, a clean
-`git ls-files`, and that the benchmark numbers match `bench/results-phase1.json` exactly.
-
-## The microphone bug (2026-08-05, after Phase 1 close) — read this before touching signing
-
-Symptom: the menu said the microphone was missing, and clicking through to System Settings
-showed **no Personal Flow row at all**, so there was nothing to switch on.
-
-**Cause: `--options runtime` (the hardened runtime) HARD-DENIES the microphone unless the
-app is signed with `com.apple.security.device.audio-input`.** The app was signed with the
-hardened runtime and no entitlements file. macOS therefore denied instantly — no prompt, no
-recorded decision — and **an app with no recorded decision is not listed in System
-Settings**. Both TCC databases were checked and held no microphone row for the bundle id.
-
-Accessibility was granted the whole time because it is not gated by that entitlement. One
-permission working while the other silently could not is the fingerprint of this bug.
-
-`scripts/build-macapp.sh` now writes an entitlements plist, signs with it, and **fails the
-build** if the entitlement is missing from the resulting signature. Re-signing did not
-change the designated requirement, so the existing Accessibility grant survived.
-
-A second, independent bug was fixed on the way (it would have bitten once the entitlement
-was in place): the app requested the microphone **at launch**, immediately behind the
-notifications prompt, from an `LSUIElement` agent that is not frontmost — macOS routinely
-defers or drops a prompt in that situation. The request now happens on the first dictation
-or on clicking the Microphone menu line, the app activates itself first, `AudioRecorder`
-refuses to record without a grant instead of capturing silence, and the menu shows the raw
-status (`never asked` / `denied` / `granted`).
-
-**Diagnostic recipe worth keeping.** Both TCC databases are readable without sudo:
-```
-sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" \
-  "select service, client, auth_value from access where client like '%personal-flow%';"
-sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" \
-  "select service, client, auth_value from access where client like '%personal-flow%';"
-```
-`auth_value` 2 = allowed, 0 = denied. **No row at all means macOS never got to ask** — look
-at entitlements and the hardened runtime, not at the permission UI.
+## One defect the smoke gate caught before Phase 2 started
+The consumer wrote a history variant **before** calling `queue.succeed()`, then deleted it
+again if the job turned out to have been cancelled. `succeed()` notifies waiters before that
+compensating delete runs, so a client could read a variant that was about to vanish — it
+surfaced as an intermittent test failure, not a theory. `succeed()` now takes a `publish`
+callback that runs inside its own transaction and only when the result is accepted, so
+acceptance and publication commit together. Writing the variant *after* `succeed()` would
+just restore the Phase 1 defect it was guarding against; one transaction has neither window.
+`History.add_variant`/`set_state` take an optional `conn` to make that possible.
 
 ## Gotchas for the next session
 
-All Phase 0A and 0B gotchas still apply. New ones:
+All Phase 0A/0B/1 gotchas still apply (the microphone entitlement, the TCC diagnostic
+recipe, `launchctl bootout` being asynchronous, `python -` and stdin, the prompt cache being
+load-bearing, MLX memory rules, model keys vs pins). New ones:
 
-- **`python -` reads its script from stdin, so it cannot also receive piped data there.**
-  `curl ... | python - <<'PY'` silently gets the wrong stdin. Use `python -c "$(cat <<'PY' ... PY
-  )"`. This bit three scripts.
-- **`launchctl bootout` is asynchronous.** Bootstrapping again too soon gives
-  `Bootstrap failed: 5: Input/output error`. Both install scripts now poll until the job
-  is really gone.
-- **The prompt cache is load-bearing for the deadline.** The system + few-shot prefix is
-  ~560 tokens and re-processing it cost 1–2 s of the 2.5 s budget. `polish_worker.py` keeps
-  an mlx-lm prompt cache across requests, trimming generated tokens off afterwards. A slow
-  test asserts the cached path produces **byte-identical** output to the uncached path —
-  keep that test; a mis-trimmed cache does not crash, it quietly produces different text.
-- **This machine is currently 2–4× slower than it was on 2026-07-29.** Re-running Phase 0A's
-  own `bench/bench_polish.py --model qwen25-1.5b` today gives long-transcript P50 6502 ms
-  where 0A recorded 1476 ms. Personal-plaud's daemon is resident on 8823 and the system has
-  swapped heavily (641k pageouts). **Compare against a fresh 0A bench run, not the committed
-  0A table, before concluding anything is a regression.**
-- **The MLX memory rules from 0A are enforced in code and must stay**: `mx.clear_cache()`
-  after every job, `mlx.core.get_active_memory()` for memory (RSS is blind to Metal).
-- **Model KEYS are settings; model PINS are code.** `settings.set("asr_primary", ...)`
-  rejects anything not in `app/models.py`. A test pins this.
+- **The slow test tier needs the venv on PATH.** `cd daemon && .venv/bin/python -m pytest -m slow`
+  fails with `ffmpeg_missing` on its own. Run it the way `scripts/verify.sh` does:
+  `HF_HUB_OFFLINE=1 PATH="$ROOT/daemon/.venv/bin:$PATH" .venv/bin/python -m pytest -q -m slow`.
+- **`tailscale serve status --json` shape.** `Web` is keyed `"host:port"` with
+  `Handlers["/"]["Proxy"]`. This build reports no `Self`/`CertDomains` key, so the hostname
+  comes from the matching `Web` key. Client 1.100.0 against daemon 1.102.2 warns about a
+  version mismatch on stderr and works fine.
+- **An auto-checkpoint can commit work in progress under its own message.** A commit called
+  "Work in progress: …" appeared mid-session and had to be squashed. Check `git log` before
+  writing a commit message, and `git show --stat HEAD` after.
+- **A second Claude session was live in this repo at the start of this one** (finishing the
+  Phase 1 walkthrough). If files change under you, check `git log` before assuming a bug.
+- **The in-app browser could not load the tailnet URL** (it timed out); `curl` from the same
+  Mac worked fine. Verify the phone path with `curl`, or on the phone itself.
+- MediaRecorder on iOS Safari produces `audio/mp4`; the page picks the mime type by feature
+  test and names the upload `.m4a` or `.webm` accordingly, which is what tells the daemon
+  how to decode it.
+- The phone's token lives in `localStorage`, not the iOS Keychain — a web page has no
+  Keychain access. Recorded in `docs/DEFERRED.md`; the Phase 3 native app will use it.
 
 ## Contracts
 
-`docs/CONTRACTS.md` v1, with two **additive** Phase 1 changes, both documented in the file:
-1. `invalid_response` added to the service family — client-generated only, for "200 with a
-   body the client cannot parse". The daemon never emits it. A hard client timeout is
-   reported as `busy_timeout`.
-2. The polish worker request gained an optional `vocabulary_hint` field.
+`docs/CONTRACTS.md` v1, with Phase 1's two additive changes and Phase 2's three, all
+additive and all documented in the file:
+1. `/api/vocabulary/quick-learn` and the snippets CRUD — both were already named in v1;
+   Phase 2 pins their exact behaviour (profile inheritance, upsert key, expand-after-polish).
+2. The pairing family (`/api/pairing`, `/api/pairing/code`, `/api/pairing/claim`,
+   `/api/devices/{id}`) and `GET /phone`, spelling out which routes are loopback-only and
+   which one is deliberately unauthenticated.
+3. The ASR result payload gained `polish_input` alongside `fallback_text`.
 
-Interpretations, not amendments:
-- `timings_ms` always carries five integers. A stage that did not run emits `0`, never
-  `null`. The Mac app decodes all five as required and a test pins it.
-- `error.request_id` is nullable in practice — a request rejected before parsing has no id
-  to echo.
+No frozen field changed meaning. The golden fixtures in `contracts/fixtures/` are untouched
+and all three runtimes still validate against them.
 
 ## Deviations from plan
-- **Voice snippets and dictionary quick-learn were NOT built.** The plan assigns both to
-  Phase 2; the Phase 1 web UI has manual dictionary CRUD only. Correct per the plan, noted
-  here because the Phase 1 bullet's "list auto-formatting" sits next to them.
-- The Mac app does not depend on `shared/PersonalFlowContracts`; the dictate types are
-  Mac/daemon-only and that package is App-Group/extension focused. Cost: the snake_case
-  coding convention is expressed twice. A future phase may consolidate.
-- `bench/bench_phase1.py` is new (the plan named no Phase 1 bench). It exists so the
-  latency claims above have a committed, re-runnable command.
+- The plan says the phone token lives in the iOS Keychain. The **web** page cannot; it uses
+  `localStorage`. The native app in Phase 3 will use the Keychain as specified.
+- The "Flow Dictate" Shortcut is documented as three steps Anthony performs in the Shortcuts
+  app rather than shipped as a file: a `.shortcut` cannot be generated reliably without
+  signing it through Apple's tooling, and the shortcut is deliberately trivial (Open URL, no
+  token). The checklist is the honest delivery.
+- `scripts/make-icon.py` and `daemon/web/icon-180.png` are new and unplanned: an
+  Add-to-Home-Screen page with no icon gets a screenshot of itself. The icon is generated by
+  a committed script so it is reproducible rather than an unexplained binary.
+- No QR code for the pairing URL — `docs/DEFERRED.md` explains why.
 
 ## Next phase entry
-- Current: **Phase 2 (phone web + token API + Shortcut + snippets + quick-learn)** in a
-  fresh chat.
-- **DO-NOT-TOUCH in Phase 2:** `mac-app/` is read-only. `contracts/` and `docs/CONTRACTS.md`
-  are frozen (additive only). `ios/PersonalFlow.xcodeproj/project.pbxproj` is frozen.
-- The device-token machinery Phase 2 needs already exists: the `devices` table, the
-  `X-Forwarded-For` + `X-Device-Token` check, and 401/200 e2e coverage. Phase 2 adds the
-  pairing UI, `phone.html`, and `tailscale serve --https=8444`.
+- Current: **Phase 3 (iPhone keyboard + container app)** in a fresh chat, using the
+  checkpoint ladder — no code for rung N+1 until rung N is verified on the physical phone.
+- **DO-NOT-TOUCH in Phase 3:** `mac-app/` is read-only. `daemon/` is read-only except where
+  the keyboard genuinely needs a new route — and that is a contract amendment, in the same
+  commit as the fixtures. `contracts/` and `docs/CONTRACTS.md` are additive-only.
+  `ios/PersonalFlow.xcodeproj/project.pbxproj` is frozen — logic goes in the local packages.
+- **Due now, from 0B:** re-verify the 7-day profile reset on or after **2026-08-12** with
+  `scripts/phone-gates.sh --reinstall`, and exercise the iPhone keyboard in Messages/Mail/a
+  third-party app.
 - **Hotkey pairing to respect in Phase 4:** paste-last is **double-tap Right Option**, and
   Command Mode is planned as **hold Right Option**. They coexist by construction
   (`DoubleTapDetector` refuses to treat a hold as the first tap) — do not re-bind blind.
-- Open item from 0B, now due: re-verify the 7-day profile reset on or after **2026-08-12**
-  with `scripts/phone-gates.sh --reinstall`.
-- Open item from 0B: exercise the iPhone keyboard in Messages/Mail/a third-party app.
-- **Anthony's hands-on for Phase 1:** the 5-app walkthrough + secure-field drill in
-  `docs/CHECKLISTS.md`. About 10 minutes. Nothing else is blocking.
+- **Anthony's hands-on for Phase 2:** the ~6-minute phone setup in `docs/CHECKLISTS.md`.
+  Nothing else is blocking.
