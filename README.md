@@ -13,6 +13,7 @@
   - [Creation Guide](docs/CREATION-GUIDE.md) — how it was built
   - [Handoff](docs/HANDOFF.md) — where the build is right now, read this first
   - [Checklists](docs/CHECKLISTS.md) — the hands-on steps for Anthony
+  - [Wispr gap analysis](docs/WISPR-GAP-ANALYSIS.md) — what the product we're replacing has that we don't, and what to do about it
   - [All documents →](docs/)
 
 Personal Flow is Anthony's private replacement for Wispr Flow: hold a key on the Mac (or use the iPhone keyboard), speak, and AI-polished text appears where the cursor is. Everything runs locally — speech never leaves his hardware except the explicit "Re-polish with Claude" button.

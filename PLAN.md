@@ -281,3 +281,33 @@ for *our* implementation, not the decision — the decision is made.
 needed), the phone web page, and the pairing model. `docs/CONTRACTS.md` gains the keyboard as a
 direct `/api/dictate` client; the App Group protocol stays for app-side dictation and for handing
 failed uploads back.
+
+## Amendment 2026-08-06 (filed, not scheduled) — an external Wispr Flow analysis
+
+A research report on Wispr Flow — the product this project replaces — was read against the
+code as it stands after Phase 3. The reading is in
+[docs/WISPR-GAP-ANALYSIS.md](docs/WISPR-GAP-ANALYSIS.md).
+
+**It schedules nothing.** This file is still canonical; items adopted from it get a phase
+here, at a phase boundary, with Anthony's say-so. Three things in it bear on decisions this
+plan has already made, so they are named here rather than left in a second file:
+
+1. **Four of the report's own Critical recommendations for Wispr describe defects this
+   project does not have** — cloud-only processing, an iPhone keyboard that cannot type,
+   unreliable insertion, and no programmable API. Decisions 2 and 3 and the Phase 1
+   disk-before-POST rule were made before the report existed and are independently supported
+   by it. Section 4 of the analysis lists these so a later session does not reopen them.
+2. **Phase 4 should be read against the analysis's item B3 before it is built.** A
+   `/api/command` designed for one anonymous instruction is a different route from one
+   designed for named, saved, shortcut-bound instructions (Wispr's "Transforms"). The second
+   costs almost nothing extra now and a rewrite later. This does not widen Phase 4's
+   deliverable — it is a shape decision inside a route the phase already ships.
+3. **`max_audio_seconds` is 240.** Wispr allows twenty minutes on desktop, and the report
+   only flags its *Android* five-minute cap as a limitation. We are tighter than the product
+   being replaced, on the platform that matters most. Analysis item A1.
+
+**Explicitly out of scope, recorded once so it stays that way:** everything enterprise (SSO,
+SCIM, MDM, audit logs, compliance attestations), cloud sync and residency, non-Apple
+platforms, languages beyond English — and **Notetaker-style meeting capture**, which
+`personal-plaud` already owns on this Mac (port 8823, which the port-hygiene rule says never
+to touch).
