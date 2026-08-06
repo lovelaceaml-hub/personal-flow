@@ -1,5 +1,4 @@
 import Foundation
-import PersonalFlowContracts
 #if os(iOS)
 import AVFoundation
 #endif
@@ -24,6 +23,14 @@ import AVFoundation
 /// Note for whoever reads this later: App Store review rules are irrelevant here. This app
 /// is signed with Anthony's own free account and installed by cable. Only a technical block
 /// counts, and only a measurement can tell us whether there is one.
+///
+/// It lives in the SHARED package, not in KeyboardCore, because the keyboard writes the
+/// result and the **app** has to be the one to report it. `devicectl` resolves
+/// `appGroupDataContainer` to a different container than the one the app actually gets
+/// (verified 2026-08-06: the app reported container 4EC46CAC… as `ok` while devicectl
+/// listed an empty one), so the App Group cannot be read from the Mac. The app can read it
+/// perfectly well, and the app's own container CAN be read from the Mac — so the result
+/// travels keyboard → App Group → app → diagnostics.json → here.
 public struct MicrophoneProbe: Codable, Sendable, Equatable {
 
     public enum Outcome: String, Codable, Sendable {

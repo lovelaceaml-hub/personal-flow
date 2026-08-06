@@ -790,6 +790,13 @@ public final class SessionHost {
             "state": state.rawValue,
             "pending_uploads": pendingCount,
             "reachability": String(describing: reachability),
+            // Written by the KEYBOARD, read here: see MicrophoneProbe for why it has to
+            // travel this way rather than being read off the device directly.
+            "keyboard_microphone": MicrophoneProbe.lastResult().map {
+                ["outcome": $0.outcome.rawValue, "permission": $0.permission,
+                 "frames": Int($0.framesSeen), "sample_rate": $0.sampleRate,
+                 "detail": $0.detail, "summary": $0.summary]
+            } ?? ["outcome": "not_run_yet"],
             "recent_log": events.prefix(30).map { $0.text }
         ]
         let url = spool.audioDirectory
