@@ -161,11 +161,18 @@ class History:
     # -- lifecycle ---------------------------------------------------------
 
     def delete(self, dictation_id: int) -> bool:
+        """Delete a dictation and EVERY copy of its text.
+
+        Variants cascade via the foreign key. Job rows do not — they carry the same text
+        inline in `input_ref`/`result_json`, so they are purged explicitly. Without that,
+        pressing Delete left the transcript in the database (found by review, 2026-08-05).
+        """
         row = self.by_id(dictation_id)
         if row is None:
             return False
         _unlink(row.get("audio_path"))
         with self.db.write() as conn:
+            conn.execute("DELETE FROM jobs WHERE request_id = ?", (row["request_id"],))
             conn.execute("DELETE FROM dictations WHERE id = ?", (dictation_id,))
         return True
 
@@ -189,11 +196,14 @@ class History:
         if window is not None:
             cutoff = now - window
             rows = self.db.conn.execute(
-                "SELECT id, audio_path FROM dictations WHERE created_at < ?", (cutoff,)
+                "SELECT id, request_id, audio_path FROM dictations WHERE created_at < ?", (cutoff,)
             ).fetchall()
             for row in rows:
                 _unlink(row["audio_path"])
             with self.db.write() as conn:
+                # Job rows carry the text too — retention has to reach them as well.
+                for row in rows:
+                    conn.execute("DELETE FROM jobs WHERE request_id = ?", (row["request_id"],))
                 deleted = conn.execute(
                     "DELETE FROM dictations WHERE created_at < ?", (cutoff,)
                 ).rowcount

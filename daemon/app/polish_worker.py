@@ -39,6 +39,7 @@ class Worker:
         self.model = None
         self.tokenizer = None
         self.loaded_id: str | None = None
+        self.loaded_revision: str | None = None
         self.load_ms = 0
         # Prompt cache. Every request shares a long, identical prefix (the system message
         # plus four few-shot pairs, ~500 tokens), and re-processing it costs ~1.5-2 s of
@@ -49,7 +50,9 @@ class Worker:
         self._cached_ids: list[int] = []
 
     def ensure(self, model_id: str, revision: str) -> None:
-        if self.loaded_id == model_id and self.model is not None:
+        # The revision is part of the identity, not decoration. Comparing only the id would
+        # silently keep serving old weights after a pin bump until the process restarted.
+        if (self.loaded_id, self.loaded_revision) == (model_id, revision) and self.model is not None:
             self.load_ms = 0
             return
         from huggingface_hub import snapshot_download
@@ -59,6 +62,7 @@ class Worker:
         path = snapshot_download(model_id, revision=revision, local_files_only=True)
         self.model, self.tokenizer = load(path)
         self.loaded_id = model_id
+        self.loaded_revision = revision
         self.load_ms = round((time.perf_counter() - started) * 1000)
         self._reset_cache()
 
@@ -68,7 +72,11 @@ class Worker:
         self._cache = make_prompt_cache(self.model) if self.model is not None else None
         self._cached_ids = []
 
-    def generate(self, messages: list[dict[str, str]], max_new_tokens: int, *, use_cache: bool = True) -> str:
+    def generate(
+        self, messages: list[dict[str, str]], max_new_tokens: int, *, use_cache: bool = True
+    ) -> tuple[str, str | None]:
+        """Returns (text, finish_reason). `finish_reason == "length"` means the rewrite was
+        cut off at the token cap — the caller must NOT paste a half-finished sentence."""
         from mlx_lm.generate import stream_generate
         from mlx_lm.models.cache import can_trim_prompt_cache, trim_prompt_cache
 
@@ -95,12 +103,14 @@ class Worker:
 
         pieces: list[str] = []
         generated = 0
+        finish_reason: str | None = None
         kwargs = {"prompt_cache": cache} if cache is not None else {}
         for response in stream_generate(
             self.model, self.tokenizer, feed, max_tokens=max_new_tokens, **kwargs
         ):
             pieces.append(response.text)
             generated += 1
+            finish_reason = getattr(response, "finish_reason", None) or finish_reason
 
         if cache is not None:
             # The cache now also holds the tokens we just generated. Trim them off so it
@@ -108,7 +118,7 @@ class Worker:
             # comparison would be against a sequence that includes this answer.
             if not (can_trim_prompt_cache(cache) and trim_prompt_cache(cache, generated) == generated):
                 self._reset_cache()
-        return "".join(pieces).strip()
+        return "".join(pieces).strip(), finish_reason
 
     @staticmethod
     def clear_cache() -> None:
@@ -136,7 +146,7 @@ def handle(worker: Worker, request: dict) -> dict:
     try:
         worker.ensure(model["id"], model["revision"])
         started = time.perf_counter()
-        text = worker.generate(
+        text, finish_reason = worker.generate(
             build_messages(request["text"], vocabulary_hint=request.get("vocabulary_hint", "")),
             int(request.get("max_new_tokens", 400)),
         )
@@ -147,6 +157,7 @@ def handle(worker: Worker, request: dict) -> dict:
             "ok": True,
             "text": text,
             "metrics": {"load_ms": worker.load_ms, "generation_ms": generation_ms},
+            "finish_reason": finish_reason,
             "error": None,
         }
     except MemoryError:

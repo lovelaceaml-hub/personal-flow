@@ -69,6 +69,7 @@ class Consumer(threading.Thread):
         self._asr_started_at: float | None = None
         self._asr_job_id: str | None = None
         self._last_prune = 0.0
+        self._last_job_purge = 0.0
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -220,7 +221,16 @@ class Consumer(threading.Thread):
 
         # Same write-then-succeed ordering as the ASR stage, for the same reason.
         variant_id = self.history.add_variant(dictation_id, KIND_LOCAL, polished, model=model_key)
-        self.history.set_state(dictation_id, "done", polish_model=model_key)
+        # `polish_model` describes the DELIVERED text. When the valve already released the
+        # raw text, this polish is a variant that arrived late, so the dictation's
+        # polish_model stays null — the contract says it is null whenever polish was
+        # skipped, and the variant row carries the model regardless.
+        record = self.history.by_id(dictation_id)
+        delivered_polished = bool(record and record["delivered_polished"])
+        if delivered_polished or (record and record["delivered_text"] is None):
+            self.history.set_state(dictation_id, "done", polish_model=model_key)
+        else:
+            self.history.set_state(dictation_id, "done")
         if not self.queue.succeed(
             job.job_id,
             {
@@ -305,7 +315,7 @@ class Consumer(threading.Thread):
                 job_id=job.job_id, text=text, model_key=model_key, max_new_tokens=max_tokens,
                 vocabulary_hint=hint, profile_id=profile_id, request_id=job.request_id,
             )
-            return clean_model_output(result.text, fallback=text)
+            return self._usable(result, text)
 
         pieces = re.split(r"(\n+)", text)
         out: list[str] = []
@@ -318,8 +328,36 @@ class Consumer(threading.Thread):
                 max_new_tokens=max_tokens, vocabulary_hint=hint, profile_id=profile_id,
                 request_id=job.request_id,
             )
-            out.append(clean_model_output(result.text, fallback=piece))
+            out.append(self._usable(result, piece))
         return "".join(out)
+
+    # Below this share of the input's word count, a "rewrite" has dropped material rather
+    # than tightened it. Polish legitimately removes fillers and resolves self-corrections,
+    # which on the measured fixtures costs at most ~40% of the words.
+    MIN_KEPT_WORD_RATIO = 0.5
+
+    @staticmethod
+    def _usable(result, source: str) -> str:
+        """Return the polished text, or the original when the rewrite cannot be trusted.
+
+        Two ways a rewrite is unusable, both silent without this check (found by review,
+        2026-08-05):
+        - it hit the token cap and stops mid-sentence;
+        - it is drastically shorter than the input, meaning the model summarised or gave up.
+
+        Either way the original is pasted instead. Losing the polish is a small annoyance;
+        pasting half of what Anthony said, with no signal, is a real loss.
+        """
+        cleaned = clean_model_output(result.text, fallback=source)
+        if result.truncated:
+            log.warning("polish hit the token cap; using the unpolished text instead")
+            return source
+        source_words = len(source.split())
+        if source_words >= 8 and len(cleaned.split()) < source_words * Consumer.MIN_KEPT_WORD_RATIO:
+            log.warning("polish returned %d words for %d — using the unpolished text instead",
+                        len(cleaned.split()), source_words)
+            return source
+        return cleaned
 
     # -- helpers -----------------------------------------------------------
 
@@ -359,6 +397,14 @@ class Consumer(threading.Thread):
 
     def _maybe_prune(self) -> None:
         now = time.time()
+        # Terminal job rows duplicate the dictation text, so they are purged on a short
+        # cycle rather than waiting for the hourly retention pass.
+        if now - self._last_job_purge >= 60:
+            self._last_job_purge = now
+            purged = self.queue.purge_terminal()
+            if purged:
+                log.debug("purged %d finished job rows", purged)
+
         if now - self._last_prune < 3600:
             return
         self._last_prune = now

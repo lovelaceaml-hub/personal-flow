@@ -176,9 +176,12 @@ else
   ok "no tracebacks in the daemon log"
 fi
 
-# Logs must never contain transcript text (privacy rule).
-if grep -qi "see you at seven" "$DATA_DIR/logs/e2e.log"; then
+# Logs must never contain transcript text (privacy rule). Checks every content word from
+# the fixtures this run dictated, not one phrase — a single hardcoded string would let a
+# leak of any other dictation through while still reporting green.
+if grep -qiE "see you at seven|sounds good|projector|budget numbers|Wednesday" "$DATA_DIR/logs/e2e.log"; then
   bad "TRANSCRIPT TEXT LEAKED INTO THE LOG"
+  grep -inE "see you at seven|sounds good|projector|budget numbers|Wednesday" "$DATA_DIR/logs/e2e.log" | head -5
 else
   ok "no transcript text in the log"
 fi

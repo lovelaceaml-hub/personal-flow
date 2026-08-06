@@ -189,12 +189,26 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         else:
             skip_reason = should_skip_polish(fallback_text)
 
+        # Decision log §7: the history-off toggle affects NEW dictations only. Nothing
+        # already stored is touched; this dictation simply leaves no trace once it has
+        # been delivered. Until this was wired up the switch did nothing at all while
+        # reporting "Saved" (found by review, 2026-08-05).
+        keep_history = bool(settings.get("history_enabled"))
+
+        def forget() -> None:
+            queue.cancel_request(request_id)
+            queue.purge_request(request_id)
+            history.delete(dictation_id)
+
         if skip_reason is not None:
-            return _finish(
+            response = _finish(
                 history, dictation_id, request_id, fallback_text, result,
                 polished=False, reason=skip_reason, polish_model=None, timings=timings,
-                started=started,
+                started=started, store=keep_history,
             )
+            if not keep_history:
+                forget()
+            return response
 
         polish_job = queue.submit(
             request_id=request_id,
@@ -217,21 +231,30 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         timings["polish"] = round((time.perf_counter() - raw_ready) * 1000)
 
         if pstate == "done" and presult is not None:
-            return _finish(
+            response = _finish(
                 history, dictation_id, request_id, presult["text"], result,
                 polished=True, reason=None, polish_model=presult.get("polish_model"),
-                timings=timings, started=started,
+                timings=timings, started=started, store=keep_history,
             )
+            if not keep_history:
+                forget()
+            return response
 
         # Deadline missed, or polish failed. Either way the client pastes the fallback and
         # the job (if still running) finishes into history on its own.
         reason = "deadline" if pstate in {"queued", "running"} else "worker_error"
         if pstate == "failed" and perror in {"polish_timeout", "polish_failed", "worker_crashed"}:
             reason = "worker_error"
-        return _finish(
+        response = _finish(
             history, dictation_id, request_id, fallback_text, result,
             polished=False, reason=reason, polish_model=None, timings=timings, started=started,
+            store=keep_history,
         )
+        if not keep_history:
+            # The polish is still running and now has nowhere to land — cancel it rather
+            # than let it try to write a variant to a deleted dictation.
+            forget()
+        return response
 
     @app.get("/api/dictations/{request_id}")
     def get_dictation(request: Request, request_id: str) -> JSONResponse:
@@ -246,7 +269,10 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
         if record is None:
             raise PFError("not_found", request_id=request_id)
         cancelled = queue.cancel_request(request_id)
-        history.set_state(record["id"], "cancelled", error_code="cancelled")
+        # Only a dictation still in flight becomes "cancelled". Rewriting the state of one
+        # that already delivered text would make history lie about what was pasted.
+        if record["delivered_text"] is None:
+            history.set_state(record["id"], "cancelled", error_code="cancelled")
         return {"request_id": request_id, "cancelled_jobs": cancelled}
 
     @app.post("/api/repolish")
@@ -284,7 +310,13 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
 
     @app.get("/api/history/last")
     def get_last(request: Request) -> dict:
-        """Backs the paste-last-dictation hotkey in the Mac app."""
+        """The last delivered dictation.
+
+        NOT currently used by the Mac app: its paste-last hotkey replays an in-memory copy,
+        which is faster but empty after a relaunch. This route exists so a future version
+        (and the Phase 2 phone page) can offer paste-last that survives a restart. Recorded
+        honestly in docs/DEFERRED.md rather than claimed as wired up.
+        """
         require_device(request)
         record = history.latest_delivered()
         if record is None:
@@ -349,7 +381,11 @@ def create_app(*, data_dir: Path | None = None, start_consumer: bool = True) -> 
     # -- health ------------------------------------------------------------
 
     @app.get("/api/health")
-    def health() -> dict:
+    def health(request: Request) -> dict:
+        # Gated like every other route. It is harmless on loopback, but Phase 2 puts a
+        # tailscale serve in front of this daemon and health publishes the data directory,
+        # every setting, model paths and queue depth (found by review, 2026-08-05).
+        require_device(request)
         ffmpeg = resolve_ffmpeg()
         revisions = resolved_revisions()
         return {
@@ -408,16 +444,18 @@ def _finish(
     polish_model: str | None,
     timings: dict[str, int],
     started: float,
+    store: bool = True,
 ) -> JSONResponse:
     timings["total"] = round((time.perf_counter() - started) * 1000)
-    history.mark_delivered(dictation_id, text, polished=polished)
-    history.set_timings(dictation_id, timings)
-    if not polished:
-        history.set_state(dictation_id, "raw_ready" if reason == "deadline" else "done",
-                          polish_skipped_reason=reason)
-    else:
-        history.set_state(dictation_id, "done", polish_model=polish_model,
-                          polish_skipped_reason=None)
+    if store:
+        history.mark_delivered(dictation_id, text, polished=polished)
+        history.set_timings(dictation_id, timings)
+        if not polished:
+            history.set_state(dictation_id, "raw_ready" if reason == "deadline" else "done",
+                              polish_skipped_reason=reason)
+        else:
+            history.set_state(dictation_id, "done", polish_model=polish_model,
+                              polish_skipped_reason=None)
     return JSONResponse(
         {
             "request_id": request_id,

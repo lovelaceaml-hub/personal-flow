@@ -37,6 +37,12 @@ class PolishResult:
     load_ms: int
     generation_ms: int
     model_key: str
+    finish_reason: str | None = None
+
+    @property
+    def truncated(self) -> bool:
+        """The rewrite hit the token cap, so it stops mid-sentence and must not be pasted."""
+        return self.finish_reason == "length"
 
 
 class PolishSupervisor:
@@ -94,17 +100,22 @@ class PolishSupervisor:
             bufsize=1,
             start_new_session=True,  # own process group, so killpg reaches every child
         )
-        proc = self._proc
-        self._reader = threading.Thread(target=self._pump, args=(proc,), daemon=True)
+        proc, lines = self._proc, self._lines
+        # The queue is captured at spawn, NOT read from self at write time. A dying
+        # worker's pump thread finishes unwinding after kill() returns, and if it wrote to
+        # `self._lines` it would drop its "worker closed" sentinel into the NEXT worker's
+        # queue — killing a healthy, freshly loaded worker. Found by review, 2026-08-05.
+        self._reader = threading.Thread(target=self._pump, args=(proc, lines), daemon=True)
         self._reader.start()
 
-    def _pump(self, proc: subprocess.Popen) -> None:
+    @staticmethod
+    def _pump(proc: subprocess.Popen, lines: "queue.Queue[str | None]") -> None:
         try:
             assert proc.stdout is not None
             for line in proc.stdout:
-                self._lines.put(line)
+                lines.put(line)
         finally:
-            self._lines.put(None)  # sentinel: the worker's stdout closed
+            lines.put(None)  # sentinel: this worker's stdout closed
 
     def kill(self) -> None:
         """kill == unload. SIGKILL the whole group; nothing else reliably frees MLX."""
@@ -180,6 +191,7 @@ class PolishSupervisor:
             load_ms=int(metrics.get("load_ms", 0)),
             generation_ms=int(metrics.get("generation_ms", 0)),
             model_key=model_key,
+            finish_reason=response.get("finish_reason"),
         )
 
     def _await_response(self, job_id: str, *, request_id: str | None) -> dict:

@@ -13,10 +13,31 @@ final class Paster {
     /// 1. snapshot the FULL pasteboard (all items, all types),
     /// 2. re-read secure input and the frontmost app RIGHT NOW,
     /// 3. write our text, 4. synthesise Cmd+V, 5. restore only if nothing else wrote.
+    /// The clipboard we still owe Anthony back, and the change count we left behind when we
+    /// wrote our own text. Held between `deliver` and the delayed `restore`.
+    private var pendingSaved: PasteboardSnapshot?
+    private var pendingChangeCount: Int?
+    /// Invalidates a scheduled restore that a newer dictation has taken over.
+    private var restoreGeneration = 0
+
     @discardableResult
     func deliver(text: String, requestID: UUID, startedInBundleID: String?) -> PasteDecision {
         let pasteboard = NSPasteboard.general
-        let saved = snapshot(pasteboard)
+
+        // A restore may still be pending from the dictation before this one — the
+        // "two dictations back to back" drill hits this within the 200 ms window. Taking a
+        // fresh snapshot now would capture OUR OWN previous text and later write it onto
+        // the clipboard as if it were his. Carry the older snapshot forward instead; it is
+        // the real clipboard. Only do so if nothing else has touched the pasteboard since
+        // we wrote, otherwise his newer copy wins as usual.
+        let saved: PasteboardSnapshot
+        if let pending = pendingSaved, pendingChangeCount == pasteboard.changeCount {
+            saved = pending
+        } else {
+            saved = snapshot(pasteboard)
+        }
+        restoreGeneration &+= 1
+        let generation = restoreGeneration
 
         let decision = ClipboardRestorePolicy.decidePaste(
             secureInputActive: IsSecureEventInputEnabled(),
@@ -41,16 +62,21 @@ final class Paster {
         guard decision.shouldPaste else {
             // Secure input: the text is safely on the clipboard and the caller tells him so.
             // Nothing is restored — replacing the clipboard now would take away the only
-            // copy of what he just said.
+            // copy of what he just said. Any older debt is dropped for the same reason.
+            pendingSaved = nil
+            pendingChangeCount = nil
             return decision
         }
 
         synthesizeCommandV()
+        pendingSaved = saved
+        pendingChangeCount = changeCountAfterOurWrite
 
         // Give the target app a moment to actually read the pasteboard before putting the
         // old contents back; restoring instantly can beat it to the draw.
         DispatchQueue.main.asyncAfter(deadline: .now() + ClipboardRestorePolicy.restoreDelay) { [weak self] in
-            self?.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
+            guard let self, self.restoreGeneration == generation else { return }  // superseded
+            self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
         return decision
     }
@@ -82,6 +108,8 @@ final class Paster {
 
     private func restore(_ saved: PasteboardSnapshot, changeCountAfterOurWrite: Int, requestID: UUID) {
         let pasteboard = NSPasteboard.general
+        pendingSaved = nil
+        pendingChangeCount = nil
         let decision = ClipboardRestorePolicy.decideRestore(
             saved: saved,
             changeCountAfterOurWrite: changeCountAfterOurWrite,

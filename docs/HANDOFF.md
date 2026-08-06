@@ -28,8 +28,11 @@ results in `bench/results-phase1.json`):
 
 | Fixture | ASR P50 | Polish P50 | TOTAL P50 | Polished | Gate |
 |---|---|---|---|---|---|
-| mac-short | 456 ms | 465 ms | **885 ms** | 5/5 | PASS (asr ≤1200, total ≤4000) |
-| mac-medium | 1607 ms | 581 ms | **2243 ms** | 5/5 | PASS (asr ≤2000, total ≤5000) |
+| mac-short | 309 ms | 226 ms | **535 ms** | 5/5 | PASS (asr ≤1200, total ≤4000) |
+| mac-medium | 439 ms | 287 ms | **726 ms** | 5/5 | PASS (asr ≤2000, total ≤5000) |
+
+(An earlier run on a busier machine gave 885 ms and 2243 ms — also passing. The spread
+between those two runs is machine load, not code; see the measurement note below.)
 
 Reproduce: `daemon/.venv/bin/python bench/bench_phase1.py --runs 5 --json`
 
@@ -39,7 +42,9 @@ Reproduce: `daemon/.venv/bin/python bench/bench_phase1.py --runs 5 --json`
 **`scripts/e2e-launchagent.sh` — GREEN.** Under a real LaunchAgent on 8826: PID stable,
 health pins match the code registry, real dictation from WAV *and* m4a (proving the ffmpeg
 shim), token 401/200, `kill -9` → launchd restart → dictation still works → history
-survived, no tracebacks, and **no transcript text in the log**.
+survived, and no tracebacks. The privacy check greps the log for **every content word from
+the fixtures that run dictated** — a real check, but scoped to those fixtures, not a
+general proof that no transcript can ever be logged.
 
 **Quality, judged on real output, not vibes:**
 - `"Um, um so I was thinking we could uh meet on Tuesday. No wait, make that Wednesday to go
@@ -72,6 +77,50 @@ survived, no tracebacks, and **no transcript text in the log**.
 6. **`claude -p` cannot find its credentials without `USER` in the environment.** It answers
    *"Not logged in · Please run /login"* under a stripped env even when the same command
    works in a shell. `HOME` alone is not enough. Bisected; fixed in `consumer.py`.
+
+## Nine more defects found by the independent reviewer — all fixed
+
+A fresh reviewer with a different rubric (data loss, concurrency, privacy, honesty of
+claims) read the whole diff. It found things the builder's own tests did not:
+
+1. **Transcripts survived deletion and retention.** `jobs.input_ref` and `jobs.result_json`
+   hold the dictation text inline, and nothing ever deleted a job row. Pressing **Delete**
+   in the web UI, and the 30-day retention pass, both left the text in the database —
+   verified against the live DB (87 job rows for 42 dictations). Deletion and retention now
+   purge job rows, and finished jobs are purged on a 60-second cycle regardless.
+2. **`history_enabled` was a dead switch.** The UI offered "Keep history", saved it, and
+   nothing read it. A privacy toggle that does nothing is worse than no toggle. Now wired:
+   with it off the dictation is still delivered, then the record, its variants and its job
+   rows are removed; already-stored history is never touched (decision log §7).
+3. **A polish that hit the token cap was pasted mid-sentence.** No completeness check
+   existed. The worker now reports `finish_reason`, and a truncated rewrite — or one that
+   lost more than half the words — falls back to the unpolished text.
+4. **The transcript was passed to `claude` in argv**, readable by any process via `ps`.
+   Now on stdin. (Found independently and fixed before the review landed.)
+5. **A dying polish worker's reader thread could poison its replacement's queue**, killing a
+   freshly loaded worker. The queue is now captured at spawn instead of read from `self`.
+6. **`wait_for_job` leaked a `threading.Event` on every missed deadline** — unbounded on a
+   Mac that never sleeps.
+7. **`/api/health` was not token-gated**, and Phase 2 puts a tailnet proxy in front of it.
+8. **Back-to-back dictations could restore the previous dictation as "his clipboard"** — the
+   second `deliver` snapshotted our own text while the first restore was still pending.
+   `Paster` now carries the real snapshot forward and supersedes the stale restore.
+9. Smaller: cancelling a delivered dictation rewrote its state; `polish_model` was set on a
+   dictation whose delivered text was unpolished (contradicting the contract);
+   `Worker.ensure` ignored the revision, so a pin bump would not force a reload.
+
+Sixteen regression tests in `daemon/tests/test_review_fixes.py` pin all of it.
+
+**Two claims the reviewer called overstated, both now corrected:** the e2e privacy check
+greps a fixture-scoped word list rather than proving no transcript can ever be logged; and
+`/api/history/last` is NOT wired to the Mac app's paste-last (which replays an in-memory
+copy). Both docstrings and this file now say so.
+
+The reviewer also confirmed as genuinely sound: the mlx-lm prompt-cache trimming (verified
+against the installed `mlx_lm/generate.py` in every termination branch), the `@Sendable`
+audio-tap handling, the write-then-succeed ordering, the variant cascade, the vocabulary
+pass's idempotence, `FlowLog`'s privacy-by-construction API, the web UI escaping, a clean
+`git ls-files`, and that the benchmark numbers match `bench/results-phase1.json` exactly.
 
 ## Gotchas for the next session
 

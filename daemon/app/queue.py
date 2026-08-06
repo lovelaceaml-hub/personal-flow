@@ -318,6 +318,32 @@ class JobQueue:
         depth = by_state.get("queued", 0) + by_state.get("running", 0)
         return {"depth": depth, "by_state": by_state, "pending_by_stage": by_stage}
 
+    def purge_request(self, request_id: str) -> int:
+        """Delete every job row for a request, payloads included.
+
+        `input_ref` and `result_json` hold the dictation text inline, so a job row is a
+        second copy of it. When a dictation is deleted, this is what stops that copy
+        surviving the deletion (found by review, 2026-08-05).
+        """
+        with self.db.write() as conn:
+            return conn.execute("DELETE FROM jobs WHERE request_id = ?", (request_id,)).rowcount
+
+    def purge_terminal(self, *, max_age_seconds: float = 300.0, now: float | None = None) -> int:
+        """Delete finished job rows once nothing can still be reading them.
+
+        Terminal jobs are pure history duplicates: the text they carry is already in
+        `variants`, which retention governs. Keeping them would make "Delete" and the
+        30-day retention both incomplete. The age floor is far longer than any API wait,
+        so a caller can never lose the result it is about to read.
+        """
+        now = time.time() if now is None else now
+        with self.db.write() as conn:
+            return conn.execute(
+                "DELETE FROM jobs WHERE state IN ('done', 'failed', 'cancelled') "
+                "AND COALESCE(finished_at, created_at) < ?",
+                (now - max_age_seconds,),
+            ).rowcount
+
     def has_pending(self) -> bool:
         row = self.db.conn.execute(
             "SELECT 1 FROM jobs WHERE state IN ('queued', 'running') LIMIT 1"
@@ -350,6 +376,10 @@ class JobQueue:
                 return (state, payload, error)
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                # Drop the event here too. Every dictation whose polish misses the
+                # deadline takes this path, and the daemon runs for weeks on a Mac that
+                # never sleeps — leaking one Event per missed deadline adds up.
+                self._drop_event(job_id)
                 return (state, payload, error)
             event.wait(min(remaining, 0.25))
             event.clear()

@@ -383,12 +383,30 @@ def test_vocabulary_rejects_a_blank_pair(api):
 
 # -- cancel -----------------------------------------------------------------
 
-def test_cancel_marks_the_dictation_cancelled(api):
+def test_cancel_marks_an_in_flight_dictation_cancelled(api):
+    """Cancel applies to a dictation still being worked on — no stub consumer runs here,
+    so this one never gets past 'queued'."""
+    request_id = str(uuid.uuid4())
+    api.app_state.history.create(
+        request_id=request_id, source="mac", profile_id="general",
+        audio_sha256="x", audio_path=None, audio_seconds=1.0,
+    )
+    api.app_state.queue.submit(
+        request_id=request_id, stage="asr", priority=10, input_ref="/tmp/a.wav"
+    )
+    assert api.post(f"/api/dictations/{request_id}/cancel").status_code == 200
+    assert api.get(f"/api/dictations/{request_id}").json()["state"] == "cancelled"
+
+
+def test_cancel_does_not_rewrite_a_dictation_that_already_delivered(api):
+    """Pinning the review finding: history must not claim a delivered dictation was
+    cancelled just because a late cancel arrived."""
     api.start_stub()
     body = post_dictate(api).json()
-    response = api.post(f"/api/dictations/{body['request_id']}/cancel")
-    assert response.status_code == 200
-    assert api.get(f"/api/dictations/{body['request_id']}").json()["state"] == "cancelled"
+    assert api.post(f"/api/dictations/{body['request_id']}/cancel").status_code == 200
+    state = api.get(f"/api/dictations/{body['request_id']}").json()
+    assert state["state"] != "cancelled"
+    assert state["text"] == body["text"]
 
 
 # -- health -----------------------------------------------------------------
