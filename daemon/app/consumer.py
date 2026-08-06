@@ -249,8 +249,13 @@ class Consumer(threading.Thread):
             raise PFError("polish_failed", request_id=job.request_id,
                           message="The claude command isn't installed on this Mac.")
         try:
+            # The transcript goes on STDIN, never in argv. Command-line arguments are
+            # readable by any process on this Mac via `ps`, so passing it as an argument
+            # would publish Anthony's dictation to every other user-level process for the
+            # lifetime of the call. Same reason tokens never go in URLs.
             proc = subprocess.run(
-                [str(claude), "-p", "--model", "claude-sonnet-5", f"{SYSTEM_PROMPT}\n\n---\n\n{text}"],
+                [str(claude), "-p", "--model", "claude-sonnet-5"],
+                input=f"{SYSTEM_PROMPT}\n\n---\n\n{text}",
                 cwd="/tmp",
                 capture_output=True,
                 text=True,
