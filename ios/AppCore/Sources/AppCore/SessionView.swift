@@ -45,12 +45,18 @@ public struct SessionView: View {
             LabeledContent("Memory", value: host.memory.summary)
 
             Button(host.state == .recording ? "Stop capture" : "Start capture (foreground only)") {
+                // Unconditional trace: if this line never appears in the Log, the tap
+                // gesture itself is not reaching SwiftUI's Button action — a hit-testing
+                // problem, not something inside SessionHost. Diagnostic added 2026-08-05
+                // after the button produced zero effect on real hardware.
+                host.log("button tapped (state=\(host.state.rawValue))")
                 if host.state == .recording {
                     host.stopCapture(reason: "manual")
                 } else {
                     host.startCapture()
                 }
             }
+            .buttonStyle(.borderedProminent)
             .disabled(!host.microphoneAuthorized)
         }
     }

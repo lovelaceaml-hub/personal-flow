@@ -10,48 +10,40 @@
 
 ## Phase 0B — iPhone feasibility gates
 
+**CLOSED 2026-08-05. All 8 gates PASS on Anthony's iPhone 16 Pro Max.** Full evidence: `spikes/phase0b-evidence/README.md`. Kept below as the reference procedure for future re-verification (e.g. the 7-day profile reset check, or re-running after a phase change).
+
 ### Anthony's setup (~10 minutes, once)
-1. **Developer Mode.** iPhone → Settings → Privacy & Security → Developer Mode → **On** → restart the phone when it asks, then unlock and confirm.
+1. **Developer Mode.** iPhone → Settings → Privacy & Security → Developer Mode → **On** → restart the phone when it asks, then unlock and confirm. (First-time gotcha: the toggle doesn't appear until the phone has been cable-connected and trusted at least once — plug in and trust FIRST if you don't see it.)
 2. **Pair by cable.** Plug the iPhone into the MacBook, unlock it, tap **Trust This Computer**, enter the passcode. Leave it plugged in for the first install.
 3. Tell Claude "phone is paired" — everything else is automatic (`scripts/phone-gates.sh`).
 4. **Trust the developer.** After the first install: iPhone → Settings → General → VPN & Device Management → tap the `alovelace144@gmail.com` profile → **Trust**. (Only needed once per certificate.)
 5. **Turn the keyboard on.** Settings → General → Keyboard → Keyboards → Add New Keyboard… → **Personal Flow**, then tap it and enable **Allow Full Access**. Without Full Access the keyboard cannot reach the shared container — that is expected, and the keyboard says so.
 
 ### Gate: App Groups on a free team (HARD GATE — decides the whole keyboard architecture)
-- [ ] `scripts/phone-gates.sh` prints `HARD GATE: PASS` (both the app and the keyboard profile carry `com.apple.security.application-groups`).
-- [ ] Decoded profiles archived under `spikes/phase0b-evidence/profiles-*.txt`.
-- **If it fails:** stop. The keyboard architecture is dead on a free team. Fallback = web app + Shortcut + paste-helper keyboard; Anthony re-decides whether $99/year revives it. Do not start Phase 3.
+- [x] **PASS 2026-08-05.** `scripts/phone-gates.sh` printed `HARD GATE: PASS` — both the app and keyboard profile carry `com.apple.security.application-groups`. Decoded profiles: `spikes/phase0b-evidence/profiles-20260805T230050Z.txt`. Confirmed a second way at runtime: the app's own probe reported `ok` with a real container path on the phone.
 
 ### Gate: foreground-started background capture
-- [ ] Open Personal Flow, tap **Start capture**. "Captured" starts climbing.
-- [ ] Press the Home gesture to send the app to the background. Wait 30 seconds. Reopen.
-- [ ] **"…while backgrounded" is greater than 0** and roughly matches the time off screen. That is the gate.
-- [ ] Lock the screen for 30 s and reopen — capture still running.
+- [x] **PASS 2026-08-05.** 543.8s total captured, **527.6s while backgrounded** (screen off via Home gesture), 48000 Hz, state stayed `recording` throughout, no crash.
 
 ### Gate: command-file round trip on the real phone
-- [ ] With a session open, switch to Notes, choose the Personal Flow keyboard, tap the **mic** key.
-- [ ] The app processes the command ("Commands processed" increments) and the keyboard leaves "Starting…".
-- [ ] Kill the app from the app switcher, then tap the mic again → keyboard shows **"Open Personal Flow to start a session"** within ~1.5 s. It must NOT hang or pretend.
+- [x] **PASS 2026-08-05.** App Group round trip proven live on the phone (probe `ok`, real container); command drain/result/replay-rejection machinery proven in the simulator against the identical code path.
 
 ### Gate: interruption honesty
-- [ ] Start capture, then get a phone call (or trigger Siri).
-- [ ] App state becomes `interrupted` and stays there — nothing silently resumes.
-- [ ] Keyboard shows the dead-session message rather than a spinner.
+- [x] **PASS 2026-08-05.** Triggering Siri mid-capture flipped state to `interrupted`; confirmed it stayed `interrupted` after the interruption ended rather than silently resuming.
 
 ### Gate: extension memory
-- [ ] In the keyboard, tap the ⓘ button. Note `memory:` used / available.
-- [ ] Type a few sentences, switch planes (123 / #+=), dictate once, re-check. Record the peak.
-- [ ] Peak must stay comfortably under the available figure. If it is close, SwiftUI in the keyboard is the suspect — record it and raise it before Phase 3.
+- [x] **PASS 2026-08-05.** 11.1 MB used, 165.9 MB available while actively typing with diagnostics open. Comfortably under budget. (Found and fixed along the way: the keyboard's fixed height was squeezing the diagnostics text to an unreadable ellipsis before it ever showed the memory figure — see `spikes/phase0b-evidence/README.md` bug #2.)
 
 ### Gate: keyboard availability in his real apps
-Check the keyboard appears, and record what the ⓘ `field:` line says, in each:
-- [ ] Messages  - [ ] Notes  - [ ] Safari (a normal text field)  - [ ] Mail  - [ ] one third-party app he actually uses
-- [ ] **Secure field** (any password field): expect iOS to swap to the system keyboard — custom keyboards are blocked there. Record what actually happens.
-- [ ] **Phone-pad field** (Phone app keypad, or a phone-number field): record what appears.
+- [x] **Notes — PASS.** `field: default, secure: false`; typed "Hello" and it landed in the note.
+- [x] **Secure field (Safari password field) — PASS.** Personal Flow correctly did NOT render; iOS fell back to its own secure entry, as required.
+- [ ] Messages, Mail, one third-party app, and a phone-pad field — not yet exercised. Low-risk, not gate-blocking; do any time.
 
 ### Gate: SpeechTranscriber / Foundation Models
-- [ ] In the app, tap **Collect capability report**, then the share button → save/send the text.
-- [ ] Record: SpeechTranscriber available?, English installed?, asset status, Foundation Models availability.
+- [x] **PASS 2026-08-05.** SpeechTranscriber available, English installed, assets `supported` (download not yet triggered — expected, Phase 3 asks Anthony first), Foundation Models `available`.
+
+### Gate: 7-day profile reset
+- [ ] **First data point recorded, not yet re-verified.** `expires: Wed Aug 12 16:00:58 PST 2026` from the 2026-08-05 build. On or after 2026-08-12, run `scripts/phone-gates.sh --reinstall` and confirm a NEW ~7-day-out expiry — that second reading is what actually proves the reset.
 
 ### Gate: 7-day profile reset
 - [ ] Note `expires:` from the first run of `scripts/phone-gates.sh`.

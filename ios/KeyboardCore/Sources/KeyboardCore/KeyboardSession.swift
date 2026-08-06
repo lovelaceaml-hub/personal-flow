@@ -253,14 +253,16 @@ public final class KeyboardSession {
 
     // MARK: - Diagnostics
 
+    // One line, not a multi-line block: the keyboard's height is fixed and shared with the
+    // key rows below, so a multi-line diagnostics string was getting silently squeezed and
+    // ellipsis-truncated before it ever reached the memory figure (found on real hardware
+    // 2026-08-05). A single line can scroll horizontally instead of being cut off.
     public var diagnosticsText: String {
-        """
-        instance: \(instanceID.uuidString.prefix(8))  generation: \(generation)
-        full access: \(hasFullAccess ? "on" : "OFF")
-        app group: \(probe.availability.rawValue)
-        host: \(hostState?.rawValue ?? "unknown")\(hostAlive ? "" : " (not alive)")
-        memory: \(memory.summary)
-        """
+        "inst \(instanceID.uuidString.prefix(8))  gen \(generation)  "
+        + "full-access \(hasFullAccess ? "on" : "OFF")  "
+        + "group \(probe.availability.rawValue)  "
+        + "host \(hostState?.rawValue ?? "unknown")\(hostAlive ? "" : " (dead)")  "
+        + "mem \(memory.summary)"
     }
 
     private func note(_ text: String) {

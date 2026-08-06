@@ -103,10 +103,16 @@ public struct KeyboardRootView: View {
     }
 
     private var diagnostics: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        // The keyboard's height is fixed (see KeyboardViewController) and every row of key
+        // caps below this competes for the same space. A multi-line diagnostics block was
+        // getting silently squeezed and ellipsis-truncated before it ever reached the
+        // memory figure — found on real hardware 2026-08-05 while checking the Phase 0B
+        // "extension memory" gate. One compact horizontally-scrolling line survives any
+        // amount of vertical squeeze instead of truncating the exact number we need to read.
+        ScrollView(.horizontal, showsIndicators: false) {
             Text(session.diagnosticsText)
-            Text("field: \(target?.fieldDescription ?? "unknown")")
-            if let first = session.log.first { Text("last: \(first)") }
+                .lineLimit(1)
+                .fixedSize()
         }
         .font(.system(size: 10, design: .monospaced))
         .foregroundStyle(.secondary)

@@ -78,24 +78,68 @@ public final class SessionHost: ObservableObject {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.allowBluetoothHFP, .defaultToSpeaker])
             try session.setActive(true)
+        } catch {
+            state = .foregroundReady
+            log("capture FAILED to activate audio session: \(error.localizedDescription)")
+            publishHostState()
+            return
+        }
+        beginTapInstallation(attempt: 1)
+    }
 
-            let input = engine.inputNode
-            let format = input.inputFormat(forBus: 0)
-            counters.reset(sampleRate: format.sampleRate)
-            input.removeTap(onBus: 0)
-            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [counters] buffer, _ in
-                // Realtime audio thread: no allocation, no main-actor hops, no logging.
-                counters.add(frames: UInt64(buffer.frameLength))
+    /// On real hardware (never in the simulator) `inputNode.inputFormat(forBus:)` can
+    /// briefly report 0 channels / 0 Hz right after the audio session activates, before
+    /// the route has finished settling. Calling `installTap` with that format throws an
+    /// Objective-C exception — NOT a Swift `Error` — which `do`/`catch` cannot stop and
+    /// which crashes the whole app instantly with no log line. So the format is validated
+    /// BEFORE `installTap` is ever called, and a momentarily-invalid format is retried
+    /// briefly rather than risking the crash. (First hit on real hardware 2026-08-05.)
+    private func beginTapInstallation(attempt: Int) {
+        let input = engine.inputNode
+        let format = input.inputFormat(forBus: 0)
+
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            guard attempt <= 5 else {
+                state = .foregroundReady
+                log("capture FAILED: input format never became valid after \(attempt) attempts "
+                    + "(\(format.sampleRate) Hz / \(format.channelCount) ch)")
+                publishHostState()
+                return
             }
-            engine.prepare()
-            try engine.start()
+            log("input format not ready yet (\(format.sampleRate) Hz / \(format.channelCount) ch) — retry \(attempt)/5")
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                self?.beginTapInstallation(attempt: attempt + 1)
+            }
+            return
+        }
 
+        counters.reset(sampleRate: format.sampleRate)
+        input.removeTap(onBus: 0)
+        // `@Sendable` here is load-bearing, not decoration: this closure is written inside
+        // a method of the @MainActor class SessionHost, so without it Swift silently infers
+        // MainActor isolation for the closure and inserts a runtime check that the current
+        // queue is the main queue. installTap's block actually runs on Core Audio's
+        // realtime IO thread — the check fails and traps (EXC_BREAKPOINT / SIGTRAP),
+        // killing the app instantly with no catchable error and no log line. Confirmed via
+        // a symbolicated device crash log 2026-08-05: the crash stack was
+        // dispatch_assert_queue_fail → swift_task_checkIsolatedSwift →
+        // closure #2 in SessionHost.beginTapInstallation(attempt:). `@Sendable` forces the
+        // closure out of that inference so it runs, correctly, off the main actor.
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { @Sendable [counters] buffer, _ in
+            // Realtime audio thread: no allocation, no main-actor hops, no logging.
+            counters.add(frames: UInt64(buffer.frameLength))
+        }
+        engine.prepare()
+        do {
+            try engine.start()
             generation += 1
             state = .recording
             log("capture started (generation \(generation), \(Int(format.sampleRate)) Hz)")
         } catch {
+            input.removeTap(onBus: 0)
             state = .foregroundReady
-            log("capture FAILED to start: \(error.localizedDescription)")
+            log("capture FAILED to start engine: \(error.localizedDescription)")
         }
         publishHostState()
     }
