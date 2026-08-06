@@ -172,6 +172,72 @@ All Phase 0A/0B/1/2/3 gotchas still apply. New ones:
   own dictation and for a possible Command Mode on iPhone; if Phase 6 is dropped, delete it
   then rather than letting it rot as scenery.
 
+## Nine defects found by an independent reviewer in Phase 3B — all fixed
+
+A fresh agent with its own rubric (credentials / can a dictation be lost or duplicated /
+extension lifecycle and resources / does the UI tell the truth / regressions / do the docs
+lie) read the whole change. The ones worth carrying forward:
+
+1. **The Home tab could never load.** `appendingPathComponent` percent-escapes whatever it
+   is handed, so `"api/history?limit=100"` became `/api/history%3Flimit=100`. Confirmed
+   against the live daemon: the correct form answers 200 and the escaped form 404 — and
+   because a 404 body is not the frozen error shape, it surfaced as "The Mac answered with
+   HTTP 404 and no explanation." The one route with a query string was also the one the
+   tests only exercised through a stub. `DaemonEndpoint.url(path:query:)` now builds it
+   through `URLComponents`.
+2. **You could record a whole dictation while unpaired, and then it was deleted.** The mic
+   was allowed to start with no token, and the failure path deleted the recording. It
+   refuses *before* recording now.
+3. **Any non-retryable refusal deleted the recording.** `unauthorized` — fixable in seconds
+   by re-pairing — destroyed his words, and so did `audio_too_long`. **Nothing deletes on an
+   error any more**; the app's attempt counter, its "the Mac keeps refusing these" line, and
+   the 14-day sweep handle it, which is what `SessionHost` has always done. The two sides
+   now agree, and `docs/CONTRACTS.md`'s "no dictation is ever lost" is true again.
+   Relatedly, the recording cap sat exactly on the daemon's 240 s limit while being polled
+   at 10 Hz, so it produced 240.0–240.2 s files that the Mac then refused. It is 234 s.
+4. **The keyboard could say "Inserted" without inserting**, and then offer no way to
+   recover the text. If the upload finished after the keyboard left the screen, the insert
+   was silently refused, the phase stayed "ready to auto-insert" so no Insert button
+   appeared, and the only enabled control discarded the dictation. An impossible insert now
+   downgrades to the button, `.onAppear` retries it, and `.ready` never claims to be
+   inserted (a successful insert leaves that state immediately).
+5. **Dismissing the keyboard during `.preparing` left the microphone starting on an
+   off-screen keyboard.** That window is not theoretical — it is exactly where the system
+   microphone alert sits on the very first tap. There was no cancellation flag, so the
+   engine started with no control to stop it and the orange indicator stayed lit until the
+   cap fired, then uploaded four minutes of room noise.
+6. **Regression: the app never asked for the microphone.** The 3B rewrite dropped the
+   request from `.task`, leaving `requestMicrophone()` with zero callers. Same shape as the
+   Phase 1 Mac bug: an app with no *recorded decision* is never listed in Settings, so there
+   would have been nothing to switch on either. Anthony would not have hit it (his phone
+   granted it under Phase 3) but a reinstall or a privacy reset would.
+7. **Two processes drain the keyboard's spool, and nothing coordinated them.** "Tap Done,
+   then open Personal Flow to watch it land" fired the app's retry sweep at the request
+   still in flight — two POSTs for one `request_id`, racing on a `UNIQUE` column. An upload
+   now sets `in_flight_since`, honoured by both sides and expiring at 420 s so a killed
+   process cannot hold a claim forever.
+8. **The sweep could delete a recording that was still being made.** A capture in progress
+   is, by definition, a `.wav` with no `.json` peer. A lone wav is now left alone for 15
+   minutes — longer than the recording cap.
+9. **Six comments and three doc claims had become false**, including two that were being
+   used to justify not fixing something else. All corrected in place; where the wrong claim
+   is worth remembering, it is struck through rather than deleted.
+
+Fourteen regression tests (`Phase3BReviewTests.swift`, plus `KeyboardSetupStatusTests`).
+`DictationLimits` exists so the caps can be tested from the Mac at all — the review found
+the 240 s collision precisely because a number buried in an iOS-only file is a number
+nothing can check.
+
+**The reviewer independently confirmed as sound** (do not re-examine): the Keychain
+migration end to end, including that `appPrivateAccessGroup` really is where Phase 3's item
+landed and that naming it explicitly is what stops `SecItemDelete` reaching the new one;
+token handling (header only, never a URL, never a file in the App Group, absent from the
+diagnostics export and the ShareLink); the audio tap closure (still `@Sendable`, still
+capturing only `WriterBox` — the Phase 0B crash class has not returned); retry idempotency
+against the `UNIQUE` request_id; cancel and dismissal-while-recording leaving no orphan and
+no live session; and that `mac-app/`, `daemon/` and `contracts/` are byte-identical since
+before Phase 3.
+
 ## Phase 3 history (kept — its lessons still apply)
 
 ### Ten defects found by an independent reviewer in Phase 3 — all fixed
