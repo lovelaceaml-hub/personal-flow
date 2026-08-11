@@ -101,7 +101,7 @@ Frozen in [docs/CONTRACTS.md](docs/CONTRACTS.md) with golden examples in `contra
 
 ## Execution notes
 
-- Follow project-lifecycle + building-apps-for-anthony + anthony-mac-environment skills; finish each phase with finish-and-verify; independent reviewer per phase close (fresh rubric).
+- Follow project-lifecycle + build-polished-apps + anthony-mac-environment skills; finish each phase with finish-and-verify; independent reviewer per phase close (fresh rubric).
 - Each phase in a fresh chat (steps mode). Anthony's total hands-on: ~45 min spread across phases, longest single block ~10 min.
 - npx/npm if ever needed: `npm_config_cache=/tmp/npm-cache`.
 
