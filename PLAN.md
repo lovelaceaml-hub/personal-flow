@@ -1,6 +1,6 @@
-# Personal Flow — approved plan (revision 3)
+# Personal Flow — historical Phase 0–4 plan (revision 3)
 
-This file is the canonical plan + build log from Phase 0A onward. (The original approved copy lives at `~/.claude/plans/i-want-you-to-cheeky-summit.md` and now points here.) Every build session: read this whole file, then `docs/HANDOFF.md`, then run `scripts/smoke.sh` (once it exists) before touching code.
+> **Superseded for future work on 2026-08-16.** Preserve this file as the Phase 0–4 decisions/build record. The active implementation sequence, model/reviewer setup, acceptance gates, and Build log now live in [`docs/PLAN-QUALITY-PARITY-RELAUNCH.md`](docs/PLAN-QUALITY-PARITY-RELAUNCH.md). Start there and read [`docs/HANDOFF.md`](docs/HANDOFF.md); do not execute this historical phase sequence or rely on its iPhone/release claims.
 
 ## Context
 

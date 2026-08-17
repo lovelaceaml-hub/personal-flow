@@ -1,4 +1,30 @@
-# HANDOFF — state as of Phase 4 build complete (2026-08-06)
+# HANDOFF — current relaunch state (2026-08-17)
+
+## Read this current state first
+
+Personal Flow is **not release-ready, not confidential-ready, and not evidence-backed for current daily iPhone use**. The former Phase 0–4 handoff is preserved below as historical implementation context, but it is no longer the active execution order.
+
+The 18-unit relaunch plan is complete and passed the final native Codex Sol review on 2026-08-17 with no actionable findings. Implementation has not started.
+
+- Active plan: [PLAN-QUALITY-PARITY-RELAUNCH.md](PLAN-QUALITY-PARITY-RELAUNCH.md)
+- Verified audit: [AUDIT-2026-08-16.md](AUDIT-2026-08-16.md)
+- Current research and locked product decisions: [RESEARCH-VOICE-DICTATION-2026-08-16.md](RESEARCH-VOICE-DICTATION-2026-08-16.md)
+- Product/design boundary: [PRODUCT-BRIEF.md](PRODUCT-BRIEF.md), [USER-JOURNEYS.md](USER-JOURNEYS.md), [DESIGN.md](DESIGN.md), [HOSTING-DECISION.md](HOSTING-DECISION.md)
+
+Current facts:
+
+- Branch `phase/4-command-mode` is pushed but remains ahead of `main`; do not merge/tag it as a release.
+- The free iPhone profiles in repository evidence expired on 2026-08-12; no later verified installation exists.
+- Apple's keyboard boundary requires the containing iPhone app to own microphone capture, and a custom keyboard has no supported general API to open that app. The previous direct-keyboard recorder is not an approved architecture.
+- Fast daemon tests passed in the audit, but target-Metal, Swift, signing, App Group, target-app, accessibility, and real-device evidence are not current.
+- Live local data was observed with non-private filesystem modes, and request/retry/history-off atomicity has verified defects. Do not use real confidential or patient data.
+- Keep Wispr side by side. Step 15A cuts one immutable candidate, Step 15B runs the seven-day trial without product changes, and the switchover decision happens only in Step 15C.
+
+Implementation begins with **Step 1 only**, in a fresh Codex task. One section completes, receives its required review, updates the Build log, commits, pushes, and stops before the next task.
+
+---
+
+## Historical Phase 4 handoff — preserved from 2026-08-06
 
 **Phases 0A, 0B and 1 are closed and tagged. Phases 2, 3 and 3B are built and verified.
 Phase 4 adds Command Mode on the Mac.** Dictation works on the Mac (hold Right Command),
