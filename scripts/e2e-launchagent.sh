@@ -1,7 +1,7 @@
 #!/bin/bash
 # End-to-end proof that the daemon works UNDER LAUNCHD, not just under a shell.
 #
-# Renders a SEPARATE LaunchAgent (com.anthony.personal-flow.e2e) on port 8826 with its own
+# Renders a SEPARATE quality-parity LaunchAgent on port 8827 with its own
 # temp data directory, so this never touches the live daemon, the live port, or Anthony's
 # real history. Every step is checked exactly the way PLAN.md specifies:
 #
@@ -16,15 +16,33 @@
 # Run: scripts/e2e-launchagent.sh
 set -uo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LABEL="com.anthony.personal-flow.e2e"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/pf-env.sh
+source "$SCRIPT_DIR/pf-env.sh" || exit $?
+
+if [[ "${PF_RULE15_MAINTENANCE_APPROVED:-}" != 1 ]] || \
+   launchctl print "gui/$(id -u)/$PF_PROD_LABEL" >/dev/null 2>&1; then
+  echo "REFUSED: loading a second model daemon needs Anthony's explicit Rule 15 maintenance approval and a booted-out production LaunchAgent" >&2
+  exit 3
+fi
+
+# shellcheck source=scripts/guard-live-targets.sh
+source "$SCRIPT_DIR/guard-live-targets.sh" || exit $?
+pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$PF_STATE_ROOT/e2e-state-check" \
+  --port "$PF_QP_PORT" --base-url "http://127.0.0.1:$PF_QP_PORT" --label "$PF_QP_LABEL" || exit $?
+mkdir -p -m 700 "$PF_STATE_ROOT"
+chmod 700 "$PF_STATE_ROOT"
+LABEL="$PF_QP_LABEL"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-VENV="$ROOT/daemon/.venv"
-PY="$VENV/bin/python"
-PORT=8826
-DATA_DIR=$(mktemp -d /tmp/personal-flow-e2e.XXXXXX)
+VENV_BIN="$PF_VENV_BIN"
+PY="$PF_PYTHON"
+PORT="$PF_QP_PORT"
+DATA_DIR=$(mktemp -d "$PF_STATE_ROOT/e2e.XXXXXX")
 BASE="http://127.0.0.1:$PORT"
 FAIL=0
+
+pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$DATA_DIR" --port "$PORT" \
+  --base-url "$BASE" --label "$LABEL" || exit $?
 
 ok()   { echo "  OK   $1"; }
 bad()  { echo "  FAIL $1"; FAIL=1; }
@@ -33,10 +51,11 @@ cleanup() {
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
   rm -f "$PLIST"
   rm -rf "$DATA_DIR"
+  echo "Rule 15: restore the production LaunchAgent from its snapshot and verify PID/listener/health before this section may complete."
 }
 trap cleanup EXIT
 
-echo "== Personal Flow e2e (launchd, port $PORT, data $DATA_DIR) =="
+echo "== Personal Flow quality-parity e2e (launchd, port $PORT, data $DATA_DIR) =="
 
 if lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
   echo "ERROR: port $PORT busy — stop dev-daemon.sh first."
@@ -44,7 +63,7 @@ if lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then
 fi
 
 mkdir -p "$DATA_DIR/logs"
-ln -sf "$("$PY" -c 'import imageio_ffmpeg,sys; sys.stdout.write(imageio_ffmpeg.get_ffmpeg_exe())')" "$VENV/bin/ffmpeg"
+[ -x "$VENV_BIN/ffmpeg" ] || { echo "ERROR: ffmpeg shim missing at $VENV_BIN/ffmpeg"; exit 1; }
 
 cat > "$PLIST" <<PLISTEOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -54,10 +73,10 @@ cat > "$PLIST" <<PLISTEOF
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array><string>$PY</string><string>-m</string><string>app.main</string></array>
-  <key>WorkingDirectory</key><string>$ROOT/daemon</string>
+  <key>WorkingDirectory</key><string>$PF_ROOT/daemon</string>
   <key>EnvironmentVariables</key>
   <dict>
-    <key>PATH</key><string>$VENV/bin:/usr/bin:/bin</string>
+    <key>PATH</key><string>$VENV_BIN:/usr/bin:/bin</string>
     <key>HF_HUB_OFFLINE</key><string>1</string>
     <key>PYTHONUNBUFFERED</key><string>1</string>
     <key>PF_DATA_DIR</key><string>$DATA_DIR</string>
@@ -97,7 +116,7 @@ PID2=$(launchctl print "gui/$(id -u)/$LABEL" | awk '/pid =/{print $3; exit}')
 
 # Health content: pinned revisions match the code registry, ffmpeg resolves to a real file.
 # `python -` would consume the pipe as its script; the script goes in via -c instead.
-curl -fsS "$BASE/api/health" | (cd "$ROOT" && "$PY" -c "$(cat <<'PY'
+curl -fsS "$BASE/api/health" | (cd "$PF_ROOT" && "$PY" -c "$(cat <<'PY'
 import json, sys, pathlib
 sys.path.insert(0, "daemon")
 from app.models import MODELS
@@ -128,8 +147,8 @@ print("       {}: {}ms asr, {}ms total, polished={} -> {!r}".format(
 PY
 )"
 }
-run_dictation "$ROOT/daemon/tests/fixtures/audio/mac-short.wav" "wav" && ok "real dictation (wav)" || bad "wav dictation failed"
-run_dictation "$ROOT/bench/synthetic/SYNTHETIC-short.m4a" "m4a" && ok "real dictation (m4a, via ffmpeg)" || bad "m4a dictation failed"
+run_dictation "$PF_ROOT/daemon/tests/fixtures/audio/mac-short.wav" "wav" && ok "real dictation (wav)" || bad "wav dictation failed"
+run_dictation "$PF_ROOT/bench/synthetic/SYNTHETIC-short.m4a" "m4a" && ok "real dictation (m4a, via ffmpeg)" || bad "m4a dictation failed"
 
 # Auth: a forwarded request (as tailscale serve sends) must be rejected without a token.
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' "$BASE/api/settings")
@@ -183,7 +202,7 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' "
 # A real phone-shaped dictation: m4a, source=web, over the proxy, with the token.
 RID=$(uuidgen)
 curl -fsS -m 300 -H 'X-Forwarded-For: 100.64.0.9' -H "X-Device-Token: $PHONE_TOKEN" \
-  -F "audio=@$ROOT/bench/synthetic/SYNTHETIC-short.m4a" -F "request_id=$RID" -F "source=web" \
+  -F "audio=@$PF_ROOT/bench/synthetic/SYNTHETIC-short.m4a" -F "request_id=$RID" -F "source=web" \
   -F "polish_deadline_ms=0" "$BASE/api/dictate" \
   | "$PY" -c 'import json,sys; b=json.load(sys.stdin); assert b["text"].strip(); print("       phone dictation: {}ms total -> {!r}".format(b["timings_ms"]["total"], b["text"][:50]))' \
   && ok "phone dictation over the proxy" || bad "phone dictation failed"
@@ -199,7 +218,7 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-For: 100.64.0.9' \
 curl -fsS -X POST -H 'Content-Type: application/json' \
   -d '{"trigger_phrase":"e2e snippet phrase","expansion":"EXPANDED-VERBATIM"}' "$BASE/api/snippets" >/dev/null \
   && ok "snippet saved" || bad "snippet save failed"
-(cd "$ROOT" && "$PY" -c "$(cat <<'PY'
+(cd "$PF_ROOT" && "$PY" -c "$(cat <<'PY'
 import sys
 sys.path.insert(0, "daemon")
 from app.vocab import Snippet, apply_snippets
@@ -255,7 +274,7 @@ if [ -n "$PID3" ] && [ "$PID3" != "$PID2" ] && curl -fsS -m 5 "$BASE/api/health"
 else
   bad "daemon did not come back after kill -9"
 fi
-run_dictation "$ROOT/daemon/tests/fixtures/audio/mac-short.wav" "post-restart" && ok "dictation works after the restart" || bad "post-restart dictation failed"
+run_dictation "$PF_ROOT/daemon/tests/fixtures/audio/mac-short.wav" "post-restart" && ok "dictation works after the restart" || bad "post-restart dictation failed"
 
 # History survived the restart — the queue and history are on disk, not in memory.
 COUNT=$(curl -fsS "$BASE/api/history" | "$PY" -c 'import json,sys; print(len(json.load(sys.stdin)["items"]))' )

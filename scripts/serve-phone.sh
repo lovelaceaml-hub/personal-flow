@@ -14,8 +14,21 @@
 # Run it once. It is idempotent, and `--off` undoes it.
 set -euo pipefail
 
-PORT=8444
-TARGET_PORT=8825
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/pf-env.sh
+source "$SCRIPT_DIR/pf-env.sh" || exit $?
+# shellcheck source=scripts/guard-live-targets.sh
+source "$SCRIPT_DIR/guard-live-targets.sh" || exit $?
+if [[ "$PF_ROOT" == */.worktrees/* ]]; then
+  pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$PF_STATE_ROOT/serve-check" --port "$PF_QP_PORT" \
+    --base-url "http://127.0.0.1:$PF_QP_PORT" --label "$PF_QP_LABEL" || exit $?
+fi
+if [[ "${PF_PRODUCTION_CUTOVER:-}" != 1 || "$PF_ROOT" == */.worktrees/* ]]; then
+  echo "REFUSED: this mutates production (LaunchAgent 8825 / Serve 8444 / /Applications/Personal Flow.app); only Step 15A's cutover may run it, with PF_PRODUCTION_CUTOVER=1 from the canonical root checkout" >&2
+  exit 3
+fi
+PORT=8444 # PROD cutover target
+TARGET_PORT=8825 # PROD cutover target
 TARGET="http://127.0.0.1:$TARGET_PORT"
 
 TS=""

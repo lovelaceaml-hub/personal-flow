@@ -1,5 +1,11 @@
 # Manual walkthrough checklists (run at phase close; paste results into PLAN.md Build log)
 
+> **Historical.** These are historical Phase 1/3B/4 walkthroughs. Phase 3B and Phase 4
+> walkthroughs were **never run** and earn no tag; profiles **expired 2026-08-12** (past,
+> not upcoming); the Phase 3B keyboard-record journey is not an approved architecture;
+> nothing here may be run against live 8825 from the worktree; the active acceptance gates
+> live in the relaunch plan.
+
 ## Phase 1 — Anthony's walkthrough
 
 **COMPLETED 2026-08-06. All items pass.** Four real bugs were found by running it, all
@@ -169,7 +175,7 @@ to have on a Lock Screen or the Action Button.
 except where it says otherwise. Anything that goes wrong: the app's **Settings › Share
 diagnostics** button hands over everything Claude needs.
 
-Profiles expire **Wed 12 Aug 2026**. If the app refuses to open after that, that is the
+Profiles expire **Wed 12 Aug 2026** (expired; historical). If the app refuses to open after that, that is the
 7-day free-account limit, not a bug — say so and it gets re-installed in a minute.
 
 ### 1. Pair the app with the Mac (2 minutes)
@@ -375,6 +381,7 @@ rewrite instead of replacing.
 ### Then
 
 Tell me it passed, or tell me exactly what happened — especially the app name if a rewrite
-landed in the wrong place. That is what closes Phase 4 and earns the `phase-4-good` tag.
+landed in the wrong place. That is what closes Phase 4 and earns the `phase-4-good` tag
+(historical; never earned).
 
 (Boxes get checked with dates + notes in the Build log, not here.)

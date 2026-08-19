@@ -5,6 +5,16 @@
 # — and under the FINAL bundle id so grants carry into the real Phase 1 app.
 set -euo pipefail
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/pf-env.sh
+source "$SCRIPT_DIR/pf-env.sh" || exit $?
+# shellcheck source=scripts/guard-live-targets.sh
+source "$SCRIPT_DIR/guard-live-targets.sh" || exit $?
+if [[ "${PF_PRODUCTION_CUTOVER:-}" != 1 || "$PF_ROOT" == */.worktrees/* ]]; then
+  echo "REFUSED: historical Phase 0A spike installs the production Mac bundle identity; never run from the quality-parity worktree (plan Rule 14)" >&2
+  exit 3
+fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SPIKE="$ROOT/spikes/macspike"
 BUNDLE_ID="com.anthony.personal-flow-menubar"

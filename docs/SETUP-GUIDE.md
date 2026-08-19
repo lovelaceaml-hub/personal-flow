@@ -1,5 +1,11 @@
 # Setup Guide — Personal Flow
 
+> **Current status:** “What is installed” below reflects the historical Phase 4 install.
+> Production must not be reinstalled before Step 15A; the quality-parity worktree and
+> dependency-only toolchain are the only development surface. `scripts/install-daemon.sh`,
+> `scripts/serve-phone.sh`, and `scripts/build-macapp.sh` now refuse outside the Step 15A
+> cutover.
+
 How to install, reinstall, or repair Personal Flow on this MacBook. Everything below uses
 full paths so it can be pasted anywhere.
 

@@ -2,6 +2,8 @@
 
 The cross-language canon. Python (pydantic), the Mac app, and the iOS targets all validate against the golden examples in `contracts/fixtures/`. After Phase 1: **additive changes only** (new optional fields; never rename/remove/change meaning). Any change edits this file AND the fixtures in the same commit, or `test_contracts.py` fails.
 
+**Status:** v1 remains frozen and additive; Step 2 introduces a versioned migration. Profile-expiry errors are likewise unimplemented.
+
 ## POST /api/dictate (multipart/form-data)
 
 | field | type | required | notes |
@@ -32,7 +34,7 @@ The cross-language canon. Python (pydantic), the Mac app, and the iOS targets al
 - **Ungated non-API paths**, exhaustively: `GET /phone` (the recording page), the `/static` mount, and `GET /` — a browser navigating to a page cannot send a header, so none of these can be token-gated without locking the phone out of its own app. They carry no data of Anthony's; every panel behind them is gated. Off-machine, `GET /` **302s to `/phone`** rather than serving the Mac shell. `daemon/tests/test_phone_api.py` pins this exact set: anything new answering 200 without a token is either a hole or a contract change.
 - **Snippet triggers may not contain "new line" or "new paragraph".** The deterministic newline pass runs before expansion, so such a trigger could be saved but could never fire; `POST /api/snippets` rejects it with `invalid_request`. Expansions are capped at 2000 characters.
 - `GET /api/health` — resolved model revisions (must match the code registry), absolute ffmpeg path (must exist), queue depth, uptime.
-- History / settings / vocabulary CRUD; `GET /api/phone-status` (re-sign agent reports here).
+- History / settings / vocabulary CRUD; `GET /api/phone-status` (documented, **not implemented** — audit 2026-08-16; Step 1A/12 decide).
 
 ## Error taxonomy
 

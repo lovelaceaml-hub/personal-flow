@@ -12,6 +12,26 @@
 !/scripts/
 !/bench/
 !/spikes/
+!/AGENTS.md
+!/tests/
+/tests/*
+!/tests/design-fidelity/
+/tests/design-fidelity/*
+!/tests/design-fidelity/approved/
+!/package.json
+!/package-lock.json
+!/design-contract.config.mjs
+!/design-fidelity.config.mjs
+!/performance-quality.config.mjs
+tests/**/*.wav
+tests/**/*.m4a
+tests/**/*.webm
+tests/**/*.mp3
+tests/**/*.caf
+tests/**/*.aiff
+tests/**/*token*
+tests/**/*transcript*
+tests/**/*.mobileprovision
 
 # Runtime and private data are NEVER committed, wherever they appear.
 data/
@@ -21,6 +41,14 @@ data/
 recordings/
 benchmarks-local/
 *.log
+# Quality-parity relaunch (PLAN-QUALITY-PARITY-RELAUNCH.md Rule 10/12): canonical worktree,
+# shared toolchain, and isolated test-plane state live beside the repo and are never tracked.
+.worktrees/
+.toolchains/
+.quality-parity-state/
+# Step 10 design gates: approved references are tracked, generated results are not.
+/tests/design-fidelity/results/
+/tests/**/results/
 # Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
 spikes/**/probe.wav
 spikes/**/spike-log.txt

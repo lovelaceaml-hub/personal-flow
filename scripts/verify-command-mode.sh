@@ -12,9 +12,18 @@
 # Cleans up after itself: every record it creates is deleted from the live history.
 set -euo pipefail
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-base="http://127.0.0.1:8825"
-python="$repo/daemon/.venv/bin/python"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/pf-env.sh
+source "$SCRIPT_DIR/pf-env.sh" || exit $?
+# shellcheck source=scripts/guard-live-targets.sh
+source "$SCRIPT_DIR/guard-live-targets.sh" || exit $?
+repo="$PF_ROOT"
+base="${PF_BASE_URL:-http://127.0.0.1:$PF_QP_PORT}"
+port="$(printf '%s\n' "$base" | sed -nE 's#^[[:alpha:]][[:alnum:]+.-]*://[^/:?#]+:([0-9]+).*#\1#p')"
+port="${port:-$PF_QP_PORT}"
+pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$PF_STATE_ROOT/verify-command-mode" \
+  --port "$port" --base-url "$base" --label "$PF_QP_LABEL" || exit $?
+python="$PF_PYTHON"
 tmp="$(mktemp -d)"
 created=()
 
@@ -25,7 +34,7 @@ fail() { printf '\033[31mFAIL: %s\033[0m\n' "$1" >&2; exit 1; }
 ok() { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
 
 cleanup() {
-  for id in "${created[@]:-}"; do
+  for id in ${created[@]+"${created[@]}"}; do
     [[ -n "$id" && "$id" != "null" ]] && curl -fsS -X DELETE "$base/api/history/$id" >/dev/null 2>&1 || true
   done
   rm -rf "$tmp"
@@ -38,7 +47,7 @@ errcode() { "$python" -c 'import json,sys; print(json.load(sys.stdin).get("error
 selection="we need to reschedule the meeting cause half the team is out on friday and the room is double booked anyway"
 
 banner "0. The daemon is the one under launchd"
-curl -fsS "$base/api/health" >/dev/null || fail "nothing is answering on 8825"
+curl -fsS "$base/api/health" >/dev/null || fail "nothing is answering on $port"
 ok "health answers"
 
 # ---------------------------------------------------------------------------
@@ -147,9 +156,10 @@ code="$(curl -sS -X POST "$base/api/command" \
 [[ "$code" == "invalid_request" ]] || fail "both instruction forms answered '$code'"
 ok "sending both an audio and a typed instruction is refused"
 
-cap="$("$python" -c '
+cap="$(PF_BASE_URL="$base" "$python" -c '
 import json, urllib.request
-print(json.load(urllib.request.urlopen("http://127.0.0.1:8825/api/settings"))["command_max_selection_chars"])')"
+import os
+print(json.load(urllib.request.urlopen(os.environ["PF_BASE_URL"] + "/api/settings"))["command_max_selection_chars"])')"
 uuid5="$("$python" -c 'import uuid; print(uuid.uuid4())')"
 big="$("$python" -c "print('x ' * $((cap / 2 + 10)))")"
 code="$(curl -sS -X POST "$base/api/command" \

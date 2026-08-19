@@ -1,5 +1,8 @@
 # Wispr Flow analysis → what Personal Flow should take from it
 
+> **Historical gap items.** This analysis is superseded by the relaunch plan. Phase 3B was
+> built-but-unproven; these items are evidence, not the active backlog.
+
 Filed 2026-08-06 from *"Wispr Flow App: Product, UX, Architecture, Security, and Market
 Analysis"* — an external research report on the product Personal Flow was built to replace.
 

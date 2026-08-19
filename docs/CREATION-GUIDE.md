@@ -1,5 +1,8 @@
 # Creation Guide — Personal Flow
 
+> **Historical narrative through Phase 4.** “Finalized in Phase 5” is superseded; finalization
+> happens in Step 15C.
+
 How this project is built and why. Written as we go; finalized in Phase 5.
 
 ## What it is

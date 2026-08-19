@@ -12,7 +12,20 @@
 # would cost the TCC grants is visible immediately.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/pf-env.sh
+source "$SCRIPT_DIR/pf-env.sh" || exit $?
+# shellcheck source=scripts/guard-live-targets.sh
+source "$SCRIPT_DIR/guard-live-targets.sh" || exit $?
+if [[ "$PF_ROOT" == */.worktrees/* ]]; then
+  pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$PF_STATE_ROOT/macapp-check" --port "$PF_QP_PORT" \
+    --base-url "http://127.0.0.1:$PF_QP_PORT" --label "$PF_QP_LABEL" || exit $?
+fi
+if [[ "${PF_PRODUCTION_CUTOVER:-}" != 1 || "$PF_ROOT" == */.worktrees/* ]]; then
+  echo "REFUSED: this mutates production (LaunchAgent 8825 / Serve 8444 / /Applications/Personal Flow.app); only Step 15A's cutover may run it, with PF_PRODUCTION_CUTOVER=1 from the canonical root checkout" >&2
+  exit 3
+fi
+ROOT="$PF_ROOT"
 # shellcheck source=scripts/swift-scratch.sh
 source "$ROOT/scripts/swift-scratch.sh"
 APP_SOURCE="$ROOT/mac-app"

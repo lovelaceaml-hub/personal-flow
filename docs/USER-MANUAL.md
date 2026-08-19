@@ -1,5 +1,11 @@
 # User Manual — Personal Flow
 
+> **Current status:** Personal Flow is not release-ready or confidential-ready. The Mac
+> dictation and Command Mode are historical builds Anthony uses at his own risk for
+> non-confidential text; the iPhone app/keyboard expired 2026-08-12 and the direct-keyboard
+> record path is unsupported. No PHI. See the relaunch plan and [AGENTS.md](../AGENTS.md)
+> for the current contract and status.
+
 Your private replacement for Wispr Flow. Hold a key, speak, and cleaned-up text appears
 where your cursor is. Everything happens on this MacBook — your voice never leaves it.
 

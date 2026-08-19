@@ -13,7 +13,18 @@
 # Anthony's live history.
 set -euo pipefail
 
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=scripts/pf-env.sh
+source "$SCRIPT_DIR/pf-env.sh" || exit $?
+# shellcheck source=scripts/guard-live-targets.sh
+source "$SCRIPT_DIR/guard-live-targets.sh" || exit $?
+repo="$PF_ROOT"
+BASE="${PF_BASE_URL:-http://127.0.0.1:$PF_QP_PORT}"
+port="$(printf '%s\n' "$BASE" | sed -nE 's#^[[:alpha:]][[:alnum:]+.-]*://[^/:?#]+:([0-9]+).*#\1#p')"
+port="${port:-$PF_QP_PORT}"
+pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$PF_STATE_ROOT/verify-iphone-path" \
+  --port "$port" --base-url "$BASE" --label "$PF_QP_LABEL" || exit $?
+export PF_PYTHON
 fixture="${1:-$repo/bench/real-voice-wav/mac-short.wav}"
 expected="${2:-Sounds good. See you at seven.}"
 
@@ -24,8 +35,8 @@ say() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 say "0. Finding the phone URL the daemon actually serves"
 # Loopback: minting a pairing code is deliberately loopback-only, so a stolen phone token
 # can never mint another one.
-endpoint="$(curl -fsS http://127.0.0.1:8825/api/pairing \
-  | python3 -c 'import json,sys; s=json.load(sys.stdin).get("serve") or {}; print(s.get("url") or "")')"
+endpoint="$(curl -fsS "$BASE/api/pairing" \
+  | "$PF_PYTHON" -c 'import json,sys; s=json.load(sys.stdin).get("serve") or {}; print(s.get("url") or "")')"
 if [[ -z "$endpoint" ]]; then
   echo "The daemon does not report a tailnet URL." >&2
   echo "Run scripts/serve-phone.sh first (Phase 2), then try again." >&2
@@ -33,22 +44,23 @@ if [[ -z "$endpoint" ]]; then
 fi
 endpoint="${endpoint%/phone}"
 echo "endpoint: $endpoint"
+pf_guard_live_targets --base-url "$endpoint" || exit $?
 
 say "1. Minting a single-use pairing code"
-code="$(curl -fsS -X POST http://127.0.0.1:8825/api/pairing/code \
-  | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"]["code"])')"
+code="$(curl -fsS -X POST "$BASE/api/pairing/code" \
+  | "$PF_PYTHON" -c 'import json,sys; print(json.load(sys.stdin)["code"]["code"])')"
 echo "code minted (not printed to the log)"
 
 cleanup() {
   if [[ -n "${device_id:-}" ]]; then
-    curl -fsS -X DELETE "http://127.0.0.1:8825/api/devices/$device_id" >/dev/null 2>&1 \
+    curl -fsS -X DELETE "$BASE/api/devices/$device_id" >/dev/null 2>&1 \
       && echo "revoked the verification device"
   fi
   if [[ -n "${history_id:-}" ]]; then
-    curl -fsS -X DELETE "http://127.0.0.1:8825/api/history/$history_id" >/dev/null 2>&1 \
+    curl -fsS -X DELETE "$BASE/api/history/$history_id" >/dev/null 2>&1 \
       && echo "deleted the verification dictation"
   fi
-  curl -fsS -X DELETE http://127.0.0.1:8825/api/pairing/code >/dev/null 2>&1 || true
+  curl -fsS -X DELETE "$BASE/api/pairing/code" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 

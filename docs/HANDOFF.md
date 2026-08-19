@@ -4,12 +4,15 @@
 
 Personal Flow is **not release-ready, not confidential-ready, and not evidence-backed for current daily iPhone use**. The former Phase 0–4 handoff is preserved below as historical implementation context, but it is no longer the active execution order.
 
-The 18-unit relaunch plan is complete and passed the final native Codex Sol review on 2026-08-17 with no actionable findings. Implementation has not started.
+The 18-unit relaunch plan is complete and passed the final native Codex Sol review on 2026-08-17 with no actionable findings. Step 1 (truthful baseline and project contract) is in progress in the canonical worktree; see the plan's Build log.
 
 - Active plan: [PLAN-QUALITY-PARITY-RELAUNCH.md](PLAN-QUALITY-PARITY-RELAUNCH.md)
 - Verified audit: [AUDIT-2026-08-16.md](AUDIT-2026-08-16.md)
 - Current research and locked product decisions: [RESEARCH-VOICE-DICTATION-2026-08-16.md](RESEARCH-VOICE-DICTATION-2026-08-16.md)
 - Product/design boundary: [PRODUCT-BRIEF.md](PRODUCT-BRIEF.md), [USER-JOURNEYS.md](USER-JOURNEYS.md), [DESIGN.md](DESIGN.md), [HOSTING-DECISION.md](HOSTING-DECISION.md)
+- Canonical worktree: `/Users/anthony/Projects/personal-flow/.worktrees/quality-parity`, branch `codex/personal-flow-quality-parity`; dependency-only toolchain: `/Users/anthony/Projects/personal-flow/.toolchains/quality-parity-venv/bin/python`.
+- Fresh-task entry point: `/Users/anthony/Projects/personal-flow/.worktrees/quality-parity/AGENTS.md`.
+- Root checkout frozen at `02905cf`; the live LaunchAgent still runs root source.
 
 Current facts:
 
@@ -20,9 +23,11 @@ Current facts:
 - Live local data was observed with non-private filesystem modes, and request/retry/history-off atomicity has verified defects. Do not use real confidential or patient data.
 - Keep Wispr side by side. Step 15A cuts one immutable candidate, Step 15B runs the seven-day trial without product changes, and the switchover decision happens only in Step 15C.
 
-Implementation begins with **Step 1 only**, in a fresh Codex task. One section completes, receives its required review, updates the Build log, commits, pushes, and stops before the next task.
+Implementation runs one section per fresh task from the canonical worktree; Step 1 is in progress. One section completes, receives its required review, updates the Build log, commits, pushes, and stops before the next task.
 
 ---
+
+> **Historical.** Everything below describes the Phase 0–4 builds. Its “installed and running”, “Anthony is using this daily”, tag, profile-expiry, and Phase 5 entries are not current status; the keyboard's direct-record architecture is unsupported (see audit/research); do not act on the “Next phase entry” section.
 
 ## Historical Phase 4 handoff — preserved from 2026-08-06
 
@@ -622,7 +627,7 @@ and all three runtimes still validate against them.
 - **The Phase 2 and Phase 3 walkthroughs are superseded** by the Phase 3B one rather than
   being run first. Their step 1 was pairing, which is already done and now migrated.
 
-## Next phase entry
+## Next phase entry (superseded by PLAN-QUALITY-PARITY-RELAUNCH.md)
 
 - Current: **Phase 5 (re-sign automation + Wispr switchover + docs/backup)** in a fresh
   chat — but Anthony's Phase 4 walkthrough (`docs/CHECKLISTS.md` → "Phase 4", ~8 minutes)

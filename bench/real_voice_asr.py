@@ -14,8 +14,23 @@ Run:
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
+
+def require_rule15():
+    if os.environ.get("PF_RULE15_MAINTENANCE_APPROVED") != "1":
+        print("REFUSED: model benchmarks need PF_RULE15_MAINTENANCE_APPROVED=1 and a booted-out production LaunchAgent (plan Rule 15)", file=sys.stderr)
+        sys.exit(3)
+    probe = subprocess.run(
+        ["launchctl", "print", f"gui/{os.getuid()}/com.anthony.personal-flow"],
+        capture_output=True,
+    )
+    if probe.returncode == 0:
+        print("REFUSED: model benchmarks need PF_RULE15_MAINTENANCE_APPROVED=1 and a booted-out production LaunchAgent (plan Rule 15)", file=sys.stderr)
+        sys.exit(3)
+
+require_rule15()
 
 REPO = Path(__file__).resolve().parents[1]
 VENV_BIN = REPO / "daemon" / ".venv" / "bin"

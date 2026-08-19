@@ -17,14 +17,25 @@
 # `build-macapp.sh` aborted before installing anything. A green/red signal that is sometimes
 # falsely red is worse than no signal, because the next session learns to ignore it.
 #
-# The fix is to put the scratch directory outside `~/Projects`. Nothing else changes: the
-# products land in the same place relative to the scratch root, and the directory is
-# machine-local state, which `~/.personal-flow` already is.
+# The fix is to put quality-parity scratch outside `~/Projects` and outside the live
+# `~/.personal-flow` data root. Nothing else changes: products land in the same place
+# relative to the scratch root, and the directory is machine-local state.
 #
 # If a future macOS or Xcode makes this unnecessary, delete this file and the `--scratch-path`
 # flags; the tell is that `swift build` under `~/Projects` exits 0 with no `disk I/O` line.
 
-PF_SCRATCH_ROOT="${PF_SCRATCH_ROOT:-$HOME/.personal-flow/swiftpm}"
+PF_SCRATCH_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+source "$PF_SCRATCH_SCRIPT_DIR/pf-env.sh" || return $?
+source "$PF_SCRATCH_SCRIPT_DIR/guard-live-targets.sh" || return $?
+
+case "$PF_ROOT" in
+  */.worktrees/*)
+    pf_guard_live_targets --source-root "$PF_ROOT" --data-dir "$PF_SCRATCH_ROOT" --port "$PF_QP_PORT" \
+      --base-url "http://127.0.0.1:$PF_QP_PORT" --label "$PF_QP_LABEL" || return $?
+    ;;
+esac
+
+PF_SCRATCH_ROOT="${PF_SCRATCH_ROOT:-$HOME/Library/Caches/personal-flow-quality-parity/swiftpm}"
 
 # Usage: pf_scratch <package-dir-name>   ->  prints the scratch path for that package
 pf_scratch() {

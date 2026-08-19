@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import subprocess
 import sys
@@ -22,10 +23,11 @@ import time
 import urllib.request
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "daemon" / "tests" / "fixtures" / "audio"
-BASE = "http://127.0.0.1:8825"
+BASE = os.environ.get("PF_BASE_URL", "http://127.0.0.1:8827")
 
 # Warm per-dictation budgets. ASR budgets come from Phase 0A; `total` is the promise the
 # product makes — perceived wait = ASR + at most the polish deadline.
@@ -56,6 +58,16 @@ def health() -> dict:
 
 
 def main() -> int:
+    try:
+        parsed = urlparse(BASE)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        print(f"REFUSED: invalid benchmark base URL: {BASE}", file=sys.stderr)
+        return 2
+    print(f"base URL: {BASE}")
+    if port in {8825, 8444, 8823}:  # REFUSED live-target list
+        print("REFUSED: benchmarks never run against the live daemon (8825/8444/8823)", file=sys.stderr)
+        sys.exit(3)
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=5)
     parser.add_argument("--fixture", default=None, help="one fixture name instead of all")
