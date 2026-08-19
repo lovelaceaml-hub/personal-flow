@@ -1,6 +1,6 @@
 # Personal Flow — quality-parity relaunch plan
 
-- **Status:** Planning complete and independently reviewed; implementation not started.
+- **Status:** Planning complete and independently reviewed; **Step 1 complete (2026-08-19, commit `160acba`); Step 1A is next** — see the canonical `## Build log`.
 - **Owner:** Anthony.
 - **Implementation lane:** Codex only, one fresh Codex task per section.
 - **Plan date:** 2026-08-17.
@@ -123,8 +123,15 @@ Worktree/toolchain plus documentation/script changes only. Remove the new worktr
 
 ### Section record
 
-- Status: pending
-- Implementation commit `I` / handoff commit `H` / evidence / reviewer / unresolved: pending
+- Status: **complete** (2026-08-19).
+- Lane: Codex via the `codex-dispatch` flow from a Claude Code coordinator chat (Fable coordinating; `gpt-5.6-luna` executor at max effort, thread `01a01918-d449-7581-a30b-beb58362ff5e`, one attempt with three resume follow-ups; no lane switch). Fallback models were not needed.
+- Implementation commit `I`: `160acba766b1fc8f92c2bae1395a7e3c162f7c5a` on `codex/personal-flow-quality-parity` (35 files, 1825+/147−).
+- Handoff commit `H`: the commit that carries this record and the Build-log row.
+- Bootstrap facts (Rule 10): worktree `/Users/anthony/Projects/personal-flow/.worktrees/quality-parity` created from planning commit `02905cfede316acfabbf7df7f5c8962c5af5d16c`; branch `codex/personal-flow-quality-parity` base `02905cf`; root `.git/info/exclude` gained `.worktrees/` and `.toolchains/` before creation; toolchain `/Users/anthony/Projects/personal-flow/.toolchains/quality-parity-venv` = Python 3.13.12 (`/Library/Frameworks/Python.framework/Versions/3.13`), `pip freeze` == `daemon/requirements.lock`, lock sha256 `bfd35bd722775790cbeecd27b4a91762e7ebd668735c500acc55462ab85a5714`, `bin/ffmpeg` shim → imageio-ffmpeg binary; production LaunchAgent evidence frozen: label `com.anthony.personal-flow`, `WorkingDirectory=/Users/anthony/Projects/personal-flow/daemon`, `ProgramArguments[0]=/Users/anthony/Projects/personal-flow/daemon/.venv/bin/python`, root HEAD `02905cf`, clean before and after Step 1.
+- Verification (outside any sandbox, 2026-08-19): `scripts/guard-live-targets.sh --self-test` 22/22 expected, exit 0; `scripts/quality-parity-plane.sh check` exit 0 (8827/9444 free, label absent, Serve `8444 → http://127.0.0.1:8825` proven via `serve status --json`, no 9444, state root created 0700); `scripts/baseline-report.sh` exit 1 with 30 OK / 11 FAIL / 8 PEND — FAILs are the truthful baseline (iPhone profiles expired 2026-08-12, no current profile evidence, live data 755/644, installed Mac app provenance unverifiable), recorded in [BASELINE-2026-08-19.md](BASELINE-2026-08-19.md); fast pytest tier 291 passed (incl. new `test_isolation.py`); `scripts/precommit.sh` GREEN at `I` (pytest, 4 Swift suites, plists, framework-free web, privacy, guard, diff-check, tracked AGENTS.md); `scripts/smoke.sh` read-only with 1 PEND (live dictation forbidden); `git diff --check` clean; refusal exits: build-macspike/serve-phone/install-daemon/phone-gates(production identifiers)/PF_SCRATCH_ROOT-into-live-root all exit 3, `verify.sh` exits 2 PENDING; synthetic-profile proof: tests + guard under a fresh `$HOME` created no `~/.personal-flow`, and no live `~/.personal-flow` entry (excluding logs) changed during any run; no listener appeared on 8827/9444.
+- Reviews: Claude/Opus read-only code review (Claude grades Codex code) — 1 P0, 3 P1, 5 P2, several P3, all fixed in follow-up 2 (`set -u` empty-array crash, swallowed scratch refusal, fail-open port/path parsing, unguarded pairing endpoint, source-root subpath, `--reinstall` stamp, broad `!/tests/`, stale HANDOFF line); Sol read-only critique (`gpt-5.6-sol`, high) — 19 objections: accepted and fixed #1–#4, #7–#15, #17–#19 (identity/config refusal in phone-gates, build-macspike refusal, allow-list guard for data dir/base URL, Rule 15 preconditions on the three model benchmarks, evidence moved to the ignored state root, App Group PARTIAL/FAIL exit, verify PENDING verdict, baseline signing/provenance/origin-derived privacy/no profile payload, narrowed `tests/` allow-list, canonical Serve JSON parsing, AGENTS.md Rule 12/toolchain wording, decision-record claims limited to what the SDK proves). Deliberately deferred (recorded, not silently dropped): Sol #6 — full Rule 15 snapshot/drain/bootout/restore automation belongs to the first section that actually runs a model gate (scripts now refuse without approval + booted-out production and print the restore requirement); Sol #5 beyond the precondition — reworking `bench_asr.py`/`bench_polish.py`/`real_voice_asr.py` (they also write tracked result files) is Step 5's measurement-harness work; Sol #16's stricter reading was resolved by limiting the decision record to proven public-API "opens the app" journeys (Action Button App Shortcut, Control Center control, widget deep link) and marking `AudioRecordingIntent` as a candidate to measure.
+- Deviations from the plan text: (a) worktree/branch/toolchain bootstrap and the venv `pip install` were performed by the coordinator (the sandboxed executor has no network and cannot mutate git), then every source/doc/script edit was executor work in the worktree; (b) SwiftPM scratch moved to `$HOME/Library/Caches/personal-flow-quality-parity/swiftpm` (outside both `~/Projects`, which triggers SwiftPM's disk-I/O failure, and the live `~/.personal-flow`); (c) `.quality-parity-state` is created lazily, mode 0700, by `quality-parity-plane.sh check` — it now exists on this Mac; (d) the executor's first run hit the 60-minute dispatch ceiling while re-running its transcript and was resumed (same thread) for the final message — logged in the orchestrator ledger.
+- Unresolved / carried forward: iPhone profiles remain expired and no signed device baseline exists (Step 1A); Swift verification is environment-limited only inside the Codex sandbox (it passed for real on this Mac); Metal/model tiers untested (Rule 15); installed Mac app cannot prove its source commit (Step 15A); `/Users/anthony/Projects/README.md` index row was already truthful and was not edited.
 
 ---
 
@@ -179,7 +186,7 @@ Never uninstall, overwrite, open, migrate, or reuse triggers/state from a produc
 
 ### Section record
 
-- Status: blocked on Step 1
+- Status: pending (Step 1 complete 2026-08-19; run from the canonical worktree)
 - Implementation commit `I` / handoff commit `H` / identity / profiles / install / device evidence / reviewers: pending
 
 ---
@@ -1054,8 +1061,8 @@ Any product fix or main-branch divergence returns to Step 15A and invalidates th
 
 | Step | Status | Implementation `I` / handoff `H` | Verification | Review | Anthony gate / note |
 | ---: | --- | --- | --- | --- | --- |
-| 1 | Pending | | | | |
-| 1A | Blocked on 1 | | | | Restore signed Mac+iPhone baseline |
+| 1 | **Complete** 2026-08-19 | `I` = `160acba766b1fc8f92c2bae1395a7e3c162f7c5a`; `H` = this commit (metadata only) on `codex/personal-flow-quality-parity`, base `02905cf`; worktree `/Users/anthony/Projects/personal-flow/.worktrees/quality-parity`; toolchain `/Users/anthony/Projects/personal-flow/.toolchains/quality-parity-venv` (lock sha256 `bfd35bd7…5714`) | guard self-test 22/22 · plane check OK · baseline-report exit 1 (truthful: profiles expired, live modes 755/644, Mac app provenance unverifiable) → [BASELINE-2026-08-19.md](BASELINE-2026-08-19.md) · pytest 291 · precommit GREEN at `I` · smoke read-only · diff --check clean · root HEAD/diff and live LaunchAgent unchanged | Opus read-only code review (fixed) + Sol read-only critique (19; fixed/deferred per Section record); Codex lane via codex-dispatch | No Anthony gate; see Section record for deferred Rule 15 automation |
+| 1A | Pending (unblocked by 1) | | | | Restore signed Mac+iPhone baseline — run from the worktree |
 | 2 | Pending | | | | |
 | 3 | Pending | | | | Not PHI/HIPAA |
 | 4 | Pending | | | | |
