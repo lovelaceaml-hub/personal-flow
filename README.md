@@ -2,6 +2,7 @@
 
 ## Quick links
 
+- [AGENTS.md](AGENTS.md): the runtime-neutral project contract every writer reads first
 - **Website:** **LIVE on this Mac** — history, dictionary, snippets, phone pairing and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
 - **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
 - **iPhone keyboard:** the **Personal Flow** app is installed on Anthony's iPhone — open it, tap **Start a session**, then dictate straight into any app from the keyboard's mic key
