@@ -229,7 +229,8 @@ struct AppGroupIOTests {
         // call returns a ~/Library/Group Containers/<id> path for a group this process was
         // never entitled to. Availability must therefore come from probe(), and the code
         // under test must never treat a non-nil URL as proof.
-        let identifier = "group.com.anthony.personalflow.probe-test-\(UUID().uuidString)"
+        let identity = PFIdentity.synthetic(suffix: "probe")
+        let identifier = identity.appGroup
         let probe = AppGroup.probe(identifier: identifier)
         #expect(probe.identifier == identifier)
 

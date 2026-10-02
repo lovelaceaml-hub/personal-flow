@@ -1,4 +1,5 @@
 import Foundation
+import PersonalFlowContracts
 import Testing
 @testable import AppCore
 
@@ -21,7 +22,9 @@ struct KeyboardCoreExportTests {
     @Test("Credentials, the client, the spool and the audio format are all reachable")
     func coreTypesAreReachable() {
         let credentials = DeviceCredentials(
-            store: InMemorySecretStore(), defaults: UserDefaults(suiteName: #function)!
+            store: InMemorySecretStore(),
+            defaults: UserDefaults(suiteName: "\(AppGroup.identifier).export")!,
+            identity: PFIdentity.synthetic(suffix: "export")
         )
         #expect(credentials.isPaired == false)
         _ = DictateClient(credentials: credentials)

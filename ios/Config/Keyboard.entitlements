@@ -4,14 +4,12 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.anthony.personalflow</string>
+		<string>group.com.anthony.personalflow.qualityparity</string>
 	</array>
-	<!-- Phase 3B: the same shared Keychain group the container app declares, so the
-	     keyboard can read the device token and POST /api/dictate itself. See
-	     App.entitlements for why this exists at all. These two lists must stay identical. -->
+	<!-- Rule 11: this list must stay identical to the container app's list. -->
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)com.anthony.personalflow.shared</string>
+		<string>$(AppIdentifierPrefix)com.anthony.personalflow.qualityparity.shared</string>
 	</array>
 </dict>
 </plist>

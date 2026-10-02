@@ -19,7 +19,7 @@ public struct CommandClient: Sendable {
     private let transport: any DictateTransport
 
     public init(
-        config: DictateClientConfig = .command,
+        config: DictateClientConfig,
         transport: any DictateTransport = URLSessionTransport()
     ) {
         self.config = config
@@ -93,6 +93,8 @@ public struct CommandClient: Sendable {
 public extension DictateClientConfig {
     var commandURL: URL { baseURL.appendingPathComponent("api/command") }
 
-    /// The command profile: same daemon, a much longer patience. See `CommandClient`.
-    static let command = DictateClientConfig(hardTimeout: 90)
+    /// The command profile: same endpoint, a much longer patience. See `CommandClient`.
+    static func command(baseURL: URL) -> DictateClientConfig {
+        DictateClientConfig(baseURL: baseURL, hardTimeout: 90)
+    }
 }

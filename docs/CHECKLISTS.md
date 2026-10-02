@@ -128,6 +128,97 @@ to have on a Lock Screen or the Action Button.
 - **Recording does nothing** — Safari's microphone permission. Settings → Safari →
   Microphone, or the **aA** menu in the address bar → Website Settings.
 
+## Step 1A — quality-parity device-test baseline (Anthony: about 10 minutes total)
+
+### A. iPhone
+
+1. Unlock the iPhone, keep it awake, and ideally plug it into the Mac by USB.
+2. Run the fresh quality-parity build and reinstall it:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/phone-gates.sh --reinstall
+   ```
+
+3. On the iPhone, open **Settings → General → Keyboard → Keyboards → Add New Keyboard**, choose `Personal Flow Quality Parity`, tap **Allow Full Access**, and open the keyboard once in any app.
+4. Run the same command again so the gate can record the keyboard acknowledgement and re-check the App Group, Keychain, profile, and reinstall evidence:
+   The gate accepts the keyboard's acknowledgement of any request this app issued earlier (it remembers the last 20), so 'open the keyboard once, then run the command again' is enough — you do not have to keep the keyboard open while the command runs.
+   Open the keyboard once each time you run the reinstall — the gate only counts an acknowledgement from the last 24 hours.
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/phone-gates.sh --reinstall
+   ```
+
+### B. Mac
+
+1. Install the isolated pre-release Mac shell:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh install
+   ```
+
+2. Launch it:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh launch
+   ```
+
+3. Click the `QP` menu-bar item, choose **Microphone…**, and click **Allow**. Then open **System Settings → Privacy & Security → Accessibility** and enable `Personal Flow Quality Parity`.
+   If you click **Don't Allow**, the gate shows `microphone denied`; use **System Settings → Privacy & Security → Microphone → enable Personal Flow Quality Parity**, then run the smoke capture again.
+4. Run the microphone smoke capture:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh launch --smoke-capture
+   ```
+
+5. Save a production snapshot before the reserved-chord check:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh snapshot-live
+   ```
+
+6. Arm the reserved chords for one launch:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh launch --arm-chords
+   ```
+
+7. Focus a text field and press **⌃⌥⌘D** once. The test shell may react; the production Right Command and Right Option triggers must not be used.
+8. Compare the newest production snapshot:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh compare-live "$(find /Users/anthony/Projects/personal-flow/.quality-parity-state/mac-client/mac-evidence -maxdepth 1 -type f -name 'live-snapshot-*.txt' -print | sort | tail -n 1)"
+   ```
+
+   The result should say `LIVE UNCHANGED`.
+
+9. Turn the test keys back off:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh disarm
+   ```
+
+   This turns the test keys back off — the app never keeps them on across launches, but turn them off now.
+
+The gate checks the build on this Mac and whether the app is installed on the phone; nothing alerts you automatically yet — run it every 5 days (the free profile lasts 7; the gate warns at 4 days left).
+
+### C. Signing check every 5 days
+
+1. Run the iPhone signing check every 5 days:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/signing-baseline-gates.sh
+   ```
+
+2. Read the result: `OK` means the identity and profile are valid; `WARN` means 4 days or fewer remain; `BLOCKED` means the profile is expired or the build cannot be used, and the output gives the exact date and reinstall command.
+3. An expired app cannot be revived. Only a fresh build and reinstall with a new valid profile restores it; if the result is `WARN` or `BLOCKED`, run the iPhone reinstall command in section A.
+   `FAIL` lines mean the local build is stale or does not match the current commit — run the reinstall command shown; `BLOCKED` means the profile expired — same command; the last line `VERDICT:` tells you which.
+
+### D. What you should see
+
+1. The Home Screen shows both `Personal Flow` and `Personal Flow Quality Parity`; the test app has the yellow `QP TEST` icon.
+2. The keyboard picker shows both `Personal Flow` and `Personal Flow Quality Parity`.
+3. The menu bar shows both menu-bar items, with the test one prefixed `QP`.
+
 ## Phase 0B — iPhone feasibility gates
 
 **CLOSED 2026-08-05. All 8 gates PASS on Anthony's iPhone 16 Pro Max.** Full evidence: `spikes/phase0b-evidence/README.md`. Kept below as the reference procedure for future re-verification (e.g. the 7-day profile reset check, or re-running after a phase change).
@@ -136,7 +227,7 @@ to have on a Lock Screen or the Action Button.
 1. **Developer Mode.** iPhone → Settings → Privacy & Security → Developer Mode → **On** → restart the phone when it asks, then unlock and confirm. (First-time gotcha: the toggle doesn't appear until the phone has been cable-connected and trusted at least once — plug in and trust FIRST if you don't see it.)
 2. **Pair by cable.** Plug the iPhone into the MacBook, unlock it, tap **Trust This Computer**, enter the passcode. Leave it plugged in for the first install.
 3. Tell Claude "phone is paired" — everything else is automatic (`scripts/phone-gates.sh`).
-4. **Trust the developer.** After the first install: iPhone → Settings → General → VPN & Device Management → tap the `alovelace144@gmail.com` profile → **Trust**. (Only needed once per certificate.)
+4. **Trust the developer.** After the first install: iPhone → Settings → General → VPN & Device Management → tap the developer profile → **Trust**. (Only needed once per certificate.)
 5. **Turn the keyboard on.** Settings → General → Keyboard → Keyboards → Add New Keyboard… → **Personal Flow**, then tap it and enable **Allow Full Access**. Without Full Access the keyboard cannot reach the shared container — that is expected, and the keyboard says so.
 
 ### Gate: App Groups on a free team (HARD GATE — decides the whole keyboard architecture)
@@ -163,9 +254,11 @@ to have on a Lock Screen or the Action Button.
 - [x] **PASS 2026-08-05.** SpeechTranscriber available, English installed, assets `supported` (download not yet triggered — expected, Phase 3 asks Anthony first), Foundation Models `available`.
 
 ### Gate: 7-day profile reset
+**Superseded by Step 1A above.**
 - [ ] **First data point recorded, not yet re-verified.** `expires: Wed Aug 12 16:00:58 PST 2026` from the 2026-08-05 build. On or after 2026-08-12, run `scripts/phone-gates.sh --reinstall` and confirm a NEW ~7-day-out expiry — that second reading is what actually proves the reset.
 
 ### Gate: 7-day profile reset
+**Superseded by Step 1A above.**
 - [ ] Note `expires:` from the first run of `scripts/phone-gates.sh`.
 - [ ] Later, run `scripts/phone-gates.sh` again (over Wi-Fi, no cable) and confirm a NEW `expires:` roughly 7 days out. This is what Phase 5's re-sign automation depends on; if it does not reset, say so before building that automation.
 

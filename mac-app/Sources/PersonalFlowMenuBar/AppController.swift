@@ -1,5 +1,94 @@
 import AppKit
+import Foundation
 import PersonalFlowCore
+
+private struct SmokeCaptureStatus: Encodable {
+    let ok: Bool
+    let bytes: Int?
+    let durationMS: Int?
+    let file: String?
+    let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, bytes, durationMS = "duration_ms", file, error
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(ok, forKey: .ok)
+        try container.encodeIfPresent(bytes, forKey: .bytes)
+        try container.encodeIfPresent(durationMS, forKey: .durationMS)
+        try container.encodeIfPresent(file, forKey: .file)
+        try container.encodeIfPresent(error, forKey: .error)
+    }
+}
+
+private struct StatusSnapshot: Encodable {
+    let profile: String
+    let bundleID: String
+    let displayName: String
+    let baseURL: String
+    let stateRoot: String
+    let sourceCommit: String
+    let sourceDirty: String
+    let triggerMode: String
+    let armedOnce: Bool
+    let loginItemStatus: String
+    let microphone: String
+    let accessibility: Bool
+    let lastChord: String?
+    let lastChordAt: String?
+    let chordCount: Int
+    let smokeCapture: SmokeCaptureStatus?
+    let lastError: String?
+    let pid: Int
+    let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case profile
+        case bundleID = "bundle_id"
+        case displayName = "display_name"
+        case baseURL = "base_url"
+        case stateRoot = "state_root"
+        case sourceCommit = "source_commit"
+        case sourceDirty = "source_dirty"
+        case triggerMode = "trigger_mode"
+        case armedOnce = "armed_once"
+        case loginItemStatus = "login_item_status"
+        case microphone
+        case accessibility
+        case lastChord = "last_chord"
+        case lastChordAt = "last_chord_at"
+        case chordCount = "chord_count"
+        case smokeCapture = "smoke_capture"
+        case lastError = "last_error"
+        case pid
+        case updatedAt = "updated_at"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(profile, forKey: .profile)
+        try container.encode(bundleID, forKey: .bundleID)
+        try container.encode(displayName, forKey: .displayName)
+        try container.encode(baseURL, forKey: .baseURL)
+        try container.encode(stateRoot, forKey: .stateRoot)
+        try container.encode(sourceCommit, forKey: .sourceCommit)
+        try container.encode(sourceDirty, forKey: .sourceDirty)
+        try container.encode(triggerMode, forKey: .triggerMode)
+        try container.encode(armedOnce, forKey: .armedOnce)
+        try container.encode(loginItemStatus, forKey: .loginItemStatus)
+        try container.encode(microphone, forKey: .microphone)
+        try container.encode(accessibility, forKey: .accessibility)
+        try container.encode(lastChord, forKey: .lastChord)
+        try container.encode(lastChordAt, forKey: .lastChordAt)
+        try container.encode(chordCount, forKey: .chordCount)
+        try container.encode(smokeCapture, forKey: .smokeCapture)
+        try container.encodeIfPresent(lastError, forKey: .lastError)
+        try container.encode(pid, forKey: .pid)
+        try container.encode(updatedAt, forKey: .updatedAt)
+    }
+}
 
 /// The thin shell: it owns the OS objects, feeds events into `DictationStateMachine`, and
 /// carries out the effects the machine returns. It contains no dictation rules of its own —
@@ -12,15 +101,17 @@ import PersonalFlowCore
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
 
+    private let profile: ClientProfile
+
     private var machine = DictationStateMachine()
     /// Phase 4. A separate machine, not more states in `machine` — see the type's own
     /// comment. `FlowGate` is what stops the two from ever running at once.
     private var commandMachine = CommandStateMachine()
-    private let store = RecordingStore.default()
-    private let client = DictateClient()
-    private let commandClient = CommandClient()
+    private let store: RecordingStore
+    private let client: DictateClient
+    private let commandClient: CommandClient
     private let recorder = AudioRecorder()
-    private let hotkeys = HotkeyManager()
+    private let hotkeys: HotkeyManager
     private let paster = Paster()
     private let notifier = Notifier()
     private let selectionReader = SelectionReader()
@@ -42,11 +133,35 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// Where the selection was read from, so a rewrite is never pasted into a different app.
     private var commandBundleID: String?
     private var loginItemMessage: String?
+    private var triggerMode: TriggerMode
+    private var armedOnce = false
+    private var loginItemStatus = "notRegistered"
+    private var lastChord: String?
+    private var lastChordAt: Date?
+    private var chordCount = 0
+    private var smokeCapture: SmokeCaptureStatus?
+    private var lastError: String?
+    private var smokeWork: DispatchWorkItem?
+
+    init(profile: ClientProfile) {
+        self.profile = profile
+        self.store = RecordingStore(root: profile.stateRoot)
+        self.client = DictateClient(config: DictateClientConfig(baseURL: profile.baseURL))
+        self.commandClient = CommandClient(config: .command(baseURL: profile.baseURL))
+        self.triggerMode = profile.triggersEnabledByDefault ? .productionModifiers : .disabled
+        self.hotkeys = HotkeyManager(mode: profile.triggersEnabledByDefault ? .productionModifiers : .disabled)
+        super.init()
+    }
 
     // MARK: - Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        consumeOneShotLaunchSettings()
+        reconcileLoginItem()
         _ = try? store.prepareDirectories()
+        if profile.isQualityParity {
+            ensureStatusDirectories()
+        }
         // Audio from dictations that never succeeded is kept just long enough to retry
         // (`failed_audio_ttl_hours` = 24), then swept, so nothing accumulates on disk.
         store.pruneOlderThan(hours: 24)
@@ -64,24 +179,242 @@ final class AppController: NSObject, NSApplicationDelegate {
         hotkeys.onAction = { [weak self] action, now in
             self?.handle(action, at: now)
         }
-        hotkeys.start()
+        hotkeys.onChord = { [weak self] chord in
+            self?.handleRecognizedChord(chord)
+        }
+        hotkeys.setMode(triggerMode)
+        let started = hotkeys.start()
+        if triggerMode == .reservedTestChords && !started {
+            triggerMode = .disabled
+            lastError = "event_tap_unavailable"
+            hotkeys.setMode(.disabled)
+            _ = hotkeys.start()
+        }
 
-        machine.handle(.permissionsChanged(Permissions.current(), at: now()))
-        commandMachine.handle(.permissionsChanged(Permissions.current(), at: now()))
+        publishPermissions(shouldWriteStatus: false)
         startPermissionPolling()
         refreshMenu()
+        writeStatus(event: "launch")
         FlowLog.event("app.launched")
+        startSmokeCaptureIfRequested()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        smokeWork?.cancel()
         recorder.discard()
         hotkeys.stop()
         permissionTimer?.invalidate()
         selectionReader.cancel()
         pill.hide()
+        writeStatus(event: "terminate")
     }
 
     private func now() -> Timestamp { ProcessInfo.processInfo.systemUptime }
+
+    private func consumeOneShotLaunchSettings() {
+        guard profile.isQualityParity else { return }
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "PFArmTestChordsOnce") {
+            armedOnce = true
+            triggerMode = .reservedTestChords
+            defaults.removeObject(forKey: "PFArmTestChordsOnce")
+            defaults.synchronize()
+        }
+    }
+
+    private func reconcileLoginItem() {
+        guard profile.isQualityParity else {
+            loginItemStatus = LoginItem.statusCode
+            return
+        }
+
+        if LoginItem.statusCode == "enabled" {
+            loginItemStatus = LoginItem.unregisterAtQualityParityLaunch()
+                ? "unregistered_at_launch"
+                : LoginItem.statusCode
+        } else {
+            loginItemStatus = LoginItem.statusCode
+        }
+    }
+
+    @discardableResult
+    private func publishPermissions(shouldWriteStatus: Bool) -> Bool {
+        let current = Permissions.current()
+        let changed = current != machine.permissions || current != commandMachine.permissions
+        machine.handle(.permissionsChanged(current, at: now()))
+        commandMachine.handle(.permissionsChanged(current, at: now()))
+        if changed && shouldWriteStatus {
+            writeStatus(event: "permissions_changed")
+        }
+        return changed
+    }
+
+    private func handleRecognizedChord(_ event: ChordRecognizer.Event) {
+        guard profile.isQualityParity else { return }
+        switch event {
+        case .dictateDown, .dictateUp:
+            lastChord = "D"
+        case .commandDown, .commandUp:
+            lastChord = "E"
+        case .pasteLast:
+            lastChord = "V"
+        }
+        lastChordAt = Date()
+        chordCount += 1
+        DispatchQueue.main.async { [weak self] in
+            self?.writeStatus(event: "chord")
+        }
+    }
+
+    private func ensureStatusDirectories() {
+        let fileManager = FileManager.default
+        let logs = profile.stateRoot.appendingPathComponent("logs", isDirectory: true)
+        do {
+            try fileManager.createDirectory(
+                at: profile.stateRoot, withIntermediateDirectories: true
+            )
+            try fileManager.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o700)],
+                ofItemAtPath: profile.stateRoot.path
+            )
+            try fileManager.createDirectory(at: logs, withIntermediateDirectories: true)
+            try fileManager.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o700)],
+                ofItemAtPath: logs.path
+            )
+        } catch {
+            // Status is diagnostic and must never prevent the dictation shell from starting.
+        }
+    }
+
+    private func iso8601(_ date: Date = Date()) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
+    private func writeStatus(event: String) {
+        guard profile.isQualityParity else { return }
+        ensureStatusDirectories()
+        let fileManager = FileManager.default
+        let statusURL = profile.stateRoot.appendingPathComponent("status.json")
+        let logURL = profile.stateRoot
+            .appendingPathComponent("logs", isDirectory: true)
+            .appendingPathComponent("events.log")
+        let snapshot = StatusSnapshot(
+            profile: profile.name,
+            bundleID: profile.bundleID,
+            displayName: profile.displayName,
+            baseURL: profile.baseURL.absoluteString,
+            stateRoot: profile.stateRoot.path,
+            sourceCommit: profile.sourceCommit,
+            sourceDirty: profile.sourceDirty,
+            triggerMode: triggerMode.rawValue,
+            armedOnce: armedOnce,
+            loginItemStatus: loginItemStatus,
+            microphone: Permissions.microphoneStatusCode(),
+            accessibility: Permissions.accessibilityGranted(),
+            lastChord: lastChord,
+            lastChordAt: lastChordAt.map(iso8601),
+            chordCount: chordCount,
+            smokeCapture: smokeCapture,
+            lastError: lastError,
+            pid: Int(ProcessInfo.processInfo.processIdentifier),
+            updatedAt: iso8601()
+        )
+
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let data = try encoder.encode(snapshot)
+            try data.write(to: statusURL, options: [.atomic])
+            try fileManager.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o600)],
+                ofItemAtPath: statusURL.path
+            )
+
+            if !fileManager.fileExists(atPath: logURL.path) {
+                fileManager.createFile(
+                    atPath: logURL.path,
+                    contents: nil,
+                    attributes: [.posixPermissions: NSNumber(value: 0o600)]
+                )
+            }
+            let logHandle = try FileHandle(forWritingTo: logURL)
+            try logHandle.seekToEnd()
+            try logHandle.write(contentsOf: Data("\(iso8601()) \(event)\n".utf8))
+            try logHandle.close()
+            try fileManager.setAttributes(
+                [.posixPermissions: NSNumber(value: 0o600)],
+                ofItemAtPath: logURL.path
+            )
+        } catch {
+            // A diagnostic write must not take down the agent or change its user-visible flow.
+        }
+    }
+
+    private func startSmokeCaptureIfRequested() {
+        guard profile.isQualityParity else { return }
+        let defaults = UserDefaults.standard
+        let requested = defaults.bool(forKey: "PFSmokeCaptureOnLaunch")
+        if requested {
+            defaults.removeObject(forKey: "PFSmokeCaptureOnLaunch")
+            defaults.synchronize()
+        }
+        guard requested else { return }
+
+        let microphoneStatus = Permissions.microphoneStatusCode()
+        guard microphoneStatus == "authorized" else {
+            smokeCapture = SmokeCaptureStatus(
+                ok: false, bytes: nil, durationMS: nil, file: nil,
+                error: "microphone_\(microphoneStatus)"
+            )
+            writeStatus(event: "smoke")
+            return
+        }
+
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.timeZone = TimeZone(secondsFromGMT: 0)
+        stamp.dateFormat = "yyyyMMdd'T'HHmmss.SSS'Z'"
+        let url = profile.stateRoot
+            .appendingPathComponent("recordings", isDirectory: true)
+            .appendingPathComponent("smoke-\(stamp.string(from: Date())).wav")
+        do {
+            try store.prepareDirectories()
+            try recorder.start(requestID: UUID(), url: url)
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.finishSmokeCapture(url: url)
+                }
+            }
+            smokeWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+        } catch {
+            smokeCapture = SmokeCaptureStatus(
+                ok: false, bytes: nil, durationMS: nil, file: nil, error: "capture_failed"
+            )
+            writeStatus(event: "smoke")
+        }
+    }
+
+    private func finishSmokeCapture(url: URL) {
+        smokeWork = nil
+        switch recorder.stopAndFinalize() {
+        case .success:
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let bytes = (attributes?[.size] as? NSNumber)?.intValue ?? 0
+            smokeCapture = SmokeCaptureStatus(
+                ok: bytes > 0, bytes: bytes, durationMS: 2000, file: url.path,
+                error: bytes > 0 ? nil : "empty_recording"
+            )
+        case .failure:
+            smokeCapture = SmokeCaptureStatus(
+                ok: false, bytes: nil, durationMS: nil, file: nil, error: "capture_failed"
+            )
+        }
+        writeStatus(event: "smoke")
+    }
 
     // MARK: - Input
 
@@ -349,7 +682,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             Permissions.requestMicrophone { [weak self] _ in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.sendCommand(.permissionsChanged(Permissions.current(), at: self.now()))
+                    self.publishPermissions(shouldWriteStatus: true)
                     self.refreshMenu()
                 }
             }
@@ -422,7 +755,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             Permissions.requestMicrophone { [weak self] _ in
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    self.send(.permissionsChanged(Permissions.current(), at: self.now()))
+                    self.publishPermissions(shouldWriteStatus: true)
                     self.refreshMenu()
                 }
             }
@@ -507,12 +840,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let current = Permissions.current()
-                let changed = current != self.machine.permissions
-                self.machine.handle(.permissionsChanged(current, at: self.now()))
-                self.commandMachine.handle(.permissionsChanged(current, at: self.now()))
+                let changed = self.publishPermissions(shouldWriteStatus: true)
                 // Accessibility granted after launch: the event tap can finally be created.
                 if current.accessibilityGranted && !self.hotkeys.isRunning {
-                    self.hotkeys.start()
+                    if self.hotkeys.start() && self.triggerMode == .reservedTestChords {
+                        self.lastError = nil
+                    }
                 }
                 if changed { self.refreshMenu() }
             }
@@ -567,14 +900,17 @@ final class AppController: NSObject, NSApplicationDelegate {
             case .needsPermission: return ("lock.fill", "!", "Personal Flow: permission needed")
             }
         }()
+        var hasImage = false
         if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description) {
             image.isTemplate = true
             item.button?.image = image
-            item.button?.title = ""
+            hasImage = true
         } else {
             item.button?.image = nil
-            item.button?.title = fallback
         }
+        item.button?.title = profile.isQualityParity || !hasImage
+            ? profile.menuBarPrefix + fallback
+            : ""
         item.button?.toolTip = statusLine(status)
     }
 
@@ -670,12 +1006,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         menu.addItem(accessibility)
 
         menu.addItem(.separator())
-        let login = item(
-            "Start Personal Flow at Login (\(LoginItem.statusText))", #selector(toggleLoginItem)
-        )
-        login.state = LoginItem.isEnabled ? .on : .off
-        login.isEnabled = LoginItem.isAvailable
-        menu.addItem(login)
+        if profile.isQualityParity {
+            let testChords = item(
+                "Test chords ⌃⌥⌘ D/E/V: \(triggerMode == .reservedTestChords ? "ON" : "OFF")",
+                #selector(toggleTestChords)
+            )
+            menu.addItem(testChords)
+            menu.addItem(disabledItem("Login item: disabled (quality-parity build)"))
+        } else {
+            let login = item(
+                "Start Personal Flow at Login (\(LoginItem.statusText))", #selector(toggleLoginItem)
+            )
+            login.state = LoginItem.isEnabled ? .on : .off
+            login.isEnabled = LoginItem.isAvailable
+            menu.addItem(login)
+        }
 
         menu.addItem(.separator())
         menu.addItem(item("Quit Personal Flow", #selector(quit)))
@@ -745,7 +1090,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             // Never asked yet: ask now, while he is looking at the menu he just clicked.
             Permissions.requestMicrophone { [weak self] granted in
                 DispatchQueue.main.async {
-                    self?.send(.permissionsChanged(Permissions.current(), at: self?.now() ?? 0))
+                    self?.publishPermissions(shouldWriteStatus: true)
                     self?.refreshMenu()
                     if !granted { Permissions.openMicrophoneSettings() }
                 }
@@ -763,8 +1108,28 @@ final class AppController: NSObject, NSApplicationDelegate {
         Permissions.openAccessibilitySettings()
     }
 
+    @objc private func toggleTestChords() {
+        guard profile.isQualityParity else { return }
+        let next: TriggerMode = triggerMode == .reservedTestChords ? .disabled : .reservedTestChords
+        hotkeys.setMode(next)
+        let started = hotkeys.start()
+        if next == .reservedTestChords && !started {
+            triggerMode = .disabled
+            lastError = "event_tap_unavailable"
+            hotkeys.setMode(.disabled)
+            _ = hotkeys.start()
+        } else {
+            triggerMode = next
+            lastError = nil
+        }
+        writeStatus(event: "trigger_mode_changed")
+        refreshMenu()
+    }
+
     @objc private func toggleLoginItem() {
+        guard profile.loginItemAllowed else { return }
         loginItemMessage = LoginItem.setEnabled(!LoginItem.isEnabled)
+        loginItemStatus = LoginItem.statusCode
         refreshMenu()
     }
 

@@ -4,7 +4,7 @@
 
 Personal Flow is **not release-ready, not confidential-ready, and not evidence-backed for current daily iPhone use**. The former Phase 0–4 handoff is preserved below as historical implementation context, but it is no longer the active execution order.
 
-The 18-unit relaunch plan is complete and passed the final native Codex Sol review on 2026-08-17 with no actionable findings. Step 1 (truthful baseline and project contract) is in progress in the canonical worktree; see the plan's Build log.
+The 18-unit relaunch plan is complete and passed the final native Codex Sol review on 2026-08-17 with no actionable findings. Step 1 is complete (2026-08-19, `160acba`/`a721b0c`). Step 1A is implemented in the canonical worktree and awaits device evidence and its required reviews; see the plan's Build log.
 
 - Active plan: [PLAN-QUALITY-PARITY-RELAUNCH.md](PLAN-QUALITY-PARITY-RELAUNCH.md)
 - Verified audit: [AUDIT-2026-08-16.md](AUDIT-2026-08-16.md)
@@ -23,7 +23,58 @@ Current facts:
 - Live local data was observed with non-private filesystem modes, and request/retry/history-off atomicity has verified defects. Do not use real confidential or patient data.
 - Keep Wispr side by side. Step 15A cuts one immutable candidate, Step 15B runs the seven-day trial without product changes, and the switchover decision happens only in Step 15C.
 
-Implementation runs one section per fresh task from the canonical worktree; Step 1 is in progress. One section completes, receives its required review, updates the Build log, commits, pushes, and stops before the next task.
+Implementation runs one section per fresh task from the canonical worktree; Step 1A is implemented and awaits its device evidence and reviews. One section completes, receives its required review, updates the Build log, commits, pushes, and stops before the next task.
+
+### Step 1A — quality-parity device-test baseline (2026-08-19)
+
+Two isolated pre-release test shells now exist. The Mac shell is `/Applications/Personal Flow Quality Parity.app`, with menu-bar title `QP`, bundle `com.anthony.personal-flow-menubar.quality-parity`, endpoint `http://127.0.0.1:8827`, and state/log root `/Users/anthony/Projects/personal-flow/.quality-parity-state/mac-client`; its global listeners are off by default and it never uses `/Applications/Personal Flow.app`, the `Personal Flow` process, port `8825`, or `~/.personal-flow`. The iPhone app and keyboard are both named `Personal Flow Quality Parity` and use the yellow-and-black `QP TEST` icon; their identities are app `com.anthony.personalflow.qualityparity`, keyboard `com.anthony.personalflow.qualityparity.keyboard`, App Group `group.com.anthony.personalflow.qualityparity`, shared Keychain group `$(AppIdentifierPrefix)com.anthony.personalflow.qualityparity.shared`, and service `com.anthony.personalflow.qualityparity.device`. The iPhone values are injected through the shared configuration and `PFIdentity`, with fail-closed sentinels when unconfigured and no production Keychain fallback.
+
+Run the four Step 1A gates from this worktree:
+
+```bash
+bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/signing-baseline-gates.sh
+```
+
+```bash
+bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/mac-signing-baseline-gates.sh
+```
+
+```bash
+bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/phone-gates.sh --reinstall
+```
+
+```bash
+bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/qp-macapp.sh status
+```
+
+Free-team iPhone profiles last 7 days; `signing-baseline-gates.sh` reports `OK`, `WARN` when 4 days or fewer remain, or `BLOCKED` with the exact expiry date and reinstall command. An expired app cannot be revived; only a fresh build and reinstall with a new profile restores it.
+
+iPhone evidence is written to `/Users/anthony/Projects/personal-flow/.quality-parity-state/phone-evidence/`. Mac status and event evidence is written to `/Users/anthony/Projects/personal-flow/.quality-parity-state/mac-client/status.json`, `/Users/anthony/Projects/personal-flow/.quality-parity-state/mac-client/logs/events.log`, and the owner-only `/Users/anthony/Projects/personal-flow/.quality-parity-state/mac-client/mac-evidence/` directory.
+
+The gate checks the build on this Mac and whether the app is installed on the phone; nothing alerts you automatically yet — run it every 5 days (the free profile lasts 7; the gate warns at 4 days left). Reserved chords are armed only for one launch (`launch --arm-chords`) or by the in-app menu toggle for the current process; never across launches; `qp-macapp.sh disarm` turns it off.
+
+Anthony-only actions:
+
+1. Unlock the iPhone, keep it awake, and ideally plug it into the Mac by USB. Then run:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/phone-gates.sh --reinstall
+   ```
+
+2. On the iPhone, open **Settings → General → Keyboard → Keyboards → Add New Keyboard**, choose `Personal Flow Quality Parity`, tap **Allow Full Access**, and open that keyboard once in any app.
+   The gate accepts the keyboard's acknowledgement of any request this app issued earlier (it remembers the last 20), so 'open the keyboard once, then run the command again' is enough — you do not have to keep the keyboard open while the command runs.
+   Open the keyboard once each time you run the reinstall — the gate only counts an acknowledgement from the last 24 hours.
+
+3. On the Mac, click the `QP` menu-bar item, choose **Microphone…**, and click **Allow**. Then open **System Settings → Privacy & Security → Accessibility** and enable `Personal Flow Quality Parity`.
+
+4. Every 5 days, run:
+
+   ```bash
+   bash /Users/anthony/Projects/personal-flow/.worktrees/quality-parity/scripts/signing-baseline-gates.sh
+   ```
+
+   If it reports `WARN` or `BLOCKED`, run the iPhone reinstall command in step 1.
+   `FAIL` lines mean the local build is stale or does not match the current commit — run the reinstall command shown; `BLOCKED` means the profile expired — same command; the last line `VERDICT:` tells you which.
 
 ---
 

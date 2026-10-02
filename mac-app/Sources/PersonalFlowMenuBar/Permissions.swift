@@ -30,6 +30,16 @@ enum Permissions {
         }
     }
 
+    static func microphoneStatusCode() -> String {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return "authorized"
+        case .denied: return "denied"
+        case .restricted: return "restricted"
+        case .notDetermined: return "notDetermined"
+        @unknown default: return "restricted"
+        }
+    }
+
     /// Triggers the system prompt the FIRST time only; after that macOS silently says no and
     /// the menu has to send him to System Settings instead.
     ///

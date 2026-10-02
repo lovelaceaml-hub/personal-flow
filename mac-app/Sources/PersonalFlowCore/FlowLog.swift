@@ -9,7 +9,10 @@ import os
 /// code, and integers. If a future change needs to log something new, it has to add a typed
 /// parameter here — which is exactly the moment to notice it would leak.
 public enum FlowLog {
-    private static let logger = Logger(subsystem: "com.anthony.personal-flow-menubar", category: "dictation")
+    private static let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? ClientProfile.productionBundleID,
+        category: "dictation"
+    )
 
     /// A lifecycle event. `event` must be a compile-time constant, never interpolated text.
     public static func event(_ event: StaticString, requestID: UUID? = nil) {

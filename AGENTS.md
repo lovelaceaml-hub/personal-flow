@@ -57,6 +57,10 @@ bash scripts/guard-live-targets.sh --self-test
 bash scripts/quality-parity-plane.sh check
 cd daemon && $PF_PYTHON -m pytest -q -m "not slow"
 git diff --check
+bash scripts/signing-baseline-gates.sh
+bash scripts/mac-signing-baseline-gates.sh
+bash scripts/phone-gates.sh --reinstall
+bash scripts/qp-macapp.sh status
 ```
 
 ## One-lane rule and commit protocol
@@ -69,7 +73,9 @@ Do not merge to `main` or create tags until Step 15C.
 
 Do not touch the frozen root checkout, `~/.personal-flow`, ports `8825`, `8444`, or `8823`,
 the production LaunchAgent/plist, `/Applications/Personal Flow.app`, production iOS
-bundle IDs/App Group/Keychain group, Tailscale Serve, models, or external billing.
+bundle IDs/App Group/Keychain group, Tailscale Serve, models, or external billing. The
+only Mac bundle pre-release tasks may install is `/Applications/Personal Flow Quality Parity.app`;
+production Right Command/Right Option must never be consumed by it.
 
 ## Step status
 

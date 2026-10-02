@@ -2,30 +2,16 @@ import Foundation
 
 /// Where dictation audio lives on disk.
 ///
-/// NOTHING is ever written into the git-tracked tree at runtime: the default root is
-/// `~/.personal-flow`, overridable with `PF_DATA_DIR` (the same machine-concern env var the
-/// daemon uses). The wav for a dictation is written and CLOSED here before the POST is
-/// issued, which is the single reason a crashed daemon, a hung request, or a timeout can
+/// NOTHING is ever written into the git-tracked tree at runtime. The profile owns the root
+/// and injects it here. The wav for a dictation is written and CLOSED here before the POST
+/// is issued, which is the single reason a crashed daemon, a hung request, or a timeout can
 /// never lose something Anthony said.
 public struct RecordingStore: Sendable {
     public let root: URL
 
-    /// - Parameter root: injected in tests; production uses `RecordingStore.default()`.
+    /// The root is injected by `ClientProfile` in the application and by tests here.
     public init(root: URL) {
         self.root = root
-    }
-
-    /// `$PF_DATA_DIR` if set, else `~/.personal-flow`.
-    public static func defaultRoot(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        if let override = environment["PF_DATA_DIR"], !override.isEmpty {
-            return URL(fileURLWithPath: (override as NSString).expandingTildeInPath, isDirectory: true)
-        }
-        return URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
-            .appendingPathComponent(".personal-flow", isDirectory: true)
-    }
-
-    public static func `default`() -> RecordingStore {
-        RecordingStore(root: defaultRoot())
     }
 
     public var recordingsDirectory: URL {

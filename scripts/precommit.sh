@@ -53,19 +53,13 @@ for pkg in shared/PersonalFlowContracts ios/KeyboardCore ios/AppCore mac-app; do
   fi
 done
 
-# 3. plists lint.
-for plist in ios/PersonalFlow.xcodeproj/project.pbxproj "$HOME/Library/LaunchAgents/com.anthony.personal-flow.plist"; do
-  [ -f "$plist" ] || continue
-  if plutil -lint "$plist" >/dev/null 2>&1; then
-    if [[ "$plist" == "$HOME/Library/LaunchAgents/com.anthony.personal-flow.plist" ]]; then
-      ok "plutil: $(basename "$plist") (read-only production plist lint)"
-    else
-      ok "plutil: $(basename "$plist")"
-    fi
-  else
-    bad "plutil: $plist"
-  fi
-done
+# 3. The allowlisted iPhone configuration is present. Detailed plist/JSON lint is check 11.
+if [[ -f ios/Config/App-Info.plist && -f ios/Config/Keyboard-Info.plist &&
+      -f ios/Config/App.entitlements && -f ios/Config/Keyboard.entitlements ]]; then
+  ok "iPhone configuration files present"
+else
+  bad "iPhone configuration files are incomplete"
+fi
 
 # 4. No web framework may creep into the vanilla UI.
 if ls daemon/web/package.json >/dev/null 2>&1 || grep -rqiE '\b(react|vite|tailwind|webpack)\b' daemon/web 2>/dev/null; then
@@ -99,6 +93,140 @@ if git diff --check; then ok "git diff --check"; else bad "git diff --check"; fi
 
 # 9. The coordinator commits the new contract after this executor run.
 if git ls-files --error-unmatch AGENTS.md >/dev/null 2>&1; then ok "AGENTS.md is tracked"; else bad "git ls-files --error-unmatch AGENTS.md"; fi
+
+# 10. Quality-parity identity literals: no production namespace may remain in iPhone/shared code.
+identity_bad="$("$PF_PYTHON" <<'PY'
+import re
+import subprocess
+from pathlib import Path
+
+patterns = [
+    re.compile(r"(group\.)?com\.anthony\.personalflow(?!\.qualityparity)"),
+    re.compile(r"U68DJQ225F\.com\.anthony\.personalflow(?!\.qualityparity)"),
+]
+paths = subprocess.check_output(["git", "ls-files", "-z", "--", "ios", "shared"]).split(b"\0")
+matches = []
+for raw in paths:
+    if not raw:
+        continue
+    path = raw.decode()
+    if path.endswith(".md"):
+        continue
+    if not Path(path).is_file():
+        continue
+    text = Path(path).read_bytes().decode("utf-8", errors="replace")
+    for line_number, line in enumerate(text.splitlines(), 1):
+        if any(pattern.search(line) for pattern in patterns):
+            matches.append(f"{path}:{line_number}:{line.strip()}")
+print("\n".join(matches))
+PY
+)"
+if [[ -n "$identity_bad" ]]; then
+  bad "quality-parity identity literals"
+  printf '%s\n' "$identity_bad"
+else
+  ok "quality-parity identity literals"
+fi
+
+# 11. Allowlisted plist and asset metadata lint.
+CHECK11_OK=1
+for plist in ios/Config/App-Info.plist ios/Config/Keyboard-Info.plist \
+             ios/Config/App.entitlements ios/Config/Keyboard.entitlements \
+             ios/PersonalFlow.xcodeproj/project.pbxproj; do
+  if plutil -lint "$plist" >/dev/null 2>&1; then
+    :
+  else
+    bad "plutil: $plist"
+    CHECK11_OK=0
+  fi
+done
+for json in ios/App/Assets.xcassets/Contents.json \
+            ios/App/Assets.xcassets/AppIcon.appiconset/Contents.json; do
+  if "$PF_PYTHON" -m json.tool "$json" >/dev/null 2>&1; then
+    :
+  else
+    bad "json: $json"
+    CHECK11_OK=0
+  fi
+done
+if [[ "$CHECK11_OK" -eq 1 ]]; then
+  ok "plist and asset metadata lint"
+fi
+
+# 12. Mac client profile literals stay centralized so no other source can drift toward the
+#    production endpoint, data root, or bundle namespace.
+CHECK12_FAIL=0
+profile_literal_bad="$("$PF_PYTHON" <<'PY'
+import subprocess
+from pathlib import Path
+
+allowed = "mac-app/Sources/PersonalFlowCore/ClientProfile.swift"
+patterns = ("8825", '.personal-flow"', "PF_DATA_DIR", '"com.anthony.personal-flow-menubar"')
+matches = []
+paths = subprocess.check_output(["git", "ls-files", "-z", "--", "mac-app/Sources"]).split(b"\0")
+for raw in paths:
+    if not raw:
+        continue
+    path = raw.decode()
+    if path == allowed or not Path(path).is_file():
+        continue
+    for line_number, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if any(pattern in line for pattern in patterns):
+            matches.append(f"{path}:{line_number}:{line.strip()}")
+print("\n".join(matches))
+PY
+)"
+if [[ -n "$profile_literal_bad" ]]; then
+  bad "mac-app profile literals"
+  CHECK12_FAIL=1
+  printf '%s\n' "$profile_literal_bad"
+fi
+if [[ "$CHECK12_FAIL" -eq 0 ]]; then
+  ok "mac-app profile literals"
+fi
+
+# 13. Tracked text must not contain device identifiers, signing payloads, or long base64.
+content_bad="$("$PF_PYTHON" <<'PY'
+import re
+import subprocess
+from pathlib import Path
+
+udid = re.compile(r"\b[0-9A-F]{8}-[0-9A-F]{16}\b", re.IGNORECASE)
+payload = re.compile("DER-" + "Encoded-Profile|Developer" + "Certificates")
+base64_run = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
+matches = []
+tracked = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+for raw in tracked:
+    if not raw:
+        continue
+    path = raw.decode("utf-8", errors="replace")
+    lower = path.lower()
+    selected = (
+        path == "README.md" or path == "AGENTS.md" or
+        path.startswith("docs/") or path.startswith("scripts/") or
+        lower.endswith((".md", ".sh", ".json", ".txt"))
+    )
+    if not selected:
+        continue
+    file_path = Path(path)
+    if not file_path.is_file():
+        continue
+    data = file_path.read_bytes()
+    if b"\0" in data:
+        continue
+    text = data.decode("utf-8", errors="replace")
+    for line_number, line in enumerate(text.splitlines(), 1):
+        if udid.search(line) or payload.search(line) or base64_run.search(line):
+            matches.append(f"{path}:{line_number}")
+print("\n".join(matches))
+PY
+)"
+if [[ -n "$content_bad" ]]; then
+  bad "tracked text content scan (check 13)"
+  printf '%s\n' "$content_bad"
+else
+  ok "tracked text content scan (check 13)"
+fi
 
 echo "== precommit: $([ $FAIL -eq 0 ] && echo GREEN || echo RED) (pending: $PENDING) =="
 for gate in ${PENDING_GATES[@]+"${PENDING_GATES[@]}"}; do echo "  PEND $gate"; done

@@ -4,18 +4,12 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.anthony.personalflow</string>
+		<string>group.com.anthony.personalflow.qualityparity</string>
 	</array>
-	<!-- Phase 3B. The keyboard extension is now the primary dictation client: it records
-	     and uploads on its own, so it needs the device token, and an app-private Keychain
-	     item is invisible to an extension. A shared access group is the supported way to
-	     let two signed binaries of the same team read one credential — the alternative,
-	     a token file in the App Group container, would be protected by nothing but file
-	     permissions. Both targets declare the SAME group; if only one did, the keyboard
-	     would report "not paired" forever with no other symptom. -->
+	<!-- Rule 11: both quality-parity targets use exactly one shared Keychain group. -->
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)com.anthony.personalflow.shared</string>
+		<string>$(AppIdentifierPrefix)com.anthony.personalflow.qualityparity.shared</string>
 	</array>
 </dict>
 </plist>

@@ -71,6 +71,16 @@ public struct PersonalFlowView: View {
 
     private var homeTab: some View {
         List {
+            Section {
+                Text(PFIdentity.current?.displayName ?? setup.displayName)
+                    .font(.headline)
+                Text("TEST BUILD — quality parity")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.orange)
+                Text(setup.identityConfigured ? "Identity configured" : "Identity unavailable")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if !setup.isReady { setupSection }
             dictateSection
             if let last = host.lastDictation { resultSection(last) }

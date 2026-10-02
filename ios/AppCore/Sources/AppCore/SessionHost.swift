@@ -105,12 +105,6 @@ public final class SessionHost {
         credentials: DeviceCredentials = DeviceCredentials(),
         spool: DictationSpool = DictationSpool(directory: DictationSpool.defaultDirectory())
     ) {
-        // Phase 3B. Anthony paired this iPhone when the token was app-private and invisible
-        // to the keyboard. Moving it into the shared access group has to happen before
-        // anything reads it, or the first launch after the update looks like a fresh
-        // install and he goes back to the Mac for a code he should never need again.
-        DeviceCredentials.migrateFromAppPrivateStorage()
-
         self.credentials = credentials
         self.spool = spool
         self.client = DictateClient(credentials: credentials)
@@ -615,7 +609,7 @@ public final class SessionHost {
             )
         )
         try? AppGroupIO.write(envelope, to: AppGroup.resultURL(container: container, requestID: requestID))
-        DarwinNotification.envelopeUpdated.post()
+        DarwinEvent.envelopeUpdated.post()
     }
 
     private func publishHostState() {
@@ -636,7 +630,7 @@ public final class SessionHost {
             )
         )
         try? AppGroupIO.write(envelope, to: AppGroup.hostStateURL(container: container))
-        DarwinNotification.envelopeUpdated.post()
+        DarwinEvent.envelopeUpdated.post()
     }
 
     private var currentReadyState: HostState {
@@ -791,7 +785,7 @@ public final class SessionHost {
             }
         }
 
-        for name in [DarwinNotification.recordStart, .recordStop, .recordCancel] {
+        for name in [DarwinEvent.recordStart, .recordStop, .recordCancel] {
             name.observe { [weak self] in
                 Task { @MainActor in self?.drainCommands() }
             }

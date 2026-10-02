@@ -69,6 +69,30 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         isOnScreen = true
+        writeKeyboardSmokeAck()
+    }
+
+    private func writeKeyboardSmokeAck() {
+        guard hasFullAccess, let container = AppGroup.containerURL() else { return }
+        let requestURL = container.appendingPathComponent("smoke-request.json", isDirectory: false)
+        guard let requestData = try? Data(contentsOf: requestURL),
+              let request = try? JSONSerialization.jsonObject(with: requestData) as? [String: Any],
+              let nonce = request["nonce"] as? String else { return }
+        let url = container.appendingPathComponent("keyboard-smoke-ack.json", isDirectory: false)
+        var generation = 1
+        if let data = try? Data(contentsOf: url),
+           let raw = try? JSONSerialization.jsonObject(with: data),
+           let object = raw as? [String: Any],
+           let previous = object["generation"] as? Int {
+            generation = previous + 1
+        }
+        let payload: [String: Any] = [
+            "generation": generation,
+            "nonce": nonce,
+            "display_name": PFIdentity.current?.displayName ?? "Unconfigured Personal Flow"
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: []) else { return }
+        try? AppGroupIO.writeAtomically(data, to: url)
     }
 
     override func viewWillDisappear(_ animated: Bool) {

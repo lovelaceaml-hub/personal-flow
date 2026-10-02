@@ -1,15 +1,22 @@
 // Every signing setting for the iOS project lives HERE, never in the pbxproj.
-// The pbxproj is created once and frozen (PLAN.md guardrail "pbxproj churn"); signing
-// changes are config edits, reviewable as a one-line diff.
+// These are the plan-Rule-11 pre-release identities. Step 15A alone may switch them
+// to production; no earlier step may reuse a production identity.
 
 DEVELOPMENT_TEAM = U68DJQ225F
 CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = Apple Development
 
 // Free Apple Developer team: 7-day provisioning profiles, 10 App IDs per rolling week,
-// 3 apps per device. Both bundle ids below count against that budget.
-PF_BUNDLE_ID_PREFIX = com.anthony.personalflow
-PF_APP_GROUP = group.com.anthony.personalflow
+// 3 apps per device. Both quality-parity bundle ids below count against that budget.
+PF_IDENTITY_PROFILE = qualityparity
+PF_BUNDLE_ID_PREFIX = com.anthony.personalflow.qualityparity
+PF_DISPLAY_NAME = Personal Flow Quality Parity
+PF_APP_GROUP = group.com.anthony.personalflow.qualityparity
+PF_KEYCHAIN_SERVICE = com.anthony.personalflow.qualityparity.device
+PF_KEYCHAIN_ACCESS_GROUP = $(DEVELOPMENT_TEAM).com.anthony.personalflow.qualityparity.shared
+PF_DARWIN_PREFIX = com.anthony.personalflow.qualityparity
+PF_SOURCE_COMMIT =
+PF_SOURCE_DIRTY = unknown
 
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 SWIFT_VERSION = 6.0

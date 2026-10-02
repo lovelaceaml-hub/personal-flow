@@ -13,7 +13,9 @@ import Foundation
 /// Every file has exactly ONE writer. Darwin notifications are wake-up hints only —
 /// the files are the truth, so a missed notification must never lose an action.
 public enum AppGroup {
-    public static let identifier = "group.com.anthony.personalflow"
+    public static var identifier: String {
+        PFIdentity.current?.appGroup ?? PFIdentity.unconfiguredAppGroup
+    }
 
     /// `nil` when the App Group is unavailable — which on a free Apple Developer team is
     /// a real, expected possibility (Phase 0B hard gate). Callers must surface
@@ -54,6 +56,14 @@ public enum AppGroup {
     }
 
     public static func probe(identifier: String = AppGroup.identifier) -> Probe {
+        guard identifier != PFIdentity.unconfiguredAppGroup else {
+            return Probe(
+                identifier: identifier,
+                availability: .containerMissing,
+                containerPath: nil,
+                detail: "build identity is not configured; the sentinel App Group is never probed"
+            )
+        }
         guard let container = containerURL(identifier: identifier) else {
             return Probe(
                 identifier: identifier, availability: .containerMissing, containerPath: nil,
@@ -172,66 +182,5 @@ public enum AppGroupIO {
             .contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" && !$0.lastPathComponent.hasPrefix(".tmp-") }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-    }
-}
-
-// MARK: - Darwin notifications (wake-up hints ONLY)
-
-public enum DarwinNotification: String, CaseIterable, Sendable {
-    /// keyboard → app
-    case recordStart = "com.anthony.personalflow.rec.start"
-    case recordStop = "com.anthony.personalflow.rec.stop"
-    case recordCancel = "com.anthony.personalflow.rec.cancel"
-    /// app → keyboard, posted after every write
-    case envelopeUpdated = "com.anthony.personalflow.env.updated"
-
-    public func post() {
-        CFNotificationCenterPostNotification(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            CFNotificationName(rawValue as CFString),
-            nil,
-            nil,
-            true
-        )
-    }
-
-    /// The observer is process-wide and intentionally never removed for the life of the
-    /// spike; `handler` may be called on an arbitrary thread.
-    public func observe(_ handler: @escaping @Sendable () -> Void) {
-        DarwinObserverRegistry.shared.register(name: self, handler: handler)
-    }
-}
-
-private final class DarwinObserverRegistry: @unchecked Sendable {
-    static let shared = DarwinObserverRegistry()
-    private let lock = NSLock()
-    private var handlers: [String: [@Sendable () -> Void]] = [:]
-
-    func register(name: DarwinNotification, handler: @escaping @Sendable () -> Void) {
-        lock.lock()
-        let alreadyObserving = handlers[name.rawValue] != nil
-        handlers[name.rawValue, default: []].append(handler)
-        lock.unlock()
-
-        guard !alreadyObserving else { return }
-        CFNotificationCenterAddObserver(
-            CFNotificationCenterGetDarwinNotifyCenter(),
-            Unmanaged.passUnretained(self).toOpaque(),
-            { _, observer, name, _, _ in
-                guard let observer, let name else { return }
-                let registry = Unmanaged<DarwinObserverRegistry>.fromOpaque(observer).takeUnretainedValue()
-                registry.fire(name.rawValue as String)
-            },
-            name.rawValue as CFString,
-            nil,
-            .deliverImmediately
-        )
-    }
-
-    private func fire(_ name: String) {
-        lock.lock()
-        let handlers = self.handlers[name] ?? []
-        lock.unlock()
-        handlers.forEach { $0() }
     }
 }

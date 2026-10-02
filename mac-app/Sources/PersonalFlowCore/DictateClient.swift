@@ -9,21 +9,16 @@ public protocol DictateTransport: Sendable {
 }
 
 public struct DictateClientConfig: Sendable, Equatable {
-    /// Loopback only. The daemon binds 127.0.0.1:8825 under launchd; nothing else may.
+    /// Loopback only. The selected client profile supplies the endpoint.
     public var baseURL: URL
     /// HARD client timeout. When it expires the app shows an error and NEVER pastes; the
     /// wav is already on disk, so Retry works.
     public var hardTimeout: TimeInterval
 
-    public init(
-        baseURL: URL = URL(string: "http://127.0.0.1:8825")!,
-        hardTimeout: TimeInterval = 30
-    ) {
+    public init(baseURL: URL, hardTimeout: TimeInterval = 30) {
         self.baseURL = baseURL
         self.hardTimeout = hardTimeout
     }
-
-    public static let `default` = DictateClientConfig()
 
     public var dictateURL: URL { baseURL.appendingPathComponent("api/dictate") }
     /// The history page the menu opens.
@@ -41,7 +36,7 @@ public struct DictateClient: Sendable {
     public let config: DictateClientConfig
     private let transport: any DictateTransport
 
-    public init(config: DictateClientConfig = .default, transport: any DictateTransport = URLSessionTransport()) {
+    public init(config: DictateClientConfig, transport: any DictateTransport = URLSessionTransport()) {
         self.config = config
         self.transport = transport
     }

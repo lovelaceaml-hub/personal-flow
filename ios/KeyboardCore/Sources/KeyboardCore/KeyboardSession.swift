@@ -176,7 +176,7 @@ public final class KeyboardSession {
         status = .waitingForHost
 
         guard write(action: .start, requestID: requestID, container: container) else { return }
-        DarwinNotification.recordStart.post()
+        DarwinEvent.recordStart.post()
 
         // The notification is only a hint. If no result appears within the ack timeout we
         // tell the truth rather than spinning forever.
@@ -187,7 +187,7 @@ public final class KeyboardSession {
         guard let container, let requestID = awaitingRequestID else { return }
         sequence += 1
         guard write(action: .stop, requestID: requestID, container: container) else { return }
-        DarwinNotification.recordStop.post()
+        DarwinEvent.recordStop.post()
         status = .waitingForHost
         // No flat deadline here. Transcription plus polish takes as long as it takes — a
         // cold Mac was measured at ~15 s — so what is watched instead is whether the app is
@@ -200,7 +200,7 @@ public final class KeyboardSession {
         guard let container, let requestID = awaitingRequestID else { return }
         sequence += 1
         _ = write(action: .cancel, requestID: requestID, container: container)
-        DarwinNotification.recordCancel.post()
+        DarwinEvent.recordCancel.post()
         awaitingRequestID = nil
         status = .idle
         pollTimer?.invalidate()
@@ -367,7 +367,7 @@ public final class KeyboardSession {
             payload: AckPayload(outcome: outcome, at: now)
         )
         try? AppGroupIO.write(envelope, to: AppGroup.ackURL(container: container, requestID: requestID))
-        DarwinNotification.envelopeUpdated.post()
+        DarwinEvent.envelopeUpdated.post()
     }
 
     public func clearResult() {
@@ -412,7 +412,7 @@ public final class KeyboardSession {
     }
 
     private func observeHost() {
-        DarwinNotification.envelopeUpdated.observe { [weak self] in
+        DarwinEvent.envelopeUpdated.observe { [weak self] in
             Task { @MainActor in self?.refreshHostState() }
         }
     }

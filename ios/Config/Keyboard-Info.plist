@@ -15,7 +15,25 @@
 	<key>CFBundlePackageType</key>
 	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Personal Flow</string>
+	<string>$(PF_DISPLAY_NAME)</string>
+	<key>PFIdentityProfile</key>
+	<string>$(PF_IDENTITY_PROFILE)</string>
+	<key>PFAppGroup</key>
+	<string>$(PF_APP_GROUP)</string>
+	<key>PFKeychainService</key>
+	<string>$(PF_KEYCHAIN_SERVICE)</string>
+	<key>PFKeychainAccessGroup</key>
+	<string>$(PF_KEYCHAIN_ACCESS_GROUP)</string>
+	<key>PFDarwinPrefix</key>
+	<string>$(PF_DARWIN_PREFIX)</string>
+	<key>PFKeyboardBundleID</key>
+	<string>$(PF_BUNDLE_ID_PREFIX).keyboard</string>
+	<key>PFAppBundleID</key>
+	<string>$(PF_BUNDLE_ID_PREFIX)</string>
+	<key>PFSourceCommit</key>
+	<string>$(PF_SOURCE_COMMIT)</string>
+	<key>PFSourceDirty</key>
+	<string>$(PF_SOURCE_DIRTY)</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.2</string>
 	<key>CFBundleVersion</key>
@@ -24,7 +42,7 @@
 	     the EXTENSION's Info.plist. The container app's copy does not cover it — a binary
 	     that asks for the microphone without one of these is terminated, not denied. -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>The Personal Flow keyboard records your voice so it can be turned into text. Audio is transcribed on your own devices and is never uploaded to any company.</string>
+	<string>Personal Flow Quality Parity (test build) keyboard records your voice so it can be turned into text. Audio is transcribed on your own devices and is never uploaded to any company.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>

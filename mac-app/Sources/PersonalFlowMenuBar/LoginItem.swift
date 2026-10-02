@@ -29,6 +29,31 @@ enum LoginItem {
         }
     }
 
+    static var statusCode: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: return "enabled"
+        case .notRegistered: return "notRegistered"
+        case .requiresApproval: return "requiresApproval"
+        case .notFound: return "notFound"
+        @unknown default: return "notFound"
+        }
+    }
+
+    /// Quality-parity is never allowed to remain registered at login. This is intentionally
+    /// separate from `setEnabled` so the quality-parity path can prove it never calls the
+    /// production toggle helper.
+    @discardableResult
+    static func unregisterAtQualityParityLaunch() -> Bool {
+        do {
+            try SMAppService.mainApp.unregister()
+            FlowLog.event("loginitem.quality_parity_unregistered")
+            return true
+        } catch {
+            FlowLog.failure("loginitem.quality_parity_unregister_failed", code: .installFailed)
+            return false
+        }
+    }
+
     /// - Returns: nil on success, or a plain-language reason to show in the menu.
     @discardableResult
     static func setEnabled(_ enabled: Bool) -> String? {
