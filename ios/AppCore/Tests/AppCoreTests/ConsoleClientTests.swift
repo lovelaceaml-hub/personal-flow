@@ -27,7 +27,11 @@ private struct StubTransport: HTTPTransport {
 
 private func pairedCredentials() -> DeviceCredentials {
     let store = InMemorySecretStore(["device_token": "test-token-value"])
-    return DeviceCredentials(store: store, defaults: UserDefaults(suiteName: "pf-console-tests")!)
+    return DeviceCredentials(
+        store: store,
+        defaults: UserDefaults(suiteName: "\(AppGroup.identifier).console-tests")!,
+        identity: PFIdentity.synthetic(suffix: "console")
+    )
 }
 
 @Suite("The console client reads what the Mac already knows")
@@ -75,7 +79,9 @@ struct ConsoleClientTests {
     @Test("an unpaired phone never sends a request at all")
     func unpairedRefuses() async {
         let credentials = DeviceCredentials(
-            store: InMemorySecretStore(), defaults: UserDefaults(suiteName: "pf-console-tests-2")!
+            store: InMemorySecretStore(),
+            defaults: UserDefaults(suiteName: "\(AppGroup.identifier).console-tests-2")!,
+            identity: PFIdentity.synthetic(suffix: "console-unpaired")
         )
         let transport = StubTransport(status: 200, body: Data(#"{"items": []}"#.utf8))
         await #expect(throws: DictateError.self) {

@@ -39,7 +39,7 @@ final class Notifier {
     func microphoneNeedsReset() {
         show(
             "If Personal Flow isn't listed under Microphone, open Terminal and run: "
-            + "tccutil reset Microphone com.anthony.personal-flow-menubar — then reopen Personal Flow.",
+            + "tccutil reset Microphone \(Bundle.main.bundleIdentifier ?? ClientProfile.productionBundleID) — then reopen Personal Flow.",
             title: "Microphone permission"
         )
     }

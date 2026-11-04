@@ -356,7 +356,7 @@ public final class KeyboardDictation {
             // counter, its "the Mac keeps refusing these" line, and the 14-day sweep.
             // (Found by the Phase 3B review.)
             spool.recordAttempt(request.requestID, errorCode: error.code)
-            DarwinNotification.envelopeUpdated.post()
+            DarwinEvent.envelopeUpdated.post()
             if error.code == "unauthorized" { blocker = .notPaired }
             phase = .failed(
                 message: shortMessage(for: error) + " — saved, Personal Flow will send it",
@@ -442,7 +442,7 @@ public final class KeyboardDictation {
             )
         )
         try? AppGroupIO.write(envelope, to: AppGroup.keyboardStateURL(container: container))
-        DarwinNotification.envelopeUpdated.post()
+        DarwinEvent.envelopeUpdated.post()
     }
 
     /// Re-measures and rewrites the state file, so the number the app shows under

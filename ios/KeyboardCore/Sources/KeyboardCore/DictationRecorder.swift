@@ -330,7 +330,7 @@ private final class WriterBox: @unchecked Sendable {
 /// written on a private serial queue, so disk latency can never stall Core Audio.
 private final class RecordingWriter: @unchecked Sendable {
 
-    private let queue = DispatchQueue(label: "com.anthony.personalflow.recording-writer", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.anthony.personalflow.qualityparity.recording-writer", qos: .userInitiated)
     private let lock = NSLock()
     private let file: AVAudioFile
     private let converter: AVAudioConverter

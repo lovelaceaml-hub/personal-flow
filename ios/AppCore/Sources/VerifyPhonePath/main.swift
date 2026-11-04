@@ -36,10 +36,16 @@ let audioURL = URL(fileURLWithPath: arguments[2])
 let expected = arguments.dropFirst(3).joined(separator: " ")
 
 // An in-memory store, never the login Keychain: this is a verification run on the Mac and
-// it must not leave a credential behind on Anthony's machine.
+// it must not leave a credential behind on Anthony's machine. The randomized suites are
+// removed explicitly because UserDefaults suites are persistent even when their names are
+// not otherwise reused.
+let credentialsDefaultsName = "\(AppGroup.identifier).verify-\(UUID().uuidString)"
+let credentialsDefaults = UserDefaults(suiteName: credentialsDefaultsName)!
+defer { credentialsDefaults.removePersistentDomain(forName: credentialsDefaultsName) }
 let credentials = DeviceCredentials(
     store: InMemorySecretStore(),
-    defaults: UserDefaults(suiteName: "pf-verify-\(UUID().uuidString)")!
+    defaults: credentialsDefaults,
+    identity: PFIdentity.synthetic(suffix: "verify")
 )
 credentials.endpoint = endpoint
 
@@ -65,9 +71,13 @@ do {
 
 // 2 — the token is really required.
 step("2. The door is shut without the token")
+let bareDefaultsName = "\(AppGroup.identifier).verify-bare-\(UUID().uuidString)"
+let bareDefaults = UserDefaults(suiteName: bareDefaultsName)!
+defer { bareDefaults.removePersistentDomain(forName: bareDefaultsName) }
 let bare = DictateClient(
     credentials: DeviceCredentials(store: InMemorySecretStore(),
-                                   defaults: UserDefaults(suiteName: "pf-verify-bare")!)
+                                   defaults: bareDefaults,
+                                   identity: PFIdentity.synthetic(suffix: "verify-bare"))
 )
 let bareReachability = await bare.reachability()
 guard bareReachability == .notPaired else { fail("an unpaired client reported \(bareReachability)") }

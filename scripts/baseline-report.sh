@@ -156,6 +156,10 @@ else
 fi
 
 section "Signing/profiles"
+QP_MAC_SIGNED_OK=0
+QP_IPHONE_PROFILE_OK=0
+QP_PHONE_GATE_OK=0
+QP_MAC_NON_REACTION_OK=0
 identity_output="$(security find-identity -v -p codesigning 2>/dev/null || true)"
 identity_count="$(printf '%s\n' "$identity_output" | awk '/valid identities found/ {print $1; exit}')"
 identity_print="$identity_count"
@@ -182,7 +186,7 @@ profile_count=0
 profile_info() {
   security cms -D -i "$1" 2>/dev/null | "$PF_PYTHON" -c '
 import plistlib, sys
-profile = plistlib.load(sys.stdin.buffer)
+profile = plistlib.loads(sys.stdin.buffer.read())
 expiration = profile["ExpirationDate"]
 print(f"ExpirationDate={expiration.isoformat()}")
 '
@@ -402,12 +406,119 @@ else
   printf '/Applications/Personal Flow.app: absent\n'
 fi
 
+qp_mac_dest="/Applications/Personal Flow Quality Parity.app"
+qp_install_cmd="bash $PF_ROOT/scripts/qp-macapp.sh install"
+qp_mac_commit=""
+qp_mac_dirty=""
+if [[ -d "$qp_mac_dest" ]]; then
+  qp_mac_commit="$(plutil -extract PFSourceCommit raw -o - "$qp_mac_dest/Contents/Info.plist" 2>/dev/null || true)"
+  qp_mac_dirty="$(plutil -extract PFSourceDirty raw -o - "$qp_mac_dest/Contents/Info.plist" 2>/dev/null || true)"
+  qp_head="$(git -C "$PF_ROOT" rev-parse HEAD 2>/dev/null || true)"
+  qp_mac_codesign_details="$(codesign -dvvv "$qp_mac_dest" 2>&1 || true)"
+  qp_mac_entitlements="$(codesign -d --entitlements :- "$qp_mac_dest" 2>&1 || true)"
+  qp_mac_audio_input=0
+  if grep -Fq '<key>com.apple.security.device.audio-input</key>' <<< "$qp_mac_entitlements" &&
+     grep -Fq '<true/>' <<< "$qp_mac_entitlements"; then
+    qp_mac_audio_input=1
+  fi
+  if codesign --verify --strict --deep "$qp_mac_dest" >/dev/null 2>&1 &&
+     grep -Fq 'Identifier=com.anthony.personal-flow-menubar.quality-parity' <<< "$qp_mac_codesign_details" &&
+     grep -Fq 'TeamIdentifier=U68DJQ225F' <<< "$qp_mac_codesign_details" &&
+     [[ -n "$qp_mac_commit" && "$qp_mac_commit" == "$qp_head" ]] &&
+     [[ "$qp_mac_dirty" == 0 ]] &&
+     [[ "$qp_mac_audio_input" -eq 1 ]]; then
+    ok "quality-parity Mac app installed/signed/provenance"
+    QP_MAC_SIGNED_OK=1
+  elif [[ -n "$qp_mac_commit" && "$qp_mac_commit" != "$qp_head" ]]; then
+    fail "quality-parity Mac app installed/signed/provenance mismatch — run: $qp_install_cmd"
+  elif [[ "$qp_mac_dirty" != 0 ]]; then
+    fail "quality-parity Mac app installed from a dirty tree (PFSourceDirty=$qp_mac_dirty) — rebuild from a clean commit: $qp_install_cmd"
+  else
+    fail "quality-parity Mac app installed but signature/provenance is invalid — run: $qp_install_cmd"
+  fi
+else
+  pend "quality-parity Mac app installed/signed/provenance — run: $qp_install_cmd"
+fi
+
+qp_ios_newest=""
+qp_ios_newest_mtime=0
+while IFS= read -r candidate; do
+  [[ -n "$candidate" ]] || continue
+  candidate_mtime="$(stat -f '%m' "$candidate" 2>/dev/null || printf '0')"
+  if [[ "$candidate_mtime" -gt "$qp_ios_newest_mtime" ]]; then
+    qp_ios_newest_mtime="$candidate_mtime"
+    qp_ios_newest="$candidate"
+  fi
+done < <(find "$PF_ROOT/ios/.build-device" -type d -name 'Personal Flow.app' -print 2>/dev/null)
+qp_head="$(git -C "$PF_ROOT" rev-parse HEAD 2>/dev/null || true)"
+if [[ -n "$qp_ios_newest" ]]; then
+  qp_identity_profile="$(plutil -extract PFIdentityProfile raw -o - "$qp_ios_newest/Info.plist" 2>/dev/null || true)"
+  qp_ios_commit="$(plutil -extract PFSourceCommit raw -o - "$qp_ios_newest/Info.plist" 2>/dev/null || true)"
+  qp_ios_dirty="$(plutil -extract PFSourceDirty raw -o - "$qp_ios_newest/Info.plist" 2>/dev/null || true)"
+  qp_ios_commit_short="${qp_ios_commit:0:7}"
+  qp_head_short="${qp_head:0:7}"
+  [[ -n "$qp_ios_commit_short" ]] || qp_ios_commit_short=absent
+  [[ -n "$qp_head_short" ]] || qp_head_short=absent
+  qp_ios_provenance_ok=1
+  if [[ "$qp_ios_commit" != "$qp_head" ]]; then
+    fail "quality-parity iPhone build source commit mismatch — built $qp_ios_commit_short vs HEAD $qp_head_short; run: bash $PF_ROOT/scripts/phone-gates.sh --reinstall"
+    qp_ios_provenance_ok=0
+  fi
+  if [[ "$qp_ios_dirty" != 0 ]]; then
+    fail "quality-parity iPhone build provenance is dirty — run: bash $PF_ROOT/scripts/phone-gates.sh --reinstall"
+    qp_ios_provenance_ok=0
+  fi
+  qp_embedded_profile="$qp_ios_newest/embedded.mobileprovision"
+  qp_profile_line="$(profile_info "$qp_embedded_profile" 2>/dev/null || true)"
+  qp_profile_date="${qp_profile_line#ExpirationDate=}"
+  qp_profile_epoch="$(PROFILE_DATE="$qp_profile_date" "$PF_PYTHON" -c 'import os; from datetime import datetime; print(int(datetime.fromisoformat(os.environ["PROFILE_DATE"]).timestamp()))' 2>/dev/null || true)"
+  if [[ "$qp_identity_profile" == "qualityparity" && -n "$qp_profile_epoch" && "$qp_profile_epoch" -ge "$(date +%s)" && "$qp_ios_provenance_ok" -eq 1 ]]; then
+    ok "quality-parity iPhone build present and profile current"
+    QP_IPHONE_PROFILE_OK=1
+  else
+    pend "quality-parity iPhone build present and profile current"
+  fi
+else
+  pend "quality-parity iPhone build present and profile current"
+fi
+
+newest_phone_gate="$(find "$PF_STATE_ROOT/phone-evidence" -type f -name 'gate-*.txt' -print 2>/dev/null | sort | tail -n 1)"
+if [[ -n "$newest_phone_gate" ]] &&
+   grep -Fxq "HARD GATE: PASS" "$newest_phone_gate" &&
+   grep -Fxq "source commit: $qp_head" "$newest_phone_gate"; then
+  QP_PHONE_GATE_OK=1
+fi
+
+newest_mac_signing_evidence=""
+while IFS= read -r candidate; do
+  [[ -n "$candidate" ]] || continue
+  evidence_commit="$(sed -n 's/^source: \([^[:space:]]*\) dirty=[^[:space:]]*$/\1/p' "$candidate" | sed -n '1p')"
+  if [[ -n "$evidence_commit" && -n "$qp_mac_commit" && "$evidence_commit" == "$qp_mac_commit" ]]; then
+    newest_mac_signing_evidence="$candidate"
+    break
+  fi
+done < <(find "$PF_STATE_ROOT/mac-client/mac-evidence" -type f -name 'mac-signing-*.txt' -print 2>/dev/null | sort -r)
+if [[ -n "$newest_mac_signing_evidence" ]] && grep -Fq "OK production non-reaction" "$newest_mac_signing_evidence"; then
+  QP_MAC_NON_REACTION_OK=1
+fi
+
 section "Guard"
 guard_log="$TMP_ROOT/guard.log"
 if bash "$PF_ROOT/scripts/guard-live-targets.sh" --self-test >"$guard_log" 2>&1; then sed -n '1,120p' "$guard_log"; ok "live-target guard self-test"; else sed -n '1,120p' "$guard_log"; fail "live-target guard self-test"; fi
 
 section "Open gates"
-pend "Step 1A signed Mac+iPhone baseline"
+missing_open_gates=()
+[[ "$QP_IPHONE_PROFILE_OK" -eq 1 ]] || missing_open_gates+=("iPhone build commit/dirty")
+[[ "$QP_PHONE_GATE_OK" -eq 1 ]] || missing_open_gates+=("phone HARD GATE: PASS at HEAD")
+[[ "$QP_MAC_NON_REACTION_OK" -eq 1 ]] || missing_open_gates+=("Mac non-reaction proof for installed build")
+if [[ "$QP_MAC_SIGNED_OK" -eq 1 && "$QP_IPHONE_PROFILE_OK" -eq 1 && "$QP_PHONE_GATE_OK" -eq 1 && "$QP_MAC_NON_REACTION_OK" -eq 1 ]]; then
+  ok "Step 1A signed Mac+iPhone baseline"
+elif [[ "${#missing_open_gates[@]}" -gt 0 ]]; then
+  missing_open_gates_text="$(IFS=', '; echo "${missing_open_gates[*]}")"
+  pend "Step 1A signed Mac+iPhone baseline — missing: $missing_open_gates_text"
+else
+  pend "Step 1A signed Mac+iPhone baseline"
+fi
 pend "Rule 15 exclusive MLX/Metal tests (slow tier untested here)"
 pend "Swift tests when environment-limited"
 pend "Phase 3B/4 hardware walkthroughs never run"

@@ -4,6 +4,7 @@ PRODUCT_NAME = Personal Flow
 PRODUCT_BUNDLE_IDENTIFIER = $(PF_BUNDLE_ID_PREFIX)
 INFOPLIST_FILE = Config/App-Info.plist
 CODE_SIGN_ENTITLEMENTS = Config/App.entitlements
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 
 // A real Info.plist is checked in, so nothing is synthesised at build time — what ships is
 // what is reviewable in git.

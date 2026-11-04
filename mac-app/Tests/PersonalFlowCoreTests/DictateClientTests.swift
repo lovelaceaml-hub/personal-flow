@@ -14,14 +14,24 @@ private struct StubTransport: DictateTransport {
 }
 
 private func http(_ status: Int) -> HTTPURLResponse {
-    HTTPURLResponse(url: URL(string: "http://127.0.0.1:8825/api/dictate")!,
+    HTTPURLResponse(url: URL(string: "http://127.0.0.1:8827/api/dictate")!,
                     statusCode: status, httpVersion: nil, headerFields: nil)!
 }
 
+private let testBaseURL = URL(string: "http://127.0.0.1:8827")!
 private let requestID = UUID(uuidString: "6f1c9c1e-2b7a-4c1e-9b1a-7c3d2e4f5a6b")!
 
 private func makeRequest() -> DictateRequest {
     DictateRequest(requestID: requestID, audioURL: URL(fileURLWithPath: "/tmp/\(requestID).wav"))
+}
+
+private func makeClient(
+    _ handler: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+) -> DictateClient {
+    DictateClient(
+        config: DictateClientConfig(baseURL: testBaseURL),
+        transport: StubTransport(handler: handler)
+    )
 }
 
 @Suite("Multipart body")
@@ -81,7 +91,7 @@ struct DictateClientTests {
     @Test("a 200 with the golden body succeeds")
     func success() async throws {
         let fixture = try Repo.fixture("dictate_response_ok.json")
-        let client = DictateClient(transport: StubTransport { _ in (fixture, http(200)) })
+        let client = makeClient { _ in (fixture, http(200)) }
 
         let outcome = await client.dictate(makeRequest(), audio: Data())
         guard case .success(let response) = outcome else {
@@ -91,17 +101,17 @@ struct DictateClientTests {
         #expect(response.text == "Sounds good, see you at seven.")
     }
 
-    @Test("the request is a POST to 127.0.0.1:8825/api/dictate with a multipart content type")
+    @Test("the request is a POST to 127.0.0.1:8827/api/dictate with a multipart content type")
     func requestShape() async throws {
         let seen = Captured()
-        let client = DictateClient(transport: StubTransport { request in
+        let client = makeClient { request in
             await seen.set(request)
             return (try Repo.fixture("dictate_response_ok.json"), http(200))
-        })
+        }
         _ = await client.dictate(makeRequest(), audio: Data("RIFF".utf8))
 
         let request = await seen.value
-        #expect(request?.url?.absoluteString == "http://127.0.0.1:8825/api/dictate")
+        #expect(request?.url?.absoluteString == "http://127.0.0.1:8827/api/dictate")
         #expect(request?.httpMethod == "POST")
         #expect(request?.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data; boundary=") == true)
         #expect(request?.httpBody?.isEmpty == false)
@@ -109,7 +119,7 @@ struct DictateClientTests {
 
     @Test("a refused connection is daemon_unreachable, not a mystery")
     func daemonUnreachable() async {
-        let client = DictateClient(transport: StubTransport { _ in throw URLError(.cannotConnectToHost) })
+        let client = makeClient { _ in throw URLError(.cannotConnectToHost) }
         guard case .failure(let error) = await client.dictate(makeRequest(), audio: Data()) else {
             Issue.record("expected a failure")
             return
@@ -122,7 +132,7 @@ struct DictateClientTests {
     @Test("a transport that never answers hits the hard timeout")
     func hardTimeout() async {
         let client = DictateClient(
-            config: DictateClientConfig(baseURL: DictateClientConfig.default.baseURL, hardTimeout: 0.05),
+            config: DictateClientConfig(baseURL: testBaseURL, hardTimeout: 0.05),
             transport: StubTransport { _ in
                 try await Task.sleep(nanoseconds: 30_000_000_000)
                 return (Data(), http(200))
@@ -139,7 +149,7 @@ struct DictateClientTests {
     @Test("a contract error body is surfaced with its own code and next action")
     func errorBody() async throws {
         let fixture = try Repo.fixture("dictate_response_error.json")
-        let client = DictateClient(transport: StubTransport { _ in (fixture, http(500)) })
+        let client = makeClient { _ in (fixture, http(500)) }
 
         guard case .failure(let error) = await client.dictate(makeRequest(), audio: Data()) else {
             Issue.record("expected a failure")
@@ -156,7 +166,7 @@ struct DictateClientTests {
         "request_id":"6f1c9c1e-2b7a-4c1e-9b1a-7c3d2e4f5a6b","retryable":false,
         "user_action":"Dictate again."}}
         """.utf8)
-        let client = DictateClient(transport: StubTransport { _ in (body, http(409)) })
+        let client = makeClient { _ in (body, http(409)) }
 
         guard case .failure(let error) = await client.dictate(makeRequest(), audio: Data()) else {
             Issue.record("expected a failure")
@@ -168,7 +178,7 @@ struct DictateClientTests {
 
     @Test("a 200 with a malformed body is a failure, never a paste")
     func malformedSuccessBody() async {
-        let client = DictateClient(transport: StubTransport { _ in (Data("{\"almost\":true}".utf8), http(200)) })
+        let client = makeClient { _ in (Data("{\"almost\":true}".utf8), http(200)) }
         guard case .failure(let error) = await client.dictate(makeRequest(), audio: Data()) else {
             Issue.record("expected a failure")
             return
@@ -178,7 +188,7 @@ struct DictateClientTests {
 
     @Test("a non-200 with an unreadable body is still a failure")
     func malformedErrorBody() async {
-        let client = DictateClient(transport: StubTransport { _ in (Data("<html>502</html>".utf8), http(502)) })
+        let client = makeClient { _ in (Data("<html>502</html>".utf8), http(502)) }
         guard case .failure(let error) = await client.dictate(makeRequest(), audio: Data()) else {
             Issue.record("expected a failure")
             return
@@ -190,7 +200,7 @@ struct DictateClientTests {
     func mismatchedEcho() async throws {
         // The golden OK fixture, but sent in answer to a DIFFERENT request.
         let fixture = try Repo.fixture("dictate_response_ok.json")
-        let client = DictateClient(transport: StubTransport { _ in (fixture, http(200)) })
+        let client = makeClient { _ in (fixture, http(200)) }
         let other = DictateRequest(requestID: UUID(), audioURL: URL(fileURLWithPath: "/tmp/x.wav"))
 
         guard case .failure(let error) = await client.dictate(other, audio: Data()) else {
@@ -206,7 +216,7 @@ struct DictateClientTests {
         {"error":{"code":"unauthorized","message":"Device token missing.","request_id":null,
         "retryable":false,"user_action":"Pair this device again."}}
         """.utf8)
-        let client = DictateClient(transport: StubTransport { _ in (body, http(401)) })
+        let client = makeClient { _ in (body, http(401)) }
         guard case .failure(let error) = await client.dictate(makeRequest(), audio: Data()) else {
             Issue.record("expected a failure")
             return

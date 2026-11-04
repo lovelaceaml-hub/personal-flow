@@ -191,7 +191,9 @@ private func credentials(token: String? = "test-token") -> DeviceCredentials {
     let store = InMemorySecretStore()
     if let token { try? store.setSecret(token, for: "device_token") }
     return DeviceCredentials(
-        store: store, defaults: UserDefaults(suiteName: "pf-client-\(UUID().uuidString)")!
+        store: store,
+        defaults: UserDefaults(suiteName: "\(AppGroup.identifier).client-\(UUID().uuidString)")!,
+        identity: PFIdentity.synthetic(suffix: "client")
     )
 }
 

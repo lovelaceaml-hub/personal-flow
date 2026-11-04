@@ -40,16 +40,18 @@ struct KeyboardSetupStatusTests {
     /// without Full Access, so silence means either "never added" or "added, no Full
     /// Access" — and `AppleKeyboards` is the only thing that tells those apart.
     private func emptyDefaults(_ name: String, installed: Bool) -> UserDefaults {
-        let suite = UserDefaults(suiteName: "pf-setup-\(name)")!
-        suite.removePersistentDomain(forName: "pf-setup-\(name)")
-        if installed { suite.set(["com.anthony.personalflow.keyboard"], forKey: "AppleKeyboards") }
+        let suiteName = "\(AppGroup.identifier).setup-\(name)"
+        let suite = UserDefaults(suiteName: "\(AppGroup.identifier).setup-\(name)")!
+        suite.removePersistentDomain(forName: suiteName)
+        if installed { suite.set([PFIdentity.synthetic(suffix: "setup").keyboardBundleID], forKey: "AppleKeyboards") }
         return suite
     }
 
     @Test("no state file and the keyboard is not in the system list — add it")
     func neverAdded() {
         let status = KeyboardSetupStatus.current(
-            isPaired: true, defaults: emptyDefaults("a", installed: false), container: container()
+            isPaired: true, defaults: emptyDefaults("a", installed: false), container: container(),
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.step == .addTheKeyboard)
         #expect(status.isReady == false)
@@ -58,7 +60,8 @@ struct KeyboardSetupStatusTests {
     @Test("no state file but it IS in the system list — Full Access is the missing step")
     func addedWithoutFullAccess() {
         let status = KeyboardSetupStatus.current(
-            isPaired: true, defaults: emptyDefaults("b", installed: true), container: container()
+            isPaired: true, defaults: emptyDefaults("b", installed: true), container: container(),
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.step == .allowFullAccess)
     }
@@ -68,7 +71,8 @@ struct KeyboardSetupStatusTests {
         let dir = container()
         writeState(into: dir, fullAccess: false, canReadCredentials: false)
         let status = KeyboardSetupStatus.current(
-            isPaired: true, defaults: emptyDefaults("c", installed: true), container: dir
+            isPaired: true, defaults: emptyDefaults("c", installed: true), container: dir,
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.step == .allowFullAccess)
         #expect(status.memorySummary == "12.5 MB used, 160.0 MB available")
@@ -82,7 +86,8 @@ struct KeyboardSetupStatusTests {
         let dir = container()
         writeState(into: dir, fullAccess: true, canReadCredentials: false)
         let status = KeyboardSetupStatus.current(
-            isPaired: true, defaults: emptyDefaults("d", installed: true), container: dir
+            isPaired: true, defaults: emptyDefaults("d", installed: true), container: dir,
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.step == .keyboardCannotSeeThePairing)
         #expect(status.title.contains("can't see your pairing"))
@@ -93,7 +98,8 @@ struct KeyboardSetupStatusTests {
         let dir = container()
         writeState(into: dir, fullAccess: true, canReadCredentials: false)
         let status = KeyboardSetupStatus.current(
-            isPaired: false, defaults: emptyDefaults("e", installed: true), container: dir
+            isPaired: false, defaults: emptyDefaults("e", installed: true), container: dir,
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.step == .ready)
     }
@@ -103,7 +109,8 @@ struct KeyboardSetupStatusTests {
         let dir = container()
         writeState(into: dir, fullAccess: true, canReadCredentials: true)
         let status = KeyboardSetupStatus.current(
-            isPaired: true, defaults: emptyDefaults("f", installed: true), container: dir
+            isPaired: true, defaults: emptyDefaults("f", installed: true), container: dir,
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.isReady)
         #expect(status.lastSeen != nil)
@@ -112,7 +119,8 @@ struct KeyboardSetupStatusTests {
     @Test("an unreachable shared container is not read as 'ready'")
     func noContainer() {
         let status = KeyboardSetupStatus.current(
-            isPaired: true, defaults: emptyDefaults("g", installed: true), container: nil
+            isPaired: true, defaults: emptyDefaults("g", installed: true), container: nil,
+            identity: PFIdentity.synthetic(suffix: "setup")
         )
         #expect(status.isReady == false)
     }

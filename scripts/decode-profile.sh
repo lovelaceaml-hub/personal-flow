@@ -8,12 +8,17 @@
 #                                                             Phase 5 re-sign automation)
 # Never trust Xcode's UI for either — the profile is the truth.
 #
-# Usage: scripts/decode-profile.sh <path to .mobileprovision | path to .app or .appex>
+# Usage: scripts/decode-profile.sh [--summary] <path to .mobileprovision | path to .app or .appex>
 set -euo pipefail
 
+summary=0
+if [[ "${1:-}" == "--summary" ]]; then
+  summary=1
+  shift
+fi
 target="${1:-}"
 if [[ -z "$target" ]]; then
-  echo "usage: $0 <file.mobileprovision | Foo.app | Foo.appex>" >&2
+  echo "usage: $0 [--summary] <file.mobileprovision | Foo.app | Foo.appex>" >&2
   exit 2
 fi
 
@@ -38,10 +43,18 @@ echo "profile:       $target"
 echo "name:          $(get Name)"
 echo "app id name:   $(get AppIDName)"
 echo "team:          $(get TeamIdentifier:0) ($(get TeamName))"
-echo "app id:        $(get 'Entitlements:application-identifier')"
+echo "application-identifier: $(get 'Entitlements:application-identifier')"
 echo "created:       $(get CreationDate)"
 echo "expires:       $(get ExpirationDate)"
 echo "ttl days:      $(get TimeToLive)"
+
+keychain_groups="$(/usr/libexec/PlistBuddy -c "Print :Entitlements:keychain-access-groups" "$plist" 2>/dev/null \
+  | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//' || true)"
+if [[ -n "$keychain_groups" ]]; then
+  echo "keychain groups: $keychain_groups"
+else
+  echo "keychain groups: -"
+fi
 
 devices="$(/usr/libexec/PlistBuddy -c "Print :ProvisionedDevices" "$plist" 2>/dev/null | grep -cE '^\s+[0-9A-Fa-f]' || true)"
 echo "devices:       ${devices:-0}"
@@ -55,6 +68,10 @@ if /usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.security.applicatio
 else
   echo "  (no com.apple.security.application-groups key in the profile's entitlements)"
   echo "  VERDICT: NOT GRANTED"
+fi
+
+if [[ "$summary" -eq 1 ]]; then
+  exit 0
 fi
 
 echo

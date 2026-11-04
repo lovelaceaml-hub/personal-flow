@@ -13,10 +13,11 @@ private struct StubTransport: DictateTransport {
 }
 
 private func http(_ status: Int) -> HTTPURLResponse {
-    HTTPURLResponse(url: URL(string: "http://127.0.0.1:8825/api/command")!,
+    HTTPURLResponse(url: URL(string: "http://127.0.0.1:8827/api/command")!,
                     statusCode: status, httpVersion: nil, headerFields: nil)!
 }
 
+private let testBaseURL = URL(string: "http://127.0.0.1:8827")!
 private let requestID = UUID(uuidString: "6f1c9c1e-2b7a-4c1e-9b1a-7c3d2e4f5a6b")!
 private let selection = "we need to reschedule the meeting on friday"
 
@@ -44,7 +45,10 @@ private func okBody(
 }
 
 private func client(_ handler: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)) -> CommandClient {
-    CommandClient(config: DictateClientConfig(hardTimeout: 2), transport: StubTransport(handler: handler))
+    CommandClient(
+        config: DictateClientConfig(baseURL: testBaseURL, hardTimeout: 2),
+        transport: StubTransport(handler: handler)
+    )
 }
 
 @Suite("The command request body")
@@ -84,13 +88,14 @@ struct CommandMultipartTests {
 
     @Test("the route is /api/command, not /api/dictate")
     func endpoint() {
-        #expect(DictateClientConfig.default.commandURL.path == "/api/command")
+        #expect(DictateClientConfig(baseURL: testBaseURL).commandURL.path == "/api/command")
     }
 
     @Test("a command waits much longer than a dictation, because it has no fallback text")
     func timeoutProfile() {
-        #expect(DictateClientConfig.command.hardTimeout == 90)
-        #expect(DictateClientConfig.command.hardTimeout > DictateClientConfig.default.hardTimeout)
+        let command = DictateClientConfig.command(baseURL: testBaseURL)
+        #expect(command.hardTimeout == 90)
+        #expect(command.hardTimeout > DictateClientConfig(baseURL: testBaseURL).hardTimeout)
     }
 }
 

@@ -1,5 +1,6 @@
 import Foundation
 import PersonalFlowContracts
+import Security
 import Testing
 @testable import KeyboardCore
 
@@ -48,8 +49,12 @@ struct DeviceCredentialsTests {
 
     private func makeCredentials() -> (DeviceCredentials, InMemorySecretStore, UserDefaults) {
         let store = InMemorySecretStore()
-        let defaults = UserDefaults(suiteName: "pf-tests-\(UUID().uuidString)")!
-        return (DeviceCredentials(store: store, defaults: defaults), store, defaults)
+        let defaults = UserDefaults(suiteName: "\(AppGroup.identifier).credentials-\(UUID().uuidString)")!
+        return (
+            DeviceCredentials(store: store, defaults: defaults, identity: PFIdentity.synthetic(suffix: "credentials")),
+            store,
+            defaults
+        )
     }
 
     @Test("an unpaired phone has no token and reports so")
@@ -107,5 +112,31 @@ struct DeviceCredentialsTests {
         let defaultsDump = defaults.dictionaryRepresentation().description
         #expect(!defaultsDump.contains("secret"))
         #expect(store.secret(for: "device_token") == "secret")
+    }
+
+    @Test("a synthetic identity is the only Keychain query namespace")
+    func keychainQueryUsesSyntheticIdentity() {
+        let identity = PFIdentity.synthetic(suffix: "keychain")
+        let credentials = DeviceCredentials(
+            defaults: UserDefaults(suiteName: "\(AppGroup.identifier).keychain")!,
+            identity: identity
+        )
+        let query = credentials.keychainQueryAttributes(for: "device_token")
+        #expect(query?[kSecAttrService as String] as? String == identity.keychainService)
+        #expect(query?[kSecAttrAccessGroup as String] as? String == identity.keychainAccessGroup)
+    }
+
+    @Test("a missing identity uses only the unconfigured Keychain sentinels")
+    func keychainQueryUsesUnconfiguredIdentity() {
+        let store = KeychainSecretStore(identity: nil)
+        #expect(store.service == PFIdentity.unconfiguredKeychainService)
+        #expect(store.accessGroup == PFIdentity.unconfiguredKeychainAccessGroup)
+        let credentials = DeviceCredentials(
+            defaults: UserDefaults(suiteName: "\(AppGroup.identifier).keychain-unconfigured")!,
+            identity: nil
+        )
+        let query = credentials.keychainQueryAttributes(for: "device_token")
+        #expect(query?[kSecAttrService as String] as? String == PFIdentity.unconfiguredKeychainService)
+        #expect(query?[kSecAttrAccessGroup as String] as? String == PFIdentity.unconfiguredKeychainAccessGroup)
     }
 }
