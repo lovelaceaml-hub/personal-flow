@@ -26,6 +26,8 @@ INT_KEYS = {
     "idle_unload_seconds",
     "max_audio_seconds",
     "failed_audio_ttl_hours",
+    "command_max_selection_chars",
+    "command_max_tokens",
 }
 MODEL_KEYS = {"asr_primary", "asr_fallback", "polish_short", "polish_long"}
 RETENTION_TIERS = {"7d": 7, "30d": 30, "3m": 90, "forever": None}
@@ -106,6 +108,13 @@ def _validate(key: str, value: Any) -> Any:
                           message="polish_deadline_ms must be 0 (wait forever) or 200–60000.")
         if key == "max_audio_seconds" and not (5 <= number <= 3600):
             raise PFError("invalid_request", message="max_audio_seconds must be 5–3600.")
+        # Command Mode: a selection of 0 characters makes the feature unusable and one of
+        # 200,000 makes the Mac wait minutes for a rewrite it will then refuse.
+        if key == "command_max_selection_chars" and not (100 <= number <= 40000):
+            raise PFError("invalid_request",
+                          message="command_max_selection_chars must be 100–40000.")
+        if key == "command_max_tokens" and not (64 <= number <= 8192):
+            raise PFError("invalid_request", message="command_max_tokens must be 64–8192.")
         return number
 
     if key in MODEL_KEYS:

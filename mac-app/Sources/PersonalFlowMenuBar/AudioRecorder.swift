@@ -46,6 +46,15 @@ final class AudioRecorder: @unchecked Sendable {
     // MARK: - Lifecycle
 
     func start(requestID: UUID, url: URL) throws {
+        // ONE recorder, and since Phase 4 two flows that want it (dictation and Command
+        // Mode). `FlowGate` keeps them apart in the shell, but a second `start()` here
+        // would silently replace the first session's file and converter — truncating a
+        // recording in progress while both machines believed they owned it. This is the
+        // backstop that makes that impossible rather than merely unlikely.
+        if isRecording {
+            FlowLog.failure("audio.already_recording", code: .busyTimeout, requestID: requestID)
+            throw RecorderError.alreadyRecording
+        }
         // Refuse rather than record silence. AVAudioEngine starts happily without a
         // microphone grant and hands back an empty file, which would look like a
         // transcription failure instead of a permission problem.
@@ -121,8 +130,16 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     /// Stop without keeping anything (Esc, or a stray tap that never became a dictation).
-    func discard() {
-        guard isRecording else { return }
+    ///
+    /// - Parameter requestID: when given, the recording is only stopped if it is the one
+    ///   named. Since Phase 4 two flows share this object, and an unconditional discard let
+    ///   one flow's cancel silently stop the other flow's live recording.
+    func discard(requestID: UUID? = nil) {
+        lock.lock()
+        let current = session?.requestID
+        lock.unlock()
+        guard current != nil else { return }
+        if let requestID, current != requestID { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         finishFile()
@@ -260,6 +277,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     enum RecorderError: LocalizedError {
+        case alreadyRecording
         case microphoneDenied
         case noInputDevice
         case converterUnavailable
@@ -270,6 +288,7 @@ final class AudioRecorder: @unchecked Sendable {
 
         var errorDescription: String? {
             switch self {
+            case .alreadyRecording: return "something is already recording"
             case .microphoneDenied: return "microphone access is off"
             case .noInputDevice: return "no microphone available"
             case .converterUnavailable: return "unsupported input format"

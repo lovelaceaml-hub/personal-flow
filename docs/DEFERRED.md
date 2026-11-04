@@ -73,3 +73,91 @@
 - **`VerifyPhonePath` cannot cover the microphone, the App Group or the keyboard.** It
   drives the shipping client against the real daemon from the Mac, which is everything
   between "audio on disk" and "text back". The rest is the manual checklist, by necessity.
+
+## From Phase 3B (the keyboard became the product)
+
+Two Phase 3 entries above are now **obsolete and were wrong**, and are left in place so the
+correction is legible rather than tidy:
+
+- *"A session has to be armed by opening the app."* False. The claim rested on
+  `keyboard extensions cannot record`, which PLAN.md asserted and never tested. A keyboard
+  extension with Full Access records perfectly well; Anthony's own screenshot of another
+  keyboard mid-dictation, orange indicator lit and no app open, was the disproof. There is
+  no session and no arming step any more.
+- *"The iPhone app has no history list."* It has one now — the app became a console, and
+  "the app's job is the session" stopped being true along with the session.
+
+Genuinely deferred, decided in this phase:
+
+- **Offline dictation from the keyboard arrives later, not instantly.** The keyboard holds
+  the no-ML rule absolutely, so when the Mac is unreachable it spools the recording and the
+  app transcribes or re-sends it when it next runs. The alternative — routing back through
+  the App Group command protocol to borrow the app's `SpeechTranscriber` — is real
+  machinery for the rare case, and it would reintroduce "open the app" as a dependency for
+  exactly the situation where he cannot.
+- **A dictation whose upload finishes after the keyboard is dismissed is not typed in
+  automatically.** It is not lost in either sense: the upload succeeded, so it is in the
+  Mac's history and in the app's Home tab, *and* if that keyboard instance comes back on
+  screen the text is waiting on an **Insert** button. (The first version of this entry
+  asserted that iOS destroys the extension instance when it leaves the screen, and used that
+  to justify doing nothing. That is not reliable, and the review caught the state it left
+  behind: a status line reading "Inserted", no button, and a discard as the only control.)
+- **`,` and `.` are off the letters plane again** (Phase 3B plan, Anthony's instruction,
+  following the reference keyboard). The double-space shortcut produces a full stop and
+  never a comma, so a comma is now a trip to the `123` plane. One line in `KeyboardLayout`
+  puts them back.
+- **The ☰ button is diagnostics, not a menu.** The reference has a menu there; we have one
+  compact status line, which is what the memory gate needs to be readable. A real menu is
+  worth it only once there is a second thing to put in it.
+
+### From Anthony's Wispr feature breakdown (2026-08-06) — recorded, not built
+
+Sent mid-phase; none of it is Phase 3B scope, and it is here so it is not lost:
+
+- **Styles** — a tone preset (professional / casual / …) applied at polish time and
+  switchable from the keyboard itself. The closest thing we have is one fixed polish prompt.
+  This is the largest genuinely-missing feature and it is mostly a daemon change.
+- **Scratchpad** — a notes surface in the app with quick capture and tabs.
+- **Spoken AI editing** ("make this shorter", "summarise this"). Phase 4's Command Mode is
+  this on the Mac; the iPhone version is already listed as optional Phase 6.
+- **Automatic punctuation from pauses and intonation**, rather than the explicit
+  "new line" / "new paragraph" commands we honour deterministically. Parakeet already emits
+  punctuation; this would be a measurable-quality question, not a feature switch.
+- **Syntax awareness for code** (camelCase, file paths) and **file tagging** in editors.
+- **Cross-device sync of dictionary/snippets/history** — we get this free, because the Mac
+  is the single source of truth rather than a cloud account.
+- **Usage insights** (words dictated, words per minute, most-used apps). Everything needed
+  is already in the `dictations` table.
+
+### Phase 4 (Command Mode) — recorded, not built
+
+- **Saved commands (Wispr's "Transforms").** This is `docs/WISPR-GAP-ANALYSIS.md` item B3
+  and it is the natural next step: a handful of named, saved instructions with optional
+  shortcuts, plus the fixed **Prompt Engineer** one. Phase 4 was deliberately built for it —
+  the thing that runs is a `CommandSpec` (slug, name, instruction, guard, token cap), the
+  guard is a property of the spec rather than a constant, and `command{slug,name}` is already
+  on the wire carrying `adhoc`. B3 adds a `commands` table, a Settings tab, and a second
+  producer of specs; it should not need to change `api.py`, `consumer.py` or `command.py`'s
+  shape. **`EXPANDING` already exists beside `REWRITE` in `daemon/app/command.py` and is
+  tested**, because Prompt Engineer legitimately returns several times its input and a
+  rewrite-shaped guard would refuse it.
+- **No Retry for a failed command.** A dictation retries because its audio is the thing that
+  would otherwise be lost. A command's audio is one sentence he can say again, and re-running
+  a rewrite against a selection that may have moved is a worse offer than "nothing changed,
+  try again". If Command Mode ever gets expensive enough that this stings, the recording is
+  still on disk for `failed_audio_ttl_hours`.
+- **Command Mode is Mac-only.** The iPhone keyboard dictates but does not rewrite a
+  selection. Already listed as optional Phase 6; the App Group command protocol that Phase 3B
+  left in place is what it would use.
+- **The overlay pill has no level meter.** It shows state and elapsed seconds. A real input
+  meter is gap-analysis item A2, which also wants the pill reused for ordinary dictation —
+  `CommandPill` is deliberately generic enough to be that, but nothing points dictation at it
+  yet.
+- **The ⌘C fallback cannot tell "nothing selected" from "this app does not support copy".**
+  Both look like a pasteboard that never changed, so both report "nothing was selected". An
+  app that supports neither Accessibility nor ⌘C would therefore be diagnosed wrongly, and
+  the honest fix is a per-app note in the manual once one is actually found.
+- **`scripts/smoke.sh` leaves its test dictation in Anthony's history**, one row per run,
+  and always the same fixture sentence. That predates Phase 4 (the oldest examples are from
+  Phase 1) and is why "Sounds good. See you at seven." appears repeatedly on the history
+  page. Deleting it needs the id, which the script currently throws away.

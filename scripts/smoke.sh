@@ -6,6 +6,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/swift-scratch.sh
+source "$ROOT/scripts/swift-scratch.sh"
 FAIL=0
 say_ok()   { echo "  OK   $1"; }
 say_fail() { echo "  FAIL $1"; FAIL=1; }
@@ -42,25 +44,25 @@ else say_ok "no sensitive files tracked"; fi
 # 5. Swift side (Phase >= 0B) — the cross-language contract canon and the pure keyboard
 #    logic. Fast, no simulator, no device: these are the tests that must never go red.
 if [ -d shared/PersonalFlowContracts ]; then
-  if (cd shared/PersonalFlowContracts && swift test) >/dev/null 2>&1; then
+  if (cd shared/PersonalFlowContracts && pf_swift PersonalFlowContracts test) >/dev/null 2>&1; then
     say_ok "Swift contract tests pass (golden fixtures still match)"
   else say_fail "Swift contract tests FAIL — Swift has drifted from contracts/fixtures/"; fi
 fi
 if [ -d ios/KeyboardCore ]; then
-  if (cd ios/KeyboardCore && swift test) >/dev/null 2>&1; then
+  if (cd ios/KeyboardCore && pf_swift KeyboardCore test) >/dev/null 2>&1; then
     say_ok "KeyboardCore tests pass (insert policy, layout, typing rules)"
   else say_fail "KeyboardCore tests FAIL"; fi
 fi
 # Phase >= 3: the container app's pure logic — credentials, endpoint, spool, HTTP client
 # against a stub, and the recording format the daemon's hot path depends on.
 if [ -d ios/AppCore ]; then
-  if (cd ios/AppCore && swift test) >/dev/null 2>&1; then
+  if (cd ios/AppCore && pf_swift AppCore test) >/dev/null 2>&1; then
     say_ok "AppCore tests pass (credentials, spool, client, audio format)"
   else say_fail "AppCore tests FAIL"; fi
 fi
 # Phase >= 1: the Mac app's pure logic — state machine, clipboard policy, contract decoding.
 if [ -d mac-app ]; then
-  if (cd mac-app && swift test) >/dev/null 2>&1; then
+  if (cd mac-app && pf_swift mac-app test) >/dev/null 2>&1; then
     say_ok "Mac app tests pass (state machine, clipboard policy, contracts)"
   else say_fail "Mac app tests FAIL"; fi
 fi

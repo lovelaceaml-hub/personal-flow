@@ -208,6 +208,40 @@ assert out == "please write EXPANDED-VERBATIM here", out
 PY
 )") && ok "snippet expansion is deterministic" || bad "snippet expansion wrong"
 
+# Command Mode (Phase 4), through the real long-tier model on the real LaunchAgent.
+# A typed instruction: this leg is about the queue stage, the guards and the history
+# ordering, and adding ASR would only re-test what run_dictation already proved.
+CMD_SELECTION="we need to reschedule the meeting cause half the team is out on friday"
+CMD_RID=$(uuidgen)
+CMD_BODY=$(curl -fsS -m 300 -F "request_id=$CMD_RID" -F "source=mac" \
+  -F "selection_text=$CMD_SELECTION" \
+  -F "instruction_text=rewrite this as one short, formal sentence" "$BASE/api/command" || echo '')
+echo "$CMD_BODY" | "$PY" -c "$(cat <<'PY'
+import json, sys
+b = json.load(sys.stdin)
+assert b["rewritten_text"].strip(), "empty rewrite"
+assert b["command"] == {"slug": "adhoc", "name": "Spoken instruction"}, b["command"]
+assert b["unchanged"] is False
+print("       command: {}ms -> {!r}".format(b["timings_ms"]["total"], b["rewritten_text"][:60]))
+PY
+)" && ok "real command rewrite (long tier)" || bad "command rewrite failed"
+
+# THE Phase 4 promise: his original selection is in history beside the rewrite.
+CMD_HID=$(echo "$CMD_BODY" | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["history_id"])' 2>/dev/null || echo '')
+curl -fsS "$BASE/api/history" | PF_HID="$CMD_HID" PF_SEL="$CMD_SELECTION" "$PY" -c "$(cat <<'PY'
+import json, os, sys
+row = next(i for i in json.load(sys.stdin)["items"] if i["id"] == int(os.environ["PF_HID"]))
+assert row["kind"] == "command", row["kind"]
+kinds = {v["kind"]: v["text"] for v in row["variants"]}
+assert kinds["command_selection"] == os.environ["PF_SEL"], "the ORIGINAL SELECTION is missing"
+assert kinds["command_result"] == row["delivered_text"]
+PY
+)" && ok "the original selection is stored beside the rewrite" || bad "command history is wrong"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -F "request_id=$(uuidgen)" -F "source=mac" \
+  -F "selection_text=   " -F "instruction_text=make this formal" "$BASE/api/command")
+[ "$CODE" = "400" ] && ok "a command with nothing selected is refused (400)" || bad "empty selection gave $CODE"
+
 # Crash recovery: kill -9 the daemon and prove launchd brings it back and it still serves.
 kill -9 "$PID2" 2>/dev/null
 sleep 8
@@ -238,9 +272,11 @@ fi
 # Logs must never contain transcript text (privacy rule). Checks every content word from
 # the fixtures this run dictated, not one phrase — a single hardcoded string would let a
 # leak of any other dictation through while still reporting green.
-if grep -qiE "see you at seven|sounds good|projector|budget numbers|Wednesday" "$DATA_DIR/logs/e2e.log"; then
+# "reschedule" and "double booked" are Command Mode's: a selection is Anthony's own text
+# and must be no more loggable than a transcript.
+if grep -qiE "see you at seven|sounds good|projector|budget numbers|Wednesday|reschedule|half the team" "$DATA_DIR/logs/e2e.log"; then
   bad "TRANSCRIPT TEXT LEAKED INTO THE LOG"
-  grep -inE "see you at seven|sounds good|projector|budget numbers|Wednesday" "$DATA_DIR/logs/e2e.log" | head -5
+  grep -inE "see you at seven|sounds good|projector|budget numbers|Wednesday|reschedule|half the team" "$DATA_DIR/logs/e2e.log" | head -5
 else
   ok "no transcript text in the log"
 fi

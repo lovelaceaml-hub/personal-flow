@@ -2,12 +2,22 @@ import Foundation
 import PersonalFlowContracts
 import Observation
 
-/// The keyboard's half of the App Group protocol.
+/// The keyboard's half of the App Group command protocol.
+///
+/// **No longer on the dictation path.** Phase 3B made the keyboard record and upload for
+/// itself (`KeyboardDictation`), because this design — write a command, wait for the app to
+/// answer — required the app to be open first, and "It just says to open it up to start a
+/// session" was Anthony's whole complaint.
+///
+/// It is kept, rather than deleted, because `SessionHost` still implements the other side
+/// of this protocol for the app's own dictation, the golden fixtures and
+/// `InsertPolicyTests` still pin its semantics, and Phase 6's "Command Mode on iPhone"
+/// would need a keyboard→app channel again. Nothing in the shipping keyboard constructs it
+/// today; if that is still true when Phase 6 is decided against, delete it then rather than
+/// letting it rot as scenery.
 ///
 /// It writes command files, waits for the app's result, and decides what may be inserted.
-/// It never loads ML, never talks to the network, and never retries uploads — those belong
-/// to the container app (plan, Phase 3: "Keyboard extension never loads ML, never owns
-/// network retries").
+/// It never loads ML and never talks to the network.
 @MainActor
 @Observable
 public final class KeyboardSession {

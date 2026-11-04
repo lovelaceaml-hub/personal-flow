@@ -1,19 +1,26 @@
 import KeyboardCore
+import PersonalFlowContracts
 import SwiftUI
 import UIKit
 
 /// Thin shell only — the keyboard's behaviour lives in the local `KeyboardCore` package.
-/// Nothing here may import AppCore or any ML: a keyboard extension has the tightest memory
-/// budget in the system and must stay a dumb, fast typing surface. It also owns no network
-/// path at all; dictation is asked for through the App Group and performed by the app.
+///
+/// Nothing here may load ML, ever: a keyboard extension has the tightest memory budget in
+/// the system. Phase 3B did give it a network path — it records and uploads its own
+/// dictations, because an extension that cannot upload cannot dictate without opening the
+/// app first, which was the whole complaint. Retries still belong to the app.
+///
 /// `UIInputViewAudioFeedback` is what makes `UIDevice.playInputClick()` audible at all —
 /// without the conformance the call is a silent no-op, which looks like working code.
 final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, UIInputViewAudioFeedback {
 
     var enableInputClicksWhenVisible: Bool { true }
 
-
-    private var session: KeyboardSession?
+    private var dictation: KeyboardDictation?
+    /// Nil until `viewDidLoad` probes it. `AppGroup.Probe` has no public initialiser on
+    /// purpose — the only honest way to get one is to actually try the container.
+    private var appGroup: AppGroup.Probe?
+    private var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
     private var isOnScreen = false
 
@@ -22,10 +29,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
         // hasFullAccess is only meaningful once the view is loaded. Without it the shared
         // container is unreachable, and the UI says so rather than failing silently.
-        let session = KeyboardSession(hasFullAccess: hasFullAccess)
-        self.session = session
+        let probe = AppGroup.probe()
+        appGroup = probe
+        let dictation = KeyboardDictation(
+            instanceID: UUID(),
+            hasFullAccess: hasFullAccess,
+            appGroup: probe
+        ) { [weak self] in self?.documentRevision ?? 0 }
+        self.dictation = dictation
 
-        let root = UIHostingController(rootView: KeyboardRootView(session: session, target: self))
+        let root = UIHostingController(
+            rootView: KeyboardRootView(
+                dictation: dictation,
+                target: self,
+                diagnosticsText: { [weak self] in self?.diagnosticsLine ?? "" }
+            )
+        )
         root.view.backgroundColor = .clear
         addChild(root)
         view.addSubview(root.view)
@@ -55,14 +74,33 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
+        // A keyboard that leaves the screen while capturing would otherwise hold the
+        // microphone — and the orange indicator — with no visible way to stop it. The
+        // recording is thrown away rather than sent, because he did not finish it.
+        //
+        // `.preparing` counts, and that is the whole point of routing through
+        // `stopIfCapturing`: the first-ever tap sits in `.preparing` behind the system
+        // microphone alert, and a check for `.recording` alone would sail straight past it.
+        // An upload already in flight is deliberately left running. (Phase 3B review.)
+        dictation?.stopIfCapturing()
     }
 
     /// Called when the text input object OR the selection changes — a different field, a
-    /// tap elsewhere in the same field, anything that moves the cursor. The session uses it
+    /// tap elsewhere in the same field, anything that moves the cursor. Dictation uses it
     /// to refuse auto-insert into a place he has since moved away from.
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
-        session?.noteDocumentChanged()
+        documentRevision += 1
+    }
+
+    /// One compact line: instance, Full Access, shared container, credentials, memory.
+    /// Read through the ☰ button when a gate needs measuring; not shown by default.
+    private var diagnosticsLine: String {
+        let dictation = self.dictation
+        return "full-access \(hasFullAccess ? "on" : "OFF")  "
+            + "group \(appGroup?.availability.rawValue ?? "unprobed")  "
+            + "paired \(dictation?.blocker == .notPaired ? "NO" : "yes")  "
+            + "mem \(dictation?.memory.summary ?? MemoryProbe.current().summary)"
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -70,11 +108,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         heightConstraint?.constant = preferredHeight
     }
 
-    /// Four key rows plus the status line. Proportional to the screen so it is not
+    /// Four key rows plus the dictation bar. Proportional to the screen so it is not
     /// oversized on a small phone and not cramped on a large one, clamped either way.
+    ///
+    /// Phase 3B raised it: the bar above the keys is a 38pt control, not a 22pt caption,
+    /// and taking that out of the key rows would have shrunk every key to pay for it.
     private var preferredHeight: CGFloat {
         let screen = view.window?.windowScene?.screen.bounds.height ?? UIScreen.main.bounds.height
-        return min(300, max(230, screen * 0.32))
+        return min(330, max(262, screen * 0.36))
     }
 
     // MARK: - KeyboardTextTarget

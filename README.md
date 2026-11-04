@@ -2,21 +2,24 @@
 
 ## Quick links
 
-- [AGENTS.md](AGENTS.md): the runtime-neutral project contract every writer reads first
-- **Website:** **LIVE on this Mac** — history, dictionary, snippets, phone pairing and settings at [http://127.0.0.1:8825](http://127.0.0.1:8825)
-- **App:** `/Applications/Personal Flow.app` — hold **Right Command**, speak, let go
-- **iPhone keyboard:** the **Personal Flow** app is installed on Anthony's iPhone — open it, tap **Start a session**, then dictate straight into any app from the keyboard's mic key
-- **iPhone browser:** [https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone) — tap, speak, tap; pair it once from the Phone tab (tailnet only, needs Tailscale on)
-- **Status:** **Working on the Mac, from the iPhone browser, and from the iPhone keyboard** — Phase 3 built 2026-08-06 and installed on the phone; its Mac-provable half is verified against the real service (`scripts/verify-iphone-path.sh`, warm 1.8 s end to end). Waiting on Anthony: the ~6-minute [Phase 2 phone setup](docs/CHECKLISTS.md#phase-2--anthonys-phone-setup-about-6-minutes-all-on-the-iphone) and the ~12-minute [Phase 3 iPhone walkthrough](docs/CHECKLISTS.md#phase-3--anthonys-iphone-walkthrough-about-12-minutes-all-on-the-iphone). Next: Phase 4 (Command Mode on the Mac)
+- **Local console:** [http://127.0.0.1:8825](http://127.0.0.1:8825) — the daemon currently responds here, but the browser console is a legacy diagnostic surface, not the finished private app.
+- **Installed Mac app:** `/Applications/Personal Flow.app` — historical Mac dictation/Command Mode build. Its current signature and hardware walkthrough are not release-verified.
+- **iPhone:** the archived free profiles expired on **2026-08-12**. A custom keyboard can neither use the microphone nor generally open its containing app through a supported public API, so the previous direct-keyboard path is not an approved architecture; do not treat the native phone build as working.
+- **Emergency phone web:** [tailnet route](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone) — existing experimental fallback, not confidential-ready. The relaunch plan will harden it and make it disabled by default.
+- **Status:** **Relaunch planning is complete and independently reviewed; implementation has not started.** The local-first core has strong pieces, but transactional recovery, retry/idempotency, encryption, signing, iPhone architecture, and current real-device evidence are release blockers. Keep Wispr and do not use Personal Flow for confidential or patient data yet.
 - **Docs:**
-  - [User Manual](docs/USER-MANUAL.md) — how to use it
-  - [Setup Guide](docs/SETUP-GUIDE.md) — how to install or run it
+  - [Active relaunch plan](docs/PLAN-QUALITY-PARITY-RELAUNCH.md) — the 18-section Steps plan and Build log
+  - [Current audit](docs/AUDIT-2026-08-16.md) — verified blockers and strengths
+  - [Current research](docs/RESEARCH-VOICE-DICTATION-2026-08-16.md) — Wispr, competitors, Apple constraints, and approved decisions
+  - [Product brief](docs/PRODUCT-BRIEF.md) · [User journeys](docs/USER-JOURNEYS.md) · [Design gate](docs/DESIGN.md)
+  - [User Manual](docs/USER-MANUAL.md) — historical intended behavior; Step 1 must correct stale claims
+  - [Setup Guide](docs/SETUP-GUIDE.md) — historical install/run guide; Step 1 must correct stale claims
   - [Creation Guide](docs/CREATION-GUIDE.md) — how it was built
   - [Handoff](docs/HANDOFF.md) — where the build is right now, read this first
   - [Checklists](docs/CHECKLISTS.md) — the hands-on steps for Anthony
   - [Wispr gap analysis](docs/WISPR-GAP-ANALYSIS.md) — what the product we're replacing has that we don't, and what to do about it
   - [All documents →](docs/)
 
-Personal Flow is Anthony's private replacement for Wispr Flow: hold a key on the Mac (or use the iPhone keyboard), speak, and AI-polished text appears where the cursor is. Everything runs locally — speech never leaves his hardware except the explicit "Re-polish with Claude" button.
+Personal Flow is Anthony's private, English-only Mac+iPhone replacement for everyday Wispr Flow dictation. The approved relaunch targets faithful final text, durable local recovery, a real full iPhone keyboard, encrypted 30-day history, 14-day audio playback, and explicit Anthropic/OpenAI BYOK confirmation. It is not a public product or a PHI/HIPAA system.
 
-The build plan, decisions, contracts, and build log live in [PLAN.md](PLAN.md).
+The active decisions, implementation sequence, reviews, acceptance gates, and Build log live in [the quality-parity relaunch plan](docs/PLAN-QUALITY-PARITY-RELAUNCH.md). The root [PLAN.md](PLAN.md) is preserved as historical Phase 0–4 evidence.

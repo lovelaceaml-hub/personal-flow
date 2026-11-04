@@ -16,7 +16,7 @@ so the two do not fight while you are trying both.
 
 ---
 
-## All four gestures
+## All the gestures
 
 | You do this | What happens |
 |---|---|
@@ -25,9 +25,59 @@ so the two do not fight while you are trying both.
 | **Tap** Right Command once (while hands-free) | Stops and types |
 | **Press Esc** while recording | Cancels — nothing is typed |
 | **Double-tap Right Option** | Types your last dictation again |
+| **Hold** Right Option, say what to do, release | **Command Mode** — rewrites whatever you have selected |
 
 A single stray tap of Right Command does nothing — it is thrown away, because half a
 second of room noise is not a dictation.
+
+Right Option does two different jobs and they do not clash: a quick **double-tap** pastes
+your last dictation, and **holding** it starts Command Mode. Nothing happens at all until
+you have held it for a quarter of a second, so a tap can never start a rewrite by accident.
+
+---
+
+## Command Mode — rewriting text you have already written
+
+Select some text. **Hold Right Option**, say what you want done with it, and let go.
+A moment later the selected text is replaced by the rewrite.
+
+Things worth saying: *"make this more formal"*, *"turn this into three bullet points"*,
+*"shorten this to one sentence"*, *"fix the grammar"*, *"make this friendlier"*.
+
+**Nothing is speculative about your original text.** It is saved before the rewrite is even
+started, so you can always get it back:
+
+- **⌘Z** in whatever app you are in. The rewrite arrives as an ordinary paste, so the app's
+  own undo puts your text straight back. This is the quickest and the most reliable way,
+  and it is the one to reach for first.
+- The menu bar → **Copy the Text Command Mode Replaced**, then ⌘V. This remembers only the
+  most recent one, and only until Personal Flow quits.
+- The history page → the command's card → **Copy your original text**. This is the one that
+  lasts — unless you have turned **Keep history** off in Settings, in which case a command
+  leaves no record at all and ⌘Z is your only way back.
+
+**When it refuses.** If the rewrite comes back empty, cut off, far shorter than what you
+selected, or far longer, Personal Flow **does not paste it** — your text is left exactly as
+it was and the menu tells you what happened. Say the instruction differently and try again.
+You can see the rewrite it refused on the history page, marked "Refused — never pasted".
+
+**When nothing changes.** If the model decides the instruction cannot be applied, it hands
+your text back unchanged, and Personal Flow says so rather than pasting your paragraph over
+itself.
+
+**A small pill appears** at the bottom of the screen while it is working: reading the
+selection, listening, then rewriting, with the seconds counting up. Press **Esc** any time
+to cancel. A command takes longer than a dictation — it uses the bigger model on all of the
+text you selected — so a few seconds is normal, and the first one after an idle spell can
+take fifteen.
+
+**It never runs on a password field.** If macOS says a secure field has focus, Command Mode
+reads nothing, records nothing and sends nothing.
+
+**If you switch apps, or select something else** while it is thinking, the rewrite goes to
+your clipboard instead of being pasted, and the menu tells you which happened. Neither is
+what the command was about, and replacing text it was never given is the one mistake that
+would leave you with nothing to undo to.
 
 ---
 
@@ -182,26 +232,29 @@ close the page first; the recording is only held while the page is open.)
 This is the one that removes the copying and pasting: dictate **straight into whatever app
 you are typing in** — Messages, Mail, Notes, anything.
 
-**First time only** (about 12 minutes — the full steps are in
-[Checklists](CHECKLISTS.md#phase-3--anthonys-iphone-walkthrough-about-12-minutes-all-on-the-iphone)):
+**First time only** (about 8 minutes — the full steps are in
+[Checklists](CHECKLISTS.md#phase-3b--the-keyboard-on-its-own-about-8-minutes-all-on-the-iphone)):
 open the **Personal Flow app** on the phone, pair it with the six-digit code from the Mac's
 **Phone** tab, then Settings → General → Keyboard → Keyboards → **Add New Keyboard… →
 Personal Flow**, and turn on **Allow Full Access**.
 
 ### Every time you want to dictate
 
-1. Open **Personal Flow** and tap **Start a session**.
-2. Go to any app. Switch to the Personal Flow keyboard with the globe key.
-3. Tap the **microphone key**, speak, tap it again. The text types itself in.
+1. In any app, switch to the Personal Flow keyboard with the globe key.
+2. Tap **Start** — the white button above the letters.
+3. Speak. Tap **Done**. The text types itself in.
 
-**Why you have to open the app first.** iOS will not let an app start listening unless it
-is on screen — that is a rule of the operating system, not something that can be worked
-around. Once a session is running it keeps going in the background, even with the screen
-off, so you only do this once and then dictate all day. A session ends by itself after 30
-unused minutes so it is not holding the microphone open in your pocket.
+That is all of it. **You do not open the app first.** There is no session to start and
+nothing to keep alive; the keyboard records and sends on its own, and the app can be
+completely closed.
 
-When the session has ended, the keyboard says **"Open Personal Flow to start a session"**
-instead of quietly doing nothing.
+While you are speaking, the keys are replaced by a panel that says **Listening**, names the
+microphone it is using, and shows the sound level so you can see it is hearing you. **✕**
+throws the dictation away; **Done** sends it.
+
+The orange microphone dot in the status bar goes out the moment you tap Done — the keyboard
+holds the microphone only while you are actually speaking. If music or a podcast is
+playing, it dips while you dictate and comes back by itself.
 
 ### What the keyboard does besides dictate
 
@@ -221,7 +274,14 @@ appearing in the wrong message a minute later would be much worse than one extra
 
 ### When the Mac is not reachable
 
-The phone writes the text out itself and labels it **"Written on this iPhone"**. That
+**From the keyboard**, it tells you it could not reach the Mac and that the recording was
+**saved**. Open Personal Flow when you are back on the network and it sends it — the words
+land in your History rather than in the field you were typing in. The keyboard never runs a
+speech model itself; that is a deliberate rule, because a model inside a keyboard gets shut
+down by iOS mid-sentence.
+
+**From the app's own dictate button**, the phone writes the text out itself and labels it
+**"Written on this iPhone"**. That
 version has no dictionary, no snippets and no cleanup — it is the rough one. The recording
 stays on the phone, and the moment the Mac is reachable it is sent over properly and lands
 in your history. Nothing is ever lost: **"Waiting for the Mac"** in the app tells you how
@@ -234,5 +294,8 @@ Without it, an unreachable Mac simply means "saved, try again later".
 
 ## Not built yet
 
-**Command Mode** — select text, hold a second key, speak an instruction, and have it
-rewritten in place — is Phase 4.
+**Saved commands.** Command Mode takes whatever you say each time. Naming a few rewrites
+you use often — "Formal email", "Bullet points", "Prompt Engineer" — and giving them their
+own shortcuts is the next step after this one, and the daemon route was built ready for it.
+
+**Command Mode on the iPhone.** The keyboard dictates; it does not yet rewrite a selection.

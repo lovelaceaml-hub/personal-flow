@@ -95,22 +95,39 @@ async function loadHistory() {
       const raw = byKind.raw;
       const note = item.polish_skipped_reason ? SKIP_REASON_TEXT[item.polish_skipped_reason] : null;
       const total = item.timings && item.timings.total ? `${(item.timings.total / 1000).toFixed(1)}s` : '';
-      return `<div class="card" data-id="${item.id}">
+
+      // Command Mode (Phase 4). A command row IS a dictation row — its `raw` variant is the
+      // spoken instruction, not the text — so showing it the ordinary way would label
+      // "make this more formal" as the dictation. The order below is the story: what he
+      // said, what he had selected, what replaced it.
+      const isCommand = item.kind === 'command';
+      const selection = byKind.command_selection;
+      const rewrite = byKind.command_result;
+      const refused = byKind.command_rejected;
+      const headline = isCommand
+        ? (item.delivered_text || rewrite || selection || '')
+        : (item.delivered_text || local || raw || '');
+      return `<div class="card${isCommand ? ' command' : ''}" data-id="${item.id}">
         <div class="meta">
           <span>${whenText(item.created_at)}</span>
           <span>${escapeHTML(item.source)}</span>
+          ${isCommand ? '<span class="pill">Command Mode</span>' : ''}
           ${total ? `<span>${total}</span>` : ''}
           ${item.error_code ? `<span class="pill bad">${escapeHTML(item.error_code)}</span>` : ''}
           ${note ? `<span>${escapeHTML(note)}</span>` : ''}
         </div>
-        <div class="text">${escapeHTML(item.delivered_text || local || raw || '')}</div>
-        ${variantBlock('raw', 'Raw', raw && raw !== item.delivered_text ? raw : '')}
-        ${variantBlock('local', 'Cleaned locally', local && local !== item.delivered_text ? local : '')}
+        ${isCommand ? variantBlock('instruction', 'You said', raw) : ''}
+        <div class="text">${escapeHTML(headline)}</div>
+        ${isCommand ? variantBlock('selection', 'Your original text', selection) : ''}
+        ${isCommand ? variantBlock('refused', 'Refused — never pasted', refused) : ''}
+        ${!isCommand ? variantBlock('raw', 'Raw', raw && raw !== item.delivered_text ? raw : '') : ''}
+        ${!isCommand ? variantBlock('local', 'Cleaned locally', local && local !== item.delivered_text ? local : '') : ''}
         ${variantBlock('claude', 'Re-polished with Claude', claude)}
         <div class="actions">
           <button data-act="copy">Copy</button>
-          <button data-act="learn">It misheard this</button>
-          <button data-act="repolish">Re-polish with Claude</button>
+          ${isCommand && selection ? '<button data-act="copy-original">Copy your original text</button>' : ''}
+          ${!isCommand ? '<button data-act="learn">It misheard this</button>' : ''}
+          ${!isCommand ? '<button data-act="repolish">Re-polish with Claude</button>' : ''}
           <button data-act="delete" class="danger">Delete</button>
         </div>
         <form class="learn hidden">
@@ -136,6 +153,14 @@ $('#history-list').addEventListener('click', async (event) => {
   if (act === 'copy') {
     await navigator.clipboard.writeText(card.querySelector('.text').textContent);
     toast('Copied');
+    return;
+  }
+  if (act === 'copy-original') {
+    // Command Mode's recovery path from the web side: the text the rewrite replaced.
+    const original = card.querySelector('.variant.selection .text');
+    if (!original) return;
+    await navigator.clipboard.writeText(original.textContent);
+    toast('Your original text is on the clipboard');
     return;
   }
   if (act === 'learn') {

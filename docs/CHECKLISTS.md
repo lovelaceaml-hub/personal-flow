@@ -234,7 +234,147 @@ Still in Notes, with Personal Flow up.
   (step 5.1).
 - **The app won't open at all** — the 7-day profile expired. Re-install takes a minute.
 
-## Phase 4 — Command Mode
-- Rewrite drills in TextEdit/Notes/Safari; Esc cancels; empty selection → notify; secure field → refuses.
+## Phase 3B — the keyboard on its own (about 8 minutes, all on the iPhone)
+
+**This replaces the Phase 3 walkthrough.** That one had you open the app to start a session
+first; there is no session any more. If you never ran the Phase 3 walkthrough, skip it and
+do this instead — step 1 covers the pairing it was going to do.
+
+The app has already been rebuilt and reinstalled on your iPhone. The profiles expire
+**Wed 12 August 2026**.
+
+### 1. Open Personal Flow once (1 minute)
+
+- [ ] Open the app. It should say **Personal Flow** with four tabs at the bottom:
+      Home, Dictionary, Snippets, Settings.
+- [ ] **It should NOT ask you to pair.** You paired this phone before, and the update moves
+      that pairing to a place the keyboard can read. If it asks for a six-digit code, that
+      migration failed — stop and say so, because it is a real bug and not something to work
+      around.
+- [ ] If a **"Add the Personal Flow keyboard"** or **"Turn on Allow Full Access"** card is at
+      the top of Home, tap **Finish setup** and do what it says, then come back and tap
+      **Check again**. (Settings › General › Keyboard › Keyboards › Personal Flow › Allow
+      Full Access.)
+
+### 2. Dictate from the keyboard, with the app closed (3 minutes) — this is the whole phase
+
+- [ ] **Swipe the Personal Flow app closed.** Not backgrounded — closed. This is the test.
+- [ ] Open **Notes** and start a new note. Tap the globe until the Personal Flow keyboard is up.
+- [ ] Above the letters there is a **Start** button on the right. Tap it.
+- [ ] The first time only, iOS will ask for the microphone. Allow it.
+- [ ] The keys should be replaced by **Listening**, the name of the microphone it is using,
+      a moving level meter, and a **Done** button.
+- [ ] Say: *"Testing the keyboard on its own, this is dictation number one."*
+- [ ] Tap **Done**. The words should appear in the note, cleaned up, within a couple of
+      seconds — **without the app ever opening**.
+
+If it says "Open Personal Flow" anywhere in that sequence, the phase has failed and I want
+to know the exact wording.
+
+### 3. Somewhere that is not Notes (1 minute)
+
+- [ ] Do the same thing in **Messages** (do not send it) and in one more app you actually
+      use — Mail, Safari's address bar, WhatsApp, anything.
+- [ ] Check the keyboard still **types** normally: letters, `123` for numbers and punctuation,
+      shift, backspace, return.
+
+### 4. The things that must be honest (2 minutes)
+
+- [ ] **Cancel works.** Tap Start, say something, tap the **✕**. Nothing should appear.
+- [ ] **The microphone light goes out.** Watch the orange dot in the status bar after you tap
+      Done — it should disappear straight away, not stay lit while the keyboard is up.
+- [ ] **Music ducks, it does not stop.** Play something, dictate, and check it comes back by
+      itself.
+- [ ] **Turn off Wi-Fi and dictate.** It should say it could not reach the Mac and that the
+      recording was **saved** — then open Personal Flow with Wi-Fi back on and check Home
+      says it was sent. The words land in History, not in the field. That is expected.
+- [ ] **A password field still refuses.** Open any sign-in screen: the Personal Flow keyboard
+      must not appear at all.
+
+### 5. The console (1 minute)
+
+- [ ] **Home** — your dictations, newest first, grouped by day. Long-press one for
+      **Copy** and **It misheard something**.
+- [ ] **Dictionary** — add a word it keeps getting wrong. It should show up straight away.
+- [ ] **Snippets** — add one, then say its trigger phrase in a dictation and check the saved
+      text comes out exactly as you typed it.
+- [ ] **Settings › Keyboard** — it reports the keyboard's memory. Tell me that number; it is
+      the extension memory gate.
+
+### Then
+
+Tell me it passed, or tell me exactly what happened. That is what closes Phase 3B and earns
+the `phase-3B-good` tag.
+
+---
+
+## Phase 4 — Command Mode (about 8 minutes, all on the Mac)
+
+Everything provable from the Mac without a person is already green. What is left needs a
+human, because it is about what other applications actually do when a keystroke is
+synthesised at them.
+
+**Before you start:** the daemon is running (the menu-bar icon is there) and Personal Flow
+has **Microphone** and **Accessibility**. Command Mode uses both.
+
+### 1. The basic gesture (2 minutes)
+
+In **TextEdit**, type a scrappy sentence — *"we need to reschedule the meeting cause half
+the team is out friday and the room is double booked anyway"* — then select it.
+
+- [ ] **Hold Right Option.** A pill appears at the bottom of the screen: "Command… reading
+      selection", then "Command… listening" with the seconds counting.
+- [ ] Say *"make this more formal"* and **let go**. The pill says "rewriting", then the
+      selected text is replaced.
+- [ ] Press **⌘Z**. Your original sentence comes straight back. (This is the undo that
+      matters — check it works before you trust the feature on anything real.)
+
+### 2. The other three apps (2 minutes)
+
+Same drill — select, hold, speak, release — in each:
+
+- [ ] **Notes**
+- [ ] **Safari**, in a text box (any comment field or a search box with a sentence in it)
+- [ ] **Messages**, or any Electron app you use
+
+Say something different in each: *"turn this into bullet points"*, *"shorten this to one
+sentence"*, *"fix the grammar"*. Tell me if any app replaced the wrong thing, or added the
+rewrite instead of replacing.
+
+### 3. The refusals — these are the ones that matter (2 minutes)
+
+- [ ] **Nothing selected.** Click into an empty TextEdit document, select nothing, hold
+      Right Option for a second. It must tell you nothing was selected and record nothing.
+      **The pill must disappear.**
+- [ ] **A password field.** Open any sign-in screen, click into the password box, select
+      nothing, hold Right Option. It must refuse and say a password field is active. It
+      must not record.
+- [ ] **Esc cancels.** Select a sentence, hold Right Option, start talking, press **Esc**
+      while still holding. The pill goes, nothing is pasted, your text is untouched.
+- [ ] **Switching apps mid-rewrite.** Select a sentence in TextEdit, hold Right Option, say
+      *"make this longer and more detailed"*, release, and immediately click into a
+      different app. The rewrite must land on your **clipboard** with a message, and must
+      **not** be pasted into the app you switched to.
+
+### 4. The two keys on one finger (1 minute)
+
+- [ ] **Double-tap Right Option** — pastes your last dictation, exactly as before. Command
+      Mode must not start.
+- [ ] **Hold Right Option** — Command Mode starts. Paste-last must not fire.
+- [ ] Hold Right **Command** during a command, and hold Right **Option** during a
+      dictation: each must say "finish the other one first" rather than doing something odd.
+
+### 5. Getting your text back (1 minute)
+
+- [ ] Run one command, then the menu bar → **Copy the Text Command Mode Replaced** → ⌘V
+      somewhere. Your original text comes back.
+- [ ] Open [127.0.0.1:8825](http://127.0.0.1:8825). The command shows as its own card,
+      marked **Command Mode**, with what you said, what replaced it, and your original text
+      underneath. **Copy your original text** works there too.
+
+### Then
+
+Tell me it passed, or tell me exactly what happened — especially the app name if a rewrite
+landed in the wrong place. That is what closes Phase 4 and earns the `phase-4-good` tag.
 
 (Boxes get checked with dates + notes in the Build log, not here.)

@@ -20,6 +20,11 @@
 	<string>0.2</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<!-- Phase 3B: the keyboard records on its own now, so the purpose string has to be in
+	     the EXTENSION's Info.plist. The container app's copy does not cover it — a binary
+	     that asks for the microphone without one of these is terminated, not denied. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>The Personal Flow keyboard records your voice so it can be turned into text. Audio is transcribed on your own devices and is never uploaded to any company.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
