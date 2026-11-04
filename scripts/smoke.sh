@@ -35,8 +35,8 @@ fi
 if [ -x daemon/.venv/bin/ffmpeg ]; then say_ok "ffmpeg shim present"; else say_fail "ffmpeg shim missing (symlink daemon/.venv/bin/ffmpeg)"; fi
 
 # 4. Privacy: nothing sensitive tracked
-if git ls-files | grep -qE '(^data/|\.db$|\.sqlite|probe\.wav|spike-log|\.mobileprovision$|\.p12$)'; then
-  say_fail "sensitive file tracked in git!"
+if git ls-files | grep -qE '(^data/|\.db$|\.sqlite|probe\.wav|spike-log|\.mobileprovision$|\.p12$|^ios/\.build-(sim|device)/|/DerivedData/)'; then
+  say_fail "sensitive file or build output tracked in git!"
 else say_ok "no sensitive files tracked"; fi
 
 # 5. Swift side (Phase >= 0B) — the cross-language contract canon and the pure keyboard

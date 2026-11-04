@@ -1,5 +1,10 @@
 # HANDOFF — state as of Phase 3 build complete (2026-08-06)
 
+> **2026-11-03 note:** this file describes the August Phase 3 state and is out of date.
+> Daily dictation moved to Wispr Flow and the Mac LaunchAgent was retired. The current
+> handoff (relaunch plan, 2026-08-17) is on branch `phase/4-command-mode` (PR #3). See
+> [reviews/2026-11-03-review.md](reviews/2026-11-03-review.md).
+
 **Phases 0A, 0B and 1 are closed and tagged. Phase 2 is built and verified. Phase 3 is
 built, and its Mac-provable half is verified against the real daemon.** Dictation works on
 the Mac (hold Right Command), from the iPhone browser, and — pending Anthony's walkthrough —

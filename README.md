@@ -1,5 +1,11 @@
 # Personal Flow
 
+> **Status, 2026-11-03 review:** dormant. Anthony uses Wispr Flow for daily dictation and
+> the Mac background job (LaunchAgent) has been retired, so the "LIVE on this Mac" and
+> "installed on the iPhone" lines below are history, not current state. The newer
+> relaunch plan and handoff live on branch `phase/4-command-mode` (PR #3), not on `main`.
+> See [docs/reviews/2026-11-03-review.md](docs/reviews/2026-11-03-review.md).
+
 ## Quick links
 
 - [AGENTS.md](AGENTS.md): the runtime-neutral project contract every writer reads first
