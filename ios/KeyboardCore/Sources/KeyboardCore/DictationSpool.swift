@@ -17,12 +17,35 @@ public struct SpooledDictation: Codable, Sendable, Equatable {
     public var attempts: Int
     public var lastErrorCode: String?
     public var lastAttemptAt: Date?
+    /// When an upload of THIS recording started and has not yet reported back.
+    ///
+    /// Phase 3B, additive and optional (an entry written before it decodes as `nil`). Two
+    /// processes now share the keyboard's spool directory: the keyboard uploads once, the
+    /// app retries. Without a claim, opening the app to watch a dictation land fires the
+    /// app's retry sweep at the request already in flight — two POSTs for one `request_id`,
+    /// racing on a `UNIQUE` column, and a spurious failure on the happy path.
+    public var inFlightSince: Date?
 
-    public init(request: DictateRequest, attempts: Int = 0, lastErrorCode: String? = nil, lastAttemptAt: Date? = nil) {
+    public init(
+        request: DictateRequest, attempts: Int = 0, lastErrorCode: String? = nil,
+        lastAttemptAt: Date? = nil, inFlightSince: Date? = nil
+    ) {
         self.request = request
         self.attempts = attempts
         self.lastErrorCode = lastErrorCode
         self.lastAttemptAt = lastAttemptAt
+        self.inFlightSince = inFlightSince
+    }
+
+    /// How long a claim is believed. It has to outlast the client's own request timeout
+    /// (`DictateClient.timeout(forAudioSeconds:)`, up to ~6 minutes for a long recording)
+    /// so a slow but healthy upload is not double-sent, and it has to expire, because the
+    /// process holding the claim can be killed without ever clearing it.
+    public static let claimLifetime: TimeInterval = 420
+
+    public func isClaimed(now: Date = Date()) -> Bool {
+        guard let inFlightSince else { return false }
+        return now.timeIntervalSince(inFlightSince) < Self.claimLifetime
     }
 
     enum CodingKeys: String, CodingKey {
@@ -30,6 +53,7 @@ public struct SpooledDictation: Codable, Sendable, Equatable {
         case attempts
         case lastErrorCode = "last_error_code"
         case lastAttemptAt = "last_attempt_at"
+        case inFlightSince = "in_flight_since"
     }
 }
 
@@ -52,9 +76,17 @@ public final class DictationSpool: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    /// The app's own container, not the App Group: only the app records and only the app
-    /// uploads. The keyboard has no reason to see raw audio, and the narrower the sharing
-    /// the smaller the blast radius of anything that reads that container.
+    /// The **app's** spool: its own container, not the App Group.
+    ///
+    /// Phase 3B added a second one. The keyboard records and uploads too now, and its spool
+    /// has to live in the shared container (`AppGroup.keyboardSpoolURL`) because the app is
+    /// what retries. Keeping the app's own recordings out of the shared container still
+    /// narrows the blast radius of anything that reads it, so both exist rather than one.
+    ///
+    /// **Two processes share the keyboard's directory.** The invariants that make that safe:
+    /// a recording in progress is a `.wav` with no `.json`, so `sweep` leaves lone wavs
+    /// alone for `orphanGrace`; and an upload in flight sets `inFlightSince`, which the
+    /// other side honours via `SpooledDictation.isClaimed()`.
     public static func defaultDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appendingPathComponent("PersonalFlow/spool", isDirectory: true)
@@ -106,12 +138,24 @@ public final class DictationSpool: @unchecked Sendable {
             .sorted { $0.request.createdAt < $1.request.createdAt }
     }
 
+    /// Claim this recording before uploading it, so the other process draining the same
+    /// directory leaves it alone until the claim expires.
+    public func beginAttempt(_ requestID: UUID, at now: Date = Date()) {
+        lock.lock(); defer { lock.unlock() }
+        guard var entry = read(recordURL(for: requestID)) else { return }
+        entry.inFlightSince = now
+        try? AppGroupIO.writeAtomically(try ContractCoding.encoder.encode(entry), to: recordURL(for: requestID))
+    }
+
     public func recordAttempt(_ requestID: UUID, errorCode: String?, at now: Date = Date()) {
         lock.lock(); defer { lock.unlock() }
         guard var entry = read(recordURL(for: requestID)) else { return }
         entry.attempts += 1
         entry.lastErrorCode = errorCode
         entry.lastAttemptAt = now
+        // The attempt is over, however it ended. Releasing the claim here is what lets a
+        // genuine retry happen immediately instead of waiting out the claim's lifetime.
+        entry.inFlightSince = nil
         try? AppGroupIO.writeAtomically(try ContractCoding.encoder.encode(entry), to: recordURL(for: requestID))
     }
 
@@ -122,9 +166,19 @@ public final class DictationSpool: @unchecked Sendable {
         try? FileManager.default.removeItem(at: audioURL(for: requestID))
     }
 
+    /// How long a lone `.wav` is left alone before it counts as an orphan.
+    ///
+    /// A recording IN PROGRESS is, by definition, a wav with no json — the keyboard opens
+    /// the file at the start and writes the record at the end. Sweeping on the bare
+    /// existence of a peer therefore deleted the file the keyboard was writing into, if the
+    /// app happened to launch during those few minutes. This is longer than the recording
+    /// cap, so an in-progress capture is never eligible. (Found by the Phase 3B review.)
+    public static let orphanGrace: TimeInterval = 15 * 60
+
     /// Removes entries past `maximumAge`, and any orphan on either side (audio whose record
-    /// is gone, a record whose audio is gone). An orphan cannot be retried and cannot be
-    /// shown, so keeping it would only ever mean a file quietly consuming space forever.
+    /// is gone, a record whose audio is gone) that is older than `orphanGrace`. An orphan
+    /// cannot be retried and cannot be shown, so keeping it would only ever mean a file
+    /// quietly consuming space forever.
     @discardableResult
     public func sweep(now: Date = Date()) -> Int {
         var removed = 0
@@ -141,10 +195,14 @@ public final class DictationSpool: @unchecked Sendable {
             case "wav": peer = url.deletingPathExtension().appendingPathExtension("json")
             default: continue
             }
-            if !FileManager.default.fileExists(atPath: peer.path) {
-                try? FileManager.default.removeItem(at: url)
-                removed += 1
-            }
+            guard !FileManager.default.fileExists(atPath: peer.path) else { continue }
+            // Young enough to still be a recording in progress in the other process — the
+            // keyboard writes the json only when it stops. Leave it; the next sweep gets it.
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate ?? .distantPast
+            guard now.timeIntervalSince(modified) > Self.orphanGrace else { continue }
+            try? FileManager.default.removeItem(at: url)
+            removed += 1
         }
         return removed
     }

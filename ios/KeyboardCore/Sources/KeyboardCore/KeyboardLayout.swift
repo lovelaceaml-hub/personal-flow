@@ -21,8 +21,6 @@ public enum Key: Sendable, Equatable {
     /// in a field that means "send" is a keyboard lying about what it does.
     case `return`(String)
     case globe
-    /// Personal Flow's own key — hold to dictate.
-    case dictate
 
     /// Width relative to a single letter key. Used by the view to lay a row out.
     public var relativeWidth: Double {
@@ -32,7 +30,7 @@ public enum Key: Sendable, Equatable {
         case .plane: return 1.5
         case .space: return 4
         case .return: return 2
-        case .globe, .dictate: return 1.25
+        case .globe: return 1.25
         }
     }
 
@@ -45,7 +43,6 @@ public enum Key: Sendable, Equatable {
         case .space: return "Space"
         case .return(let label): return label.capitalized
         case .globe: return "Next keyboard"
-        case .dictate: return "Dictate with Personal Flow"
         }
     }
 }
@@ -67,13 +64,15 @@ public struct KeyboardLayout: Sendable {
             // The globe key is only shown when the system says another keyboard exists —
             // Apple requires it then, and showing a dead globe key otherwise is a lie.
             if hasGlobeKey { keys.append(.globe) }
-            keys.append(.dictate)
-            // Comma and full stop live on the letters plane on every iOS keyboard. Without
-            // them, ending a sentence meant a trip to the 123 plane and back — the double
-            // space shortcut alone is not a substitute.
-            if plane == .letters { keys.append(.character(",")) }
+            // Phase 3B: `123 · [globe] · space · return`, matching iOS and the reference
+            // keyboard. The mic key is gone — dictation is now the Start pill in the row
+            // above, because it is the product and not one key competing with letters.
+            //
+            // The `,` and `.` keys added on 2026-08-06 are gone with it, on Anthony's
+            // instruction in the plan. Worth knowing if he misses them: they were added
+            // because the Phase 3 review found the letters plane had none, and the double
+            // space full stop only produces `.`, never `,`. Putting them back is one line.
             keys.append(.space)
-            if plane == .letters { keys.append(.character(".")) }
             keys.append(.return(returnLabel))
             return keys
         }()

@@ -106,6 +106,24 @@ public enum AppGroup {
             .appendingPathComponent("\(requestID.uuidString.lowercased()).json", isDirectory: false)
     }
 
+    /// Where the KEYBOARD spools a recording it could not deliver.
+    ///
+    /// Phase 3B: the keyboard uploads its own dictations, so it needs somewhere durable to
+    /// put a recording the Mac would not take. It cannot be the app's private spool — an
+    /// extension cannot see that — and it must be somewhere the app CAN see, because
+    /// retries are still the app's job. So it is a directory in the shared container, with
+    /// the keyboard as the only writer of new entries and the app as the only drainer.
+    public static func keyboardSpoolURL(container: URL) -> URL {
+        container.appendingPathComponent("keyboard-spool", isDirectory: true)
+    }
+
+    /// What the keyboard knows about itself and the app cannot ask: whether Full Access is
+    /// on. The app shows a "Finish setup" card from this; a stale or missing file is read
+    /// as "not set up yet", which is the safe direction.
+    public static func keyboardStateURL(container: URL) -> URL {
+        container.appendingPathComponent("keyboard-state.json", isDirectory: false)
+    }
+
     public static func createDirectories(container: URL) throws {
         for subdirectory in Subdirectory.allCases {
             try FileManager.default.createDirectory(

@@ -14,12 +14,22 @@ let package = Package(
         .library(name: "AppCore", targets: ["AppCore"])
     ],
     dependencies: [
-        .package(path: "../../shared/PersonalFlowContracts")
+        .package(path: "../../shared/PersonalFlowContracts"),
+        // Phase 3B inverted this. KeyboardCore is no longer "the keyboard's package" — it
+        // is the EXTENSION-SAFE core, and the keyboard is now the primary dictation client,
+        // so the credentials, endpoint, HTTP client, spool, recorder and audio format live
+        // there and the app links them from there. The alternative was a fourth local
+        // package, which would have meant editing the frozen pbxproj to register it;
+        // KeyboardCore is already registered, so this direction costs no project churn.
+        .package(path: "../KeyboardCore")
     ],
     targets: [
         .target(
             name: "AppCore",
-            dependencies: [.product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")]
+            dependencies: [
+                .product(name: "PersonalFlowContracts", package: "PersonalFlowContracts"),
+                .product(name: "KeyboardCore", package: "KeyboardCore")
+            ]
         ),
         .testTarget(name: "AppCoreTests", dependencies: ["AppCore"]),
         // Mac-only verification harness, run by scripts/verify-iphone-path.sh. It drives

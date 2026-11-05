@@ -26,6 +26,16 @@ KIND_RAW = "raw"
 KIND_LOCAL = "local_polished"
 KIND_CLAUDE = "claude_repolished"
 
+# Phase 4, Command Mode. A command row's `raw` variant is the spoken instruction; these
+# three carry the rest of the story.
+KIND_COMMAND_SELECTION = "command_selection"  # what he had highlighted, stored FIRST
+KIND_COMMAND_RESULT = "command_result"        # the rewrite that was pasted
+KIND_COMMAND_REJECTED = "command_rejected"    # a rewrite the guards refused; NEVER pasted
+KIND_COMMAND_SPEC = "command_spec"            # {"slug","name"} — WHICH command ran
+
+RECORD_DICTATION = "dictation"
+RECORD_COMMAND = "command"
+
 
 class History:
     def __init__(self, db: Database) -> None:
@@ -42,15 +52,17 @@ class History:
         audio_sha256: str,
         audio_path: str | None,
         audio_seconds: float | None,
+        kind: str = RECORD_DICTATION,
         now: float | None = None,
     ) -> int:
         now = time.time() if now is None else now
         with self.db.write() as conn:
             cursor = conn.execute(
-                "INSERT INTO dictations(request_id, source, profile_id, audio_sha256, "
+                "INSERT INTO dictations(request_id, source, kind, profile_id, audio_sha256, "
                 "audio_path, audio_seconds, state, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
-                (request_id, source, profile_id, audio_sha256, audio_path, audio_seconds, now, now),
+                "VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)",
+                (request_id, source, kind, profile_id, audio_sha256, audio_path, audio_seconds,
+                 now, now),
             )
             return int(cursor.lastrowid)
 
@@ -165,9 +177,18 @@ class History:
         return out
 
     def latest_delivered(self) -> dict | None:
+        """The last thing that was DICTATED, for paste-last.
+
+        Command Mode results are excluded on purpose: a rewrite is already sitting in the
+        document it replaced, so offering it as "your last dictation" would be both
+        confusing and, on the phone, a way to paste a stranger's-looking paragraph into an
+        unrelated app. The rewrite is still in history, and the command's own row carries
+        the original selection beside it.
+        """
         row = self.db.conn.execute(
-            "SELECT * FROM dictations WHERE delivered_text IS NOT NULL "
-            "ORDER BY created_at DESC LIMIT 1"
+            "SELECT * FROM dictations WHERE delivered_text IS NOT NULL AND kind = ? "
+            "ORDER BY created_at DESC LIMIT 1",
+            (RECORD_DICTATION,),
         ).fetchone()
         return dict(row) if row else None
 

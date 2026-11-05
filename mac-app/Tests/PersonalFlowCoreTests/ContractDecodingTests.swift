@@ -157,7 +157,7 @@ struct ContractDecodingTests {
             "daemon_unreachable", "model_missing", "ffmpeg_missing", "asr_failure", "polish_failed",
             "polish_timeout", "worker_crashed", "out_of_memory", "busy_timeout",
             "cancelled", "stale_request", "queue_expired", "session_dead", "network_unreachable",
-            "secure_input_active", "pasteboard_changed",
+            "secure_input_active", "pasteboard_changed", "command_rejected", "no_selection",
             "unauthorized", "pairing_expired", "profile_expiring", "profile_expired", "install_failed"
         ]
         #expect(Set(ErrorCode.contractCodes.map(\.rawValue)) == Set(expected))

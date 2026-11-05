@@ -13,11 +13,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/swift-scratch.sh
+source "$ROOT/scripts/swift-scratch.sh"
 APP_SOURCE="$ROOT/mac-app"
 BUNDLE_ID="com.anthony.personal-flow-menubar"
 APP_NAME="Personal Flow"
 EXECUTABLE="PersonalFlowMenuBar"
-STAGE="$APP_SOURCE/.build/stage/$APP_NAME.app"
+SCRATCH="$(pf_scratch mac-app)"
+STAGE="$SCRATCH/stage/$APP_NAME.app"
 
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 if [ -z "${IDENTITY:-}" ]; then
@@ -28,11 +31,13 @@ fi
 echo "Signing identity: $IDENTITY"
 
 cd "$APP_SOURCE"
-SDKROOT="$(xcrun --show-sdk-path)" swift build -c release --product "$EXECUTABLE"
+mkdir -p "$SCRATCH"
+SDKROOT="$(xcrun --show-sdk-path)" swift build -c release --product "$EXECUTABLE" \
+  --scratch-path "$SCRATCH"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE/Contents/MacOS"
-cp "$APP_SOURCE/.build/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$APP_NAME"
+cp "$SCRATCH/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$APP_NAME"
 
 # GENERATE_INFOPLIST_FILE has no equivalent in SwiftPM, so every identity key is spelled out
 # here — a missing CFBundleIdentifier is the classic "installs fine, then macOS refuses to

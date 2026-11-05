@@ -52,6 +52,11 @@ public struct ErrorCode: RawRepresentable, Codable, Sendable, Equatable, Hashabl
     public static let networkUnreachable = ErrorCode("network_unreachable")
     public static let secureInputActive = ErrorCode("secure_input_active")
     public static let pasteboardChanged = ErrorCode("pasteboard_changed")
+    /// Phase 4. The guards refused the rewrite, so nothing was pasted and the selection is
+    /// exactly as he left it. Retryable: rewording the instruction usually fixes it.
+    public static let commandRejected = ErrorCode("command_rejected")
+    /// Phase 4. He held the Command key with nothing selected.
+    public static let noSelection = ErrorCode("no_selection")
 
     // auth/signing
     public static let unauthorized = ErrorCode("unauthorized")
@@ -76,7 +81,7 @@ public struct ErrorCode: RawRepresentable, Codable, Sendable, Equatable, Hashabl
         .daemonUnreachable, .modelMissing, .ffmpegMissing, .asrFailure, .polishFailed,
         .polishTimeout, .workerCrashed, .outOfMemory, .busyTimeout,
         .cancelled, .staleRequest, .queueExpired, .sessionDead, .networkUnreachable,
-        .secureInputActive, .pasteboardChanged,
+        .secureInputActive, .pasteboardChanged, .commandRejected, .noSelection,
         .unauthorized, .pairingExpired, .profileExpiring, .profileExpired, .installFailed
     ]
 }

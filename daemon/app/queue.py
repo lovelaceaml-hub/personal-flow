@@ -42,7 +42,7 @@ PRIORITY_BY_SOURCE: dict[str, int] = {
 PRIORITY_REPOLISH = 80
 DEFAULT_PRIORITY = 20
 
-STAGES = {"asr", "polish_local", "repolish"}
+STAGES = {"asr", "polish_local", "repolish", "command"}
 MAX_ATTEMPTS = 2  # one automatic retry; the second abandonment is terminal
 
 

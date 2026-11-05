@@ -43,6 +43,12 @@ CREATE TABLE IF NOT EXISTS dictations (
     id                    INTEGER PRIMARY KEY,
     request_id            TEXT NOT NULL UNIQUE,
     source                TEXT NOT NULL,
+    -- 'dictation' | 'command'. Phase 4's Command Mode is a dictation whose spoken text
+    -- happened to be an instruction, plus two extra variants (the original selection and
+    -- the rewrite), so it reuses this table rather than growing a parallel one. Without
+    -- this column the history list would show a command as a dictation of the words
+    -- "make this more formal", which is true and useless.
+    kind                  TEXT NOT NULL DEFAULT 'dictation',
     profile_id            TEXT NOT NULL DEFAULT 'general',
     audio_sha256          TEXT NOT NULL,
     audio_path            TEXT,
@@ -159,7 +165,19 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "failed_audio_ttl_hours": 24,
     "hotkey": "right_command",
     "profile_default": "general",
+    # Phase 4, Command Mode. The selection is sent to the model verbatim, so its size IS
+    # the prompt's size; the cap is a latency judgement rather than a correctness one,
+    # which is why it lives here and not in code beside the guards.
+    "command_max_selection_chars": 8000,
+    "command_max_tokens": 1200,
 }
+
+#: Columns added after v1, applied to an existing database by `_migrate`. `CREATE TABLE IF
+#: NOT EXISTS` does nothing to a table that already exists, so a new column in SCHEMA above
+#: reaches a fresh install and never Anthony's live database — it needs both.
+ADDED_COLUMNS: list[tuple[str, str, str]] = [
+    ("dictations", "kind", "TEXT NOT NULL DEFAULT 'dictation'"),
+]
 
 
 class Database:
@@ -229,6 +247,8 @@ class Database:
     def _migrate(self) -> None:
         with self._write_lock:
             self.conn.executescript(SCHEMA)
+            for table, column, definition in ADDED_COLUMNS:
+                self._add_column_if_missing(table, column, definition)
             self.conn.execute(
                 "INSERT OR IGNORE INTO counters(name, value) VALUES ('job_sequence', 0)"
             )
@@ -237,6 +257,20 @@ class Database:
                     "INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)",
                     (key, _encode_setting(value)),
                 )
+
+    def _add_column_if_missing(self, table: str, column: str, definition: str) -> None:
+        """Idempotent `ALTER TABLE … ADD COLUMN`.
+
+        Asked rather than attempted-and-caught: `sqlite3.OperationalError` covers a dozen
+        real problems, and swallowing all of them to tolerate one would hide a broken
+        migration behind a silently missing column.
+        """
+        existing = {
+            row["name"] for row in self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        if column in existing:
+            return
+        self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def next_sequence(self) -> int:
         """Monotonic counter for FIFO ordering. Callers already hold the write lock."""

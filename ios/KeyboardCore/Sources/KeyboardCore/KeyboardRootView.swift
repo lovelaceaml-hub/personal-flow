@@ -29,8 +29,14 @@ public protocol KeyboardTextTarget: AnyObject {
     var fieldDescription: String { get }
 }
 
+/// The keyboard.
+///
+/// Phase 3B put dictation at the top of it as a **Start pill**, and made recording replace
+/// the key rows entirely, following Anthony's reference screenshots. The old design put a
+/// mic key in the bottom row next to `space` — one key competing with letters for a product
+/// whose entire point is that you stop using letters.
 public struct KeyboardRootView: View {
-    @State private var session: KeyboardSession
+    @State private var dictation: KeyboardDictation
     @State private var plane: KeyboardPlane = .letters
     @State private var shift: ShiftState = .oneShot   // iOS starts a sentence capitalised
     @State private var shiftIsAutomatic = true
@@ -40,37 +46,31 @@ public struct KeyboardRootView: View {
     @State private var pressedKey: Key?
     @State private var backspaceTimer: Timer?
     private weak var target: (any KeyboardTextTarget)?
+    private let diagnosticsText: () -> String
 
-    public init(session: KeyboardSession, target: any KeyboardTextTarget) {
-        _session = State(initialValue: session)
+    public init(
+        dictation: KeyboardDictation,
+        target: any KeyboardTextTarget,
+        diagnosticsText: @escaping () -> String
+    ) {
+        _dictation = State(initialValue: dictation)
         self.target = target
+        self.diagnosticsText = diagnosticsText
     }
 
     private static let keySpacing: CGFloat = 5
 
     public var body: some View {
-        // Widths are computed, not implied.
-        //
-        // This used to be `.frame(maxWidth: .infinity)` on every key plus a
-        // `.layoutPriority(key.relativeWidth)`. That reads like "make the space bar four
-        // times wider", and it is not what layoutPriority does: an HStack offers space to
-        // its HIGHEST-priority child first, and a child that accepts infinite width takes
-        // all of it. So the space bar (priority 4) swallowed the entire bottom row and
-        // every other key on it — 123, the globe, the microphone, return — collapsed to
-        // nothing. The letter rows looked fine because all their keys share one priority,
-        // which is exactly why typing "Hello" in the Phase 0B gate never caught it.
-        //
-        // Anthony found it the only way it could be found: by trying to type a number.
         GeometryReader { proxy in
             VStack(spacing: 6) {
-                statusBar
-                if showDiagnostics { diagnostics }
-                ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: Self.keySpacing) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, key in
-                            keyView(key).frame(width: width(of: key, in: row, available: proxy.size.width))
-                        }
-                    }
+                if case .recording = dictation.phase {
+                    // The key rows are REPLACED, not dimmed. While he is speaking there is
+                    // exactly one thing to do — stop — and two ways to do it.
+                    recordingPanel
+                } else {
+                    dictationBar
+                    if showDiagnostics { diagnostics }
+                    keyRows(available: proxy.size.width)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -78,10 +78,34 @@ public struct KeyboardRootView: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 5)
         .font(.system(size: 22))
-        .onAppear { syncAutoShift() }
+        .onAppear {
+            syncAutoShift()
+            // A dictation that finished while the keyboard was off screen is waiting. Now
+            // that there is a live input session again, try it.
+            autoInsertIfAllowed()
+        }
         // A gesture cancelled by the keyboard being torn down would otherwise leave the
         // repeat timer deleting a character every 100 ms.
         .onDisappear { stopBackspaceRepeat() }
+        .onChange(of: phaseToken) { _, _ in autoInsertIfAllowed() }
+    }
+
+    private func keyRows(available: CGFloat) -> some View {
+        // Widths are computed, not implied.
+        //
+        // This used to be `.frame(maxWidth: .infinity)` on every key plus a
+        // `.layoutPriority(key.relativeWidth)`. That reads like "make the space bar four
+        // times wider", and it is not what layoutPriority does: an HStack offers space to
+        // its HIGHEST-priority child first, and a child that accepts infinite width takes
+        // all of it. So the space bar swallowed the entire bottom row. Anthony found it the
+        // only way it could be found: by trying to type a number.
+        ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
+            HStack(spacing: Self.keySpacing) {
+                ForEach(Array(row.enumerated()), id: \.offset) { _, key in
+                    keyView(key).frame(width: width(of: key, in: row, available: available))
+                }
+            }
+        }
     }
 
     /// Every key in a row is `relativeWidth` units wide, and the units divide whatever is
@@ -102,92 +126,272 @@ public struct KeyboardRootView: View {
         )
     }
 
-    // MARK: - Status
+    // MARK: - The dictation bar
+
+    /// ☰ on the left, the Start pill on the right — the reference layout. The pill is the
+    /// largest control on the keyboard because it is the reason the keyboard exists.
+    private var dictationBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                showDiagnostics.toggle()
+            } label: {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 34, height: 34)
+                    .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Personal Flow diagnostics")
+
+            statusLabel
+
+            Spacer(minLength: 4)
+
+            if case .ready(let ready) = dictation.phase, !ready.mayAutoInsert {
+                // The document moved while he was speaking, so the text is offered rather
+                // than typed. The contract forbids silently typing text we cannot attribute
+                // to the field he is looking at.
+                Button("Insert") { insert(ready) }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                Button {
+                    dictation.clearResult()
+                } label: {
+                    Image(systemName: "xmark").font(.footnote)
+                }
+                .accessibilityLabel("Discard this dictation")
+            }
+
+            startPill
+        }
+        .frame(height: 38)
+        .padding(.horizontal, 3)
+    }
+
+    private var startPill: some View {
+        Button {
+            switch dictation.phase {
+            case .recording: dictation.finish()
+            case .ready: dictation.clearResult()
+            case .preparing, .uploading: break        // busy: no second dictation on top
+            default: dictation.start()
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: pillSymbol)
+                    .font(.system(size: 15, weight: .semibold))
+                Text(pillLabel)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 38)
+            .foregroundStyle(pillForeground)
+            .background(pillBackground, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .disabled(!dictation.allowsDictation && !isDismissable)
+        .accessibilityLabel(pillAccessibilityLabel)
+    }
+
+    private var isDismissable: Bool {
+        if case .ready = dictation.phase { return true }
+        return false
+    }
+
+    private var pillSymbol: String {
+        switch dictation.phase {
+        case .uploading, .preparing: return "ellipsis"
+        case .ready: return "checkmark"
+        default: return "waveform"
+        }
+    }
+
+    private var pillLabel: String {
+        switch dictation.phase {
+        case .preparing: return "Starting"
+        case .uploading: return "Writing"
+        case .ready: return "Done"
+        default: return "Start"
+        }
+    }
+
+    private var pillAccessibilityLabel: String {
+        switch dictation.phase {
+        case .preparing, .uploading: return "Personal Flow is working"
+        case .ready: return "Dismiss this dictation"
+        default: return "Start dictating with Personal Flow"
+        }
+    }
+
+    private var pillForeground: Color {
+        dictation.allowsDictation || isDismissable ? Color(.label) : Color(.secondaryLabel)
+    }
+
+    private var pillBackground: Color {
+        dictation.allowsDictation || isDismissable
+            ? Color(.systemBackground)
+            : Color(.tertiarySystemFill)
+    }
 
     @ViewBuilder
-    private var statusBar: some View {
-        HStack(spacing: 8) {
-            Text(statusText)
+    private var statusLabel: some View {
+        if let text = statusText {
+            Text(text)
                 .font(.footnote)
                 .foregroundStyle(statusTint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-
-            Spacer()
-
-            // An explicit Insert button whenever ownership could not be proven — the
-            // contract forbids silently typing text we cannot attribute to this field.
-            if case .resultReady(let result) = session.status, !result.autoInserted {
-                Button("Insert") { insert(result) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                Button { dismiss(result) } label: { Image(systemName: "xmark").font(.footnote) }
-                    .accessibilityLabel("Discard this dictation")
-            }
-
-            Button {
-                showDiagnostics.toggle()
-            } label: {
-                Image(systemName: "info.circle").font(.footnote)
-            }
-            .accessibilityLabel("Diagnostics")
         }
-        .padding(.horizontal, 6)
-        .frame(height: 22)
-        .onChange(of: statusToken) { _, _ in autoInsertIfAllowed() }
     }
 
-    /// Changes whenever the status changes, so `onChange` fires for auto-insert.
-    private var statusToken: String { String(describing: session.status) }
-
-    private func autoInsertIfAllowed() {
-        guard case .resultReady(let result) = session.status, result.autoInserted else { return }
-        insert(result)
-    }
-
-    private func insert(_ result: KeyboardSession.Status.Result) {
-        // Never claim an insert we cannot perform. With no live input session insertText
-        // does nothing at all, and clearing the result afterwards would lose his words
-        // while the status line said "Inserted".
-        guard let target, target.canInsert else { return }
-        target.insertText(result.text)
-        // The ack is what lets the app log that the text really landed in a document,
-        // rather than assuming it because a file was written.
-        session.acknowledge(requestID: result.requestID, outcome: .inserted)
-        session.clearResult()
-        syncAutoShift()
-    }
-
-    /// Drop a result he does not want, and tell the app so — otherwise the Insert button
-    /// is the only way out of the state and the ack never gets written.
-    private func dismiss(_ result: KeyboardSession.Status.Result) {
-        session.acknowledge(requestID: result.requestID, outcome: .dismissed)
-        session.clearResult()
-    }
-
-    private var statusText: String {
-        switch session.status {
-        case .idle: return "Personal Flow"
-        case .noFullAccess: return "Turn on Full Access in Settings"
-        case .appGroupUnavailable: return "Shared storage unavailable"
-        case .waitingForHost: return "Starting…"
-        case .recording: return "Listening… tap the mic to stop"
-        case .uploading: return "Writing it out…"
-        case .deadSession: return "Open Personal Flow to start a session"
-        case .resultReady(let result):
-            if !result.isPolished { return result.autoInserted ? "Inserted (not cleaned up)" : "Ready to insert (not cleaned up)" }
-            return result.autoInserted ? "Inserted" : "Ready to insert"
-        case .failed(let message): return message
+    /// Nothing at all when there is nothing to say. A permanent "Personal Flow" caption
+    /// above every keystroke is noise; a line that only appears when it means something is
+    /// a line he will read.
+    private var statusText: String? {
+        if let blocker = dictation.blocker, !dictation.phase.isBusy {
+            if case .failed(let message, _) = dictation.phase { return message }
+            return blocker.message
+        }
+        switch dictation.phase {
+        case .idle: return nil
+        case .preparing: return nil
+        case .recording: return nil
+        case .uploading: return nil
+        case .ready(let ready):
+            // `.ready` means "not in the document yet" — a successful insert calls
+            // clearResult() and leaves this state immediately. Saying "Inserted" here was a
+            // flat lie in exactly the case where nothing had been inserted at all.
+            // (Found by the Phase 3B review.)
+            return ready.isPolished ? "Ready to insert" : "Ready to insert · not cleaned up"
+        case .failed(let message, _): return message
         }
     }
 
     private var statusTint: Color {
-        switch session.status {
-        case .recording: return .red
-        case .resultReady(let result) where !result.isPolished: return .orange
-        default: return session.status.isBlocking ? .red : .secondary
+        switch dictation.phase {
+        case .failed(_, let kept): return kept ? .orange : .red
+        case .ready(let ready): return ready.isPolished ? .secondary : .orange
+        default: return dictation.blocker == nil ? .secondary : .red
         }
     }
+
+    // MARK: - Recording
+
+    /// ✕ cancel on the left, ✓ done on the right, a live level meter between them, and the
+    /// input route named — so "is it hearing me, and through what?" never needs guessing.
+    private var recordingPanel: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(.red)
+                    .frame(width: 8, height: 8)
+                    .opacity(dictation.inputLevel > 0.02 ? 1 : 0.45)
+                Text("Listening")
+                    .font(.system(size: 17, weight: .semibold))
+                Text("· \(dictation.routeName ?? "Microphone")")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text(String(format: "%.0f:%02.0f",
+                            (dictation.recordedSeconds / 60).rounded(.down),
+                            dictation.recordedSeconds.truncatingRemainder(dividingBy: 60)))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            levelMeter
+
+            HStack(spacing: 12) {
+                Button {
+                    target?.playClick()
+                    dictation.cancel()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 54, height: 46)
+                        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel this dictation")
+
+                Spacer()
+
+                Button {
+                    target?.playClick()
+                    dictation.finish()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark")
+                        Text("Done").fontWeight(.semibold)
+                    }
+                    .font(.system(size: 17))
+                    .padding(.horizontal, 26)
+                    .frame(height: 46)
+                    .foregroundStyle(Color(.systemBackground))
+                    .background(Color(.label), in: .capsule)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Finish dictating and insert the text")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxHeight: .infinity)
+    }
+
+    /// A row of bars driven by the live input level. Deliberately not a real waveform: the
+    /// question it has to answer is "is the microphone hearing me", and 24 bars answer that
+    /// at a glance for a fraction of the cost inside an extension's memory budget.
+    private var levelMeter: some View {
+        GeometryReader { proxy in
+            let bars = 24
+            let level = CGFloat(min(1, max(0, dictation.inputLevel)))
+            HStack(spacing: 3) {
+                ForEach(0..<bars, id: \.self) { index in
+                    // A fixed profile scaled by the live level, so the bars in the middle
+                    // move most — the shape reads as a voice rather than a progress bar.
+                    let profile = 0.25 + 0.75 * sin(Double(index + 1) / Double(bars + 1) * .pi)
+                    let height = max(3, proxy.size.height * level * CGFloat(profile))
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(height: height)
+                        .frame(maxHeight: .infinity)
+                }
+            }
+            .animation(.easeOut(duration: 0.1), value: dictation.inputLevel)
+        }
+        .frame(height: 44)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: - Inserting
+
+    /// Changes whenever the phase changes, so `onChange` fires for auto-insert.
+    private var phaseToken: String { String(describing: dictation.phase) }
+
+    private func autoInsertIfAllowed() {
+        guard case .ready(let ready) = dictation.phase, ready.mayAutoInsert else { return }
+        insert(ready)
+    }
+
+    private func insert(_ ready: KeyboardDictation.Phase.Ready) {
+        // Never claim an insert we cannot perform. With no live input session insertText
+        // does nothing at all, and clearing the result afterwards would lose his words
+        // while the status line said "Inserted". (Found by the Phase 3 review.)
+        //
+        // Returning silently was not enough either: the phase stayed "ready to auto-insert"
+        // forever, so no Insert button appeared and the only enabled control discarded the
+        // text. It is downgraded to a button instead. (Found by the Phase 3B review.)
+        guard let target, target.canInsert else {
+            dictation.demoteToManualInsert()
+            return
+        }
+        target.insertText(ready.text)
+        dictation.clearResult()
+        syncAutoShift()
+    }
+
+    // MARK: - Diagnostics
 
     private var diagnostics: some View {
         // The keyboard's height is fixed (see KeyboardViewController) and every row of key
@@ -197,7 +401,7 @@ public struct KeyboardRootView: View {
         // "extension memory" gate. One compact horizontally-scrolling line survives any
         // amount of vertical squeeze instead of truncating the exact number we need to read.
         ScrollView(.horizontal, showsIndicators: false) {
-            Text(session.diagnosticsText + "  field \(target?.fieldDescription ?? "?")")
+            Text(diagnosticsText() + "  field \(target?.fieldDescription ?? "?")")
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -229,8 +433,6 @@ public struct KeyboardRootView: View {
                     Text(label).font(.system(size: 14))
                 case .globe:
                     Image(systemName: "globe")
-                case .dictate:
-                    Image(systemName: micSymbol).foregroundStyle(micTint)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 42)
@@ -242,7 +444,6 @@ public struct KeyboardRootView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(key.accessibilityLabel)
-        .disabled(isDisabled(key))
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { _ in if pressedKey != key { pressedKey = key } }
@@ -254,35 +455,11 @@ public struct KeyboardRootView: View {
         })
     }
 
-    private var micSymbol: String {
-        switch session.status {
-        case .recording: return "mic.fill"
-        case .waitingForHost, .uploading: return "mic.badge.plus"
-        case .noFullAccess, .appGroupUnavailable, .deadSession, .failed: return "mic.slash"
-        default: return "mic"
-        }
-    }
-
-    private var micTint: Color {
-        switch session.status {
-        case .recording: return .red
-        case .uploading, .waitingForHost: return .orange
-        case .noFullAccess, .appGroupUnavailable, .deadSession, .failed: return .secondary
-        default: return .accentColor
-        }
-    }
-
     private func keyBackground(_ key: Key) -> Color {
         switch key {
         case .character: return Color(.secondarySystemBackground)
         default: return Color(.tertiarySystemFill)
         }
-    }
-
-    /// The mic is the only key the blocking states disable — Anthony must always be able
-    /// to keep typing, even when dictation is unavailable.
-    private func isDisabled(_ key: Key) -> Bool {
-        key == .dictate && !session.status.allowsDictation
     }
 
     // MARK: - Backspace repeat
@@ -340,13 +517,6 @@ public struct KeyboardRootView: View {
             syncAutoShift()
         case .globe:
             target?.advanceToNextInputMode()
-        case .dictate:
-            switch session.status {
-            case .recording: session.stopDictation()
-            case .resultReady(let result): dismiss(result)   // clear it, then he can dictate again
-            case .waitingForHost, .uploading: break          // busy: no second dictation on top
-            default: session.startDictation()
-            }
         }
     }
 

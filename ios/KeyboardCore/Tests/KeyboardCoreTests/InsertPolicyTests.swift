@@ -128,9 +128,17 @@ struct LayoutTests {
         let without = KeyboardLayout.layout(for: .letters, hasGlobeKey: false)
         #expect(with.rows[3].contains(.globe))
         #expect(!without.rows[3].contains(.globe))
-        // The dictate key is ours and is always present.
-        #expect(with.rows[3].contains(.dictate))
-        #expect(without.rows[3].contains(.dictate))
+    }
+
+    @Test("the bottom row is 123 · (globe) · space · return, and nothing else")
+    func bottomRowIsTheReferenceLayout() {
+        // Phase 3B moved dictation out of the key rows and onto the Start pill above them,
+        // and dropped the `,`/`.` keys with it. This test is here so that layout is a
+        // decision with a name on it rather than something a later edit can drift back.
+        #expect(KeyboardLayout.layout(for: .letters, hasGlobeKey: false).rows[3]
+            == [.plane(.numbers, label: "123"), .space, .return("return")])
+        #expect(KeyboardLayout.layout(for: .letters, hasGlobeKey: true, returnLabel: "send").rows[3]
+            == [.plane(.numbers, label: "123"), .globe, .space, .return("send")])
     }
 
     @Test("every plane is reachable and can get back to letters")
@@ -243,14 +251,22 @@ struct Phase3ReviewRegressionTests {
         #expect(decision == .offerButton("hello", reason: .requestMismatch))
     }
 
-    @Test("the letters plane can end a sentence without switching planes")
-    func lettersPlaneHasPunctuation() {
+    /// This test used to assert the opposite, and the reversal is deliberate, not drift.
+    ///
+    /// The Phase 3 review added `.` and `,` to the letters plane because there were none.
+    /// The Phase 3B plan removes them again — Anthony's instruction, following his
+    /// reference keyboard, whose bottom row is `123 · space · return` and nothing else.
+    /// Recorded here rather than silently deleted so the next reader knows the cost: the
+    /// double-space shortcut produces a full stop, never a comma, so a comma now means a
+    /// trip to the 123 plane. One line in `KeyboardLayout` puts them back.
+    @Test("punctuation lives on the 123 plane, not around the space bar")
+    func lettersPlaneHasNoPunctuationKeys() {
         let letters = KeyboardLayout.layout(for: .letters, hasGlobeKey: false).rows.flatMap { $0 }
-        #expect(letters.contains(.character(".")))
-        #expect(letters.contains(.character(",")))
-        // The other planes keep their own punctuation row and must not gain a second copy
-        // around the space bar.
-        let numbers = KeyboardLayout.layout(for: .numbers, hasGlobeKey: false).rows.last ?? []
-        #expect(!numbers.contains(.character(".")))
+        #expect(!letters.contains(.character(".")))
+        #expect(!letters.contains(.character(",")))
+        // …and it is genuinely reachable there, which is what makes the removal survivable.
+        let numbers = KeyboardLayout.layout(for: .numbers, hasGlobeKey: false).rows.flatMap { $0 }
+        #expect(numbers.contains(.character(".")))
+        #expect(numbers.contains(.character(",")))
     }
 }

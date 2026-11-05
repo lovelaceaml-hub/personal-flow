@@ -16,6 +16,10 @@ final class HotkeyManager {
         case dictateUp
         case cancel
         case pasteLast
+        /// Right ⌥ pressed. Whether this becomes Command Mode depends on how long it is
+        /// held, which `CommandStateMachine` decides — this is only the raw press.
+        case commandDown
+        case commandUp
     }
 
     /// Called on the main thread with a monotonic timestamp.
@@ -25,6 +29,7 @@ final class HotkeyManager {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var dictateKeyDown = false
+    private var commandKeyDown = false
     private var pasteLastDetector: DoubleTapDetector
 
     /// Device-dependent modifier bits (IOKit's `NX_DEVICE*` masks). `CGEventFlags` alone only
@@ -92,12 +97,40 @@ final class HotkeyManager {
         tap = nil
     }
 
+    /// Reconcile what we believe is held with what is actually held, and publish the
+    /// key-ups we missed. Safe to call at any time; it does nothing when nothing changed.
+    private func resyncModifiers() {
+        let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
+        let now = ProcessInfo.processInfo.systemUptime
+        let dictateHeld = flags & DeviceFlag.rightCommand != 0
+        let commandHeld = flags & DeviceFlag.rightOption != 0
+
+        if dictateKeyDown && !dictateHeld {
+            dictateKeyDown = false
+            FlowLog.event("hotkey.resync_dictate_up")
+            onAction?(.dictateUp, now)
+        }
+        if commandKeyDown && !commandHeld {
+            commandKeyDown = false
+            FlowLog.event("hotkey.resync_command_up")
+            // Deliberately NOT fed to the double-tap detector: a release we only inferred
+            // must not be able to paste anything.
+            onAction?(.commandUp, now)
+        }
+    }
+
     private func handle(type: CGEventType, event: CGEvent) {
         // macOS disables a tap that ever takes too long to answer. Silently losing the
         // dictation key would look exactly like a broken app, so re-arm it immediately.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             FlowLog.event("hotkey.tap_reenabled")
+            // A key-up that happened while the tap was off is gone for good. Before Phase 4
+            // that cost a dictation; now it can also strand Command Mode in `.recording`
+            // until its four-minute cap, and a busy Command Mode answers every Right ⌘ with
+            // "finish the command first" — so a dropped event would take his daily
+            // dictation with it. Ask the OS what is actually held instead of assuming.
+            resyncModifiers()
             return
         }
 
@@ -115,11 +148,22 @@ final class HotkeyManager {
             onAction?(down ? .dictateDown : .dictateUp, now)
 
         case .flagsChanged where keyCode == bindings.pasteLast:
+            // ONE physical key, two gestures. Double-tap Right ⌥ is paste-last (Phase 1);
+            // HOLDING Right ⌥ is Command Mode (Phase 4). They coexist by construction —
+            // `DoubleTapDetector` refuses to read a hold as the first half of a tap-tap,
+            // and `CommandStateMachine` does nothing until the hold threshold passes. The
+            // raw press is published either way and the two machines sort it out.
             let down = event.flags.rawValue & DeviceFlag.rightOption != 0
+            guard down != commandKeyDown else { return }  // ignore repeats
+            commandKeyDown = down
+            onAction?(down ? .commandDown : .commandUp, now)
             if down {
-                if pasteLastDetector.keyDown(at: now) { onAction?(.pasteLast, now) }
-            } else {
-                pasteLastDetector.keyUp(at: now)
+                pasteLastDetector.keyDown(at: now)
+            } else if pasteLastDetector.keyUp(at: now) {
+                // Order matters: `.commandUp` above has already resolved the press as a
+                // tap, so the command machine is idle by the time paste-last fires and one
+                // press can never be both gestures.
+                onAction?(.pasteLast, now)
             }
 
         default:

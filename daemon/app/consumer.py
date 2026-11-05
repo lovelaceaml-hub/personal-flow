@@ -29,12 +29,20 @@ from pathlib import Path
 
 from .asr import ASREngine
 from .audio import decode_to_wav16k, wav_duration_seconds
+from .command import CommandSpec, evaluate_rewrite, is_unchanged
 from .config import CONFIG
 from .db import Database
 from .errors import PFError
-from .history import KIND_CLAUDE, KIND_LOCAL, KIND_RAW, History
+from .history import (
+    KIND_CLAUDE,
+    KIND_COMMAND_REJECTED,
+    KIND_COMMAND_RESULT,
+    KIND_LOCAL,
+    KIND_RAW,
+    History,
+)
 from .polish import PolishSupervisor
-from .prompts import clean_model_output, should_skip_polish
+from .prompts import clean_command_output, clean_model_output, should_skip_polish
 from .queue import JobQueue
 from .settings import Settings
 from .vocab import (
@@ -140,6 +148,8 @@ class Consumer(threading.Thread):
             self._run_polish(job)
         elif job.stage == "repolish":
             self._run_repolish(job)
+        elif job.stage == "command":
+            self._run_command(job)
         else:  # unreachable: submit() validates the stage
             self.queue.fail(job.job_id, "invalid_request")
 
@@ -279,6 +289,114 @@ class Consumer(threading.Thread):
             publish=publish,
         )
 
+    def _run_command(self, job) -> None:
+        """Command Mode (Phase 4): rewrite the selection by applying the spoken instruction.
+
+        The order here is the whole safety story, and it is the answer to the plan's risk
+        register row *"Command Mode destroys a selection"*:
+
+        1. `api.py` has already written the original selection to history — before this
+           job existed, let alone ran. Nothing below can lose it.
+        2. The model's answer is cleaned, then re-vocabulary-passed (his spellings win over
+           the model's, exactly as in polish).
+        3. `evaluate_rewrite` decides whether it may be pasted **at all**. A refusal still
+           publishes the text as a `command_rejected` variant, so he can look at what it
+           tried, and returns `rejected` so the API answers `command_rejected` and the Mac
+           pastes nothing.
+
+        Snippets deliberately do NOT run here. A snippet expands a *spoken* trigger into
+        saved text; a command's output is a rewrite of text that already exists in his
+        document, and expanding inside it would edit words he never dictated.
+        """
+        payload = json.loads(job.input_ref)
+        dictation_id = int(payload["dictation_id"])
+        selection = payload["selection"]
+        profile_id = payload.get("profile_id", "general")
+        spec = CommandSpec.from_payload(payload)
+
+        pairs = load_vocabulary(self.db, profile_id)
+        model_key = job.model_key or str(self.settings.get("polish_long"))
+        started = time.perf_counter()
+        result = self.polisher.command(
+            job_id=job.job_id,
+            instruction=spec.instruction,
+            selection=selection,
+            model_key=model_key,
+            max_new_tokens=spec.max_new_tokens,
+            vocabulary_hint=vocabulary_hint(pairs),
+            profile_id=profile_id,
+            request_id=job.request_id,
+        )
+        # `clean_command_output`, NOT the dictation cleaner: the latter strips a leading
+        # "here is …:" anywhere and strips quotes wrapping the whole answer, both of which
+        # a legitimate rewrite can contain (see its docstring).
+        #
+        # `fallback=""` on purpose: for polish, falling back to the input is the right
+        # answer. For a command it is not — returning the selection unchanged as if it were
+        # a rewrite would paste over his text with itself and call it done. An empty result
+        # must reach the guard and be refused.
+        rewritten = apply_vocabulary(clean_command_output(result.text, fallback=""), pairs)
+        verdict = evaluate_rewrite(
+            selection=selection,
+            instruction=spec.instruction,
+            output=rewritten,
+            truncated=result.truncated,
+            guard=spec.guard,
+        )
+        command_ms = round((time.perf_counter() - started) * 1000)
+
+        if not verdict.ok:
+            log.warning(
+                "command %s rejected: %s (%s)", spec.slug, verdict.reason, verdict.detail or "-"
+            )
+
+            def publish_rejected(conn) -> None:
+                # Kept, never pasted. A refused rewrite he can read is how he learns to word
+                # the instruction differently; a refused rewrite he cannot see is a shrug.
+                if rewritten.strip():
+                    self.history.add_variant(
+                        dictation_id, KIND_COMMAND_REJECTED, rewritten,
+                        model=model_key, conn=conn,
+                    )
+                self.history.set_state(
+                    dictation_id, "failed", error_code="command_rejected", conn=conn
+                )
+
+            self.queue.succeed(
+                job.job_id,
+                {
+                    "rejected": verdict.reason,
+                    "message": verdict.message,
+                    "text": None,
+                    "model": model_key,
+                    "command_ms": command_ms,
+                },
+                publish=publish_rejected,
+            )
+            return
+
+        def publish(conn) -> None:
+            self.history.add_variant(
+                dictation_id, KIND_COMMAND_RESULT, rewritten, model=model_key, conn=conn
+            )
+            self.history.set_state(dictation_id, "done", polish_model=model_key, conn=conn)
+
+        accepted = self.queue.succeed(
+            job.job_id,
+            {
+                "rejected": None,
+                "text": rewritten,
+                "unchanged": is_unchanged(selection, rewritten),
+                "model": model_key,
+                "command_ms": command_ms,
+            },
+            publish=publish,
+        )
+        if not accepted:
+            # Cancelled while the model was running. `_run_asr` has always checked this;
+            # a command that ignored it left a record reading "rewriting" forever.
+            self.history.set_state(dictation_id, "cancelled", error_code="cancelled")
+
     def _run_repolish(self, job) -> None:
         """The ONLY path that leaves this Mac, and only because Anthony pressed a button.
 
@@ -302,7 +420,8 @@ class Consumer(threading.Thread):
             # would publish Anthony's dictation to every other user-level process for the
             # lifetime of the call. Same reason tokens never go in URLs.
             proc = subprocess.run(
-                [str(claude), "-p", "--model", "claude-sonnet-5"],
+                [str(claude), "-p", "--model", "claude-sonnet-5",
+                 "--settings", '{"disableClaudeAiConnectors":true}'],
                 input=f"{SYSTEM_PROMPT}\n\n---\n\n{text}",
                 cwd="/tmp",
                 capture_output=True,
@@ -421,6 +540,13 @@ class Consumer(threading.Thread):
                     # The raw text was already delivered; a failed polish is a note in
                     # history, not a failed dictation.
                     self.history.set_state(dictation_id, "done", error_code=code)
+            elif job.stage == "command":
+                payload = json.loads(job.input_ref)
+                dictation_id = int(payload["dictation_id"])
+                if self.queue.result(job.job_id)[0] == "failed":
+                    # A command has no fallback text — unlike polish, there is nothing
+                    # already delivered — so a failed command IS a failed record.
+                    self.history.set_state(dictation_id, "failed", error_code=code)
         except Exception:  # noqa: BLE001
             log.exception("could not record failure for job %s", job.job_id)
 

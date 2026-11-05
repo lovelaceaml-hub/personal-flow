@@ -113,6 +113,8 @@ def test_settings_defaults_match_the_contract_list():
         "polish_short", "polish_long", "idle_unload_seconds", "history_enabled",
         "history_retention", "max_audio_seconds", "failed_audio_ttl_hours", "hotkey",
         "profile_default",
+        # Phase 4, Command Mode (additive).
+        "command_max_selection_chars", "command_max_tokens",
     }
     assert set(DEFAULT_SETTINGS) == expected
     assert DEFAULT_SETTINGS["polish_deadline_ms"] == 2500

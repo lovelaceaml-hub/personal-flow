@@ -72,6 +72,9 @@ public final class SessionHost {
     public let credentials: DeviceCredentials
     private let recorder = DictationRecorder()
     private let spool: DictationSpool
+    /// The keyboard's spool, in the shared App Group container. `nil` when the container is
+    /// unreachable — then the keyboard could not have written anything either.
+    private let keyboardSpool: DictationSpool?
     private let offline = OfflineTranscriber()
     private var client: DictateClient
 
@@ -102,14 +105,29 @@ public final class SessionHost {
         credentials: DeviceCredentials = DeviceCredentials(),
         spool: DictationSpool = DictationSpool(directory: DictationSpool.defaultDirectory())
     ) {
+        // Phase 3B. Anthony paired this iPhone when the token was app-private and invisible
+        // to the keyboard. Moving it into the shared access group has to happen before
+        // anything reads it, or the first launch after the update looks like a fresh
+        // install and he goes back to the Mac for a code he should never need again.
+        DeviceCredentials.migrateFromAppPrivateStorage()
+
         self.credentials = credentials
         self.spool = spool
         self.client = DictateClient(credentials: credentials)
-        self.appGroup = AppGroup.probe()
+        let probe = AppGroup.probe()
+        self.appGroup = probe
+        // The keyboard now records and uploads for itself, and a recording it could not
+        // deliver is left here. Retries are still the app's job — that is the half of the
+        // old "the keyboard never owns network retries" guardrail that survived 3B — so
+        // the app has to be able to see that directory at all.
+        self.keyboardSpool = probe.isUsable
+            ? AppGroup.containerURL().map { DictationSpool(directory: AppGroup.keyboardSpoolURL(container: $0)) }
+            : nil
         self.microphone = DictationRecorder.microphoneStatus()
 
         spool.sweep()
-        pendingCount = spool.pending().count
+        keyboardSpool?.sweep()
+        pendingCount = allPending().count
         observeSystemNotifications()
         startHeartbeat()
         log("host \(hostSessionID.uuidString.prefix(8)) ready; app group \(appGroup.availability.rawValue)")
@@ -335,7 +353,7 @@ public final class SessionHost {
         do {
             // On disk BEFORE the POST — the contract's promise that no dictation is lost.
             try spool.enqueue(request)
-            pendingCount = spool.pending().count
+            pendingCount = allPending().count
         } catch {
             writeResult(requestID: requestID, owner: resultOwner, state: "failed", errorCode: "asr_failure")
             activity = .idle
@@ -365,7 +383,7 @@ public final class SessionHost {
             let audio = try Data(contentsOf: audioURL)
             let response = try await client.dictate(entry, audio: audio, audioSeconds: seconds)
             spool.complete(requestID)
-            pendingCount = spool.pending().count
+            pendingCount = allPending().count
             activity = .idle
             lastDictation = Delivered(
                 id: requestID, text: response.text, isPolished: response.polished,
@@ -431,8 +449,19 @@ public final class SessionHost {
     /// until the 14-day sweep — but it stops blocking everything queued behind it.
     public static let maximumAttempts = 6
 
+    /// Everything waiting, from BOTH spools, oldest first — the app's own recordings and
+    /// the keyboard's undelivered ones, interleaved by when they were spoken so they come
+    /// back in the order he said them rather than grouped by which surface captured them.
+    private func allPending() -> [(spool: DictationSpool, entry: SpooledDictation)] {
+        var all = spool.pending().map { (spool: spool, entry: $0) }
+        if let keyboardSpool {
+            all += keyboardSpool.pending().map { (spool: keyboardSpool, entry: $0) }
+        }
+        return all.sorted { $0.entry.request.createdAt < $1.entry.request.createdAt }
+    }
+
     public func retryPending() {
-        let waiting = spool.pending()
+        let waiting = allPending()
         guard !waiting.isEmpty else {
             pendingCount = 0
             stuckCount = 0
@@ -449,23 +478,27 @@ public final class SessionHost {
             // One reachability check for the whole run, not one per entry.
             guard await self.client.reachability().canUpload else { return }
 
-            for entry in waiting {
+            for (spool, entry) in waiting {
                 let requestID = entry.request.requestID
                 // Never race the live upload: `finishRecording` spools BEFORE it starts
                 // delivering, so a foreground transition at that moment used to pick up
                 // the very recording already in flight.
                 if requestID == self.deliveringRequestID { continue }
                 if entry.attempts >= Self.maximumAttempts { continue }
+                // Claimed by the keyboard's own upload, in another process. `deliveringRequestID`
+                // only ever covered this app's in-flight send; the keyboard's needs a claim
+                // on disk, because there is no shared memory to check. (Phase 3B review.)
+                if entry.isClaimed() { continue }
 
-                let url = self.spool.audioURL(for: requestID)
+                let url = spool.audioURL(for: requestID)
                 guard let audio = try? Data(contentsOf: url) else {
-                    self.spool.complete(requestID)                // orphan; nothing to send
+                    spool.complete(requestID)                     // orphan; nothing to send
                     continue
                 }
                 do {
                     let seconds = Double(audio.count) / (DictationAudioFormat.sampleRate * 2)
                     let response = try await self.client.dictate(entry, audio: audio, audioSeconds: seconds)
-                    self.spool.complete(requestID)
+                    spool.complete(requestID)
                     self.log("re-sent \(requestID.uuidString.prefix(8)) — the Mac has it now")
                     // Only replace what is on screen if this is the very dictation he is
                     // looking at; otherwise a background catch-up would overwrite newer text.
@@ -477,7 +510,7 @@ public final class SessionHost {
                         )
                     }
                 } catch let error as DictateError {
-                    self.spool.recordAttempt(requestID, errorCode: error.code)
+                    spool.recordAttempt(requestID, errorCode: error.code)
                     if error.code == "daemon_unreachable" || error.code == "busy_timeout" {
                         break        // the Mac went away again; everything else waits too
                     }
@@ -487,13 +520,13 @@ public final class SessionHost {
                     self.log("the Mac refused \(requestID.uuidString.prefix(8)): \(error.code) — moving on")
                     continue
                 } catch {
-                    self.spool.recordAttempt(requestID, errorCode: "daemon_unreachable")
+                    spool.recordAttempt(requestID, errorCode: "daemon_unreachable")
                     break
                 }
             }
-            let remaining = self.spool.pending()
+            let remaining = self.allPending()
             self.pendingCount = remaining.count
-            self.stuckCount = remaining.filter { $0.attempts >= Self.maximumAttempts }.count
+            self.stuckCount = remaining.filter { $0.entry.attempts >= Self.maximumAttempts }.count
         }
     }
 

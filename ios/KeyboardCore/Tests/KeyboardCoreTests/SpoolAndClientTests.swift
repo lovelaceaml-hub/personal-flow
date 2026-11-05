@@ -1,7 +1,7 @@
 import Foundation
 import PersonalFlowContracts
 import Testing
-@testable import AppCore
+@testable import KeyboardCore
 
 // MARK: - Helpers
 
@@ -139,8 +139,17 @@ struct DictationSpoolTests {
         let orphanAudio = UUID()
         writeAudio(spool, orphanAudio)          // audio with no record
 
-        #expect(spool.sweep(now: now) == 2)
+        // Only the stale entry goes on this pass. The lone wav is left alone for
+        // `orphanGrace`, because a recording still being made looks exactly like this: the
+        // keyboard opens the file first and writes the record only when it stops. Sweeping
+        // it immediately deleted the file the other process was writing into. (Phase 3B
+        // review; pinned in `Phase3BReviewTests` too.)
+        #expect(spool.sweep(now: now) == 1)
         #expect(spool.pending().map(\.request.requestID) == [fresh])
+        #expect(FileManager.default.fileExists(atPath: spool.audioURL(for: orphanAudio).path))
+
+        // Once it is genuinely too old to be a recording in progress, it goes.
+        #expect(spool.sweep(now: now.addingTimeInterval(DictationSpool.orphanGrace + 60)) == 1)
         #expect(!FileManager.default.fileExists(atPath: spool.audioURL(for: orphanAudio).path))
         #expect(FileManager.default.fileExists(atPath: spool.audioURL(for: fresh).path))
     }

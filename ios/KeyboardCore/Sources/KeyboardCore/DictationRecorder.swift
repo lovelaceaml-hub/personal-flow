@@ -10,10 +10,12 @@ import Foundation
 /// one. The microphone hands us 48 kHz float, so an `AVAudioConverter` does the resampling
 /// here, where a CPU has cycles to spare, rather than on the Mac while Anthony waits.
 ///
-/// The engine stays running between dictations. Activating an audio session and starting
-/// an engine costs a few hundred milliseconds, and paying that on every tap of the mic key
-/// would be the difference between "instant" and "sluggish" on the one interaction he
-/// performs dozens of times a day.
+/// **Whether the engine stays warm between dictations depends on the `SessionPolicy`.**
+/// Under `.app` it does: activating a session and starting an engine costs a few hundred
+/// milliseconds, and the app holds one session across many dictations. Under `.keyboard` it
+/// deliberately does not — the keyboard stops the engine and deactivates the session after
+/// every dictation, trading those milliseconds for an orange microphone indicator that is
+/// lit only while he is actually speaking.
 @MainActor
 public final class DictationRecorder {
 
@@ -47,14 +49,69 @@ public final class DictationRecorder {
     /// What the daemon wants, verbatim — see `DictationAudioFormat`.
     public nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
 
+    /// How the audio session is configured. The app and the keyboard want different things
+    /// from the same recorder, and the difference is not cosmetic.
+    public struct SessionPolicy: Sendable {
+        public let category: AVAudioSession.Category
+        public let mode: AVAudioSession.Mode
+        public let options: AVAudioSession.CategoryOptions
+
+        /// The container app: it may also play, and it keeps the engine warm across a whole
+        /// session, so routing to the speaker and allowing a Bluetooth headset is right.
+        public static let app = SessionPolicy(
+            category: .playAndRecord, mode: .measurement,
+            options: [.allowBluetoothHFP, .defaultToSpeaker]
+        )
+
+        /// The keyboard: duck whatever is playing, capture, and get out of the way.
+        ///
+        /// `.duckOthers` rather than the obvious `.record` category, and the difference is
+        /// the whole point. `.record` **stops** other audio: dictating a reply while a
+        /// podcast is playing would kill the podcast, and it would not come back on its
+        /// own. Ducking lowers it for the few seconds he is speaking and `setActive(false,
+        /// .notifyOthersOnDeactivation)` brings it straight back. Not `.mixWithOthers`
+        /// either — audio at full volume out of the speaker is audio going back into the
+        /// microphone, and the Mac would be asked to transcribe both. (`.duckOthers`
+        /// implies `.mixWithOthers`; the distinction being drawn is against mixing at FULL
+        /// volume, which is what `.mixWithOthers` alone would give.)
+        ///
+        /// The engine is stopped and the session deactivated after every dictation, so the
+        /// orange microphone indicator is lit exactly while he is speaking, and not for the
+        /// whole time the keyboard happens to be on screen.
+        public static let keyboard = SessionPolicy(
+            category: .playAndRecord, mode: .measurement,
+            options: [.allowBluetoothHFP, .defaultToSpeaker, .duckOthers]
+        )
+
+        public init(
+            category: AVAudioSession.Category,
+            mode: AVAudioSession.Mode,
+            options: AVAudioSession.CategoryOptions
+        ) {
+            self.category = category
+            self.mode = mode
+            self.options = options
+        }
+    }
+
     private let engine = AVAudioEngine()
+    private let policy: SessionPolicy
     private var writer: RecordingWriter?
     private var tapInstalled = false
 
     public private(set) var isEngineRunning = false
     public private(set) var isRecording = false
 
-    public init() {}
+    public init(policy: SessionPolicy = .app) {
+        self.policy = policy
+    }
+
+    /// The name of the input the microphone is actually coming from — "iPhone Microphone",
+    /// "AirPods Pro". Shown while recording so "is it hearing me, and through what?" is
+    /// answerable without guessing.
+    public var inputRouteName: String? {
+        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName
+    }
 
     // MARK: - Permission
 
@@ -69,20 +126,23 @@ public final class DictationRecorder {
 
     // MARK: - Engine
 
-    /// Starts the audio session and the engine. MUST be called while the app is in the
-    /// foreground: iOS will not let a suspended or background-launched app begin an audio
-    /// session, and that single limitation is the reason the iPhone architecture starts a
-    /// session by opening the app.
+    /// Starts the audio session and the engine.
+    ///
+    /// In the **app**, this must be called while it is in the foreground: iOS will not let a
+    /// suspended or background-launched app begin an audio session. That limitation is real
+    /// and still shapes `SessionHost`.
+    ///
+    /// It is **not** why Phase 3 made the keyboard go through the app — that was a separate
+    /// claim, "a keyboard extension cannot record", which was never tested and is false. A
+    /// keyboard extension with Full Access starts a session here directly, in response to a
+    /// tap, which is a foreground event by definition.
     public func startEngine() throws {
         guard !isEngineRunning else { return }
         guard Self.microphoneStatus() == .granted else { throw RecorderError.microphoneDenied }
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(
-                .playAndRecord, mode: .measurement,
-                options: [.allowBluetoothHFP, .defaultToSpeaker]
-            )
+            try session.setCategory(policy.category, mode: policy.mode, options: policy.options)
             try session.setActive(true)
         } catch {
             throw RecorderError.sessionFailed(error.localizedDescription)
