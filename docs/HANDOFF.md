@@ -1,5 +1,7 @@
 # HANDOFF — current relaunch state (2026-08-17)
 
+> **2026-11-04 note:** daily dictation moved to Wispr Flow and the Mac LaunchAgent is retired, so nothing below is in daily use. See [reviews/2026-11-03-review.md](reviews/2026-11-03-review.md).
+
 ## Read this current state first
 
 Personal Flow is **not release-ready, not confidential-ready, and not evidence-backed for current daily iPhone use**. The former Phase 0–4 handoff is preserved below as historical implementation context, but it is no longer the active execution order.
