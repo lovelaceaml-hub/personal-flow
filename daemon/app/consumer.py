@@ -420,7 +420,8 @@ class Consumer(threading.Thread):
             # would publish Anthony's dictation to every other user-level process for the
             # lifetime of the call. Same reason tokens never go in URLs.
             proc = subprocess.run(
-                [str(claude), "-p", "--model", "claude-sonnet-5"],
+                [str(claude), "-p", "--model", "claude-sonnet-5",
+                 "--settings", '{"disableClaudeAiConnectors":true}'],
                 input=f"{SYSTEM_PROMPT}\n\n---\n\n{text}",
                 cwd="/tmp",
                 capture_output=True,
