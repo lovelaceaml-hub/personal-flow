@@ -102,6 +102,19 @@ public final class DictationRecorder {
     public private(set) var isEngineRunning = false
     public private(set) var isRecording = false
 
+    /// What the hardware says, not what we last set. An audio interruption (a call, Siri,
+    /// another app taking the mic) stops the engine without telling `isEngineRunning`.
+    public var isEngineLive: Bool { isEngineRunning && engine.isRunning }
+
+    /// Brings a stopped engine back. Safe to call when it is already live.
+    public func restartEngineIfNeeded() throws {
+        if isEngineLive { return }
+        if isEngineRunning || tapInstalled {
+            stopEngine(deactivateSession: false)
+        }
+        try startEngine()
+    }
+
     public init(policy: SessionPolicy = .app) {
         self.policy = policy
     }

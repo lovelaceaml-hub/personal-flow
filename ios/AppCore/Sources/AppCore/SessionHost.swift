@@ -91,6 +91,18 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             Task { @MainActor in await self?.startInAppRecording(saveToNotes: true) }
         }
 
+        // A call, Siri, or another app's audio stops the warm engine. When iOS hands the
+        // session back, restart it right away (allowed for a background-audio app at that
+        // moment) so the next keyboard tap still works without reopening the app.
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
+            Task { @MainActor in self?.recoverWarmEngine() }
+        }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.recoverWarmEngine() }
+        }
+
         pathMonitor.pathUpdateHandler = { [weak self] path in
             if path.status == .satisfied {
                 Task { @MainActor in
@@ -185,6 +197,15 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         writeSessionSnapshot(phase: .asleep)
         Task { await endLiveActivity() }
         statusMessage = nil
+    }
+
+    private func recoverWarmEngine() {
+        guard isSessionWarm, activity == .idle else { return }
+        do {
+            try recorder.restartEngineIfNeeded()
+        } catch {
+            // Leave it; beginRecording reports the lost session if the keyboard asks.
+        }
     }
 
     private func refreshIdleExpiry() {
@@ -302,16 +323,27 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
         do {
-            if !recorder.isEngineRunning {
-                try activateWarmAudioSession(ducking: false)
-                try recorder.startEngine()
-            }
+            // Never re-set the category on a live session: changing options while in the
+            // background is what iOS rejects with '!int' (OSStatus 560557684).
+            try recorder.restartEngineIfNeeded()
             try recorder.beginRecording(to: audioURL) { pcmChunk in
                 streamer?.enqueuePCM16_16kHz(pcmChunk)
             }
         } catch {
             activeStreamer?.cancel()
             activeStreamer = nil
+            if UIApplication.shared.applicationState != .active {
+                // iOS will not start a microphone from the background. The warm session was
+                // lost (usually another app or a call took the mic), so put the keyboard back
+                // on "Start Flow" instead of leaving it on a dead session.
+                lastError = "Flow was paused by another app's audio. Open Personal Flow and tap Start Flow."
+                isSessionWarm = false
+                sessionExpiresAt = nil
+                writeSessionSnapshot(phase: .failed, requestID: requestID, errorMessage: lastError)
+                activeRequestID = nil
+                Task { await endLiveActivity() }
+                return
+            }
             lastError = "Mic start failed: \(error.localizedDescription)"
             writeSessionSnapshot(phase: .failed, requestID: requestID, errorMessage: lastError)
             activeRequestID = nil

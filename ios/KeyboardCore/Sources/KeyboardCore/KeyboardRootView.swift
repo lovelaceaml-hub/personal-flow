@@ -195,8 +195,26 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
+        } else if !dictation.isSessionWarm {
+            HStack(spacing: 8) {
+                suggestionChips
+                Spacer()
+                Link(destination: URL(string: "personalflow://start-flow")!) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform")
+                        Text("Start Flow")
+                            .fontWeight(.semibold)
+                    }
+                    .font(.caption)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor, in: Capsule())
+                    .foregroundStyle(.white)
+                }
+            }
+            .padding(.horizontal, 6)
         } else {
-            // In-keyboard dictation ready: Tone picker + suggestions + inline Mic pill
+            // Warm session ready: Tone picker + suggestions + inline Mic pill
             HStack(spacing: 8) {
                 Menu {
                     ForEach(ToneProfile.builtInDefaults) { tone in

@@ -12,7 +12,7 @@
 
 ## iPhone Controls
 
-1. **In-Place Keyboard Dictation (Zero Screen Switching):** Switch to the **Personal Flow** keyboard in any app and tap the mic button directly. The keyboard records and streams in place with a 4-line live transcript banner and turns the mic off automatically when you stop.
+1. **Keyboard Dictation:** Switch to the **Personal Flow** keyboard in any app. If it shows **Start Flow**, tap it once (iPhone does not let keyboards use the microphone, so the Personal Flow app listens for them), then swipe back. From then on, tap the mic on the keyboard to dictate with a 4-line live transcript banner. Flow stays ready for an hour of idle time.
 2. **Typing Features:**
    - Press and hold the spacebar to move the cursor like a trackpad.
    - Hold Backspace for accelerating word-by-word deletion.

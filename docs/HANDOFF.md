@@ -13,14 +13,14 @@ Personal Flow v2 is built, verified, and installed on both Anthony's **MacBook P
   - **ASR:** **Deepgram Nova-3** WebSocket streaming (`wss://api.deepgram.com/v1/listen`, verified live at **`81 ms`** post-release), with automatic fallback to OpenAI Realtime (`gpt-4o-transcribe`) and saved-WAV REST (`whisper-large-v3-turbo` / OpenAI).
   - **Polish:** **Groq Turbo** (`qwen/qwen3.8-27b` with `reasoning_effort: "none"`, fallback `openai/gpt-oss-20b`), Anthropic (`claude-haiku-5-5` / `claude-sonnet-5-5` with 404 fallback + 15-min circuit breaker), and OpenAI (`gpt-6-luna` / `gpt-6.1-terra`). Smart Clean `0 ms` instant bypass is active for `auto`, `casual`, and `technical` tones.
   - **Live Captions:** Mac shows a 3-line floating `LiveCaptionCard` above the `FlowBar` pill; iPhone keyboard shows a 4-line live transcript banner.
-- **iPhone In-Place Keyboard:** Built against `iPhoneOS26.5.sdk` and installed via `scripts/resign-iphone.sh --force` (profile expires `2026-12-07T20:09:39Z`). `PersonalFlowKeyboard` (`KeyboardDictation`) now records and streams **directly in-place** using `DictationRecorder(policy: .keyboard)` + `DictationCoordinator` with **zero screen switching** and **no 1-hour warm session**.
+- **iPhone Keyboard (warm Flow session):** Built against `iPhoneOS26.5.sdk` and installed via `scripts/resign-iphone.sh --force` (profile expires `2026-12-07T20:09:39Z`). The in-keyboard recording attempt (`113143c`) failed on device ("Mic start failed", iOS blocks the mic in keyboard extensions) and was reverted on 2026-11-30. The keyboard again sends commands to `SessionHost`, which now checks the engine's real running state, restarts it after audio interruptions or media resets, and never re-sets the session category while backgrounded (the cause of OSStatus `560557684` / `!int`). If the mic is lost in the background, the keyboard falls back to **Start Flow** with a clear message.
 - **Secrets & Sync:** `OPENAI_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, GitHub token, Secret Gist ID, and 256-bit AES key are provisioned in Keychain (`com.anthony.personalflow.cloud`), with encrypted `personal-flow-vault.json` Gist sync and 1-scan QR transfer to iPhone. One-shot `pending-keys.json` import in `AppController` cleanly ingests staged keys on launch without Keychain ACL popups.
 - **Key Fixes Landed (2026-11-30):**
   - Replaced all `DispatchWorkItem` timers with structured `Task<Void, Never>` (`73ec825`, fixed Swift 6.2 release `EXC_BAD_ACCESS` on `Fn`).
   - Fixed case-insensitive APFS self-deletion in `DictationCoordinator.persistAudioToDatabaseFolder` (`11f0361`).
   - Soft-deleted imported Wispr referral snippet and hardened `TextPipeline.vocabularyHint` against URLs, multi-line entries, and long phrases (`9317642`).
   - Added Deepgram Nova-3 streaming, Groq-first `qwen/qwen3.8-27b` (`reasoning_effort: "none"`), Anthropic 404 fallback + 15-min circuit breaker, and `0 ms` Smart Clean bypass for `casual`/`technical` (`aa5f905`, `9fad8d7`, `762f1f5`, `2c14a02`).
-  - Fixed iOS background `AVAudioSession` `OSStatus 560557684` (`6be9846`) and converted `KeyboardDictation` to zero-app-switching in-place recording (`113143c`).
+  - Fixed iOS background `AVAudioSession` `OSStatus 560557684` (`6be9846`) then reverted the in-keyboard recording (`113143c`) and added warm-engine recovery.
 - **7-Day iPhone Re-Signer:** `com.anthony.personal-flow-signer` LaunchAgent is loaded and pointing at `/Users/anthony/Automation/launchers/Personal Flow iPhone Signer` (runs twice daily at 10:15 and 20:15).
 
 ## Verification Summary
@@ -36,5 +36,5 @@ Personal Flow v2 is built, verified, and installed on both Anthony's **MacBook P
 
 ## Remaining User / Next-Session Checks
 
-1. Test the new in-place **Personal Flow** keyboard in Messages or Notes on iPhone (tap **Allow** if iOS prompts for Microphone permission on first in-keyboard tap).
+1. On iPhone, tap **Start Flow** in the app (or the keyboard's Start Flow chip), swipe back to Messages or Notes, and dictate with the keyboard mic. Confirm no `!int` / Mic start failed.
 2. Confirm live Groq `qwen/qwen3.8-27b` (`reasoning_effort: "none"`) polish latency in `~/.personal-flow/personal-flow.db` (`history_items`) on a multi-sentence dictation.
