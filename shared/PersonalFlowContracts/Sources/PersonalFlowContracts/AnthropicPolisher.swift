@@ -27,15 +27,15 @@ public final class AnthropicPolisher: @unchecked Sendable {
     }
 
     public func prewarm(config: CloudConfig) async {
-        if config.hasAnthropicKey && !isAnthropicCircuitOpen {
-            await transport.prewarm(
-                url: anthropicURL,
-                headers: ["x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01"]
-            )
-        } else if config.hasGroqKey && config.groqTurboEnabled {
+        if config.hasGroqKey && config.groqTurboEnabled {
             await transport.prewarm(
                 url: URL(string: "https://api.groq.com/openai/v1/models")!,
                 headers: ["Authorization": "Bearer \(config.groqKey)"]
+            )
+        } else if config.hasAnthropicKey && !isAnthropicCircuitOpen {
+            await transport.prewarm(
+                url: anthropicURL,
+                headers: ["x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01"]
             )
         } else if config.hasASRKey {
             await transport.prewarm(
@@ -206,6 +206,40 @@ public final class AnthropicPolisher: @unchecked Sendable {
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        // Groq Turbo (when enabled) runs first for ~120-200 ms LPU polish latency.
+        if !grq.isEmpty {
+            let groqModel = effectiveAnthropicModel("llama-3.1-8b-instant")
+            do {
+                return try await callOpenAICompatible(
+                    endpoint: groqChatURL,
+                    provider: "Groq",
+                    system: system,
+                    messages: messages,
+                    maxTokens: maxTokens,
+                    apiKey: grq,
+                    model: groqModel,
+                    isFallback: false
+                )
+            } catch {
+                if isModelNotFoundError(error) && groqModel == "llama-3.1-8b-instant" {
+                    recordAnthropicModelFallback(from: "llama-3.1-8b-instant", to: "llama-3.3-70b-versatile")
+                    if let fallbackOut = try? await callOpenAICompatible(
+                        endpoint: groqChatURL,
+                        provider: "Groq",
+                        system: system,
+                        messages: messages,
+                        maxTokens: maxTokens,
+                        apiKey: grq,
+                        model: "llama-3.3-70b-versatile",
+                        isFallback: false
+                    ) {
+                        return fallbackOut
+                    }
+                }
+                // Fall through to Anthropic / OpenAI on Groq error.
+            }
+        }
+
         if !ant.isEmpty && !isAnthropicCircuitOpen {
             let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
@@ -235,47 +269,6 @@ public final class AnthropicPolisher: @unchecked Sendable {
                 } else if shouldTripCircuitBreaker(for: error) {
                     tripAnthropicCircuitBreaker()
                 }
-                if !grq.isEmpty {
-                    if let groqOut = try? await callOpenAICompatible(
-                        endpoint: groqChatURL,
-                        provider: "Groq",
-                        system: system,
-                        messages: messages,
-                        maxTokens: maxTokens,
-                        apiKey: grq,
-                        model: "llama-3.3-70b-versatile",
-                        isFallback: true
-                    ) {
-                        return groqOut
-                    }
-                }
-                if !oai.isEmpty {
-                    return try await callOpenAIWithFallback(
-                        system: system,
-                        messages: messages,
-                        maxTokens: maxTokens,
-                        apiKey: oai,
-                        model: openAIModel,
-                        isFallback: true
-                    )
-                }
-                throw error
-            }
-        }
-
-        if !grq.isEmpty {
-            do {
-                return try await callOpenAICompatible(
-                    endpoint: groqChatURL,
-                    provider: "Groq",
-                    system: system,
-                    messages: messages,
-                    maxTokens: maxTokens,
-                    apiKey: grq,
-                    model: "llama-3.3-70b-versatile",
-                    isFallback: false
-                )
-            } catch {
                 if !oai.isEmpty {
                     return try await callOpenAIWithFallback(
                         system: system,
@@ -299,7 +292,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
             maxTokens: maxTokens,
             apiKey: oai,
             model: openAIModel,
-            isFallback: false
+            isFallback: !grq.isEmpty || !ant.isEmpty
         )
     }
 

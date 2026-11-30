@@ -440,6 +440,7 @@ private struct SettingsIOSTab: View {
     @State private var openAIKey = ""
     @State private var anthropicKey = ""
     @State private var groqKey = ""
+    @State private var deepgramKey = ""
 
     var body: some View {
         NavigationStack {
@@ -456,11 +457,13 @@ private struct SettingsIOSTab: View {
                     SecureField("OpenAI API Key", text: $openAIKey)
                     SecureField("Anthropic API Key (Haiku 5.5)", text: $anthropicKey)
                     SecureField("Groq API Key (Optional Turbo)", text: $groqKey)
+                    SecureField("Deepgram API Key (Optional Nova-3 Live STT)", text: $deepgramKey)
                     Button("Save Keys") {
                         var next = host.config
                         next.openAIKey = openAIKey
                         next.anthropicKey = anthropicKey
                         next.groqKey = groqKey
+                        next.deepgramKey = deepgramKey
                         host.saveConfig(next)
                     }
                     Toggle("Live Realtime Streaming", isOn: Binding(
@@ -499,6 +502,7 @@ private struct SettingsIOSTab: View {
                 openAIKey = host.config.openAIKey
                 anthropicKey = host.config.anthropicKey
                 groqKey = host.config.groqKey
+                deepgramKey = host.config.deepgramKey
             }
             .sheet(isPresented: $showScanner) {
                 QRScannerView(
@@ -509,6 +513,7 @@ private struct SettingsIOSTab: View {
                             openAIKey = host.config.openAIKey
                             anthropicKey = host.config.anthropicKey
                             groqKey = host.config.groqKey
+                            deepgramKey = host.config.deepgramKey
                         } catch {
                             // Handled gracefully
                         }

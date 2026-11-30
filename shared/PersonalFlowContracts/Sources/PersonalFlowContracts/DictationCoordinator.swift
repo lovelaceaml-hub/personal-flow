@@ -56,13 +56,26 @@ public final class DictationCoordinator: Sendable {
     public func startStreamingSession(
         context: FieldContext? = nil,
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
-    ) -> OpenAIRealtimeStreamer? {
+    ) -> (any RealtimeTranscriptionStreamer)? {
         let config = vault.loadConfig()
         Task { await polisher.prewarm(config: config) }
-        guard config.realtimeStreamingEnabled, config.hasASRKey else { return nil }
+        guard config.realtimeStreamingEnabled else { return nil }
 
         let vocab = database.listVocabulary()
         let vocabHint = TextPipeline.vocabularyHint(vocab)
+
+        if config.hasDeepgramKey {
+            let streamer = DeepgramRealtimeStreamer(
+                apiKey: config.deepgramKey,
+                model: "nova-3",
+                vocabularyHint: vocabHint,
+                onPartialTranscript: onPartialTranscript
+            )
+            Task { await streamer.start() }
+            return streamer
+        }
+
+        guard config.hasASRKey else { return nil }
         let contextHint = [context?.appName, context?.windowTitle, context?.surroundingText]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -87,7 +100,7 @@ public final class DictationCoordinator: Sendable {
         context: FieldContext? = nil,
         toneOverrideID: String? = nil,
         saveToNotes: Bool = false,
-        activeStreamer: OpenAIRealtimeStreamer? = nil
+        activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
@@ -241,7 +254,7 @@ public final class DictationCoordinator: Sendable {
         selectionText: String,
         transform: TransformSpec? = nil,
         context: FieldContext? = nil,
-        activeStreamer: OpenAIRealtimeStreamer? = nil
+        activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> CommandPipelineResult {
         let config = vault.loadConfig()
         let vocab = database.listVocabulary()

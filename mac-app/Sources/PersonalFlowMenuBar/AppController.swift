@@ -32,8 +32,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var holdTimerWork: Task<Void, Never>?
     private var inFlight: Task<Void, Never>?
     private var commandInFlight: Task<Void, Never>?
-    private var activeStreamer: OpenAIRealtimeStreamer?
-    private var activeCommandStreamer: OpenAIRealtimeStreamer?
+    private var activeStreamer: (any RealtimeTranscriptionStreamer)?
+    private var activeCommandStreamer: (any RealtimeTranscriptionStreamer)?
 
     private var captureStartTime: Date?
     private var captureContext = FieldContext()

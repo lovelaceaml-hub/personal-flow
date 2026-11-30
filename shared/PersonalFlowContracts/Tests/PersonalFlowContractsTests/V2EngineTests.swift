@@ -550,7 +550,8 @@ struct V2EngineTests {
         let out1 = try await polisher.polishDictation(text: "um cleaned sentence", tone: nil, vocabularyHint: "", context: nil, config: cfg)
         let out2 = try await polisher.polishDictation(text: "um another sentence", tone: nil, vocabularyHint: "", context: nil, config: cfg)
         #expect(out1.usedFallbackProvider)
-        #expect(out2.model == "gpt-6-luna")
+        #expect(out2.usedFallbackProvider)
+        #expect(out2.model == "gpt-6-luna (failover)")
         #expect(rec1.anthropicCalls == 1)
         #expect(rec1.openAIModels == ["gpt-6-luna", "gpt-6-luna"])
 
@@ -597,5 +598,128 @@ struct V2EngineTests {
         ]
         let hint = TextPipeline.vocabularyHint(entries)
         #expect(hint == "Anthony Lovelace, LV Zion")
+    }
+
+    @Test("CloudConfig and QRProvisioningPayload round-trip deepgramKey")
+    func deepgramKeyRoundTrip() throws {
+        let cfg = CloudConfig(openAIKey: "sk-oai", groqKey: "gsk-grq", deepgramKey: "dg-secret")
+        #expect(cfg.hasDeepgramKey)
+        let payload = QRProvisioningPayload(from: cfg)
+        let encoded = try payload.encodeToString()
+        let decoded = try QRProvisioningPayload.decode(from: encoded)
+        let applied = decoded.applying(to: CloudConfig())
+        #expect(applied.deepgramKey == "dg-secret")
+        #expect(applied.groqKey == "gsk-grq")
+    }
+
+    @Test("AnthropicPolisher prefers Groq llama-3.1-8b-instant when groqKey is set")
+    func groqTurboRunsBeforeAnthropic() async throws {
+        final class HitBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var urls: [String] = []
+            var models: [String] = []
+            func record(url: String, model: String?) {
+                lock.lock()
+                urls.append(url)
+                if let model { models.append(model) }
+                lock.unlock()
+            }
+        }
+        let box = HitBox()
+        let transport = MockCloudHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            var model: String?
+            if let body = req.httpBody,
+               let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                model = obj["model"] as? String
+            }
+            box.record(url: url, model: model)
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Fast Groq output."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let polisher = AnthropicPolisher(transport: transport)
+        let cfg = CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant", groqKey: "gsk-grq", groqTurboEnabled: true)
+        let out = try await polisher.polishDictation(text: "um fast groq output", tone: nil, vocabularyHint: "", context: nil, config: cfg)
+        #expect(out.text == "Fast Groq output.")
+        #expect(out.model == "llama-3.1-8b-instant")
+        #expect(!out.usedFallbackProvider)
+        #expect(box.urls == ["https://api.groq.com/openai/v1/chat/completions"])
+        #expect(box.models == ["llama-3.1-8b-instant"])
+    }
+
+    @Test("DeepgramRealtimeStreamer streams binary PCM16, emits partials, and finalizes")
+    func deepgramRealtimeStreamerLifecycle() async throws {
+        final class MockDGConn: RealtimeWebSocketConnection, @unchecked Sendable {
+            private let lock = NSLock()
+            var sentData: [Data] = []
+            var sentTexts: [String] = []
+            private var queue: [String] = [
+                #"{"type":"Results","is_final":false,"from_finalize":false,"channel":{"alternatives":[{"transcript":"hello"}]}}"#,
+                #"{"type":"Results","is_final":true,"from_finalize":false,"channel":{"alternatives":[{"transcript":"hello world"}]}}"#,
+                #"{"type":"Results","is_final":true,"from_finalize":true,"channel":{"alternatives":[{"transcript":"today"}]}}"#
+            ]
+            private func recordText(_ text: String) {
+                lock.lock(); sentTexts.append(text); lock.unlock()
+            }
+            private func recordData(_ data: Data) {
+                lock.lock(); sentData.append(data); lock.unlock()
+            }
+            func sendText(_ text: String) async throws {
+                recordText(text)
+            }
+            func sendData(_ data: Data) async throws {
+                recordData(data)
+            }
+            private func dequeueNext() -> String? {
+                lock.lock()
+                defer { lock.unlock() }
+                return queue.isEmpty ? nil : queue.removeFirst()
+            }
+            func receiveText() async throws -> String {
+                while true {
+                    if let next = dequeueNext() { return next }
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+            }
+            func close() {}
+        }
+        final class MockDGFactory: RealtimeWebSocketFactory, @unchecked Sendable {
+            private let lock = NSLock()
+            var lastRequest: URLRequest?
+            let conn = MockDGConn()
+            func connect(request: URLRequest) -> any RealtimeWebSocketConnection {
+                lock.lock(); lastRequest = request; lock.unlock()
+                return conn
+            }
+        }
+        final class PartialBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var partials: [String] = []
+            func append(_ s: String) { lock.lock(); partials.append(s); lock.unlock() }
+        }
+
+        let factory = MockDGFactory()
+        let box = PartialBox()
+        let streamer = DeepgramRealtimeStreamer(
+            apiKey: "dg-test-key",
+            vocabularyHint: "Anthony Lovelace, LV Zion",
+            factory: factory,
+            onPartialTranscript: { box.append($0) }
+        )
+
+        await streamer.start()
+        streamer.enqueuePCM16_16kHz(Data(repeating: 7, count: 3200))
+        let res = try await streamer.finish(timeoutSeconds: 2.0)
+
+        #expect(res.text == "hello world today")
+        #expect(res.model == "deepgram-nova-3+realtime")
+        #expect(factory.lastRequest?.value(forHTTPHeaderField: "Authorization") == "Token dg-test-key")
+        let urlStr = factory.lastRequest?.url?.absoluteString ?? ""
+        #expect(urlStr.contains("model=nova-3"))
+        #expect(urlStr.contains("keyterm=Anthony"))
+        #expect(!factory.conn.sentData.isEmpty)
+        #expect(factory.conn.sentTexts.contains(where: { $0.contains("Finalize") }))
+        #expect(factory.conn.sentTexts.contains(where: { $0.contains("CloseStream") }))
+        #expect(box.partials.contains("hello"))
+        #expect(box.partials.contains("hello world"))
     }
 }

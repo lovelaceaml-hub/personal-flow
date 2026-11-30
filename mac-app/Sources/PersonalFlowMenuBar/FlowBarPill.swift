@@ -40,171 +40,188 @@ private struct FlowPillView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 12) {
-            switch model.mode {
-            case .hidden:
-                EmptyView()
+        VStack(spacing: 8) {
+            if showLiveCaption {
+                LiveCaptionCard(text: trailingCaption(model.liveTranscript))
+            }
 
-            case .recording(let handsFree, let appLabel, let toneName, let micName, let elapsed, let maxSec):
-                Circle()
-                    .fill(Color.red)
-                    .frame(width: 8, height: 8)
-                    .shadow(color: .red.opacity(0.6), radius: 4)
+            HStack(spacing: 12) {
+                switch model.mode {
+                case .hidden:
+                    EmptyView()
 
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 6) {
-                        Text(handsFree ? "Flow Locked" : "Listening")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.white)
-                        if !appLabel.isEmpty {
-                            Text("· \(appLabel)")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.65))
-                                .lineLimit(1)
-                        }
-                        if !toneName.isEmpty && toneName != "Smart Auto" {
-                            Text(toneName)
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.white.opacity(0.14), in: Capsule())
-                                .foregroundStyle(.white.opacity(0.9))
-                        }
-                    }
-                    Text(model.liveTranscript.isEmpty ? micName : model.liveTranscript)
-                        .font(.system(size: model.liveTranscript.isEmpty ? 10 : 10.5, weight: model.liveTranscript.isEmpty ? .regular : .medium))
-                        .foregroundStyle(model.liveTranscript.isEmpty ? .white.opacity(0.5) : .white.opacity(0.85))
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .frame(maxWidth: 220, alignment: .leading)
-                }
+                case .recording(let handsFree, let appLabel, let toneName, let micName, let elapsed, let maxSec):
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                        .shadow(color: .red.opacity(0.6), radius: 4)
 
-                WaveformBars(levels: model.levels, reduceMotion: reduceMotion)
-
-                Text(formatTime(elapsed, maxSeconds: maxSec))
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(maxSec - elapsed <= 60 ? Color.orange : .white.opacity(0.75))
-
-                if handsFree {
-                    Button {
-                        model.onStop?()
-                    } label: {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(.green)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Finish & Paste")
-                }
-
-                Button {
-                    model.onCancel?()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-                .buttonStyle(.plain)
-                .help("Cancel (Esc)")
-
-            case .commandRecording(let appLabel, let selectionPreview, let elapsed):
-                Image(systemName: "wand.and.stars")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.cyan)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
-                    if !model.liveTranscript.isEmpty {
-                        Text(model.liveTranscript)
-                            .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                    } else if !selectionPreview.isEmpty {
-                        Text("“\(selectionPreview)”")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.6))
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: 160, alignment: .leading)
-
-                WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: .cyan)
-
-                Text(formatTime(elapsed, maxSeconds: 300))
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.75))
-
-                if !model.transforms.isEmpty {
-                    Menu {
-                        ForEach(model.transforms.filter { $0.deletedAt == nil }) { spec in
-                            Button(spec.name) {
-                                model.onRunTransform?(spec)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text(handsFree ? "Flow Locked" : "Listening")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                            if !appLabel.isEmpty {
+                                Text("· \(appLabel)")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.65))
+                                    .lineLimit(1)
+                            }
+                            if !toneName.isEmpty && toneName != "Smart Auto" {
+                                Text(toneName)
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(.white.opacity(0.14), in: Capsule())
+                                    .foregroundStyle(.white.opacity(0.9))
                             }
                         }
+                        Text(micName)
+                            .font(.system(size: 10, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.5))
+                            .lineLimit(1)
+                            .frame(maxWidth: 220, alignment: .leading)
+                    }
+
+                    WaveformBars(levels: model.levels, reduceMotion: reduceMotion)
+
+                    Text(formatTime(elapsed, maxSeconds: maxSec))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(maxSec - elapsed <= 60 ? Color.orange : .white.opacity(0.75))
+
+                    if handsFree {
+                        Button {
+                            model.onStop?()
+                        } label: {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundStyle(.green)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Finish & Paste")
+                    }
+
+                    Button {
+                        model.onCancel?()
                     } label: {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.cyan)
-                            .padding(5)
-                            .background(.white.opacity(0.12), in: Circle())
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.white.opacity(0.65))
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                }
-
-                Button {
-                    model.onCancel?()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 17))
-                        .foregroundStyle(.white.opacity(0.65))
-                }
-                .buttonStyle(.plain)
-
-            case .processing(let stage):
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(.white)
-                Text(stage)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white)
-
-            case .toast(let message, let actionTitle, let isError):
-                Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.system(size: 14))
-                    .foregroundStyle(isError ? .orange : .green)
-                Text(message)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if let actionTitle {
-                    Button(actionTitle) {
-                        model.onToastAction?()
-                    }
-                    .font(.system(size: 11, weight: .semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.white.opacity(0.18), in: Capsule())
-                    .foregroundStyle(.white)
                     .buttonStyle(.plain)
+                    .help("Cancel (Esc)")
+
+                case .commandRecording(let appLabel, let selectionPreview, let elapsed):
+                    Image(systemName: "wand.and.stars")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.cyan)
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                        if !selectionPreview.isEmpty {
+                            Text("“\(selectionPreview)”")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: 160, alignment: .leading)
+
+                    WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: .cyan)
+
+                    Text(formatTime(elapsed, maxSeconds: 300))
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.75))
+
+                    if !model.transforms.isEmpty {
+                        Menu {
+                            ForEach(model.transforms.filter { $0.deletedAt == nil }) { spec in
+                                Button(spec.name) {
+                                    model.onRunTransform?(spec)
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.cyan)
+                                .padding(5)
+                                .background(.white.opacity(0.12), in: Circle())
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
+
+                    Button {
+                        model.onCancel?()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    .buttonStyle(.plain)
+
+                case .processing(let stage):
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(.white)
+                    Text(stage)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white)
+
+                case .toast(let message, let actionTitle, let isError):
+                    Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isError ? .orange : .green)
+                    Text(message)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let actionTitle {
+                        Button(actionTitle) {
+                            model.onToastAction?()
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.18), in: Capsule())
+                        .foregroundStyle(.white)
+                        .buttonStyle(.plain)
+                    }
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(Color.black.opacity(0.84))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                    )
+            )
+            .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(
-            Capsule(style: .continuous)
-                .fill(Color.black.opacity(0.84))
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
-                )
-        )
-        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
         .padding(8)
+    }
+
+    private var showLiveCaption: Bool {
+        guard !model.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+        switch model.mode {
+        case .recording, .commandRecording:
+            return true
+        case .hidden, .processing, .toast:
+            return false
+        }
+    }
+
+    private func trailingCaption(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 260 else { return trimmed }
+        return "…" + trimmed.suffix(259)
     }
 
     private func formatTime(_ seconds: Int, maxSeconds: Int) -> String {
@@ -214,6 +231,31 @@ private struct FlowPillView: View {
             return String(format: "%d:%02d / %d:00", mins, secs, maxSeconds / 60)
         }
         return String(format: "%d:%02d", mins, secs)
+    }
+}
+
+private struct LiveCaptionCard: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundStyle(.white.opacity(0.95))
+            .multilineTextAlignment(.leading)
+            .lineLimit(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 260, maxWidth: 520, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.black.opacity(0.86))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                    )
+            )
+            .shadow(color: .black.opacity(0.32), radius: 12, y: 4)
     }
 }
 
@@ -264,6 +306,10 @@ final class FlowBarPill {
 
     func updateLiveTranscript(_ text: String) {
         model.liveTranscript = text
+        if let panel, panel.isVisible {
+            panel.layoutIfNeeded()
+            positionBottomCenter(panel)
+        }
     }
 
     func showRecording(

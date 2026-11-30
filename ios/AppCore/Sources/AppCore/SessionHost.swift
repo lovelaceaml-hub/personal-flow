@@ -62,7 +62,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeSource: AudioSourceKind = .iPhoneApp
     private var activeSaveToNotes = false
     private var lastProcessedCommandID: String?
-    private var activeStreamer: OpenAIRealtimeStreamer?
+    private var activeStreamer: (any RealtimeTranscriptionStreamer)?
 
     public static let maxRecordingSeconds: Double = 1200 // 20 minutes
 

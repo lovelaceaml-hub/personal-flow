@@ -6,6 +6,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     public var openAIKey: String
     public var anthropicKey: String
     public var groqKey: String
+    public var deepgramKey: String
     public var githubToken: String
     public var gistID: String
     public var gistAESKeyBase64: String
@@ -21,6 +22,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         openAIKey: String = "",
         anthropicKey: String = "",
         groqKey: String = "",
+        deepgramKey: String = "",
         githubToken: String = "",
         gistID: String = "",
         gistAESKeyBase64: String = "",
@@ -35,6 +37,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.openAIKey = openAIKey
         self.anthropicKey = anthropicKey
         self.groqKey = groqKey
+        self.deepgramKey = deepgramKey
         self.githubToken = githubToken
         self.gistID = gistID
         self.gistAESKeyBase64 = gistAESKeyBase64
@@ -52,6 +55,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? ""
         self.anthropicKey = try c.decodeIfPresent(String.self, forKey: .anthropicKey) ?? ""
         self.groqKey = try c.decodeIfPresent(String.self, forKey: .groqKey) ?? ""
+        self.deepgramKey = try c.decodeIfPresent(String.self, forKey: .deepgramKey) ?? ""
         self.githubToken = try c.decodeIfPresent(String.self, forKey: .githubToken) ?? ""
         self.gistID = try c.decodeIfPresent(String.self, forKey: .gistID) ?? ""
         self.gistAESKeyBase64 = try c.decodeIfPresent(String.self, forKey: .gistAESKeyBase64) ?? ""
@@ -80,8 +84,12 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         !groqKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public var hasDeepgramKey: Bool {
+        !deepgramKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public var hasAnyTranscriptionKey: Bool {
-        hasASRKey || (hasGroqKey && groqTurboEnabled)
+        hasDeepgramKey || hasASRKey || (hasGroqKey && groqTurboEnabled)
     }
 
     public var hasPolishKey: Bool {
@@ -101,6 +109,7 @@ public struct QRProvisioningPayload: Codable, Sendable, Equatable {
     public let oai: String
     public let ant: String
     public let grq: String
+    public let dg: String?
     public let ght: String
     public let gid: String
     public let aes: String
@@ -111,17 +120,19 @@ public struct QRProvisioningPayload: Codable, Sendable, Equatable {
         self.oai = config.openAIKey
         self.ant = config.anthropicKey
         self.grq = config.groqKey
+        self.dg = config.deepgramKey.isEmpty ? nil : config.deepgramKey
         self.ght = config.githubToken
         self.gid = config.gistID
         self.aes = config.gistAESKeyBase64
         self.rts = config.realtimeStreamingEnabled
     }
 
-    public init(v: Int = 1, oai: String, ant: String, grq: String = "", ght: String, gid: String, aes: String, rts: Bool = true) {
+    public init(v: Int = 1, oai: String, ant: String, grq: String = "", dg: String? = nil, ght: String, gid: String, aes: String, rts: Bool = true) {
         self.v = v
         self.oai = oai
         self.ant = ant
         self.grq = grq
+        self.dg = dg
         self.ght = ght
         self.gid = gid
         self.aes = aes
@@ -134,6 +145,7 @@ public struct QRProvisioningPayload: Codable, Sendable, Equatable {
         self.oai = try c.decodeIfPresent(String.self, forKey: .oai) ?? ""
         self.ant = try c.decodeIfPresent(String.self, forKey: .ant) ?? ""
         self.grq = try c.decodeIfPresent(String.self, forKey: .grq) ?? ""
+        self.dg = try c.decodeIfPresent(String.self, forKey: .dg)
         self.ght = try c.decodeIfPresent(String.self, forKey: .ght) ?? ""
         self.gid = try c.decodeIfPresent(String.self, forKey: .gid) ?? ""
         self.aes = try c.decodeIfPresent(String.self, forKey: .aes) ?? ""
@@ -165,6 +177,7 @@ public struct QRProvisioningPayload: Codable, Sendable, Equatable {
         if !oai.isEmpty { next.openAIKey = oai }
         if !ant.isEmpty { next.anthropicKey = ant }
         if !grq.isEmpty { next.groqKey = grq }
+        if let dg, !dg.isEmpty { next.deepgramKey = dg }
         if !ght.isEmpty { next.githubToken = ght }
         if !gid.isEmpty { next.gistID = gid }
         if !aes.isEmpty { next.gistAESKeyBase64 = aes }

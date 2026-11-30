@@ -644,6 +644,7 @@ private struct SettingsHubView: View {
     @State private var openAIKey = ""
     @State private var anthropicKey = ""
     @State private var groqKey = ""
+    @State private var deepgramKey = ""
     @State private var githubToken = ""
     @State private var gistID = ""
     @State private var showQRSheet = false
@@ -654,6 +655,7 @@ private struct SettingsHubView: View {
                 SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)
                 SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $anthropicKey)
                 SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $groqKey)
+                SecureField("Deepgram API Key (Nova-3 Sub-300ms Live STT)", text: $deepgramKey)
                 Picker("Anthropic Polish Model", selection: Binding(
                     get: { model.config.anthropicPolishModel },
                     set: {
@@ -671,11 +673,12 @@ private struct SettingsHubView: View {
                         next.openAIKey = openAIKey
                         next.anthropicKey = anthropicKey
                         next.groqKey = groqKey
+                        next.deepgramKey = deepgramKey
                         model.saveConfig(next)
                     }
                     .buttonStyle(.borderedProminent)
                     Spacer()
-                    Text(model.config.hasAnthropicKey ? "ASR: OpenAI · Polish: Claude" : (model.config.hasGroqKey ? "Turbo: Groq + OpenAI" : "ASR & Polish: OpenAI (add Claude/Groq anytime)"))
+                    Text(providerSummary(for: model.config))
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Live Realtime Streaming (Sub-Second Paste)", isOn: Binding(
@@ -799,6 +802,7 @@ private struct SettingsHubView: View {
             openAIKey = model.config.openAIKey
             anthropicKey = model.config.anthropicKey
             groqKey = model.config.groqKey
+            deepgramKey = model.config.deepgramKey
             githubToken = model.config.githubToken
             gistID = model.config.gistID
         }
@@ -826,5 +830,20 @@ private struct SettingsHubView: View {
             .padding(24)
             .frame(width: 360)
         }
+    }
+
+    private func providerSummary(for config: CloudConfig) -> String {
+        let asr = config.hasDeepgramKey ? "Deepgram Nova-3" : (config.hasASRKey ? "OpenAI" : "None")
+        let polish: String
+        if config.hasGroqKey && config.groqTurboEnabled {
+            polish = "Groq Turbo"
+        } else if config.hasAnthropicKey {
+            polish = "Claude"
+        } else if config.hasASRKey {
+            polish = "OpenAI"
+        } else {
+            polish = "None"
+        }
+        return "ASR: \(asr) · Polish: \(polish)"
     }
 }

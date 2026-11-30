@@ -2,8 +2,28 @@ import Foundation
 
 public protocol RealtimeWebSocketConnection: Sendable {
     func sendText(_ text: String) async throws
+    func sendData(_ data: Data) async throws
     func receiveText() async throws -> String
     func close()
+}
+
+public extension RealtimeWebSocketConnection {
+    func sendData(_ data: Data) async throws {
+        throw CloudError(code: "unsupported", message: "Binary WebSocket frames unsupported.", retryable: false)
+    }
+}
+
+public protocol RealtimeTranscriptionStreamer: AnyObject, Sendable {
+    func start() async
+    nonisolated func enqueuePCM16_16kHz(_ data: Data)
+    func finish(timeoutSeconds: TimeInterval) async throws -> TranscriptionResult
+    func cancel()
+}
+
+public extension RealtimeTranscriptionStreamer {
+    func finish() async throws -> TranscriptionResult {
+        try await finish(timeoutSeconds: 4.0)
+    }
 }
 
 public protocol RealtimeWebSocketFactory: Sendable {
@@ -20,6 +40,10 @@ public final class URLSessionRealtimeWebSocketConnection: RealtimeWebSocketConne
 
     public func sendText(_ text: String) async throws {
         try await task.send(.string(text))
+    }
+
+    public func sendData(_ data: Data) async throws {
+        try await task.send(.data(data))
     }
 
     public func receiveText() async throws -> String {
@@ -84,7 +108,7 @@ public enum PCMResampler {
 
 /// Streams 16 kHz mono PCM16 audio over OpenAI's GA Realtime transcription WebSocket
 /// while the user holds the dictation key, so release-to-transcript latency is sub-second.
-public actor OpenAIRealtimeStreamer {
+public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     private let apiKey: String
     private let model: String
     private let vocabularyHint: String
