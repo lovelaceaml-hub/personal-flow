@@ -38,9 +38,14 @@ import json, sys
 try:
     data = json.load(open(sys.argv[1]))
     for d in data.get("result", {}).get("devices", []):
+        hw = d.get("hardwareProperties", {})
         props = d.get("deviceProperties", {})
         conn = d.get("connectionProperties", {})
-        if props.get("platform") == "iOS" and conn.get("tunnelState") in ("connected", "available"):
+        is_ios = (hw.get("platform") == "iOS") or (props.get("platform") == "iOS") or ("iPhone" in hw.get("marketingName", ""))
+        reachable = conn.get("tunnelState") in ("connected", "available") or (
+            conn.get("pairingState") == "paired" and conn.get("transportType") in ("wired", "localNetwork") and conn.get("tunnelState") != "unavailable"
+        )
+        if is_ios and reachable:
             print(d["identifier"])
             break
 except Exception:
