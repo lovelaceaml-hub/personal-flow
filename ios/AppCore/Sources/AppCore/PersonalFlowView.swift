@@ -62,21 +62,15 @@ private struct HomeIOSTab: View {
                     VStack(spacing: 14) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(host.isSessionWarm ? "Flow Session Active" : "Flow Session Asleep")
+                                Text("In-Keyboard Dictation Ready")
                                     .font(.headline)
-                                if let exp = host.sessionExpiresAt, host.isSessionWarm {
-                                    Text("Keyboard dictation ready · ends \(exp, style: .relative)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("Tap Start Flow to dictate inline from any app.")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text("Switch to Personal Flow in any app and tap the mic directly, with no screen switching.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Circle()
-                                .fill(host.isSessionWarm ? Color.green : Color.secondary.opacity(0.3))
+                                .fill(host.config.hasAnyTranscriptionKey && host.microphone == .granted ? Color.green : Color.orange)
                                 .frame(width: 10, height: 10)
                         }
 
@@ -99,30 +93,13 @@ private struct HomeIOSTab: View {
                             }
                             .padding(.vertical, 4)
                         } else {
-                            HStack(spacing: 10) {
-                                Button {
-                                    Task {
-                                        if host.isSessionWarm {
-                                            host.stopFlowSession()
-                                        } else {
-                                            await host.startFlowSession()
-                                        }
-                                    }
-                                } label: {
-                                    Label(host.isSessionWarm ? "Stop Flow" : "Start Flow", systemImage: host.isSessionWarm ? "stop.fill" : "waveform")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(host.isSessionWarm ? .red : .accentColor)
-
-                                Button {
-                                    Task { await host.startInAppRecording(saveToNotes: true) }
-                                } label: {
-                                    Label("Quick Note", systemImage: "mic.badge.plus")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.bordered)
+                            Button {
+                                Task { await host.startInAppRecording(saveToNotes: true) }
+                            } label: {
+                                Label("Record Quick Note", systemImage: "mic.badge.plus")
+                                    .frame(maxWidth: .infinity)
                             }
+                            .buttonStyle(.borderedProminent)
                         }
                     }
                     .padding(.vertical, 6)

@@ -24,7 +24,7 @@
 	     the EXTENSION's Info.plist. The container app's copy does not cover it — a binary
 	     that asks for the microphone without one of these is terminated, not denied. -->
 	<key>NSMicrophoneUsageDescription</key>
-	<string>The Personal Flow keyboard records your voice so it can be turned into text. Audio is transcribed on your own devices and is never uploaded to any company.</string>
+	<string>Personal Flow records your voice to transcribe and polish your dictation.</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
