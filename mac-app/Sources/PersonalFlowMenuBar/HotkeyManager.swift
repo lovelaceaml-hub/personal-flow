@@ -171,7 +171,7 @@ final class HotkeyManager {
         case .keyDown where keyCode == bindings.cancelKeyCode:
             onAction?(.cancel, now)
 
-        case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode):
+        case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode) || (bindings.dictate == .fnGlobe && keyCode == 0):
             let down = isFlagHeld(bindings.dictate, in: event.flags.rawValue)
             guard down != dictateKeyDown else { return }
             dictateKeyDown = down

@@ -105,8 +105,32 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         hotkeys.start()
 
-        machine.handle(.permissionsChanged(Permissions.current(), at: now()))
-        commandMachine.handle(.permissionsChanged(Permissions.current(), at: now()))
+        let perms = Permissions.current()
+        machine.handle(.permissionsChanged(perms, at: now()))
+        commandMachine.handle(.permissionsChanged(perms, at: now()))
+        if Permissions.microphoneUndetermined() {
+            Permissions.requestMicrophone { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    var updated = Permissions.current()
+                    updated.microphoneGranted = granted
+                    self.send(.permissionsChanged(updated, at: self.now()))
+                    self.sendCommand(.permissionsChanged(updated, at: self.now()))
+                    self.refreshMenu()
+                }
+            }
+        }
+        if !perms.accessibilityGranted {
+            Permissions.promptAccessibility()
+        }
+        if let missing = perms.missing {
+            let msg = missing == .microphone
+                ? "Grant Microphone access to dictate"
+                : "Grant Accessibility access to use Fn"
+            pill.showToast(msg, actionTitle: "Open Settings", isError: true, duration: 6.0) { [weak self] in
+                self?.openPermissionSettings()
+            }
+        }
         startPermissionPolling()
         refreshMenu()
         FlowLog.event("app.launched")
@@ -132,6 +156,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
         switch action {
         case .dictateDown:
+            if let missing = machine.permissions.missing {
+                let msg = missing == .microphone
+                    ? "Grant Microphone access to dictate"
+                    : "Grant Accessibility access to use Fn"
+                pill.showToast(msg, actionTitle: "Open Settings", isError: true, duration: 5.0) { [weak self] in
+                    self?.openPermissionSettings()
+                }
+                return
+            }
             guard FlowGate.mayStartDictation(commandBusy: commandMachine.isBusy) else {
                 notifier.show(FlowGate.dictationBusyMessage)
                 refreshMenu()

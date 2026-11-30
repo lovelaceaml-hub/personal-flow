@@ -53,6 +53,13 @@ enum Permissions {
         AXIsProcessTrusted()
     }
 
+    @MainActor
+    static func promptAccessibility() {
+        NSApp.activate(ignoringOtherApps: true)
+        let opts = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(opts)
+    }
+
     static func current() -> PermissionState {
         PermissionState(microphoneGranted: microphoneGranted(), accessibilityGranted: accessibilityGranted())
     }
