@@ -77,6 +77,10 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         !groqKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public var hasAnyTranscriptionKey: Bool {
+        hasASRKey || (hasGroqKey && groqTurboEnabled)
+    }
+
     public var hasPolishKey: Bool {
         hasAnthropicKey || hasGroqKey || hasASRKey
     }
@@ -208,28 +212,32 @@ public struct SystemKeychainBackend: KeychainBackend {
     }
 
     public func writeData(_ data: Data, service: String, account: String, accessGroup: String?) throws {
-        var deleteQuery: [String: Any] = [
+        var matchQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
         if let accessGroup {
-            deleteQuery[kSecAttrAccessGroup as String] = accessGroup
+            matchQuery[kSecAttrAccessGroup as String] = accessGroup
         }
-        SecItemDelete(deleteQuery as CFDictionary)
 
-        var addQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+        let updateAttrs: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        if let accessGroup {
-            addQuery[kSecAttrAccessGroup as String] = accessGroup
+        let updateStatus = SecItemUpdate(matchQuery as CFDictionary, updateAttrs as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return
         }
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
-        guard status == errSecSuccess else { throw KeychainVaultError.osStatus(status) }
+        guard updateStatus == errSecItemNotFound else {
+            throw KeychainVaultError.osStatus(updateStatus)
+        }
+
+        var addQuery = matchQuery
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        guard addStatus == errSecSuccess else { throw KeychainVaultError.osStatus(addStatus) }
     }
 
     public func deleteData(service: String, account: String, accessGroup: String?) throws {
@@ -286,14 +294,17 @@ public final class KeychainVault: @unchecked Sendable {
         #endif
     }
 
-    public func loadConfig() -> CloudConfig {
-        lock.withLock {
-            guard let data = try? backend.readData(service: service, account: account, accessGroup: accessGroup),
-                  let decoded = try? JSONDecoder().decode(CloudConfig.self, from: data) else {
+    public func loadConfigOrThrow() throws -> CloudConfig {
+        try lock.withLock {
+            guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
                 return CloudConfig()
             }
-            return decoded
+            return try JSONDecoder().decode(CloudConfig.self, from: data)
         }
+    }
+
+    public func loadConfig() -> CloudConfig {
+        (try? loadConfigOrThrow()) ?? CloudConfig()
     }
 
     public func saveConfig(_ config: CloudConfig) throws {

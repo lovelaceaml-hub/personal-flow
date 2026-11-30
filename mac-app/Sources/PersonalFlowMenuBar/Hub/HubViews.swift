@@ -779,6 +779,12 @@ private struct SettingsHubView: View {
                     get: { model.contextAwarenessEnabled },
                     set: { model.setContextAwareness($0) }
                 ))
+                Toggle("Sound Cues (Start / Stop / Paste)", isOn: Binding(
+                    get: { model.coordinator.database.getSettingBool("sound_cues_enabled", default: true) },
+                    set: {
+                        try? model.coordinator.database.setSettings(["sound_cues_enabled": $0 ? "1" : "0"])
+                    }
+                ))
                 Toggle("Launch at Login", isOn: Binding(
                     get: { model.launchAtLoginEnabled },
                     set: { enabled in

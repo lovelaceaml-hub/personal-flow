@@ -78,6 +78,7 @@ public struct KeyboardRootView: View {
         }
         .onDisappear {
             stopBackspaceRepeat()
+            dictation.stopObserving()
         }
         .onChange(of: dictation.phase) { _, _ in
             tryDeliverReadyResult()
@@ -657,7 +658,10 @@ public struct KeyboardRootView: View {
     // MARK: - Result Insertion & Undo
 
     private func tryDeliverReadyResult() {
-        guard case .ready(let ready) = dictation.phase, ready.mayAutoInsert, target?.canInsert == true else {
+        guard case .ready(let ready) = dictation.phase,
+              ready.mayAutoInsert,
+              dictation.canAutoInsertNow(),
+              target?.canInsert == true else {
             return
         }
         insertSmart(ready.text, rawText: ready.rawText)
@@ -682,6 +686,12 @@ public struct KeyboardRootView: View {
     }
 
     private func replaceLastInserted(count: Int, with replacement: String) {
+        guard let undo = dictation.lastInsertedUndoInfo,
+              let before = target?.textBeforeCursor,
+              before.hasSuffix(undo.insertedText) else {
+            dictation.clearUndoBanner()
+            return
+        }
         for _ in 0..<count {
             target?.deleteBackward()
         }

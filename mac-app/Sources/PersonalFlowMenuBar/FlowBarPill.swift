@@ -275,6 +275,7 @@ final class FlowBarPill {
         maxSeconds: Int
     ) {
         hideWork?.cancel()
+        let wasHidden = (model.mode == .hidden)
         model.mode = .recording(
             isHandsFree: isHandsFree,
             appLabel: appLabel,
@@ -283,17 +284,22 @@ final class FlowBarPill {
             elapsedSeconds: elapsedSeconds,
             maxSeconds: maxSeconds
         )
-        presentPanel()
+        if wasHidden || panel?.isVisible != true {
+            presentPanel()
+        }
     }
 
     func showCommandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int) {
         hideWork?.cancel()
+        let wasHidden = (model.mode == .hidden)
         model.mode = .commandRecording(
             appLabel: appLabel,
             selectionPreview: selectionPreview,
             elapsedSeconds: elapsedSeconds
         )
-        presentPanel()
+        if wasHidden || panel?.isVisible != true {
+            presentPanel()
+        }
     }
 
     func showProcessing(_ stage: String) {
@@ -320,6 +326,7 @@ final class FlowBarPill {
         hideWork = nil
         model.mode = .hidden
         model.liveTranscript = ""
+        model.onToastAction = nil
         model.resetLevels()
         panel?.orderOut(nil)
     }

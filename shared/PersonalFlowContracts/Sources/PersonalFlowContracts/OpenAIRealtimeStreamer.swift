@@ -94,6 +94,9 @@ public actor OpenAIRealtimeStreamer {
 
     private var connection: (any RealtimeWebSocketConnection)?
     private var receiveTask: Task<Void, Never>?
+    private var ingestTask: Task<Void, Never>?
+    private let chunkContinuation: AsyncStream<Data>.Continuation
+    private let chunkStream: AsyncStream<Data>
     private var isReady = false
     private var isClosed = false
     private var pending24kBytes = Data()
@@ -107,8 +110,9 @@ public actor OpenAIRealtimeStreamer {
     private var completed: [String: String] = [:]
     private var terminalError: CloudError?
 
-    private static let minChunkBytes24k = 4800  // 100 ms at 24 kHz mono Int16
-    private static let maxSliceBytes24k = 9600  // 200 ms at 24 kHz mono Int16
+    private static let minChunkBytes24k = 4800        // 100 ms at 24 kHz mono Int16
+    private static let maxSliceBytes24k = 9600        // 200 ms at 24 kHz mono Int16
+    private static let maxPending24kBytes = 2_097_152 // 2 MB cap if handshake stalls
 
     public init(
         apiKey: String,
@@ -124,6 +128,15 @@ public actor OpenAIRealtimeStreamer {
         self.contextHint = contextHint
         self.factory = factory
         self.onPartialTranscript = onPartialTranscript
+        let (stream, cont) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(512))
+        self.chunkStream = stream
+        self.chunkContinuation = cont
+    }
+
+    /// Thread-safe, ordered entry point for audio-tap callbacks (avoids spawning racing Tasks per buffer).
+    public nonisolated func enqueuePCM16_16kHz(_ data: Data) {
+        guard !data.isEmpty else { return }
+        chunkContinuation.yield(data)
     }
 
     public func start() async {
@@ -189,6 +202,7 @@ public actor OpenAIRealtimeStreamer {
 
             isReady = true
             startReceiveLoop(conn: conn)
+            startIngestLoop()
             await flushPendingChunks(force: false)
         } catch {
             if !isClosed {
@@ -206,6 +220,15 @@ public actor OpenAIRealtimeStreamer {
         guard !isClosed, !data.isEmpty else { return }
         let upsampled = PCMResampler.upsample16kTo24k(data)
         guard !upsampled.isEmpty else { return }
+        if pending24kBytes.count + upsampled.count > Self.maxPending24kBytes {
+            terminalError = CloudError(
+                code: "stream_overflow",
+                message: "Realtime handshake stalled; falling back to saved recording.",
+                retryable: true
+            )
+            closeInternal()
+            return
+        }
         pending24kBytes.append(upsampled)
         if isReady && pending24kBytes.count >= Self.minChunkBytes24k {
             await flushPendingChunks(force: false)
@@ -214,11 +237,16 @@ public actor OpenAIRealtimeStreamer {
 
     public func finish(timeoutSeconds: Double = 2.8) async throws -> TranscriptionResult {
         let releaseStart = Date()
+        chunkContinuation.finish()
 
         // Allow brief handshake completion if user did a very short tap (< 500ms).
         let handshakeDeadline = Date().addingTimeInterval(0.8)
         while !isReady && terminalError == nil && !isClosed && Date() < handshakeDeadline {
             try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        if let ingestTask {
+            await ingestTask.value
         }
 
         if let err = terminalError {
@@ -245,12 +273,14 @@ public actor OpenAIRealtimeStreamer {
 
         let waitDeadline = Date().addingTimeInterval(timeoutSeconds)
         while Date() < waitDeadline {
+            if !orderedItemIDs.isEmpty
+                && !waitingForManualCommitAck
+                && orderedItemIDs.allSatisfy({ completed[$0] != nil }) {
+                break
+            }
             if let err = terminalError {
                 closeInternal()
                 throw err
-            }
-            if !orderedItemIDs.isEmpty && orderedItemIDs.allSatisfy({ completed[$0] != nil }) {
-                break
             }
             if orderedItemIDs.isEmpty && !waitingForManualCommitAck && !speechActiveSinceCommit {
                 break
@@ -258,12 +288,25 @@ public actor OpenAIRealtimeStreamer {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
+        let stillWaitingAck = waitingForManualCommitAck
         closeInternal()
+
+        let allKnownCompleted = !orderedItemIDs.isEmpty && orderedItemIDs.allSatisfy({ completed[$0] != nil })
+        if allKnownCompleted && !stillWaitingAck {
+            let joined = orderedItemIDs
+                .compactMap { completed[$0]?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            if !joined.isEmpty {
+                let elapsed = max(1, Int(Date().timeIntervalSince(releaseStart) * 1000))
+                return TranscriptionResult(text: joined, model: "\(model)+realtime", durationMS: elapsed)
+            }
+        }
 
         if let err = terminalError {
             throw err
         }
-        guard orderedItemIDs.allSatisfy({ completed[$0] != nil }) else {
+        if stillWaitingAck || !orderedItemIDs.allSatisfy({ completed[$0] != nil }) {
             throw CloudError(
                 code: "stream_incomplete",
                 message: "Realtime stream timed out; falling back to saved recording.",
@@ -271,16 +314,7 @@ public actor OpenAIRealtimeStreamer {
             )
         }
 
-        let joined = orderedItemIDs
-            .compactMap { completed[$0]?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        guard !joined.isEmpty else {
-            throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false)
-        }
-
-        let elapsed = max(1, Int(Date().timeIntervalSince(releaseStart) * 1000))
-        return TranscriptionResult(text: joined, model: "\(model)+realtime", durationMS: elapsed)
+        throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false)
     }
 
     public nonisolated func cancel() {
@@ -314,6 +348,16 @@ public actor OpenAIRealtimeStreamer {
         }
     }
 
+    private func startIngestLoop() {
+        ingestTask?.cancel()
+        ingestTask = Task { [weak self] in
+            guard let self else { return }
+            for await chunk in self.chunkStream {
+                await self.appendPCM16_16kHz(chunk)
+            }
+        }
+    }
+
     private func startReceiveLoop(conn: any RealtimeWebSocketConnection) {
         receiveTask?.cancel()
         receiveTask = Task { [weak self] in
@@ -323,10 +367,20 @@ public actor OpenAIRealtimeStreamer {
                     guard let self else { return }
                     await self.handleServerMessage(msg)
                 } catch {
+                    await self?.recordDisconnectIfNeeded(error: error)
                     break
                 }
             }
         }
+    }
+
+    private func recordDisconnectIfNeeded(error: Error) {
+        guard !isClosed, terminalError == nil else { return }
+        terminalError = CloudError(
+            code: "stream_disconnected",
+            message: "Realtime stream disconnected: \(error.localizedDescription)",
+            retryable: true
+        )
     }
 
     private func handleServerMessage(_ text: String) {
@@ -423,6 +477,9 @@ public actor OpenAIRealtimeStreamer {
     private func closeInternal() {
         isClosed = true
         isReady = false
+        chunkContinuation.finish()
+        ingestTask?.cancel()
+        ingestTask = nil
         receiveTask?.cancel()
         receiveTask = nil
         connection?.close()

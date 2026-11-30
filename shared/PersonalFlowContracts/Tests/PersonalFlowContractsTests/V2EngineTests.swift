@@ -376,4 +376,119 @@ struct V2EngineTests {
         #expect(db.resolveTone(forBundleID: "com.apple.MobileSMS", overrideToneID: nil)?.id == "casual")
         #expect(db.resolveTone(forBundleID: "com.todesktop.230313mzl4w4u92", overrideToneID: nil)?.id == "technical")
     }
+
+    @Test("TextPipeline spoken formatting commands and single-word edit detection")
+    func spokenFormattingAndEditDetection() {
+        #expect(TextPipeline.applySpokenFormattingCommands("Meet at two scratch that Meet at three.") == "Meet at three.")
+        #expect(TextPipeline.applySpokenFormattingCommands("First item bullet point second item") == "First item\n- second item")
+        #expect(TextPipeline.applySpokenFormattingCommands("Are you coming question mark") == "Are you coming?")
+        #expect(TextPipeline.applySpokenFormattingCommands("Wait for a period of time.") == "Wait for a period of time.")
+
+        let sub = TextPipeline.detectSingleWordCorrection(
+            pasted: "Send the report to Jon today.",
+            edited: "Send the report to John today."
+        )
+        #expect(sub?.wrong == "Jon")
+        #expect(sub?.correct == "John")
+
+        let merge = TextPipeline.detectSingleWordCorrection(
+            pasted: "I work at optimal medicine.",
+            edited: "I work at OptimuMedicine."
+        )
+        #expect(merge?.wrong == "optimal medicine")
+        #expect(merge?.correct == "OptimuMedicine")
+
+        let multiEdit = TextPipeline.detectSingleWordCorrection(
+            pasted: "One two three four",
+            edited: "Alpha beta gamma delta"
+        )
+        #expect(multiEdit == nil)
+
+        // Consensus regressions: literal "scratch that", ASR-period "Scratch that.", semantic guard, similarity
+        #expect(TextPipeline.applySpokenFormattingCommands("Please scratch that off the list.") == "Please scratch that off the list.")
+        #expect(TextPipeline.applySpokenFormattingCommands("Meet at two. Scratch that. Meet at three.") == "Meet at three.")
+        #expect(TextPipeline.detectSingleWordCorrection(pasted: "Please approve this.", edited: "Please reject this.") == nil)
+
+        let workTone = ToneProfile(id: "work", name: "Work", instructions: "Formal")
+        #expect(TextPipeline.shouldSkipPolish("Send it.", tone: workTone) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Meet Tuesday, no, wait, Wednesday.", tone: nil) == nil)
+
+        let urlGuard = TextPipeline.evaluateSemanticInvariant(
+            rawDeterministic: "Open https://example.com.",
+            polishedCandidate: "Open https://example.com"
+        )
+        #expect(!urlGuard.triggered)
+
+        let actuallyGuard = TextPipeline.evaluateSemanticInvariant(
+            rawDeterministic: "Actually the total is $45.",
+            polishedCandidate: "Actually, the total is $450."
+        )
+        #expect(actuallyGuard.triggered)
+
+        let fixedDate = Date(timeIntervalSince1970: 100)
+        let vocab = [VocabEntry(id: "1", wrong: "a", correct: "A", updatedAt: fixedDate)]
+        let snapA = SyncSnapshot(exportedAt: Date(timeIntervalSince1970: 10), vocabulary: vocab)
+        let snapB = SyncSnapshot(exportedAt: Date(timeIntervalSince1970: 999), vocabulary: vocab)
+        #expect(snapA.contentEquals(snapB))
+    }
+
+    @Test("OpenAIRealtimeStreamer stalled commit ack throws stream_incomplete (never no_speech) and truncates polished output safely")
+    func realtimeStalledCommitAndTruncatedPolish() async throws {
+        final class StalledCommitConn: RealtimeWebSocketConnection, @unchecked Sendable {
+            private let lock = NSLock()
+            private var incoming = [
+                #"{"type":"session.created"}"#,
+                #"{"type":"session.updated"}"#,
+            ]
+            func sendText(_ text: String) async throws {}
+            func receiveText() async throws -> String {
+                while true {
+                    let next: String? = lock.withLock { incoming.isEmpty ? nil : incoming.removeFirst() }
+                    if let next { return next }
+                    try await Task.sleep(nanoseconds: 15_000_000)
+                }
+            }
+            func close() {}
+        }
+        struct StalledFactory: RealtimeWebSocketFactory {
+            func connect(request: URLRequest) -> any RealtimeWebSocketConnection { StalledCommitConn() }
+        }
+        let streamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: StalledFactory())
+        await streamer.start()
+        streamer.enqueuePCM16_16kHz(Data(repeating: 1, count: 6400))
+        do {
+            _ = try await streamer.finish(timeoutSeconds: 0.25)
+            Issue.record("Expected stream_incomplete")
+        } catch let err as CloudError {
+            #expect(err.code == "stream_incomplete")
+        }
+
+        // Truncated polish must fall back to deterministic text and record reason "truncated".
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-trunc-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
+        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai"))
+        let wavURL = tmpDir.appendingPathComponent("trunc.wav")
+        try Data("RIFFdemo".utf8).write(to: wavURL)
+        let transport = MockCloudHTTPTransport { req in
+            if req.url?.absoluteString.contains("/audio/transcriptions") == true {
+                return HTTPResponse(statusCode: 200, data: Data(#"{"text":"um hello team please review this entire contract carefully"}"#.utf8))
+            }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hello team"},"finish_reason":"length"}]}"#.utf8))
+        }
+        let coordinator = DictationCoordinator(database: db, vault: vault, transport: transport)
+        let res = try await coordinator.processRecording(
+            requestID: "req-note-1",
+            audioURL: wavURL,
+            source: .macDictation,
+            durationMS: 2000,
+            saveToNotes: true
+        )
+        #expect(res.item.polishSkippedReason == "truncated")
+        #expect(!res.polished)
+        #expect(db.listNotes().count == 1)
+        #expect(db.listNotes().first?.id == "req-note-1")
+        #expect(db.historyItem(id: "req-note-1") != nil)
+    }
 }

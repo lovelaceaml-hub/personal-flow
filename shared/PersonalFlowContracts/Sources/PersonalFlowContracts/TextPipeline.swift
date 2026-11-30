@@ -281,8 +281,137 @@ public enum TextPipeline {
         return out.trimmingCharacters(in: CharacterSet(charactersIn: "\n \t"))
     }
 
+    public static func applySpokenFormattingCommands(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        var out = text
+
+        // 1. "scratch that" / "never mind that":
+        //    (a) If preceded by sentence punctuation ("Meet at two. Scratch that."), drop the preceding sentence too.
+        //    (b) Otherwise only trigger at clause boundary so literal "Please scratch that off the list." stays intact.
+        let scratchStandAlone = #"(?:^|[.!?\n]\s*)[^.!?\n]+[.!?]\s+\b(?:scratch that|never\s*mind that)\b(?=$|[.,;!?\n]|\s+)[.,;!?]*\s*"#
+        let scratchClause = #"(?:^|[.!?\n]\s*)[^.!?\n]*?\b(?:scratch that|never\s*mind that)\b(?=$|[.,;!?\n]|\s+(?:meet|let|actually|make|no|send|call|write|wait|i|we|they|he|she|it|the)\b)[.,;!?]*\s*"#
+        for pat in [scratchStandAlone, scratchClause] {
+            if let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+                while true {
+                    let ns = out as NSString
+                    let range = NSRange(location: 0, length: ns.length)
+                    guard let match = rx.firstMatch(in: out, range: range) else { break }
+                    let matchedStr = ns.substring(with: match.range)
+                    let prefixKeep: String
+                    if let first = matchedStr.first, ".!?\n".contains(first) {
+                        prefixKeep = String(first) + (first == "\n" ? "" : " ")
+                    } else {
+                        prefixKeep = ""
+                    }
+                    out = ns.replacingCharacters(in: match.range, with: prefixKeep)
+                }
+            }
+        }
+
+        // 2. "bullet point" / "new bullet" -> newline + bullet dash
+        if let bulletRx = try? NSRegularExpression(
+            pattern: #"[ \t]*[,]?[ \t]*\b(?:bullet\s+point|new\s+bullet)\b[ \t]*[,.:;]?[ \t]*"#,
+            options: [.caseInsensitive]
+        ) {
+            let ns = out as NSString
+            out = bulletRx.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: "\n- ")
+        }
+
+        // 3. Explicit unambiguous spoken punctuation
+        let punctPairs: [(String, String)] = [
+            (#"\s*\bquestion\s+mark\b[.,;!?]*"#, "?"),
+            (#"\s*\bexclamation\s+(?:point|mark)\b[.,;!?]*"#, "!"),
+            (#"\s*\bfull\s+stop\b[.,;!?]*"#, "."),
+        ]
+        for (pat, sym) in punctPairs {
+            if let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+                let ns = out as NSString
+                out = rx.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: sym)
+            }
+        }
+
+        return out
+            .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n"))
+    }
+
     public static func deterministicPass(_ text: String, vocab: [VocabEntry]) -> String {
-        applyNewlineCommands(applyVocabulary(text, entries: vocab))
+        applySpokenFormattingCommands(applyNewlineCommands(applyVocabulary(text, entries: vocab)))
+    }
+
+    /// Detects a clean single-word substitution or 2-to-1 compound word merge after a user edits pasted text.
+    public static func detectSingleWordCorrection(pasted: String, edited: String) -> (wrong: String, correct: String)? {
+        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+        func tokenize(_ s: String) -> [String] {
+            s.split(whereSeparator: { $0.isWhitespace })
+                .map { String($0).trimmingCharacters(in: trimChars) }
+                .filter { !$0.isEmpty }
+        }
+        func isValidTerm(_ s: String) -> Bool {
+            s.count >= 2 && s.count <= 40 && s.contains(where: \.isLetter)
+        }
+
+        let oldTokens = tokenize(pasted)
+        let newTokens = tokenize(edited)
+        guard !oldTokens.isEmpty, !newTokens.isEmpty else { return nil }
+
+        // Case A: Exact 1-word substitution
+        if oldTokens.count == newTokens.count {
+            var diffIndices: [Int] = []
+            for idx in 0..<oldTokens.count where oldTokens[idx] != newTokens[idx] {
+                diffIndices.append(idx)
+                if diffIndices.count > 1 { return nil }
+            }
+            guard let i = diffIndices.first else { return nil }
+            let wrong = oldTokens[i]
+            let correct = newTokens[i]
+            guard wrong != correct, isValidTerm(wrong), isValidTerm(correct) else { return nil }
+            let dist = levenshtein(wrong.lowercased(), correct.lowercased())
+            let maxAllowed = max(2, max(wrong.count, correct.count) / 2)
+            guard dist <= maxAllowed else { return nil }
+            return (wrong, correct)
+        }
+
+        // Case B: 2-to-1 compound merge (e.g. "optimal medicine" -> "OptimuMedicine")
+        if oldTokens.count == newTokens.count + 1 {
+            var prefix = 0
+            while prefix < newTokens.count && oldTokens[prefix] == newTokens[prefix] {
+                prefix += 1
+            }
+            var suffix = 0
+            while suffix < (newTokens.count - prefix)
+                    && oldTokens[oldTokens.count - 1 - suffix] == newTokens[newTokens.count - 1 - suffix] {
+                suffix += 1
+            }
+            guard prefix + suffix + 1 == newTokens.count else { return nil }
+            let wrong = "\(oldTokens[prefix]) \(oldTokens[prefix + 1])"
+            let correct = newTokens[prefix]
+            guard isValidTerm(wrong), isValidTerm(correct) else { return nil }
+            let joined = (oldTokens[prefix] + oldTokens[prefix + 1]).lowercased()
+            let dist = levenshtein(joined, correct.lowercased())
+            guard dist <= max(2, joined.count / 3) else { return nil }
+            return (wrong, correct)
+        }
+
+        return nil
+    }
+
+    private static func levenshtein(_ a: String, _ b: String) -> Int {
+        let aChars = Array(a)
+        let bChars = Array(b)
+        if aChars.isEmpty { return bChars.count }
+        if bChars.isEmpty { return aChars.count }
+        var dp = Array(0...bChars.count)
+        for (i, ac) in aChars.enumerated() {
+            var prev = dp[0]
+            dp[0] = i + 1
+            for (j, bc) in bChars.enumerated() {
+                let tmp = dp[j + 1]
+                dp[j + 1] = (ac == bc) ? prev : min(prev, dp[j], dp[j + 1]) + 1
+                prev = tmp
+            }
+        }
+        return dp[bChars.count]
     }
 
     public static func vocabularyHint(_ entries: [VocabEntry], limit: Int = 50) -> String {
@@ -305,31 +434,30 @@ public enum TextPipeline {
         shouldSkipPolish(text, tone: nil)
     }
 
+    private static let smartCleanIssueRegexes: [NSRegularExpression] = [
+        #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#,
+        #"\b([a-zA-Z']+)\s+\1\b"#,
+        #"\b(no,?\s+wait|make\s+that|scratch\s+that|sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
+        #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
     public static func shouldSkipPolish(_ text: String, tone: ToneProfile?) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
+        let isAutoTone = (tone == nil || tone?.id == "auto")
         let words = trimmed.split(whereSeparator: { $0.isWhitespace })
-        if words.count < polishMinWords { return "too_short" }
+        if isAutoTone && words.count < polishMinWords { return "too_short" }
 
         // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto
         // with proper capitalization, terminal punctuation, and zero fillers/stutters
         // can paste immediately in 0 ms without waiting for an LLM pass.
-        let isAutoTone = (tone == nil || tone?.id == "auto")
         if isAutoTone, words.count <= 22, !trimmed.contains("\n") {
             if let first = trimmed.first, (first.isUppercase || first.isNumber),
                let last = trimmed.last, ".?!".contains(last) {
                 let ns = trimmed as NSString
                 let fullRange = NSRange(location: 0, length: ns.length)
-                let fillerPattern = #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#
-                let stutterPattern = #"\b([a-zA-Z']+)\s+\1\b"#
-                let correctionPattern = #"\b(no wait|make that|scratch that|sorry i mean|actually wait)\b"#
-                let listPattern = #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#
-
-                let hasIssues = [fillerPattern, stutterPattern, correctionPattern, listPattern].contains { pattern in
-                    guard let rx = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
-                        return true
-                    }
-                    return rx.firstMatch(in: trimmed, range: fullRange) != nil
+                let hasIssues = smartCleanIssueRegexes.contains {
+                    $0.firstMatch(in: trimmed, range: fullRange) != nil
                 }
                 if !hasIssues {
                     return "already_clean"
@@ -403,18 +531,25 @@ public enum TextPipeline {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "empty_polish")
         }
 
-        // If the speaker used a self-correction cue, numbers/terms can legitimately change.
+        // If the speaker used an explicit self-correction cue, numbers/terms can legitimately change.
         let lowerRaw = rawDeterministic.lowercased()
-        let hasSelfCorrection = ["no wait", "make that", "i mean", "sorry", "actually"].contains { lowerRaw.contains($0) }
+        let hasSelfCorrection = ["no wait", "no, wait", "make that", "scratch that", "i mean", "never mind"]
+            .contains { lowerRaw.contains($0) }
         if hasSelfCorrection {
             return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
         }
 
-        // Protect explicit numeric tokens, URLs, and emails from disappearing.
+        // Protect explicit numeric tokens, URLs, and emails from disappearing or mutating (e.g. $45 -> $450).
         let protectedTokens = extractProtectedTokens(from: rawDeterministic)
+        let candidateTokens = Set(extractProtectedTokens(from: candidate).map { $0.lowercased() })
         let lowerCand = candidate.lowercased()
         for token in protectedTokens {
-            if !lowerCand.contains(token.lowercased()) {
+            let lowerTok = token.lowercased()
+            if token.hasPrefix("$") {
+                if !candidateTokens.contains(lowerTok) {
+                    return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
+                }
+            } else if !lowerCand.contains(lowerTok) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
             }
         }
@@ -461,11 +596,13 @@ public enum TextPipeline {
             #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
             #"\$\d[\d,]*(?:\.\d+)?"#,
         ]
+        let trailingPunct = CharacterSet(charactersIn: ".,;:!?")
         for pattern in patterns {
             if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
                 let ns = text as NSString
                 for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                    tokens.append(ns.substring(with: m.range))
+                    let tok = ns.substring(with: m.range).trimmingCharacters(in: trailingPunct)
+                    if !tok.isEmpty { tokens.append(tok) }
                 }
             }
         }

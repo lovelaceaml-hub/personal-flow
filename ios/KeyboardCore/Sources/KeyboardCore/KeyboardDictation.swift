@@ -69,8 +69,21 @@ public final class KeyboardDictation {
     private let credentials: KeychainVault
     private var pollTimer: Timer?
     private var activeRequestID: String?
+    private var pendingStartRequestID: String?
+    private var pendingStartDeadline: Date?
+    private var processingDeadline: Date?
+    private var hasProvisionedKey = false
     private var revisionAtStart = 0
     private let documentRevision: @MainActor () -> Int
+
+    public func stopObserving() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    public func canAutoInsertNow() -> Bool {
+        documentRevision() == revisionAtStart
+    }
 
     public init(
         instanceID: UUID = UUID(),
@@ -90,8 +103,10 @@ public final class KeyboardDictation {
             blocker = .fullAccessOff
         } else if !appGroup.isUsable {
             blocker = .appGroupUnavailable(appGroup.detail ?? appGroup.availability.rawValue)
-        } else if !credentials.loadConfig().hasASRKey {
+        } else if !credentials.loadConfig().hasAnyTranscriptionKey {
             blocker = .notProvisioned
+        } else {
+            hasProvisionedKey = true
         }
 
         writeKeyboardDiagnostics()
@@ -99,11 +114,12 @@ public final class KeyboardDictation {
 
         DarwinNotification.envelopeUpdated.observe { [weak self] in
             Task { @MainActor in
+                self?.refreshProvisionedCache()
                 self?.refreshFromHost()
             }
         }
 
-        let t = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshFromHost()
             }
@@ -112,9 +128,16 @@ public final class KeyboardDictation {
         self.pollTimer = t
     }
 
+    private func refreshProvisionedCache() {
+        hasProvisionedKey = credentials.loadConfig().hasAnyTranscriptionKey
+        if hasFullAccess && appGroupProbe.isUsable && hasProvisionedKey {
+            blocker = nil
+        }
+    }
+
     public func refreshFromHost() {
         memory = .current()
-        if hasFullAccess && appGroupProbe.isUsable && credentials.loadConfig().hasASRKey {
+        if hasFullAccess && appGroupProbe.isUsable && hasProvisionedKey {
             blocker = nil
         }
         guard let container else { return }
@@ -131,21 +154,54 @@ public final class KeyboardDictation {
         sessionExpiresAt = snap.sessionExpiresAt
 
         guard snap.isSessionWarm else {
+            pendingStartRequestID = nil
+            pendingStartDeadline = nil
+            processingDeadline = nil
             if !phase.isBusy { phase = .asleep }
             return
         }
 
         switch snap.phase {
         case .asleep:
+            pendingStartRequestID = nil
+            processingDeadline = nil
             phase = .asleep
         case .warmIdle:
+            if let pending = pendingStartRequestID,
+               let dl = pendingStartDeadline,
+               Date() < dl {
+                _ = pending
+                break
+            }
+            pendingStartRequestID = nil
+            pendingStartDeadline = nil
+            if case .processing = phase, let pdl = processingDeadline, Date() < pdl {
+                break
+            }
+            processingDeadline = nil
             if case .ready = phase { break }
             phase = .warmIdle
         case .recording:
+            if snap.requestID == pendingStartRequestID || pendingStartRequestID == nil {
+                pendingStartRequestID = nil
+                pendingStartDeadline = nil
+            }
+            processingDeadline = nil
             phase = .recording
         case .processing:
-            phase = .processing
+            pendingStartRequestID = nil
+            pendingStartDeadline = nil
+            if let pdl = processingDeadline, Date() >= pdl {
+                processingDeadline = nil
+                activeRequestID = nil
+                phase = .failed(message: "Processing timed out. Recording saved in app.")
+            } else {
+                phase = .processing
+            }
         case .ready:
+            pendingStartRequestID = nil
+            pendingStartDeadline = nil
+            processingDeadline = nil
             if let reqID = snap.requestID, reqID == activeRequestID,
                let text = snap.resultText, !text.isEmpty {
                 let raw = snap.rawText ?? text
@@ -158,6 +214,9 @@ public final class KeyboardDictation {
                 phase = .warmIdle
             }
         case .failed:
+            pendingStartRequestID = nil
+            pendingStartDeadline = nil
+            processingDeadline = nil
             if let reqID = snap.requestID, reqID == activeRequestID {
                 phase = .failed(message: snap.errorMessage ?? "Saved offline for retry.")
                 activeRequestID = nil
@@ -169,6 +228,9 @@ public final class KeyboardDictation {
         guard blocker == nil, isSessionWarm else { return }
         let reqID = UUID().uuidString.lowercased()
         activeRequestID = reqID
+        pendingStartRequestID = reqID
+        pendingStartDeadline = Date().addingTimeInterval(2.5)
+        processingDeadline = nil
         revisionAtStart = documentRevision()
         lastInsertedUndoInfo = nil
         phase = .recording
@@ -178,6 +240,9 @@ public final class KeyboardDictation {
 
     public func stopDictation() {
         guard let reqID = activeRequestID else { return }
+        pendingStartRequestID = nil
+        pendingStartDeadline = nil
+        processingDeadline = Date().addingTimeInterval(15.0)
         phase = .processing
         sendCommand(KeyboardCommandEnvelope(action: .stopRecording, requestID: reqID, toneID: activeToneID))
     }
@@ -185,6 +250,9 @@ public final class KeyboardDictation {
     public func cancelDictation() {
         let reqID = activeRequestID
         activeRequestID = nil
+        pendingStartRequestID = nil
+        pendingStartDeadline = nil
+        processingDeadline = nil
         phase = isSessionWarm ? .warmIdle : .asleep
         sendCommand(KeyboardCommandEnvelope(action: .cancelRecording, requestID: reqID))
     }
@@ -209,10 +277,16 @@ public final class KeyboardDictation {
 
     private func sendCommand(_ cmd: KeyboardCommandEnvelope) {
         guard let container else { return }
-        let url = container.appendingPathComponent("flow-keyboard-cmd.json", isDirectory: false)
-        if let data = try? ContractCoding.encoder.encode(cmd) {
-            try? AppGroupIO.writeAtomically(data, to: url)
+        let dir = container.appendingPathComponent("commands", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stamp = Int64(Date().timeIntervalSince1970 * 1000)
+        let url = dir.appendingPathComponent("cmd-\(stamp)-\(cmd.id).json", isDirectory: false)
+        do {
+            let data = try ContractCoding.encoder.encode(cmd)
+            try AppGroupIO.writeAtomically(data, to: url)
             DarwinNotification.recordStart.post()
+        } catch {
+            phase = .failed(message: "Could not reach Personal Flow app.")
         }
     }
 
@@ -221,7 +295,7 @@ public final class KeyboardDictation {
         let payload = KeyboardStatePayload(
             hasFullAccess: hasFullAccess,
             appGroupUsable: appGroupProbe.isUsable,
-            canReadCredentials: credentials.loadConfig().hasASRKey,
+            canReadCredentials: credentials.loadConfig().hasAnyTranscriptionKey,
             seenAt: Date(),
             memoryUsedMB: memory.physFootprintMB,
             memoryAvailableMB: memory.availableMB ?? 0

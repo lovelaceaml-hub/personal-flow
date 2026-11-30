@@ -39,6 +39,7 @@ public final class DictationCoordinator: Sendable {
     public let transcriber: OpenAITranscriber
     public let polisher: AnthropicPolisher
     public let sync: EncryptedGistSync
+    private let syncGate = SyncGate()
 
     public init(
         database: FlowDatabase,
@@ -113,19 +114,18 @@ public final class DictationCoordinator: Sendable {
             .filter { !$0.isEmpty }
             .joined(separator: " | ")
 
-        let uploadURL = await compressIfLarge(url: persistedURL)
-        defer {
-            if uploadURL != persistedURL {
-                try? FileManager.default.removeItem(at: uploadURL)
-            }
-        }
-
         let asrResult: TranscriptionResult
         do {
             if let activeStreamer {
                 do {
                     asrResult = try await activeStreamer.finish()
                 } catch let streamErr as CloudError where streamErr.code != "no_speech" || durationMS >= 1200 {
+                    let uploadURL = await compressIfLarge(url: persistedURL)
+                    defer {
+                        if uploadURL != persistedURL {
+                            try? FileManager.default.removeItem(at: uploadURL)
+                        }
+                    }
                     asrResult = try await transcriber.transcribeWithConfig(
                         audioURL: uploadURL,
                         config: config,
@@ -134,6 +134,12 @@ public final class DictationCoordinator: Sendable {
                     )
                 }
             } else {
+                let uploadURL = await compressIfLarge(url: persistedURL)
+                defer {
+                    if uploadURL != persistedURL {
+                        try? FileManager.default.removeItem(at: uploadURL)
+                    }
+                }
                 asrResult = try await transcriber.transcribeWithConfig(
                     audioURL: uploadURL,
                     config: config,
@@ -175,20 +181,26 @@ public final class DictationCoordinator: Sendable {
                     context: context,
                     config: config
                 )
-                let guardRes = TextPipeline.evaluateSemanticInvariant(
-                    rawDeterministic: shielded.text,
-                    polishedCandidate: polishOut.text
-                )
-                finalText = TextPipeline.restoreSnippets(guardRes.safeText, tokens: shielded.tokens)
-                item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
-                item.polishModel = polishOut.model
-                item.polishMS = polishOut.durationMS
-                item.semanticGuardTriggered = guardRes.triggered
-                if guardRes.triggered {
-                    item.polishSkippedReason = guardRes.reason
+                if polishOut.isTruncated {
+                    item.polishModel = polishOut.model
+                    item.polishMS = polishOut.durationMS
+                    item.polishSkippedReason = "truncated"
+                } else {
+                    let guardRes = TextPipeline.evaluateSemanticInvariant(
+                        rawDeterministic: shielded.text,
+                        polishedCandidate: polishOut.text
+                    )
+                    finalText = TextPipeline.restoreSnippets(guardRes.safeText, tokens: shielded.tokens)
+                    item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
+                    item.polishModel = polishOut.model
+                    item.polishMS = polishOut.durationMS
+                    item.semanticGuardTriggered = guardRes.triggered
+                    if guardRes.triggered {
+                        item.polishSkippedReason = guardRes.reason
+                    }
+                    polished = !guardRes.triggered
+                    usedFallbackProvider = polishOut.usedFallbackProvider
                 }
-                polished = !guardRes.triggered
-                usedFallbackProvider = polishOut.usedFallbackProvider
             } catch {
                 item.polishSkippedReason = "worker_error"
             }
@@ -209,7 +221,7 @@ public final class DictationCoordinator: Sendable {
 
         if saveToNotes {
             let noteTitle = makeNoteTitle(from: finalText)
-            try? database.upsertNote(QuickNote(title: noteTitle, body: finalText))
+            try? database.upsertNote(QuickNote(id: requestID, title: noteTitle, body: finalText))
         }
 
         triggerBackgroundSync()
@@ -318,7 +330,7 @@ public final class DictationCoordinator: Sendable {
     }
 
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
-        guard let item = database.listHistory(limit: 500).first(where: { $0.id == id }),
+        guard let item = database.historyItem(id: id),
               let rel = item.audioRelPath else {
             throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
         }
@@ -339,8 +351,11 @@ public final class DictationCoordinator: Sendable {
         guard config.hasSyncConfig else { return }
         let db = self.database
         let syncClient = self.sync
+        let gate = self.syncGate
         Task.detached(priority: .utility) {
-            _ = try? await syncClient.syncNow(database: db, config: config)
+            await gate.schedule {
+                _ = try? await syncClient.syncNow(database: db, config: config)
+            }
         }
     }
 
@@ -387,5 +402,23 @@ public final class DictationCoordinator: Sendable {
         #else
         return url
         #endif
+    }
+}
+
+private actor SyncGate {
+    private var inFlight = false
+    private var pendingRerun = false
+
+    func schedule(_ operation: @Sendable () async -> Void) async {
+        if inFlight {
+            pendingRerun = true
+            return
+        }
+        inFlight = true
+        defer { inFlight = false }
+        repeat {
+            pendingRerun = false
+            await operation()
+        } while pendingRerun
     }
 }

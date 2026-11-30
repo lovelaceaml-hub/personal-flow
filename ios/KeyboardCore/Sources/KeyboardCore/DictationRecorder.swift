@@ -148,12 +148,13 @@ public final class DictationRecorder {
             throw RecorderError.sessionFailed(error.localizedDescription)
         }
 
-        try installTap()
-        engine.prepare()
         do {
+            try installTap()
+            engine.prepare()
             try engine.start()
         } catch {
             removeTap()
+            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
             throw RecorderError.engineFailed(error.localizedDescription)
         }
         isEngineRunning = true

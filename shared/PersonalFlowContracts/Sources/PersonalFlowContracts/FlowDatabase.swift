@@ -411,6 +411,42 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    public func historyItem(id: String) -> HistoryItem? {
+        lock.withLock {
+            let rows = (try? queryRowsLocked(
+                """
+                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
+                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
+                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
+                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                FROM history_items
+                WHERE id = ?
+                LIMIT 1
+                """,
+                params: [id]
+            )) ?? []
+            return rows.first.flatMap(Self.decodeHistoryRow)
+        }
+    }
+
+    public func listRetryableHistory(limit: Int = 50) -> [HistoryItem] {
+        lock.withLock {
+            let rows = (try? queryRowsLocked(
+                """
+                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
+                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
+                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
+                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                FROM history_items
+                WHERE deleted_at IS NULL AND state = 'failed_retryable' AND audio_rel_path IS NOT NULL
+                ORDER BY created_at DESC LIMIT ?
+                """,
+                params: [limit]
+            )) ?? []
+            return rows.compactMap(Self.decodeHistoryRow)
+        }
+    }
+
     public func latestDeliveredDictation() -> HistoryItem? {
         lock.withLock {
             let rows = (try? queryRowsLocked(

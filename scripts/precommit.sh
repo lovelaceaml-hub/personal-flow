@@ -70,20 +70,29 @@ if [ -n "$IOS_SDK" ]; then
   else
     ok "extension API safety (no UIApplication.shared)"
   fi
+elif [ "${PF_SKIP_IOS:-0}" = "1" ]; then
+  ok "iphoneos SDK skipped (PF_SKIP_IOS=1)"
 else
-  ok "iphoneos SDK not present (cross-build skipped)"
+  bad "iphoneos SDK not present (required for release verification)"
 fi
 
-# 4. Plists & Xcode project lint.
+# 4. Plists & Xcode project lint (repo plists are required).
 for plist in \
   ios/PersonalFlow.xcodeproj/project.pbxproj \
   ios/Config/App-Info.plist \
   ios/Config/Keyboard-Info.plist \
-  ios/Config/Widgets-Info.plist \
-  "$HOME/Library/LaunchAgents/com.anthony.personal-flow-signer.plist"; do
-  [ -f "$plist" ] || continue
-  plutil -lint "$plist" >/dev/null 2>&1 && ok "plutil: $(basename "$plist")" || bad "plutil: $plist"
+  ios/Config/Widgets-Info.plist; do
+  if [ ! -f "$plist" ]; then
+    bad "missing required plist/project: $plist"
+  else
+    plutil -lint "$plist" >/dev/null 2>&1 && ok "plutil: $(basename "$plist")" || bad "plutil: $plist"
+  fi
 done
+if [ -f "$HOME/Library/LaunchAgents/com.anthony.personal-flow-signer.plist" ]; then
+  plutil -lint "$HOME/Library/LaunchAgents/com.anthony.personal-flow-signer.plist" >/dev/null 2>&1 \
+    && ok "plutil: com.anthony.personal-flow-signer.plist" \
+    || bad "plutil: com.anthony.personal-flow-signer.plist"
+fi
 
 echo "== precommit: $([ $FAIL -eq 0 ] && echo GREEN || echo RED) =="
 exit $FAIL

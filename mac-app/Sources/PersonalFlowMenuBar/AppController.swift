@@ -17,8 +17,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let notifier = Notifier()
     private let selectionReader = SelectionReader()
     private let pill = FlowBarPill()
+    private let soundCues = SoundCuePlayer()
+    private let editWatcher = EditLearnWatcher()
     private let hubModel: HubModel
     private let hubWindow: HubWindowController
+    private var manualToneOverrideID: String?
 
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
@@ -36,6 +39,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var captureContext = FieldContext()
     private var captureSaveToNotes = false
     private var captureStartBundleID: String?
+    private var cachedMicRouteName = "Default Microphone"
     private var commandBundleID: String?
     private var commandStartTime: Date?
     private var commandSelectionPreview = ""
@@ -66,6 +70,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         _ = try? store.prepareDirectories()
         store.pruneOlderThan(hours: 24)
         try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
+        soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
 
         buildStatusItem()
         notifier.requestAuthorization()
@@ -216,6 +221,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             tapWindowWork?.cancel()
             maxDurationWork?.cancel()
             stopPillMeter()
+            soundCues.play(.stop)
             pill.showProcessing("Transcribing…")
             finalizeRecording(requestID)
 
@@ -248,9 +254,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             captureSaveToNotes = false
             if shouldSaveNote {
                 paster.copyOnly(text: text)
-                let firstLine = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "Quick Note"
-                let title = firstLine.split(whereSeparator: { $0.isWhitespace }).prefix(6).joined(separator: " ")
-                try? database.upsertNote(QuickNote(title: title.isEmpty ? "Voice Note" : title, body: text))
                 hubModel.reloadAll()
                 pill.showToast("Saved to Quick Notes & Copied", actionTitle: "Open") { [weak self] in
                     self?.hubModel.selectedSection = .notes
@@ -265,7 +268,9 @@ final class AppController: NSObject, NSApplicationDelegate {
                     notifier.show(msg)
                     pill.showToast(msg, isError: reason == .secureInputActive)
                 } else {
+                    soundCues.play(.pasted)
                     pill.hide()
+                    watchPasteForVocabulary(pastedText: text)
                 }
             }
             _ = polished
@@ -289,6 +294,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func startRecording(_ requestID: UUID) {
+        editWatcher.cancel()
         if Permissions.microphoneUndetermined() {
             Permissions.requestMicrophone { [weak self] granted in
                 DispatchQueue.main.async {
@@ -303,6 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         captureContext = AXContextReader.captureContext(enabled: contextEnabled)
         captureStartBundleID = captureContext.bundleID.isEmpty ? nil : captureContext.bundleID
         captureStartTime = Date()
+        cachedMicRouteName = recorder.currentRouteName
         pill.updateLiveTranscript("")
 
         let streamer = coordinator.startStreamingSession(context: captureContext) { [weak self] partial in
@@ -314,11 +321,11 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         do {
             try recorder.start(requestID: requestID, url: store.url(for: requestID)) { pcmChunk in
-                guard let streamer else { return }
-                Task { await streamer.appendPCM16_16kHz(pcmChunk) }
+                streamer?.enqueuePCM16_16kHz(pcmChunk)
             }
             startPillMeter(isCommand: false)
             updateRecordingPill(isHandsFree: false)
+            soundCues.play(.start)
         } catch {
             activeStreamer?.cancel()
             activeStreamer = nil
@@ -347,6 +354,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let streamer = activeStreamer
         activeStreamer = nil
 
+        let toneOverride = manualToneOverrideID
+
         inFlight = Task { [weak self] in
             guard let self else { return }
             do {
@@ -356,6 +365,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     source: .macDictation,
                     durationMS: max(200, durationMS),
                     context: context,
+                    toneOverrideID: toneOverride,
                     saveToNotes: saveToNotes,
                     activeStreamer: streamer
                 )
@@ -520,8 +530,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         activeCommandStreamer = streamer
         do {
             try recorder.start(requestID: requestID, url: store.url(for: requestID)) { pcmChunk in
-                guard let streamer else { return }
-                Task { await streamer.appendPCM16_16kHz(pcmChunk) }
+                streamer?.enqueuePCM16_16kHz(pcmChunk)
             }
         } catch {
             activeCommandStreamer?.cancel()
@@ -659,12 +668,12 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func updateRecordingPill(isHandsFree: Bool) {
         let elapsed = Int(Date().timeIntervalSince(captureStartTime ?? Date()))
-        let toneName = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: nil)?.name ?? "Smart Auto"
+        let toneName = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: manualToneOverrideID)?.name ?? "Smart Auto"
         pill.showRecording(
             isHandsFree: isHandsFree,
             appLabel: captureContext.appName,
             toneName: toneName,
-            micName: recorder.currentRouteName,
+            micName: cachedMicRouteName,
             elapsedSeconds: elapsed,
             maxSeconds: Int(machine.timing.maxRecordingSeconds)
         )
@@ -739,6 +748,36 @@ final class AppController: NSObject, NSApplicationDelegate {
         pauseItem.target = self
         menu.addItem(pauseItem)
 
+        // Active Tone submenu
+        let toneMenu = NSMenu()
+        let autoItem = NSMenuItem(title: "Smart Auto (Per-App)", action: #selector(selectToneOverride(_:)), keyEquivalent: "")
+        autoItem.target = self
+        autoItem.representedObject = ""
+        autoItem.state = (manualToneOverrideID == nil) ? .on : .off
+        toneMenu.addItem(autoItem)
+        toneMenu.addItem(.separator())
+        for tone in database.listTones() where tone.id != "auto" {
+            let tItem = NSMenuItem(title: tone.name, action: #selector(selectToneOverride(_:)), keyEquivalent: "")
+            tItem.target = self
+            tItem.representedObject = tone.id
+            tItem.state = (manualToneOverrideID == tone.id) ? .on : .off
+            toneMenu.addItem(tItem)
+        }
+        let toneRoot = NSMenuItem(title: "Active Tone", action: nil, keyEquivalent: "")
+        toneRoot.submenu = toneMenu
+        menu.addItem(toneRoot)
+
+        soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
+        let soundItem = NSMenuItem(title: "Sound Cues", action: #selector(toggleSoundCues), keyEquivalent: "")
+        soundItem.target = self
+        soundItem.state = soundCues.isEnabled ? .on : .off
+        menu.addItem(soundItem)
+
+        let syncItem = NSMenuItem(title: "Sync Now (\(hubModel.lastSyncAt))", action: #selector(syncNowMenu), keyEquivalent: "")
+        syncItem.target = self
+        syncItem.isEnabled = vault.loadConfig().hasSyncConfig && !hubModel.isSyncing
+        menu.addItem(syncItem)
+
         menu.addItem(.separator())
 
         if case .error(let code) = machine.menuStatus {
@@ -785,6 +824,45 @@ final class AppController: NSObject, NSApplicationDelegate {
         hotkeys.isPaused.toggle()
         hubModel.hotkeysPaused = hotkeys.isPaused
         refreshMenu()
+    }
+
+    @objc private func selectToneOverride(_ sender: NSMenuItem) {
+        let id = sender.representedObject as? String ?? ""
+        manualToneOverrideID = id.isEmpty ? nil : id
+        refreshMenu()
+    }
+
+    @objc private func toggleSoundCues() {
+        let next = !database.getSettingBool("sound_cues_enabled", default: true)
+        try? database.setSettings(["sound_cues_enabled": next ? "1" : "0"])
+        soundCues.isEnabled = next
+        refreshMenu()
+    }
+
+    @objc private func syncNowMenu() {
+        Task {
+            await hubModel.syncNow()
+            refreshMenu()
+        }
+    }
+
+    private func watchPasteForVocabulary(pastedText: String) {
+        editWatcher.watchAfterPaste(pastedText: pastedText) { [weak self] wrong, correct in
+            guard let self else { return }
+            let alreadyExists = self.database.listVocabulary().contains {
+                $0.wrong.caseInsensitiveCompare(wrong) == .orderedSame
+            }
+            guard !alreadyExists else { return }
+            self.pill.showToast(
+                "Learn \"\(wrong)\" → \"\(correct)\"?",
+                actionTitle: "Learn",
+                duration: 6.0
+            ) { [weak self] in
+                guard let self else { return }
+                self.hubModel.addVocabulary(wrong: wrong, correct: correct)
+                self.pill.showToast("Added to Dictionary", duration: 1.8)
+            }
+        }
     }
 
     @objc private func retryMenu() {

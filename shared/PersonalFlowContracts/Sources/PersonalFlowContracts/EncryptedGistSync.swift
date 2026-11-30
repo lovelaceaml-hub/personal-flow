@@ -36,6 +36,19 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         self.notes = notes
         self.recentHistory = recentHistory
     }
+
+    public func contentEquals(_ other: SyncSnapshot?) -> Bool {
+        guard let other else { return false }
+        return schemaVersion == other.schemaVersion
+            && iphoneProfileExpiresAt == other.iphoneProfileExpiresAt
+            && vocabulary.sorted(by: { $0.id < $1.id }) == other.vocabulary.sorted(by: { $0.id < $1.id })
+            && snippets.sorted(by: { $0.id < $1.id }) == other.snippets.sorted(by: { $0.id < $1.id })
+            && tones.sorted(by: { $0.id < $1.id }) == other.tones.sorted(by: { $0.id < $1.id })
+            && appToneMappings.sorted(by: { $0.bundleID < $1.bundleID }) == other.appToneMappings.sorted(by: { $0.bundleID < $1.bundleID })
+            && transforms.sorted(by: { $0.id < $1.id }) == other.transforms.sorted(by: { $0.id < $1.id })
+            && notes.sorted(by: { $0.id < $1.id }) == other.notes.sorted(by: { $0.id < $1.id })
+            && recentHistory.sorted(by: { $0.id < $1.id }) == other.recentHistory.sorted(by: { $0.id < $1.id })
+    }
 }
 
 public struct EncryptedVaultEnvelope: Codable, Sendable, Equatable {
@@ -152,7 +165,7 @@ public final class EncryptedGistSync: Sendable {
         let merged = Self.merge(local: local, remote: remote)
 
         try applyMergedToDatabase(merged, database: database)
-        if merged != remote {
+        if !merged.contentEquals(remote) {
             try await pushRemote(merged, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
         }
         try? database.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date())])

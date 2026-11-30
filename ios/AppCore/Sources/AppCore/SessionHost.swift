@@ -101,6 +101,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         pathMonitor.start(queue: DispatchQueue.global(qos: .utility))
 
         writeSessionSnapshot(phase: .asleep)
+        Task { await Self.endAllActivities() }
 
         if config.hasSyncConfig {
             Task { await syncNow() }
@@ -244,30 +245,39 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private func handleKeyboardCommandFile() {
         guard let container = AppGroup.containerURL() else { return }
-        let url = container.appendingPathComponent("flow-keyboard-cmd.json", isDirectory: false)
-        guard let data = try? Data(contentsOf: url),
-              let cmd = try? ContractCoding.decoder.decode(KeyboardCommandEnvelope.self, from: data) else {
+        let dir = container.appendingPathComponent("commands", isDirectory: true)
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter({ $0.pathExtension == "json" })
+            .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) else {
             return
         }
-        if cmd.id == lastProcessedCommandID { return }
-        lastProcessedCommandID = cmd.id
+        for fileURL in files {
+            let data = try? Data(contentsOf: fileURL)
+            try? FileManager.default.removeItem(at: fileURL)
+            guard let data,
+                  let cmd = try? ContractCoding.decoder.decode(KeyboardCommandEnvelope.self, from: data) else {
+                continue
+            }
+            if cmd.id == lastProcessedCommandID { continue }
+            lastProcessedCommandID = cmd.id
 
-        if let toneID = cmd.toneID, !toneID.isEmpty {
-            activeToneID = toneID
-        }
+            if let toneID = cmd.toneID, !toneID.isEmpty {
+                activeToneID = toneID
+            }
 
-        switch cmd.action {
-        case .startRecording:
-            guard let reqID = cmd.requestID else { return }
-            refreshIdleExpiry()
-            beginRecording(requestID: reqID, source: .iPhoneKeyboard, saveToNotes: false)
-        case .stopRecording:
-            guard let reqID = cmd.requestID else { return }
-            finishRecording(requestID: reqID)
-        case .cancelRecording:
-            cancelRecording()
-        case .setTone:
-            writeSessionSnapshot(phase: isSessionWarm ? .warmIdle : .asleep)
+            switch cmd.action {
+            case .startRecording:
+                guard let reqID = cmd.requestID else { continue }
+                refreshIdleExpiry()
+                beginRecording(requestID: reqID, source: .iPhoneKeyboard, saveToNotes: false)
+            case .stopRecording:
+                guard let reqID = cmd.requestID else { continue }
+                finishRecording(requestID: reqID)
+            case .cancelRecording:
+                cancelRecording()
+            case .setTone:
+                writeSessionSnapshot(phase: isSessionWarm ? .warmIdle : .asleep)
+            }
         }
     }
 
@@ -294,8 +304,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                 try recorder.startEngine()
             }
             try recorder.beginRecording(to: audioURL) { pcmChunk in
-                guard let streamer else { return }
-                Task { await streamer.appendPCM16_16kHz(pcmChunk) }
+                streamer?.enqueuePCM16_16kHz(pcmChunk)
             }
         } catch {
             activeStreamer?.cancel()
@@ -387,7 +396,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     public func applyQRCode(_ qrString: String) throws {
         let payload = try QRProvisioningPayload.decode(from: qrString)
-        let next = payload.applying(to: vault.loadConfig())
+        let current = try vault.loadConfigOrThrow()
+        let next = payload.applying(to: current)
         try vault.saveConfig(next)
         reloadAll()
         statusMessage = "Provisioned from Mac! Syncing your library…"
@@ -412,7 +422,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     public func retryOfflinePending() async {
-        let failed = database.listHistory(limit: 20).filter { $0.state == .failedRetryable && $0.audioRelPath != nil }
+        let failed = database.listRetryableHistory(limit: 50)
         for item in failed {
             _ = try? await coordinator.retryFailedItem(id: item.id)
         }
@@ -494,7 +504,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             elapsedSeconds: elapsed,
             expiresAt: sessionExpiresAt ?? Date().addingTimeInterval(3600)
         )
-        let content = ActivityContent(state: state, staleDate: nil)
+        let content = ActivityContent(state: state, staleDate: sessionExpiresAt)
         if let existing = liveActivity ?? Activity<FlowActivityAttributes>.activities.first {
             liveActivity = existing
             let targetID = existing.id
