@@ -24,7 +24,7 @@ final class SelectionReader {
     /// How long to let another process think before giving up on the Accessibility read.
     private static let axMessagingTimeout: Float = 0.5
 
-    private var pollWork: DispatchWorkItem?
+    private var pollWork: Task<Void, Never>?
     /// Set while a ⌘C fallback is in flight. `cancel()` stops us CARING about the answer;
     /// it must never stop us putting his clipboard back.
     private var abandoned = false
@@ -151,9 +151,11 @@ final class SelectionReader {
             completion(copied)
         }
 
-        func poll() {
-            let work = DispatchWorkItem { MainActor.assumeIsolated { [weak self] in
-                guard let self else { return }
+        pollWork = Task { @MainActor [weak self] in
+            let interval = UInt64(max(0, SelectionCapturePolicy.copyFallbackPollInterval) * 1_000_000_000)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: interval)
+                guard !Task.isCancelled, let self else { return }
                 if NSPasteboard.general.changeCount != before {
                     let copied = NSPasteboard.general.string(forType: .string)
                     FlowLog.event("command.selection_via_copy")
@@ -169,35 +171,25 @@ final class SelectionReader {
                     self.watchForLateCopy(saved: saved, before: before)
                     return
                 }
-                poll()
-            } }
-            pollWork = work
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + SelectionCapturePolicy.copyFallbackPollInterval, execute: work
-            )
+            }
         }
-        poll()
     }
 
     /// A ⌘C we had given up on can still land. If it does, the selection is now sitting on
     /// Anthony's clipboard and his own item is gone — so keep looking, and put it back.
     private func watchForLateCopy(saved: PasteboardSnapshot, before: Int) {
         let until = Date().addingTimeInterval(SelectionCapturePolicy.copyFallbackLateGrace)
-        func look() {
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + SelectionCapturePolicy.copyFallbackPollInterval
-            ) {
-                MainActor.assumeIsolated {
-                    if NSPasteboard.general.changeCount != before {
-                        PasteboardIO.write(saved, to: NSPasteboard.general)
-                        FlowLog.event("command.late_copy_restored")
-                        return
-                    }
-                    if Date() < until { look() }
+        Task { @MainActor in
+            let interval = UInt64(max(0, SelectionCapturePolicy.copyFallbackPollInterval) * 1_000_000_000)
+            while Date() < until {
+                try? await Task.sleep(nanoseconds: interval)
+                if NSPasteboard.general.changeCount != before {
+                    PasteboardIO.write(saved, to: NSPasteboard.general)
+                    FlowLog.event("command.late_copy_restored")
+                    return
                 }
             }
         }
-        look()
     }
 
     /// Needs Accessibility, like the ⌘V in `Paster`. Posted to the HID tap so it reaches

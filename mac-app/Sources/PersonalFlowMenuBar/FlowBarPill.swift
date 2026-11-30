@@ -239,7 +239,7 @@ private struct WaveformBars: View {
 final class FlowBarPill {
     private let model = FlowPillModel()
     private var panel: NSPanel?
-    private var hideWork: DispatchWorkItem?
+    private var hideWork: Task<Void, Never>?
 
     var onStop: (() -> Void)? {
         get { model.onStop }
@@ -314,11 +314,11 @@ final class FlowBarPill {
         model.mode = .toast(message: message, actionTitle: actionTitle, isError: isError)
         presentPanel()
 
-        let work = DispatchWorkItem { [weak self] in
+        hideWork = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, duration) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
             self?.hide()
         }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     func hide() {

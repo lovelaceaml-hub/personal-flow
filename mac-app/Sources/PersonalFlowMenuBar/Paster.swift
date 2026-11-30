@@ -123,7 +123,8 @@ final class Paster {
 
         // Give the target app a moment to actually read the pasteboard before putting the
         // old contents back; restoring instantly can beat it to the draw.
-        DispatchQueue.main.asyncAfter(deadline: .now() + ClipboardRestorePolicy.restoreDelay) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, ClipboardRestorePolicy.restoreDelay) * 1_000_000_000))
             guard let self, self.restoreGeneration == generation else { return }  // superseded
             self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
@@ -165,7 +166,8 @@ final class Paster {
             down.post(tap: .cghidEventTap)
             up.post(tap: .cghidEventTap)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 80_000_000)
             self?.put(text: rawText, requestID: requestID, paste: true)
         }
     }

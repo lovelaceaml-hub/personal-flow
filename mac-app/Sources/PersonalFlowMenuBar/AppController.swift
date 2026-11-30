@@ -26,10 +26,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
     private var pillMeterTimer: Timer?
-    private var tapWindowWork: DispatchWorkItem?
-    private var maxDurationWork: DispatchWorkItem?
-    private var commandMaxDurationWork: DispatchWorkItem?
-    private var holdTimerWork: DispatchWorkItem?
+    private var tapWindowWork: Task<Void, Never>?
+    private var maxDurationWork: Task<Void, Never>?
+    private var commandMaxDurationWork: Task<Void, Never>?
+    private var holdTimerWork: Task<Void, Never>?
     private var inFlight: Task<Void, Never>?
     private var commandInFlight: Task<Void, Never>?
     private var activeStreamer: OpenAIRealtimeStreamer?
@@ -195,13 +195,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         guard !machine.isBusy, !commandMachine.isBusy else { return }
         captureSaveToNotes = true
         send(.hotkeyDown(at: now()))
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self else { return }
             self.send(.hotkeyUp(at: self.now()))
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                guard let self else { return }
-                self.send(.hotkeyDown(at: self.now()))
-            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            self.send(.hotkeyDown(at: self.now()))
         }
     }
 
@@ -712,11 +711,15 @@ final class AppController: NSObject, NSApplicationDelegate {
         )
     }
 
-    private func schedule(at deadline: Timestamp, block: @escaping @MainActor () -> Void) -> DispatchWorkItem {
+    private func schedule(at deadline: Timestamp, block: @escaping @MainActor () -> Void) -> Task<Void, Never> {
         let delay = max(0, deadline - now())
-        let work = DispatchWorkItem(block: block)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
-        return work
+        return Task { @MainActor in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard !Task.isCancelled else { return }
+            block()
+        }
     }
 
     // MARK: - Permissions

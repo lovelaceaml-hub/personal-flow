@@ -32,7 +32,7 @@ public struct KeyboardRootView: View {
     @State private var backspaceTicks = 0
     @State private var isTrackpadActive = false
     @State private var lastTrackpadStep = 0
-    @State private var undoHideWork: DispatchWorkItem?
+    @State private var undoHideWork: Task<Void, Never>?
     @State private var suggestions: [String] = []
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
@@ -678,11 +678,11 @@ public struct KeyboardRootView: View {
         recomputeAutomaticShift()
 
         undoHideWork?.cancel()
-        let work = DispatchWorkItem {
+        undoHideWork = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled else { return }
             dictation.clearUndoBanner()
         }
-        undoHideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: work)
     }
 
     private func replaceLastInserted(count: Int, with replacement: String) {
