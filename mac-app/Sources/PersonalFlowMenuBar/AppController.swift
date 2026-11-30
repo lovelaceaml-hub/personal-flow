@@ -775,7 +775,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         let syncItem = NSMenuItem(title: "Sync Now (\(hubModel.lastSyncAt))", action: #selector(syncNowMenu), keyEquivalent: "")
         syncItem.target = self
-        syncItem.isEnabled = vault.loadConfig().hasSyncConfig && !hubModel.isSyncing
+        syncItem.isEnabled = hubModel.config.hasSyncConfig && !hubModel.isSyncing
         menu.addItem(syncItem)
 
         menu.addItem(.separator())

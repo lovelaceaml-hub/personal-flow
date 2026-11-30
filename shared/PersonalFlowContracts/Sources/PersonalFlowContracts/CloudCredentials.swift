@@ -267,6 +267,8 @@ public final class KeychainVault: @unchecked Sendable {
     private let account: String
     private let accessGroup: String?
     private let lock = NSLock()
+    private var cachedConfig: CloudConfig?
+    private var hasLoadedCache = false
 
     public init(
         backend: KeychainBackend = SystemKeychainBackend(),
@@ -297,26 +299,58 @@ public final class KeychainVault: @unchecked Sendable {
     public func loadConfigOrThrow() throws -> CloudConfig {
         try lock.withLock {
             guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
-                return CloudConfig()
+                let empty = CloudConfig()
+                cachedConfig = empty
+                hasLoadedCache = true
+                return empty
             }
-            return try JSONDecoder().decode(CloudConfig.self, from: data)
+            let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
+            cachedConfig = decoded
+            hasLoadedCache = true
+            return decoded
         }
     }
 
     public func loadConfig() -> CloudConfig {
-        (try? loadConfigOrThrow()) ?? CloudConfig()
+        lock.withLock {
+            if hasLoadedCache, let cachedConfig {
+                return cachedConfig
+            }
+            do {
+                guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
+                    let empty = CloudConfig()
+                    cachedConfig = empty
+                    hasLoadedCache = true
+                    return empty
+                }
+                let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
+                cachedConfig = decoded
+                hasLoadedCache = true
+                return decoded
+            } catch {
+                // Cache empty for this session so Keychain ACL denials never trigger an endless prompt loop.
+                let empty = CloudConfig()
+                cachedConfig = empty
+                hasLoadedCache = true
+                return empty
+            }
+        }
     }
 
     public func saveConfig(_ config: CloudConfig) throws {
         let data = try JSONEncoder().encode(config)
         try lock.withLock {
             try backend.writeData(data, service: service, account: account, accessGroup: accessGroup)
+            cachedConfig = config
+            hasLoadedCache = true
         }
     }
 
     public func clear() throws {
         try lock.withLock {
             try backend.deleteData(service: service, account: account, accessGroup: accessGroup)
+            cachedConfig = nil
+            hasLoadedCache = true
         }
     }
 }
