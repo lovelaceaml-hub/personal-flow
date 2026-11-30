@@ -7,18 +7,17 @@
 3. Open **Settings** in the Personal Flow Hub:
    - If `Fn` / Globe opens the Emoji picker, click the 1-click **Set Fn to Do Nothing** button in Home or Settings.
    - Use the **Pause Hotkeys** toggle in the menu bar or Hub anytime you want Wispr Flow to handle hotkeys without conflict.
-   - Optionally paste your `ANTHROPIC_API_KEY` in Settings (OpenAI key and Encrypted Gist sync are already provisioned in Keychain).
+   - Deepgram Nova-3, Groq Turbo, OpenAI, and Encrypted Gist sync keys are stored in macOS Keychain (`com.anthony.personalflow.cloud`) and editable in **Settings**.
 
 ## 2. iPhone Setup (Free Apple ID Personal Team)
 
-1. Ensure Xcode's iOS 26.5 platform component is installed (`Xcode > Settings > Components`, or `xcodebuild -downloadPlatform iOS`).
-2. Unlock your iPhone and connect it to the same Wi-Fi network or via USB.
-3. Click **Refresh iPhone Now** in Mac Settings (or run `bash scripts/resign-iphone.sh --force`).
-4. On iPhone:
+1. Unlock your iPhone and connect it on the same Wi-Fi network or via USB.
+2. Click **Refresh iPhone Now** in Mac Settings (or run `bash scripts/resign-iphone.sh --force`).
+3. On iPhone:
    - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
-   - Open **Personal Flow**, tap **Scan Setup QR**, and scan the QR code shown in Mac Settings.
+   - Open **Personal Flow**, tap **Scan Mac Setup QR Code** in **Settings**, and scan the QR code shown in Mac Settings.
    - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
-5. Optional convenience: bind your iPhone **Action Button** or **Control Center** control to **Start Flow** so you can start a 1-hour warm Flow Session from anywhere.
+4. Switch to the **Personal Flow** keyboard in any app and tap the mic button directly (no screen switching or warm session needed).
 
 ## 3. Automated 7-Day Renewal
 
