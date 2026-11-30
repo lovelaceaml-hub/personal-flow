@@ -419,7 +419,18 @@ public enum TextPipeline {
         var terms: [String] = []
         for entry in entries where entry.deletedAt == nil {
             let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !c.isEmpty && !seen.contains(c) {
+            guard !c.isEmpty,
+                  !c.contains("\n"),
+                  !c.contains("\r"),
+                  c.count <= 40,
+                  c.split(whereSeparator: { $0.isWhitespace }).count <= 4 else {
+                continue
+            }
+            let lower = c.lowercased()
+            guard !lower.contains("http://"), !lower.contains("https://") else {
+                continue
+            }
+            if !seen.contains(c) {
                 seen.insert(c)
                 terms.append(c)
                 if terms.count >= limit { break }

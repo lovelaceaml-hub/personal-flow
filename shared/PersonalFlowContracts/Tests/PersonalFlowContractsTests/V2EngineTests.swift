@@ -585,4 +585,17 @@ struct V2EngineTests {
         #expect(TextPipeline.shouldSkipPolish("Sounds good to me.", tone: casual) == "already_clean")
         #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: email) == nil)
     }
+
+    @Test("vocabularyHint excludes URLs, multiline snippets, and long sentences")
+    func vocabularyHintFiltersSnippets() {
+        let entries = [
+            VocabEntry(wrong: "anthony", correct: "Anthony Lovelace"),
+            VocabEntry(wrong: "ref", correct: "Use my referral link https://wisprflow.ai/r/TEST"),
+            VocabEntry(wrong: "addr", correct: "175 E. Reno Ave\nLas Vegas NV 89119"),
+            VocabEntry(wrong: "long", correct: "Organize these unstructured thoughts into a clear bulleted action plan"),
+            VocabEntry(wrong: "lv", correct: "LV Zion")
+        ]
+        let hint = TextPipeline.vocabularyHint(entries)
+        #expect(hint == "Anthony Lovelace, LV Zion")
+    }
 }
