@@ -18,9 +18,10 @@ Personal Flow v2 is built, verified, and installed on the MacBook Pro as `/Appli
 - `mac-app`: 134/134 tests passing
 - `ios/KeyboardCore`: 78/78 tests passing
 - `ios/AppCore`: 14/14 tests passing
-- `arm64-apple-ios26.0` cross-builds (`PersonalFlowContracts`, `KeyboardCore`, `AppCore`) and target typechecks (`PersonalFlowApp.swift`, `KeyboardViewController.swift`, `PersonalFlowWidgets.swift`) against `iPhoneOS26.5.sdk`: passed with zero extension-API violations
+- `arm64-apple-ios26.0` cross-builds (`PersonalFlowContracts`, `KeyboardCore`, `AppCore`), target typechecks, and full 3-target `.xcodeproj` build (`PersonalFlow`, `PersonalFlowKeyboard`, `PersonalFlowWidgets`) against `iPhoneOS26.5.sdk` (iOS 26.5 runtime installed in Xcode): passed (`** BUILD SUCCEEDED **`) with zero extension-API violations
+- Imported 25 Personal Dictionary entries from Wispr Flow (`scripts/import-wispr-dictionary.py`, read-only) and set `AppleFnUsageType = 0` so holding `Fn` never triggers Emoji
 - Live Realtime streaming benchmark: `SYNTHETIC-short.wav` completed in `785` ms post-release (`780` ms streaming ASR + `0` ms Smart Clean bypass); `SYNTHETIC-medium.wav` completed in `1847` ms post-release (`741` ms streaming ASR + `1093` ms pre-warmed `gpt-4.1-mini`)
-- Live iPhone device install: pending Xcode iOS 26.5 platform component download and unlocked iPhone on Wi-Fi or USB
+- Live iPhone device install: Xcode iOS 26.5 runtime is installed and ready; awaiting unlocked `Anthony's iPhone` on Wi-Fi or USB for 1-click install via **Refresh iPhone Now**
 
 ## Remaining User Actions
 

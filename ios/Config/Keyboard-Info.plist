@@ -17,7 +17,7 @@
 	<key>CFBundleDisplayName</key>
 	<string>Personal Flow</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2</string>
+	<string>2.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<!-- Phase 3B: the keyboard records on its own now, so the purpose string has to be in
