@@ -106,6 +106,23 @@ public final class DictationRecorder {
     /// another app taking the mic) stops the engine without telling `isEngineRunning`.
     public var isEngineLive: Bool { isEngineRunning && engine.isRunning }
 
+    /// Loudest sample (0...1) in the last finished recording. Near zero means the mic
+    /// delivered silence, and nothing should be sent to a transcriber (which would invent
+    /// text from a vocabulary prompt rather than return nothing).
+    public private(set) var lastRecordingPeak: Float = 0
+
+    private var installedFormat: (rate: Double, channels: AVAudioChannelCount)?
+
+    /// Rebuilds the tap if the input route changed since it was installed (AirPods,
+    /// another app's audio session, a call). A stale tap records perfect silence.
+    public func refreshTapIfRouteChanged() {
+        guard isEngineLive, !isRecording, let installed = installedFormat else { return }
+        let now = engine.inputNode.inputFormat(forBus: 0)
+        if now.sampleRate != installed.rate || now.channelCount != installed.channels {
+            handleRouteChange()
+        }
+    }
+
     /// Brings a stopped engine back. Safe to call when it is already live.
     public func restartEngineIfNeeded() throws {
         if isEngineLive { return }
@@ -221,6 +238,7 @@ public final class DictationRecorder {
             writerBox.current?.append(buffer)
         }
         tapInstalled = true
+        installedFormat = (format.sampleRate, format.channelCount)
     }
 
     /// Holds the writer for the realtime thread. A plain property on this @MainActor class
@@ -295,6 +313,7 @@ public final class DictationRecorder {
         // end of the sentence. Found by the Phase 3 review.
         writerBox.current = nil
         let summary = writer.close()
+        lastRecordingPeak = writer.maxPeak
         self.writer = nil
         return summary
     }
@@ -355,6 +374,7 @@ private final class RecordingWriter: @unchecked Sendable {
 
     private var framesWritten: AVAudioFramePosition = 0
     private var currentLevel: Float = 0
+    private var peakSeen: Float = 0
     private var closed = false
 
     init(url: URL, sourceFormat: AVAudioFormat, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
@@ -392,13 +412,17 @@ private final class RecordingWriter: @unchecked Sendable {
         lock.withLock { currentLevel }
     }
 
+    var maxPeak: Float {
+        lock.withLock { peakSeen }
+    }
+
     /// Called on the realtime audio thread.
     func append(_ buffer: AVAudioPCMBuffer) {
         guard let copy = buffer.deepCopy() else { return }
         if let channel = copy.floatChannelData?[0] {
             var peak: Float = 0
             for index in 0..<Int(copy.frameLength) { peak = max(peak, abs(channel[index])) }
-            lock.withLock { currentLevel = peak }
+            lock.withLock { currentLevel = peak; peakSeen = max(peakSeen, peak) }
         }
         queue.async { [weak self] in self?.convertAndWrite(copy) }
     }

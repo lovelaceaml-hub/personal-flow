@@ -65,6 +65,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
 
     public static let maxRecordingSeconds: Double = 1200 // 20 minutes
+    /// Peak sample below this (about -40 dBFS) for a whole recording is treated as silence.
+    static let silencePeakThreshold: Float = 0.01
 
     public override init() {
         let db = (try? FlowDatabase.defaultDatabase()) ?? (try! FlowDatabase(rootDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("pf-ios-fallback")))
@@ -98,6 +100,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
             Task { @MainActor in self?.recoverWarmEngine() }
+        }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isSessionWarm, self.activity == .idle else { return }
+                self.recorder.refreshTapIfRouteChanged()
+            }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.recoverWarmEngine() }
@@ -326,6 +334,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             // Never re-set the category on a live session: changing options while in the
             // background is what iOS rejects with '!int' (OSStatus 560557684).
             try recorder.restartEngineIfNeeded()
+            recorder.refreshTapIfRouteChanged()
             try recorder.beginRecording(to: audioURL) { pcmChunk in
                 streamer?.enqueuePCM16_16kHz(pcmChunk)
             }
@@ -364,6 +373,25 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
         let summary = recorder.finishRecording()
         let durationMS = max(200, Int((summary?.seconds ?? recordedSeconds) * 1000))
+
+        // Silence guard: if the mic delivered no audio, or only near-silence, paste nothing.
+        // Sending silence on to a transcriber is how invented sentences get pasted.
+        let capturedSeconds = summary?.seconds ?? 0
+        if capturedSeconds < 0.3 || recorder.lastRecordingPeak < Self.silencePeakThreshold {
+            activeStreamer?.cancel()
+            activeStreamer = nil
+            activeRequestID = nil
+            livePartialTranscript = ""
+            try? FileManager.default.removeItem(at: audioURL)
+            activity = .idle
+            let message = capturedSeconds < 0.3
+                ? "The mic didn't pick up any audio. Nothing was pasted. If this repeats, tap Stop Flow, then Start Flow."
+                : "Didn't hear any speech. Nothing was pasted."
+            lastError = message
+            writeSessionSnapshot(phase: .failed, requestID: requestID, errorMessage: message)
+            Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
+            return
+        }
 
         activity = .processing
         writeSessionSnapshot(phase: .processing, requestID: requestID)

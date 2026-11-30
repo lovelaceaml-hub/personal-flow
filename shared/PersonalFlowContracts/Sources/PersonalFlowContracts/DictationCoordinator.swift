@@ -132,7 +132,9 @@ public final class DictationCoordinator: Sendable {
             if let activeStreamer {
                 do {
                     asrResult = try await activeStreamer.finish()
-                } catch let streamErr as CloudError where streamErr.code != "no_speech" || durationMS >= 1200 {
+                } catch let streamErr as CloudError where streamErr.code != "no_speech" {
+                    // The live stream heard nothing: trust it. Re-sending silence to a REST
+                    // transcriber with a vocabulary prompt makes it invent a sentence.
                     let uploadURL = await compressIfLarge(url: persistedURL)
                     defer {
                         if uploadURL != persistedURL {
