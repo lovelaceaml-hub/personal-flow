@@ -60,7 +60,7 @@ public final class DictationRecorder {
         /// session, so routing to the speaker and allowing a Bluetooth headset is right.
         public static let app = SessionPolicy(
             category: .playAndRecord, mode: .measurement,
-            options: [.allowBluetoothHFP, .defaultToSpeaker]
+            options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers]
         )
 
         /// The keyboard: duck whatever is playing, capture, and get out of the way.

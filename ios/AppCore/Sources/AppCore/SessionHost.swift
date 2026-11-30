@@ -237,7 +237,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         activity = .idle
         inputLevel = 0
         recordedSeconds = 0
-        try? activateWarmAudioSession(ducking: false)
         writeSessionSnapshot(phase: isSessionWarm ? .warmIdle : .asleep)
         Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
         _ = reqID
@@ -292,15 +291,19 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
         let streamer = coordinator.startStreamingSession { [weak self] partial in
             Task { @MainActor in
-                self?.livePartialTranscript = partial
+                guard let self else { return }
+                self.livePartialTranscript = partial
+                if self.activeRequestID == requestID {
+                    self.writeSessionSnapshot(phase: .recording, requestID: requestID)
+                }
             }
         }
         activeStreamer = streamer
 
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
         do {
-            try activateWarmAudioSession(ducking: true)
             if !recorder.isEngineRunning {
+                try activateWarmAudioSession(ducking: false)
                 try recorder.startEngine()
             }
             try recorder.beginRecording(to: audioURL) { pcmChunk in
@@ -329,7 +332,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
         let summary = recorder.finishRecording()
         let durationMS = max(200, Int((summary?.seconds ?? recordedSeconds) * 1000))
-        try? activateWarmAudioSession(ducking: false)
 
         activity = .processing
         writeSessionSnapshot(phase: .processing, requestID: requestID)
