@@ -361,18 +361,31 @@ public final class DictationCoordinator: Sendable {
 
     // MARK: - Helpers
 
-    private func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {
+    func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {
         let ext = sourceURL.pathExtension.isEmpty ? "wav" : sourceURL.pathExtension.lowercased()
         let filename = "\(requestID).\(ext)"
         let dest = database.recordingsDirectory.appendingPathComponent(filename)
-        if sourceURL.standardizedFileURL != dest.standardizedFileURL {
-            if FileManager.default.fileExists(atPath: dest.path) {
-                try FileManager.default.removeItem(at: dest)
-            }
-            try FileManager.default.copyItem(at: sourceURL, to: dest)
+        if Self.isSameFile(sourceURL, dest) {
+            database.hardenFile(sourceURL)
+            return sourceURL.lastPathComponent
         }
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.copyItem(at: sourceURL, to: dest)
         database.hardenFile(dest)
         return filename
+    }
+
+    private static func isSameFile(_ a: URL, _ b: URL) -> Bool {
+        if a.standardizedFileURL == b.standardizedFileURL {
+            return true
+        }
+        guard let aID = try? a.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject,
+              let bID = try? b.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject else {
+            return false
+        }
+        return aID.isEqual(bID)
     }
 
     private func makeNoteTitle(from text: String) -> String {

@@ -491,4 +491,26 @@ struct V2EngineTests {
         #expect(db.listNotes().first?.id == "req-note-1")
         #expect(db.historyItem(id: "req-note-1") != nil)
     }
+
+    @Test("persistAudioToDatabaseFolder does not delete source on case-insensitive APFS")
+    func persistAudioDoesNotSelfDeleteOnCaseInsensitiveFS() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-case-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
+        let coordinator = DictationCoordinator(database: db, vault: vault)
+
+        let id = UUID()
+        let wavURL = db.recordingsDirectory.appendingPathComponent("\(id.uuidString.uppercased()).wav")
+        let payload = Data("RIFF-keep-me".utf8)
+        try payload.write(to: wavURL)
+
+        let rel = try coordinator.persistAudioToDatabaseFolder(
+            requestID: id.uuidString.lowercased(),
+            sourceURL: wavURL
+        )
+        let persistedURL = db.recordingsDirectory.appendingPathComponent(rel)
+        #expect(FileManager.default.fileExists(atPath: persistedURL.path))
+        #expect(try Data(contentsOf: persistedURL) == payload)
+    }
 }
