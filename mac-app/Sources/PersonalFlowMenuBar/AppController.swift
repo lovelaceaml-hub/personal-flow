@@ -1,65 +1,97 @@
 import AppKit
+import PersonalFlowContracts
 import PersonalFlowCore
 
-/// The thin shell: it owns the OS objects, feeds events into `DictationStateMachine`, and
-/// carries out the effects the machine returns. It contains no dictation rules of its own —
-/// every decision worth arguing about lives in `PersonalFlowCore`, where `swift test` can
-/// reach it.
-///
-/// AppKit rather than SwiftUI on purpose (docs/HANDOFF.md gotcha #2: a fixed-height SwiftUI
-/// container silently truncated the Phase 0B diagnostics text to an ellipsis — a menu that
-/// quietly hides the one line explaining a failure is worse than no menu).
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate {
 
     private var machine = DictationStateMachine()
-    /// Phase 4. A separate machine, not more states in `machine` — see the type's own
-    /// comment. `FlowGate` is what stops the two from ever running at once.
     private var commandMachine = CommandStateMachine()
     private let store = RecordingStore.default()
-    private let client = DictateClient()
-    private let commandClient = CommandClient()
+    private let database: FlowDatabase
+    private let vault = KeychainVault()
+    private let coordinator: DictationCoordinator
     private let recorder = AudioRecorder()
-    private let hotkeys = HotkeyManager()
+    private let hotkeys: HotkeyManager
     private let paster = Paster()
     private let notifier = Notifier()
     private let selectionReader = SelectionReader()
-    private let pill = CommandPill()
+    private let pill = FlowBarPill()
+    private let hubModel: HubModel
+    private let hubWindow: HubWindowController
 
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
+    private var pillMeterTimer: Timer?
     private var tapWindowWork: DispatchWorkItem?
     private var maxDurationWork: DispatchWorkItem?
-    /// Command Mode's own backstop. Separate from the dictation one on purpose: a
-    /// single shared field let whichever flow armed second cancel the other's cap.
     private var commandMaxDurationWork: DispatchWorkItem?
     private var holdTimerWork: DispatchWorkItem?
     private var inFlight: Task<Void, Never>?
     private var commandInFlight: Task<Void, Never>?
-    /// What was frontmost when the recording started, so a mid-dictation app switch is
-    /// visible in the log when a paste lands somewhere surprising.
+
+    private var captureStartTime: Date?
+    private var captureContext = FieldContext()
+    private var captureSaveToNotes = false
     private var captureStartBundleID: String?
-    /// Where the selection was read from, so a rewrite is never pasted into a different app.
     private var commandBundleID: String?
+    private var commandStartTime: Date?
+    private var commandSelectionPreview = ""
+    private var capturedCommandSelection: String?
     private var loginItemMessage: String?
+
+    override init() {
+        let db = (try? FlowDatabase.defaultDatabase()) ?? (try! FlowDatabase(rootDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("pf-fallback")))
+        self.database = db
+        self.coordinator = DictationCoordinator(database: db, vault: vault)
+        let savedBindings: HotkeyBindings = {
+            if let raw = db.getSetting("hotkey_bindings"),
+               let data = raw.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode(HotkeyBindings.self, from: data) {
+                return decoded
+            }
+            return .default
+        }()
+        self.hotkeys = HotkeyManager(bindings: savedBindings)
+        self.hubModel = HubModel(coordinator: coordinator)
+        self.hubWindow = HubWindowController(model: hubModel)
+        super.init()
+    }
 
     // MARK: - Launch
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = try? store.prepareDirectories()
-        // Audio from dictations that never succeeded is kept just long enough to retry
-        // (`failed_audio_ttl_hours` = 24), then swept, so nothing accumulates on disk.
         store.pruneOlderThan(hours: 24)
+        try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
 
         buildStatusItem()
         notifier.requestAuthorization()
 
-        // Deliberately NO microphone prompt here. Firing it at launch — right behind the
-        // notifications prompt, from an agent app with no window that is not frontmost —
-        // is how macOS ends up showing neither, recording nothing, and leaving the app
-        // absent from System Settings with no way to switch it on (observed 2026-08-05).
-        // The prompt now happens where the intent is explicit: the first dictation, or
-        // clicking the Microphone line in the menu.
+        pill.onStop = { [weak self] in
+            guard let self else { return }
+            self.send(.stopRequested(at: self.now()))
+        }
+        pill.onCancel = { [weak self] in
+            guard let self else { return }
+            self.send(.escPressed(at: self.now()))
+            self.sendCommand(.escPressed(at: self.now()))
+        }
+        pill.onRunTransform = { [weak self] spec in
+            self?.runSavedTransformFromPill(spec)
+        }
+
+        hubModel.onBindingsChanged = { [weak self] newBindings in
+            self?.hotkeys.updateBindings(newBindings)
+            self?.refreshMenu()
+        }
+        hubModel.onTogglePause = { [weak self] paused in
+            self?.hotkeys.isPaused = paused
+            self?.refreshMenu()
+        }
+        hubModel.onRecordQuickNote = { [weak self] in
+            self?.startQuickNoteDictation()
+        }
 
         hotkeys.onAction = { [weak self] action, now in
             self?.handle(action, at: now)
@@ -71,12 +103,17 @@ final class AppController: NSObject, NSApplicationDelegate {
         startPermissionPolling()
         refreshMenu()
         FlowLog.event("app.launched")
+
+        if vault.loadConfig().hasSyncConfig {
+            Task { await hubModel.syncNow() }
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         recorder.discard()
         hotkeys.stop()
         permissionTimer?.invalidate()
+        pillMeterTimer?.invalidate()
         selectionReader.cancel()
         pill.hide()
     }
@@ -88,8 +125,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
         switch action {
         case .dictateDown:
-            // One microphone, one recorder. The gate is the only thing standing between
-            // "hold Right ⌘ during a command" and two flows writing the same wav.
             guard FlowGate.mayStartDictation(commandBusy: commandMachine.isBusy) else {
                 notifier.show(FlowGate.dictationBusyMessage)
                 refreshMenu()
@@ -99,12 +134,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .dictateUp:
             send(.hotkeyUp(at: timestamp))
         case .cancel:
-            // Esc cancels whichever flow is live; each machine ignores it when idle.
             send(.escPressed(at: timestamp))
             sendCommand(.escPressed(at: timestamp))
         case .pasteLast:
             send(.pasteLastRequested(at: timestamp))
-            // The same physical press cannot also become a command hold.
             sendCommand(.pasteLastFired(at: timestamp))
         case .commandDown:
             guard FlowGate.mayStartCommand(dictationBusy: machine.isBusy) else {
@@ -115,6 +148,20 @@ final class AppController: NSObject, NSApplicationDelegate {
             sendCommand(.keyDown(at: timestamp))
         case .commandUp:
             sendCommand(.keyUp(at: timestamp))
+        }
+    }
+
+    private func startQuickNoteDictation() {
+        guard !machine.isBusy, !commandMachine.isBusy else { return }
+        captureSaveToNotes = true
+        send(.hotkeyDown(at: now()))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard let self else { return }
+            self.send(.hotkeyUp(at: self.now()))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                guard let self else { return }
+                self.send(.hotkeyDown(at: self.now()))
+            }
         }
     }
 
@@ -130,14 +177,11 @@ final class AppController: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { [weak self] in self?.sendCommand(event) }
     }
 
-    /// Events produced WHILE applying effects are posted back through the main queue rather
-    /// than re-entering the machine mid-loop, so the order of effects is always the order
-    /// the machine emitted them.
     private func sendLater(_ event: DictationEvent) {
         DispatchQueue.main.async { [weak self] in self?.send(event) }
     }
 
-    // MARK: - Effects
+    // MARK: - Dictation Effects
 
     private func apply(_ effects: [DictationEffect]) {
         for effect in effects {
@@ -163,49 +207,164 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self?.send(.tapWindowExpired(requestID: requestID, at: self?.now() ?? deadline))
             }
 
-        case .modeEngaged(let requestID, let mode):
-            FlowLog.event(mode == .handsFree ? "mode.hands_free" : "mode.hold", requestID: requestID)
+        case .modeEngaged(_, let mode):
+            updateRecordingPill(isHandsFree: mode == .handsFree)
 
         case .finalizeRecording(let requestID):
+            tapWindowWork?.cancel()
+            maxDurationWork?.cancel()
+            stopPillMeter()
+            pill.showProcessing("Transcribing…")
             finalizeRecording(requestID)
 
         case .submit(let requestID):
             submit(requestID)
 
-        case .cancelInFlight(let requestID):
+        case .cancelInFlight:
             inFlight?.cancel()
             inFlight = nil
-            FlowLog.event("request.cancelled", requestID: requestID)
+            captureSaveToNotes = false
+            pill.hide()
 
         case .deleteRecording(let requestID):
-            // Named, not blanket: two flows share one recorder, and an unconditional
-            // discard let one flow's cancel stop the other's live recording.
+            if machine.currentRequestID == nil {
+                tapWindowWork?.cancel()
+                maxDurationWork?.cancel()
+                stopPillMeter()
+                pill.hide()
+            }
+            captureSaveToNotes = false
             recorder.discard(requestID: requestID)
             store.delete(requestID)
 
-        case .paste(let requestID, let text, _):
-            let decision = paster.deliver(
-                text: text, requestID: requestID, startedInBundleID: captureStartBundleID
-            )
-            if case .copyOnly(let reason) = decision.action {
-                switch reason {
-                case .secureInputActive:
-                    notifier.show("Password field detected, so nothing was pasted. Your text is on the clipboard — press ⌘V when you're ready.")
-                case .noFrontmostApplication:
-                    notifier.show("No app was in front, so your text is on the clipboard — press ⌘V where you want it.")
+        case .paste(let requestID, let text, let polished):
+            let shouldSaveNote = captureSaveToNotes || !captureContext.isEditableField
+            captureSaveToNotes = false
+            if shouldSaveNote {
+                paster.copyOnly(text: text)
+                let firstLine = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? "Quick Note"
+                let title = firstLine.split(whereSeparator: { $0.isWhitespace }).prefix(6).joined(separator: " ")
+                try? database.upsertNote(QuickNote(title: title.isEmpty ? "Voice Note" : title, body: text))
+                hubModel.reloadAll()
+                pill.showToast("Saved to Quick Notes & Copied", actionTitle: "Open") { [weak self] in
+                    self?.hubModel.selectedSection = .notes
+                    self?.hubWindow.show()
+                }
+            } else {
+                let decision = paster.deliver(text: text, requestID: requestID, startedInBundleID: captureStartBundleID)
+                if case .copyOnly(let reason) = decision.action {
+                    let msg = reason == .secureInputActive
+                        ? "Secure input active — copied to clipboard."
+                        : "Copied to clipboard."
+                    notifier.show(msg)
+                    pill.showToast(msg, isError: reason == .secureInputActive)
+                } else {
+                    pill.hide()
                 }
             }
+            _ = polished
+
+        case .replaceWithRaw(let requestID, let rawText, _):
+            paster.backtrackWithRaw(rawText: rawText, requestID: requestID)
+            pill.showToast("Switched to Raw", duration: 1.6)
 
         case .presentError(let error):
-            notifier.show("\(error.message) \(error.userAction)")
-            FlowLog.failure("dictation.failed", code: error.code, requestID: error.requestID)
+            stopPillMeter()
+            captureSaveToNotes = false
+            notifier.show(error.message)
+            pill.showToast(error.message, actionTitle: error.retryable ? "Retry" : nil, isError: true, duration: 4.0) { [weak self] in
+                guard let self else { return }
+                self.send(.retryRequested(at: self.now()))
+            }
 
         case .notify(let message):
             notifier.show(message)
         }
     }
 
-    // MARK: - Command Mode effects (Phase 4)
+    private func startRecording(_ requestID: UUID) {
+        if Permissions.microphoneUndetermined() {
+            Permissions.requestMicrophone { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    var perms = Permissions.current()
+                    perms.microphoneGranted = granted
+                    self.send(.permissionsChanged(perms, at: self.now()))
+                }
+            }
+        }
+        let contextEnabled = database.getSettingBool("context_awareness_enabled", default: true)
+        captureContext = AXContextReader.captureContext(enabled: contextEnabled)
+        captureStartBundleID = captureContext.bundleID.isEmpty ? nil : captureContext.bundleID
+        captureStartTime = Date()
+
+        do {
+            try recorder.start(requestID: requestID, url: store.url(for: requestID))
+            startPillMeter(isCommand: false)
+            updateRecordingPill(isHandsFree: false)
+        } catch {
+            stopPillMeter()
+            pill.hide()
+            sendLater(.audioFailed(requestID: requestID, error: DictationError(code: .microphoneDenied, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
+        }
+    }
+
+    private func finalizeRecording(_ requestID: UUID) {
+        switch recorder.stopAndFinalize() {
+        case .success(let session):
+            guard session.requestID == requestID else { return }
+            sendLater(.audioReady(requestID: requestID, at: now()))
+        case .failure(let error):
+            sendLater(.audioFailed(requestID: requestID, error: DictationError(code: .audioCorrupt, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
+        }
+    }
+
+    private func submit(_ requestID: UUID) {
+        inFlight?.cancel()
+        let audioURL = store.url(for: requestID)
+        let durationMS = Int((Date().timeIntervalSince(captureStartTime ?? Date())) * 1000)
+        let context = captureContext
+        let saveToNotes = captureSaveToNotes || !context.isEditableField
+
+        inFlight = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await coordinator.processRecording(
+                    requestID: requestID.uuidString.lowercased(),
+                    audioURL: audioURL,
+                    source: .macDictation,
+                    durationMS: max(200, durationMS),
+                    context: context,
+                    saveToNotes: saveToNotes
+                )
+                let response = PersonalFlowCore.DictateResponse(
+                    requestID: requestID,
+                    text: res.text,
+                    rawText: res.rawText,
+                    polished: res.polished,
+                    polishSkippedReason: res.item.polishSkippedReason.flatMap(PolishSkippedReason.init(rawValue:)),
+                    asrModel: res.item.asrModel ?? "gpt-4o-transcribe",
+                    polishModel: res.item.polishModel,
+                    timingsMS: .init(queueWait: 0, asr: res.item.asrMS, vocab: 0, polish: res.item.polishMS, total: res.item.asrMS + res.item.polishMS),
+                    historyID: 0
+                )
+                guard !Task.isCancelled else { return }
+                self.hubModel.reloadAll()
+                self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
+            } catch is CancellationError {
+                return
+            } catch let err as CloudError {
+                guard !Task.isCancelled else { return }
+                self.hubModel.reloadAll()
+                self.send(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: err.message, requestID: requestID, retryable: err.retryable, userAction: ""), at: self.now()))
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.send(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: requestID, retryable: true, userAction: ""), at: self.now()))
+            }
+        }
+    }
+
+    // MARK: - Command Mode Effects
 
     private func applyCommand(_ effects: [CommandEffect]) {
         for effect in effects {
@@ -220,13 +379,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             holdTimerWork?.cancel()
             holdTimerWork = schedule(at: deadline) { [weak self] in
                 guard let self else { return }
-                // The gate is re-checked HERE, not only when the key went down. A press is
-                // deliberately not "busy" while it might still turn out to be a tap, so
-                // Anthony can start a dictation inside that quarter-second — and this is
-                // the moment Command Mode would otherwise take the one microphone out from
-                // under it (found by review, 2026-08-06).
                 guard FlowGate.mayStartCommand(dictationBusy: self.machine.isBusy) else {
-                    self.notifier.show(FlowGate.commandBusyMessage)
                     self.sendCommand(.escPressed(at: self.now()))
                     return
                 }
@@ -238,537 +391,381 @@ final class AppController: NSObject, NSApplicationDelegate {
             holdTimerWork = nil
 
         case .captureSelection(let requestID):
-            commandBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            // Collapse the two pasteboard writers into a sequence before reading. If a
-            // dictation's restore is still pending, the ⌘C fallback would otherwise
-            // snapshot OUR text and hand that back as his clipboard.
-            paster.settlePendingRestore(requestID: requestID)
-            selectionReader.read { [weak self] outcome, source in
-                guard let self else { return }
-                // Two literal names rather than one interpolated one: `FlowLog` takes a
-                // `StaticString` precisely so nothing user-shaped can reach the log.
-                switch source {
-                case .accessibility: FlowLog.event("command.selection_ax", requestID: requestID)
-                case .copyFallback: FlowLog.event("command.selection_copy", requestID: requestID)
-                case nil: break
-                }
-                self.sendCommand(
-                    .selectionCaptured(requestID: requestID, outcome: outcome, at: self.now())
-                )
-            }
-
-        case .rememberOriginal(let requestID, let selection):
-            // The machine and the shell must not be able to disagree about what is
-            // recoverable, so the machine is told the moment the shell has it.
-            commandMachine.remember(requestID: requestID, selection: selection)
-            FlowLog.measurement(
-                "command.selection_captured", requestID: requestID, value: selection.count
-            )
+            captureSelectionForCommand(requestID)
 
         case .startRecording(let requestID):
             startCommandRecording(requestID)
 
-        case .armMaxDuration(let requestID, let deadline):
-            commandMaxDurationWork?.cancel()
-            commandMaxDurationWork = schedule(at: deadline) { [weak self] in
-                self?.sendCommand(
-                    .maxDurationReached(requestID: requestID, at: self?.now() ?? deadline)
-                )
-            }
-
         case .showPill(let state):
-            pill.show(state)
+            if state == .working {
+                pill.showProcessing("Rewriting…")
+            }
 
         case .hidePill:
             pill.hide()
-            selectionReader.cancel()
+
+        case .armMaxDuration(let requestID, let deadline):
+            commandMaxDurationWork?.cancel()
+            commandMaxDurationWork = schedule(at: deadline) { [weak self] in
+                self?.sendCommand(.maxDurationReached(requestID: requestID, at: self?.now() ?? deadline))
+            }
 
         case .finalizeRecording(let requestID):
             commandMaxDurationWork?.cancel()
-            switch recorder.stopAndFinalize() {
-            case .success:
-                sendCommandLater(.audioReady(requestID: requestID, at: now()))
-            case .failure(let error):
-                sendCommandLater(.audioFailed(
-                    requestID: requestID,
-                    error: .audioCaptureFailed(
-                        requestID: requestID,
-                        detail: (error as? LocalizedError)?.errorDescription ?? "recording failed"
-                    ),
-                    at: now()
-                ))
-            }
+            stopPillMeter()
+            pill.showProcessing("Rewriting…")
+            finalizeCommandRecording(requestID)
 
         case .submit(let requestID, let selection):
             submitCommand(requestID, selection: selection)
 
-        case .cancelInFlight(let requestID):
+        case .cancelInFlight:
             commandInFlight?.cancel()
             commandInFlight = nil
-            FlowLog.event("command.cancelled", requestID: requestID)
-            // Tell the daemon too. Dropping the connection only stops us listening; the
-            // rewrite would otherwise finish and be recorded as having replaced his text.
-            Task { [commandClient] in await commandClient.cancel(requestID: requestID) }
 
         case .deleteRecording(let requestID):
+            holdTimerWork?.cancel()
+            commandMaxDurationWork?.cancel()
+            stopPillMeter()
+            selectionReader.cancel()
+            capturedCommandSelection = nil
             recorder.discard(requestID: requestID)
             store.delete(requestID)
+            pill.hide()
+
+        case .rememberOriginal:
+            break
 
         case .pasteReplacement(let requestID, let text):
-            let action = paster.replaceSelection(
+            let selectionNow = selectionReader.currentAccessibilitySelection()
+            let outcome = paster.replaceSelection(
                 text: text,
                 requestID: requestID,
                 capturedInBundleID: commandBundleID,
-                // Read again, right now. Same app is not the same SELECTION: a command
-                // takes seconds, and highlighting something else while it works is
-                // ordinary. That other text is recorded nowhere, so replacing it would be
-                // the one unrecoverable outcome this feature has.
-                selectionNow: selectionReader.currentAccessibilitySelection(),
-                selectionAtCapture: commandMachine.lastReplaced?.text
+                selectionNow: selectionNow,
+                selectionAtCapture: capturedCommandSelection
             )
-            commandBundleID = nil
-            if case .copyOnly(let refusal) = action {
-                notifier.show(SelectionCapturePolicy.message(for: refusal))
+            capturedCommandSelection = nil
+            if case .copyOnly(let refusal) = outcome {
+                let msg: String
+                switch refusal {
+                case .secureInputActive: msg = "Secure input active — copied rewrite to clipboard."
+                case .applicationChanged: msg = "App changed — copied rewrite to clipboard."
+                case .selectionChanged: msg = "Selection changed — copied rewrite to clipboard."
+                case .noFrontmostApplication: msg = "Copied rewrite to clipboard."
+                }
+                pill.showToast(msg, isError: true, duration: 3.0)
+            } else {
+                pill.hide()
             }
 
         case .copyToClipboard(let text, let message):
             paster.copyOnly(text: text)
-            notifier.show(message)
+            pill.showToast(message, duration: 2.2)
 
         case .presentError(let error):
-            notifier.show("\(error.message) \(error.userAction)")
-            FlowLog.failure("command.failed", code: error.code, requestID: error.requestID)
+            stopPillMeter()
+            pill.showToast(error.message, isError: true, duration: 3.5)
 
         case .notify(let message):
-            notifier.show(message)
+            pill.showToast(message, duration: 2.2)
+        }
+    }
+
+    private func captureSelectionForCommand(_ requestID: UUID) {
+        commandBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        paster.settlePendingRestore(requestID: requestID)
+        selectionReader.read { [weak self] outcome, _ in
+            guard let self else { return }
+            if case .text(let text) = outcome {
+                self.capturedCommandSelection = text
+                self.commandSelectionPreview = String(text.prefix(40)).replacingOccurrences(of: "\n", with: " ")
+            }
+            self.sendCommand(.selectionCaptured(requestID: requestID, outcome: outcome, at: self.now()))
         }
     }
 
     private func startCommandRecording(_ requestID: UUID) {
-        if Permissions.microphoneUndetermined() {
-            Permissions.requestMicrophone { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.sendCommand(.permissionsChanged(Permissions.current(), at: self.now()))
-                    self.refreshMenu()
-                }
-            }
-        }
+        commandStartTime = Date()
         do {
-            try store.prepareDirectories()
             try recorder.start(requestID: requestID, url: store.url(for: requestID))
         } catch {
-            sendCommandLater(.audioFailed(
-                requestID: requestID,
-                error: .audioCaptureFailed(
-                    requestID: requestID,
-                    detail: (error as? LocalizedError)?.errorDescription ?? "could not start"
-                ),
-                at: now()
-            ))
+            sendCommandLater(.audioFailed(requestID: requestID, error: DictationError(code: .microphoneDenied, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
+            return
+        }
+
+        pill.setTransforms(database.listTransforms())
+        startPillMeter(isCommand: true)
+        pill.showCommandRecording(
+            appLabel: NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
+            selectionPreview: commandSelectionPreview,
+            elapsedSeconds: 0
+        )
+    }
+
+    private func finalizeCommandRecording(_ requestID: UUID) {
+        switch recorder.stopAndFinalize() {
+        case .success(let session):
+            guard session.requestID == requestID else { return }
+            sendCommandLater(.audioReady(requestID: requestID, at: now()))
+        case .failure(let error):
+            sendCommandLater(.audioFailed(requestID: requestID, error: DictationError(code: .audioCorrupt, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
         }
     }
 
     private func submitCommand(_ requestID: UUID, selection: String) {
-        let url = store.url(for: requestID)
-        guard let audio = try? Data(contentsOf: url), !audio.isEmpty else {
-            sendCommandLater(.requestFailed(
-                requestID: requestID,
-                error: .audioCaptureFailed(
-                    requestID: requestID, detail: "the saved recording is missing"
-                ),
-                at: now()
-            ))
-            return
-        }
-        FlowLog.measurement("command.submitted", requestID: requestID, value: audio.count)
-
         commandInFlight?.cancel()
-        commandInFlight = Task { [commandClient, weak self] in
-            let outcome = await commandClient.run(
-                CommandRequest(requestID: requestID, audioURL: url, selectionText: selection),
-                audio: audio
-            )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                switch outcome {
-                case .success(let response):
-                    self?.sendCommand(.responseReceived(
-                        requestID: requestID, response: response,
-                        at: ProcessInfo.processInfo.systemUptime
-                    ))
-                case .failure(let error):
-                    self?.sendCommand(.requestFailed(
-                        requestID: requestID, error: error,
-                        at: ProcessInfo.processInfo.systemUptime
-                    ))
+        let audioURL = store.url(for: requestID)
+        commandInFlight = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await coordinator.processCommand(
+                    requestID: requestID.uuidString.lowercased(),
+                    audioURL: audioURL,
+                    selectionText: selection,
+                    context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? "")
+                )
+                guard !Task.isCancelled else { return }
+                self.hubModel.reloadAll()
+                if res.verdict.ok {
+                    let resp = CommandResponse(
+                        requestID: requestID,
+                        rewrittenText: res.rewrittenText,
+                        instructionText: res.item.rawText,
+                        unchanged: res.unchanged,
+                        model: res.item.polishModel ?? "claude-sonnet-4-6",
+                        command: .init(slug: "adhoc", name: "Voice Edit"),
+                        timingsMS: .init(queueWait: 0, asr: res.item.asrMS, vocab: 0, command: res.item.polishMS, total: res.item.asrMS + res.item.polishMS),
+                        historyID: 0
+                    )
+                    self.sendCommand(.responseReceived(requestID: requestID, response: resp, at: self.now()))
+                } else {
+                    self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .commandRejected, message: res.verdict.message ?? "Rewrite rejected", requestID: requestID, retryable: false, userAction: ""), at: self.now()))
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: requestID, retryable: true, userAction: ""), at: self.now()))
+            }
+        }
+    }
+
+    private func runSavedTransformFromPill(_ spec: TransformSpec) {
+        guard let reqID = commandMachine.currentRequestID,
+              let selection = capturedCommandSelection else { return }
+        recorder.discard(requestID: reqID)
+        stopPillMeter()
+        pill.showProcessing("Running \(spec.name)…")
+        commandInFlight?.cancel()
+        commandInFlight = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let res = try await coordinator.processCommand(
+                    requestID: reqID.uuidString.lowercased(),
+                    selectionText: selection,
+                    transform: spec,
+                    context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? "")
+                )
+                guard !Task.isCancelled else { return }
+                self.hubModel.reloadAll()
+                if res.verdict.ok {
+                    let resp = CommandResponse(
+                        requestID: reqID,
+                        rewrittenText: res.rewrittenText,
+                        instructionText: spec.instruction,
+                        unchanged: res.unchanged,
+                        model: res.item.polishModel ?? "claude-sonnet-4-6",
+                        command: .init(slug: spec.id, name: spec.name),
+                        timingsMS: .init(queueWait: 0, asr: 0, vocab: 0, command: res.item.polishMS, total: res.item.polishMS),
+                        historyID: 0
+                    )
+                    self.sendCommand(.responseReceived(requestID: reqID, response: resp, at: self.now()))
+                } else {
+                    self.sendCommand(.requestFailed(requestID: reqID, error: DictationError(code: .commandRejected, message: res.verdict.message ?? "Transform rejected", requestID: reqID, retryable: false, userAction: ""), at: self.now()))
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.sendCommand(.requestFailed(requestID: reqID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: reqID, retryable: true, userAction: ""), at: self.now()))
+            }
+        }
+    }
+
+    // MARK: - Pill Metering & Timers
+
+    private func startPillMeter(isCommand: Bool) {
+        pillMeterTimer?.invalidate()
+        pillMeterTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.pill.pushLevel(self.recorder.currentLevel)
+                if isCommand {
+                    let elapsed = Int(Date().timeIntervalSince(self.commandStartTime ?? Date()))
+                    self.pill.showCommandRecording(
+                        appLabel: NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
+                        selectionPreview: self.commandSelectionPreview,
+                        elapsedSeconds: elapsed
+                    )
+                } else if case .recording(_, let mode, _) = self.machine.state {
+                    self.updateRecordingPill(isHandsFree: mode == .handsFree)
                 }
             }
         }
     }
 
-    private func schedule(at deadline: Timestamp, _ body: @escaping @MainActor () -> Void) -> DispatchWorkItem {
-        let work = DispatchWorkItem { MainActor.assumeIsolated { body() } }
+    private func stopPillMeter() {
+        pillMeterTimer?.invalidate()
+        pillMeterTimer = nil
+    }
+
+    private func updateRecordingPill(isHandsFree: Bool) {
+        let elapsed = Int(Date().timeIntervalSince(captureStartTime ?? Date()))
+        let toneName = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: nil)?.name ?? "Smart Auto"
+        pill.showRecording(
+            isHandsFree: isHandsFree,
+            appLabel: captureContext.appName,
+            toneName: toneName,
+            micName: recorder.currentRouteName,
+            elapsedSeconds: elapsed,
+            maxSeconds: Int(machine.timing.maxRecordingSeconds)
+        )
+    }
+
+    private func schedule(at deadline: Timestamp, block: @escaping @MainActor () -> Void) -> DispatchWorkItem {
         let delay = max(0, deadline - now())
+        let work = DispatchWorkItem(block: block)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         return work
     }
 
-    private func startRecording(_ requestID: UUID) {
-        // The natural moment to ask for the microphone: he just tried to dictate, so the
-        // prompt explains itself. Asking at launch instead is what left the app with no
-        // TCC record and no line in System Settings (2026-08-05).
-        if Permissions.microphoneUndetermined() {
-            Permissions.requestMicrophone { [weak self] _ in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    self.send(.permissionsChanged(Permissions.current(), at: self.now()))
-                    self.refreshMenu()
-                }
-            }
-        }
-
-        captureStartBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        do {
-            try store.prepareDirectories()
-            try recorder.start(requestID: requestID, url: store.url(for: requestID))
-        } catch {
-            sendLater(.audioFailed(
-                requestID: requestID,
-                error: .audioCaptureFailed(
-                    requestID: requestID,
-                    detail: (error as? LocalizedError)?.errorDescription ?? "could not start"
-                ),
-                at: now()
-            ))
-        }
-    }
-
-    private func finalizeRecording(_ requestID: UUID) {
-        tapWindowWork?.cancel()
-        maxDurationWork?.cancel()
-        switch recorder.stopAndFinalize() {
-        case .success:
-            // The wav is closed on disk. ONLY NOW may anything be POSTed.
-            sendLater(.audioReady(requestID: requestID, at: now()))
-        case .failure(let error):
-            sendLater(.audioFailed(
-                requestID: requestID,
-                error: .audioCaptureFailed(
-                    requestID: requestID,
-                    detail: (error as? LocalizedError)?.errorDescription ?? "recording failed"
-                ),
-                at: now()
-            ))
-        }
-    }
-
-    private func submit(_ requestID: UUID) {
-        let url = store.url(for: requestID)
-        guard let audio = try? Data(contentsOf: url), !audio.isEmpty else {
-            sendLater(.requestFailed(
-                requestID: requestID,
-                error: .audioCaptureFailed(requestID: requestID, detail: "the saved recording is missing"),
-                at: now()
-            ))
-            return
-        }
-        FlowLog.measurement("request.submitted", requestID: requestID, value: audio.count)
-
-        inFlight?.cancel()
-        inFlight = Task { [client, weak self] in
-            let outcome = await client.dictate(
-                DictateRequest(requestID: requestID, audioURL: url), audio: audio
-            )
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                switch outcome {
-                case .success(let response):
-                    self?.send(.responseReceived(
-                        requestID: requestID, response: response, at: ProcessInfo.processInfo.systemUptime
-                    ))
-                case .failure(let error):
-                    self?.send(.requestFailed(
-                        requestID: requestID, error: error, at: ProcessInfo.processInfo.systemUptime
-                    ))
-                }
-            }
-        }
-    }
-
     // MARK: - Permissions
 
-    /// Polling rather than a callback because macOS gives no notification when a TCC grant
-    /// changes; the menu has to stop lying within a couple of seconds of Anthony flipping
-    /// the switch in System Settings.
     private func startPermissionPolling() {
-        permissionTimer?.invalidate()
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 guard let self else { return }
                 let current = Permissions.current()
-                let changed = current != self.machine.permissions
-                self.machine.handle(.permissionsChanged(current, at: self.now()))
-                self.commandMachine.handle(.permissionsChanged(current, at: self.now()))
-                // Accessibility granted after launch: the event tap can finally be created.
+                guard current != self.machine.permissions else { return }
+                self.send(.permissionsChanged(current, at: self.now()))
+                self.sendCommand(.permissionsChanged(current, at: self.now()))
                 if current.accessibilityGranted && !self.hotkeys.isRunning {
                     self.hotkeys.start()
                 }
-                if changed { self.refreshMenu() }
+                self.refreshMenu()
             }
         }
     }
 
-    // MARK: - Menu
+    // MARK: - Menu Bar
 
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.behavior = []
+        item.button?.imagePosition = .imageOnly
         statusItem = item
-        refreshMenu()
     }
 
     private func refreshMenu() {
-        guard let statusItem else { return }
-        let status = effectiveStatus
-        applyIcon(status, to: statusItem)
-        statusItem.menu = makeMenu(for: status)
-    }
-
-    /// What the menu bar shows, across BOTH flows.
-    ///
-    /// A live Command Mode wins: it is the thing that is happening, and the dictation
-    /// machine is idle by construction while it runs (`FlowGate`). A Command Mode error
-    /// only surfaces here when dictation has nothing more urgent to say, so a failed
-    /// rewrite can never hide a missing permission.
-    private var effectiveStatus: MenuStatus {
-        let dictation = machine.menuStatus
-        if case .needsPermission = dictation { return dictation }
-        switch commandMachine.state {
-        case .capturing, .recording:
-            return .recording(.handsFree)
-        case .finalizing, .sending:
-            return .working
-        case .error(let error):
-            if case .idle = dictation { return .error(error.code) }
-            return dictation
-        case .idle, .pending:
-            return dictation
-        }
-    }
-
-    private func applyIcon(_ status: MenuStatus, to item: NSStatusItem) {
-        let (symbol, fallback, description): (String, String, String) = {
-            switch status {
-            case .idle: return ("mic", "PF", "Personal Flow: idle")
-            case .recording: return ("mic.fill", "REC", "Personal Flow: recording")
-            case .working: return ("waveform", "…", "Personal Flow: transcribing")
-            case .error: return ("exclamationmark.triangle.fill", "!", "Personal Flow: error")
-            case .needsPermission: return ("lock.fill", "!", "Personal Flow: permission needed")
-            }
-        }()
-        if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description) {
-            image.isTemplate = true
-            item.button?.image = image
-            item.button?.title = ""
-        } else {
-            item.button?.image = nil
-            item.button?.title = fallback
-        }
-        item.button?.toolTip = statusLine(status)
-    }
-
-    private func statusLine(_ status: MenuStatus) -> String {
-        // Command Mode borrows the dictation icons, but never its words: "tap Right ⌘ to
-        // send" during a command would be a straightforwardly false instruction.
-        switch commandMachine.state {
-        case .capturing: return "Command Mode — reading the selection"
-        case .recording: return "Command Mode — say what to do (release Right ⌥ to send)"
-        case .finalizing, .sending: return "Command Mode — rewriting…"
-        case .idle, .pending, .error: break
-        }
-        switch status {
-        case .idle: return "Ready — hold Right ⌘ to dictate"
-        case .recording(.hold): return "Recording — release Right ⌘ to send"
-        case .recording(.handsFree): return "Recording hands-free — tap Right ⌘ to send"
-        case .working: return "Transcribing…"
-        case .error(let code): return "Something went wrong (\(code.rawValue))"
-        case .needsPermission(.microphone): return "Microphone access needed"
-        case .needsPermission(.accessibility): return "Accessibility access needed"
-        }
-    }
-
-    private func makeMenu(for status: MenuStatus) -> NSMenu {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-
-        menu.addItem(disabledItem(statusLine(status)))
-        if let message = notifier.lastMessage {
-            menu.addItem(disabledItem(message))
-        }
-        if let loginItemMessage {
-            menu.addItem(disabledItem(loginItemMessage))
-        }
-        menu.addItem(.separator())
-
-        // Command Mode borrows the dictation icons, so the ACTION has to be chosen from the
-        // command machine, not from the icon. "Stop Dictation and Send" during a command
-        // switched on `machine.state`, found `.idle`, and did nothing at all — a dead
-        // control on the one surface whose job is to be honest (found by review).
-        if commandMachine.isBusy {
-            menu.addItem(item("Cancel Command Mode  (or press Esc)", #selector(cancelCommandFromMenu)))
-        } else {
-            switch status {
-            case .recording:
-                menu.addItem(item("Stop Dictation and Send", #selector(stopFromMenu)))
-            case .working:
-                menu.addItem(disabledItem("Working…"))
-            default:
-                menu.addItem(item("Start Dictation (hands-free)", #selector(startFromMenu)))
-            }
-        }
-
-        let pasteLast = item("Paste Last Dictation  (double-tap Right ⌥)", #selector(pasteLastFromMenu))
-        pasteLast.isEnabled = machine.lastDictation != nil
-        menu.addItem(pasteLast)
-
-        menu.addItem(disabledItem("Command Mode: hold Right ⌥, say what to do"))
-        // The recovery path for a rewrite he did not want. It COPIES rather than pastes:
-        // ⌘Z in the app he is typing in is the real undo and already works, because the
-        // rewrite arrived as an ordinary paste. A second synthesised paste into a document
-        // that has moved on is how one bad rewrite becomes two bad edits.
-        let restore = item(
-            "Copy the Text Command Mode Replaced", #selector(copyReplacedFromMenu)
-        )
-        restore.isEnabled = commandMachine.lastReplaced != nil
-        menu.addItem(restore)
-
-        if case .error = status {
-            if machine.retryableRequestID != nil {
-                menu.addItem(item("Retry Last Dictation", #selector(retryFromMenu)))
-            }
-            menu.addItem(item("Dismiss This Message", #selector(dismissErrorFromMenu)))
-        }
-
-        menu.addItem(.separator())
-        menu.addItem(item("Open History…", #selector(openHistory)))
-        menu.addItem(.separator())
-
-        // Explicit missing-permission state (PLAN.md guardrail): each line says what it is
-        // and takes him straight to the pane that fixes it.
-        let permissions = machine.permissions
-        menu.addItem(disabledItem("Permissions"))
-        let microphone = item(
-            (permissions.microphoneGranted ? "✓ " : "✗ ")
-                + "Microphone… (\(Permissions.microphoneStatusText()))",
-            #selector(openMicrophoneSettings)
-        )
-        let accessibility = item(
-            (permissions.accessibilityGranted ? "✓ " : "✗ ") + "Accessibility…", #selector(openAccessibilitySettings)
-        )
-        menu.addItem(microphone)
-        menu.addItem(accessibility)
-
-        menu.addItem(.separator())
-        let login = item(
-            "Start Personal Flow at Login (\(LoginItem.statusText))", #selector(toggleLoginItem)
-        )
-        login.state = LoginItem.isEnabled ? .on : .off
-        login.isEnabled = LoginItem.isAvailable
-        menu.addItem(login)
-
-        menu.addItem(.separator())
-        menu.addItem(item("Quit Personal Flow", #selector(quit)))
-        return menu
-    }
-
-    private func item(_ title: String, _ action: Selector) -> NSMenuItem {
-        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        menuItem.target = self
-        menuItem.isEnabled = true
-        return menuItem
-    }
-
-    private func disabledItem(_ title: String) -> NSMenuItem {
-        let menuItem = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        menuItem.isEnabled = false
-        return menuItem
-    }
-
-    // MARK: - Menu actions
-
-    /// There is no key to hold when starting from the menu, so a menu start is always the
-    /// hands-free gesture — expressed as the tap-tap the machine already understands rather
-    /// than as a second, untested way in.
-    @objc private func startFromMenu() {
-        let start = now()
-        send(.hotkeyDown(at: start))
-        send(.hotkeyUp(at: start + 0.01))
-        send(.hotkeyDown(at: start + 0.02))
-    }
-
-    @objc private func stopFromMenu() {
-        switch machine.state {
-        case .recording(_, .handsFree, _):
-            send(.hotkeyDown(at: now()))
-        case .recording(_, .hold, _):
-            // Opening the menu takes far longer than the hold threshold, so a real key-up
-            // timestamp is unambiguously a hold.
-            send(.hotkeyUp(at: now()))
-        default:
-            break
-        }
-    }
-
-    @objc private func pasteLastFromMenu() { send(.pasteLastRequested(at: now())) }
-    @objc private func retryFromMenu() { send(.retryRequested(at: now())) }
-
-    @objc private func cancelCommandFromMenu() { sendCommand(.escPressed(at: now())) }
-
-    @objc private func copyReplacedFromMenu() {
-        applyCommand(commandMachine.copyReplacedEffects())
-    }
-
-    @objc private func dismissErrorFromMenu() {
-        notifier.clear()
-        loginItemMessage = nil
-        send(.clearErrorRequested(at: now()))
-        sendCommand(.clearErrorRequested(at: now()))
-    }
-
-    @objc private func openHistory() {
-        NSWorkspace.shared.open(client.config.historyURL)
-    }
-
-    @objc private func openMicrophoneSettings() {
-        if Permissions.microphoneUndetermined() {
-            // Never asked yet: ask now, while he is looking at the menu he just clicked.
-            Permissions.requestMicrophone { [weak self] granted in
-                DispatchQueue.main.async {
-                    self?.send(.permissionsChanged(Permissions.current(), at: self?.now() ?? 0))
-                    self?.refreshMenu()
-                    if !granted { Permissions.openMicrophoneSettings() }
+        guard let item = statusItem else { return }
+        let status = commandMachine.isBusy ? .recording(.hold) : machine.menuStatus
+        if let button = item.button {
+            let symbolName: String
+            if hotkeys.isPaused {
+                symbolName = "pause.circle"
+            } else {
+                switch status {
+                case .idle: symbolName = "waveform"
+                case .recording(.hold): symbolName = "mic.fill"
+                case .recording(.handsFree): symbolName = "mic.badge.plus"
+                case .working: symbolName = "ellipsis.circle"
+                case .error: symbolName = "exclamationmark.triangle"
+                case .needsPermission: symbolName = "exclamationmark.shield"
                 }
             }
-        } else {
-            // Already answered once, so only System Settings can change it. An app that has
-            // been denied IS listed there; if it is somehow absent, the TCC record needs
-            // clearing — the notification says how.
-            Permissions.openMicrophoneSettings()
-            notifier.microphoneNeedsReset()
+            let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "Personal Flow")
+            image?.isTemplate = true
+            button.image = image
         }
+
+        let menu = NSMenu()
+        let openItem = NSMenuItem(title: "Open Personal Flow…", action: #selector(openHubWindow), keyEquivalent: "o")
+        openItem.target = self
+        menu.addItem(openItem)
+
+        let noteItem = NSMenuItem(title: "Record Quick Note", action: #selector(recordQuickNoteMenu), keyEquivalent: "n")
+        noteItem.target = self
+        menu.addItem(noteItem)
+
+        let pauseTitle = hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys (Wispr Side-by-Side)"
+        let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(togglePauseHotkeys), keyEquivalent: "")
+        pauseItem.target = self
+        menu.addItem(pauseItem)
+
+        menu.addItem(.separator())
+
+        if case .error(let code) = machine.menuStatus {
+            let errItem = NSMenuItem(title: "Last error: \(code.rawValue)", action: nil, keyEquivalent: "")
+            errItem.isEnabled = false
+            menu.addItem(errItem)
+            if machine.retryableRequestID != nil {
+                let retryItem = NSMenuItem(title: "Retry Last Recording", action: #selector(retryMenu), keyEquivalent: "")
+                retryItem.target = self
+                menu.addItem(retryItem)
+            }
+            menu.addItem(.separator())
+        }
+
+        if let missing = machine.permissions.missing {
+            let permTitle = missing == .microphone ? "Grant Microphone Access…" : "Grant Accessibility Access…"
+            let permItem = NSMenuItem(title: permTitle, action: #selector(openPermissionSettings), keyEquivalent: "")
+            permItem.target = self
+            menu.addItem(permItem)
+            menu.addItem(.separator())
+        }
+
+        let pasteItem = NSMenuItem(title: "Paste Last Dictation", action: #selector(pasteLastMenu), keyEquivalent: "")
+        pasteItem.target = self
+        pasteItem.isEnabled = machine.lastDictation != nil && !machine.isBusy
+        menu.addItem(pasteItem)
+
+        let quitItem = NSMenuItem(title: "Quit Personal Flow", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        item.menu = menu
     }
 
-    @objc private func openAccessibilitySettings() {
-        Permissions.openAccessibilitySettings()
+    @objc private func openHubWindow() {
+        hubWindow.show()
     }
 
-    @objc private func toggleLoginItem() {
-        loginItemMessage = LoginItem.setEnabled(!LoginItem.isEnabled)
+    @objc private func recordQuickNoteMenu() {
+        startQuickNoteDictation()
+    }
+
+    @objc private func togglePauseHotkeys() {
+        hotkeys.isPaused.toggle()
+        hubModel.hotkeysPaused = hotkeys.isPaused
         refreshMenu()
     }
 
-    @objc private func quit() {
+    @objc private func retryMenu() {
+        send(.retryRequested(at: now()))
+    }
+
+    @objc private func pasteLastMenu() {
+        send(.pasteLastRequested(at: now()))
+    }
+
+    @objc private func openPermissionSettings() {
+        if let missing = machine.permissions.missing {
+            switch missing {
+            case .microphone: Permissions.openMicrophoneSettings()
+            case .accessibility: Permissions.openAccessibilitySettings()
+            }
+        }
+    }
+
+    @objc private func quitApp() {
         NSApp.terminate(nil)
     }
 }

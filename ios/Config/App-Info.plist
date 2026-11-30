@@ -2,9 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Because GENERATE_INFOPLIST_FILE = NO, the identity keys Xcode would otherwise
-	     synthesise have to be declared here. Values come from the xcconfig so bundle ids
-	     are still defined in exactly one place. -->
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleExecutable</key>
@@ -20,17 +17,30 @@
 	<key>CFBundleDisplayName</key>
 	<string>Personal Flow</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2</string>
+	<string>2.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Personal Flow records your voice so it can be turned into text. Audio is transcribed on your own devices and is never uploaded to any company.</string>
+	<string>Personal Flow records your voice so it can be transcribed and cleaned up for you.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Personal Flow uses the camera once to scan the setup QR code from your Mac.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.anthony.personalflow.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>personalflow</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
-		<!-- The session is always STARTED in the foreground; this only lets an already
-		     running capture continue once the app goes off screen. -->
 		<string>audio</string>
 	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

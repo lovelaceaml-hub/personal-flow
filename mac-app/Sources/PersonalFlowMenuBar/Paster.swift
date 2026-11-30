@@ -150,6 +150,26 @@ final class Paster {
         pasteboard.setString(text, forType: .string)
     }
 
+    /// Backtrack: undo the last paste with Cmd+Z and paste the raw transcript instead.
+    func backtrackWithRaw(rawText: String, requestID: UUID) {
+        guard !IsSecureEventInputEnabled(),
+              let source = CGEventSource(stateID: .combinedSessionState) else {
+            copyOnly(text: rawText)
+            return
+        }
+        let z = CGKeyCode(kVK_ANSI_Z)
+        if let down = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: true),
+           let up = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: false) {
+            down.flags = .maskCommand
+            up.flags = .maskCommand
+            down.post(tap: .cghidEventTap)
+            up.post(tap: .cghidEventTap)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+            self?.put(text: rawText, requestID: requestID, paste: true)
+        }
+    }
+
     // MARK: - Pasteboard
 
     /// Every item, every type. An image, some RTF or a list of file URLs must survive a

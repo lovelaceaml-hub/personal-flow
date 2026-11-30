@@ -1,31 +1,35 @@
 # Personal Flow
 
-> **Status, 2026-11-03 review:** dormant. Anthony uses Wispr Flow for daily dictation and
-> the Mac background job (LaunchAgent) has been retired, so the "LIVE on this Mac" and
-> "installed on the iPhone" lines below are history, not current state. The newer
-> relaunch plan and handoff live on branch `phase/4-command-mode` (PR #3), not on `main`.
-> See [docs/reviews/2026-11-03-review.md](docs/reviews/2026-11-03-review.md).
+Private, native Swift 6.2 voice dictation and AI text rewriting for Anthony's MacBook Pro and iPhone, built as a full-featured personal replacement for Wispr Flow.
 
-## Quick links
+## Quick Links
 
-- **Local console:** [http://127.0.0.1:8825](http://127.0.0.1:8825) — the daemon currently responds here, but the browser console is a legacy diagnostic surface, not the finished private app.
-- **Installed Mac app:** `/Applications/Personal Flow.app` — historical Mac dictation/Command Mode build. Its current signature and hardware walkthrough are not release-verified.
-- **iPhone:** the archived free profiles expired on **2026-08-12**. A custom keyboard can neither use the microphone nor generally open its containing app through a supported public API, so the previous direct-keyboard path is not an approved architecture; do not treat the native phone build as working.
-- **Emergency phone web:** [tailnet route](https://anthonys-macbook-pro.tailb0b3c2.ts.net:8444/phone) — existing experimental fallback, not confidential-ready. The relaunch plan will harden it and make it disabled by default.
-- **Status:** **Relaunch planning is complete and independently reviewed; implementation has not started.** The local-first core has strong pieces, but transactional recovery, retry/idempotency, encryption, signing, iPhone architecture, and current real-device evidence are release blockers. Keep Wispr and do not use Personal Flow for confidential or patient data yet.
-- **Docs:**
-  - [Active relaunch plan](docs/PLAN-QUALITY-PARITY-RELAUNCH.md) — the 18-section Steps plan and Build log
-  - [Current audit](docs/AUDIT-2026-08-16.md) — verified blockers and strengths
-  - [Current research](docs/RESEARCH-VOICE-DICTATION-2026-08-16.md) — Wispr, competitors, Apple constraints, and approved decisions
-  - [Product brief](docs/PRODUCT-BRIEF.md) · [User journeys](docs/USER-JOURNEYS.md) · [Design gate](docs/DESIGN.md)
-  - [User Manual](docs/USER-MANUAL.md) — historical intended behavior; Step 1 must correct stale claims
-  - [Setup Guide](docs/SETUP-GUIDE.md) — historical install/run guide; Step 1 must correct stale claims
-  - [Creation Guide](docs/CREATION-GUIDE.md) — how it was built
-  - [Handoff](docs/HANDOFF.md) — where the build is right now, read this first
-  - [Checklists](docs/CHECKLISTS.md) — the hands-on steps for Anthony
-  - [Wispr gap analysis](docs/WISPR-GAP-ANALYSIS.md) — what the product we're replacing has that we don't, and what to do about it
-  - [All documents →](docs/)
+- [AGENTS.md](AGENTS.md)
+- [Handoff](docs/HANDOFF.md)
+- [Setup Guide](docs/SETUP-GUIDE.md)
+- [User Manual](docs/USER-MANUAL.md)
+- [Shared Swift Engine](shared/PersonalFlowContracts/Package.swift)
+- [Mac App](mac-app/Package.swift)
+- [iOS Project](ios/PersonalFlow.xcodeproj/project.pbxproj)
 
-Personal Flow is Anthony's private, English-only Mac+iPhone replacement for everyday Wispr Flow dictation. The approved relaunch targets faithful final text, durable local recovery, a real full iPhone keyboard, encrypted 30-day history, 14-day audio playback, and explicit Anthropic/OpenAI BYOK confirmation. It is not a public product or a PHI/HIPAA system.
+## Architecture (v2 Native Cloud)
 
-The active decisions, implementation sequence, reviews, acceptance gates, and Build log live in [the quality-parity relaunch plan](docs/PLAN-QUALITY-PARITY-RELAUNCH.md). The root [PLAN.md](PLAN.md) is preserved as historical Phase 0–4 evidence.
+Personal Flow runs 100% natively in Swift 6.2 with zero background Python servers, zero local MLX model caches, and zero Tailscale tunnels:
+
+- **ASR:** OpenAI Audio Transcriptions API (`gpt-4o-transcribe`), primed with your Personal Dictionary and active app/field context.
+- **AI Polish & Command Mode:** Anthropic Messages API (`claude-haiku-4-5` for dictation cleanup, `claude-sonnet-4-6` for Command Mode & Saved Transforms), with automatic failover to OpenAI (`gpt-4.1-mini` and `gpt-4.1`) whenever Anthropic is unconfigured, rate-limited, or returns 5xx.
+- **Durability & Safety:** Audio is saved to owner-only local storage (`0700`/`0600`) before upload. Immutable `raw` ASR text is preserved alongside `polished` text, guarded by deterministic vocabulary replacement, snippet placeholder shielding, spoken newline conversion, `SemanticGuard`, and `CommandGuard`.
+- **Cross-Device Sync:** Single Secret GitHub Gist (`personal-flow-vault.json`) encrypted client-side with `CryptoKit` AES-256-GCM. API keys and the Gist AES key stay strictly in Keychain (`com.anthony.personalflow.cloud`) and transfer to iPhone via a 1-scan QR code in Mac Settings.
+
+## Build & Verify
+
+```bash
+# Run all 4 Swift test suites, iOS arm64 cross-builds, target typechecks, and plist lint
+bash scripts/verify.sh
+
+# Build, sign, install, and launch /Applications/Personal Flow.app
+bash scripts/build-macapp.sh
+
+# Build, sign, and install Personal Flow onto paired iPhone (Free Personal Team)
+bash scripts/resign-iphone.sh --force
+```

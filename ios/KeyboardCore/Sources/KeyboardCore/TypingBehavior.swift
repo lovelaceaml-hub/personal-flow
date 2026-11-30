@@ -66,4 +66,28 @@ public enum TypingBehavior {
         guard let previous = withoutSpace.last else { return false }
         return previous.isLetter || previous.isNumber || ")]}\"'".contains(previous)
     }
+
+    /// Standalone lowercase "i" preceded by whitespace or start of field -> "I" when space/punctuation follows.
+    public static func shouldCapitalizeStandaloneI(before: String?) -> Bool {
+        guard let before, before.hasSuffix("i") else { return false }
+        let prefix = before.dropLast()
+        guard let prev = prefix.last else { return true }
+        return prev.isWhitespace || prev.isNewline || "([\"'".contains(prev)
+    }
+
+    /// Adds a leading space when inserting dictated text right after a word/punctuation without trailing space.
+    public static func smartInsertionText(_ text: String, before: String?, after: String?) -> String {
+        var result = text
+        if let before, let last = before.last, !last.isWhitespace && !last.isNewline && !"([\"'“".contains(last) {
+            if !result.hasPrefix(" ") && !result.hasPrefix("\n") {
+                result = " " + result
+            }
+        }
+        if let after, let first = after.first, first.isLetter || first.isNumber {
+            if !result.hasSuffix(" ") && !result.hasSuffix("\n") {
+                result += " "
+            }
+        }
+        return result
+    }
 }

@@ -1,0 +1,889 @@
+import Foundation
+import SQLite3
+
+private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+public enum FlowDatabaseError: Error, LocalizedError, Sendable {
+    case openFailed(String)
+    case prepareFailed(String)
+    case stepFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .openFailed(let m), .prepareFailed(let m), .stepFailed(let m):
+            return m
+        }
+    }
+}
+
+/// Thread-safe SQLite3 ledger for History, Vocabulary, Snippets, Tones, Transforms, Quick Notes, and Settings.
+/// Enforces owner-only 0700/0600 permissions on macOS and DataProtection on iOS.
+public final class FlowDatabase: @unchecked Sendable {
+    public let rootDirectory: URL
+    public let databaseURL: URL
+    public let recordingsDirectory: URL
+    private let lock = NSLock()
+    private var db: OpaquePointer?
+
+    public static func defaultMacRootDirectory() -> URL {
+        #if os(macOS)
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".personal-flow", isDirectory: true)
+        #else
+        return defaultIOSRootDirectory()
+        #endif
+    }
+
+    public static func defaultIOSRootDirectory() -> URL {
+        if let container = AppGroup.containerURL() {
+            return container.appendingPathComponent("flow-data", isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PersonalFlow", isDirectory: true)
+    }
+
+    public static func defaultDatabase() throws -> FlowDatabase {
+        #if os(iOS)
+        return try FlowDatabase(rootDirectory: defaultIOSRootDirectory())
+        #else
+        return try FlowDatabase(rootDirectory: defaultMacRootDirectory())
+        #endif
+    }
+
+    public init(rootDirectory: URL) throws {
+        self.rootDirectory = rootDirectory
+        self.databaseURL = rootDirectory.appendingPathComponent("personal-flow.db", isDirectory: false)
+        self.recordingsDirectory = rootDirectory.appendingPathComponent("recordings", isDirectory: true)
+
+        try ensurePrivateDirectory(rootDirectory)
+        try ensurePrivateDirectory(recordingsDirectory)
+
+        var handle: OpaquePointer?
+        if sqlite3_open_v2(databaseURL.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) != SQLITE_OK {
+            let msg = handle.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "unknown error"
+            sqlite3_close(handle)
+            throw FlowDatabaseError.openFailed("Could not open SQLite database: \(msg)")
+        }
+        self.db = handle
+        try hardenDatabaseFiles()
+        try migrateSchema()
+        try seedDefaultsIfNeeded()
+    }
+
+    deinit {
+        if let db {
+            sqlite3_close(db)
+        }
+    }
+
+    // MARK: - Private Filesystem Hardening
+
+    public func ensurePrivateDirectory(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        #if os(macOS)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+        #elseif os(iOS)
+        try? (url as NSURL).setResourceValue(URLFileProtection.completeUntilFirstUserAuthentication, forKey: .fileProtectionKey)
+        #endif
+    }
+
+    public func hardenFile(_ url: URL) {
+        #if os(macOS)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        #elseif os(iOS)
+        try? (url as NSURL).setResourceValue(URLFileProtection.completeUntilFirstUserAuthentication, forKey: .fileProtectionKey)
+        #endif
+    }
+
+    private func hardenDatabaseFiles() throws {
+        hardenFile(databaseURL)
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = URL(fileURLWithPath: databaseURL.path + suffix)
+            if FileManager.default.fileExists(atPath: sidecar.path) {
+                hardenFile(sidecar)
+            }
+        }
+    }
+
+    // MARK: - Schema & Legacy Migration
+
+    private func migrateSchema() throws {
+        try lock.withLock {
+            try exec("""
+            PRAGMA journal_mode=WAL;
+            PRAGMA synchronous=NORMAL;
+            PRAGMA foreign_keys=ON;
+
+            CREATE TABLE IF NOT EXISTS history_items (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                state TEXT NOT NULL,
+                raw_text TEXT NOT NULL DEFAULT '',
+                polished_text TEXT NOT NULL DEFAULT '',
+                delivered_text TEXT NOT NULL DEFAULT '',
+                selection_original TEXT,
+                audio_rel_path TEXT,
+                app_bundle_id TEXT,
+                app_name TEXT,
+                tone_id TEXT,
+                asr_model TEXT,
+                polish_model TEXT,
+                polish_skipped_reason TEXT,
+                semantic_guard_triggered INTEGER NOT NULL DEFAULT 0,
+                error_code TEXT,
+                error_message TEXT,
+                duration_ms INTEGER NOT NULL DEFAULT 0,
+                asr_ms INTEGER NOT NULL DEFAULT 0,
+                polish_ms INTEGER NOT NULL DEFAULT 0,
+                word_count INTEGER NOT NULL DEFAULT 0,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_history_created ON history_items(created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS vocabulary_items (
+                id TEXT PRIMARY KEY,
+                wrong TEXT NOT NULL,
+                correct TEXT NOT NULL,
+                phonetic_hint TEXT NOT NULL DEFAULT '',
+                starred INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+
+            CREATE TABLE IF NOT EXISTS snippet_items (
+                id TEXT PRIMARY KEY,
+                trigger_phrase TEXT NOT NULL,
+                expansion TEXT NOT NULL,
+                starred INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+
+            CREATE TABLE IF NOT EXISTS tone_profiles (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                instructions TEXT NOT NULL,
+                is_built_in INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+
+            CREATE TABLE IF NOT EXISTS app_tone_mappings (
+                bundle_id TEXT PRIMARY KEY,
+                app_name TEXT NOT NULL,
+                tone_id TEXT NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+
+            CREATE TABLE IF NOT EXISTS transform_specs (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                instruction TEXT NOT NULL,
+                is_expanding INTEGER NOT NULL DEFAULT 0,
+                is_built_in INTEGER NOT NULL DEFAULT 0,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+
+            CREATE TABLE IF NOT EXISTS quick_notes (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                created_at REAL NOT NULL,
+                updated_at REAL NOT NULL,
+                deleted_at REAL
+            );
+            CREATE INDEX IF NOT EXISTS idx_notes_updated ON quick_notes(updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS kv_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            """)
+
+            try migrateLegacyTablesIfPresentLocked()
+        }
+        try hardenDatabaseFiles()
+    }
+
+    private func migrateLegacyTablesIfPresentLocked() throws {
+        // Check if legacy v1 `vocabulary`, `snippets`, or `dictations` tables exist and haven't been migrated yet.
+        if (try queryIntLocked("SELECT COUNT(*) FROM kv_settings WHERE key = 'v2_legacy_migrated'")) > 0 {
+            return
+        }
+
+        let hasLegacyVocab = (try queryIntLocked("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='vocabulary'")) > 0
+        if hasLegacyVocab {
+            let rows = try queryRowsLocked("SELECT wrong, correct, created_at FROM vocabulary WHERE enabled = 1")
+            for row in rows {
+                let wrong = row[0] as? String ?? ""
+                let correct = row[1] as? String ?? ""
+                guard !wrong.isEmpty, !correct.isEmpty else { continue }
+                let id = "legacy-vocab-\(wrong.lowercased().hashValue)"
+                try runLocked(
+                    "INSERT OR IGNORE INTO vocabulary_items (id, wrong, correct, phonetic_hint, starred, updated_at) VALUES (?, ?, ?, '', 0, ?)",
+                    params: [id, wrong, correct, Date().timeIntervalSince1970]
+                )
+            }
+        }
+
+        let hasLegacySnippets = (try queryIntLocked("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='snippets'")) > 0
+        if hasLegacySnippets {
+            let rows = try queryRowsLocked("SELECT trigger_phrase, expansion FROM snippets WHERE enabled = 1")
+            for row in rows {
+                let trigger = row[0] as? String ?? ""
+                let expansion = row[1] as? String ?? ""
+                guard !trigger.isEmpty, !expansion.isEmpty else { continue }
+                let id = "legacy-snip-\(trigger.lowercased().hashValue)"
+                try runLocked(
+                    "INSERT OR IGNORE INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at) VALUES (?, ?, ?, 0, ?)",
+                    params: [id, trigger, expansion, Date().timeIntervalSince1970]
+                )
+            }
+        }
+
+        let hasLegacyDictations = (try queryIntLocked("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='dictations'")) > 0
+        if hasLegacyDictations {
+            let rows = try queryRowsLocked(
+                "SELECT request_id, source, audio_path, audio_seconds, state, delivered_text, asr_model, polish_model, created_at, updated_at, kind FROM dictations ORDER BY created_at DESC LIMIT 200"
+            )
+            for row in rows {
+                let reqID = row[0] as? String ?? UUID().uuidString.lowercased()
+                let rawSource = row[1] as? String ?? "mac"
+                let kind = row[10] as? String ?? "dictation"
+                let source: String = {
+                    if kind == "command" { return AudioSourceKind.macCommand.rawValue }
+                    if rawSource == "iphone_keyboard" { return AudioSourceKind.iPhoneKeyboard.rawValue }
+                    if rawSource == "iphone_app" { return AudioSourceKind.iPhoneApp.rawValue }
+                    return AudioSourceKind.macDictation.rawValue
+                }()
+                let delivered = row[5] as? String ?? ""
+                let state = (row[4] as? String) == "delivered" ? FlowRequestState.delivered.rawValue : FlowRequestState.saved.rawValue
+                let seconds = row[3] as? Double ?? 0
+                let created = row[8] as? Double ?? Date().timeIntervalSince1970
+                let updated = row[9] as? Double ?? created
+                let words = delivered.split(whereSeparator: { $0.isWhitespace }).count
+                try runLocked(
+                    """
+                    INSERT OR IGNORE INTO history_items
+                    (id, source, state, raw_text, polished_text, delivered_text, asr_model, polish_model, duration_ms, word_count, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    params: [
+                        reqID, source, state, delivered, delivered, delivered,
+                        row[6] as? String, row[7] as? String,
+                        Int(seconds * 1000), words, created, updated
+                    ]
+                )
+            }
+        }
+
+        try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES ('v2_legacy_migrated', '1')")
+    }
+
+    private func seedDefaultsIfNeeded() throws {
+        try lock.withLock {
+            for tone in ToneProfile.builtInDefaults {
+                try runLocked(
+                    "INSERT OR IGNORE INTO tone_profiles (id, name, instructions, is_built_in, updated_at) VALUES (?, ?, ?, 1, ?)",
+                    params: [tone.id, tone.name, tone.instructions, tone.updatedAt.timeIntervalSince1970]
+                )
+            }
+            for t in TransformSpec.builtInDefaults {
+                try runLocked(
+                    "INSERT OR IGNORE INTO transform_specs (id, name, instruction, is_expanding, is_built_in, updated_at) VALUES (?, ?, ?, ?, 1, ?)",
+                    params: [t.id, t.name, t.instruction, t.isExpanding ? 1 : 0, t.updatedAt.timeIntervalSince1970]
+                )
+            }
+        }
+    }
+
+    // MARK: - Settings (Atomic Multi-Key)
+
+    public func getSetting(_ key: String) -> String? {
+        lock.withLock {
+            let rows = (try? queryRowsLocked("SELECT value FROM kv_settings WHERE key = ?", params: [key])) ?? []
+            return rows.first?.first as? String
+        }
+    }
+
+    public func getSettingBool(_ key: String, default defaultValue: Bool) -> Bool {
+        guard let raw = getSetting(key) else { return defaultValue }
+        return raw == "1" || raw.lowercased() == "true"
+    }
+
+    public func getSettingInt(_ key: String, default defaultValue: Int) -> Int {
+        guard let raw = getSetting(key), let val = Int(raw) else { return defaultValue }
+        return val
+    }
+
+    public func setSettings(_ pairs: [String: String]) throws {
+        try lock.withLock {
+            try exec("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                for (k, v) in pairs {
+                    try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [k, v])
+                }
+                try exec("COMMIT;")
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
+        }
+    }
+
+    // MARK: - History
+
+    public func upsertHistory(_ item: HistoryItem) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO history_items (
+                    id, source, state, raw_text, polished_text, delivered_text, selection_original,
+                    audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
+                    polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
+                    duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    source = excluded.source,
+                    state = excluded.state,
+                    raw_text = excluded.raw_text,
+                    polished_text = excluded.polished_text,
+                    delivered_text = excluded.delivered_text,
+                    selection_original = excluded.selection_original,
+                    audio_rel_path = COALESCE(excluded.audio_rel_path, history_items.audio_rel_path),
+                    app_bundle_id = excluded.app_bundle_id,
+                    app_name = excluded.app_name,
+                    tone_id = excluded.tone_id,
+                    asr_model = excluded.asr_model,
+                    polish_model = excluded.polish_model,
+                    polish_skipped_reason = excluded.polish_skipped_reason,
+                    semantic_guard_triggered = excluded.semantic_guard_triggered,
+                    error_code = excluded.error_code,
+                    error_message = excluded.error_message,
+                    duration_ms = excluded.duration_ms,
+                    asr_ms = excluded.asr_ms,
+                    polish_ms = excluded.polish_ms,
+                    word_count = excluded.word_count,
+                    pinned = excluded.pinned,
+                    updated_at = excluded.updated_at,
+                    deleted_at = excluded.deleted_at
+                """,
+                params: [
+                    item.id, item.source.rawValue, item.state.rawValue,
+                    item.rawText, item.polishedText, item.deliveredText, item.selectionOriginal,
+                    item.audioRelPath, item.appBundleID, item.appName, item.toneID,
+                    item.asrModel, item.polishModel, item.polishSkippedReason,
+                    item.semanticGuardTriggered ? 1 : 0, item.errorCode, item.errorMessage,
+                    item.durationMS, item.asrMS, item.polishMS, item.wordCount,
+                    item.pinned ? 1 : 0, item.createdAt.timeIntervalSince1970,
+                    item.updatedAt.timeIntervalSince1970, item.deletedAt?.timeIntervalSince1970
+                ]
+            )
+        }
+    }
+
+    public func listHistory(limit: Int = 200, includeDeleted: Bool = false) -> [HistoryItem] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                """
+                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
+                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
+                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
+                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                FROM history_items \(whereClause)
+                ORDER BY created_at DESC LIMIT ?
+                """,
+                params: [limit]
+            )) ?? []
+            return rows.compactMap(Self.decodeHistoryRow)
+        }
+    }
+
+    public func latestDeliveredDictation() -> HistoryItem? {
+        lock.withLock {
+            let rows = (try? queryRowsLocked(
+                """
+                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
+                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
+                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
+                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                FROM history_items
+                WHERE deleted_at IS NULL AND source != 'mac_command' AND delivered_text != ''
+                ORDER BY created_at DESC LIMIT 1
+                """
+            )) ?? []
+            return rows.first.flatMap(Self.decodeHistoryRow)
+        }
+    }
+
+    public func toggleHistoryPin(id: String) throws {
+        try lock.withLock {
+            try runLocked(
+                "UPDATE history_items SET pinned = CASE WHEN pinned = 1 THEN 0 ELSE 1 END, updated_at = ? WHERE id = ?",
+                params: [Date().timeIntervalSince1970, id]
+            )
+        }
+    }
+
+    public func softDeleteHistory(id: String) throws {
+        let now = Date().timeIntervalSince1970
+        var audioRel: String?
+        try lock.withLock {
+            let rows = try queryRowsLocked("SELECT audio_rel_path FROM history_items WHERE id = ?", params: [id])
+            audioRel = rows.first?.first as? String
+            try runLocked("UPDATE history_items SET deleted_at = ?, updated_at = ?, audio_rel_path = NULL WHERE id = ?", params: [now, now, id])
+        }
+        if let audioRel {
+            try? FileManager.default.removeItem(at: recordingsDirectory.appendingPathComponent(audioRel))
+        }
+    }
+
+    // MARK: - Vocabulary & Snippets
+
+    public func listVocabulary(includeDeleted: Bool = false) -> [VocabEntry] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                "SELECT id, wrong, correct, phonetic_hint, starred, updated_at, deleted_at FROM vocabulary_items \(whereClause) ORDER BY starred DESC, correct COLLATE NOCASE ASC"
+            )) ?? []
+            return rows.map { r in
+                VocabEntry(
+                    id: r[0] as? String ?? "",
+                    wrong: r[1] as? String ?? "",
+                    correct: r[2] as? String ?? "",
+                    phoneticHint: r[3] as? String ?? "",
+                    starred: (r[4] as? Int64 ?? 0) != 0,
+                    updatedAt: Date(timeIntervalSince1970: r[5] as? Double ?? 0),
+                    deletedAt: (r[6] as? Double).map { Date(timeIntervalSince1970: $0) }
+                )
+            }
+        }
+    }
+
+    public func upsertVocabulary(_ entry: VocabEntry) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO vocabulary_items (id, wrong, correct, phonetic_hint, starred, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
+                    starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                """,
+                params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970]
+            )
+        }
+    }
+
+    public func listSnippets(includeDeleted: Bool = false) -> [SnippetEntry] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
+            )) ?? []
+            return rows.map { r in
+                SnippetEntry(
+                    id: r[0] as? String ?? "",
+                    trigger: r[1] as? String ?? "",
+                    expansion: r[2] as? String ?? "",
+                    starred: (r[3] as? Int64 ?? 0) != 0,
+                    updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
+                    deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) }
+                )
+            }
+        }
+    }
+
+    public func upsertSnippet(_ entry: SnippetEntry) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
+                    starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                """,
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970]
+            )
+        }
+    }
+
+    // MARK: - Tones, App Mappings, Transforms & Notes
+
+    public func listTones(includeDeleted: Bool = false) -> [ToneProfile] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                "SELECT id, name, instructions, is_built_in, updated_at, deleted_at FROM tone_profiles \(whereClause) ORDER BY is_built_in DESC, name COLLATE NOCASE ASC"
+            )) ?? []
+            return rows.map { r in
+                ToneProfile(
+                    id: r[0] as? String ?? "",
+                    name: r[1] as? String ?? "",
+                    instructions: r[2] as? String ?? "",
+                    isBuiltIn: (r[3] as? Int64 ?? 0) != 0,
+                    updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
+                    deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) }
+                )
+            }
+        }
+    }
+
+    public func upsertTone(_ tone: ToneProfile) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO tone_profiles (id, name, instructions, is_built_in, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name, instructions = excluded.instructions,
+                    is_built_in = excluded.is_built_in, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                """,
+                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970]
+            )
+        }
+    }
+
+    public func listAppToneMappings(includeDeleted: Bool = false) -> [AppToneMapping] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                "SELECT bundle_id, app_name, tone_id, updated_at, deleted_at FROM app_tone_mappings \(whereClause) ORDER BY app_name COLLATE NOCASE ASC"
+            )) ?? []
+            return rows.map { r in
+                AppToneMapping(
+                    bundleID: r[0] as? String ?? "",
+                    appName: r[1] as? String ?? "",
+                    toneID: r[2] as? String ?? "auto",
+                    updatedAt: Date(timeIntervalSince1970: r[3] as? Double ?? 0),
+                    deletedAt: (r[4] as? Double).map { Date(timeIntervalSince1970: $0) }
+                )
+            }
+        }
+    }
+
+    public func upsertAppToneMapping(_ mapping: AppToneMapping) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO app_tone_mappings (bundle_id, app_name, tone_id, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(bundle_id) DO UPDATE SET
+                    app_name = excluded.app_name, tone_id = excluded.tone_id,
+                    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                """,
+                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970]
+            )
+        }
+    }
+
+    public func resolveTone(forBundleID bundleID: String?, overrideToneID: String?) -> ToneProfile? {
+        let tones = listTones()
+        if let overrideToneID, !overrideToneID.isEmpty, overrideToneID != "auto",
+           let match = tones.first(where: { $0.id == overrideToneID }) {
+            return match
+        }
+        if let bundleID, !bundleID.isEmpty {
+            let mappings = listAppToneMappings()
+            if let mapping = mappings.first(where: { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame }),
+               let match = tones.first(where: { $0.id == mapping.toneID }) {
+                return match
+            }
+            let lower = bundleID.lowercased()
+            if lower.contains("cursor") || lower.contains("vscode") || lower.contains("terminal") || lower.contains("iterm") || lower.contains("xcode") || lower.contains("antigravity") {
+                return tones.first(where: { $0.id == "technical" })
+            }
+            if lower.contains("mail") || lower.contains("superhuman") || lower.contains("outlook") {
+                return tones.first(where: { $0.id == "email" })
+            }
+            if lower.contains("mobilesms") || lower.contains("whatsapp") || lower.contains("messages") {
+                return tones.first(where: { $0.id == "casual" })
+            }
+        }
+        return tones.first(where: { $0.id == "auto" })
+    }
+
+    public func listTransforms(includeDeleted: Bool = false) -> [TransformSpec] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                "SELECT id, name, instruction, is_expanding, is_built_in, updated_at, deleted_at FROM transform_specs \(whereClause) ORDER BY is_built_in DESC, name COLLATE NOCASE ASC"
+            )) ?? []
+            return rows.map { r in
+                TransformSpec(
+                    id: r[0] as? String ?? "",
+                    name: r[1] as? String ?? "",
+                    instruction: r[2] as? String ?? "",
+                    isExpanding: (r[3] as? Int64 ?? 0) != 0,
+                    isBuiltIn: (r[4] as? Int64 ?? 0) != 0,
+                    updatedAt: Date(timeIntervalSince1970: r[5] as? Double ?? 0),
+                    deletedAt: (r[6] as? Double).map { Date(timeIntervalSince1970: $0) }
+                )
+            }
+        }
+    }
+
+    public func upsertTransform(_ spec: TransformSpec) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO transform_specs (id, name, instruction, is_expanding, is_built_in, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name, instruction = excluded.instruction,
+                    is_expanding = excluded.is_expanding, is_built_in = excluded.is_built_in,
+                    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                """,
+                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970]
+            )
+        }
+    }
+
+    public func listNotes(includeDeleted: Bool = false) -> [QuickNote] {
+        lock.withLock {
+            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
+            let rows = (try? queryRowsLocked(
+                "SELECT id, title, body, pinned, created_at, updated_at, deleted_at FROM quick_notes \(whereClause) ORDER BY pinned DESC, updated_at DESC"
+            )) ?? []
+            return rows.map { r in
+                QuickNote(
+                    id: r[0] as? String ?? "",
+                    title: r[1] as? String ?? "",
+                    body: r[2] as? String ?? "",
+                    pinned: (r[3] as? Int64 ?? 0) != 0,
+                    createdAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
+                    updatedAt: Date(timeIntervalSince1970: r[5] as? Double ?? 0),
+                    deletedAt: (r[6] as? Double).map { Date(timeIntervalSince1970: $0) }
+                )
+            }
+        }
+    }
+
+    public func upsertNote(_ note: QuickNote) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                INSERT INTO quick_notes (id, title, body, pinned, created_at, updated_at, deleted_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    title = excluded.title, body = excluded.body, pinned = excluded.pinned,
+                    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                """,
+                params: [note.id, note.title, note.body, note.pinned ? 1 : 0, note.createdAt.timeIntervalSince1970, note.updatedAt.timeIntervalSince1970, note.deletedAt?.timeIntervalSince1970]
+            )
+        }
+    }
+
+    // MARK: - Statistics & Retention
+
+    public func computeStats() -> DictationStats {
+        let items = listHistory(limit: 5000)
+            .filter { $0.state == .delivered || $0.state == .savedToNotes }
+        guard !items.isEmpty else { return DictationStats() }
+
+        let totalWords = items.reduce(0) { $0 + max($1.wordCount, $1.deliveredText.split(whereSeparator: { $0.isWhitespace }).count) }
+        let totalSpeechSeconds = items.reduce(0.0) { $0 + Double($1.durationMS) / 1000.0 }
+        let avgWPM = totalSpeechSeconds > 10 ? Int((Double(totalWords) / (totalSpeechSeconds / 60.0)).rounded()) : 145
+        let minutesSaved = max(0, Int((Double(totalWords) / 55.0) - (totalSpeechSeconds / 60.0)))
+
+        var appCounts: [String: Int] = [:]
+        var activeDays: Set<Date> = []
+        let cal = Calendar.current
+        for item in items {
+            let label = (item.appName?.isEmpty == false) ? item.appName! : item.source.displayLabel
+            appCounts[label, default: 0] += 1
+            activeDays.insert(cal.startOfDay(for: item.createdAt))
+        }
+
+        var streak = 0
+        var day = cal.startOfDay(for: Date())
+        if !activeDays.contains(day), let yesterday = cal.date(byAdding: .day, value: -1, to: day), activeDays.contains(yesterday) {
+            day = yesterday
+        }
+        while activeDays.contains(day) {
+            streak += 1
+            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
+            day = prev
+        }
+
+        let topApps = appCounts.sorted { $0.value > $1.value }.prefix(5).map { (name: $0.key, count: $0.value) }
+        return DictationStats(
+            totalDictations: items.count,
+            totalWords: totalWords,
+            averageWPM: max(60, min(260, avgWPM)),
+            estimatedMinutesSaved: minutesSaved,
+            streakDays: streak,
+            topApps: topApps
+        )
+    }
+
+    public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = 30) throws {
+        let now = Date()
+        let audioCutoff = now.addingTimeInterval(-Double(audioDays) * 86400).timeIntervalSince1970
+        let historyCutoff = now.addingTimeInterval(-Double(historyDays) * 86400).timeIntervalSince1970
+
+        var pathsToDelete: [String] = []
+        try lock.withLock {
+            let audioRows = try queryRowsLocked(
+                "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state != 'failed_retryable'",
+                params: [audioCutoff]
+            )
+            try exec("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                for row in audioRows {
+                    if let id = row[0] as? String, let rel = row[1] as? String {
+                        pathsToDelete.append(rel)
+                        try runLocked("UPDATE history_items SET audio_rel_path = NULL WHERE id = ?", params: [id])
+                    }
+                }
+                try runLocked(
+                    "DELETE FROM history_items WHERE pinned = 0 AND created_at < ? AND state != 'failed_retryable'",
+                    params: [historyCutoff]
+                )
+                try exec("COMMIT;")
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
+        }
+
+        for rel in pathsToDelete {
+            try? FileManager.default.removeItem(at: recordingsDirectory.appendingPathComponent(rel))
+        }
+    }
+
+    // MARK: - Low-level SQLite Helpers
+
+    private func exec(_ sql: String) throws {
+        var errMsg: UnsafeMutablePointer<CChar>?
+        if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
+            let msg = errMsg.map { String(cString: $0) } ?? "SQLite error"
+            sqlite3_free(errMsg)
+            throw FlowDatabaseError.stepFailed(msg)
+        }
+    }
+
+    private func runLocked(_ sql: String, params: [Any?] = []) throws {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "prepare failed"
+            throw FlowDatabaseError.prepareFailed(msg)
+        }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt, params: params)
+        let rc = sqlite3_step(stmt)
+        if rc != SQLITE_DONE && rc != SQLITE_ROW {
+            let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "step failed"
+            throw FlowDatabaseError.stepFailed(msg)
+        }
+    }
+
+    private func queryIntLocked(_ sql: String, params: [Any?] = []) throws -> Int {
+        let rows = try queryRowsLocked(sql, params: params)
+        return Int(rows.first?.first as? Int64 ?? 0)
+    }
+
+    private func queryRowsLocked(_ sql: String, params: [Any?] = []) throws -> [[Any?]] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "prepare failed"
+            throw FlowDatabaseError.prepareFailed(msg)
+        }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt, params: params)
+
+        var rows: [[Any?]] = []
+        let colCount = sqlite3_column_count(stmt)
+        while true {
+            let rc = sqlite3_step(stmt)
+            if rc == SQLITE_ROW {
+                var row: [Any?] = []
+                for idx in 0..<colCount {
+                    switch sqlite3_column_type(stmt, idx) {
+                    case SQLITE_INTEGER:
+                        row.append(sqlite3_column_int64(stmt, idx))
+                    case SQLITE_FLOAT:
+                        row.append(sqlite3_column_double(stmt, idx))
+                    case SQLITE_TEXT:
+                        row.append(String(cString: sqlite3_column_text(stmt, idx)))
+                    default:
+                        row.append(nil)
+                    }
+                }
+                rows.append(row)
+            } else if rc == SQLITE_DONE {
+                break
+            } else {
+                let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "query failed"
+                throw FlowDatabaseError.stepFailed(msg)
+            }
+        }
+        return rows
+    }
+
+    private func bind(_ stmt: OpaquePointer?, params: [Any?]) {
+        for (i, value) in params.enumerated() {
+            let idx = Int32(i + 1)
+            switch value {
+            case nil:
+                sqlite3_bind_null(stmt, idx)
+            case let s as String:
+                sqlite3_bind_text(stmt, idx, s, -1, sqliteTransient)
+            case let n as Int:
+                sqlite3_bind_int64(stmt, idx, Int64(n))
+            case let n as Int64:
+                sqlite3_bind_int64(stmt, idx, n)
+            case let d as Double:
+                sqlite3_bind_double(stmt, idx, d)
+            case let b as Bool:
+                sqlite3_bind_int64(stmt, idx, b ? 1 : 0)
+            default:
+                sqlite3_bind_null(stmt, idx)
+            }
+        }
+    }
+
+    private static func decodeHistoryRow(_ r: [Any?]) -> HistoryItem? {
+        guard let id = r[0] as? String,
+              let srcRaw = r[1] as? String,
+              let source = AudioSourceKind(rawValue: srcRaw),
+              let stateRaw = r[2] as? String,
+              let state = FlowRequestState(rawValue: stateRaw) else {
+            return nil
+        }
+        return HistoryItem(
+            id: id,
+            source: source,
+            state: state,
+            rawText: r[3] as? String ?? "",
+            polishedText: r[4] as? String ?? "",
+            deliveredText: r[5] as? String ?? "",
+            selectionOriginal: r[6] as? String,
+            audioRelPath: r[7] as? String,
+            appBundleID: r[8] as? String,
+            appName: r[9] as? String,
+            toneID: r[10] as? String,
+            asrModel: r[11] as? String,
+            polishModel: r[12] as? String,
+            polishSkippedReason: r[13] as? String,
+            semanticGuardTriggered: (r[14] as? Int64 ?? 0) != 0,
+            errorCode: r[15] as? String,
+            errorMessage: r[16] as? String,
+            durationMS: Int(r[17] as? Int64 ?? 0),
+            asrMS: Int(r[18] as? Int64 ?? 0),
+            polishMS: Int(r[19] as? Int64 ?? 0),
+            wordCount: Int(r[20] as? Int64 ?? 0),
+            pinned: (r[21] as? Int64 ?? 0) != 0,
+            createdAt: Date(timeIntervalSince1970: r[22] as? Double ?? 0),
+            updatedAt: Date(timeIntervalSince1970: r[23] as? Double ?? 0),
+            deletedAt: (r[24] as? Double).map { Date(timeIntervalSince1970: $0) }
+        )
+    }
+}

@@ -30,10 +30,11 @@ final class AudioRecorder: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var session: Session?
     private var captureError: String?
+    private var smoothedLevel: Float = 0
 
     private var configurationObserver: (any NSObjectProtocol)?
 
-    /// The target the daemon expects from a Mac client (docs/CONTRACTS.md).
+    /// The target format (16 kHz mono PCM16 WAV).
     private static let targetFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true
     )!
@@ -41,6 +42,24 @@ final class AudioRecorder: @unchecked Sendable {
     var isRecording: Bool {
         lock.lock(); defer { lock.unlock() }
         return session != nil
+    }
+
+    var currentLevel: Float {
+        lock.lock(); defer { lock.unlock() }
+        return smoothedLevel
+    }
+
+    var currentRouteName: String {
+        AVCaptureDevice.default(for: .audio)?.localizedName ?? "Default Microphone"
+    }
+
+    static func availableMicrophones() -> [String] {
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone, .external],
+            mediaType: .audio,
+            position: .unspecified
+        )
+        return discovery.devices.map(\.localizedName)
     }
 
     // MARK: - Lifecycle
@@ -182,11 +201,27 @@ final class AudioRecorder: @unchecked Sendable {
             record(failure: "convert:\(conversionError.code)")
             return
         }
+        updateLevel(from: output)
         do {
             try file.write(from: output)
         } catch {
             record(failure: "write")
         }
+    }
+
+    private func updateLevel(from buffer: AVAudioPCMBuffer) {
+        guard let samples = buffer.int16ChannelData?[0], buffer.frameLength > 0 else { return }
+        let count = Int(buffer.frameLength)
+        var sumSq: Double = 0
+        for i in 0..<count {
+            let s = Double(samples[i]) / 32768.0
+            sumSq += s * s
+        }
+        let rms = Float(sqrt(sumSq / Double(count)))
+        let scaled = min(1.0, max(0.0, rms * 5.2))
+        lock.lock()
+        smoothedLevel = smoothedLevel * 0.55 + scaled * 0.45
+        lock.unlock()
     }
 
     private func record(failure: String) {
@@ -202,6 +237,7 @@ final class AudioRecorder: @unchecked Sendable {
         file = nil
         converter = nil
         session = nil
+        smoothedLevel = 0
         lock.unlock()
     }
 

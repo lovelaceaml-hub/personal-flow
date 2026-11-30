@@ -1,13 +1,6 @@
 import AppKit
 import PersonalFlowCore
 
-/// Watches the three keys Personal Flow cares about, using the CGEventTap mechanism proven
-/// on this Mac in Phase 0A (`spikes/macspike/spike-log.txt`).
-///
-/// The tap is `.listenOnly`: it never swallows a keystroke. That is deliberate — every
-/// binding is a bare modifier (Right Command, Right Option) or Esc, none of which types a
-/// character, so there is nothing to suppress and no way for a bug here to eat Anthony's
-/// input in another app.
 @MainActor
 final class HotkeyManager {
 
@@ -16,28 +9,39 @@ final class HotkeyManager {
         case dictateUp
         case cancel
         case pasteLast
-        /// Right ⌥ pressed. Whether this becomes Command Mode depends on how long it is
-        /// held, which `CommandStateMachine` decides — this is only the raw press.
         case commandDown
         case commandUp
     }
 
-    /// Called on the main thread with a monotonic timestamp.
     var onAction: ((Action, Timestamp) -> Void)?
 
-    private let bindings: HotkeyBindings
+    private var bindings: HotkeyBindings
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var dictateKeyDown = false
     private var commandKeyDown = false
     private var pasteLastDetector: DoubleTapDetector
+    var isPaused = false {
+        didSet {
+            if isPaused {
+                if dictateKeyDown {
+                    dictateKeyDown = false
+                    onAction?(.dictateUp, ProcessInfo.processInfo.systemUptime)
+                }
+                if commandKeyDown {
+                    commandKeyDown = false
+                    onAction?(.commandUp, ProcessInfo.processInfo.systemUptime)
+                }
+            }
+        }
+    }
 
-    /// Device-dependent modifier bits (IOKit's `NX_DEVICE*` masks). `CGEventFlags` alone only
-    /// says "some command key is down", which reports the wrong thing when the LEFT command
-    /// key is also held — these bits name the exact physical key.
     private enum DeviceFlag {
+        static let fnGlobe: UInt64 = CGEventFlags.maskSecondaryFn.rawValue
         static let rightCommand: UInt64 = 0x0000_0010
         static let rightOption: UInt64 = 0x0000_0040
+        static let rightControl: UInt64 = 0x0000_2000
+        static let rightShift: UInt64 = 0x0000_0004
     }
 
     init(bindings: HotkeyBindings = .default, timing: DictationTiming = .default) {
@@ -47,14 +51,23 @@ final class HotkeyManager {
         )
     }
 
+    var currentBindings: HotkeyBindings { bindings }
+
+    func updateBindings(_ newBindings: HotkeyBindings) {
+        self.bindings = newBindings
+        dictateKeyDown = false
+        commandKeyDown = false
+    }
+
     var isRunning: Bool { tap != nil }
 
-    /// - Returns: false when Accessibility has not been granted yet (the tap cannot be
-    ///   created). The caller shows the missing-permission menu state and tries again later.
     @discardableResult
     func start() -> Bool {
         guard tap == nil else { return true }
-        let mask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
+        let mask = (1 << CGEventType.flagsChanged.rawValue)
+            | (1 << CGEventType.keyDown.rawValue)
+            | (1 << CGEventType.otherMouseDown.rawValue)
+            | (1 << CGEventType.otherMouseUp.rawValue)
         let context = Unmanaged.passUnretained(self).toOpaque()
 
         guard let tap = CGEvent.tapCreate(
@@ -65,8 +78,6 @@ final class HotkeyManager {
             callback: { _, type, event, userInfo in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let manager = Unmanaged<HotkeyManager>.fromOpaque(userInfo).takeUnretainedValue()
-                // The tap fires on the run loop this source was added to — the main thread —
-                // so hopping to MainActor here is an assertion, not a thread change.
                 MainActor.assumeIsolated {
                     manager.handle(type: type, event: event)
                 }
@@ -97,77 +108,92 @@ final class HotkeyManager {
         tap = nil
     }
 
-    /// Reconcile what we believe is held with what is actually held, and publish the
-    /// key-ups we missed. Safe to call at any time; it does nothing when nothing changed.
+    private func isFlagHeld(_ binding: TriggerBinding, in rawFlags: UInt64) -> Bool {
+        switch binding {
+        case .fnGlobe: return rawFlags & DeviceFlag.fnGlobe != 0
+        case .rightCommand: return rawFlags & DeviceFlag.rightCommand != 0
+        case .rightOption: return rawFlags & DeviceFlag.rightOption != 0
+        case .rightControl: return rawFlags & DeviceFlag.rightControl != 0
+        case .rightShift: return rawFlags & DeviceFlag.rightShift != 0
+        case .mouseButton: return false
+        }
+    }
+
     private func resyncModifiers() {
         let flags = CGEventSource.flagsState(.combinedSessionState).rawValue
         let now = ProcessInfo.processInfo.systemUptime
-        let dictateHeld = flags & DeviceFlag.rightCommand != 0
-        let commandHeld = flags & DeviceFlag.rightOption != 0
-
-        if dictateKeyDown && !dictateHeld {
-            dictateKeyDown = false
-            FlowLog.event("hotkey.resync_dictate_up")
-            onAction?(.dictateUp, now)
+        if case .mouseButton = bindings.dictate {} else {
+            let held = isFlagHeld(bindings.dictate, in: flags)
+            if dictateKeyDown && !held {
+                dictateKeyDown = false
+                FlowLog.event("hotkey.resync_dictate_up")
+                onAction?(.dictateUp, now)
+            }
         }
-        if commandKeyDown && !commandHeld {
-            commandKeyDown = false
-            FlowLog.event("hotkey.resync_command_up")
-            // Deliberately NOT fed to the double-tap detector: a release we only inferred
-            // must not be able to paste anything.
-            onAction?(.commandUp, now)
+        if case .mouseButton = bindings.commandAndPaste {} else {
+            let held = isFlagHeld(bindings.commandAndPaste, in: flags)
+            if commandKeyDown && !held {
+                commandKeyDown = false
+                FlowLog.event("hotkey.resync_command_up")
+                onAction?(.commandUp, now)
+            }
         }
     }
 
     private func handle(type: CGEventType, event: CGEvent) {
-        // macOS disables a tap that ever takes too long to answer. Silently losing the
-        // dictation key would look exactly like a broken app, so re-arm it immediately.
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             FlowLog.event("hotkey.tap_reenabled")
-            // A key-up that happened while the tap was off is gone for good. Before Phase 4
-            // that cost a dictation; now it can also strand Command Mode in `.recording`
-            // until its four-minute cap, and a busy Command Mode answers every Right ⌘ with
-            // "finish the command first" — so a dropped event would take his daily
-            // dictation with it. Ask the OS what is actually held instead of assuming.
             resyncModifiers()
             return
         }
 
+        if isPaused { return }
+
         let now = ProcessInfo.processInfo.systemUptime
+
+        if type == .otherMouseDown || type == .otherMouseUp {
+            let btn = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+            let down = (type == .otherMouseDown)
+            if case .mouseButton(let targetBtn) = bindings.dictate, btn == targetBtn {
+                guard down != dictateKeyDown else { return }
+                dictateKeyDown = down
+                onAction?(down ? .dictateDown : .dictateUp, now)
+            } else if case .mouseButton(let targetBtn) = bindings.commandAndPaste, btn == targetBtn {
+                handleCommandBinding(down: down, at: now)
+            }
+            return
+        }
+
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
 
         switch type {
-        case .keyDown where keyCode == bindings.cancel:
+        case .keyDown where keyCode == bindings.cancelKeyCode:
             onAction?(.cancel, now)
 
-        case .flagsChanged where keyCode == bindings.dictate:
-            let down = event.flags.rawValue & DeviceFlag.rightCommand != 0
-            guard down != dictateKeyDown else { return } // ignore repeats
+        case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode):
+            let down = isFlagHeld(bindings.dictate, in: event.flags.rawValue)
+            guard down != dictateKeyDown else { return }
             dictateKeyDown = down
             onAction?(down ? .dictateDown : .dictateUp, now)
 
-        case .flagsChanged where keyCode == bindings.pasteLast:
-            // ONE physical key, two gestures. Double-tap Right ⌥ is paste-last (Phase 1);
-            // HOLDING Right ⌥ is Command Mode (Phase 4). They coexist by construction —
-            // `DoubleTapDetector` refuses to read a hold as the first half of a tap-tap,
-            // and `CommandStateMachine` does nothing until the hold threshold passes. The
-            // raw press is published either way and the two machines sort it out.
-            let down = event.flags.rawValue & DeviceFlag.rightOption != 0
-            guard down != commandKeyDown else { return }  // ignore repeats
-            commandKeyDown = down
-            onAction?(down ? .commandDown : .commandUp, now)
-            if down {
-                pasteLastDetector.keyDown(at: now)
-            } else if pasteLastDetector.keyUp(at: now) {
-                // Order matters: `.commandUp` above has already resolved the press as a
-                // tap, so the command machine is idle by the time paste-last fires and one
-                // press can never be both gestures.
-                onAction?(.pasteLast, now)
-            }
+        case .flagsChanged where bindings.commandAndPaste.matchesKeyCode(keyCode):
+            let down = isFlagHeld(bindings.commandAndPaste, in: event.flags.rawValue)
+            handleCommandBinding(down: down, at: now)
 
         default:
             break
+        }
+    }
+
+    private func handleCommandBinding(down: Bool, at now: Timestamp) {
+        guard down != commandKeyDown else { return }
+        commandKeyDown = down
+        onAction?(down ? .commandDown : .commandUp, now)
+        if down {
+            pasteLastDetector.keyDown(at: now)
+        } else if pasteLastDetector.keyUp(at: now) {
+            onAction?(.pasteLast, now)
         }
     }
 }

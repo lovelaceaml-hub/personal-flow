@@ -48,6 +48,7 @@ public enum DictationEffect: Equatable, Sendable {
     /// an error, because a failed dictation's audio is what makes Retry possible.
     case deleteRecording(requestID: UUID)
     case paste(requestID: UUID, text: String, polished: Bool)
+    case replaceWithRaw(requestID: UUID, rawText: String, previousLength: Int)
     case presentError(DictationError)
     /// A non-error, user-visible sentence (menu-bar tooltip / notification).
     case notify(String)
@@ -66,6 +67,7 @@ public enum DictationEvent: Sendable {
     case requestFailed(requestID: UUID, error: DictationError, at: Timestamp)
     /// Menu → Retry. Re-POSTs the wav that is still on disk.
     case retryRequested(at: Timestamp)
+    case stopRequested(at: Timestamp)
     case pasteLastRequested(at: Timestamp)
     case clearErrorRequested(at: Timestamp)
     case permissionsChanged(PermissionState, at: Timestamp)
@@ -118,7 +120,7 @@ public struct DictationTiming: Sendable, Equatable {
     /// `max_audio_seconds` from settings.
     public var maxRecordingSeconds: TimeInterval
 
-    public init(holdThreshold: TimeInterval = 0.25, tapWindow: TimeInterval = 0.40, maxRecordingSeconds: TimeInterval = 240) {
+    public init(holdThreshold: TimeInterval = 0.22, tapWindow: TimeInterval = 0.36, maxRecordingSeconds: TimeInterval = 1200) {
         self.holdThreshold = holdThreshold
         self.tapWindow = tapWindow
         self.maxRecordingSeconds = maxRecordingSeconds
@@ -154,10 +156,20 @@ public struct DictationStateMachine: Sendable {
     private var ignoreNextHotkeyUp = false
     private let makeRequestID: @Sendable () -> UUID
 
+    private var backtrackWindow = BacktrackWindow()
+
     public struct LastDictation: Equatable, Sendable {
         public let requestID: UUID
         public let text: String
+        public let rawText: String
         public let polished: Bool
+
+        public init(requestID: UUID, text: String, rawText: String = "", polished: Bool) {
+            self.requestID = requestID
+            self.text = text
+            self.rawText = rawText.isEmpty ? text : rawText
+            self.polished = polished
+        }
     }
 
     /// `makeRequestID` is injected so tests can assert on stable ids.
@@ -210,7 +222,8 @@ public struct DictationStateMachine: Sendable {
         case .responseReceived(let requestID, let response, _): return responseReceived(requestID, response)
         case .requestFailed(let requestID, let error, _): return requestFailed(requestID, error)
         case .retryRequested: return retry()
-        case .pasteLastRequested: return pasteLast()
+        case .stopRequested: return stopNow()
+        case .pasteLastRequested(let now): return pasteLast(at: now)
         case .clearErrorRequested: return clearError()
         case .permissionsChanged(let permissions, _):
             self.permissions = permissions
@@ -379,7 +392,8 @@ public struct DictationStateMachine: Sendable {
         }
         state = .idle
         retryableRequestID = nil
-        lastDictation = LastDictation(requestID: requestID, text: response.text, polished: response.polished)
+        backtrackWindow.reset()
+        lastDictation = LastDictation(requestID: requestID, text: response.text, rawText: response.rawText, polished: response.polished)
         return [
             .paste(requestID: requestID, text: response.text, polished: response.polished),
             .deleteRecording(requestID: requestID)
@@ -402,15 +416,26 @@ public struct DictationStateMachine: Sendable {
         return [.submit(requestID: requestID)]
     }
 
+    private mutating func stopNow() -> [DictationEffect] {
+        guard case .recording(let requestID, _, _) = state else { return [] }
+        state = .finalizing(requestID: requestID)
+        keyDownAt = nil
+        ignoreNextHotkeyUp = true
+        return [.finalizeRecording(requestID: requestID)]
+    }
+
     // MARK: - Menu actions
 
-    private mutating func pasteLast() -> [DictationEffect] {
+    private mutating func pasteLast(at now: Timestamp) -> [DictationEffect] {
         guard let last = lastDictation else {
             return [.notify("No dictation to paste yet.")]
         }
         guard !isBusy else {
             // Pasting into the app he is dictating into, mid-dictation, is never what he meant.
             return [.notify("Finish the current dictation first.")]
+        }
+        if last.polished && last.rawText != last.text && backtrackWindow.recordPaste(requestID: last.requestID, at: now) {
+            return [.replaceWithRaw(requestID: last.requestID, rawText: last.rawText, previousLength: last.text.count)]
         }
         return [.paste(requestID: last.requestID, text: last.text, polished: last.polished)]
     }

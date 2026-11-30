@@ -1,0 +1,353 @@
+import AppKit
+import PersonalFlowContracts
+import SwiftUI
+
+@MainActor
+@Observable
+final class FlowPillModel {
+    enum Mode: Equatable {
+        case hidden
+        case recording(isHandsFree: Bool, appLabel: String, toneName: String, micName: String, elapsedSeconds: Int, maxSeconds: Int)
+        case commandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int)
+        case processing(stage: String)
+        case toast(message: String, actionTitle: String?, isError: Bool)
+    }
+
+    var mode: Mode = .hidden
+    var levels: [Float] = Array(repeating: 0.08, count: 22)
+    var transforms: [TransformSpec] = []
+
+    var onStop: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onToastAction: (() -> Void)?
+    var onRunTransform: ((TransformSpec) -> Void)?
+
+    func pushLevel(_ level: Float) {
+        var next = levels
+        if !next.isEmpty { next.removeFirst() }
+        next.append(max(0.08, min(1.0, level)))
+        levels = next
+    }
+
+    func resetLevels() {
+        levels = Array(repeating: 0.08, count: 22)
+    }
+}
+
+private struct FlowPillView: View {
+    let model: FlowPillModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 12) {
+            switch model.mode {
+            case .hidden:
+                EmptyView()
+
+            case .recording(let handsFree, let appLabel, let toneName, let micName, let elapsed, let maxSec):
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 8, height: 8)
+                    .shadow(color: .red.opacity(0.6), radius: 4)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        Text(handsFree ? "Flow Locked" : "Listening")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                        if !appLabel.isEmpty {
+                            Text("· \(appLabel)")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.65))
+                                .lineLimit(1)
+                        }
+                        if !toneName.isEmpty && toneName != "Smart Auto" {
+                            Text(toneName)
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(.white.opacity(0.14), in: Capsule())
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
+                    }
+                    Text(micName)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+
+                WaveformBars(levels: model.levels, reduceMotion: reduceMotion)
+
+                Text(formatTime(elapsed, maxSeconds: maxSec))
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(maxSec - elapsed <= 60 ? Color.orange : .white.opacity(0.75))
+
+                if handsFree {
+                    Button {
+                        model.onStop?()
+                    } label: {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(.green)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Finish & Paste")
+                }
+
+                Button {
+                    model.onCancel?()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                .buttonStyle(.plain)
+                .help("Cancel (Esc)")
+
+            case .commandRecording(let appLabel, let selectionPreview, let elapsed):
+                Image(systemName: "wand.and.stars")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.cyan)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                    if !selectionPreview.isEmpty {
+                        Text("“\(selectionPreview)”")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: 160, alignment: .leading)
+
+                WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: .cyan)
+
+                Text(formatTime(elapsed, maxSeconds: 300))
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.75))
+
+                if !model.transforms.isEmpty {
+                    Menu {
+                        ForEach(model.transforms.filter { $0.deletedAt == nil }) { spec in
+                            Button(spec.name) {
+                                model.onRunTransform?(spec)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.cyan)
+                            .padding(5)
+                            .background(.white.opacity(0.12), in: Circle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+
+                Button {
+                    model.onCancel?()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                .buttonStyle(.plain)
+
+            case .processing(let stage):
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(.white)
+                Text(stage)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+
+            case .toast(let message, let actionTitle, let isError):
+                Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(isError ? .orange : .green)
+                Text(message)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let actionTitle {
+                    Button(actionTitle) {
+                        model.onToastAction?()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.white.opacity(0.18), in: Capsule())
+                    .foregroundStyle(.white)
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.black.opacity(0.84))
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(.white.opacity(0.16), lineWidth: 0.75)
+                )
+        )
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
+        .padding(8)
+    }
+
+    private func formatTime(_ seconds: Int, maxSeconds: Int) -> String {
+        let mins = seconds / 60
+        let secs = seconds % 60
+        if maxSeconds >= 600 && seconds >= 60 {
+            return String(format: "%d:%02d / %d:00", mins, secs, maxSeconds / 60)
+        }
+        return String(format: "%d:%02d", mins, secs)
+    }
+}
+
+private struct WaveformBars: View {
+    let levels: [Float]
+    let reduceMotion: Bool
+    var tint: Color = .white
+
+    var body: some View {
+        HStack(spacing: 2.5) {
+            ForEach(Array(levels.enumerated()), id: \.offset) { _, lvl in
+                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                    .fill(tint.opacity(0.88))
+                    .frame(width: 2.5, height: reduceMotion ? 10 : CGFloat(4 + lvl * 18))
+            }
+        }
+        .frame(height: 22)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: levels)
+    }
+}
+
+@MainActor
+final class FlowBarPill {
+    private let model = FlowPillModel()
+    private var panel: NSPanel?
+    private var hideWork: DispatchWorkItem?
+
+    var onStop: (() -> Void)? {
+        get { model.onStop }
+        set { model.onStop = newValue }
+    }
+    var onCancel: (() -> Void)? {
+        get { model.onCancel }
+        set { model.onCancel = newValue }
+    }
+    var onRunTransform: ((TransformSpec) -> Void)? {
+        get { model.onRunTransform }
+        set { model.onRunTransform = newValue }
+    }
+
+    func setTransforms(_ transforms: [TransformSpec]) {
+        model.transforms = transforms
+    }
+
+    func pushLevel(_ level: Float) {
+        model.pushLevel(level)
+    }
+
+    func showRecording(
+        isHandsFree: Bool,
+        appLabel: String,
+        toneName: String,
+        micName: String,
+        elapsedSeconds: Int,
+        maxSeconds: Int
+    ) {
+        hideWork?.cancel()
+        model.mode = .recording(
+            isHandsFree: isHandsFree,
+            appLabel: appLabel,
+            toneName: toneName,
+            micName: micName,
+            elapsedSeconds: elapsedSeconds,
+            maxSeconds: maxSeconds
+        )
+        presentPanel()
+    }
+
+    func showCommandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int) {
+        hideWork?.cancel()
+        model.mode = .commandRecording(
+            appLabel: appLabel,
+            selectionPreview: selectionPreview,
+            elapsedSeconds: elapsedSeconds
+        )
+        presentPanel()
+    }
+
+    func showProcessing(_ stage: String) {
+        hideWork?.cancel()
+        model.mode = .processing(stage: stage)
+        presentPanel()
+    }
+
+    func showToast(_ message: String, actionTitle: String? = nil, isError: Bool = false, duration: TimeInterval = 2.4, onAction: (() -> Void)? = nil) {
+        hideWork?.cancel()
+        model.onToastAction = onAction
+        model.mode = .toast(message: message, actionTitle: actionTitle, isError: isError)
+        presentPanel()
+
+        let work = DispatchWorkItem { [weak self] in
+            self?.hide()
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+    }
+
+    func hide() {
+        hideWork?.cancel()
+        hideWork = nil
+        model.mode = .hidden
+        model.resetLevels()
+        panel?.orderOut(nil)
+    }
+
+    private func presentPanel() {
+        let p = ensurePanel()
+        p.layoutIfNeeded()
+        positionBottomCenter(p)
+        p.orderFrontRegardless()
+    }
+
+    private func ensurePanel() -> NSPanel {
+        if let panel { return panel }
+        let p = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 64),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.level = .statusBar
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        p.hidesOnDeactivate = false
+        p.isMovableByWindowBackground = true
+
+        let hosting = NSHostingView(rootView: FlowPillView(model: model))
+        hosting.sizingOptions = [.minSize, .intrinsicContentSize]
+        p.contentView = hosting
+        self.panel = p
+        return p
+    }
+
+    private func positionBottomCenter(_ panel: NSPanel) {
+        let mouseLoc = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouseLoc) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { return }
+        let size = panel.contentView?.fittingSize ?? NSSize(width: 380, height: 60)
+        panel.setContentSize(size)
+        let x = visible.midX - size.width / 2
+        let y = visible.minY + 26
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+}

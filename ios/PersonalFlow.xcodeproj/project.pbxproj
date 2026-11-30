@@ -8,8 +8,10 @@
 
 /* Begin PBXBuildFile section */
 		FF000000000000000000002D /* PersonalFlowKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000013 /* PersonalFlowKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FF000000000000000000003E /* PersonalFlowWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = FF0000000000000000000030 /* PersonalFlowWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		FF000000000000000000002B /* AppCore in Frameworks */ = {isa = PBXBuildFile; productRef = FF0000000000000000000028 /* AppCore */; };
 		FF000000000000000000002C /* KeyboardCore in Frameworks */ = {isa = PBXBuildFile; productRef = FF0000000000000000000029 /* KeyboardCore */; };
+		FF000000000000000000003F /* PersonalFlowContracts in Frameworks */ = {isa = PBXBuildFile; productRef = FF000000000000000000003D /* PersonalFlowContracts */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -19,6 +21,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = FF0000000000000000000008;
 			remoteInfo = PersonalFlowKeyboard;
+		};
+		FF000000000000000000003C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FF0000000000000000000031;
+			remoteInfo = PersonalFlowWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -30,6 +39,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				FF000000000000000000002D /* PersonalFlowKeyboard.appex in Embed Foundation Extensions */,
+				FF000000000000000000003E /* PersonalFlowWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -39,13 +49,17 @@
 /* Begin PBXFileReference section */
 		FF0000000000000000000012 /* Personal Flow.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Personal Flow.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF0000000000000000000013 /* PersonalFlowKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PersonalFlowKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FF0000000000000000000030 /* PersonalFlowWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PersonalFlowWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		FF000000000000000000001E /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Shared.xcconfig; sourceTree = "<group>"; };
 		FF000000000000000000001F /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
 		FF0000000000000000000020 /* Keyboard.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Keyboard.xcconfig; sourceTree = "<group>"; };
+		FF0000000000000000000032 /* Widgets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widgets.xcconfig; sourceTree = "<group>"; };
 		FF0000000000000000000021 /* App-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "App-Info.plist"; sourceTree = "<group>"; };
 		FF0000000000000000000022 /* Keyboard-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Keyboard-Info.plist"; sourceTree = "<group>"; };
+		FF0000000000000000000033 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widgets-Info.plist"; sourceTree = "<group>"; };
 		FF0000000000000000000023 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		FF0000000000000000000024 /* Keyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Keyboard.entitlements; sourceTree = "<group>"; };
+		FF0000000000000000000034 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -57,6 +71,11 @@
 		FF0000000000000000000006 /* Keyboard */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Keyboard;
+			sourceTree = "<group>";
+		};
+		FF0000000000000000000035 /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Widgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -78,6 +97,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FF0000000000000000000036 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FF000000000000000000003F /* PersonalFlowContracts in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -87,6 +114,7 @@
 				FF0000000000000000000004 /* Config */,
 				FF0000000000000000000005 /* App */,
 				FF0000000000000000000006 /* Keyboard */,
+				FF0000000000000000000035 /* Widgets */,
 				FF0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -96,6 +124,7 @@
 			children = (
 				FF0000000000000000000012 /* Personal Flow.app */,
 				FF0000000000000000000013 /* PersonalFlowKeyboard.appex */,
+				FF0000000000000000000030 /* PersonalFlowWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -106,10 +135,13 @@
 				FF000000000000000000001E /* Shared.xcconfig */,
 				FF000000000000000000001F /* App.xcconfig */,
 				FF0000000000000000000020 /* Keyboard.xcconfig */,
+				FF0000000000000000000032 /* Widgets.xcconfig */,
 				FF0000000000000000000021 /* App-Info.plist */,
 				FF0000000000000000000022 /* Keyboard-Info.plist */,
+				FF0000000000000000000033 /* Widgets-Info.plist */,
 				FF0000000000000000000023 /* App.entitlements */,
 				FF0000000000000000000024 /* Keyboard.entitlements */,
+				FF0000000000000000000034 /* Widgets.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -130,6 +162,7 @@
 			);
 			dependencies = (
 				FF000000000000000000001B /* PBXTargetDependency */,
+				FF000000000000000000003B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				FF0000000000000000000005 /* App */,
@@ -165,6 +198,29 @@
 			productReference = FF0000000000000000000013 /* PersonalFlowKeyboard.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		FF0000000000000000000031 /* PersonalFlowWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FF0000000000000000000037 /* Build configuration list for PBXNativeTarget "PersonalFlowWidgets" */;
+			buildPhases = (
+				FF0000000000000000000038 /* Sources */,
+				FF0000000000000000000036 /* Frameworks */,
+				FF0000000000000000000039 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				FF0000000000000000000035 /* Widgets */,
+			);
+			name = PersonalFlowWidgets;
+			packageProductDependencies = (
+				FF000000000000000000003D /* PersonalFlowContracts */,
+			);
+			productName = PersonalFlowWidgets;
+			productReference = FF0000000000000000000030 /* PersonalFlowWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -179,6 +235,9 @@
 						CreatedOnToolsVersion = 26.6;
 					};
 					FF0000000000000000000008 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					FF0000000000000000000031 = {
 						CreatedOnToolsVersion = 26.6;
 					};
 				};
@@ -204,6 +263,7 @@
 			targets = (
 				FF0000000000000000000007 /* PersonalFlow */,
 				FF0000000000000000000008 /* PersonalFlowKeyboard */,
+				FF0000000000000000000031 /* PersonalFlowWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -217,6 +277,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		FF000000000000000000001A /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FF0000000000000000000039 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -240,6 +307,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FF0000000000000000000038 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -247,6 +321,11 @@
 			isa = PBXTargetDependency;
 			target = FF0000000000000000000008 /* PersonalFlowKeyboard */;
 			targetProxy = FF000000000000000000001C /* PBXContainerItemProxy */;
+		};
+		FF000000000000000000003B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FF0000000000000000000031 /* PersonalFlowWidgets */;
+			targetProxy = FF000000000000000000003C /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -303,6 +382,20 @@
 			};
 			name = Release;
 		};
+		FF0000000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FF0000000000000000000032 /* Widgets.xcconfig */;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		FF0000000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = FF0000000000000000000032 /* Widgets.xcconfig */;
+			buildSettings = {
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -333,6 +426,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		FF0000000000000000000037 /* Build configuration list for PBXNativeTarget "PersonalFlowWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FF0000000000000000000040 /* Debug */,
+				FF0000000000000000000041 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -358,6 +460,10 @@
 		FF0000000000000000000029 /* KeyboardCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KeyboardCore;
+		};
+		FF000000000000000000003D /* PersonalFlowContracts */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PersonalFlowContracts;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

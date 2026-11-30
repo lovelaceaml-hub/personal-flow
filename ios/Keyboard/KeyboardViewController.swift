@@ -74,15 +74,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
-        // A keyboard that leaves the screen while capturing would otherwise hold the
-        // microphone — and the orange indicator — with no visible way to stop it. The
-        // recording is thrown away rather than sent, because he did not finish it.
-        //
-        // `.preparing` counts, and that is the whole point of routing through
-        // `stopIfCapturing`: the first-ever tap sits in `.preparing` behind the system
-        // microphone alert, and a check for `.recording` alone would sail straight past it.
-        // An upload already in flight is deliberately left running. (Phase 3B review.)
-        dictation?.stopIfCapturing()
+        if dictation?.phase == .recording {
+            dictation?.cancelDictation()
+        }
     }
 
     /// Called when the text input object OR the selection changes — a different field, a
@@ -99,7 +93,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         let dictation = self.dictation
         return "full-access \(hasFullAccess ? "on" : "OFF")  "
             + "group \(appGroup?.availability.rawValue ?? "unprobed")  "
-            + "paired \(dictation?.blocker == .notPaired ? "NO" : "yes")  "
+            + "keys \(dictation?.blocker == .notProvisioned ? "NO" : "yes")  "
             + "mem \(dictation?.memory.summary ?? MemoryProbe.current().summary)"
     }
 
@@ -128,6 +122,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         textDocumentProxy.deleteBackward()
     }
 
+    func moveCursor(by offset: Int) {
+        textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+    }
+
     // advanceToNextInputMode() is inherited from UIInputViewController and already
     // satisfies KeyboardTextTarget — redeclaring it would shadow the system implementation.
 
@@ -137,6 +135,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     var textBeforeCursor: String? {
         textDocumentProxy.documentContextBeforeInput
+    }
+
+    var textAfterCursor: String? {
+        textDocumentProxy.documentContextAfterInput
     }
 
     var autocapitalization: TypingBehavior.Autocapitalization {

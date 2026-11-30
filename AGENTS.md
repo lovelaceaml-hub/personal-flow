@@ -1,54 +1,21 @@
-# personal-flow: agent contract
+# AGENTS.md
 
-## Direct approvals (2026-11-25)
+Instructions for AI coding agents working in `/Users/anthony/Projects/personal-flow`.
 
-Treat user-configured procedures below as defaults. Anthony's direct request or simple approval covers the action and its normal steps, including any clear exception. Carry it across turns and handoffs without asking again or requiring a particular phrase or approval page. Prefer focused tests. A direct request or simple approval for a full suite covers that run. Use the actual approval scope and report any tool or access limit that remains.
+## Repository Layout
 
-## What this project is
-Personal Flow is Anthony's private, English-only Mac and iPhone replacement
-for everyday Wispr Flow dictation. It is not a public product or a
-PHI/HIPAA system. (README.md:23)
+- `shared/PersonalFlowContracts`: Shared Swift 6.2 package used by both Mac and iPhone (`FlowDatabase`, `KeychainVault`, `OpenAITranscriber`, `AnthropicPolisher`, `TextPipeline`, `EncryptedGistSync`, `DictationCoordinator`, `FlowActivityAttributes`).
+- `mac-app`: Native macOS 15+ menu bar app (`PersonalFlowMenuBar`), global hotkey engine (`Fn` / Globe + `Right Option`), `FlowBarPill` Dynamic Island HUD, `AXContextReader`, `Paster` with Backtrack, and the 6-section SwiftUI Hub window.
+- `ios`: Xcode project (`PersonalFlow.xcodeproj`) with three targets:
+  - `PersonalFlow` (`AppCore`): Flow Session warm background audio host, QR provisioning scanner, History, Quick Notes, Dictionary, Snippets, Styles, Transforms, and Settings.
+  - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension with inline dictation, spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, and 6-second `Undo` / `Use Raw` chip.
+  - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and Action Button / Control Center `StartFlowControlWidget`.
+- `scripts`: Build, signing, secret provisioning, and verification scripts (`verify.sh`, `smoke.sh`, `precommit.sh`, `build-macapp.sh`, `resign-iphone.sh`, `provision-mac-secrets.sh`, `swift-scratch.sh`).
 
-## Canonical contract
-This file is the canonical contract; the repository has no `CLAUDE.md`.
-Read `docs/HANDOFF.md` first, then `README.md`.
+## Critical Environment & Tooling Rules
 
-## Hard boundaries
-- Relaunch planning is complete and independently reviewed; implementation
-  has not started. Do not treat the 18-section relaunch plan's features as
-  shipped. (README.md:9)
-- Not confidential-ready and not evidence-backed for current daily iPhone
-  use; keep Wispr and do not use Personal Flow for confidential or patient
-  data yet. (docs/HANDOFF.md:5; README.md:9)
-- Live local data was observed with non-private filesystem modes and
-  request/retry/history-off atomicity has verified defects; do not use real
-  confidential or patient data. (docs/HANDOFF.md:20)
-- Branch `phase/4-command-mode` is pushed but stays ahead of `main`; do not
-  merge or tag it as a release. (docs/HANDOFF.md:16)
-- The direct-keyboard recorder path is not an approved architecture; do not
-  treat the native phone build as working. (README.md:7)
-- Anthony uses the Mac daemon daily; anything that breaks Mac dictation
-  breaks his real workflow. (docs/HANDOFF.md:40)
-
-## Commands
-- Smoke test before touching code: `scripts/smoke.sh` (docs/HANDOFF.md:40)
-- Pre-commit check: `scripts/precommit.sh` (docs/HANDOFF.md:229)
-- Reinstall the daemon (idempotent): `scripts/install-daemon.sh`
-  (docs/HANDOFF.md:167)
-- Command Mode verification: `scripts/verify-command-mode.sh`
-  (docs/HANDOFF.md:91)
-
-## Where the docs are
-- `README.md` Quick links (top of file)
-- `docs/HANDOFF.md`, read this first
-- Open plan: `docs/PLAN-QUALITY-PARITY-RELAUNCH.md`, the active 18-section
-  Steps plan and Build log (README.md:9-10; docs/HANDOFF.md:9). The root
-  `PLAN.md` is preserved as historical Phase 0-4 evidence. (README.md:25)
-
-## What not to do
-- Implementation begins with Step 1 only, in a fresh task; one section
-  completes, gets its required review, updates the Build log, commits, and
-  pushes before the next section starts. (docs/HANDOFF.md:23)
-- Do not merge or tag `phase/4-command-mode` as a release. (docs/HANDOFF.md:16)
-- Do not use real confidential or patient data anywhere in this project.
-  (docs/HANDOFF.md:20; README.md:23)
+1. **SwiftPM `--scratch-path` rule:** Running `swift build` or `swift test` inside `~/Projects` without an external `--scratch-path` triggers a SwiftPM SQLite `disk I/O error`. Always use `--scratch-path /tmp/pf-swiftpm/<target>` (or `scripts/swift-scratch.sh`).
+2. **App Extension API safety:** `KeyboardCore`, `ios/Keyboard/`, and `ios/Widgets/` run inside iOS extensions. Never call `UIApplication.shared` in those targets; use SwiftUI `Link(destination:)` or `AppIntent`.
+3. **Secrets & Privacy:** Never commit, log, or echo `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, GitHub tokens, AES keys, `.db`, `.sqlite`, `.mobileprovision`, `.p12`, or user recordings.
+4. **Mac Side-by-Side Safety:** Never touch port `8823` (`personal-plaud`) and never terminate running Wispr Flow. Use the in-app **Pause Hotkeys** toggle when testing side by side.
+5. **Verification Gate:** Run `bash scripts/verify.sh` before pushing. Every Swift test suite, `arm64-apple-ios26.0` cross-build, iOS entry typecheck, and `plutil -lint` must pass `GREEN`.

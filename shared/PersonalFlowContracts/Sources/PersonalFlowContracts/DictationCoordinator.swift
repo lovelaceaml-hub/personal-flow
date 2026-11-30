@@ -1,0 +1,338 @@
+import Foundation
+#if canImport(AVFoundation)
+@preconcurrency import AVFoundation
+#endif
+
+public struct DictationPipelineResult: Sendable, Equatable {
+    public let item: HistoryItem
+    public let text: String
+    public let rawText: String
+    public let polished: Bool
+    public let usedFallbackProvider: Bool
+
+    public init(item: HistoryItem, text: String, rawText: String, polished: Bool, usedFallbackProvider: Bool) {
+        self.item = item
+        self.text = text
+        self.rawText = rawText
+        self.polished = polished
+        self.usedFallbackProvider = usedFallbackProvider
+    }
+}
+
+public struct CommandPipelineResult: Sendable, Equatable {
+    public let item: HistoryItem
+    public let rewrittenText: String
+    public let verdict: GuardVerdict
+    public let unchanged: Bool
+
+    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool) {
+        self.item = item
+        self.rewrittenText = rewrittenText
+        self.verdict = verdict
+        self.unchanged = unchanged
+    }
+}
+
+public final class DictationCoordinator: Sendable {
+    public let database: FlowDatabase
+    public let vault: KeychainVault
+    public let transcriber: OpenAITranscriber
+    public let polisher: AnthropicPolisher
+    public let sync: EncryptedGistSync
+
+    public init(
+        database: FlowDatabase,
+        vault: KeychainVault = KeychainVault(),
+        transport: CloudHTTPTransport = URLSessionCloudTransport()
+    ) {
+        self.database = database
+        self.vault = vault
+        self.transcriber = OpenAITranscriber(transport: transport)
+        self.polisher = AnthropicPolisher(transport: transport)
+        self.sync = EncryptedGistSync(transport: transport)
+    }
+
+    public func processRecording(
+        requestID: String = UUID().uuidString.lowercased(),
+        audioURL: URL,
+        source: AudioSourceKind,
+        durationMS: Int,
+        context: FieldContext? = nil,
+        toneOverrideID: String? = nil,
+        saveToNotes: Bool = false
+    ) async throws -> DictationPipelineResult {
+        let config = vault.loadConfig()
+        let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
+        let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
+
+        let tone = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: toneOverrideID)
+        var item = HistoryItem(
+            id: requestID,
+            source: saveToNotes ? (source.isMac ? .macNote : .iPhoneNote) : source,
+            state: .transcribing,
+            audioRelPath: relPath,
+            appBundleID: context?.bundleID,
+            appName: context?.appName,
+            toneID: tone?.id,
+            durationMS: durationMS
+        )
+        try database.upsertHistory(item)
+
+        let vocab = database.listVocabulary()
+        let snippets = database.listSnippets()
+        let vocabHint = TextPipeline.vocabularyHint(vocab)
+
+        let uploadURL = await compressIfLarge(url: persistedURL)
+        defer {
+            if uploadURL != persistedURL {
+                try? FileManager.default.removeItem(at: uploadURL)
+            }
+        }
+
+        let asrResult: TranscriptionResult
+        do {
+            asrResult = try await transcriber.transcribe(
+                audioURL: uploadURL,
+                apiKey: config.openAIKey,
+                model: config.openAIASRModel,
+                vocabularyHint: vocabHint,
+                contextHint: [context?.appName, context?.windowTitle, context?.surroundingText]
+                    .compactMap { $0 }
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " — ")
+            )
+        } catch let cloudErr as CloudError {
+            item.state = cloudErr.retryable ? .failedRetryable : .cancelled
+            item.errorCode = cloudErr.code
+            item.errorMessage = cloudErr.message
+            item.updatedAt = Date()
+            try? database.upsertHistory(item)
+            throw cloudErr
+        }
+
+        item.rawText = asrResult.text
+        item.asrModel = asrResult.model
+        item.asrMS = asrResult.durationMS
+        item.state = .polishing
+        item.updatedAt = Date()
+        try? database.upsertHistory(item)
+
+        let deterministic = TextPipeline.deterministicPass(asrResult.text, vocab: vocab)
+        let shielded = TextPipeline.shieldSnippets(deterministic, snippets: snippets)
+
+        var finalText = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
+        var polished = false
+        var usedFallbackProvider = false
+
+        if let skipReason = TextPipeline.shouldSkipPolish(shielded.text) {
+            item.polishSkippedReason = skipReason
+        } else if config.hasPolishKey {
+            do {
+                let polishOut = try await polisher.polishDictation(
+                    text: shielded.text,
+                    tone: tone,
+                    vocabularyHint: vocabHint,
+                    context: context,
+                    config: config
+                )
+                let guardRes = TextPipeline.evaluateSemanticInvariant(
+                    rawDeterministic: shielded.text,
+                    polishedCandidate: polishOut.text
+                )
+                finalText = TextPipeline.restoreSnippets(guardRes.safeText, tokens: shielded.tokens)
+                item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
+                item.polishModel = polishOut.model
+                item.polishMS = polishOut.durationMS
+                item.semanticGuardTriggered = guardRes.triggered
+                if guardRes.triggered {
+                    item.polishSkippedReason = guardRes.reason
+                }
+                polished = !guardRes.triggered
+                usedFallbackProvider = polishOut.usedFallbackProvider
+            } catch {
+                item.polishSkippedReason = "worker_error"
+            }
+        } else {
+            item.polishSkippedReason = "disabled"
+        }
+
+        if item.polishedText.isEmpty {
+            item.polishedText = finalText
+        }
+        item.deliveredText = finalText
+        item.wordCount = finalText.split(whereSeparator: { $0.isWhitespace }).count
+        item.state = saveToNotes ? .savedToNotes : .delivered
+        item.errorCode = nil
+        item.errorMessage = nil
+        item.updatedAt = Date()
+        try database.upsertHistory(item)
+
+        if saveToNotes {
+            let noteTitle = makeNoteTitle(from: finalText)
+            try? database.upsertNote(QuickNote(title: noteTitle, body: finalText))
+        }
+
+        triggerBackgroundSync()
+        return DictationPipelineResult(
+            item: item,
+            text: finalText,
+            rawText: asrResult.text,
+            polished: polished,
+            usedFallbackProvider: usedFallbackProvider
+        )
+    }
+
+    public func processCommand(
+        requestID: String = UUID().uuidString.lowercased(),
+        audioURL: URL? = nil,
+        typedInstruction: String? = nil,
+        selectionText: String,
+        transform: TransformSpec? = nil,
+        context: FieldContext? = nil
+    ) async throws -> CommandPipelineResult {
+        let config = vault.loadConfig()
+        let vocab = database.listVocabulary()
+        let vocabHint = TextPipeline.vocabularyHint(vocab)
+
+        var item = HistoryItem(
+            id: requestID,
+            source: .macCommand,
+            state: .saved,
+            selectionOriginal: selectionText,
+            appBundleID: context?.bundleID,
+            appName: context?.appName
+        )
+        try database.upsertHistory(item)
+
+        let instruction: String
+        if let transform {
+            instruction = transform.instruction
+        } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
+            instruction = typed
+        } else if let audioURL {
+            let asr = try await transcriber.transcribe(
+                audioURL: audioURL,
+                apiKey: config.openAIKey,
+                model: config.openAIASRModel,
+                vocabularyHint: vocabHint
+            )
+            instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
+            item.asrModel = asr.model
+            item.asrMS = asr.durationMS
+        } else {
+            throw CloudError(code: "bad_request", message: "No command instruction provided.", retryable: false)
+        }
+
+        item.rawText = instruction
+        item.state = .polishing
+        item.updatedAt = Date()
+        try? database.upsertHistory(item)
+
+        let polishOut = try await polisher.rewriteSelection(
+            instruction: instruction,
+            selection: selectionText,
+            vocabularyHint: vocabHint,
+            config: config
+        )
+
+        let policy: GuardPolicy = (transform?.isExpanding == true) ? .expanding : .rewrite
+        let verdict = TextPipeline.evaluateRewrite(
+            selection: selectionText,
+            instruction: instruction,
+            output: polishOut.text,
+            truncated: polishOut.isTruncated,
+            guard: policy
+        )
+        let unchanged = TextPipeline.isUnchanged(selection: selectionText, output: polishOut.text)
+
+        item.polishedText = polishOut.text
+        item.polishModel = polishOut.model
+        item.polishMS = polishOut.durationMS
+        if verdict.ok {
+            item.deliveredText = polishOut.text
+            item.wordCount = polishOut.text.split(whereSeparator: { $0.isWhitespace }).count
+            item.state = .delivered
+        } else {
+            item.state = .cancelled
+            item.errorCode = verdict.reason
+            item.errorMessage = verdict.message
+        }
+        item.updatedAt = Date()
+        try database.upsertHistory(item)
+
+        if verdict.ok { triggerBackgroundSync() }
+        return CommandPipelineResult(item: item, rewrittenText: polishOut.text, verdict: verdict, unchanged: unchanged)
+    }
+
+    public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
+        guard let item = database.listHistory(limit: 500).first(where: { $0.id == id }),
+              let rel = item.audioRelPath else {
+            throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
+        }
+        let audioURL = database.recordingsDirectory.appendingPathComponent(rel)
+        return try await processRecording(
+            requestID: item.id,
+            audioURL: audioURL,
+            source: item.source,
+            durationMS: item.durationMS,
+            context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
+            toneOverrideID: item.toneID,
+            saveToNotes: item.source == .macNote || item.source == .iPhoneNote
+        )
+    }
+
+    public func triggerBackgroundSync() {
+        let config = vault.loadConfig()
+        guard config.hasSyncConfig else { return }
+        let db = self.database
+        let syncClient = self.sync
+        Task.detached(priority: .utility) {
+            _ = try? await syncClient.syncNow(database: db, config: config)
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {
+        let ext = sourceURL.pathExtension.isEmpty ? "wav" : sourceURL.pathExtension.lowercased()
+        let filename = "\(requestID).\(ext)"
+        let dest = database.recordingsDirectory.appendingPathComponent(filename)
+        if sourceURL.standardizedFileURL != dest.standardizedFileURL {
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: sourceURL, to: dest)
+        }
+        database.hardenFile(dest)
+        return filename
+    }
+
+    private func makeNoteTitle(from text: String) -> String {
+        let firstLine = text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text
+        let words = firstLine.split(whereSeparator: { $0.isWhitespace }).prefix(7)
+        let title = words.joined(separator: " ")
+        return title.isEmpty ? "Voice Note" : title
+    }
+
+    private func compressIfLarge(url: URL) async -> URL {
+        #if canImport(AVFoundation)
+        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard size > 6 * 1024 * 1024, url.pathExtension.lowercased() == "wav" else {
+            return url
+        }
+        let outURL = FileManager.default.temporaryDirectory.appendingPathComponent("pf-\(UUID().uuidString).m4a")
+        let asset = AVURLAsset(url: url)
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            return url
+        }
+        do {
+            try await session.export(to: outURL, as: .m4a)
+            return outURL
+        } catch {
+            return url
+        }
+        #else
+        return url
+        #endif
+    }
+}
