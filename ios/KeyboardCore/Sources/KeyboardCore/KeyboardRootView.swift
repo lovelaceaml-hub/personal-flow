@@ -38,6 +38,9 @@ public struct KeyboardRootView: View {
 
     private weak var target: (any KeyboardTextTarget)?
     private let diagnosticsText: () -> String
+    #if os(iOS) && canImport(WebKit)
+    @State private var webMic: WebMicProbe?
+    #endif
     private let checker = UITextChecker()
     private let impactLight = UIImpactFeedbackGenerator(style: .light)
     private let selectionFeedback = UISelectionFeedbackGenerator()
@@ -51,6 +54,37 @@ public struct KeyboardRootView: View {
         self.target = target
         self.diagnosticsText = diagnosticsText
     }
+
+    #if os(iOS) && canImport(WebKit)
+    /// SPIKE: shows a "Mic Test" chip that runs `WebMicProbe`.
+    public init(
+        dictation: KeyboardDictation,
+        target: any KeyboardTextTarget,
+        webMic: WebMicProbe,
+        diagnosticsText: @escaping () -> String
+    ) {
+        self.init(dictation: dictation, target: target, diagnosticsText: diagnosticsText)
+        _webMic = State(initialValue: webMic)
+    }
+
+    @ViewBuilder private var webMicChip: some View {
+        if let webMic {
+            Button {
+                webMic.run()
+            } label: {
+                Text(webMic.status.isEmpty ? "Mic Test" : webMic.status)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(Color.orange.opacity(0.2), in: Capsule())
+            }
+            .disabled(webMic.isRunning)
+        }
+    }
+    #else
+    private var webMicChip: some View { EmptyView() }
+    #endif
 
     public var body: some View {
         VStack(spacing: 6) {
@@ -197,7 +231,7 @@ public struct KeyboardRootView: View {
             .background(.ultraThinMaterial, in: Capsule())
         } else if !dictation.isSessionWarm {
             HStack(spacing: 8) {
-                suggestionChips
+                webMicChip
                 Spacer()
                 Link(destination: URL(string: "personalflow://start-flow")!) {
                     HStack(spacing: 6) {
@@ -240,7 +274,7 @@ public struct KeyboardRootView: View {
                     .background(.ultraThinMaterial, in: Capsule())
                 }
 
-                suggestionChips
+                webMicChip
 
                 Spacer()
 
