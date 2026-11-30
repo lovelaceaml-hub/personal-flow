@@ -17,7 +17,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
-    private var webMic: WebMicProbe?   // SPIKE
     /// Nil until `viewDidLoad` probes it. `AppGroup.Probe` has no public initialiser on
     /// purpose — the only honest way to get one is to actually try the container.
     private var appGroup: AppGroup.Probe?
@@ -39,14 +38,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         ) { [weak self] in self?.documentRevision ?? 0 }
         self.dictation = dictation
 
-        let webMic = WebMicProbe()
-        webMic.attach(to: view)
-        self.webMic = webMic
+        dictation.attachMicHost(view)
         let root = UIHostingController(
             rootView: KeyboardRootView(
                 dictation: dictation,
                 target: self,
-                webMic: webMic,
                 diagnosticsText: { [weak self] in self?.diagnosticsLine ?? "" }
             )
         )
