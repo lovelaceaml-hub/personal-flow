@@ -84,7 +84,7 @@ public final class DictationCoordinator: Sendable {
         let streamer = OpenAIRealtimeStreamer(
             apiKey: config.openAIKey,
             model: config.openAIASRModel,
-            vocabularyHint: vocabHint,
+            vocabularyHint: "",
             contextHint: contextHint,
             onPartialTranscript: onPartialTranscript
         )
@@ -121,7 +121,6 @@ public final class DictationCoordinator: Sendable {
 
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
-        let vocabHint = TextPipeline.vocabularyHint(vocab)
         let contextHint = [context?.appName, context?.windowTitle, context?.surroundingText]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -144,7 +143,7 @@ public final class DictationCoordinator: Sendable {
                     asrResult = try await transcriber.transcribeWithConfig(
                         audioURL: uploadURL,
                         config: config,
-                        vocabularyHint: vocabHint,
+                        vocabularyHint: "",
                         contextHint: contextHint
                     )
                 }
@@ -158,7 +157,7 @@ public final class DictationCoordinator: Sendable {
                 asrResult = try await transcriber.transcribeWithConfig(
                     audioURL: uploadURL,
                     config: config,
-                    vocabularyHint: vocabHint,
+                    vocabularyHint: "",
                     contextHint: contextHint
                 )
             }
@@ -192,7 +191,7 @@ public final class DictationCoordinator: Sendable {
                 let polishOut = try await polisher.polishDictation(
                     text: shielded.text,
                     tone: tone,
-                    vocabularyHint: vocabHint,
+                    vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: shielded.text),
                     context: context,
                     config: config
                 )
@@ -200,6 +199,13 @@ public final class DictationCoordinator: Sendable {
                     item.polishModel = polishOut.model
                     item.polishMS = polishOut.durationMS
                     item.polishSkippedReason = "truncated"
+                } else if !TextPipeline.insertedVocabularyTerms(vocab, raw: shielded.text, output: polishOut.text).isEmpty {
+                    // The model wrote dictionary names that were never said. Paste what was said.
+                    item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
+                    item.polishModel = polishOut.model
+                    item.polishMS = polishOut.durationMS
+                    item.semanticGuardTriggered = true
+                    item.polishSkippedReason = "inserted_terms"
                 } else {
                     let guardRes = TextPipeline.evaluateSemanticInvariant(
                         rawDeterministic: shielded.text,
@@ -260,7 +266,6 @@ public final class DictationCoordinator: Sendable {
     ) async throws -> CommandPipelineResult {
         let config = vault.loadConfig()
         let vocab = database.listVocabulary()
-        let vocabHint = TextPipeline.vocabularyHint(vocab)
 
         var item = HistoryItem(
             id: requestID,
@@ -286,14 +291,14 @@ public final class DictationCoordinator: Sendable {
                     asr = try await transcriber.transcribeWithConfig(
                         audioURL: audioURL,
                         config: config,
-                        vocabularyHint: vocabHint
+                        vocabularyHint: ""
                     )
                 }
             } else {
                 asr = try await transcriber.transcribeWithConfig(
                     audioURL: audioURL,
                     config: config,
-                    vocabularyHint: vocabHint
+                    vocabularyHint: ""
                 )
             }
             instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
@@ -311,7 +316,7 @@ public final class DictationCoordinator: Sendable {
         let polishOut = try await polisher.rewriteSelection(
             instruction: instruction,
             selection: selectionText,
-            vocabularyHint: vocabHint,
+            vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText),
             config: config
         )
 

@@ -427,7 +427,9 @@ public enum TextPipeline {
                 continue
             }
             let lower = c.lowercased()
-            guard !lower.contains("http://"), !lower.contains("https://") else {
+            // Emails and URLs are spelling fixes for the deterministic pass only. Handed to a
+            // model as "terms", they get written into dictations that never said them.
+            guard !lower.contains("http://"), !lower.contains("https://"), !lower.contains("@") else {
                 continue
             }
             if !seen.contains(c) {
@@ -437,6 +439,41 @@ public enum TextPipeline {
             }
         }
         return terms.joined(separator: ", ")
+    }
+
+    /// Only the dictionary terms that the transcript actually contains (by the correct or
+    /// the misheard spelling). The polisher never sees the rest of the dictionary, so it
+    /// cannot "helpfully" write unrelated names into a dictation.
+    public static func relevantVocabularyHint(_ entries: [VocabEntry], in text: String) -> String {
+        let hay = text.lowercased()
+        let relevant = entries.filter { entry in
+            guard entry.deletedAt == nil else { return false }
+            let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let w = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return (!c.isEmpty && hay.contains(c)) || (!w.isEmpty && hay.contains(w))
+        }
+        return vocabularyHint(relevant)
+    }
+
+    /// Dictionary terms that appear more often in the model output than in what was said.
+    /// Any hit means the model invented content, and its output must not be pasted.
+    public static func insertedVocabularyTerms(_ entries: [VocabEntry], raw: String, output: String) -> [String] {
+        let rawLower = raw.lowercased()
+        let outLower = output.lowercased()
+        var hits: [String] = []
+        for entry in entries where entry.deletedAt == nil {
+            let term = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard term.count >= 3 else { continue }
+            if occurrences(of: term, in: outLower) > occurrences(of: term, in: rawLower) {
+                hits.append(entry.correct)
+            }
+        }
+        return hits
+    }
+
+    private static func occurrences(of needle: String, in hay: String) -> Int {
+        guard !needle.isEmpty else { return 0 }
+        return hay.components(separatedBy: needle).count - 1
     }
 
     // MARK: - Output Cleaning
