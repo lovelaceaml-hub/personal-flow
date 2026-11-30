@@ -613,7 +613,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                         rewrittenText: res.rewrittenText,
                         instructionText: res.item.rawText,
                         unchanged: res.unchanged,
-                        model: res.item.polishModel ?? "claude-sonnet-4-6",
+                        model: res.item.polishModel ?? "claude-sonnet-5-5",
                         command: .init(slug: "adhoc", name: "Voice Edit"),
                         timingsMS: .init(queueWait: 0, asr: res.item.asrMS, vocab: 0, command: res.item.polishMS, total: res.item.asrMS + res.item.polishMS),
                         historyID: 0
@@ -655,7 +655,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                         rewrittenText: res.rewrittenText,
                         instructionText: spec.instruction,
                         unchanged: res.unchanged,
-                        model: res.item.polishModel ?? "claude-sonnet-4-6",
+                        model: res.item.polishModel ?? "claude-sonnet-5-5",
                         command: .init(slug: spec.id, name: spec.name),
                         timingsMS: .init(queueWait: 0, asr: 0, vocab: 0, command: res.item.polishMS, total: res.item.polishMS),
                         historyID: 0

@@ -444,14 +444,14 @@ public enum TextPipeline {
     public static func shouldSkipPolish(_ text: String, tone: ToneProfile?) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
-        let isAutoTone = (tone == nil || tone?.id == "auto")
+        let isLightTone = (tone == nil || tone?.id == "auto" || tone?.id == "casual" || tone?.id == "technical")
         let words = trimmed.split(whereSeparator: { $0.isWhitespace })
-        if isAutoTone && words.count < polishMinWords { return "too_short" }
+        if isLightTone && words.count < polishMinWords { return "too_short" }
 
-        // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto
-        // with proper capitalization, terminal punctuation, and zero fillers/stutters
-        // can paste immediately in 0 ms without waiting for an LLM pass.
-        if isAutoTone, words.count <= 22, !trimmed.contains("\n") {
+        // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto, Casual,
+        // or Technical with proper capitalization, terminal punctuation, and zero
+        // fillers/stutters can paste immediately in 0 ms without waiting for an LLM pass.
+        if isLightTone, words.count <= 22, !trimmed.contains("\n") {
             if let first = trimmed.first, (first.isUppercase || first.isNumber),
                let last = trimmed.last, ".?!".contains(last) {
                 let ns = trimmed as NSString

@@ -651,8 +651,8 @@ private struct SettingsHubView: View {
     var body: some View {
         Form {
             Section("Cloud AI Keys (Keychain)") {
-                SecureField("OpenAI API Key (gpt-4o-transcribe)", text: $openAIKey)
-                SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 4.6)", text: $anthropicKey)
+                SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)
+                SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $anthropicKey)
                 SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $groqKey)
                 Picker("Anthropic Polish Model", selection: Binding(
                     get: { model.config.anthropicPolishModel },

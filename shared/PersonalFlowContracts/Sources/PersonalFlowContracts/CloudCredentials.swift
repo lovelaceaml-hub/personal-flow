@@ -26,9 +26,9 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         gistAESKeyBase64: String = "",
         openAIASRModel: String = "gpt-4o-transcribe",
         anthropicPolishModel: String = "claude-haiku-5-5",
-        anthropicCommandModel: String = "claude-sonnet-4-6",
-        openAIFallbackPolishModel: String = "gpt-4.1-mini",
-        openAIFallbackCommandModel: String = "gpt-4.1",
+        anthropicCommandModel: String = "claude-sonnet-5-5",
+        openAIFallbackPolishModel: String = "gpt-6-luna",
+        openAIFallbackCommandModel: String = "gpt-6.1-terra",
         realtimeStreamingEnabled: Bool = true,
         groqTurboEnabled: Bool = true
     ) {
@@ -58,9 +58,12 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.openAIASRModel = try c.decodeIfPresent(String.self, forKey: .openAIASRModel) ?? "gpt-4o-transcribe"
         let decodedPolish = try c.decodeIfPresent(String.self, forKey: .anthropicPolishModel) ?? "claude-haiku-5-5"
         self.anthropicPolishModel = (decodedPolish == "claude-haiku-4-5") ? "claude-haiku-5-5" : decodedPolish
-        self.anthropicCommandModel = try c.decodeIfPresent(String.self, forKey: .anthropicCommandModel) ?? "claude-sonnet-4-6"
-        self.openAIFallbackPolishModel = try c.decodeIfPresent(String.self, forKey: .openAIFallbackPolishModel) ?? "gpt-4.1-mini"
-        self.openAIFallbackCommandModel = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-4.1"
+        let decodedCommand = try c.decodeIfPresent(String.self, forKey: .anthropicCommandModel) ?? "claude-sonnet-5-5"
+        self.anthropicCommandModel = (decodedCommand == "claude-sonnet-4-6") ? "claude-sonnet-5-5" : decodedCommand
+        let decodedFallbackPolish = try c.decodeIfPresent(String.self, forKey: .openAIFallbackPolishModel) ?? "gpt-6-luna"
+        self.openAIFallbackPolishModel = (decodedFallbackPolish == "gpt-4.1-mini" || decodedFallbackPolish == "gpt-4.1-nano") ? "gpt-6-luna" : decodedFallbackPolish
+        let decodedFallbackCommand = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-6.1-terra"
+        self.openAIFallbackCommandModel = (decodedFallbackCommand == "gpt-4.1") ? "gpt-6.1-terra" : decodedFallbackCommand
         self.realtimeStreamingEnabled = try c.decodeIfPresent(Bool.self, forKey: .realtimeStreamingEnabled) ?? true
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
     }

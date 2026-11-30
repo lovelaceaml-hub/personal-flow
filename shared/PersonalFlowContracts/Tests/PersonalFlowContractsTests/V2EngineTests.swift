@@ -513,4 +513,76 @@ struct V2EngineTests {
         #expect(FileManager.default.fileExists(atPath: persistedURL.path))
         #expect(try Data(contentsOf: persistedURL) == payload)
     }
+
+    @Test("AnthropicPolisher circuit-breaks on 401/403 and falls back on 404")
+    func anthropicPolisherCircuitBreakerAndModelFallback() async throws {
+        final class Recorder: @unchecked Sendable {
+            private let lock = NSLock()
+            var anthropicCalls = 0
+            var openAIModels: [String] = []
+            var requestedAnthropicModels: [String] = []
+            func recordAnthropicCall() { lock.lock(); anthropicCalls += 1; lock.unlock() }
+            func recordOpenAIModel(_ m: String) { lock.lock(); openAIModels.append(m); lock.unlock() }
+            func recordAnthropicModel(_ m: String) { lock.lock(); requestedAnthropicModels.append(m); lock.unlock() }
+        }
+
+        // 1. 401 trips circuit breaker so second call goes straight to OpenAI without hitting Anthropic.
+        let rec1 = Recorder()
+        let breakerTransport = MockCloudHTTPTransport { req in
+            let url = req.url?.absoluteString ?? ""
+            if url.contains("api.anthropic.com") {
+                rec1.recordAnthropicCall()
+                return HTTPResponse(statusCode: 401, data: Data(#"{"error":{"message":"invalid x-api-key"}}"#.utf8))
+            }
+            if let body = req.httpBody,
+               let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+               let model = obj["model"] as? String {
+                rec1.recordOpenAIModel(model)
+            }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Cleaned sentence."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let polisher = AnthropicPolisher(transport: breakerTransport)
+        let cfg = CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant")
+        #expect(cfg.openAIFallbackPolishModel == "gpt-6-luna")
+        #expect(cfg.anthropicCommandModel == "claude-sonnet-5-5")
+        #expect(cfg.openAIFallbackCommandModel == "gpt-6.1-terra")
+
+        let out1 = try await polisher.polishDictation(text: "um cleaned sentence", tone: nil, vocabularyHint: "", context: nil, config: cfg)
+        let out2 = try await polisher.polishDictation(text: "um another sentence", tone: nil, vocabularyHint: "", context: nil, config: cfg)
+        #expect(out1.usedFallbackProvider)
+        #expect(out2.model == "gpt-6-luna")
+        #expect(rec1.anthropicCalls == 1)
+        #expect(rec1.openAIModels == ["gpt-6-luna", "gpt-6-luna"])
+
+        // 2. HTTP 404 on claude-haiku-5-5 falls back to claude-haiku-4-5 and caches the fallback.
+        let rec2 = Recorder()
+        let fallbackTransport = MockCloudHTTPTransport { req in
+            if let body = req.httpBody,
+               let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+               let model = obj["model"] as? String {
+                rec2.recordAnthropicModel(model)
+                if model == "claude-haiku-5-5" {
+                    return HTTPResponse(statusCode: 404, data: Data(#"{"error":{"type":"not_found_error","message":"model: claude-haiku-5-5"}}"#.utf8))
+                }
+            }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"content":[{"type":"text","text":"Polished via 4.5."}],"stop_reason":"end_turn"}"#.utf8))
+        }
+        let fallbackPolisher = AnthropicPolisher(transport: fallbackTransport)
+        let out3 = try await fallbackPolisher.polishDictation(text: "um test", tone: nil, vocabularyHint: "", context: nil, config: cfg)
+        let out4 = try await fallbackPolisher.polishDictation(text: "um test two", tone: nil, vocabularyHint: "", context: nil, config: cfg)
+        #expect(out3.model == "claude-haiku-4-5")
+        #expect(out4.model == "claude-haiku-4-5")
+        #expect(rec2.requestedAnthropicModels == ["claude-haiku-5-5", "claude-haiku-4-5", "claude-haiku-4-5"])
+    }
+
+    @Test("Smart Clean bypasses clean short sentences in technical and casual tones")
+    func smartCleanBypassForLightTones() {
+        let technical = ToneProfile(id: "technical", name: "Technical", instructions: "")
+        let casual = ToneProfile(id: "casual", name: "Casual", instructions: "")
+        let email = ToneProfile(id: "email", name: "Email", instructions: "")
+
+        #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: technical) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Sounds good to me.", tone: casual) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Let us test this quick fix.", tone: email) == nil)
+    }
 }

@@ -12,18 +12,22 @@ public struct PolishOutput: Sendable, Equatable {
     }
 }
 
-public final class AnthropicPolisher: Sendable {
+public final class AnthropicPolisher: @unchecked Sendable {
     private let transport: CloudHTTPTransport
     private let anthropicURL = URL(string: "https://api.anthropic.com/v1/messages")!
     private let openAIChatURL = URL(string: "https://api.openai.com/v1/chat/completions")!
     private let groqChatURL = URL(string: "https://api.groq.com/openai/v1/chat/completions")!
+
+    private let lock = NSLock()
+    private var anthropicDisabledUntil: Date?
+    private var modelFallbackMap: [String: String] = [:]
 
     public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
     }
 
     public func prewarm(config: CloudConfig) async {
-        if config.hasAnthropicKey {
+        if config.hasAnthropicKey && !isAnthropicCircuitOpen {
             await transport.prewarm(
                 url: anthropicURL,
                 headers: ["x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01"]
@@ -122,6 +126,7 @@ public final class AnthropicPolisher: Sendable {
         guard !key.isEmpty else {
             throw CloudError(code: "unauthorized", message: "Anthropic API key is empty.", retryable: false)
         }
+        resetAnthropicCircuitBreaker()
         _ = try await callAnthropic(
             system: "Reply with OK.",
             messages: [("user", "ping")],
@@ -132,6 +137,60 @@ public final class AnthropicPolisher: Sendable {
     }
 
     // MARK: - Provider Execution & Failover
+
+    private var isAnthropicCircuitOpen: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let until = anthropicDisabledUntil else { return false }
+        if Date() >= until {
+            anthropicDisabledUntil = nil
+            return false
+        }
+        return true
+    }
+
+    private func effectiveAnthropicModel(_ requested: String) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return modelFallbackMap[requested] ?? requested
+    }
+
+    private func recordAnthropicModelFallback(from: String, to: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        modelFallbackMap[from] = to
+    }
+
+    private func tripAnthropicCircuitBreaker(seconds: TimeInterval = 900) {
+        lock.lock()
+        defer { lock.unlock() }
+        anthropicDisabledUntil = Date().addingTimeInterval(seconds)
+    }
+
+    private func resetAnthropicCircuitBreaker() {
+        lock.lock()
+        defer { lock.unlock() }
+        anthropicDisabledUntil = nil
+        modelFallbackMap.removeAll()
+    }
+
+    private func isModelNotFoundError(_ error: Error) -> Bool {
+        guard let cloud = error as? CloudError else { return false }
+        let lower = cloud.message.lowercased()
+        return cloud.httpStatus == 404 || cloud.code == "http_404" || lower.contains("not_found") || (cloud.code == "bad_request" && lower.contains("model"))
+    }
+
+    private func shouldTripCircuitBreaker(for error: Error) -> Bool {
+        guard let cloud = error as? CloudError else { return false }
+        if cloud.code == "unauthorized" || cloud.code == "bad_request" {
+            return true
+        }
+        if let status = cloud.httpStatus, [400, 401, 403, 404].contains(status) {
+            return true
+        }
+        let lower = cloud.message.lowercased()
+        return lower.contains("credit") || lower.contains("billing") || lower.contains("balance") || lower.contains("invalid x-api-key") || lower.contains("authentication")
+    }
 
     private func runWithFailover(
         system: String,
@@ -147,16 +206,35 @@ public final class AnthropicPolisher: Sendable {
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if !ant.isEmpty {
+        if !ant.isEmpty && !isAnthropicCircuitOpen {
+            let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
                 return try await callAnthropic(
                     system: system,
                     messages: messages,
                     maxTokens: maxTokens,
                     apiKey: ant,
-                    model: anthropicModel
+                    model: resolvedModel
                 )
             } catch {
+                if isModelNotFoundError(error) && resolvedModel == "claude-haiku-5-5" {
+                    recordAnthropicModelFallback(from: "claude-haiku-5-5", to: "claude-haiku-4-5")
+                    do {
+                        return try await callAnthropic(
+                            system: system,
+                            messages: messages,
+                            maxTokens: maxTokens,
+                            apiKey: ant,
+                            model: "claude-haiku-4-5"
+                        )
+                    } catch let retryError {
+                        if shouldTripCircuitBreaker(for: retryError) {
+                            tripAnthropicCircuitBreaker()
+                        }
+                    }
+                } else if shouldTripCircuitBreaker(for: error) {
+                    tripAnthropicCircuitBreaker()
+                }
                 if !grq.isEmpty {
                     if let groqOut = try? await callOpenAICompatible(
                         endpoint: groqChatURL,
@@ -172,9 +250,7 @@ public final class AnthropicPolisher: Sendable {
                     }
                 }
                 if !oai.isEmpty {
-                    return try await callOpenAICompatible(
-                        endpoint: openAIChatURL,
-                        provider: "OpenAI",
+                    return try await callOpenAIWithFallback(
                         system: system,
                         messages: messages,
                         maxTokens: maxTokens,
@@ -201,9 +277,7 @@ public final class AnthropicPolisher: Sendable {
                 )
             } catch {
                 if !oai.isEmpty {
-                    return try await callOpenAICompatible(
-                        endpoint: openAIChatURL,
-                        provider: "OpenAI",
+                    return try await callOpenAIWithFallback(
                         system: system,
                         messages: messages,
                         maxTokens: maxTokens,
@@ -219,9 +293,7 @@ public final class AnthropicPolisher: Sendable {
         guard !oai.isEmpty else {
             throw CloudError(code: "unauthorized", message: "No Anthropic, Groq, or OpenAI API key configured.", retryable: false)
         }
-        return try await callOpenAICompatible(
-            endpoint: openAIChatURL,
-            provider: "OpenAI",
+        return try await callOpenAIWithFallback(
             system: system,
             messages: messages,
             maxTokens: maxTokens,
@@ -229,6 +301,49 @@ public final class AnthropicPolisher: Sendable {
             model: openAIModel,
             isFallback: false
         )
+    }
+
+    private func callOpenAIWithFallback(
+        system: String,
+        messages: [(role: String, content: String)],
+        maxTokens: Int,
+        apiKey: String,
+        model: String,
+        isFallback: Bool
+    ) async throws -> PolishOutput {
+        let resolvedModel = effectiveAnthropicModel(model)
+        do {
+            return try await callOpenAICompatible(
+                endpoint: openAIChatURL,
+                provider: "OpenAI",
+                system: system,
+                messages: messages,
+                maxTokens: maxTokens,
+                apiKey: apiKey,
+                model: resolvedModel,
+                isFallback: isFallback
+            )
+        } catch {
+            let fallback: String? = switch resolvedModel {
+            case "gpt-6-luna": "gpt-4.1-nano"
+            case "gpt-6.1-terra": "gpt-4.1"
+            default: nil
+            }
+            guard let fallback, isModelNotFoundError(error) else {
+                throw error
+            }
+            recordAnthropicModelFallback(from: resolvedModel, to: fallback)
+            return try await callOpenAICompatible(
+                endpoint: openAIChatURL,
+                provider: "OpenAI",
+                system: system,
+                messages: messages,
+                maxTokens: maxTokens,
+                apiKey: apiKey,
+                model: fallback,
+                isFallback: isFallback
+            )
+        }
     }
 
     private func callAnthropic(
