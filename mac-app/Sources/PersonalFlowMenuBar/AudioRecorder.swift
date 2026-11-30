@@ -31,6 +31,7 @@ final class AudioRecorder: @unchecked Sendable {
     private var session: Session?
     private var captureError: String?
     private var smoothedLevel: Float = 0
+    private var onPCM16Chunk: (@Sendable (Data) -> Void)?
 
     private var configurationObserver: (any NSObjectProtocol)?
 
@@ -64,7 +65,7 @@ final class AudioRecorder: @unchecked Sendable {
 
     // MARK: - Lifecycle
 
-    func start(requestID: UUID, url: URL) throws {
+    func start(requestID: UUID, url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
         // ONE recorder, and since Phase 4 two flows that want it (dictation and Command
         // Mode). `FlowGate` keeps them apart in the shell, but a second `start()` here
         // would silently replace the first session's file and converter — truncating a
@@ -105,6 +106,7 @@ final class AudioRecorder: @unchecked Sendable {
         self.converter = converter
         self.session = Session(requestID: requestID, url: url)
         self.captureError = nil
+        self.onPCM16Chunk = onPCM16Chunk
         lock.unlock()
 
         installTap(format: native)
@@ -179,6 +181,7 @@ final class AudioRecorder: @unchecked Sendable {
     private func append(_ buffer: AVAudioPCMBuffer) {
         lock.lock()
         guard let converter, let file else { lock.unlock(); return }
+        let chunkCallback = self.onPCM16Chunk
         lock.unlock()
 
         let ratio = Self.targetFormat.sampleRate / buffer.format.sampleRate
@@ -204,6 +207,10 @@ final class AudioRecorder: @unchecked Sendable {
         updateLevel(from: output)
         do {
             try file.write(from: output)
+            if let chunkCallback, output.frameLength > 0, let ptr = output.int16ChannelData?[0] {
+                let pcmData = Data(bytes: ptr, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+                chunkCallback(pcmData)
+            }
         } catch {
             record(failure: "write")
         }
@@ -237,6 +244,7 @@ final class AudioRecorder: @unchecked Sendable {
         file = nil
         converter = nil
         session = nil
+        onPCM16Chunk = nil
         smoothedLevel = 0
         lock.unlock()
     }

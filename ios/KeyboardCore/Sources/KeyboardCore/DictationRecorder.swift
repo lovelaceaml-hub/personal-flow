@@ -254,13 +254,13 @@ public final class DictationRecorder {
 
     /// Opens `url` and starts writing to it. The engine must already be running; a caller
     /// that has not started it gets an honest error rather than a silent empty file.
-    public func beginRecording(to url: URL) throws {
+    public func beginRecording(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
         guard isEngineRunning else { throw RecorderError.engineFailed("The audio engine is not running.") }
         finishWriter()
 
         let sourceFormat = engine.inputNode.inputFormat(forBus: 0)
         do {
-            let writer = try RecordingWriter(url: url, sourceFormat: sourceFormat)
+            let writer = try RecordingWriter(url: url, sourceFormat: sourceFormat, onPCM16Chunk: onPCM16Chunk)
             self.writer = writer
             writerBox.current = writer
             isRecording = true
@@ -337,12 +337,13 @@ private final class RecordingWriter: @unchecked Sendable {
     private let targetFormat: AVAudioFormat
     private let sourceFormat: AVAudioFormat
     private let url: URL
+    private let onPCM16Chunk: (@Sendable (Data) -> Void)?
 
     private var framesWritten: AVAudioFramePosition = 0
     private var currentLevel: Float = 0
     private var closed = false
 
-    init(url: URL, sourceFormat: AVAudioFormat) throws {
+    init(url: URL, sourceFormat: AVAudioFormat, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
         guard let targetFormat = DictationAudioFormat.processingFormat() else {
             throw DictationRecorder.RecorderError.formatUnavailable("could not build the 16 kHz mono target format")
         }
@@ -366,6 +367,7 @@ private final class RecordingWriter: @unchecked Sendable {
         self.targetFormat = targetFormat
         self.sourceFormat = sourceFormat
         self.url = url
+        self.onPCM16Chunk = onPCM16Chunk
     }
 
     var seconds: Double {
@@ -418,6 +420,10 @@ private final class RecordingWriter: @unchecked Sendable {
         do {
             try file.write(from: output)
             lock.withLock { framesWritten += AVAudioFramePosition(output.frameLength) }
+            if let onPCM16Chunk, output.frameLength > 0, let ptr = output.int16ChannelData?[0] {
+                let pcmData = Data(bytes: ptr, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
+                onPCM16Chunk(pcmData)
+            }
         } catch {
             // Disk full, or the file went away. Nothing useful can be done from the audio
             // path; the caller finds out because the finished recording is short or empty,

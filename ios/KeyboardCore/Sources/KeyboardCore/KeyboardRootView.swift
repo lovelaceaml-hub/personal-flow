@@ -298,6 +298,15 @@ public struct KeyboardRootView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if !dictation.partialTranscript.isEmpty {
+                Text(dictation.partialTranscript)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             HStack(spacing: 4) {
                 ForEach(Array(levels.enumerated()), id: \.offset) { _, lvl in
                     RoundedRectangle(cornerRadius: 2, style: .continuous)

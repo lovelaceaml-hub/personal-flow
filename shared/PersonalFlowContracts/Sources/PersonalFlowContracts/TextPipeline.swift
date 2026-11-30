@@ -302,10 +302,40 @@ public enum TextPipeline {
     // MARK: - Output Cleaning
 
     public static func shouldSkipPolish(_ text: String) -> String? {
+        shouldSkipPolish(text, tone: nil)
+    }
+
+    public static func shouldSkipPolish(_ text: String, tone: ToneProfile?) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
         let words = trimmed.split(whereSeparator: { $0.isWhitespace })
         if words.count < polishMinWords { return "too_short" }
+
+        // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto
+        // with proper capitalization, terminal punctuation, and zero fillers/stutters
+        // can paste immediately in 0 ms without waiting for an LLM pass.
+        let isAutoTone = (tone == nil || tone?.id == "auto")
+        if isAutoTone, words.count <= 22, !trimmed.contains("\n") {
+            if let first = trimmed.first, (first.isUppercase || first.isNumber),
+               let last = trimmed.last, ".?!".contains(last) {
+                let ns = trimmed as NSString
+                let fullRange = NSRange(location: 0, length: ns.length)
+                let fillerPattern = #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#
+                let stutterPattern = #"\b([a-zA-Z']+)\s+\1\b"#
+                let correctionPattern = #"\b(no wait|make that|scratch that|sorry i mean|actually wait)\b"#
+                let listPattern = #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#
+
+                let hasIssues = [fillerPattern, stutterPattern, correctionPattern, listPattern].contains { pattern in
+                    guard let rx = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+                        return true
+                    }
+                    return rx.firstMatch(in: trimmed, range: fullRange) != nil
+                }
+                if !hasIssues {
+                    return "already_clean"
+                }
+            }
+        }
         return nil
     }
 

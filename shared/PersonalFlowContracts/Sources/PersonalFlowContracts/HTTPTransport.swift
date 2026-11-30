@@ -18,6 +18,11 @@ public struct HTTPResponse: Sendable {
 
 public protocol CloudHTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> HTTPResponse
+    func prewarm(url: URL, headers: [String: String]) async
+}
+
+public extension CloudHTTPTransport {
+    func prewarm(url: URL, headers: [String: String]) async {}
 }
 
 public struct URLSessionCloudTransport: CloudHTTPTransport {
@@ -39,5 +44,15 @@ public struct URLSessionCloudTransport: CloudHTTPTransport {
             }
         }
         return HTTPResponse(statusCode: http.statusCode, headers: headerMap, data: data)
+    }
+
+    public func prewarm(url: URL, headers: [String: String]) async {
+        var req = URLRequest(url: url)
+        req.httpMethod = "HEAD"
+        req.timeoutInterval = 4
+        for (k, v) in headers {
+            req.setValue(v, forHTTPHeaderField: k)
+        }
+        _ = try? await session.data(for: req)
     }
 }

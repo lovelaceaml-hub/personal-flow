@@ -31,9 +31,51 @@ public struct TranscriptionResult: Sendable, Equatable {
 public final class OpenAITranscriber: Sendable {
     private let transport: CloudHTTPTransport
     private let endpointURL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
+    private let groqEndpointURL = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
 
     public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
+    }
+
+    public func transcribeWithConfig(
+        audioURL: URL,
+        config: CloudConfig,
+        vocabularyHint: String = "",
+        contextHint: String = ""
+    ) async throws -> TranscriptionResult {
+        if config.hasGroqKey && config.groqTurboEnabled {
+            do {
+                return try await transcribe(
+                    audioURL: audioURL,
+                    apiKey: config.groqKey,
+                    model: "whisper-large-v3-turbo",
+                    vocabularyHint: vocabularyHint,
+                    contextHint: contextHint,
+                    endpoint: groqEndpointURL,
+                    providerName: "Groq"
+                )
+            } catch let err as CloudError where err.code == "no_speech" {
+                throw err
+            } catch {
+                if config.hasASRKey {
+                    return try await transcribe(
+                        audioURL: audioURL,
+                        apiKey: config.openAIKey,
+                        model: config.openAIASRModel,
+                        vocabularyHint: vocabularyHint,
+                        contextHint: contextHint
+                    )
+                }
+                throw error
+            }
+        }
+        return try await transcribe(
+            audioURL: audioURL,
+            apiKey: config.openAIKey,
+            model: config.openAIASRModel,
+            vocabularyHint: vocabularyHint,
+            contextHint: contextHint
+        )
     }
 
     public func transcribe(
@@ -41,11 +83,13 @@ public final class OpenAITranscriber: Sendable {
         apiKey: String,
         model: String = "gpt-4o-transcribe",
         vocabularyHint: String = "",
-        contextHint: String = ""
+        contextHint: String = "",
+        endpoint: URL? = nil,
+        providerName: String = "OpenAI"
     ) async throws -> TranscriptionResult {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
-            throw CloudError(code: "unauthorized", message: "OpenAI API key is not configured in Settings.", retryable: false)
+            throw CloudError(code: "unauthorized", message: "\(providerName) API key is not configured in Settings.", retryable: false)
         }
 
         let audioData: Data
@@ -75,7 +119,7 @@ public final class OpenAITranscriber: Sendable {
             form.addField(name: "prompt", value: promptText)
         }
 
-        var request = URLRequest(url: endpointURL)
+        var request = URLRequest(url: endpoint ?? endpointURL)
         request.httpMethod = "POST"
         request.timeoutInterval = 90
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
@@ -89,19 +133,19 @@ public final class OpenAITranscriber: Sendable {
         } catch {
             throw CloudError(
                 code: "network_unreachable",
-                message: "Could not reach OpenAI (\(error.localizedDescription)). Recording saved for retry.",
+                message: "Could not reach \(providerName) (\(error.localizedDescription)). Recording saved for retry.",
                 retryable: true
             )
         }
 
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
         guard (200..<300).contains(response.statusCode) else {
-            throw mapHTTPError(status: response.statusCode, data: response.data, provider: "OpenAI")
+            throw mapHTTPError(status: response.statusCode, data: response.data, provider: providerName)
         }
 
         struct Resp: Decodable { let text: String }
         guard let decoded = try? JSONDecoder().decode(Resp.self, from: response.data) else {
-            throw CloudError(code: "invalid_response", message: "Unexpected response from OpenAI transcription.", retryable: true, httpStatus: response.statusCode)
+            throw CloudError(code: "invalid_response", message: "Unexpected response from \(providerName) transcription.", retryable: true, httpStatus: response.statusCode)
         }
 
         let text = decoded.text.trimmingCharacters(in: .whitespacesAndNewlines)

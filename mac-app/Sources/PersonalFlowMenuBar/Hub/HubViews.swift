@@ -611,6 +611,7 @@ private struct SettingsHubView: View {
     @Bindable var model: HubModel
     @State private var openAIKey = ""
     @State private var anthropicKey = ""
+    @State private var groqKey = ""
     @State private var githubToken = ""
     @State private var gistID = ""
     @State private var showQRSheet = false
@@ -620,18 +621,36 @@ private struct SettingsHubView: View {
             Section("Cloud AI Keys (Keychain)") {
                 SecureField("OpenAI API Key (gpt-4o-transcribe)", text: $openAIKey)
                 SecureField("Anthropic API Key (Claude Haiku 4.5 / Sonnet 4.6)", text: $anthropicKey)
+                SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $groqKey)
                 HStack {
                     Button("Save API Keys") {
                         var next = model.config
                         next.openAIKey = openAIKey
                         next.anthropicKey = anthropicKey
+                        next.groqKey = groqKey
                         model.saveConfig(next)
                     }
                     .buttonStyle(.borderedProminent)
                     Spacer()
-                    Text(model.config.hasAnthropicKey ? "ASR: OpenAI · Polish: Claude" : "ASR & Polish: OpenAI (add Anthropic anytime)")
+                    Text(model.config.hasAnthropicKey ? "ASR: OpenAI · Polish: Claude" : (model.config.hasGroqKey ? "Turbo: Groq + OpenAI" : "ASR & Polish: OpenAI (add Claude/Groq anytime)"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                Toggle("Live Realtime Streaming (Sub-Second Paste)", isOn: Binding(
+                    get: { model.config.realtimeStreamingEnabled },
+                    set: {
+                        var next = model.config
+                        next.realtimeStreamingEnabled = $0
+                        model.saveConfig(next)
+                    }
+                ))
+                Toggle("Groq Turbo (when Groq key is set)", isOn: Binding(
+                    get: { model.config.groqTurboEnabled },
+                    set: {
+                        var next = model.config
+                        next.groqTurboEnabled = $0
+                        model.saveConfig(next)
+                    }
+                ))
             }
 
             Section("Encrypted GitHub Gist Sync & iPhone QR Setup") {
@@ -730,6 +749,7 @@ private struct SettingsHubView: View {
         .onAppear {
             openAIKey = model.config.openAIKey
             anthropicKey = model.config.anthropicKey
+            groqKey = model.config.groqKey
             githubToken = model.config.githubToken
             gistID = model.config.gistID
         }

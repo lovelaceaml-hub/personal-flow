@@ -29,6 +29,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var holdTimerWork: DispatchWorkItem?
     private var inFlight: Task<Void, Never>?
     private var commandInFlight: Task<Void, Never>?
+    private var activeStreamer: OpenAIRealtimeStreamer?
+    private var activeCommandStreamer: OpenAIRealtimeStreamer?
 
     private var captureStartTime: Date?
     private var captureContext = FieldContext()
@@ -223,6 +225,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .cancelInFlight:
             inFlight?.cancel()
             inFlight = nil
+            activeStreamer?.cancel()
+            activeStreamer = nil
             captureSaveToNotes = false
             pill.hide()
 
@@ -233,6 +237,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 stopPillMeter()
                 pill.hide()
             }
+            activeStreamer?.cancel()
+            activeStreamer = nil
             captureSaveToNotes = false
             recorder.discard(requestID: requestID)
             store.delete(requestID)
@@ -297,12 +303,25 @@ final class AppController: NSObject, NSApplicationDelegate {
         captureContext = AXContextReader.captureContext(enabled: contextEnabled)
         captureStartBundleID = captureContext.bundleID.isEmpty ? nil : captureContext.bundleID
         captureStartTime = Date()
+        pill.updateLiveTranscript("")
+
+        let streamer = coordinator.startStreamingSession(context: captureContext) { [weak self] partial in
+            Task { @MainActor in
+                self?.pill.updateLiveTranscript(partial)
+            }
+        }
+        activeStreamer = streamer
 
         do {
-            try recorder.start(requestID: requestID, url: store.url(for: requestID))
+            try recorder.start(requestID: requestID, url: store.url(for: requestID)) { pcmChunk in
+                guard let streamer else { return }
+                Task { await streamer.appendPCM16_16kHz(pcmChunk) }
+            }
             startPillMeter(isCommand: false)
             updateRecordingPill(isHandsFree: false)
         } catch {
+            activeStreamer?.cancel()
+            activeStreamer = nil
             stopPillMeter()
             pill.hide()
             sendLater(.audioFailed(requestID: requestID, error: DictationError(code: .microphoneDenied, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
@@ -325,6 +344,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let durationMS = Int((Date().timeIntervalSince(captureStartTime ?? Date())) * 1000)
         let context = captureContext
         let saveToNotes = captureSaveToNotes || !context.isEditableField
+        let streamer = activeStreamer
+        activeStreamer = nil
 
         inFlight = Task { [weak self] in
             guard let self else { return }
@@ -335,7 +356,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                     source: .macDictation,
                     durationMS: max(200, durationMS),
                     context: context,
-                    saveToNotes: saveToNotes
+                    saveToNotes: saveToNotes,
+                    activeStreamer: streamer
                 )
                 let response = PersonalFlowCore.DictateResponse(
                     requestID: requestID,
@@ -428,6 +450,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             commandMaxDurationWork?.cancel()
             stopPillMeter()
             selectionReader.cancel()
+            activeCommandStreamer?.cancel()
+            activeCommandStreamer = nil
             capturedCommandSelection = nil
             recorder.discard(requestID: requestID)
             store.delete(requestID)
@@ -487,9 +511,21 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func startCommandRecording(_ requestID: UUID) {
         commandStartTime = Date()
+        pill.updateLiveTranscript("")
+        let streamer = coordinator.startStreamingSession { [weak self] partial in
+            Task { @MainActor in
+                self?.pill.updateLiveTranscript(partial)
+            }
+        }
+        activeCommandStreamer = streamer
         do {
-            try recorder.start(requestID: requestID, url: store.url(for: requestID))
+            try recorder.start(requestID: requestID, url: store.url(for: requestID)) { pcmChunk in
+                guard let streamer else { return }
+                Task { await streamer.appendPCM16_16kHz(pcmChunk) }
+            }
         } catch {
+            activeCommandStreamer?.cancel()
+            activeCommandStreamer = nil
             sendCommandLater(.audioFailed(requestID: requestID, error: DictationError(code: .microphoneDenied, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
             return
         }
@@ -516,6 +552,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func submitCommand(_ requestID: UUID, selection: String) {
         commandInFlight?.cancel()
         let audioURL = store.url(for: requestID)
+        let streamer = activeCommandStreamer
+        activeCommandStreamer = nil
         commandInFlight = Task { [weak self] in
             guard let self else { return }
             do {
@@ -523,7 +561,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                     requestID: requestID.uuidString.lowercased(),
                     audioURL: audioURL,
                     selectionText: selection,
-                    context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? "")
+                    context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? ""),
+                    activeStreamer: streamer
                 )
                 guard !Task.isCancelled else { return }
                 self.hubModel.reloadAll()

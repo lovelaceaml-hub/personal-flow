@@ -52,6 +52,32 @@ public final class DictationCoordinator: Sendable {
         self.sync = EncryptedGistSync(transport: transport)
     }
 
+    public func startStreamingSession(
+        context: FieldContext? = nil,
+        onPartialTranscript: (@Sendable (String) -> Void)? = nil
+    ) -> OpenAIRealtimeStreamer? {
+        let config = vault.loadConfig()
+        Task { await polisher.prewarm(config: config) }
+        guard config.realtimeStreamingEnabled, config.hasASRKey else { return nil }
+
+        let vocab = database.listVocabulary()
+        let vocabHint = TextPipeline.vocabularyHint(vocab)
+        let contextHint = [context?.appName, context?.windowTitle, context?.surroundingText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " | ")
+
+        let streamer = OpenAIRealtimeStreamer(
+            apiKey: config.openAIKey,
+            model: config.openAIASRModel,
+            vocabularyHint: vocabHint,
+            contextHint: contextHint,
+            onPartialTranscript: onPartialTranscript
+        )
+        Task { await streamer.start() }
+        return streamer
+    }
+
     public func processRecording(
         requestID: String = UUID().uuidString.lowercased(),
         audioURL: URL,
@@ -59,7 +85,8 @@ public final class DictationCoordinator: Sendable {
         durationMS: Int,
         context: FieldContext? = nil,
         toneOverrideID: String? = nil,
-        saveToNotes: Bool = false
+        saveToNotes: Bool = false,
+        activeStreamer: OpenAIRealtimeStreamer? = nil
     ) async throws -> DictationPipelineResult {
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
@@ -81,6 +108,10 @@ public final class DictationCoordinator: Sendable {
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
         let vocabHint = TextPipeline.vocabularyHint(vocab)
+        let contextHint = [context?.appName, context?.windowTitle, context?.surroundingText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " | ")
 
         let uploadURL = await compressIfLarge(url: persistedURL)
         defer {
@@ -91,16 +122,25 @@ public final class DictationCoordinator: Sendable {
 
         let asrResult: TranscriptionResult
         do {
-            asrResult = try await transcriber.transcribe(
-                audioURL: uploadURL,
-                apiKey: config.openAIKey,
-                model: config.openAIASRModel,
-                vocabularyHint: vocabHint,
-                contextHint: [context?.appName, context?.windowTitle, context?.surroundingText]
-                    .compactMap { $0 }
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " — ")
-            )
+            if let activeStreamer {
+                do {
+                    asrResult = try await activeStreamer.finish()
+                } catch let streamErr as CloudError where streamErr.code != "no_speech" || durationMS >= 1200 {
+                    asrResult = try await transcriber.transcribeWithConfig(
+                        audioURL: uploadURL,
+                        config: config,
+                        vocabularyHint: vocabHint,
+                        contextHint: contextHint
+                    )
+                }
+            } else {
+                asrResult = try await transcriber.transcribeWithConfig(
+                    audioURL: uploadURL,
+                    config: config,
+                    vocabularyHint: vocabHint,
+                    contextHint: contextHint
+                )
+            }
         } catch let cloudErr as CloudError {
             item.state = cloudErr.retryable ? .failedRetryable : .cancelled
             item.errorCode = cloudErr.code
@@ -124,7 +164,7 @@ public final class DictationCoordinator: Sendable {
         var polished = false
         var usedFallbackProvider = false
 
-        if let skipReason = TextPipeline.shouldSkipPolish(shielded.text) {
+        if let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone) {
             item.polishSkippedReason = skipReason
         } else if config.hasPolishKey {
             do {
@@ -188,7 +228,8 @@ public final class DictationCoordinator: Sendable {
         typedInstruction: String? = nil,
         selectionText: String,
         transform: TransformSpec? = nil,
-        context: FieldContext? = nil
+        context: FieldContext? = nil,
+        activeStreamer: OpenAIRealtimeStreamer? = nil
     ) async throws -> CommandPipelineResult {
         let config = vault.loadConfig()
         let vocab = database.listVocabulary()
@@ -210,12 +251,24 @@ public final class DictationCoordinator: Sendable {
         } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
             instruction = typed
         } else if let audioURL {
-            let asr = try await transcriber.transcribe(
-                audioURL: audioURL,
-                apiKey: config.openAIKey,
-                model: config.openAIASRModel,
-                vocabularyHint: vocabHint
-            )
+            let asr: TranscriptionResult
+            if let activeStreamer {
+                do {
+                    asr = try await activeStreamer.finish()
+                } catch {
+                    asr = try await transcriber.transcribeWithConfig(
+                        audioURL: audioURL,
+                        config: config,
+                        vocabularyHint: vocabHint
+                    )
+                }
+            } else {
+                asr = try await transcriber.transcribeWithConfig(
+                    audioURL: audioURL,
+                    config: config,
+                    vocabularyHint: vocabHint
+                )
+            }
             instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
             item.asrModel = asr.model
             item.asrMS = asr.durationMS

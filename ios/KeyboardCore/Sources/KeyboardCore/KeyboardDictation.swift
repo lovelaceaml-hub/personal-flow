@@ -53,6 +53,7 @@ public final class KeyboardDictation {
     public private(set) var activeToneID: String = "auto"
     public private(set) var recordedSeconds: Double = 0
     public private(set) var inputLevel: Float = 0
+    public private(set) var partialTranscript: String = ""
     public private(set) var sessionExpiresAt: Date?
     public private(set) var memory: MemoryProbe = .current()
     public private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
@@ -126,6 +127,7 @@ public final class KeyboardDictation {
         activeToneID = snap.activeToneID
         inputLevel = snap.inputLevel
         recordedSeconds = snap.elapsedSeconds
+        partialTranscript = snap.partialTranscript ?? ""
         sessionExpiresAt = snap.sessionExpiresAt
 
         guard snap.isSessionWarm else {

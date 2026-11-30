@@ -5,6 +5,7 @@ import Security
 public struct CloudConfig: Codable, Sendable, Equatable {
     public var openAIKey: String
     public var anthropicKey: String
+    public var groqKey: String
     public var githubToken: String
     public var gistID: String
     public var gistAESKeyBase64: String
@@ -13,10 +14,13 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     public var anthropicCommandModel: String
     public var openAIFallbackPolishModel: String
     public var openAIFallbackCommandModel: String
+    public var realtimeStreamingEnabled: Bool
+    public var groqTurboEnabled: Bool
 
     public init(
         openAIKey: String = "",
         anthropicKey: String = "",
+        groqKey: String = "",
         githubToken: String = "",
         gistID: String = "",
         gistAESKeyBase64: String = "",
@@ -24,10 +28,13 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         anthropicPolishModel: String = "claude-haiku-4-5",
         anthropicCommandModel: String = "claude-sonnet-4-6",
         openAIFallbackPolishModel: String = "gpt-4.1-mini",
-        openAIFallbackCommandModel: String = "gpt-4.1"
+        openAIFallbackCommandModel: String = "gpt-4.1",
+        realtimeStreamingEnabled: Bool = true,
+        groqTurboEnabled: Bool = true
     ) {
         self.openAIKey = openAIKey
         self.anthropicKey = anthropicKey
+        self.groqKey = groqKey
         self.githubToken = githubToken
         self.gistID = gistID
         self.gistAESKeyBase64 = gistAESKeyBase64
@@ -36,6 +43,25 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.anthropicCommandModel = anthropicCommandModel
         self.openAIFallbackPolishModel = openAIFallbackPolishModel
         self.openAIFallbackCommandModel = openAIFallbackCommandModel
+        self.realtimeStreamingEnabled = realtimeStreamingEnabled
+        self.groqTurboEnabled = groqTurboEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? ""
+        self.anthropicKey = try c.decodeIfPresent(String.self, forKey: .anthropicKey) ?? ""
+        self.groqKey = try c.decodeIfPresent(String.self, forKey: .groqKey) ?? ""
+        self.githubToken = try c.decodeIfPresent(String.self, forKey: .githubToken) ?? ""
+        self.gistID = try c.decodeIfPresent(String.self, forKey: .gistID) ?? ""
+        self.gistAESKeyBase64 = try c.decodeIfPresent(String.self, forKey: .gistAESKeyBase64) ?? ""
+        self.openAIASRModel = try c.decodeIfPresent(String.self, forKey: .openAIASRModel) ?? "gpt-4o-transcribe"
+        self.anthropicPolishModel = try c.decodeIfPresent(String.self, forKey: .anthropicPolishModel) ?? "claude-haiku-4-5"
+        self.anthropicCommandModel = try c.decodeIfPresent(String.self, forKey: .anthropicCommandModel) ?? "claude-sonnet-4-6"
+        self.openAIFallbackPolishModel = try c.decodeIfPresent(String.self, forKey: .openAIFallbackPolishModel) ?? "gpt-4.1-mini"
+        self.openAIFallbackCommandModel = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-4.1"
+        self.realtimeStreamingEnabled = try c.decodeIfPresent(Bool.self, forKey: .realtimeStreamingEnabled) ?? true
+        self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
     }
 
     public var hasASRKey: Bool {
@@ -46,8 +72,12 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         !anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    public var hasGroqKey: Bool {
+        !groqKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     public var hasPolishKey: Bool {
-        hasAnthropicKey || hasASRKey
+        hasAnthropicKey || hasGroqKey || hasASRKey
     }
 
     public var hasSyncConfig: Bool {
@@ -62,26 +92,44 @@ public struct QRProvisioningPayload: Codable, Sendable, Equatable {
     public let v: Int
     public let oai: String
     public let ant: String
+    public let grq: String
     public let ght: String
     public let gid: String
     public let aes: String
+    public let rts: Bool
 
     public init(from config: CloudConfig) {
         self.v = 1
         self.oai = config.openAIKey
         self.ant = config.anthropicKey
+        self.grq = config.groqKey
         self.ght = config.githubToken
         self.gid = config.gistID
         self.aes = config.gistAESKeyBase64
+        self.rts = config.realtimeStreamingEnabled
     }
 
-    public init(v: Int = 1, oai: String, ant: String, ght: String, gid: String, aes: String) {
+    public init(v: Int = 1, oai: String, ant: String, grq: String = "", ght: String, gid: String, aes: String, rts: Bool = true) {
         self.v = v
         self.oai = oai
         self.ant = ant
+        self.grq = grq
         self.ght = ght
         self.gid = gid
         self.aes = aes
+        self.rts = rts
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.v = try c.decode(Int.self, forKey: .v)
+        self.oai = try c.decodeIfPresent(String.self, forKey: .oai) ?? ""
+        self.ant = try c.decodeIfPresent(String.self, forKey: .ant) ?? ""
+        self.grq = try c.decodeIfPresent(String.self, forKey: .grq) ?? ""
+        self.ght = try c.decodeIfPresent(String.self, forKey: .ght) ?? ""
+        self.gid = try c.decodeIfPresent(String.self, forKey: .gid) ?? ""
+        self.aes = try c.decodeIfPresent(String.self, forKey: .aes) ?? ""
+        self.rts = try c.decodeIfPresent(Bool.self, forKey: .rts) ?? true
     }
 
     public func encodeToString() throws -> String {
@@ -108,9 +156,11 @@ public struct QRProvisioningPayload: Codable, Sendable, Equatable {
         var next = existing
         if !oai.isEmpty { next.openAIKey = oai }
         if !ant.isEmpty { next.anthropicKey = ant }
+        if !grq.isEmpty { next.groqKey = grq }
         if !ght.isEmpty { next.githubToken = ght }
         if !gid.isEmpty { next.gistID = gid }
         if !aes.isEmpty { next.gistAESKeyBase64 = aes }
+        next.realtimeStreamingEnabled = rts
         return next
     }
 }

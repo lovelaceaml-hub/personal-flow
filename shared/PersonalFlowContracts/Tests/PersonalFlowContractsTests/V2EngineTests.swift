@@ -227,4 +227,139 @@ struct V2EngineTests {
         #expect(res.usedFallbackProvider)
         #expect(db.listNotes().count == 1)
     }
+
+    @Test("PCMResampler upsamples 16kHz Int16 mono to 24kHz cleanly")
+    func pcmUpsample() {
+        var input = Data()
+        for sample: Int16 in [0, 300, 600, 900] {
+            var le = sample.littleEndian
+            withUnsafeBytes(of: &le) { input.append(contentsOf: $0) }
+        }
+        let out = PCMResampler.upsample16kTo24k(input)
+        // 4 input samples (8 bytes) -> 6 output samples (12 bytes)
+        #expect(out.count == 12)
+        let samples: [Int16] = out.withUnsafeBytes { raw in
+            let ptr = raw.bindMemory(to: Int16.self)
+            return (0..<ptr.count).map { Int16(littleEndian: ptr[$0]) }
+        }
+        #expect(samples == [0, 100, 200, 600, 700, 800])
+    }
+
+    @Test("TextPipeline Smart Clean bypasses polish only on crisp Auto sentences")
+    func smartCleanBypass() {
+        #expect(TextPipeline.shouldSkipPolish("Let us meet at three today.", tone: nil) == "already_clean")
+        #expect(TextPipeline.shouldSkipPolish("Hey um let us meet at three.", tone: nil) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Send the the report now.", tone: nil) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Meet Tuesday no wait Wednesday.", tone: nil) == nil)
+        let workTone = ToneProfile(id: "work", name: "Work", instructions: "Formal")
+        #expect(TextPipeline.shouldSkipPolish("Let us meet at three today.", tone: workTone) == nil)
+    }
+
+    @Test("CloudConfig & QRProvisioningPayload round-trip groqKey and realtimeStreamingEnabled")
+    func qrConfigRoundTrip() throws {
+        let original = CloudConfig(
+            openAIKey: "sk-oai",
+            anthropicKey: "sk-ant",
+            groqKey: "gsk-groq",
+            githubToken: "ghp-tok",
+            gistID: "gist-123",
+            gistAESKeyBase64: EncryptedGistSync.generateAESKeyBase64(),
+            realtimeStreamingEnabled: true,
+            groqTurboEnabled: true
+        )
+        let encoded = try QRProvisioningPayload(from: original).encodeToString()
+        let decoded = try QRProvisioningPayload.decode(from: encoded)
+        let applied = decoded.applying(to: CloudConfig())
+        #expect(applied.groqKey == "gsk-groq")
+        #expect(applied.realtimeStreamingEnabled == true)
+        #expect(applied.openAIKey == "sk-oai")
+    }
+
+    @Test("OpenAIRealtimeStreamer emits deltas, assembles segments, and DictationCoordinator falls back on failure")
+    func realtimeStreamerAndFallback() async throws {
+        final class MockWSConn: RealtimeWebSocketConnection, @unchecked Sendable {
+            private let lock = NSLock()
+            private var outgoing: [String] = []
+            private var incoming: [String]
+            init(incoming: [String]) { self.incoming = incoming }
+            func sendText(_ text: String) async throws {
+                lock.withLock { outgoing.append(text) }
+            }
+            func receiveText() async throws -> String {
+                while true {
+                    let next: String? = lock.withLock {
+                        incoming.isEmpty ? nil : incoming.removeFirst()
+                    }
+                    if let next { return next }
+                    try await Task.sleep(nanoseconds: 10_000_000)
+                }
+            }
+            func close() {}
+        }
+        struct MockFactory: RealtimeWebSocketFactory {
+            let conn: MockWSConn
+            func connect(request: URLRequest) -> any RealtimeWebSocketConnection { conn }
+        }
+
+        let conn = MockWSConn(incoming: [
+            #"{"type":"session.created"}"#,
+            #"{"type":"session.updated"}"#,
+            #"{"type":"input_audio_buffer.committed","item_id":"item_1"}"#,
+            #"{"type":"conversation.item.input_audio_transcription.delta","item_id":"item_1","delta":"Hello"}"#,
+            #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_1","transcript":"Hello world."}"#,
+        ])
+
+        final class PartialBox: @unchecked Sendable {
+            private let lock = NSLock()
+            var values: [String] = []
+            func append(_ v: String) { lock.withLock { values.append(v) } }
+        }
+        let box = PartialBox()
+        let streamer = OpenAIRealtimeStreamer(
+            apiKey: "sk-test",
+            factory: MockFactory(conn: conn),
+            onPartialTranscript: { box.append($0) }
+        )
+        await streamer.start()
+        await streamer.appendPCM16_16kHz(Data(repeating: 1, count: 6400))
+        let streamed = try await streamer.finish(timeoutSeconds: 1.0)
+        #expect(streamed.text == "Hello world.")
+        #expect(streamed.model.contains("realtime"))
+        #expect(box.values.contains("Hello"))
+
+        // Now verify DictationCoordinator falls back to REST if a streamer fails.
+        struct FailingFactory: RealtimeWebSocketFactory {
+            struct FailingConn: RealtimeWebSocketConnection {
+                func sendText(_ text: String) async throws { throw URLError(.cannotConnectToHost) }
+                func receiveText() async throws -> String { throw URLError(.cannotConnectToHost) }
+                func close() {}
+            }
+            func connect(request: URLRequest) -> any RealtimeWebSocketConnection { FailingConn() }
+        }
+        let failingStreamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: FailingFactory())
+        await failingStreamer.start()
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-fallback-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
+        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai"))
+        let wavURL = tmpDir.appendingPathComponent("fallback.wav")
+        try Data("RIFFdemo".utf8).write(to: wavURL)
+        let transport = MockCloudHTTPTransport { req in
+            if req.url?.absoluteString.contains("/audio/transcriptions") == true {
+                return HTTPResponse(statusCode: 200, data: Data(#"{"text":"Fallback worked very cleanly."}"#.utf8))
+            }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Fallback worked very cleanly."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let coordinator = DictationCoordinator(database: db, vault: vault, transport: transport)
+        let res = try await coordinator.processRecording(
+            audioURL: wavURL,
+            source: .macDictation,
+            durationMS: 1500,
+            activeStreamer: failingStreamer
+        )
+        #expect(res.text == "Fallback worked very cleanly.")
+        #expect(res.item.polishSkippedReason == "already_clean")
+    }
 }

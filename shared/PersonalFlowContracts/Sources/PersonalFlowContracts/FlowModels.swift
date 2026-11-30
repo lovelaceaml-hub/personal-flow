@@ -397,6 +397,7 @@ public struct KeyboardSessionSnapshot: Codable, Sendable, Equatable {
     public var sessionExpiresAt: Date?
     public var resultText: String?
     public var rawText: String?
+    public var partialTranscript: String?
     public var errorMessage: String?
     public var updatedAt: Date
 
@@ -409,6 +410,7 @@ public struct KeyboardSessionSnapshot: Codable, Sendable, Equatable {
         sessionExpiresAt: Date? = nil,
         resultText: String? = nil,
         rawText: String? = nil,
+        partialTranscript: String? = nil,
         errorMessage: String? = nil,
         updatedAt: Date = Date()
     ) {
@@ -420,6 +422,7 @@ public struct KeyboardSessionSnapshot: Codable, Sendable, Equatable {
         self.sessionExpiresAt = sessionExpiresAt
         self.resultText = resultText
         self.rawText = rawText
+        self.partialTranscript = partialTranscript
         self.errorMessage = errorMessage
         self.updatedAt = updatedAt
     }

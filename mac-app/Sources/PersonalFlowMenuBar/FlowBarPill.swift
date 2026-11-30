@@ -16,6 +16,7 @@ final class FlowPillModel {
     var mode: Mode = .hidden
     var levels: [Float] = Array(repeating: 0.08, count: 22)
     var transforms: [TransformSpec] = []
+    var liveTranscript: String = ""
 
     var onStop: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -70,10 +71,12 @@ private struct FlowPillView: View {
                                 .foregroundStyle(.white.opacity(0.9))
                         }
                     }
-                    Text(micName)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.5))
+                    Text(model.liveTranscript.isEmpty ? micName : model.liveTranscript)
+                        .font(.system(size: model.liveTranscript.isEmpty ? 10 : 10.5, weight: model.liveTranscript.isEmpty ? .regular : .medium))
+                        .foregroundStyle(model.liveTranscript.isEmpty ? .white.opacity(0.5) : .white.opacity(0.85))
                         .lineLimit(1)
+                        .truncationMode(.head)
+                        .frame(maxWidth: 220, alignment: .leading)
                 }
 
                 WaveformBars(levels: model.levels, reduceMotion: reduceMotion)
@@ -113,7 +116,13 @@ private struct FlowPillView: View {
                     Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
-                    if !selectionPreview.isEmpty {
+                    if !model.liveTranscript.isEmpty {
+                        Text(model.liveTranscript)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    } else if !selectionPreview.isEmpty {
                         Text("“\(selectionPreview)”")
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.6))
@@ -253,6 +262,10 @@ final class FlowBarPill {
         model.pushLevel(level)
     }
 
+    func updateLiveTranscript(_ text: String) {
+        model.liveTranscript = text
+    }
+
     func showRecording(
         isHandsFree: Bool,
         appLabel: String,
@@ -306,6 +319,7 @@ final class FlowBarPill {
         hideWork?.cancel()
         hideWork = nil
         model.mode = .hidden
+        model.liveTranscript = ""
         model.resetLevels()
         panel?.orderOut(nil)
     }

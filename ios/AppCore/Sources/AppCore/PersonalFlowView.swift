@@ -374,6 +374,7 @@ private struct SettingsIOSTab: View {
     @State private var showScanner = false
     @State private var openAIKey = ""
     @State private var anthropicKey = ""
+    @State private var groqKey = ""
 
     var body: some View {
         NavigationStack {
@@ -389,12 +390,22 @@ private struct SettingsIOSTab: View {
                 Section("API Keys (Shared Keychain)") {
                     SecureField("OpenAI API Key", text: $openAIKey)
                     SecureField("Anthropic API Key", text: $anthropicKey)
+                    SecureField("Groq API Key (Optional Turbo)", text: $groqKey)
                     Button("Save Keys") {
                         var next = host.config
                         next.openAIKey = openAIKey
                         next.anthropicKey = anthropicKey
+                        next.groqKey = groqKey
                         host.saveConfig(next)
                     }
+                    Toggle("Live Realtime Streaming", isOn: Binding(
+                        get: { host.config.realtimeStreamingEnabled },
+                        set: {
+                            var next = host.config
+                            next.realtimeStreamingEnabled = $0
+                            host.saveConfig(next)
+                        }
+                    ))
                 }
 
                 Section("Encrypted Gist Sync") {
@@ -422,6 +433,7 @@ private struct SettingsIOSTab: View {
             .onAppear {
                 openAIKey = host.config.openAIKey
                 anthropicKey = host.config.anthropicKey
+                groqKey = host.config.groqKey
             }
             .sheet(isPresented: $showScanner) {
                 QRScannerView(
@@ -431,6 +443,7 @@ private struct SettingsIOSTab: View {
                             try host.applyQRCode(code)
                             openAIKey = host.config.openAIKey
                             anthropicKey = host.config.anthropicKey
+                            groqKey = host.config.groqKey
                         } catch {
                             // Handled gracefully
                         }

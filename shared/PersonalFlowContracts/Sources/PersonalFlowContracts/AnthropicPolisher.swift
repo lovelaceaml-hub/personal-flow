@@ -16,9 +16,29 @@ public final class AnthropicPolisher: Sendable {
     private let transport: CloudHTTPTransport
     private let anthropicURL = URL(string: "https://api.anthropic.com/v1/messages")!
     private let openAIChatURL = URL(string: "https://api.openai.com/v1/chat/completions")!
+    private let groqChatURL = URL(string: "https://api.groq.com/openai/v1/chat/completions")!
 
     public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
+    }
+
+    public func prewarm(config: CloudConfig) async {
+        if config.hasAnthropicKey {
+            await transport.prewarm(
+                url: anthropicURL,
+                headers: ["x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01"]
+            )
+        } else if config.hasGroqKey && config.groqTurboEnabled {
+            await transport.prewarm(
+                url: URL(string: "https://api.groq.com/openai/v1/models")!,
+                headers: ["Authorization": "Bearer \(config.groqKey)"]
+            )
+        } else if config.hasASRKey {
+            await transport.prewarm(
+                url: URL(string: "https://api.openai.com/v1/models")!,
+                headers: ["Authorization": "Bearer \(config.openAIKey)"]
+            )
+        }
     }
 
     // MARK: - Dictation Polish
@@ -44,6 +64,7 @@ public final class AnthropicPolisher: Sendable {
             maxTokens: max(512, min(4096, text.count * 2)),
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicPolishModel,
+            groqKey: config.groqTurboEnabled ? config.groqKey : "",
             openAIKey: config.openAIKey,
             openAIModel: config.openAIFallbackPolishModel
         )
@@ -118,10 +139,12 @@ public final class AnthropicPolisher: Sendable {
         maxTokens: Int,
         anthropicKey: String,
         anthropicModel: String,
+        groqKey: String = "",
         openAIKey: String,
         openAIModel: String
     ) async throws -> PolishOutput {
         let ant = anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if !ant.isEmpty {
@@ -133,19 +156,54 @@ public final class AnthropicPolisher: Sendable {
                     apiKey: ant,
                     model: anthropicModel
                 )
-            } catch let err as CloudError where err.retryable && !oai.isEmpty {
-                // Automatic failover to OpenAI if Anthropic is rate-limited or unreachable.
-                return try await callOpenAI(
+            } catch {
+                if !grq.isEmpty {
+                    if let groqOut = try? await callOpenAICompatible(
+                        endpoint: groqChatURL,
+                        provider: "Groq",
+                        system: system,
+                        messages: messages,
+                        maxTokens: maxTokens,
+                        apiKey: grq,
+                        model: "llama-3.3-70b-versatile",
+                        isFallback: true
+                    ) {
+                        return groqOut
+                    }
+                }
+                if !oai.isEmpty {
+                    return try await callOpenAICompatible(
+                        endpoint: openAIChatURL,
+                        provider: "OpenAI",
+                        system: system,
+                        messages: messages,
+                        maxTokens: maxTokens,
+                        apiKey: oai,
+                        model: openAIModel,
+                        isFallback: true
+                    )
+                }
+                throw error
+            }
+        }
+
+        if !grq.isEmpty {
+            do {
+                return try await callOpenAICompatible(
+                    endpoint: groqChatURL,
+                    provider: "Groq",
                     system: system,
                     messages: messages,
                     maxTokens: maxTokens,
-                    apiKey: oai,
-                    model: openAIModel,
-                    isFallback: true
+                    apiKey: grq,
+                    model: "llama-3.3-70b-versatile",
+                    isFallback: false
                 )
             } catch {
                 if !oai.isEmpty {
-                    return try await callOpenAI(
+                    return try await callOpenAICompatible(
+                        endpoint: openAIChatURL,
+                        provider: "OpenAI",
                         system: system,
                         messages: messages,
                         maxTokens: maxTokens,
@@ -159,9 +217,11 @@ public final class AnthropicPolisher: Sendable {
         }
 
         guard !oai.isEmpty else {
-            throw CloudError(code: "unauthorized", message: "No Anthropic or OpenAI API key configured.", retryable: false)
+            throw CloudError(code: "unauthorized", message: "No Anthropic, Groq, or OpenAI API key configured.", retryable: false)
         }
-        return try await callOpenAI(
+        return try await callOpenAICompatible(
+            endpoint: openAIChatURL,
+            provider: "OpenAI",
             system: system,
             messages: messages,
             maxTokens: maxTokens,
@@ -232,7 +292,9 @@ public final class AnthropicPolisher: Sendable {
         )
     }
 
-    private func callOpenAI(
+    private func callOpenAICompatible(
+        endpoint: URL,
+        provider: String,
         system: String,
         messages: [(role: String, content: String)],
         maxTokens: Int,
@@ -250,7 +312,7 @@ public final class AnthropicPolisher: Sendable {
         var chatMessages: [Payload.Msg] = [.init(role: "system", content: system)]
         chatMessages.append(contentsOf: messages.map { .init(role: $0.role, content: $0.content) })
 
-        var request = URLRequest(url: openAIChatURL)
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 35
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
@@ -264,11 +326,11 @@ public final class AnthropicPolisher: Sendable {
         do {
             resp = try await transport.send(request)
         } catch {
-            throw CloudError(code: "network_unreachable", message: "OpenAI polish unreachable: \(error.localizedDescription)", retryable: true)
+            throw CloudError(code: "network_unreachable", message: "\(provider) polish unreachable: \(error.localizedDescription)", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
         guard (200..<300).contains(resp.statusCode) else {
-            throw mapHTTPError(status: resp.statusCode, data: resp.data, provider: "OpenAI")
+            throw mapHTTPError(status: resp.statusCode, data: resp.data, provider: provider)
         }
 
         struct Resp: Decodable {

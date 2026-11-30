@@ -14,12 +14,12 @@ Personal Flow v2 is built, verified, and installed on the MacBook Pro as `/Appli
 
 ## Verification Summary
 
-- `shared/PersonalFlowContracts`: 30/30 tests passing
+- `shared/PersonalFlowContracts`: 34/34 tests passing (including `PCMResampler`, `OpenAIRealtimeStreamer`, `SmartClean` bypass, and `QRProvisioningPayload` tests)
 - `mac-app`: 134/134 tests passing
 - `ios/KeyboardCore`: 78/78 tests passing
 - `ios/AppCore`: 14/14 tests passing
 - `arm64-apple-ios26.0` cross-builds (`PersonalFlowContracts`, `KeyboardCore`, `AppCore`) and target typechecks (`PersonalFlowApp.swift`, `KeyboardViewController.swift`, `PersonalFlowWidgets.swift`) against `iPhoneOS26.5.sdk`: passed with zero extension-API violations
-- Live cloud smoke test (`SYNTHETIC-short.wav`): `state=delivered`, `asr_ms=1599` (`gpt-4o-transcribe`), `polish_ms=1742` (`gpt-4.1-mini`), AES-256-GCM vault round-trip `1019` bytes
+- Live Realtime streaming benchmark: `SYNTHETIC-short.wav` completed in `785` ms post-release (`780` ms streaming ASR + `0` ms Smart Clean bypass); `SYNTHETIC-medium.wav` completed in `1847` ms post-release (`741` ms streaming ASR + `1093` ms pre-warmed `gpt-4.1-mini`)
 - Live iPhone device install: pending Xcode iOS 26.5 platform component download and unlocked iPhone on Wi-Fi or USB
 
 ## Remaining User Actions

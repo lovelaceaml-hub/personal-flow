@@ -21,6 +21,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     public private(set) var activity: ActivityState = .idle
     public private(set) var recordedSeconds: Double = 0
     public private(set) var inputLevel: Float = 0
+    public private(set) var livePartialTranscript: String = ""
     public private(set) var lastError: String?
     public private(set) var statusMessage: String?
 
@@ -61,6 +62,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeSource: AudioSourceKind = .iPhoneApp
     private var activeSaveToNotes = false
     private var lastProcessedCommandID: String?
+    private var activeStreamer: OpenAIRealtimeStreamer?
 
     public static let maxRecordingSeconds: Double = 1200 // 20 minutes
 
@@ -225,6 +227,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     public func cancelRecording() {
         guard let reqID = activeRequestID else { return }
         activeRequestID = nil
+        activeStreamer?.cancel()
+        activeStreamer = nil
+        livePartialTranscript = ""
         meterTimer?.invalidate()
         meterTimer = nil
         recorder.cancelRecording()
@@ -272,7 +277,15 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         activeSource = source
         activeSaveToNotes = saveToNotes
         recordedSeconds = 0
+        livePartialTranscript = ""
         lastError = nil
+
+        let streamer = coordinator.startStreamingSession { [weak self] partial in
+            Task { @MainActor in
+                self?.livePartialTranscript = partial
+            }
+        }
+        activeStreamer = streamer
 
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
         do {
@@ -280,8 +293,13 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             if !recorder.isEngineRunning {
                 try recorder.startEngine()
             }
-            try recorder.beginRecording(to: audioURL)
+            try recorder.beginRecording(to: audioURL) { pcmChunk in
+                guard let streamer else { return }
+                Task { await streamer.appendPCM16_16kHz(pcmChunk) }
+            }
         } catch {
+            activeStreamer?.cancel()
+            activeStreamer = nil
             lastError = "Mic start failed: \(error.localizedDescription)"
             writeSessionSnapshot(phase: .failed, requestID: requestID, errorMessage: lastError)
             activeRequestID = nil
@@ -311,6 +329,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let src = activeSource
         let isNote = activeSaveToNotes
         let tone = activeToneID
+        let streamer = activeStreamer
+        activeStreamer = nil
         activeRequestID = nil
 
         Task {
@@ -321,7 +341,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                     source: src,
                     durationMS: durationMS,
                     toneOverrideID: tone,
-                    saveToNotes: isNote
+                    saveToNotes: isNote,
+                    activeStreamer: streamer
                 )
                 reloadAll()
                 activity = .idle
@@ -452,6 +473,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             sessionExpiresAt: sessionExpiresAt,
             resultText: resultText,
             rawText: rawText,
+            partialTranscript: phase == .recording ? livePartialTranscript : nil,
             errorMessage: errorMessage,
             updatedAt: Date()
         )
