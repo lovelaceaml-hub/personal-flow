@@ -612,16 +612,18 @@ struct V2EngineTests {
         #expect(applied.groqKey == "gsk-grq")
     }
 
-    @Test("AnthropicPolisher prefers Groq openai/gpt-oss-20b when groqKey is set")
+    @Test("AnthropicPolisher prefers Groq qwen/qwen3.8-27b with reasoning_effort none when groqKey is set")
     func groqTurboRunsBeforeAnthropic() async throws {
         final class HitBox: @unchecked Sendable {
             private let lock = NSLock()
             var urls: [String] = []
             var models: [String] = []
-            func record(url: String, model: String?) {
+            var efforts: [String] = []
+            func record(url: String, model: String?, effort: String?) {
                 lock.lock()
                 urls.append(url)
                 if let model { models.append(model) }
+                if let effort { efforts.append(effort) }
                 lock.unlock()
             }
         }
@@ -629,21 +631,24 @@ struct V2EngineTests {
         let transport = MockCloudHTTPTransport { req in
             let url = req.url?.absoluteString ?? ""
             var model: String?
+            var effort: String?
             if let body = req.httpBody,
                let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
                 model = obj["model"] as? String
+                effort = obj["reasoning_effort"] as? String
             }
-            box.record(url: url, model: model)
+            box.record(url: url, model: model, effort: effort)
             return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Fast Groq output."},"finish_reason":"stop"}]}"#.utf8))
         }
         let polisher = AnthropicPolisher(transport: transport)
         let cfg = CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant", groqKey: "gsk-grq", groqTurboEnabled: true)
         let out = try await polisher.polishDictation(text: "um fast groq output", tone: nil, vocabularyHint: "", context: nil, config: cfg)
         #expect(out.text == "Fast Groq output.")
-        #expect(out.model == "openai/gpt-oss-20b")
+        #expect(out.model == "qwen/qwen3.8-27b")
         #expect(!out.usedFallbackProvider)
         #expect(box.urls == ["https://api.groq.com/openai/v1/chat/completions"])
-        #expect(box.models == ["openai/gpt-oss-20b"])
+        #expect(box.models == ["qwen/qwen3.8-27b"])
+        #expect(box.efforts == ["none"])
     }
 
     @Test("DeepgramRealtimeStreamer streams binary PCM16, emits partials, and finalizes")

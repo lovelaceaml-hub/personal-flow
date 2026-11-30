@@ -206,9 +206,10 @@ public final class AnthropicPolisher: @unchecked Sendable {
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Groq Turbo (when enabled) runs first for fast LPU polish latency.
+        // Groq Turbo (when enabled) runs first for fast LPU polish latency without reasoning overhead.
         if !grq.isEmpty {
-            let groqModel = effectiveAnthropicModel("openai/gpt-oss-20b")
+            let groqModel = effectiveAnthropicModel("qwen/qwen3.8-27b")
+            let effort = (groqModel == "qwen/qwen3.8-27b") ? "none" : "low"
             do {
                 return try await callOpenAICompatible(
                     endpoint: groqChatURL,
@@ -218,11 +219,12 @@ public final class AnthropicPolisher: @unchecked Sendable {
                     maxTokens: maxTokens,
                     apiKey: grq,
                     model: groqModel,
-                    isFallback: false
+                    isFallback: false,
+                    reasoningEffort: effort
                 )
             } catch {
-                if isModelNotFoundError(error) && groqModel == "openai/gpt-oss-20b" {
-                    recordAnthropicModelFallback(from: "openai/gpt-oss-20b", to: "qwen/qwen3.8-27b")
+                if isModelNotFoundError(error) && groqModel == "qwen/qwen3.8-27b" {
+                    recordAnthropicModelFallback(from: "qwen/qwen3.8-27b", to: "openai/gpt-oss-20b")
                     if let fallbackOut = try? await callOpenAICompatible(
                         endpoint: groqChatURL,
                         provider: "Groq",
@@ -230,8 +232,9 @@ public final class AnthropicPolisher: @unchecked Sendable {
                         messages: messages,
                         maxTokens: maxTokens,
                         apiKey: grq,
-                        model: "qwen/qwen3.8-27b",
-                        isFallback: false
+                        model: "openai/gpt-oss-20b",
+                        isFallback: false,
+                        reasoningEffort: "low"
                     ) {
                         return fallbackOut
                     }
@@ -408,7 +411,8 @@ public final class AnthropicPolisher: @unchecked Sendable {
         maxTokens: Int,
         apiKey: String,
         model: String,
-        isFallback: Bool
+        isFallback: Bool,
+        reasoningEffort: String? = nil
     ) async throws -> PolishOutput {
         struct Payload: Encodable {
             struct Msg: Encodable { let role: String; let content: String }
@@ -416,6 +420,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
             let max_tokens: Int
             let temperature: Double
             let messages: [Msg]
+            let reasoning_effort: String?
         }
         var chatMessages: [Payload.Msg] = [.init(role: "system", content: system)]
         chatMessages.append(contentsOf: messages.map { .init(role: $0.role, content: $0.content) })
@@ -426,7 +431,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(
-            Payload(model: model, max_tokens: maxTokens, temperature: 0.0, messages: chatMessages)
+            Payload(model: model, max_tokens: maxTokens, temperature: 0.0, messages: chatMessages, reasoning_effort: reasoningEffort)
         )
 
         let started = Date()
