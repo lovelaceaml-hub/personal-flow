@@ -299,6 +299,12 @@ public final class FlowDatabase: @unchecked Sendable {
                     params: [t.id, t.name, t.instruction, t.isExpanding ? 1 : 0, t.updatedAt.timeIntervalSince1970]
                 )
             }
+            for mapping in AppToneMapping.builtInDefaults {
+                try runLocked(
+                    "INSERT OR IGNORE INTO app_tone_mappings (bundle_id, app_name, tone_id, updated_at) VALUES (?, ?, ?, ?)",
+                    params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970]
+                )
+            }
         }
     }
 

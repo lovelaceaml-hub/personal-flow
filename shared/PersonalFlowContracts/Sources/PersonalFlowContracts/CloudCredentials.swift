@@ -25,7 +25,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         gistID: String = "",
         gistAESKeyBase64: String = "",
         openAIASRModel: String = "gpt-4o-transcribe",
-        anthropicPolishModel: String = "claude-haiku-4-5",
+        anthropicPolishModel: String = "claude-haiku-5-5",
         anthropicCommandModel: String = "claude-sonnet-4-6",
         openAIFallbackPolishModel: String = "gpt-4.1-mini",
         openAIFallbackCommandModel: String = "gpt-4.1",
@@ -56,7 +56,8 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.gistID = try c.decodeIfPresent(String.self, forKey: .gistID) ?? ""
         self.gistAESKeyBase64 = try c.decodeIfPresent(String.self, forKey: .gistAESKeyBase64) ?? ""
         self.openAIASRModel = try c.decodeIfPresent(String.self, forKey: .openAIASRModel) ?? "gpt-4o-transcribe"
-        self.anthropicPolishModel = try c.decodeIfPresent(String.self, forKey: .anthropicPolishModel) ?? "claude-haiku-4-5"
+        let decodedPolish = try c.decodeIfPresent(String.self, forKey: .anthropicPolishModel) ?? "claude-haiku-5-5"
+        self.anthropicPolishModel = (decodedPolish == "claude-haiku-4-5") ? "claude-haiku-5-5" : decodedPolish
         self.anthropicCommandModel = try c.decodeIfPresent(String.self, forKey: .anthropicCommandModel) ?? "claude-sonnet-4-6"
         self.openAIFallbackPolishModel = try c.decodeIfPresent(String.self, forKey: .openAIFallbackPolishModel) ?? "gpt-4.1-mini"
         self.openAIFallbackCommandModel = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-4.1"

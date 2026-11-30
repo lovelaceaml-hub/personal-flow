@@ -251,6 +251,22 @@ public struct AppToneMapping: Codable, Sendable, Identifiable, Equatable {
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
     }
+
+    public static let builtInDefaults: [AppToneMapping] = [
+        AppToneMapping(bundleID: "com.apple.MobileSMS", appName: "Messages", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.tinyspeck.slackmacgap", appName: "Slack", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "net.whatsapp.WhatsApp", appName: "WhatsApp", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.hnc.Discord", appName: "Discord", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.apple.mail", appName: "Mail", toneID: "email", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.microsoft.Outlook", appName: "Outlook", toneID: "email", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.microsoft.teams2", appName: "Microsoft Teams", toneID: "work", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.todesktop.230313mzl4w4u92", appName: "Cursor", toneID: "technical", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.apple.dt.Xcode", appName: "Xcode", toneID: "technical", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.microsoft.VSCode", appName: "VS Code", toneID: "technical", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.apple.Terminal", appName: "Terminal", toneID: "technical", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "com.googlecode.iterm2", appName: "iTerm2", toneID: "technical", updatedAt: Date(timeIntervalSince1970: 1)),
+        AppToneMapping(bundleID: "dev.warp.Warp-Stable", appName: "Warp", toneID: "technical", updatedAt: Date(timeIntervalSince1970: 1)),
+    ]
 }
 
 public struct TransformSpec: Codable, Sendable, Identifiable, Equatable {

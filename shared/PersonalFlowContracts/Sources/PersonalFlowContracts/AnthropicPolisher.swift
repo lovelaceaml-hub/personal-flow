@@ -117,7 +117,7 @@ public final class AnthropicPolisher: Sendable {
         )
     }
 
-    public func verifyAnthropicKey(apiKey: String, model: String = "claude-haiku-4-5") async throws {
+    public func verifyAnthropicKey(apiKey: String, model: String = "claude-haiku-5-5") async throws {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             throw CloudError(code: "unauthorized", message: "Anthropic API key is empty.", retryable: false)

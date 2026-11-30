@@ -362,4 +362,18 @@ struct V2EngineTests {
         #expect(res.text == "Fallback worked very cleanly.")
         #expect(res.item.polishSkippedReason == "already_clean")
     }
+
+    @Test("CloudConfig upgrades claude-haiku-4-5 to claude-haiku-5-5 and FlowDatabase seeds smart app tones")
+    func haiku55AndSeededAppTones() throws {
+        let legacyJSON = #"{"openAIKey":"sk-oai","anthropicPolishModel":"claude-haiku-4-5"}"#
+        let decoded = try JSONDecoder().decode(CloudConfig.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.anthropicPolishModel == "claude-haiku-5-5")
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-tones-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "email")
+        #expect(db.resolveTone(forBundleID: "com.apple.MobileSMS", overrideToneID: nil)?.id == "casual")
+        #expect(db.resolveTone(forBundleID: "com.todesktop.230313mzl4w4u92", overrideToneID: nil)?.id == "technical")
+    }
 }

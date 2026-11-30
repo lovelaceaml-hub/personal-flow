@@ -317,9 +317,25 @@ private struct HistoryHubView: View {
                 .padding(.vertical, 6)
             }
         }
-        .sheet(item: $teachTarget) { _ in
+        .sheet(item: $teachTarget) { item in
             VStack(alignment: .leading, spacing: 12) {
                 Text("Teach Personal Dictionary").font(.headline)
+                let candidates = Self.candidateWords(from: item)
+                if !candidates.isEmpty {
+                    Text("Tap a misheard word:").font(.caption).foregroundStyle(.secondary)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(candidates, id: \.self) { word in
+                                Button(word) {
+                                    teachWrong = word
+                                    if teachCorrect.isEmpty { teachCorrect = word }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                }
                 TextField("Heard as (e.g. optimal medicine)", text: $teachWrong).textFieldStyle(.roundedBorder)
                 TextField("Correct spelling (e.g. OptimuMedicine)", text: $teachCorrect).textFieldStyle(.roundedBorder)
                 HStack {
@@ -330,11 +346,27 @@ private struct HistoryHubView: View {
                         teachTarget = nil
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(teachWrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || teachCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .padding(20)
-            .frame(width: 360)
+            .frame(width: 420)
         }
+    }
+
+    private static func candidateWords(from item: HistoryItem) -> [String] {
+        let combined = "\(item.rawText) \(item.deliveredText)"
+        var seen: Set<String> = []
+        var result: [String] = []
+        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+        for token in combined.split(whereSeparator: { $0.isWhitespace }) {
+            let cleaned = String(token).trimmingCharacters(in: trimChars)
+            if cleaned.count >= 2 && seen.insert(cleaned.lowercased()).inserted {
+                result.append(cleaned)
+                if result.count >= 20 { break }
+            }
+        }
+        return result
     }
 }
 
@@ -620,8 +652,19 @@ private struct SettingsHubView: View {
         Form {
             Section("Cloud AI Keys (Keychain)") {
                 SecureField("OpenAI API Key (gpt-4o-transcribe)", text: $openAIKey)
-                SecureField("Anthropic API Key (Claude Haiku 4.5 / Sonnet 4.6)", text: $anthropicKey)
+                SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 4.6)", text: $anthropicKey)
                 SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $groqKey)
+                Picker("Anthropic Polish Model", selection: Binding(
+                    get: { model.config.anthropicPolishModel },
+                    set: {
+                        var next = model.config
+                        next.anthropicPolishModel = $0
+                        model.saveConfig(next)
+                    }
+                )) {
+                    Text("Claude Haiku 5.5 (Default)").tag("claude-haiku-5-5")
+                    Text("Claude Haiku 4.5").tag("claude-haiku-4-5")
+                }
                 HStack {
                     Button("Save API Keys") {
                         var next = model.config

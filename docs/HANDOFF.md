@@ -9,7 +9,8 @@ Personal Flow v2 is built, verified, and installed on the MacBook Pro as `/Appli
 
 - **Architecture:** 100% native Swift 6.2 across Mac and iPhone (`shared/PersonalFlowContracts`, `mac-app`, `ios`). The legacy Python/MLX daemon (`daemon/`) and Tailscale proxy scripts have been retired.
 - **Mac App:** Built in release mode, codesigned with `Apple Development: alovelace144@gmail.com (KV5DSY76JL)` using stable designated identifier `com.anthony.personal-flow-menubar`, installed to `/Applications/Personal Flow.app`, and running.
-- **Secrets & Sync:** `OPENAI_API_KEY`, GitHub token, Secret Gist ID, and 256-bit AES key are provisioned in macOS Keychain (`com.anthony.personalflow.cloud`), and the encrypted `personal-flow-vault.json` Gist is initialized. `AnthropicPolisher` currently routes through the automatic OpenAI failover (`gpt-4.1-mini` / `gpt-4.1`) until an Anthropic API key is added in Settings.
+- **Secrets & Sync:** `OPENAI_API_KEY`, GitHub token, Secret Gist ID, and 256-bit AES key are provisioned in macOS Keychain (`com.anthony.personalflow.cloud`), and the encrypted `personal-flow-vault.json` Gist is initialized. `AnthropicPolisher` defaults to `claude-haiku-5-5` (dictation) and `claude-sonnet-4-6` (Command Mode), and automatically routes through OpenAI failover (`gpt-4.1-mini` / `gpt-4.1`) until an Anthropic API key is added in Settings.
+- **Smart Defaults & Learning:** Pre-seeded 13 built-in per-app tone mappings (Messages/Slack/WhatsApp/Discord -> Casual, Mail/Outlook -> Email, Teams -> Work, Cursor/Xcode/VS Code/Terminal/iTerm2/Warp -> Technical) and added 1-tap word-chip **Teach Dictionary** sheets in History on both Mac and iPhone.
 - **7-Day iPhone Re-Signer:** `com.anthony.personal-flow-signer` LaunchAgent is loaded and pointing at `/Users/anthony/Automation/launchers/Personal Flow iPhone Signer` (runs twice daily at 10:15 and 20:15, skips when 72+ hours remain, and alerts under 48 hours).
 
 ## Verification Summary

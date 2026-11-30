@@ -240,6 +240,9 @@ private struct HistoryIOSTab: View {
     @Bindable var host: SessionHost
     @State private var query = ""
     @State private var rawIDs: Set<String> = []
+    @State private var teachTarget: HistoryItem?
+    @State private var teachWrong = ""
+    @State private var teachCorrect = ""
 
     var filtered: [HistoryItem] {
         guard !query.isEmpty else { return host.history }
@@ -282,6 +285,11 @@ private struct HistoryIOSTab: View {
                                 Task { _ = try? await host.coordinator.retryFailedItem(id: item.id); host.reloadAll() }
                             }
                         }
+                        Button("+ Dictionary") {
+                            teachWrong = ""
+                            teachCorrect = ""
+                            teachTarget = item
+                        }
                     }
                     .font(.caption)
                     .buttonStyle(.borderless)
@@ -291,7 +299,64 @@ private struct HistoryIOSTab: View {
             .searchable(text: $query)
             .navigationTitle("History")
             .refreshable { await host.syncNow() }
+            .sheet(item: $teachTarget) { item in
+                NavigationStack {
+                    Form {
+                        let candidates = Self.candidateWords(from: item)
+                        if !candidates.isEmpty {
+                            Section("Tap a misheard word") {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(candidates, id: \.self) { word in
+                                            Button(word) {
+                                                teachWrong = word
+                                                if teachCorrect.isEmpty { teachCorrect = word }
+                                            }
+                                            .buttonStyle(.bordered)
+                                            .font(.caption)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                        }
+                        Section("Correction") {
+                            TextField("Heard as", text: $teachWrong)
+                            TextField("Correct spelling", text: $teachCorrect)
+                        }
+                    }
+                    .navigationTitle("Teach Dictionary")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { teachTarget = nil }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") {
+                                host.addVocabulary(wrong: teachWrong, correct: teachCorrect)
+                                teachTarget = nil
+                            }
+                            .disabled(teachWrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || teachCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
+            }
         }
+    }
+
+    private static func candidateWords(from item: HistoryItem) -> [String] {
+        let combined = "\(item.rawText) \(item.deliveredText)"
+        var seen: Set<String> = []
+        var result: [String] = []
+        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+        for token in combined.split(whereSeparator: { $0.isWhitespace }) {
+            let cleaned = String(token).trimmingCharacters(in: trimChars)
+            if cleaned.count >= 2 && seen.insert(cleaned.lowercased()).inserted {
+                result.append(cleaned)
+                if result.count >= 20 { break }
+            }
+        }
+        return result
     }
 }
 
@@ -389,7 +454,7 @@ private struct SettingsIOSTab: View {
 
                 Section("API Keys (Shared Keychain)") {
                     SecureField("OpenAI API Key", text: $openAIKey)
-                    SecureField("Anthropic API Key", text: $anthropicKey)
+                    SecureField("Anthropic API Key (Haiku 5.5)", text: $anthropicKey)
                     SecureField("Groq API Key (Optional Turbo)", text: $groqKey)
                     Button("Save Keys") {
                         var next = host.config
