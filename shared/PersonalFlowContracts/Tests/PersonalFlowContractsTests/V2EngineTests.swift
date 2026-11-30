@@ -612,7 +612,7 @@ struct V2EngineTests {
         #expect(applied.groqKey == "gsk-grq")
     }
 
-    @Test("AnthropicPolisher prefers Groq llama-3.1-8b-instant when groqKey is set")
+    @Test("AnthropicPolisher prefers Groq openai/gpt-oss-20b when groqKey is set")
     func groqTurboRunsBeforeAnthropic() async throws {
         final class HitBox: @unchecked Sendable {
             private let lock = NSLock()
@@ -640,10 +640,10 @@ struct V2EngineTests {
         let cfg = CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant", groqKey: "gsk-grq", groqTurboEnabled: true)
         let out = try await polisher.polishDictation(text: "um fast groq output", tone: nil, vocabularyHint: "", context: nil, config: cfg)
         #expect(out.text == "Fast Groq output.")
-        #expect(out.model == "llama-3.1-8b-instant")
+        #expect(out.model == "openai/gpt-oss-20b")
         #expect(!out.usedFallbackProvider)
         #expect(box.urls == ["https://api.groq.com/openai/v1/chat/completions"])
-        #expect(box.models == ["llama-3.1-8b-instant"])
+        #expect(box.models == ["openai/gpt-oss-20b"])
     }
 
     @Test("DeepgramRealtimeStreamer streams binary PCM16, emits partials, and finalizes")

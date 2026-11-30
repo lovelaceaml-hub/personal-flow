@@ -206,9 +206,9 @@ public final class AnthropicPolisher: @unchecked Sendable {
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // Groq Turbo (when enabled) runs first for ~120-200 ms LPU polish latency.
+        // Groq Turbo (when enabled) runs first for fast LPU polish latency.
         if !grq.isEmpty {
-            let groqModel = effectiveAnthropicModel("llama-3.1-8b-instant")
+            let groqModel = effectiveAnthropicModel("openai/gpt-oss-20b")
             do {
                 return try await callOpenAICompatible(
                     endpoint: groqChatURL,
@@ -221,8 +221,8 @@ public final class AnthropicPolisher: @unchecked Sendable {
                     isFallback: false
                 )
             } catch {
-                if isModelNotFoundError(error) && groqModel == "llama-3.1-8b-instant" {
-                    recordAnthropicModelFallback(from: "llama-3.1-8b-instant", to: "llama-3.3-70b-versatile")
+                if isModelNotFoundError(error) && groqModel == "openai/gpt-oss-20b" {
+                    recordAnthropicModelFallback(from: "openai/gpt-oss-20b", to: "qwen/qwen3.8-27b")
                     if let fallbackOut = try? await callOpenAICompatible(
                         endpoint: groqChatURL,
                         provider: "Groq",
@@ -230,7 +230,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
                         messages: messages,
                         maxTokens: maxTokens,
                         apiKey: grq,
-                        model: "llama-3.3-70b-versatile",
+                        model: "qwen/qwen3.8-27b",
                         isFallback: false
                     ) {
                         return fallbackOut

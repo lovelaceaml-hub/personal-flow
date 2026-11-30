@@ -68,6 +68,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = try? store.prepareDirectories()
+        importPendingKeysIfPresent()
         store.pruneOlderThan(hours: 24)
         try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
@@ -188,6 +189,35 @@ final class AppController: NSObject, NSApplicationDelegate {
             sendCommand(.keyDown(at: timestamp))
         case .commandUp:
             sendCommand(.keyUp(at: timestamp))
+        }
+    }
+
+    private func importPendingKeysIfPresent() {
+        let url = RecordingStore.defaultRoot().appendingPathComponent("pending-keys.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        struct PendingKeys: Decodable {
+            let groqKey: String?
+            let deepgramKey: String?
+        }
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let data = try? Data(contentsOf: url),
+              let pending = try? JSONDecoder().decode(PendingKeys.self, from: data) else {
+            return
+        }
+        var cfg = coordinator.vault.loadConfig()
+        var changed = false
+        if let g = pending.groqKey?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
+            cfg.groqKey = g
+            cfg.groqTurboEnabled = true
+            changed = true
+        }
+        if let d = pending.deepgramKey?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
+            cfg.deepgramKey = d
+            changed = true
+        }
+        if changed {
+            try? coordinator.vault.saveConfig(cfg)
+            hubModel.reloadAll()
         }
     }
 
