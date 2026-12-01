@@ -138,25 +138,12 @@ public final class KeyboardSession {
             note("ready; instance \(instanceID.uuidString.prefix(8))")
             refreshHostState()
             observeHost()
-            runMicrophoneProbeOnce()
+            // Read only. The keyboard never runs MicrophoneProbe: it creates an AVAudioSession,
+            // which iOS refuses in a keyboard extension (AGENTS.md rule 6).
+            #if os(iOS)
+            micProbe = MicrophoneProbe.lastResult()
+            #endif
         }
-    }
-
-    /// Runs at most once per install. It costs under a second and writes its answer into
-    /// the App Group so it can be read off the device without asking Anthony to read a
-    /// keyboard's status line to me.
-    private func runMicrophoneProbeOnce() {
-        #if os(iOS)
-        if let existing = MicrophoneProbe.lastResult() {
-            micProbe = existing
-            return
-        }
-        Task { @MainActor in
-            let result = await MicrophoneProbe.run()
-            self.micProbe = result
-            self.note(result.summary)
-        }
-        #endif
     }
 
     // MARK: - Commands

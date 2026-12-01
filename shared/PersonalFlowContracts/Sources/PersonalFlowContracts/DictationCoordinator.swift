@@ -61,8 +61,14 @@ public final class DictationCoordinator: Sendable {
         Task { await polisher.prewarm(config: config) }
         guard config.realtimeStreamingEnabled else { return nil }
 
+        // Boost only the dictionary terms the field context already mentions. Boosting the whole
+        // dictionary before any speech is heard lets the model hear names that were never said.
         let vocab = database.listVocabulary()
-        let vocabHint = TextPipeline.vocabularyHint(vocab)
+        let contextText = [context?.appName, context?.windowTitle, context?.surroundingText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " | ")
+        let vocabHint = TextPipeline.relevantVocabularyHint(vocab, in: contextText)
 
         if config.hasDeepgramKey {
             let streamer = DeepgramRealtimeStreamer(
@@ -90,6 +96,15 @@ public final class DictationCoordinator: Sendable {
         )
         Task { await streamer.start() }
         return streamer
+    }
+
+    /// Ends a cancelled dictation before any more paid work, marking its history row cancelled.
+    private func stopIfCancelled(_ item: inout HistoryItem) throws {
+        guard Task.isCancelled else { return }
+        item.state = .cancelled
+        item.updatedAt = Date()
+        try? database.upsertHistory(item)
+        throw CancellationError()
     }
 
     public func processRecording(
@@ -134,6 +149,8 @@ public final class DictationCoordinator: Sendable {
                 } catch let streamErr as CloudError where streamErr.code != "no_speech" {
                     // The live stream heard nothing: trust it. Re-sending silence to a REST
                     // transcriber with a vocabulary prompt makes it invent a sentence.
+                    // A cancelled dictation must not spend a paid REST transcription.
+                    try stopIfCancelled(&item)
                     let uploadURL = await compressIfLarge(url: persistedURL)
                     defer {
                         if uploadURL != persistedURL {
@@ -168,6 +185,11 @@ public final class DictationCoordinator: Sendable {
             item.updatedAt = Date()
             try? database.upsertHistory(item)
             throw cloudErr
+        } catch is CancellationError {
+            item.state = .cancelled
+            item.updatedAt = Date()
+            try? database.upsertHistory(item)
+            throw CancellationError()
         }
 
         item.rawText = asrResult.text
@@ -176,6 +198,9 @@ public final class DictationCoordinator: Sendable {
         item.state = .polishing
         item.updatedAt = Date()
         try? database.upsertHistory(item)
+
+        // Cancelled while transcribing: no polish call (a paid request) and no pasted result.
+        try stopIfCancelled(&item)
 
         let deterministic = TextPipeline.deterministicPass(asrResult.text, vocab: vocab)
         let shielded = TextPipeline.shieldSnippets(deterministic, snippets: snippets)
@@ -199,6 +224,13 @@ public final class DictationCoordinator: Sendable {
                     item.polishModel = polishOut.model
                     item.polishMS = polishOut.durationMS
                     item.polishSkippedReason = "truncated"
+                } else if !shielded.tokens.isEmpty && !TextPipeline.snippetTokensIntact(shielded.tokens, in: polishOut.text) {
+                    // The model dropped, duplicated or invented a snippet placeholder. finalText keeps the
+                    // deterministic text, which already has each verbatim expansion restored.
+                    item.polishModel = polishOut.model
+                    item.polishMS = polishOut.durationMS
+                    item.semanticGuardTriggered = true
+                    item.polishSkippedReason = "snippet_token"
                 } else if !TextPipeline.insertedVocabularyTerms(vocab, raw: shielded.text, output: polishOut.text).isEmpty {
                     // The model wrote dictionary names that were never said. Paste what was said.
                     item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)

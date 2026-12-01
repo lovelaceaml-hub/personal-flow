@@ -1,0 +1,60 @@
+import Foundation
+import Testing
+@testable import KeyboardCore
+
+// Round 2 review fixes for the keyboard capture. The pure decisions are tested here on the Mac;
+// the WebMicRecorder itself is iOS-only and is covered by the simulator suites.
+
+@Suite("Round 2: keyboard recording cap")
+struct RecordingCapTests {
+
+    @Test("the cap is reached at 234 s and not before")
+    func capBoundary() {
+        #expect(DictationLimits.reachedCap(elapsed: 234.0))
+        #expect(!DictationLimits.reachedCap(elapsed: 233.9))
+        #expect(!DictationLimits.reachedCap(elapsed: 0))
+    }
+}
+
+@Suite("Round 2: WebMic capture decisions")
+struct WebMicDecisionTests {
+
+    @Test("a 700 ms mute interrupts the capture, so a dropped negation is never pasted silently")
+    func subSecondMuteInterrupts() {
+        // A sub-second mute is not a failure, but it blocks auto-paste (manual Insert).
+        #expect(!WebMicDecisions.muteInterrupts(durationMS: 700))
+        #expect(WebMicDecisions.muteNeedsReview(durationMS: 700))
+        #expect(WebMicDecisions.muteNeedsReview(durationMS: 100))
+        #expect(!WebMicDecisions.muteNeedsReview(durationMS: 99))
+        #expect(WebMicDecisions.muteInterrupts(durationMS: 1000))
+    }
+
+    @Test("room noise lifted by auto gain control is not speech; normal speech is")
+    func noiseFloorIsNotSpeech() {
+        // About -46 dBFS RMS: room noise after AGC.
+        #expect(!WebMicDecisions.isVoicedRMS(0.005))
+        // About -20 dBFS RMS: ordinary speech.
+        #expect(WebMicDecisions.isVoicedRMS(0.1))
+        #expect(WebMicDecisions.isVoicedRMS(WebMicDecisions.voicedRMSThreshold))
+    }
+}
+
+@Suite("Noise-relative speech detection")
+struct SpeechDetectionTests {
+    @Test("Silence and steady room noise count as no speech")
+    func silence() {
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: Array(repeating: 0.0008, count: 50)).seconds < 0.25)
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: Array(repeating: 0.003, count: 50)).seconds < 0.25)
+    }
+
+    @Test("Quiet speech on a low-gain mic is still speech (device 2026-11-30: peak ~0.05)")
+    func quietSpeech() {
+        let rms = (0..<720).map { i in i % 5 == 0 ? 0.0007 : 0.004 }
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: rms).seconds > 50)
+    }
+
+    @Test("A short recording that is speech from the first chunk is kept")
+    func allSpeechShort() {
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: Array(repeating: 0.007, count: 8)).seconds >= 0.25)
+    }
+}

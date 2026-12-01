@@ -799,6 +799,38 @@ public final class FlowDatabase: @unchecked Sendable {
         for rel in pathsToDelete {
             try? FileManager.default.removeItem(at: recordingsDirectory.appendingPathComponent(rel))
         }
+        sweepOrphanRecordings(olderThan: now.addingTimeInterval(-Self.orphanRecordingGrace))
+    }
+
+    /// A recording older than this with no history row is an orphan (the keyboard was killed mid-capture).
+    /// The grace period is well past the 234 s keyboard cap plus processing, so an active capture is never eligible.
+    static let orphanRecordingGrace: TimeInterval = 15 * 60
+
+    /// Deletes WAV files in the recordings folder that no history row references and that are older than `cutoff`.
+    /// Names are compared case-insensitively, so a case mismatch on APFS can never delete a referenced file.
+    func sweepOrphanRecordings(olderThan cutoff: Date) {
+        // Fail closed: if history cannot be read, delete nothing (an empty set would make every
+        // recording look orphaned, including audio waiting for retry).
+        let referenced: Set<String>? = lock.withLock {
+            guard let rows = try? queryRowsLocked(
+                "SELECT audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL",
+                params: []
+            ) else { return nil }
+            return Set(rows.compactMap { ($0.first as? String).map { ($0 as NSString).lastPathComponent.lowercased() } })
+        }
+        guard let referenced else { return }
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(
+            at: recordingsDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        for url in files where url.pathExtension.lowercased() == "wav" {
+            guard !referenced.contains(url.lastPathComponent.lowercased()) else { continue }
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            guard let modified, modified < cutoff else { continue }
+            try? fm.removeItem(at: url)
+        }
     }
 
     // MARK: - Low-level SQLite Helpers

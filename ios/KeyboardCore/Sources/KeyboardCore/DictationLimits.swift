@@ -20,6 +20,12 @@ public enum DictationLimits {
     /// end. Six seconds of headroom costs nothing and removes the whole failure.
     public static let maximumRecordingSeconds: Double = 234
 
+    /// True once a recording has reached the keyboard's cap. The meter calls it on every tick, so the
+    /// capture stops through the same path as Done (finalized and transcribed, not discarded).
+    public static func reachedCap(elapsed: Double) -> Bool {
+        elapsed >= maximumRecordingSeconds
+    }
+
     /// Below this there is nothing to transcribe. Refusing locally is faster and truer than
     /// a round trip that comes back as an error.
     public static let minimumRecordingSeconds: Double = 0.35

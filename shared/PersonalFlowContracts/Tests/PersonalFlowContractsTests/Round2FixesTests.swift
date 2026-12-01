@@ -1,0 +1,345 @@
+import Foundation
+import Testing
+@testable import PersonalFlowContracts
+
+// Round 2 review fixes: bounded realtime streams, the OpenAI commit rule, the numeric and snippet
+// guards, and the orphan recording sweep. Each test here fails on the round 1 code.
+
+/// A socket whose behaviour each test sets. `stallTextsContaining` makes sendText suspend forever for
+/// matching frames. `failFirstData` makes the first binary send throw. `receiveText` never returns.
+private final class ProbeConnection: RealtimeWebSocketConnection, @unchecked Sendable {
+    private let lock = NSLock()
+    private let stallTextsContaining: String?
+    private let failFirstData: Bool
+    private var dataAttempts = 0
+
+    init(stallTextsContaining: String? = nil, failFirstData: Bool = false) {
+        self.stallTextsContaining = stallTextsContaining
+        self.failFirstData = failFirstData
+    }
+
+    var attempts: Int { lock.withLock { dataAttempts } }
+
+    func sendText(_ text: String) async throws {
+        if let marker = stallTextsContaining, text.contains(marker) {
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+        }
+    }
+
+    func sendData(_ data: Data) async throws {
+        let attempt = lock.withLock { () -> Int in
+            dataAttempts += 1
+            return dataAttempts
+        }
+        if failFirstData && attempt == 1 {
+            throw URLError(.networkConnectionLost)
+        }
+    }
+
+    func receiveText() async throws -> String {
+        try await Task.sleep(nanoseconds: 60_000_000_000)
+        return ""
+    }
+
+    func close() {}
+}
+
+/// A scripted OpenAI-style socket. `respond` returns frames to deliver after each sent frame.
+/// `stall` makes sendText suspend forever for matching frames.
+private final class ScriptedRealtime: RealtimeWebSocketConnection, @unchecked Sendable {
+    private let lock = NSLock()
+    private var inbox: [String]
+    private var sentTexts: [String] = []
+    private let respond: @Sendable (String) -> [String]
+    private let stall: @Sendable (String) -> Bool
+
+    init(
+        initial: [String],
+        respond: @escaping @Sendable (String) -> [String],
+        stall: @escaping @Sendable (String) -> Bool
+    ) {
+        self.inbox = initial
+        self.respond = respond
+        self.stall = stall
+    }
+
+    var sent: [String] { lock.withLock { sentTexts } }
+
+    func sendText(_ text: String) async throws {
+        lock.withLock { sentTexts.append(text) }
+        if stall(text) {
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+            return
+        }
+        let replies = respond(text)
+        lock.withLock { inbox.append(contentsOf: replies) }
+    }
+
+    func sendData(_ data: Data) async throws {}
+
+    func receiveText() async throws -> String {
+        while true {
+            if let next = lock.withLock({ inbox.isEmpty ? nil : inbox.removeFirst() }) {
+                return next
+            }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    func close() {}
+}
+
+private struct FixedFactory: RealtimeWebSocketFactory {
+    let conn: any RealtimeWebSocketConnection
+    func connect(request: URLRequest) -> any RealtimeWebSocketConnection { conn }
+}
+
+private func pcm16Silence(samples: Int) -> Data {
+    Data(repeating: 0, count: samples * 2)
+}
+
+private func pcm16Loud(samples: Int, amplitude: Int16 = 3000) -> Data {
+    let values = [Int16](repeating: amplitude, count: samples)
+    return values.withUnsafeBufferPointer { Data(buffer: $0) }
+}
+
+private let openAICreated = #"{"type":"session.created"}"#
+private let openAIUpdated = #"{"type":"session.updated"}"#
+private func openAICommitted(_ id: String) -> String {
+    #"{"type":"input_audio_buffer.committed","item_id":"\#(id)"}"#
+}
+private func openAICompleted(_ id: String, _ text: String) -> String {
+    #"{"type":"conversation.item.input_audio_transcription.completed","item_id":"\#(id)","transcript":"\#(text)"}"#
+}
+
+@Suite("Round 2: bounded realtime streams")
+struct RealtimeBoundsTests {
+
+    @Test("Deepgram stops buffering audio after a send failure, so memory stops growing")
+    func deepgramStopsBufferingAfterSendFailure() async throws {
+        let conn = ProbeConnection(failFirstData: true)
+        let streamer = DeepgramRealtimeStreamer(apiKey: "dg-test", factory: FixedFactory(conn: conn))
+        await streamer.start()
+        streamer.enqueuePCM16_16kHz(Data(repeating: 1, count: 3200))
+
+        // Wait until the ingest loop has taken the chunk, failed, and closed the buffer.
+        var spins = 0
+        while conn.attempts < 1 && spins < 200 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+            spins += 1
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        let before = streamer.intake.counts.accepted
+        for _ in 0..<1000 {
+            streamer.enqueuePCM16_16kHz(Data(repeating: 1, count: 3200))
+        }
+        let after = streamer.intake.counts
+        #expect(after.accepted == before, "no audio may be buffered once the stream has failed")
+        #expect(after.rejected >= 1000)
+
+        let started = Date()
+        do {
+            _ = try await streamer.finish(timeoutSeconds: 1.0)
+            Issue.record("Expected finish to throw after the send failure")
+        } catch let err as CloudError {
+            #expect(err.code != "stream_unavailable")
+        }
+        #expect(Date().timeIntervalSince(started) < 1.0)
+    }
+
+    @Test("Deepgram finish returns stream_incomplete at its deadline when the end-of-stream send stalls")
+    func deepgramStalledFinalizeIsBounded() async throws {
+        let conn = ProbeConnection(stallTextsContaining: "Finalize")
+        let streamer = DeepgramRealtimeStreamer(apiKey: "dg-test", factory: FixedFactory(conn: conn))
+        await streamer.start()
+        streamer.enqueuePCM16_16kHz(Data(repeating: 1, count: 3200))
+
+        let started = Date()
+        do {
+            _ = try await streamer.finish(timeoutSeconds: 0.5)
+            Issue.record("Expected stream_incomplete")
+        } catch let err as CloudError {
+            #expect(err.code == "stream_incomplete")
+        }
+        #expect(Date().timeIntervalSince(started) < 2.0)
+    }
+
+    @Test("OpenAI finish returns stream_incomplete at its deadline when an audio append stalls")
+    func openAIStalledAppendIsBounded() async throws {
+        let conn = ScriptedRealtime(
+            initial: [openAICreated, openAIUpdated],
+            respond: { _ in [] },
+            stall: { $0.contains("input_audio_buffer.append") }
+        )
+        let streamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: FixedFactory(conn: conn))
+        await streamer.start()
+        streamer.enqueuePCM16_16kHz(pcm16Loud(samples: 3200))
+
+        let started = Date()
+        do {
+            _ = try await streamer.finish(timeoutSeconds: 0.5)
+            Issue.record("Expected stream_incomplete")
+        } catch let err as CloudError {
+            #expect(err.code == "stream_incomplete")
+        }
+        #expect(Date().timeIntervalSince(started) < 2.0)
+    }
+}
+
+@Suite("Round 2: OpenAI commit rule")
+struct OpenAICommitRuleTests {
+
+    @Test("finish commits unacknowledged speech that server VAD never reported, instead of dropping it")
+    func commitsUnacknowledgedSpeech() async throws {
+        let conn = ScriptedRealtime(
+            initial: [openAICreated, openAIUpdated, openAICommitted("item_1"), openAICompleted("item_1", "Hello.")],
+            respond: { text in
+                text.contains("input_audio_buffer.commit")
+                    ? [openAICommitted("item_2"), openAICompleted("item_2", "world.")]
+                    : []
+            },
+            stall: { _ in false }
+        )
+        let streamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: FixedFactory(conn: conn))
+        await streamer.start()
+        // Let the first phrase's committed and completed events be handled before the second phrase.
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        // Speech-level audio with no speech_started from the server: the onset was still arriving at release.
+        streamer.enqueuePCM16_16kHz(pcm16Loud(samples: 3200))
+        let result = try await streamer.finish(timeoutSeconds: 1.0)
+
+        #expect(result.text == "Hello. world.")
+        #expect(conn.sent.contains { $0.contains("input_audio_buffer.commit") })
+    }
+
+    @Test("finish does not commit trailing silence after an acknowledged phrase")
+    func doesNotCommitTrailingSilence() async throws {
+        let conn = ScriptedRealtime(
+            initial: [openAICreated, openAIUpdated, openAICommitted("item_1"), openAICompleted("item_1", "Hello.")],
+            respond: { text in
+                text.contains("input_audio_buffer.commit")
+                    ? [openAICommitted("item_2"), openAICompleted("item_2", "Thank you.")]
+                    : []
+            },
+            stall: { _ in false }
+        )
+        let streamer = OpenAIRealtimeStreamer(apiKey: "sk-test", factory: FixedFactory(conn: conn))
+        await streamer.start()
+        try await Task.sleep(nanoseconds: 150_000_000)
+
+        streamer.enqueuePCM16_16kHz(pcm16Silence(samples: 3200))
+        let result = try await streamer.finish(timeoutSeconds: 1.0)
+
+        #expect(result.text == "Hello.")
+        #expect(!conn.sent.contains { $0.contains("input_audio_buffer.commit") })
+    }
+}
+
+@Suite("Round 2: numeric and snippet guards")
+struct NumericGuardTests {
+
+    @Test("a polish that changes a dose (15 mg to 50 mg) is rejected")
+    func dosageChangeIsCaught() {
+        let res = TextPipeline.evaluateSemanticInvariant(rawDeterministic: "Take 15 mg today.", polishedCandidate: "Take 50 mg today.")
+        #expect(res.triggered)
+        #expect(res.reason == "dropped_protected_token")
+    }
+
+    @Test("a polish that changes a date is rejected")
+    func dateChangeIsCaught() {
+        let res = TextPipeline.evaluateSemanticInvariant(rawDeterministic: "Due 2026-12-07.", polishedCandidate: "Due 2026-12-17.")
+        #expect(res.triggered)
+    }
+
+    @Test("an explicit correction may drop the number the speaker took back")
+    func correctionMayDropNumber() {
+        let res = TextPipeline.evaluateSemanticInvariant(
+            rawDeterministic: "Take 15 mg, no wait, make that 50 mg.",
+            polishedCandidate: "Take 50 mg."
+        )
+        #expect(!res.triggered)
+    }
+
+    @Test("an unchanged number passes")
+    func unchangedNumberPasses() {
+        let res = TextPipeline.evaluateSemanticInvariant(rawDeterministic: "Take 15 mg today.", polishedCandidate: "Take 15 mg today.")
+        #expect(!res.triggered)
+    }
+
+    @Test("a correction cue does not excuse an invented dollar amount")
+    func correctionDoesNotExcuseInventedDollars() {
+        let res = TextPipeline.evaluateSemanticInvariant(
+            rawDeterministic: "Pay $45 tomorrow, no wait, Friday.",
+            polishedCandidate: "Pay $450 Friday."
+        )
+        #expect(res.triggered)
+        #expect(res.reason == "invented_protected_token")
+    }
+
+    @Test("a real dollar correction still passes")
+    func realDollarCorrectionPasses() {
+        let res = TextPipeline.evaluateSemanticInvariant(
+            rawDeterministic: "Pay $45 today, no wait make that $50.",
+            polishedCandidate: "Pay $50 today."
+        )
+        #expect(!res.triggered)
+    }
+
+    @Test("snippet placeholders must survive polish exactly once")
+    func snippetTokensMustSurviveExactlyOnce() {
+        let tokens = [TextPipeline.ShieldToken(token: "[[PF_SNIP_0]]", expansion: "jane@example.com")]
+        #expect(TextPipeline.snippetTokensIntact(tokens, in: "Send to [[PF_SNIP_0]] and the price line."))
+        #expect(!TextPipeline.snippetTokensIntact(tokens, in: "Send to the price line."), "dropped")
+        #expect(!TextPipeline.snippetTokensIntact(tokens, in: "Send to [[PF_SNIP_0]] and [[PF_SNIP_0]]."), "duplicated")
+        #expect(!TextPipeline.snippetTokensIntact(tokens, in: "Send to [[PF_SNIP_0]] and [[PF_SNIP_9]]."), "invented")
+    }
+}
+
+@Suite("Round 2: orphan recording sweep")
+struct OrphanRecordingTests {
+
+    @Test("runRetentionSweep removes old recordings no history row references, and keeps the rest")
+    func sweepRemovesOnlyOldUnreferencedRecordings() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-orphan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        let dir = db.recordingsDirectory
+        let orphan = dir.appendingPathComponent("orphan.wav")
+        let referenced = dir.appendingPathComponent("kept.wav")
+        let fresh = dir.appendingPathComponent("fresh.wav")
+        for url in [orphan, referenced, fresh] {
+            try Data("RIFFdemo".utf8).write(to: url)
+        }
+        let anHourAgo = Date().addingTimeInterval(-3600)
+        for url in [orphan, referenced] {
+            try FileManager.default.setAttributes([.modificationDate: anHourAgo], ofItemAtPath: url.path)
+        }
+        try db.upsertHistory(HistoryItem(id: "row-kept", source: .iPhoneKeyboard, state: .delivered, audioRelPath: "kept.wav"))
+
+        try db.runRetentionSweep()
+
+        #expect(!FileManager.default.fileExists(atPath: orphan.path))
+        #expect(FileManager.default.fileExists(atPath: referenced.path))
+        #expect(FileManager.default.fileExists(atPath: fresh.path), "a recent file may be a capture still in progress")
+    }
+}
+
+@Suite("Round 2 follow-ups")
+struct Round2FollowUpTests {
+    @Test("Number guard catches decimal, sign and glued-unit changes")
+    func numericVariants() {
+        #expect(TextPipeline.evaluateSemanticInvariant(rawDeterministic: "um take .5 mg today", polishedCandidate: "Take 5 mg today.").triggered)
+        #expect(TextPipeline.evaluateSemanticInvariant(rawDeterministic: "it was -15 degrees", polishedCandidate: "It was 15 degrees.").triggered)
+        #expect(TextPipeline.evaluateSemanticInvariant(rawDeterministic: "take 15mg daily", polishedCandidate: "Take 50mg daily.").triggered)
+    }
+
+    @Test("Formatting-only number changes pass")
+    func formattingPasses() {
+        #expect(!TextPipeline.evaluateSemanticInvariant(rawDeterministic: "it costs $1,000 total", polishedCandidate: "It costs $1000 total.").triggered)
+        let raw = "groceries first milk second eggs third bread"
+        let listed = "Groceries:\n1. Milk\n2. Eggs\n3. Bread"
+        #expect(!TextPipeline.evaluateSemanticInvariant(rawDeterministic: raw, polishedCandidate: listed).triggered)
+    }
+}

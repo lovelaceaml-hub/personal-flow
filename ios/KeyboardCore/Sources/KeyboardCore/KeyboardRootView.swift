@@ -107,7 +107,7 @@ public struct KeyboardRootView: View {
                     .lineLimit(1)
                 Spacer()
                 if blocker == .notProvisioned {
-                    Link("Open App", destination: URL(string: "personalflow://start-flow")!)
+                    Link("Open App", destination: URL(string: "personalflow://setup")!)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -180,6 +180,8 @@ public struct KeyboardRootView: View {
                 Text("Transcribing & Polishing…")
                     .font(.caption.weight(.medium))
                 Spacer()
+                Button("Cancel") { dictation.cancelDictation() }
+                    .font(.caption.weight(.semibold))
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -195,24 +197,6 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
-        } else if !dictation.isSessionWarm {
-            HStack(spacing: 8) {
-                suggestionChips
-                Spacer()
-                Link(destination: URL(string: "personalflow://start-flow")!) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "waveform")
-                        Text("Start Flow")
-                            .fontWeight(.semibold)
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.accentColor, in: Capsule())
-                    .foregroundStyle(.white)
-                }
-            }
-            .padding(.horizontal, 6)
         } else {
             // Warm session ready: Tone picker + suggestions + inline Mic pill
             HStack(spacing: 8) {
@@ -661,23 +645,23 @@ public struct KeyboardRootView: View {
     // MARK: - Result Insertion & Undo
 
     private func tryDeliverReadyResult() {
-        guard case .ready(let ready) = dictation.phase,
-              ready.mayAutoInsert,
-              dictation.canAutoInsertNow(),
-              target?.canInsert == true else {
+        guard case .ready(let ready) = dictation.phase, ready.mayAutoInsert else { return }
+        guard dictation.canAutoInsertNow(), target?.canInsert == true else {
+            // The field changed or cannot take text: keep the result on screen for an explicit Insert.
+            dictation.keepResultForManualInsert()
             return
         }
         insertSmart(ready.text, rawText: ready.rawText)
     }
 
     private func insertSmart(_ text: String, rawText: String) {
-        let formatted = TypingBehavior.smartInsertionText(
-            text,
-            before: target?.textBeforeCursor,
-            after: target?.textAfterCursor
-        )
+        let before = target?.textBeforeCursor
+        let after = target?.textAfterCursor
+        let formatted = TypingBehavior.smartInsertionText(text, before: before, after: after)
+        // Use Raw deletes the inserted characters, so its replacement carries the same spacing.
+        let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after)
         target?.insertText(formatted)
-        dictation.markInserted(text: formatted, rawText: rawText)
+        dictation.markInserted(text: formatted, rawText: formattedRaw)
         recomputeAutomaticShift()
 
         undoHideWork?.cancel()

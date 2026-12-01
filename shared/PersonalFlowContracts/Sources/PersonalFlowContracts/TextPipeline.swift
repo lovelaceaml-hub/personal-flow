@@ -450,7 +450,7 @@ public enum TextPipeline {
             guard entry.deletedAt == nil else { return false }
             let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let w = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return (!c.isEmpty && hay.contains(c)) || (!w.isEmpty && hay.contains(w))
+            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0)
         }
         return vocabularyHint(relevant)
     }
@@ -463,17 +463,39 @@ public enum TextPipeline {
         var hits: [String] = []
         for entry in entries where entry.deletedAt == nil {
             let term = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard term.count >= 3 else { continue }
-            if occurrences(of: term, in: outLower) > occurrences(of: term, in: rawLower) {
+            // Two-letter terms ("AI", "OM") count too: a model-invented acronym is still invented.
+            guard term.count >= 2 else { continue }
+            if countTerm(term, in: outLower) > countTerm(term, in: rawLower) {
                 hits.append(entry.correct)
             }
         }
         return hits
     }
 
-    private static func occurrences(of needle: String, in hay: String) -> Int {
-        guard !needle.isEmpty else { return 0 }
-        return hay.components(separatedBy: needle).count - 1
+    /// Whole-term matches of `term` in `hay` (both already lowercased). A match counts only when no
+    /// letter or digit sits directly against a word-character edge of the term, so "zion" does not
+    /// match inside "zionism" or "lvzion", while "ai" still matches a standalone "AI".
+    static func countTerm(_ term: String, in hay: String) -> Int {
+        guard !term.isEmpty else { return 0 }
+        var count = 0
+        var start = hay.startIndex
+        while start < hay.endIndex, let found = hay.range(of: term, range: start..<hay.endIndex) {
+            if isWholeTermMatch(term, in: hay, at: found) { count += 1 }
+            start = found.upperBound
+        }
+        return count
+    }
+
+    private static func isWholeTermMatch(_ term: String, in hay: String, at found: Range<String.Index>) -> Bool {
+        if let first = term.first, first.isLetter || first.isNumber, found.lowerBound > hay.startIndex {
+            let before = hay[hay.index(before: found.lowerBound)]
+            if before.isLetter || before.isNumber { return false }
+        }
+        if let last = term.last, last.isLetter || last.isNumber, found.upperBound < hay.endIndex {
+            let after = hay[found.upperBound]
+            if after.isLetter || after.isNumber { return false }
+        }
+        return true
     }
 
     // MARK: - Output Cleaning
@@ -579,26 +601,41 @@ public enum TextPipeline {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "empty_polish")
         }
 
-        // If the speaker used an explicit self-correction cue, numbers/terms can legitimately change.
+        // An explicit correction ("no wait, make that $50") may legitimately change a dollar amount.
+        // That is the only relaxation: emails and URLs stay protected whatever the speaker said.
+        // "i mean" is ordinary filler, so it is not a correction cue ("I mean $45" must not become $450).
         let lowerRaw = rawDeterministic.lowercased()
-        let hasSelfCorrection = ["no wait", "no, wait", "make that", "scratch that", "i mean", "never mind"]
+        let hasSelfCorrection = ["no wait", "no, wait", "make that", "scratch that", "never mind"]
             .contains { lowerRaw.contains($0) }
-        if hasSelfCorrection {
-            return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+        let rawTokens = Set(extractProtectedTokens(from: rawDeterministic).map { $0.lowercased() })
+        let candidateTokens = Set(extractProtectedTokens(from: candidate).map { $0.lowercased() })
+
+        // Every protected token the speaker said must survive as a whole token (not a substring:
+        // "xa@b.com" does not preserve "a@b.com").
+        for token in rawTokens {
+            // A correction may drop a number the speaker took back. Emails and URLs are never relaxed.
+            if hasSelfCorrection && isNumericToken(token) { continue }
+            if !candidateTokens.contains(token) {
+                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
+            }
+        }
+        // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
+        // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
+        for token in candidateTokens {
+            if !rawTokens.contains(token) {
+                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
+            }
         }
 
-        // Protect explicit numeric tokens, URLs, and emails from disappearing or mutating (e.g. $45 -> $450).
-        let protectedTokens = extractProtectedTokens(from: rawDeterministic)
-        let candidateTokens = Set(extractProtectedTokens(from: candidate).map { $0.lowercased() })
-        let lowerCand = candidate.lowercased()
-        for token in protectedTokens {
-            let lowerTok = token.lowercased()
-            if token.hasPrefix("$") {
-                if !candidateTokens.contains(lowerTok) {
-                    return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
-                }
-            } else if !lowerCand.contains(lowerTok) {
-                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
+        // Longer dictations: a polish that drops or multiplies most of the words is not a cleanup.
+        let rawWords = rawDeterministic.split(whereSeparator: { $0.isWhitespace }).count
+        let candidateWords = candidate.split(whereSeparator: { $0.isWhitespace }).count
+        if rawWords >= 8 {
+            if Double(candidateWords) < 0.25 * Double(rawWords) {
+                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_low")
+            }
+            if Double(candidateWords) > 3.0 * Double(rawWords) {
+                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_high")
             }
         }
 
@@ -643,18 +680,47 @@ public enum TextPipeline {
             #"https?://[^\s]+"#,
             #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
             #"\$\d[\d,]*(?:\.\d+)?"#,
+            // Any number: doses, dates, percentages, invoice numbers, with its sign, a leading
+            // decimal point and a glued unit, so "15 mg"->"50 mg", ".5 mg"->"5 mg", "-15"->"15"
+            // and "15mg"->"50mg" are all caught.
+            #"(?<![A-Za-z0-9.$,:/])[-+]?(?:\d+(?:[.,:/]\d+)*|\.\d+)%?(?:[A-Za-z]{1,4}\b)?"#,
         ]
         let trailingPunct = CharacterSet(charactersIn: ".,;:!?")
+        // A numbered-list marker at the start of a line ("1. ", "2) ") is formatting, not a number
+        // that was said: polish may turn "first, second" into a list.
+        let text = text.replacingOccurrences(of: #"(?m)^\s*\d{1,2}[.)]\s+"#, with: "", options: .regularExpression)
         for pattern in patterns {
             if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
                 let ns = text as NSString
                 for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                    let tok = ns.substring(with: m.range).trimmingCharacters(in: trailingPunct)
+                    // Trim trailing punctuation only: a leading "." is part of ".5".
+                    var tok = ns.substring(with: m.range)
+                    while let last = tok.unicodeScalars.last, trailingPunct.contains(last) { tok.removeLast() }
+                    // "1,000" and "1000" are the same amount.
+                    if tok.contains(where: { $0.isNumber }) && !tok.contains("@") && !tok.hasPrefix("http") {
+                        tok = tok.replacingOccurrences(of: ",", with: "").lowercased()
+                    }
                     if !tok.isEmpty { tokens.append(tok) }
                 }
             }
         }
         return tokens
+    }
+
+    /// A protected token that is a number or amount (dollars, doses, dates), not an email or URL.
+    private static func isNumericToken(_ token: String) -> Bool {
+        !token.contains("@") && !token.hasPrefix("http") && token.contains(where: { $0.isNumber })
+    }
+
+    /// True only when every shielded snippet placeholder appears exactly once in the polished output,
+    /// and the output has no other placeholder. A polish that drops, duplicates or invents one would
+    /// paste the wrong text, so the caller falls back to the deterministic text.
+    public static func snippetTokensIntact(_ tokens: [ShieldToken], in output: String) -> Bool {
+        let markerCount = output.components(separatedBy: "[[PF_SNIP_").count - 1
+        guard markerCount == tokens.count else { return false }
+        return tokens.allSatisfy { entry in
+            output.components(separatedBy: entry.token).count - 1 == 1
+        }
     }
 
     private static func normalizeSpacesLower(_ s: String) -> String {

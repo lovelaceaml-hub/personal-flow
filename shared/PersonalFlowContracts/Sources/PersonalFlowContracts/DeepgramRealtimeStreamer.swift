@@ -14,11 +14,16 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private var ingestTask: Task<Void, Never>?
     private let chunkContinuation: AsyncStream<Data>.Continuation
     private let chunkStream: AsyncStream<Data>
+    /// Records whether each enqueued chunk was accepted into the buffer (tests read it).
+    nonisolated let intake = ChunkIntakeProbe()
 
     private var isClosed = false
     private var finishRequested = false
+    /// Set only when Deepgram confirms the end of the stream (Metadata after CloseStream).
     private var serverFinished = false
+    private var ingestDone = false
     private var finalizedSegments: [String] = []
+    private var finalConfidences: [Double] = []
     private var currentInterim: String = ""
     private var terminalError: CloudError?
 
@@ -34,7 +39,9 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         self.vocabularyHint = vocabularyHint
         self.factory = factory
         self.onPartialTranscript = onPartialTranscript
-        let (stream, cont) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(512))
+        // Unbounded on purpose: ~3.2 KB per 100 ms chunk, so a 10-minute dictation buffers about 19 MB.
+        // A bounded buffer discards the oldest audio without any error, which splices gaps into the text.
+        let (stream, cont) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .unbounded)
         self.chunkStream = stream
         self.chunkContinuation = cont
     }
@@ -42,7 +49,15 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// Thread-safe, ordered entry point for audio-tap callbacks.
     public nonisolated func enqueuePCM16_16kHz(_ data: Data) {
         guard !data.isEmpty else { return }
-        chunkContinuation.yield(data)
+        switch chunkContinuation.yield(data) {
+        case .enqueued:
+            intake.record(accepted: true)
+        case .dropped, .terminated:
+            // Once the ingest or receive side has failed, the buffer is closed: nothing accumulates.
+            intake.record(accepted: false)
+        @unknown default:
+            intake.record(accepted: false)
+        }
     }
 
     public func start() async {
@@ -88,52 +103,80 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
     }
 
+    /// Ends the live stream and returns the final text. Fails closed: unless Deepgram confirms
+    /// the end of the stream, this throws `stream_incomplete`, and the caller transcribes the saved
+    /// WAV instead. One deadline covers draining audio, the end-of-stream handshake and the final
+    /// Metadata, so the timeout is a real bound on the whole call.
     public func finish(timeoutSeconds: TimeInterval = 4.0) async throws -> TranscriptionResult {
         let started = Date()
+        let deadline = started.addingTimeInterval(timeoutSeconds)
         finishRequested = true
         chunkContinuation.finish()
-
-        if let ingestTask {
-            await ingestTask.value
-        }
-
-        if let err = terminalError {
-            closeInternal()
-            throw err
-        }
 
         guard let conn = connection else {
             throw CloudError(code: "stream_unavailable", message: "Deepgram streaming session did not start.", retryable: true)
         }
 
-        try? await conn.sendText(#"{"type":"Finalize"}"#)
-        try? await conn.sendText(#"{"type":"CloseStream"}"#)
-
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while Date() < deadline {
-            if let err = terminalError {
-                closeInternal()
-                throw err
-            }
-            if serverFinished {
-                break
-            }
-            try? await Task.sleep(nanoseconds: 25_000_000)
+        while !ingestDone && terminalError == nil && !isClosed && !Task.isCancelled && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        // A cancelled dictation (or cancel() from the keyboard) stops here instead of waiting out the deadline.
+        if isClosed || Task.isCancelled {
+            closeInternal()
+            throw CancellationError()
+        }
+        if let err = terminalError {
+            closeInternal()
+            throw err
+        }
+        guard ingestDone else {
+            closeInternal()
+            throw Self.incomplete("Deepgram audio did not finish sending in time.")
         }
 
-        let timedOut = !serverFinished && Date() >= deadline
+        do {
+            // Bounded: a stalled socket send cannot hold finish() past the deadline (plus a 0.25 s floor).
+            try await BoundedSend.run(
+                timeout: max(0.25, deadline.timeIntervalSinceNow),
+                timeoutMessage: "Deepgram end-of-stream send did not complete in time."
+            ) {
+                try await conn.sendText(#"{"type":"Finalize"}"#)
+                try await conn.sendText(#"{"type":"CloseStream"}"#)
+            }
+        } catch {
+            closeInternal()
+            throw Self.incomplete("Deepgram end-of-stream send failed: \(error.localizedDescription)")
+        }
+
+        while !serverFinished && terminalError == nil && !isClosed && !Task.isCancelled && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        if isClosed || Task.isCancelled {
+            closeInternal()
+            throw CancellationError()
+        }
+        if let err = terminalError {
+            closeInternal()
+            throw err
+        }
+        let completed = serverFinished
         let text = assembledFinalText()
+        let confidence = finalConfidences.isEmpty ? nil : finalConfidences.reduce(0, +) / Double(finalConfidences.count)
         closeInternal()
 
-        if timedOut && text.isEmpty {
-            throw CloudError(code: "stream_incomplete", message: "Deepgram streaming timed out before final transcript arrived.", retryable: true)
+        guard completed else {
+            throw Self.incomplete("Deepgram did not confirm the final transcript in time.")
         }
         if text.isEmpty {
             throw CloudError(code: "no_speech", message: "No speech detected in Deepgram stream.", retryable: false)
         }
 
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
-        return TranscriptionResult(text: text, model: "deepgram-\(model)+realtime", durationMS: elapsed)
+        return TranscriptionResult(text: text, model: "deepgram-\(model)+realtime", durationMS: elapsed, confidence: confidence)
+    }
+
+    private static func incomplete(_ message: String) -> CloudError {
+        CloudError(code: "stream_incomplete", message: message, retryable: true)
     }
 
     public nonisolated func cancel() {
@@ -143,14 +186,20 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     // MARK: - Internal Loops
 
     private func ingestLoop(conn: any RealtimeWebSocketConnection) async {
+        defer { ingestDone = true }
         for await chunk in chunkStream {
             if isClosed { break }
             do {
                 try await conn.sendData(chunk)
             } catch {
-                if !isClosed && !finishRequested {
-                    terminalError = CloudError(code: "network_unreachable", message: "Deepgram audio send failed: \(error.localizedDescription)", retryable: true)
+                // A send failure is never silent, before or during finish: the stream is incomplete.
+                if !isClosed && terminalError == nil {
+                    terminalError = finishRequested
+                        ? Self.incomplete("Deepgram audio send failed during finish: \(error.localizedDescription)")
+                        : CloudError(code: "network_unreachable", message: "Deepgram audio send failed: \(error.localizedDescription)", retryable: true)
                 }
+                // Stop buffering now. Later enqueues are rejected instead of growing memory with no consumer.
+                chunkContinuation.finish()
                 break
             }
         }
@@ -162,13 +211,14 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                 let raw = try await conn.receiveText()
                 handleServerMessage(raw)
             } catch {
-                if !isClosed {
-                    if finishRequested {
-                        serverFinished = true
-                    } else if terminalError == nil {
-                        terminalError = CloudError(code: "network_unreachable", message: "Deepgram WebSocket disconnected: \(error.localizedDescription)", retryable: true)
-                    }
+                // A socket that drops before Metadata is an incomplete stream, not a finished one.
+                if !isClosed && !serverFinished && terminalError == nil {
+                    terminalError = finishRequested
+                        ? Self.incomplete("Deepgram WebSocket closed before the final transcript: \(error.localizedDescription)")
+                        : CloudError(code: "network_unreachable", message: "Deepgram WebSocket disconnected: \(error.localizedDescription)", retryable: true)
                 }
+                // A dead socket means no audio will be consumed, so stop buffering as well.
+                chunkContinuation.finish()
                 break
             }
         }
@@ -201,11 +251,13 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         let alternatives = channel?["alternatives"] as? [[String: Any]]
         let transcript = (alternatives?.first?["transcript"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let isFinal = obj["is_final"] as? Bool ?? false
-        let fromFinalize = obj["from_finalize"] as? Bool ?? false
 
         if isFinal {
             if !transcript.isEmpty {
                 finalizedSegments.append(transcript)
+                if let confidence = alternatives?.first?["confidence"] as? Double {
+                    finalConfidences.append(confidence)
+                }
             }
             currentInterim = ""
         } else {
@@ -217,9 +269,6 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             onPartialTranscript?(live)
         }
 
-        if finishRequested && fromFinalize {
-            serverFinished = true
-        }
     }
 
     private func assembledLiveText() -> String {
