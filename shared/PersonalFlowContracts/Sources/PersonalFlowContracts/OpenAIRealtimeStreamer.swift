@@ -152,7 +152,9 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         self.contextHint = contextHint
         self.factory = factory
         self.onPartialTranscript = onPartialTranscript
-        let (stream, cont) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .bufferingNewest(512))
+        // Unbounded: a bounded buffer discards the oldest audio silently. The explicit
+        // `stream_overflow` check on the pending 24 kHz bytes below remains the backstop.
+        let (stream, cont) = AsyncStream.makeStream(of: Data.self, bufferingPolicy: .unbounded)
         self.chunkStream = stream
         self.chunkContinuation = cont
     }

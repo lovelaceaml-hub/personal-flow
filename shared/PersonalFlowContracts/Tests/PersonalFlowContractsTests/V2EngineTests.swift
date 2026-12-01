@@ -662,8 +662,11 @@ struct V2EngineTests {
                 #"{"type":"Results","is_final":true,"from_finalize":false,"channel":{"alternatives":[{"transcript":"hello world"}]}}"#,
                 #"{"type":"Results","is_final":true,"from_finalize":true,"channel":{"alternatives":[{"transcript":"today"}]}}"#
             ]
+            // Deepgram sends Metadata only after CloseStream, and that Metadata is the end-of-stream marker.
+            private var closeStreamSent = false
+            private var metadataSent = false
             private func recordText(_ text: String) {
-                lock.lock(); sentTexts.append(text); lock.unlock()
+                lock.lock(); sentTexts.append(text); if text.contains("CloseStream") { closeStreamSent = true }; lock.unlock()
             }
             private func recordData(_ data: Data) {
                 lock.lock(); sentData.append(data); lock.unlock()
@@ -677,7 +680,12 @@ struct V2EngineTests {
             private func dequeueNext() -> String? {
                 lock.lock()
                 defer { lock.unlock() }
-                return queue.isEmpty ? nil : queue.removeFirst()
+                if !queue.isEmpty { return queue.removeFirst() }
+                if closeStreamSent && !metadataSent {
+                    metadataSent = true
+                    return #"{"type":"Metadata","request_id":"test-request"}"#
+                }
+                return nil
             }
             func receiveText() async throws -> String {
                 while true {

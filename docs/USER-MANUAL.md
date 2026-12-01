@@ -12,7 +12,7 @@
 
 ## iPhone Controls
 
-1. **Keyboard Dictation:** Switch to the **Personal Flow** keyboard in any app. If it shows **Start Flow**, tap it once (iPhone does not let keyboards use the microphone, so the Personal Flow app listens for them), then swipe back. From then on, tap the mic on the keyboard to dictate with a 4-line live transcript banner. Flow stays ready for an hour of idle time.
+1. **Keyboard Dictation:** Switch to the **Personal Flow** keyboard in any app. On the current `main` release, if it shows **Start Flow**, tap it once (iPhone does not let keyboards use the microphone, so the Personal Flow app listens for them), then swipe back; Flow stays ready for an hour of idle time. On the in-keyboard build (`spike/keyboard-webmic`), tap the mic on the keyboard directly; this build is still being checked on a phone. If the mic is interrupted (a call, for example), Personal Flow says so and pastes nothing.
 2. **Typing Features:**
    - Press and hold the spacebar to move the cursor like a trackpad.
    - Hold Backspace for accelerating word-by-word deletion.

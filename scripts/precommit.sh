@@ -70,6 +70,17 @@ if [ -n "$IOS_SDK" ]; then
   else
     ok "extension API safety (no UIApplication.shared)"
   fi
+
+  # AVAudioSession / AVAudioEngine are refused inside keyboard extensions (AGENTS.md rule 6).
+  # Comment lines are ignored. DictationRecorder.swift is app-only and is excluded until it moves to AppCore.
+  avhits="$(grep -rnE 'AVAudio(Session|Engine|Recorder|Application)' "$ROOT/ios/Keyboard" "$ROOT/ios/KeyboardCore" "$ROOT/ios/Widgets" 2>/dev/null \
+    | grep -v 'DictationRecorder\.swift' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)"
+  if [ -n "$avhits" ]; then
+    bad "AVAudioSession/AVAudioEngine used in an app extension target"
+    printf '%s\n' "$avhits" | head -5
+  else
+    ok "extension audio safety (no AVAudioSession/AVAudioEngine in extension targets)"
+  fi
 elif [ "${PF_SKIP_IOS:-0}" = "1" ]; then
   ok "iphoneos SDK skipped (PF_SKIP_IOS=1)"
 else

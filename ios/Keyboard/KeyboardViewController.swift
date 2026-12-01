@@ -88,6 +88,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         documentRevision += 1
     }
 
+    /// Cursor moves do not always call textDidChange (a tap in the same field, for example).
+    /// Counting them here stops auto-insert from landing at a position the user has left.
+    override func selectionDidChange(_ textInput: (any UITextInput)?) {
+        super.selectionDidChange(textInput)
+        documentRevision += 1
+    }
+
     /// One compact line: instance, Full Access, shared container, credentials, memory.
     /// Read through the ☰ button when a gate needs measuring; not shown by default.
     private var diagnosticsLine: String {
@@ -125,6 +132,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     func moveCursor(by offset: Int) {
         textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
+        // The keyboard's own trackpad moves the cursor, and UIKit may not call back for it.
+        documentRevision += 1
     }
 
     // advanceToNextInputMode() is inherited from UIInputViewController and already

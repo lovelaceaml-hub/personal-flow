@@ -20,11 +20,14 @@ public struct TranscriptionResult: Sendable, Equatable {
     public let text: String
     public let model: String
     public let durationMS: Int
+    /// Mean word confidence (0...1) when the provider reports one (Deepgram does). Logged, not yet a gate.
+    public let confidence: Double?
 
-    public init(text: String, model: String, durationMS: Int) {
+    public init(text: String, model: String, durationMS: Int, confidence: Double? = nil) {
         self.text = text
         self.model = model
         self.durationMS = durationMS
+        self.confidence = confidence
     }
 }
 

@@ -236,6 +236,10 @@ Still in Notes, with Personal Flow up.
 
 ## Phase 3B — the keyboard on its own (about 8 minutes, all on the iPhone)
 
+> Scope note (2026-11-30): this checklist tests the in-keyboard design on `spike/keyboard-webmic`
+> (WebMicRecorder). The AudioWorklet build has not been device-verified yet. Record the results
+> in `docs/HANDOFF.md` under the spike section before treating this design as the product.
+
 **This replaces the Phase 3 walkthrough.** That one had you open the app to start a session
 first; there is no session any more. If you never ran the Phase 3 walkthrough, skip it and
 do this instead — step 1 covers the pairing it was going to do.

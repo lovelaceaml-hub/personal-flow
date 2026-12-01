@@ -1,7 +1,7 @@
 # Personal Flow Handoff
 
 **Last updated:** 2026-11-30  
-**Branch:** `main` (`113143c` + doc updates, v2 native Swift cloud architecture)
+**Branch:** `main` (`113143c` + doc updates, v2 native Swift cloud architecture). In-keyboard dictation is on `spike/keyboard-webmic`, which is not merged and not device-verified (see the Spike section below).
 
 ## Current State
 
@@ -34,7 +34,17 @@ Personal Flow v2 is built, verified, and installed on both Anthony's **MacBook P
 - `bash scripts/build-macapp.sh`: release build signed, installed, and running
 - `bash scripts/resign-iphone.sh --force`: full 3-target `.xcodeproj` build (`PersonalFlow`, `PersonalFlowKeyboard`, `PersonalFlowWidgets`) installed onto `Anthony’s iPhone`
 
+## Spike: in-keyboard dictation (`spike/keyboard-webmic`, unmerged, not device-verified)
+
+- **Why:** iOS refuses `AVAudioSession` in keyboard extensions ("Mic start failed"). Proven on Anthony's iPhone (iOS 27.2.1): a hidden WKWebView's `getUserMedia` does capture the microphone inside the keyboard extension.
+- **Built:** `WebMicRecorder` (hidden WKWebView, AudioWorklet capture, 16 kHz mono PCM16 in 100 ms chunks, written to a WAV and streamed live through `DictationCoordinator.startStreamingSession`, Deepgram Nova-3 first) and `KeyboardDictation` (the in-keyboard state machine, no app switch, silence gate by speech duration).
+- **Test-only hook:** `WebMicRecorder.syntheticToneHz` replaces the microphone with a 440 Hz oscillator for simulator tests.
+- **Open symptom:** on device, the first sentences of a long dictation were correct, then the text degraded into garbled fragments. That run used the old ScriptProcessor capture. The AudioWorklet build has not been tested on a phone.
+- **Fixer pass (2026-11-30, not yet committed):** session generations on every page message; stop acknowledged by the page (`complete`); fractional-clock resampler with a 7 kHz anti-alias low-pass above 16 kHz; interruption tracking (mute over 1 s, track ended, audio suspended, web process lost) with "The mic was interrupted. Nothing was pasted."; start and stop deadlines; a processing watchdog; a visible Insert fallback for results that cannot be placed; Deepgram `finish()` that fails closed (`stream_incomplete` falls back to REST on the saved WAV); unbounded stream buffers; whole-word dictionary matching; the semantic guard no longer waived by "i mean"; polisher transcript framing; keyterm boosting limited to context terms.
+- **Read on device:** App Group `Library/Caches/webmic-stats.json` (last 20 dictations). Fields: `audioSeconds`, `wallSeconds`, `coverage`, `maxGapMS`, `chunks`, `peak`, `speechSeconds`, `complete`, `interrupted`, `writeFailed`, `mutes`, `mutedMS`, `endedTracks`, `suspensions`. No transcript text.
+- **Before this design can replace the Start Flow hop:** (1) a 30 to 60 s dictation on the AudioWorklet build with `coverage` near 1.0 and `maxGapMS` near 100 to 200, and the saved WAV transcribes cleanly; (2) dismiss during Transcribing, reopen, and dictate again; (3) a call or Siri interruption mid-dictation shows the interruption message and pastes nothing; (4) cancel then start again quickly, with one capture running. Device installs need Anthony's approval.
+
 ## Remaining User / Next-Session Checks
 
-1. On iPhone, tap **Start Flow** in the app (or the keyboard's Start Flow chip), swipe back to Messages or Notes, and dictate with the keyboard mic. Confirm no `!int` / Mic start failed.
+1. (`main` build) On iPhone, tap **Start Flow** in the app, swipe back to Messages or Notes, and dictate with the keyboard mic. Confirm no `!int` / Mic start failed. (`spike/keyboard-webmic` build) Run the device checks in the Spike section instead.
 2. Confirm live Groq `qwen/qwen3.8-27b` (`reasoning_effort: "none"`) polish latency in `~/.personal-flow/personal-flow.db` (`history_items`) on a multi-sentence dictation.
