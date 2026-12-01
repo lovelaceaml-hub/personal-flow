@@ -47,3 +47,23 @@ struct ContextAccuracyTests {
         #expect(ReferenceContextPolicy.keyboardWindow(before: nil, after: "  ").isEmpty)
     }
 }
+
+@Suite("Full-recording pass after a live OpenAI stream")
+struct FullPassChoiceTests {
+    let live = TranscriptionResult(text: "Hitting the Spacebar And If you can put a way to Open.", model: "gpt-4o-transcribe+realtime", durationMS: 900)
+
+    @Test func fullPassWinsWhenItKeepsMoreWords() {
+        let full = TranscriptionResult(text: "I keep missing the spacebar, and if you can put a way to open it.", model: "gpt-4o-transcribe", durationMS: 1800)
+        let pick = DictationCoordinator.preferFullPass(live: live, full: full, extraMS: 1800)
+        #expect(pick.text.hasPrefix("I keep missing"))
+        #expect(pick.model == "gpt-4o-transcribe+fullpass")
+        #expect(pick.durationMS == 2700)
+    }
+
+    @Test func liveTextKeptWhenFullPassIsShorterOrEmpty() {
+        let short = TranscriptionResult(text: "Hitting the spacebar.", model: "gpt-4o-transcribe", durationMS: 1)
+        #expect(DictationCoordinator.preferFullPass(live: live, full: short, extraMS: 1) == live)
+        let empty = TranscriptionResult(text: "  ", model: "gpt-4o-transcribe", durationMS: 1)
+        #expect(DictationCoordinator.preferFullPass(live: live, full: empty, extraMS: 1) == live)
+    }
+}

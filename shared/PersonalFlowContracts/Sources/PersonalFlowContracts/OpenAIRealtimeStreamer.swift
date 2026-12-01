@@ -227,9 +227,11 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
                             "noise_reduction": ["type": "near_field"],
                             "turn_detection": [
                                 "type": "server_vad",
-                                "threshold": 0.5,
-                                "prefix_padding_ms": 250,
-                                "silence_duration_ms": 250,
+                                // Quieter speech counts, and pieces are cut less often: 250 ms
+                                // pauses split sentences mid-thought and dropped boundary words.
+                                "threshold": 0.35,
+                                "prefix_padding_ms": 450,
+                                "silence_duration_ms": 600,
                             ],
                         ],
                     ],

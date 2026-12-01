@@ -99,6 +99,52 @@ public final class DictationCoordinator: Sendable {
         return streamer
     }
 
+    /// OpenAI's live stream transcribes each pause-to-pause piece on its own, so words at the
+    /// cuts and quiet words the voice detector skips go missing (device history, 2026-11-30).
+    /// After a live OpenAI stream, the whole recording is transcribed once more in one piece and
+    /// that text is used, unless it fails, takes too long, or comes back shorter than the live
+    /// text (a sign it lost something itself). No prompt is sent: a prompted transcriber can
+    /// write the prompt back as speech. Deepgram streams keep one session and are used as is.
+    func fullRecordingPass(
+        live: TranscriptionResult,
+        audioURL: URL,
+        durationMS: Int,
+        config: CloudConfig,
+        timeout: TimeInterval = 12
+    ) async -> TranscriptionResult {
+        guard live.model.contains("realtime"), config.hasASRKey, durationMS >= 1500 else { return live }
+        let started = Date()
+        let box = FullPassBox()
+        let transcriber = self.transcriber
+        let model = config.openAIASRModel
+        let key = config.openAIKey
+        do {
+            try await BoundedSend.run(timeout: timeout, timeoutMessage: "full-recording pass timed out") {
+                let uploadURL = await self.compressIfLarge(url: audioURL)
+                defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
+                let res = try await transcriber.transcribe(audioURL: uploadURL, apiKey: key, model: model)
+                box.set(res)
+            }
+        } catch {
+            return live
+        }
+        guard let full = box.get() else { return live }
+        return Self.preferFullPass(live: live, full: full, extraMS: Int(Date().timeIntervalSince(started) * 1000))
+    }
+
+    /// The full pass wins unless it has fewer words than the live text.
+    static func preferFullPass(live: TranscriptionResult, full: TranscriptionResult, extraMS: Int) -> TranscriptionResult {
+        func words(_ s: String) -> Int { s.split(whereSeparator: { $0.isWhitespace }).count }
+        let fullText = full.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !fullText.isEmpty, words(fullText) >= words(live.text) else { return live }
+        return TranscriptionResult(
+            text: fullText,
+            model: full.model + "+fullpass",
+            durationMS: live.durationMS + extraMS,
+            confidence: full.confidence
+        )
+    }
+
     /// Ends a cancelled dictation before any more paid work, marking its history row cancelled.
     private func stopIfCancelled(_ item: inout HistoryItem) throws {
         guard Task.isCancelled else { return }
@@ -146,7 +192,11 @@ public final class DictationCoordinator: Sendable {
         do {
             if let activeStreamer {
                 do {
-                    asrResult = try await activeStreamer.finish()
+                    let live = try await activeStreamer.finish()
+                    try stopIfCancelled(&item)
+                    asrResult = await fullRecordingPass(
+                        live: live, audioURL: persistedURL, durationMS: durationMS, config: config
+                    )
                 } catch let streamErr as CloudError where streamErr.code != "no_speech" {
                     // The live stream heard nothing: trust it. Re-sending silence to a REST
                     // transcriber with a vocabulary prompt makes it invent a sentence.
@@ -492,4 +542,12 @@ private actor SyncGate {
             await operation()
         } while pendingRerun
     }
+}
+
+/// Carries the full-pass result out of the bounded task.
+private final class FullPassBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: TranscriptionResult?
+    func set(_ v: TranscriptionResult) { lock.withLock { value = v } }
+    func get() -> TranscriptionResult? { lock.withLock { value } }
 }
