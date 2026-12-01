@@ -38,3 +38,23 @@ struct WebMicDecisionTests {
         #expect(WebMicDecisions.isVoicedRMS(WebMicDecisions.voicedRMSThreshold))
     }
 }
+
+@Suite("Noise-relative speech detection")
+struct SpeechDetectionTests {
+    @Test("Silence and steady room noise count as no speech")
+    func silence() {
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: Array(repeating: 0.0008, count: 50)).seconds < 0.25)
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: Array(repeating: 0.003, count: 50)).seconds < 0.25)
+    }
+
+    @Test("Quiet speech on a low-gain mic is still speech (device 2026-11-30: peak ~0.05)")
+    func quietSpeech() {
+        let rms = (0..<720).map { i in i % 5 == 0 ? 0.0007 : 0.004 }
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: rms).seconds > 50)
+    }
+
+    @Test("A short recording that is speech from the first chunk is kept")
+    func allSpeechShort() {
+        #expect(WebMicDecisions.speechSeconds(chunkRMS: Array(repeating: 0.007, count: 8)).seconds >= 0.25)
+    }
+}

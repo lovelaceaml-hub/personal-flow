@@ -70,7 +70,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var lastChunkAt: Date?
     private var maxGapMS = 0
     private var chunkCount = 0
-    private var voicedChunks = 0
+    private var chunkRMS: [Double] = []
     private var startNote = ""
     private var writeFailed = false
     private var interrupted = false
@@ -162,7 +162,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         lastChunkAt = nil
         maxGapMS = 0
         chunkCount = 0
-        voicedChunks = 0
+        chunkRMS = []
         startNote = ""
         writeFailed = false
         interrupted = false
@@ -287,7 +287,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             url: url,
             seconds: seconds,
             peak: peak,
-            speechSeconds: Double(voicedChunks) * 0.1,
+            speechSeconds: WebMicDecisions.speechSeconds(chunkRMS: chunkRMS).seconds,
             complete: complete && !shortMute,
             interrupted: wasInterrupted
         )
@@ -368,8 +368,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 sampleCount += 1
             }
         }
-        if sampleCount > 0, WebMicDecisions.isVoicedRMS((sumSquares / Double(sampleCount)).squareRoot()) {
-            voicedChunks += 1
+        if sampleCount > 0 {
+            chunkRMS.append((sumSquares / Double(sampleCount)).squareRoot())
         }
         let level = Float(chunkPeak) / Float(Int16.max)
         inputLevel = level
@@ -480,6 +480,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// wall-clock seconds shows dropped audio; the largest gap shows stalls; the flags show
     /// whether the capture was complete or interrupted.
     private func writeStats(wall: Double, audio: Double, complete: Bool) {
+        let speech = WebMicDecisions.speechSeconds(chunkRMS: chunkRMS)
         guard let container = AppGroup.containerURL() else { return }
         let dir = container.appendingPathComponent("Library/Caches", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -487,7 +488,9 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             "at": ISO8601DateFormatter().string(from: Date()),
             "wallSeconds": (wall * 100).rounded() / 100,
             "audioSeconds": (audio * 100).rounded() / 100,
-            "speechSeconds": (Double(voicedChunks) * 0.1 * 100).rounded() / 100,
+            "speechSeconds": (speech.seconds * 100).rounded() / 100,
+            "speechThreshold": speech.threshold,
+            "noiseRMS": speech.noise,
             "coverage": wall > 0 ? (audio / wall * 1000).rounded() / 1000 : 0,
             "chunks": chunkCount,
             "maxGapMS": maxGapMS,
