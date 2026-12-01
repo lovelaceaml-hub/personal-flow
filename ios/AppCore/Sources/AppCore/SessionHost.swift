@@ -37,6 +37,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     public private(set) var isSyncing = false
     public private(set) var profileExpiresAt: Date?
     public private(set) var playingHistoryID: String?
+    /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
+    public var selectedTab: AppTab = .home
     public var idleTimeoutMinutes: Int = 60 {
         didSet { try? database.setSettings(["ios_idle_timeout_minutes": "\(idleTimeoutMinutes)"]) }
     }
@@ -161,6 +163,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             stopFlowSession()
         case "quick-note":
             Task { await startInAppRecording(saveToNotes: true) }
+        case "settings", "setup":
+            selectedTab = .settings
         default:
             break
         }
@@ -632,3 +636,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 }
 #endif
+
+/// The app's tabs, so a URL can pick one.
+public enum AppTab: Hashable, Sendable {
+    case home, notes, history, library, settings
+}

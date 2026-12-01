@@ -14,9 +14,10 @@
 
 1. **Keyboard Dictation:** Switch to the **Personal Flow** keyboard in any app. Tap **Dictate** on the keyboard and talk; tap again to stop. It records right inside the keyboard, so you stay in your app and there is nothing to start first. If it hears no speech, nothing is pasted. If the mic cut out briefly, the text waits for you to tap **Insert** instead of pasting itself. If the mic is interrupted (a call, for example), Personal Flow says so and pastes nothing.
 2. **Typing Features:**
-   - Press and hold the spacebar to move the cursor like a trackpad.
+   - Keys are taller (about 50 pt) and the spacebar is wider. Slide along the spacebar to move the cursor like a trackpad; a small wobble still types a space.
    - Hold Backspace for accelerating word-by-word deletion.
    - Tap the `Tone` pill to switch writing styles (Smart Auto, Casual, Professional, Email, Code).
+   - Tap the gear at the left of the bar to open Personal Flow on its Settings tab.
    - Tap **Undo** or **Use Raw** within 6 seconds after insertion to revert or swap to raw text.
 3. **Quick Notes (Companion App):** Open **Personal Flow** anytime to record long **Quick Notes**, review History, or teach Dictionary terms.
 

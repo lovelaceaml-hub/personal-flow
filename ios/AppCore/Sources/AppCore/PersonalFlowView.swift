@@ -11,21 +11,26 @@ public struct PersonalFlowView: View {
     }
 
     public var body: some View {
-        TabView {
+        TabView(selection: $host.selectedTab) {
             HomeIOSTab(host: host)
                 .tabItem { Label("Home", systemImage: "waveform.circle.fill") }
+                .tag(AppTab.home)
 
             NotesIOSTab(host: host)
                 .tabItem { Label("Notes", systemImage: "note.text") }
+                .tag(AppTab.notes)
 
             HistoryIOSTab(host: host)
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                .tag(AppTab.history)
 
             LibraryIOSTab(host: host)
                 .tabItem { Label("Library", systemImage: "character.book.closed.fill") }
+                .tag(AppTab.library)
 
             SettingsIOSTab(host: host)
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+                .tag(AppTab.settings)
         }
         .task {
             host.reloadAll()

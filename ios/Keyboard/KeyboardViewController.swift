@@ -45,6 +45,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
                 target: self,
                 diagnosticsText: { [weak self] in self?.diagnosticsLine ?? "" }
             )
+            // A keyboard's `extensionContext.open` is refused, so SwiftUI `Link`s (the gear
+            // key, Open App) would do nothing. Route them through the host instead.
+            .environment(\.openURL, OpenURLAction { [weak self] url in
+                self?.openContainingApp(url)
+                return .handled
+            })
         )
         root.view.backgroundColor = .clear
         addChild(root)
@@ -117,7 +123,29 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// and taking that out of the key rows would have shrunk every key to pay for it.
     private var preferredHeight: CGFloat {
         let screen = view.window?.windowScene?.screen.bounds.height ?? UIScreen.main.bounds.height
-        return min(330, max(262, screen * 0.36))
+        return min(360, max(290, screen * 0.40))
+    }
+
+    /// Opens Personal Flow from the keyboard. The shared application object is off limits
+    /// (unavailable in extensions) and `extensionContext.open` returns false for them, so
+    /// this walks the responder chain to the host application object, the route iOS
+    /// keyboards use to open their own app. Only our own `personalflow://` URLs go out.
+    private func openContainingApp(_ url: URL) {
+        guard url.scheme == "personalflow" else { return }
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        var responder: UIResponder? = self
+        while let current = responder {
+            if current !== self, current.responds(to: selector),
+               let open = current as AnyObject as? NSObject {
+                typealias OpenFn = @convention(c) (NSObject, Selector, URL, [String: Any], ((Bool) -> Void)?) -> Void
+                let imp = open.method(for: selector)
+                let fn = unsafeBitCast(imp, to: OpenFn.self)
+                fn(open, selector, url, [:], nil)
+                return
+            }
+            responder = current.next
+        }
+        extensionContext?.open(url, completionHandler: nil)
     }
 
     // MARK: - KeyboardTextTarget

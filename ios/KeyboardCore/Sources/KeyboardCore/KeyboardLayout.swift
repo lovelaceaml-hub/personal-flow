@@ -28,7 +28,7 @@ public enum Key: Sendable, Equatable {
         case .character: return 1
         case .shift, .backspace: return 1.5
         case .plane: return 1.5
-        case .space: return 4
+        case .space: return 5
         case .return: return 2
         case .globe: return 1.25
         }

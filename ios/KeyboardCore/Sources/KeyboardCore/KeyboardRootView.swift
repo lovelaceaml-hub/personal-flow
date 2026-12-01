@@ -198,8 +198,17 @@ public struct KeyboardRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
         } else {
-            // Warm session ready: Tone picker + suggestions + inline Mic pill
+            // Warm session ready: Settings + Tone picker + suggestions + inline Mic pill
             HStack(spacing: 8) {
+                Link(destination: URL(string: "personalflow://settings")!) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, height: 34)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("Personal Flow settings")
+
                 Menu {
                     ForEach(ToneProfile.builtInDefaults) { tone in
                         Button {
@@ -343,7 +352,7 @@ public struct KeyboardRootView: View {
             hasGlobeKey: target?.needsGlobeKey ?? true,
             returnLabel: target?.returnKeyLabel ?? "return"
         )
-        return VStack(spacing: 7) {
+        return VStack(spacing: 8) {
             ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
                 GeometryReader { geo in
                     let totalWeight = row.reduce(0.0) { $0 + $1.relativeWidth }
@@ -352,18 +361,18 @@ public struct KeyboardRootView: View {
                     HStack(spacing: spacing) {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, key in
                             let w = usableWidth * (key.relativeWidth / totalWeight)
-                            keyView(for: key, width: w)
+                            keyView(for: key, width: w, height: geo.size.height)
                         }
                     }
                 }
-                .frame(height: 43)
+                .frame(minHeight: 46, maxHeight: .infinity)
             }
         }
         .padding(.horizontal, 3)
     }
 
     @ViewBuilder
-    private func keyView(for key: Key, width: CGFloat) -> some View {
+    private func keyView(for key: Key, width: CGFloat, height: CGFloat) -> some View {
         switch key {
         case .character(let ch):
             let display = (plane == .letters && shift != .off) ? ch.uppercased() : ch
@@ -371,8 +380,8 @@ public struct KeyboardRootView: View {
                 tapCharacter(display)
             } label: {
                 Text(display)
-                    .font(.system(size: 21, weight: .regular))
-                    .frame(width: width, height: 43)
+                    .font(.system(size: 24, weight: .regular))
+                    .frame(width: width, height: height)
                     .background(keyBackground(isSpecial: false, isPressed: pressedKey == key))
                     .foregroundStyle(.primary)
             }
@@ -384,7 +393,7 @@ public struct KeyboardRootView: View {
             } label: {
                 Image(systemName: shift == .capsLock ? "capslock.fill" : (shift == .oneShot ? "shift.fill" : "shift"))
                     .font(.system(size: 16, weight: .medium))
-                    .frame(width: width, height: 43)
+                    .frame(width: width, height: height)
                     .background(keyBackground(isSpecial: shift == .off, isPressed: shift != .off))
                     .foregroundStyle(shift != .off ? Color.accentColor : .primary)
             }
@@ -393,7 +402,7 @@ public struct KeyboardRootView: View {
         case .backspace:
             Image(systemName: "delete.left")
                 .font(.system(size: 17, weight: .medium))
-                .frame(width: width, height: 43)
+                .frame(width: width, height: height)
                 .background(keyBackground(isSpecial: true, isPressed: pressedKey == key))
                 .foregroundStyle(.primary)
                 .gesture(
@@ -417,7 +426,7 @@ public struct KeyboardRootView: View {
             } label: {
                 Text(label)
                     .font(.system(size: 14, weight: .medium))
-                    .frame(width: width, height: 43)
+                    .frame(width: width, height: height)
                     .background(keyBackground(isSpecial: true, isPressed: false))
                     .foregroundStyle(.primary)
             }
@@ -429,7 +438,7 @@ public struct KeyboardRootView: View {
             } label: {
                 Image(systemName: "globe")
                     .font(.system(size: 17))
-                    .frame(width: width, height: 43)
+                    .frame(width: width, height: height)
                     .background(keyBackground(isSpecial: true, isPressed: false))
                     .foregroundStyle(.primary)
             }
@@ -439,12 +448,13 @@ public struct KeyboardRootView: View {
             Text(isTrackpadActive ? "◀  cursor  ▶" : "space")
                 .font(.system(size: 14))
                 .foregroundStyle(isTrackpadActive ? Color.accentColor : .secondary)
-                .frame(width: width, height: 43)
+                .frame(width: width, height: height)
                 .background(keyBackground(isSpecial: false, isPressed: isTrackpadActive))
+                .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
-                            if abs(value.translation.width) > 10 {
+                            if abs(value.translation.width) > 18 {
                                 if !isTrackpadActive {
                                     isTrackpadActive = true
                                     lastTrackpadStep = 0
@@ -478,7 +488,7 @@ public struct KeyboardRootView: View {
             } label: {
                 Text(label.capitalized)
                     .font(.system(size: 15, weight: .semibold))
-                    .frame(width: width, height: 43)
+                    .frame(width: width, height: height)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(isAction ? Color.accentColor : Color(.systemBackground).opacity(0.85))
