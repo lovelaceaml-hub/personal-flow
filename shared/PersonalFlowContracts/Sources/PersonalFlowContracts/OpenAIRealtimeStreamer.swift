@@ -123,10 +123,20 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     private let chunkStream: AsyncStream<Data>
     private var isReady = false
     private var isClosed = false
+    private var ingestDone = false
+    /// Records whether each enqueued chunk was accepted into the buffer (tests read it).
+    nonisolated let intake = ChunkIntakeProbe()
     private var pending24kBytes = Data()
     private var totalAppendedBytes = 0
     private var bytesSinceLastCommit = 0
     private var speechActiveSinceCommit = false
+    /// 24 kHz bytes since the last commit whose energy is above the speech floor. Server VAD can miss
+    /// the onset of a phrase, so audio that was never acknowledged still needs a manual commit.
+    private var voicedBytesSinceCommit = 0
+    /// Audio sent after the server's last speech_stopped. A late `committed` ack for the earlier
+    /// phrase must not zero these, or the next phrase's audio is never committed at finish().
+    private var bytesSinceSpeechStopped = 0
+    private var voicedBytesSinceSpeechStopped = 0
     private var waitingForManualCommitAck = false
 
     private var orderedItemIDs: [String] = []
@@ -137,6 +147,9 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     private static let minChunkBytes24k = 4800        // 100 ms at 24 kHz mono Int16
     private static let maxSliceBytes24k = 9600        // 200 ms at 24 kHz mono Int16
     private static let maxPending24kBytes = 2_097_152 // 2 MB cap if handshake stalls
+    private static let sendTimeoutSeconds = 1.5       // per-send bound, so a stalled socket cannot hang the stream
+    /// Mean-square energy of a 16 kHz frame above this is treated as speech (about -40 dBFS RMS).
+    static let voicedRMSFloor = 0.01 * 32768.0
 
     public init(
         apiKey: String,
@@ -162,7 +175,14 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// Thread-safe, ordered entry point for audio-tap callbacks (avoids spawning racing Tasks per buffer).
     public nonisolated func enqueuePCM16_16kHz(_ data: Data) {
         guard !data.isEmpty else { return }
-        chunkContinuation.yield(data)
+        switch chunkContinuation.yield(data) {
+        case .enqueued:
+            intake.record(accepted: true)
+        case .dropped, .terminated:
+            intake.record(accepted: false)
+        @unknown default:
+            intake.record(accepted: false)
+        }
     }
 
     public func start() async {
@@ -255,6 +275,10 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             closeInternal()
             return
         }
+        if Self.isVoiced(data) {
+            voicedBytesSinceCommit += upsampled.count
+            voicedBytesSinceSpeechStopped += upsampled.count
+        }
         pending24kBytes.append(upsampled)
         if isReady && pending24kBytes.count >= Self.minChunkBytes24k {
             await flushPendingChunks(force: false)
@@ -271,8 +295,24 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
-        if let ingestTask {
-            await ingestTask.value
+        // Bounded: the ingest loop drains buffered audio, but a stalled send must not hold finish() past
+        // the budget. If it has not drained by the deadline, the stream is incomplete.
+        if ingestTask != nil {
+            let ingestDeadline = releaseStart.addingTimeInterval(timeoutSeconds)
+            while !ingestDone && terminalError == nil && !Task.isCancelled && Date() < ingestDeadline {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            if Task.isCancelled {
+                closeInternal()
+                throw CancellationError()
+            }
+            if !ingestDone && terminalError == nil {
+                terminalError = CloudError(
+                    code: "stream_incomplete",
+                    message: "Realtime audio did not finish sending in time; falling back to saved recording.",
+                    retryable: true
+                )
+            }
         }
 
         if let err = terminalError {
@@ -286,19 +326,32 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         await flushPendingChunks(force: true)
 
-        let shouldCommit = (speechActiveSinceCommit && bytesSinceLastCommit >= Self.minChunkBytes24k)
+        // Commit any unacknowledged audio that has speech in it, even when server VAD never reported
+        // speech_started for it (the phrase onset was still arriving at release). Trailing silence alone
+        // is not committed, so it does not wait on a transcript that never comes.
+        let shouldCommit = (bytesSinceLastCommit >= Self.minChunkBytes24k
+                && (speechActiveSinceCommit || voicedBytesSinceCommit >= Self.minChunkBytes24k))
             || (orderedItemIDs.isEmpty && totalAppendedBytes >= Self.minChunkBytes24k)
         if shouldCommit {
             waitingForManualCommitAck = true
-            try? await conn.sendText("{\"type\":\"input_audio_buffer.commit\"}")
+            try? await BoundedSend.run(timeout: Self.sendTimeoutSeconds, timeoutMessage: "Realtime commit send timed out.") {
+                try await conn.sendText("{\"type\":\"input_audio_buffer.commit\"}")
+            }
             let commitDeadline = Date().addingTimeInterval(0.35)
             while waitingForManualCommitAck && terminalError == nil && Date() < commitDeadline {
                 try? await Task.sleep(nanoseconds: 15_000_000)
             }
         }
 
+        // Closed with no recorded error means cancel() ran (error paths record terminalError first).
+        if terminalError == nil && (isClosed || Task.isCancelled) {
+            closeInternal()
+            throw CancellationError()
+        }
+
         let waitDeadline = Date().addingTimeInterval(timeoutSeconds)
-        while Date() < waitDeadline {
+        while Date() < waitDeadline && !Task.isCancelled {
+            if terminalError == nil && isClosed { break }
             if !orderedItemIDs.isEmpty
                 && !waitingForManualCommitAck
                 && orderedItemIDs.allSatisfy({ completed[$0] != nil }) {
@@ -314,6 +367,10 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
+        if terminalError == nil && (isClosed || Task.isCancelled) {
+            closeInternal()
+            throw CancellationError()
+        }
         let stillWaitingAck = waitingForManualCommitAck
         closeInternal()
 
@@ -350,8 +407,9 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     // MARK: - Internals
 
     private func flushPendingChunks(force: Bool) async {
-        guard isReady, !isClosed, let conn = connection else { return }
+        guard isReady, !isClosed, terminalError == nil, let conn = connection else { return }
         while !pending24kBytes.isEmpty {
+            guard terminalError == nil else { break }
             if !force && pending24kBytes.count < Self.minChunkBytes24k {
                 break
             }
@@ -360,9 +418,12 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             pending24kBytes.removeFirst(sliceCount)
             totalAppendedBytes += sliceCount
             bytesSinceLastCommit += sliceCount
+            bytesSinceSpeechStopped += sliceCount
             let payload = "{\"type\":\"input_audio_buffer.append\",\"audio\":\"\(chunk.base64EncodedString())\"}"
             do {
-                try await conn.sendText(payload)
+                try await BoundedSend.run(timeout: Self.sendTimeoutSeconds, timeoutMessage: "Realtime audio send timed out.") {
+                    try await conn.sendText(payload)
+                }
             } catch {
                 terminalError = CloudError(
                     code: "stream_failed",
@@ -381,7 +442,27 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             for await chunk in self.chunkStream {
                 await self.appendPCM16_16kHz(chunk)
             }
+            await self.markIngestDone()
         }
+    }
+
+    private func markIngestDone() {
+        ingestDone = true
+    }
+
+    /// Mean-square energy test on 16 kHz Int16 LE mono PCM.
+    static func isVoiced(_ pcm16LE: Data) -> Bool {
+        let sampleCount = pcm16LE.count / 2
+        guard sampleCount > 0 else { return false }
+        var sumSquares = 0.0
+        pcm16LE.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress?.assumingMemoryBound(to: Int16.self) else { return }
+            for i in 0..<sampleCount {
+                let v = Double(Int16(littleEndian: base[i]))
+                sumSquares += v * v
+            }
+        }
+        return (sumSquares / Double(sampleCount)).squareRoot() >= voicedRMSFloor
     }
 
     private func startReceiveLoop(conn: any RealtimeWebSocketConnection) {
@@ -420,9 +501,15 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         case "input_audio_buffer.speech_started":
             speechActiveSinceCommit = true
 
+        case "input_audio_buffer.speech_stopped":
+            bytesSinceSpeechStopped = 0
+            voicedBytesSinceSpeechStopped = 0
+
         case "input_audio_buffer.committed":
             speechActiveSinceCommit = false
-            bytesSinceLastCommit = 0
+            // Keep audio sent after the committed phrase ended: it belongs to the next phrase.
+            bytesSinceLastCommit = bytesSinceSpeechStopped
+            voicedBytesSinceCommit = voicedBytesSinceSpeechStopped
             waitingForManualCommitAck = false
             if let itemID = json["item_id"] as? String, !orderedItemIDs.contains(itemID) {
                 orderedItemIDs.append(itemID)

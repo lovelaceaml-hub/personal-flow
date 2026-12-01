@@ -613,14 +613,15 @@ public enum TextPipeline {
         // Every protected token the speaker said must survive as a whole token (not a substring:
         // "xa@b.com" does not preserve "a@b.com").
         for token in rawTokens {
-            if hasSelfCorrection && token.hasPrefix("$") { continue }
+            // A correction may drop a number the speaker took back. Emails and URLs are never relaxed.
+            if hasSelfCorrection && isNumericToken(token) { continue }
             if !candidateTokens.contains(token) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
             }
         }
-        // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts).
+        // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
+        // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
         for token in candidateTokens {
-            if hasSelfCorrection && token.hasPrefix("$") { continue }
             if !rawTokens.contains(token) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
             }
@@ -679,18 +680,47 @@ public enum TextPipeline {
             #"https?://[^\s]+"#,
             #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
             #"\$\d[\d,]*(?:\.\d+)?"#,
+            // Any number: doses, dates, percentages, invoice numbers, with its sign, a leading
+            // decimal point and a glued unit, so "15 mg"->"50 mg", ".5 mg"->"5 mg", "-15"->"15"
+            // and "15mg"->"50mg" are all caught.
+            #"(?<![A-Za-z0-9.$,:/])[-+]?(?:\d+(?:[.,:/]\d+)*|\.\d+)%?(?:[A-Za-z]{1,4}\b)?"#,
         ]
         let trailingPunct = CharacterSet(charactersIn: ".,;:!?")
+        // A numbered-list marker at the start of a line ("1. ", "2) ") is formatting, not a number
+        // that was said: polish may turn "first, second" into a list.
+        let text = text.replacingOccurrences(of: #"(?m)^\s*\d{1,2}[.)]\s+"#, with: "", options: .regularExpression)
         for pattern in patterns {
             if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
                 let ns = text as NSString
                 for m in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                    let tok = ns.substring(with: m.range).trimmingCharacters(in: trailingPunct)
+                    // Trim trailing punctuation only: a leading "." is part of ".5".
+                    var tok = ns.substring(with: m.range)
+                    while let last = tok.unicodeScalars.last, trailingPunct.contains(last) { tok.removeLast() }
+                    // "1,000" and "1000" are the same amount.
+                    if tok.contains(where: { $0.isNumber }) && !tok.contains("@") && !tok.hasPrefix("http") {
+                        tok = tok.replacingOccurrences(of: ",", with: "").lowercased()
+                    }
                     if !tok.isEmpty { tokens.append(tok) }
                 }
             }
         }
         return tokens
+    }
+
+    /// A protected token that is a number or amount (dollars, doses, dates), not an email or URL.
+    private static func isNumericToken(_ token: String) -> Bool {
+        !token.contains("@") && !token.hasPrefix("http") && token.contains(where: { $0.isNumber })
+    }
+
+    /// True only when every shielded snippet placeholder appears exactly once in the polished output,
+    /// and the output has no other placeholder. A polish that drops, duplicates or invents one would
+    /// paste the wrong text, so the caller falls back to the deterministic text.
+    public static func snippetTokensIntact(_ tokens: [ShieldToken], in output: String) -> Bool {
+        let markerCount = output.components(separatedBy: "[[PF_SNIP_").count - 1
+        guard markerCount == tokens.count else { return false }
+        return tokens.allSatisfy { entry in
+            output.components(separatedBy: entry.token).count - 1 == 1
+        }
     }
 
     private static func normalizeSpacesLower(_ s: String) -> String {

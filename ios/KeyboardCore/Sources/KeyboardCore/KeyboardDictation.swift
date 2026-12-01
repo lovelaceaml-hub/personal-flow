@@ -77,6 +77,8 @@ public final class KeyboardDictation {
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private var startTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
+    /// The streamer handed to the in-flight processing. Kept so cancelDictation() can close its socket.
+    private var processingStreamer: (any RealtimeTranscriptionStreamer)?
     private var processingWatchdog: Task<Void, Never>?
     private var meterTimer: Timer?
     private var recordingStartedAt: Date?
@@ -234,6 +236,10 @@ public final class KeyboardDictation {
                     }
                     self.inputLevel = self.recorder.inputLevel
                     self.recordedSeconds = Date().timeIntervalSince(startedAt)
+                    // The cap ends the capture through the Done path, so the audio so far is still transcribed.
+                    if DictationLimits.reachedCap(elapsed: self.recordedSeconds) {
+                        self.stopDictation()
+                    }
                 }
             }
             RunLoop.main.add(t, forMode: .common)
@@ -250,7 +256,7 @@ public final class KeyboardDictation {
         startTask = nil
         activeStreamer?.cancel()
         activeStreamer = nil
-        recorder.cancel()
+        recorder.cancel(recordStats: true)
         activeRequestID = nil
         activeAudioURL = nil
         partialTranscript = ""
@@ -260,6 +266,9 @@ public final class KeyboardDictation {
 
     public func stopDictation() {
         guard let reqID = activeRequestID else { return }
+        // Idempotent: the length cap and a Done tap can both call this. A second call must not
+        // cancel the first stop's processing task (which would delete the finished WAV).
+        if case .processing = phase { return }
         startTask?.cancel()
         startTask = nil
         meterTimer?.invalidate()
@@ -267,6 +276,7 @@ public final class KeyboardDictation {
 
         let streamer = activeStreamer
         activeStreamer = nil
+        processingStreamer = streamer
         activeAudioURL = nil
         inputLevel = 0
         phase = .processing
@@ -342,6 +352,7 @@ public final class KeyboardDictation {
         guard activeRequestID == reqID else { return }
         processingWatchdog?.cancel()
         processingWatchdog = nil
+        processingStreamer = nil
         activeRequestID = nil
         partialTranscript = ""
         phase = next
@@ -354,6 +365,9 @@ public final class KeyboardDictation {
         processingTask = nil
         processingWatchdog?.cancel()
         processingWatchdog = nil
+        // The processing task moved the streamer out of activeStreamer, so cancel it explicitly as well.
+        processingStreamer?.cancel()
+        processingStreamer = nil
         meterTimer?.invalidate()
         meterTimer = nil
         activeStreamer?.cancel()

@@ -14,6 +14,8 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private var ingestTask: Task<Void, Never>?
     private let chunkContinuation: AsyncStream<Data>.Continuation
     private let chunkStream: AsyncStream<Data>
+    /// Records whether each enqueued chunk was accepted into the buffer (tests read it).
+    nonisolated let intake = ChunkIntakeProbe()
 
     private var isClosed = false
     private var finishRequested = false
@@ -47,7 +49,15 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// Thread-safe, ordered entry point for audio-tap callbacks.
     public nonisolated func enqueuePCM16_16kHz(_ data: Data) {
         guard !data.isEmpty else { return }
-        chunkContinuation.yield(data)
+        switch chunkContinuation.yield(data) {
+        case .enqueued:
+            intake.record(accepted: true)
+        case .dropped, .terminated:
+            // Once the ingest or receive side has failed, the buffer is closed: nothing accumulates.
+            intake.record(accepted: false)
+        @unknown default:
+            intake.record(accepted: false)
+        }
     }
 
     public func start() async {
@@ -107,8 +117,13 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             throw CloudError(code: "stream_unavailable", message: "Deepgram streaming session did not start.", retryable: true)
         }
 
-        while !ingestDone && terminalError == nil && Date() < deadline {
+        while !ingestDone && terminalError == nil && !isClosed && !Task.isCancelled && Date() < deadline {
             try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        // A cancelled dictation (or cancel() from the keyboard) stops here instead of waiting out the deadline.
+        if isClosed || Task.isCancelled {
+            closeInternal()
+            throw CancellationError()
         }
         if let err = terminalError {
             closeInternal()
@@ -120,15 +135,25 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
 
         do {
-            try await conn.sendText(#"{"type":"Finalize"}"#)
-            try await conn.sendText(#"{"type":"CloseStream"}"#)
+            // Bounded: a stalled socket send cannot hold finish() past the deadline (plus a 0.25 s floor).
+            try await BoundedSend.run(
+                timeout: max(0.25, deadline.timeIntervalSinceNow),
+                timeoutMessage: "Deepgram end-of-stream send did not complete in time."
+            ) {
+                try await conn.sendText(#"{"type":"Finalize"}"#)
+                try await conn.sendText(#"{"type":"CloseStream"}"#)
+            }
         } catch {
             closeInternal()
             throw Self.incomplete("Deepgram end-of-stream send failed: \(error.localizedDescription)")
         }
 
-        while !serverFinished && terminalError == nil && Date() < deadline {
+        while !serverFinished && terminalError == nil && !isClosed && !Task.isCancelled && Date() < deadline {
             try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        if isClosed || Task.isCancelled {
+            closeInternal()
+            throw CancellationError()
         }
         if let err = terminalError {
             closeInternal()
@@ -173,6 +198,8 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                         ? Self.incomplete("Deepgram audio send failed during finish: \(error.localizedDescription)")
                         : CloudError(code: "network_unreachable", message: "Deepgram audio send failed: \(error.localizedDescription)", retryable: true)
                 }
+                // Stop buffering now. Later enqueues are rejected instead of growing memory with no consumer.
+                chunkContinuation.finish()
                 break
             }
         }
@@ -190,6 +217,8 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                         ? Self.incomplete("Deepgram WebSocket closed before the final transcript: \(error.localizedDescription)")
                         : CloudError(code: "network_unreachable", message: "Deepgram WebSocket disconnected: \(error.localizedDescription)", retryable: true)
                 }
+                // A dead socket means no audio will be consumed, so stop buffering as well.
+                chunkContinuation.finish()
                 break
             }
         }

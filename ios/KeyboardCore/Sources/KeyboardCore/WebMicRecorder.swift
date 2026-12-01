@@ -78,6 +78,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var muteStartedAt: Date?
     private var muteCount = 0
     private var mutedMS = 0
+    private var shortMute = false
     private var endedCount = 0
     private var suspendCount = 0
 
@@ -169,6 +170,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         muteStartedAt = nil
         muteCount = 0
         mutedMS = 0
+        shortMute = false
         endedCount = 0
         suspendCount = 0
 
@@ -212,6 +214,12 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// nothing to hand back. Safe to call once; a second call while a stop is pending returns nil.
     public func finish() async -> CaptureSummary? {
         guard let url = fileURL else { return nil }
+        // A mute still open at stop never got its unmute event: it still interrupted the capture.
+        if let since = muteStartedAt {
+            let ms = Int(Date().timeIntervalSince(since) * 1000)
+            if WebMicDecisions.muteInterrupts(durationMS: ms) { interrupted = true }
+            if WebMicDecisions.muteNeedsReview(durationMS: ms) { shortMute = true }
+        }
         if lostMidRecording {
             // The web process died mid-capture. The file was finalized then; hand back what exists.
             lostMidRecording = false
@@ -245,12 +253,20 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         return conclude(url: url, complete: flushed && !writeFailed)
     }
 
-    public func cancel() {
+    /// `recordStats`: log the capture-health row first (used when a capture is abandoned because the
+    /// mic was interrupted, so the device stats still show why).
+    public func cancel(recordStats: Bool = false) {
+        if recordStats, fileURL != nil {
+            writeStats(wall: Date().timeIntervalSince(startedAt), audio: Double(bytesWritten) / 32_000.0, complete: false)
+        }
         let active = isRecording || fileHandle != nil || startContinuation != nil
-            || stopContinuation != nil || fileURL != nil || lostMidRecording
+            || stopContinuation != nil || fileURL != nil || lostMidRecording || !readyWaiters.isEmpty
         guard active else { return }
         let old = generation
         generation += 1
+        // A start still waiting for the page resumes now, sees the new generation, and throws CancellationError.
+        // Without this it would create the WAV and open the mic after the user had cancelled.
+        resumeReadyWaiters()
         if !lostMidRecording {
             webView?.evaluateJavaScript("stopMic(\(old))", completionHandler: nil)
         }
@@ -272,10 +288,10 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             seconds: seconds,
             peak: peak,
             speechSeconds: Double(voicedChunks) * 0.1,
-            complete: complete,
+            complete: complete && !shortMute,
             interrupted: wasInterrupted
         )
-        writeStats(wall: wall, audio: seconds, complete: complete)
+        writeStats(wall: wall, audio: seconds, complete: complete && !shortMute)
         fileURL = nil
         return summary
     }
@@ -352,7 +368,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 sampleCount += 1
             }
         }
-        if sampleCount > 0, (sumSquares / Double(sampleCount)).squareRoot() >= 0.003 {
+        if sampleCount > 0, WebMicDecisions.isVoicedRMS((sumSquares / Double(sampleCount)).squareRoot()) {
             voicedChunks += 1
         }
         let level = Float(chunkPeak) / Float(Int16.max)
@@ -370,14 +386,15 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 muteStartedAt = now
                 muteCount += 1
             }
-            if let since = muteStartedAt, now.timeIntervalSince(since) > 1.0 {
+            if let since = muteStartedAt, WebMicDecisions.muteInterrupts(durationMS: Int(now.timeIntervalSince(since) * 1000)) {
                 interrupted = true
             }
         case "unmute":
             if let since = muteStartedAt {
                 let ms = Int(now.timeIntervalSince(since) * 1000)
                 mutedMS += ms
-                if ms > 1000 { interrupted = true }
+                if WebMicDecisions.muteInterrupts(durationMS: ms) { interrupted = true }
+                if WebMicDecisions.muteNeedsReview(durationMS: ms) { shortMute = true }
             }
             muteStartedAt = nil
         case "ended":
