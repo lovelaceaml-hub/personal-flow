@@ -61,14 +61,15 @@ public final class DictationCoordinator: Sendable {
         Task { await polisher.prewarm(config: config) }
         guard config.realtimeStreamingEnabled else { return nil }
 
-        // Boost only the dictionary terms the field context already mentions. Boosting the whole
-        // dictionary before any speech is heard lets the model hear names that were never said.
+        // Boost the dictionary terms the field already mentions, plus starred and taught terms
+        // (TextPipeline.recognitionBoostHint). Boosting the whole dictionary before any speech
+        // is heard lets the model hear names that were never said.
         let vocab = database.listVocabulary()
         let contextText = [context?.appName, context?.windowTitle, context?.surroundingText]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " | ")
-        let vocabHint = TextPipeline.relevantVocabularyHint(vocab, in: contextText)
+        let vocabHint = TextPipeline.recognitionBoostHint(vocab, in: contextText)
 
         if config.hasDeepgramKey {
             let streamer = DeepgramRealtimeStreamer(
@@ -216,7 +217,12 @@ public final class DictationCoordinator: Sendable {
                 let polishOut = try await polisher.polishDictation(
                     text: shielded.text,
                     tone: tone,
-                    vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: shielded.text),
+                    vocabularyHint: TextPipeline.vocabularyHint(
+                        vocab.filter { $0.deletedAt == nil && (
+                            !TextPipeline.relevantVocabularyHint([$0], in: shielded.text + " " + (context?.surroundingText ?? "")).isEmpty
+                            || TextPipeline.rawHasSoundAlike(of: $0, in: shielded.text)
+                        ) }
+                    ),
                     context: context,
                     config: config
                 )

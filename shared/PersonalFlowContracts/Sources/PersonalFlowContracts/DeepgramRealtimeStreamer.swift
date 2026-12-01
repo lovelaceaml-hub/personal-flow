@@ -306,7 +306,7 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             guard !term.isEmpty, term.count <= 32, !seen.contains(term) else { continue }
             seen.insert(term)
             out.append(term)
-            if out.count >= 15 { break }
+            if out.count >= 30 { break }
         }
         return out
     }

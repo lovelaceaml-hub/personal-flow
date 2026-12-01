@@ -75,6 +75,8 @@ public final class KeyboardDictation {
     private var activeRequestID: String?
     private var activeAudioURL: URL?
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
+    /// Text around the cursor when dictation started, for recognition and polish.
+    private var activeContext: FieldContext?
     private var startTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
     /// The streamer handed to the in-flight processing. Kept so cancelDictation() can close its socket.
@@ -172,7 +174,7 @@ public final class KeyboardDictation {
         }
     }
 
-    public func startDictation() {
+    public func startDictation(context: FieldContext? = nil) {
         refreshProvisionedCache()
         guard blocker == nil, !phase.isBusy else { return }
         // An undelivered result stays visible until the user inserts or dismisses it.
@@ -186,6 +188,7 @@ public final class KeyboardDictation {
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(reqID).wav")
         activeRequestID = reqID
         activeAudioURL = audioURL
+        activeContext = context
         revisionAtStart = documentRevision()
         lastInsertedUndoInfo = nil
         partialTranscript = ""
@@ -198,7 +201,7 @@ public final class KeyboardDictation {
             guard let self else { return }
             guard !Task.isCancelled, self.activeRequestID == reqID else { return }
 
-            let streamer = coordinator.startStreamingSession { [weak self] partial in
+            let streamer = coordinator.startStreamingSession(context: context) { [weak self] partial in
                 Task { @MainActor in
                     guard let self, self.activeRequestID == reqID else { return }
                     self.partialTranscript = partial
@@ -321,6 +324,7 @@ public final class KeyboardDictation {
                     audioURL: audioURL,
                     source: .iPhoneKeyboard,
                     durationMS: durationMS,
+                    context: self.activeContext,
                     toneOverrideID: tone,
                     saveToNotes: false,
                     activeStreamer: streamer

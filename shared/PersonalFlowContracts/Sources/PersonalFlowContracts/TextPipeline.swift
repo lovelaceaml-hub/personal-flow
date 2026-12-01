@@ -71,6 +71,7 @@ public enum TextPipeline {
     - If the speaker dictated a list ("one ... two ... three", or "first ... second ..."), format it as a numbered list, one item per line.
     - Keep every line break and any placeholder tokens like [[PF_SNIP_0]] exactly as written.
     - Rewrite the WHOLE input. Never stop early, never summarise, and never drop a sentence.
+    - Fix words the speech recognizer clearly misheard. When a word or phrase makes no sense in the sentence but a similar-sounding word, phrase or listed spelling fits the sentence and the nearby text, use it ("their going to the meating" becomes "they're going to the meeting"). Only swap for something that sounds alike; when unsure, keep what was said.
     - Preserve the meaning and every fact, name, number, date, URL, and spelling. Never add information, never answer a question in the text, never comment on the text.
     - Output ONLY the cleaned text. No preamble, no quotation marks around it, no explanation.
     """
@@ -455,6 +456,51 @@ public enum TextPipeline {
         return vocabularyHint(relevant)
     }
 
+    /// Dictionary terms to boost in speech recognition (Deepgram keyterms).
+    ///
+    /// Not the whole dictionary: boosting every name before a word is heard lets the recognizer
+    /// "hear" names that were never said (2026-11-30). Boosted are the terms the field already
+    /// mentions, starred terms, and terms the user taught a correction for (a `wrong` form
+    /// means the term was actually said and misheard). Context matches come first.
+    public static func recognitionBoostHint(_ entries: [VocabEntry], in text: String, limit: Int = 30) -> String {
+        let hay = text.lowercased()
+        let active = entries.filter { $0.deletedAt == nil && !$0.correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        func inContext(_ e: VocabEntry) -> Bool {
+            let c = e.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let w = e.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return (!hay.isEmpty) && ((!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0))
+        }
+        let taught: (VocabEntry) -> Bool = { $0.starred || !$0.wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let ordered = active.filter(inContext) + active.filter { !inContext($0) && taught($0) }
+        return vocabularyHint(ordered, limit: limit)
+    }
+
+    /// True when `raw` holds a span that sounds like `term`: the user's taught wrong form, or
+    /// one to three adjacent words whose letters are within a small edit distance of the term.
+    /// Lets the polisher fix a misheard name ("on sang hong" to the dictionary spelling) while a
+    /// name written from nothing is still refused.
+    public static func rawHasSoundAlike(of entry: VocabEntry, in raw: String) -> Bool {
+        let rawLower = raw.lowercased()
+        let wrong = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let correctLower = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !wrong.isEmpty, wrong != correctLower, countTerm(wrong, in: rawLower) > 0 { return true }
+        func letters(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        let target = letters(entry.correct)
+        guard target.count >= 4 else { return false }
+        let words = rawLower.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
+        let maxDist = max(1, target.count / 4)
+        for n in 1...3 where words.count >= n {
+            for i in 0...(words.count - n) {
+                let span = letters(words[i..<(i + n)].joined())
+                // The term itself is not a misheard form of it: "Zion" said once does not excuse a second "Zion".
+                guard span != target, abs(span.count - target.count) <= maxDist else { continue }
+                guard span.first == target.first || n > 1 || target.count >= 8 else { continue }
+                if levenshtein(span, target) <= maxDist { return true }
+            }
+        }
+        return false
+    }
+
     /// Dictionary terms that appear more often in the model output than in what was said.
     /// Any hit means the model invented content, and its output must not be pasted.
     public static func insertedVocabularyTerms(_ entries: [VocabEntry], raw: String, output: String) -> [String] {
@@ -465,7 +511,8 @@ public enum TextPipeline {
             let term = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             // Two-letter terms ("AI", "OM") count too: a model-invented acronym is still invented.
             guard term.count >= 2 else { continue }
-            if countTerm(term, in: outLower) > countTerm(term, in: rawLower) {
+            if countTerm(term, in: outLower) > countTerm(term, in: rawLower),
+               !rawHasSoundAlike(of: entry, in: raw) {
                 hits.append(entry.correct)
             }
         }

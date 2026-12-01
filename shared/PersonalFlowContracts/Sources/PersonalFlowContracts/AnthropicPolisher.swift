@@ -485,7 +485,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
             system += "\n- Style/Tone (\(tone.name)): \(tone.instructions)"
         }
         if !vocabularyHint.isEmpty {
-            system += "\n- These spellings are already correct and must be kept exactly as written: \(vocabularyHint)."
+            system += "\n- The speaker's own names and terms, spelled correctly: \(vocabularyHint). Keep them exactly as written, and when a misheard word or phrase sounds like one of them, use that spelling."
         }
         if let context {
             var ctxLines: [String] = []

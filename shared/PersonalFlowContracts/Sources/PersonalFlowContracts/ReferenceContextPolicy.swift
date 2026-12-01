@@ -46,6 +46,16 @@ public enum ReferenceContextPolicy {
         return cap(redactSecrets(joined))
     }
 
+    /// The iPhone keyboard's view of the field: text just before and after the cursor, which is
+    /// all a keyboard can read. Same caps and redaction as the Mac window.
+    public static func keyboardWindow(before: String?, after: String?) -> String {
+        let b = String((before ?? "").suffix(sideCharacters))
+        let a = String((after ?? "").prefix(sideCharacters))
+        let joined = (b + a).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !joined.isEmpty else { return "" }
+        return cap(redactSecrets(joined))
+    }
+
     /// Replace anything that looks like a credential. Deliberately greedy: a false positive
     /// costs a spelling hint, a false negative uploads a key.
     public static func redactSecrets(_ input: String) -> String {

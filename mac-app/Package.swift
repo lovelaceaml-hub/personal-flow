@@ -25,7 +25,10 @@ let package = Package(
         ),
         .testTarget(
             name: "PersonalFlowCoreTests",
-            dependencies: ["PersonalFlowCore"]
+            dependencies: [
+                "PersonalFlowCore",
+                .product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")
+            ]
         )
     ]
 )

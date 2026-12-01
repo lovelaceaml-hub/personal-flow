@@ -18,6 +18,7 @@
    - Hold Backspace for accelerating word-by-word deletion.
    - Tap the `Tone` pill to switch writing styles (Smart Auto, Casual, Professional, Email, Code).
    - Tap the gear at the left of the bar to open Personal Flow on its Settings tab.
+   - Dictation reads the text around your cursor to spell names and fix misheard words. Words you **star** in the Dictionary, or teach a correction for (wrong → right), are listened for specially.
    - Tap **Undo** or **Use Raw** within 6 seconds after insertion to revert or swap to raw text.
 3. **Quick Notes (Companion App):** Open **Personal Flow** anytime to record long **Quick Notes**, review History, or teach Dictionary terms.
 

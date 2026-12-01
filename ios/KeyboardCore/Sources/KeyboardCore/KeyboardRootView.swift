@@ -239,7 +239,12 @@ public struct KeyboardRootView: View {
 
                 Button {
                     impactLight.impactOccurred()
-                    dictation.startDictation()
+                    dictation.startDictation(context: FieldContext(
+                        surroundingText: ReferenceContextPolicy.keyboardWindow(
+                            before: target?.textBeforeCursor,
+                            after: target?.textAfterCursor
+                        )
+                    ))
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "mic.fill")

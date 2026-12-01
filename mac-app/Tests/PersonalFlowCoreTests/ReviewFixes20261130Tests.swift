@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import PersonalFlowCore
+import PersonalFlowContracts
 
 // Fixes for the three Mac findings in the 2026-11-30 adversarial review.
 
