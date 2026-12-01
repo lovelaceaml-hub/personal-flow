@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import PersonalFlowContracts
+import PersonalFlowCore
 
 @MainActor
 enum AXContextReader {
@@ -92,20 +93,18 @@ enum AXContextReader {
         )
     }
 
+    /// Capped and secret-scrubbed by `ReferenceContextPolicy` — this text is uploaded to
+    /// the cloud polisher, so it must never be "the whole selected document".
     private static func extractWindow(text: String, element: AXUIElement) -> String {
+        var selection: NSRange?
         var rangeRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
            let axVal = rangeRef, CFGetTypeID(axVal) == AXValueGetTypeID() {
             var cfRange = CFRange(location: 0, length: 0)
             if AXValueGetValue(axVal as! AXValue, .cfRange, &cfRange) {
-                let ns = text as NSString
-                let start = max(0, cfRange.location - 300)
-                let end = min(ns.length, cfRange.location + cfRange.length + 300)
-                if end > start {
-                    return ns.substring(with: NSRange(location: start, length: end - start))
-                }
+                selection = NSRange(location: cfRange.location, length: cfRange.length)
             }
         }
-        return String(text.suffix(600))
+        return ReferenceContextPolicy.window(text: text, selection: selection)
     }
 }

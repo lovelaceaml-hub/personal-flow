@@ -30,6 +30,7 @@ final class AudioRecorder: @unchecked Sendable {
     private var converter: AVAudioConverter?
     private var session: Session?
     private var captureError: String?
+    private var integrity = CaptureIntegrity()
     private var smoothedLevel: Float = 0
     private var onPCM16Chunk: (@Sendable (Data) -> Void)?
 
@@ -106,6 +107,7 @@ final class AudioRecorder: @unchecked Sendable {
         self.converter = converter
         self.session = Session(requestID: requestID, url: url)
         self.captureError = nil
+        self.integrity = CaptureIntegrity()
         self.onPCM16Chunk = onPCM16Chunk
         lock.unlock()
 
@@ -128,6 +130,7 @@ final class AudioRecorder: @unchecked Sendable {
         lock.lock()
         let session = self.session
         let error = self.captureError
+        let verdict = self.integrity.verdict()
         lock.unlock()
 
         guard let session else { return .failure(RecorderError.notRecording) }
@@ -139,6 +142,17 @@ final class AudioRecorder: @unchecked Sendable {
 
         if let error {
             return .failure(RecorderError.captureFailed(error))
+        }
+        // The microphone dropped and never came back (or was gone too long): what is on disk
+        // stops part-way through what he said. Never hand that over as the whole dictation.
+        switch verdict {
+        case .incomplete(let reason):
+            FlowLog.failure("audio.incomplete", code: .audioCorrupt, requestID: session.requestID)
+            return .failure(RecorderError.incomplete(reason))
+        case .recoveredWithGap(let seconds):
+            FlowLog.measurement("audio.route_gap_ms", requestID: session.requestID, value: Int(seconds * 1000))
+        case .complete:
+            break
         }
         // A wav header alone is 44 bytes; anything at or below that holds no audio at all.
         let attributes = try? FileManager.default.attributesOfItem(atPath: session.url.path)
@@ -276,7 +290,12 @@ final class AudioRecorder: @unchecked Sendable {
         FlowLog.measurement("audio.route_changed", value: Int(native.sampleRate))
         guard native.sampleRate > 0 else {
             // The device vanished entirely. Another notification arrives when a new one
-            // appears; until then there is nothing to rebuild.
+            // appears; until then there is nothing to rebuild. Mark the gap so a device that
+            // never returns fails the capture instead of delivering a truncated recording.
+            lock.lock()
+            integrity.deviceLost(at: ProcessInfo.processInfo.systemUptime)
+            lock.unlock()
+            FlowLog.event("audio.input_device_lost")
             return
         }
         guard let rebuilt = AVAudioConverter(from: native, to: Self.targetFormat) else {
@@ -295,8 +314,13 @@ final class AudioRecorder: @unchecked Sendable {
                 FlowLog.event("audio.route_recovered")
             } catch {
                 record(failure: "restart_after_route_change")
+                return
             }
         }
+        // Capturing again on a live device: close any open gap.
+        lock.lock()
+        integrity.deviceRecovered(at: ProcessInfo.processInfo.systemUptime)
+        lock.unlock()
     }
 
     /// Hands one captured buffer to `AVAudioConverter` exactly once. Only ever touched from
@@ -329,6 +353,7 @@ final class AudioRecorder: @unchecked Sendable {
         case captureFailed(String)
         case emptyRecording
         case notRecording
+        case incomplete(CaptureIntegrity.Reason)
 
         var errorDescription: String? {
             switch self {
@@ -340,6 +365,10 @@ final class AudioRecorder: @unchecked Sendable {
             case .captureFailed(let detail): return "capture: \(detail)"
             case .emptyRecording: return "nothing was recorded"
             case .notRecording: return "not recording"
+            case .incomplete(.inputDeviceLost):
+                return "the microphone disconnected mid-dictation, so the recording is incomplete"
+            case .incomplete(.gapTooLong):
+                return "the microphone dropped out mid-dictation, so part of the recording is missing"
             }
         }
     }
