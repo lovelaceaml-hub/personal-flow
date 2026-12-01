@@ -63,6 +63,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeSaveToNotes = false
     private var lastProcessedCommandID: String?
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
+    private var releaseMicAfterRecording = false
 
     public static let maxRecordingSeconds: Double = 1200 // 20 minutes
     /// Peak sample below this (about -40 dBFS) for a whole recording is treated as silence.
@@ -187,7 +188,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
         isSessionWarm = true
         refreshIdleExpiry()
-        statusMessage = "Flow Active — Swipe back to your app and tap Dictate on the keyboard."
+        statusMessage = nil
         writeSessionSnapshot(phase: .warmIdle)
         await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready for Keyboard", elapsed: 0)
     }
@@ -214,6 +215,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         } catch {
             // Leave it; beginRecording reports the lost session if the keyboard asks.
         }
+    }
+
+    private func releaseMicIfOnlyForThisRecording() {
+        guard releaseMicAfterRecording else { return }
+        releaseMicAfterRecording = false
+        stopFlowSession()
     }
 
     private func refreshIdleExpiry() {
@@ -243,6 +250,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     public func startInAppRecording(saveToNotes: Bool) async {
         if !isSessionWarm {
             await startFlowSession()
+            // Started only for this recording: release the mic when it is done, so other apps'
+            // audio is not left quieter for the next hour.
+            releaseMicAfterRecording = isSessionWarm
         }
         guard isSessionWarm else { return }
         let reqID = UUID().uuidString.lowercased()
@@ -266,6 +276,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         activity = .idle
         inputLevel = 0
         recordedSeconds = 0
+        releaseMicIfOnlyForThisRecording()
         writeSessionSnapshot(phase: isSessionWarm ? .warmIdle : .asleep)
         Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
         _ = reqID
@@ -390,6 +401,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             lastError = message
             writeSessionSnapshot(phase: .failed, requestID: requestID, errorMessage: message)
             Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
+            releaseMicIfOnlyForThisRecording()
             return
         }
 
@@ -403,6 +415,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let streamer = activeStreamer
         activeStreamer = nil
         activeRequestID = nil
+        releaseMicIfOnlyForThisRecording()
 
         Task {
             do {
@@ -557,7 +570,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     private func startOrUpdateLiveActivity(phase: String, statusText: String, elapsed: Int) async {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // No session holding the mic (e.g. it was released after a Quick Note): no Live Activity.
+        guard isSessionWarm, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let toneName = tones.first(where: { $0.id == activeToneID })?.name ?? "Smart Auto"
         let state = FlowActivityAttributes.ContentState(
             phase: phase,

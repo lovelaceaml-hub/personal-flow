@@ -1,7 +1,7 @@
 # Personal Flow Handoff
 
 **Last updated:** 2026-11-30  
-**Branch:** `main` (`113143c` + doc updates, v2 native Swift cloud architecture). In-keyboard dictation is on `spike/keyboard-webmic`, which is not merged and not device-verified (see the Spike section below).
+**Branch:** `main` (`51aee40`: PR #7 in-keyboard dictation and PR #6 Mac review fixes merged 2026-11-30). In-keyboard dictation is device-verified and installed on Mac and iPhone from `main`. The sections below keep the history of how it got here.
 
 ## Current State
 

@@ -62,17 +62,13 @@ private struct HomeIOSTab: View {
                     VStack(spacing: 14) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(host.isSessionWarm ? "Flow Session Active" : "Flow Session Asleep")
+                                Text("Dictation")
                                     .font(.headline)
-                                if let exp = host.sessionExpiresAt, host.isSessionWarm {
-                                    Text("Keyboard dictation ready · ends \(exp, style: .relative)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("Tap Start Flow to dictate inline from any app.")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
+                                Text(host.isSessionWarm
+                                     ? "The app is holding the mic. Tap Release Mic when you are done so other audio plays normally."
+                                     : "In any app, switch to the Personal Flow keyboard and tap Dictate. No setup needed.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                             }
                             Spacer()
                             Circle()
@@ -100,20 +96,18 @@ private struct HomeIOSTab: View {
                             .padding(.vertical, 4)
                         } else {
                             HStack(spacing: 10) {
-                                Button {
-                                    Task {
-                                        if host.isSessionWarm {
-                                            host.stopFlowSession()
-                                        } else {
-                                            await host.startFlowSession()
-                                        }
+                                // The keyboard records on its own now; the app only holds the mic for a
+                                // Quick Note. Release Mic appears only while it is holding it.
+                                if host.isSessionWarm {
+                                    Button {
+                                        host.stopFlowSession()
+                                    } label: {
+                                        Label("Release Mic", systemImage: "mic.slash")
+                                            .frame(maxWidth: .infinity)
                                     }
-                                } label: {
-                                    Label(host.isSessionWarm ? "Stop Flow" : "Start Flow", systemImage: host.isSessionWarm ? "stop.fill" : "waveform")
-                                        .frame(maxWidth: .infinity)
+                                    .buttonStyle(.bordered)
+                                    .tint(.red)
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(host.isSessionWarm ? .red : .accentColor)
 
                                 Button {
                                     Task { await host.startInAppRecording(saveToNotes: true) }
@@ -121,7 +115,7 @@ private struct HomeIOSTab: View {
                                     Label("Quick Note", systemImage: "mic.badge.plus")
                                         .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.borderedProminent)
                             }
                         }
                     }
