@@ -338,8 +338,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             _ = polished
 
         case .replaceWithRaw(let requestID, let rawText, _):
-            paster.backtrackWithRaw(rawText: rawText, requestID: requestID)
-            pill.showToast("Switched to Raw", duration: 1.6)
+            if paster.backtrackWithRaw(rawText: rawText, requestID: requestID) == .undoAndPasteRaw {
+                pill.showToast("Switched to Raw", duration: 1.6)
+            } else {
+                // The field changed since the paste (or AX cannot show it): nothing was undone.
+                pill.showToast("Raw copied. Press ⌘V to use it.", duration: 2.4)
+            }
 
         case .presentError(let error):
             stopPillMeter()

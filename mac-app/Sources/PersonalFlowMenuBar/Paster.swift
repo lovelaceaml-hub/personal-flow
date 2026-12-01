@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import PersonalFlowCore
 
@@ -19,6 +20,10 @@ final class Paster {
     private var pendingChangeCount: Int?
     /// Invalidates a scheduled restore that a newer dictation has taken over.
     private var restoreGeneration = 0
+    /// The last paste we actually synthesised ⌘V for, and the field it went into. Backtrack
+    /// may only ⌘Z when this still describes what is in front (see `BacktrackGuard`).
+    private var lastPaste: BacktrackTarget?
+    private var lastPasteElement: AXUIElement?
 
     @discardableResult
     func deliver(text: String, requestID: UUID, startedInBundleID: String?) -> PasteDecision {
@@ -114,9 +119,12 @@ final class Paster {
             // he just said. Any older debt is dropped for the same reason.
             pendingSaved = nil
             pendingChangeCount = nil
+            lastPaste = nil
+            lastPasteElement = nil
             return
         }
 
+        recordPasteTarget(text: text, requestID: requestID)
         synthesizeCommandV()
         pendingSaved = saved
         pendingChangeCount = changeCountAfterOurWrite
@@ -151,13 +159,26 @@ final class Paster {
         pasteboard.setString(text, forType: .string)
     }
 
-    /// Backtrack: undo the last paste with Cmd+Z and paste the raw transcript instead.
-    func backtrackWithRaw(rawText: String, requestID: UUID) {
-        guard !IsSecureEventInputEnabled(),
+    /// Backtrack: undo the last paste with Cmd+Z and paste the raw transcript instead —
+    /// but only when `BacktrackGuard` can show ⌘Z would undo OUR paste. Otherwise the raw
+    /// text goes to the clipboard and nothing is sent to the app.
+    @discardableResult
+    func backtrackWithRaw(rawText: String, requestID: UUID) -> BacktrackDecision {
+        let decision = BacktrackGuard.decide(
+            requestID: requestID, target: lastPaste, now: observeForBacktrack()
+        )
+        guard decision == .undoAndPasteRaw,
               let source = CGEventSource(stateID: .combinedSessionState) else {
+            if case .copyRawOnly(let reason) = decision {
+                logBacktrackRefusal(reason, requestID: requestID)
+            }
+            lastPaste = nil
+            lastPasteElement = nil
             copyOnly(text: rawText)
-            return
+            return decision == .undoAndPasteRaw ? .copyRawOnly(.unverifiable) : decision
         }
+        lastPaste = nil
+        lastPasteElement = nil
         let z = CGKeyCode(kVK_ANSI_Z)
         if let down = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: true),
            let up = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: false) {
@@ -170,6 +191,85 @@ final class Paster {
             try? await Task.sleep(nanoseconds: 80_000_000)
             self?.put(text: rawText, requestID: requestID, paste: true)
         }
+        return decision
+    }
+
+    private func logBacktrackRefusal(_ reason: BacktrackRefusal, requestID: UUID) {
+        switch reason {
+        case .secureInputActive: FlowLog.event("backtrack.refused_secure_input", requestID: requestID)
+        case .noRecordedPaste: FlowLog.event("backtrack.refused_no_recorded_paste", requestID: requestID)
+        case .differentDictation: FlowLog.event("backtrack.refused_different_dictation", requestID: requestID)
+        case .applicationChanged: FlowLog.event("backtrack.refused_app_changed", requestID: requestID)
+        case .focusChanged: FlowLog.event("backtrack.refused_focus_changed", requestID: requestID)
+        case .fieldEdited: FlowLog.event("backtrack.refused_field_edited", requestID: requestID)
+        case .unverifiable: FlowLog.event("backtrack.refused_unverifiable", requestID: requestID)
+        }
+    }
+
+    // MARK: - Backtrack bookkeeping (Accessibility reads only; nothing is sent)
+
+    private func recordPasteTarget(text: String, requestID: UUID) {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let bundleID = app.bundleIdentifier else {
+            lastPaste = nil
+            lastPasteElement = nil
+            return
+        }
+        lastPaste = BacktrackTarget(
+            requestID: requestID, bundleID: bundleID,
+            processID: app.processIdentifier, pastedText: text
+        )
+        lastPasteElement = focusedElement(pid: app.processIdentifier)
+    }
+
+    private func observeForBacktrack() -> BacktrackObservation {
+        let app = NSWorkspace.shared.frontmostApplication
+        var observation = BacktrackObservation(
+            secureInputActive: IsSecureEventInputEnabled(),
+            frontmostBundleID: app?.bundleIdentifier,
+            frontmostProcessID: app?.processIdentifier,
+            sameFocusedElement: nil,
+            selectionLength: nil,
+            textBeforeCaret: nil
+        )
+        guard let app, AXIsProcessTrusted(),
+              let then = lastPasteElement,
+              let element = focusedElement(pid: app.processIdentifier) else {
+            return observation
+        }
+        observation.sameFocusedElement = CFEqual(then, element)
+
+        var rangeRef: CFTypeRef?
+        var valueRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+              let axVal = rangeRef, CFGetTypeID(axVal) == AXValueGetTypeID(),
+              AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
+              let value = valueRef as? String else {
+            return observation
+        }
+        var range = CFRange(location: 0, length: 0)
+        guard AXValueGetValue(axVal as! AXValue, .cfRange, &range) else { return observation }
+        observation.selectionLength = range.length
+        let pastedLength = (lastPaste?.pastedText as NSString?)?.length ?? 0
+        let ns = value as NSString
+        let caret = range.location
+        if caret >= pastedLength, caret <= ns.length {
+            observation.textBeforeCaret = ns.substring(
+                with: NSRange(location: caret - pastedLength, length: pastedLength)
+            )
+        } else {
+            observation.textBeforeCaret = ""  // readable, but cannot hold our text
+        }
+        return observation
+    }
+
+    private func focusedElement(pid: pid_t) -> AXUIElement? {
+        guard AXIsProcessTrusted() else { return nil }
+        let appElement = AXUIElementCreateApplication(pid)
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &ref) == .success,
+              let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+        return (ref as! AXUIElement)
     }
 
     // MARK: - Pasteboard
