@@ -437,6 +437,11 @@ final class AppController: NSObject, NSApplicationDelegate {
                     saveToNotes: saveToNotes,
                     activeStreamer: streamer
                 )
+                if let recording = res.item.audioRelPath {
+                    self.store.removeCaptureCopy(
+                        requestID, persistedAt: self.database.recordingsDirectory.appendingPathComponent(recording)
+                    )
+                }
                 let response = PersonalFlowCore.DictateResponse(
                     requestID: requestID,
                     text: res.text,
@@ -550,7 +555,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 switch refusal {
                 case .secureInputActive: msg = "Secure input active — copied rewrite to clipboard."
                 case .applicationChanged: msg = "App changed — copied rewrite to clipboard."
-                case .selectionChanged: msg = "Selection changed — copied rewrite to clipboard."
+                case .selectionChanged: msg = "Selection could not be verified. Rewrite copied to clipboard."
                 case .noFrontmostApplication: msg = "Copied rewrite to clipboard."
                 }
                 pill.showToast(msg, isError: true, duration: 3.0)

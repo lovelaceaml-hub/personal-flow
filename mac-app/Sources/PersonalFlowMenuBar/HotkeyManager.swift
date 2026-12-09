@@ -170,6 +170,9 @@ final class HotkeyManager {
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
 
         switch type {
+        case .keyDown where PersonalFlowInputEvent.isSynthetic(event):
+            return
+
         case .keyDown where keyCode == bindings.cancelKeyCode:
             pasteLastDetector.interrupt()
             onAction?(.cancel, now)
@@ -203,5 +206,19 @@ final class HotkeyManager {
         } else if pasteLastDetector.keyUp(at: now) {
             onAction?(.pasteLast, now)
         }
+    }
+}
+
+
+enum PersonalFlowInputEvent {
+    private static let marker: Int64 = 0x50464C4F57
+
+    static func post(_ event: CGEvent) {
+        event.setIntegerValueField(.eventSourceUserData, value: marker)
+        event.post(tap: .cghidEventTap)
+    }
+
+    static func isSynthetic(_ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.eventSourceUserData) == marker
     }
 }

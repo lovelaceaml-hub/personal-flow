@@ -60,4 +60,13 @@ public struct RecordingStore: Sendable {
     public func delete(_ requestID: UUID) {
         try? FileManager.default.removeItem(at: url(for: requestID))
     }
+
+    /// Remove the capture copy only when the database owns a different existing file.
+    public func removeCaptureCopy(_ requestID: UUID, persistedAt destination: URL) {
+        let source = url(for: requestID)
+        guard let originalID = try? source.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject,
+              let persistedID = try? destination.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier as? NSObject,
+              !originalID.isEqual(persistedID) else { return }
+        delete(requestID)
+    }
 }

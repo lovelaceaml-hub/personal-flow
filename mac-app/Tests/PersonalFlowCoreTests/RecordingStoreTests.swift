@@ -55,4 +55,20 @@ struct RecordingStoreTests {
         store.delete(id) // deleting something already gone is not worth reporting
     }
 
+    @Test("cleanup preserves database-owned audio and removes a distinct capture copy")
+    func removesOnlyDuplicateCapture() throws {
+        let store = try temporaryStore()
+        defer { try? FileManager.default.removeItem(at: store.root) }
+        let requestID = UUID()
+        let capture = store.url(for: requestID)
+        try Data("RIFF".utf8).write(to: capture)
+        store.removeCaptureCopy(requestID, persistedAt: capture)
+        #expect(store.exists(requestID))
+
+        let persisted = store.root.appendingPathComponent("persisted.wav")
+        try FileManager.default.copyItem(at: capture, to: persisted)
+        store.removeCaptureCopy(requestID, persistedAt: persisted)
+        #expect(!store.exists(requestID))
+        #expect(try Data(contentsOf: persisted) == Data("RIFF".utf8))
+    }
 }

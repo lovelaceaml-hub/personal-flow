@@ -68,10 +68,6 @@ public enum SelectionCapturePolicy {
     /// Erring long costs a moment before the pill says "listening"; erring short reports
     /// "nothing was selected" about text that is plainly selected.
     public static let copyFallbackTimeout: TimeInterval = 1.2
-    /// After giving up, keep watching this long for a LATE copy. The app may still be about
-    /// to answer, and if it does, that answer lands on Anthony's clipboard — so the
-    /// restore has to still be waiting for it.
-    public static let copyFallbackLateGrace: TimeInterval = 1.5
     /// How often to look while waiting.
     public static let copyFallbackPollInterval: TimeInterval = 0.02
 
@@ -120,10 +116,7 @@ public enum SelectionCapturePolicy {
     /// - Parameters:
     ///   - frontmostBundleIDNow: re-read immediately before pasting, never cached.
     ///   - bundleIDAtCapture: what was in front when the selection was read.
-    ///   - selectionNow: `kAXSelectedTextAttribute` read again immediately before pasting,
-    ///     or nil when the app cannot answer. **nil means "cannot verify", not "changed"** —
-    ///     the whole ⌘C-fallback class of apps (Electron, some web views) never answers,
-    ///     and refusing there would leave Command Mode working only where AX works.
+    ///   - selectionNow: selected text read immediately before replacement, or nil if unavailable.
     ///   - selectionAtCapture: what the rewrite was actually made from.
     public static func decideReplace(
         secureInputActive: Bool,
@@ -141,7 +134,7 @@ public enum SelectionCapturePolicy {
         guard now == bundleIDAtCapture else {
             return .copyOnly(.applicationChanged)
         }
-        if let selectionNow, let selectionAtCapture, selectionNow != selectionAtCapture {
+        guard let selectionNow, let selectionAtCapture, selectionNow == selectionAtCapture else {
             return .copyOnly(.selectionChanged)
         }
         return .replace
@@ -157,8 +150,8 @@ public enum SelectionCapturePolicy {
             return "You switched apps, so nothing was replaced. The rewrite is on the "
                 + "clipboard — press ⌘V where you want it."
         case .selectionChanged:
-            return "You selected something else while it was working, so nothing was "
-                + "replaced. The rewrite is on the clipboard — press ⌘V where you want it."
+            return "The original selection could not be verified. The rewrite is on the "
+                + "clipboard — press ⌘V where you want it."
         case .noFrontmostApplication:
             return "No app was in front, so nothing was replaced. The rewrite is on the "
                 + "clipboard — press ⌘V where you want it."

@@ -810,21 +810,21 @@ public final class FlowDatabase: @unchecked Sendable {
 
         var pathsToDelete: [String] = []
         try lock.withLock {
-            try runLocked(
-                """
-                UPDATE history_items
-                SET state = 'failed_retryable', error_code = 'interrupted', updated_at = ?
-                WHERE state IN ('transcribing', 'polishing') AND deleted_at IS NULL
-                      AND audio_rel_path IS NOT NULL AND updated_at < ?
-                """,
-                params: [now.timeIntervalSince1970, now.timeIntervalSince1970 - Self.orphanRecordingGrace]
-            )
-            let audioRows = try queryRowsLocked(
-                "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state != 'failed_retryable'",
-                params: [audioCutoff]
-            )
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
+                try runLocked(
+                    """
+                    UPDATE history_items
+                    SET state = 'failed_retryable', error_code = 'interrupted', updated_at = ?
+                    WHERE state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                          AND audio_rel_path IS NOT NULL AND updated_at < ?
+                    """,
+                    params: [now.timeIntervalSince1970, now.timeIntervalSince1970 - Self.orphanRecordingGrace]
+                )
+                let audioRows = try queryRowsLocked(
+                    "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')",
+                    params: [audioCutoff]
+                )
                 for row in audioRows {
                     if let id = row[0] as? String, let rel = row[1] as? String {
                         pathsToDelete.append(rel)
@@ -832,7 +832,7 @@ public final class FlowDatabase: @unchecked Sendable {
                     }
                 }
                 try runLocked(
-                    "DELETE FROM history_items WHERE pinned = 0 AND created_at < ? AND state != 'failed_retryable'",
+                    "DELETE FROM history_items WHERE pinned = 0 AND created_at < ? AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')",
                     params: [historyCutoff]
                 )
                 try exec("COMMIT;")

@@ -443,6 +443,24 @@ struct V2EngineTests {
         #expect(!edited.contentEquals(remote))
     }
 
+    @Test("Retention preserves an older recording during a fresh retry")
+    func activeRetrySurvivesRetention() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let worker = try FlowDatabase(rootDirectory: root)
+        let housekeeper = try FlowDatabase(rootDirectory: root)
+        let recording = worker.recordingsDirectory.appendingPathComponent("retry.wav")
+        try Data("RIFFdemo".utf8).write(to: recording)
+        let item = HistoryItem(
+            id: "retry", source: .macDictation, state: .transcribing, audioRelPath: "retry.wav",
+            createdAt: Date().addingTimeInterval(-45 * 86400), updatedAt: Date()
+        )
+        try worker.savePipelineHistory(item)
+        try housekeeper.runRetentionSweep()
+        #expect(worker.historyItem(id: item.id)?.state == .transcribing)
+        #expect(FileManager.default.fileExists(atPath: recording.path))
+    }
+
     @Test("PCMResampler upsamples 16kHz Int16 mono to 24kHz cleanly")
     func pcmUpsample() {
         var input = Data()

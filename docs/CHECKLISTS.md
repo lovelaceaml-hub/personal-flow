@@ -8,7 +8,7 @@ For recording changes, run `bash scripts/verify.sh --simulator UDID` against a d
 
 - Dictate into Notes, a browser text field, and an app that re-formats pasted text. Confirm a single insertion and restoration of an existing clipboard item.
 - Check hold-to-dictate, hands-free, cancel, paste last, and Backtrack. A password field must receive no dictated text.
-- Rewrite a selected test sentence with Right Option. Change the selection while processing and confirm protection against replacing the wrong text.
+- Rewrite a selected test sentence with Right Option. Change the selection while processing and confirm protection against replacing the wrong text. If the host cannot verify the selection, expect the rewrite on the clipboard.
 - Dictate with no editable field and confirm the Quick Note is saved. Test one interrupted recording against the local retry path.
 
 ## iPhone

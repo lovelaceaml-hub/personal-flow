@@ -93,9 +93,12 @@ struct SelectionReplaceTests {
         )
     }
 
-    @Test("same app, no secure input → replace")
+    @Test("same app and verified selection → replace")
     func replaces() {
-        #expect(decide() == .replace)
+        #expect(SelectionCapturePolicy.decideReplace(
+            secureInputActive: false, frontmostBundleIDNow: "com.apple.TextEdit",
+            bundleIDAtCapture: "com.apple.TextEdit", selectionNow: "text", selectionAtCapture: "text"
+        ) == .replace)
     }
 
     @Test("switching apps means the rewrite is copied, never pasted over someone else's text")
@@ -160,17 +163,12 @@ struct Phase4ReviewRegressionTests {
         ) == .replace)
     }
 
-    @Test("an app that cannot report its selection is NOT treated as a mismatch")
-    func unverifiableStillReplaces() {
-        // Every app that needs the ⌘C fallback answers nil here. Refusing on nil would
-        // leave Command Mode working only where Accessibility works, which is most of the
-        // apps it is least needed in.
+    @Test("an unverifiable selection gets a copy without replacement")
+    func unverifiableCopiesOnly() {
         #expect(SelectionCapturePolicy.decideReplace(
-            secureInputActive: false,
-            frontmostBundleIDNow: "com.microsoft.VSCode",
-            bundleIDAtCapture: "com.microsoft.VSCode",
-            selectionNow: nil, selectionAtCapture: "whatever he selected"
-        ) == .replace)
+            secureInputActive: false, frontmostBundleIDNow: "com.microsoft.VSCode",
+            bundleIDAtCapture: "com.microsoft.VSCode", selectionAtCapture: "selected text"
+        ) == .copyOnly(.selectionChanged))
     }
 
     @Test("a changed app still outranks a changed selection in the message")
@@ -189,6 +187,5 @@ struct Phase4ReviewRegressionTests {
         // 1.5 s. The apps that need this fallback are that same class, so 0.6 s reported
         // "nothing was selected" about text that was plainly selected.
         #expect(SelectionCapturePolicy.copyFallbackTimeout >= 1.0)
-        #expect(SelectionCapturePolicy.copyFallbackLateGrace > 0)
     }
 }
