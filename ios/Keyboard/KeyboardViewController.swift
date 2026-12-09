@@ -17,10 +17,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
-    /// Nil until `viewDidLoad` probes it. `AppGroup.Probe` has no public initialiser on
-    /// purpose — the only honest way to get one is to actually try the container.
-    private var appGroup: AppGroup.Probe?
-    private var documentRevision = 0
+    private(set) var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
     private var isOnScreen = false
 
@@ -29,22 +26,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
         // hasFullAccess is only meaningful once the view is loaded. Without it the shared
         // container is unreachable, and the UI says so rather than failing silently.
-        let probe = AppGroup.probe()
-        appGroup = probe
         let dictation = KeyboardDictation(
-            instanceID: UUID(),
             hasFullAccess: hasFullAccess,
-            appGroup: probe
-        ) { [weak self] in self?.documentRevision ?? 0 }
+            appGroup: AppGroup.probe(),
+            documentID: { [weak self] in self?.documentID },
+            documentRevision: { [weak self] in self?.documentRevision ?? 0 }
+        )
         self.dictation = dictation
 
         dictation.attachMicHost(view)
         let root = UIHostingController(
-            rootView: KeyboardRootView(
-                dictation: dictation,
-                target: self,
-                diagnosticsText: { [weak self] in self?.diagnosticsLine ?? "" }
-            )
+            rootView: KeyboardRootView(dictation: dictation, target: self)
             // A keyboard's `extensionContext.open` is refused, so SwiftUI `Link`s (the gear
             // key, Open App) would do nothing. Route them through the host instead.
             .environment(\.openURL, OpenURLAction { [weak self] url in
@@ -73,6 +65,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         heightConstraint = constraint
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        dictation?.refreshFromHost()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         isOnScreen = true
@@ -81,9 +78,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isOnScreen = false
-        if dictation?.phase == .recording {
-            dictation?.cancelDictation()
-        }
+        dictation?.keyboardDidHide()
     }
 
     /// Called when the text input object OR the selection changes — a different field, a
@@ -99,16 +94,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func selectionDidChange(_ textInput: (any UITextInput)?) {
         super.selectionDidChange(textInput)
         documentRevision += 1
-    }
-
-    /// One compact line: instance, Full Access, shared container, credentials, memory.
-    /// Read through the ☰ button when a gate needs measuring; not shown by default.
-    private var diagnosticsLine: String {
-        let dictation = self.dictation
-        return "full-access \(hasFullAccess ? "on" : "OFF")  "
-            + "group \(appGroup?.availability.rawValue ?? "unprobed")  "
-            + "keys \(dictation?.blocker == .notProvisioned ? "NO" : "yes")  "
-            + "mem \(dictation?.memory.summary ?? MemoryProbe.current().summary)"
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -152,10 +137,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     func insertText(_ text: String) {
         textDocumentProxy.insertText(text)
+        documentRevision += 1
     }
 
     func deleteBackward() {
         textDocumentProxy.deleteBackward()
+        documentRevision += 1
     }
 
     func moveCursor(by offset: Int) {
@@ -179,8 +166,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         textDocumentProxy.documentContextAfterInput
     }
 
-    var swipeDocumentID: UUID { textDocumentProxy.documentIdentifier }
-    var swipeDocumentRevision: Int { documentRevision }
+    var documentID: UUID { textDocumentProxy.documentIdentifier }
+    var hasSelection: Bool { textDocumentProxy.selectedText?.isEmpty == false }
 
     var allowsSwipeTyping: Bool {
         if textDocumentProxy.autocorrectionType == .no { return false }
@@ -226,28 +213,5 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         // Honours the user's "Keyboard Clicks" setting on its own — this is silent when he
         // has them off, which is the behaviour Apple's keyboard has.
         UIDevice.current.playInputClick()
-    }
-
-    /// Recorded for the Phase 0B gate "keyboard availability in his real apps
-    /// (secure/phone-pad fields documented)".
-    var fieldDescription: String {
-        let proxy = textDocumentProxy
-        let type: String
-        switch proxy.keyboardType ?? .default {
-        case .default: type = "default"
-        case .asciiCapable: type = "asciiCapable"
-        case .numbersAndPunctuation: type = "numbersAndPunctuation"
-        case .URL: type = "URL"
-        case .numberPad: type = "numberPad"
-        case .phonePad: type = "phonePad"
-        case .namePhonePad: type = "namePhonePad"
-        case .emailAddress: type = "emailAddress"
-        case .decimalPad: type = "decimalPad"
-        case .twitter: type = "twitter"
-        case .webSearch: type = "webSearch"
-        case .asciiCapableNumberPad: type = "asciiCapableNumberPad"
-        @unknown default: type = "unknown"
-        }
-        return "\(type), secure: \(proxy.isSecureTextEntry)"
     }
 }

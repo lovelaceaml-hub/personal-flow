@@ -12,14 +12,14 @@ public protocol KeyboardTextTarget: AnyObject {
     var needsGlobeKey: Bool { get }
     var textBeforeCursor: String? { get }
     var textAfterCursor: String? { get }
-    var swipeDocumentID: UUID { get }
-    var swipeDocumentRevision: Int { get }
+    var documentID: UUID { get }
+    var documentRevision: Int { get }
+    var hasSelection: Bool { get }
     var allowsSwipeTyping: Bool { get }
     var autocapitalization: TypingBehavior.Autocapitalization { get }
     var returnKeyLabel: String { get }
     func playClick()
     var canInsert: Bool { get }
-    var fieldDescription: String { get }
 }
 
 public struct KeyboardRootView: View {
@@ -28,34 +28,28 @@ public struct KeyboardRootView: View {
     @State private var shift: ShiftState = .oneShot
     @State private var shiftIsAutomatic = true
     @State private var lastShiftTap = Date.distantPast
-    @State private var lastSpaceAt = Date.distantPast
-    @State private var showDiagnostics = false
-    @State private var pressedKey: Key?
-    @State private var backspaceTimer: Timer?
-    @State private var backspaceTicks = 0
+    @State private var lastSpace: (at: TimeInterval, document: KeyboardDocument)?
+    @GestureState private var isBackspaceHeld = false
+    @GestureState private var isSpacebarHeld = false
+    @State private var backspaceRepeat: Task<Void, Never>?
     @State private var isTrackpadActive = false
     @State private var lastTrackpadStep = 0
     @State private var undoHideWork: Task<Void, Never>?
-    @State private var suggestions: [String] = []
+    @State private var undoDocument: KeyboardDocument?
+    @State private var suggestions: WordSuggestions?
     @AppStorage("swipeTypingEnabled") private var swipeTypingEnabled = true
     @State private var swipeResult: SwipeResult?
     @State private var swipeWords: [String] = []
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
     private weak var target: (any KeyboardTextTarget)?
-    private let diagnosticsText: () -> String
     private let checker = UITextChecker()
     private let impactLight = UIImpactFeedbackGenerator(style: .light)
     private let selectionFeedback = UISelectionFeedbackGenerator()
 
-    public init(
-        dictation: KeyboardDictation,
-        target: any KeyboardTextTarget,
-        diagnosticsText: @escaping () -> String
-    ) {
+    public init(dictation: KeyboardDictation, target: any KeyboardTextTarget) {
         _dictation = State(initialValue: dictation)
         self.target = target
-        self.diagnosticsText = diagnosticsText
     }
 
     public var body: some View {
@@ -99,7 +93,6 @@ public struct KeyboardRootView: View {
         .padding(.bottom, 4)
         .background(Color(.systemGroupedBackground).opacity(0.6))
         .onAppear {
-            dictation.refreshFromHost()
             swipeWords = dictation.swipeVocabulary()
             if swipeTypingEnabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
@@ -110,7 +103,15 @@ public struct KeyboardRootView: View {
         .onDisappear {
             stopBackspaceRepeat()
             swipeResult = nil
-            dictation.stopObserving()
+            suggestions = nil
+            lastSpace = nil
+            clearUndo()
+        }
+        .onChange(of: isBackspaceHeld) { _, held in
+            if !held { stopBackspaceRepeat() }
+        }
+        .onChange(of: isSpacebarHeld) { _, held in
+            if !held { endTrackpad() }
         }
         .onChange(of: swipeTypingEnabled) { _, enabled in
             swipeResult = nil
@@ -204,8 +205,7 @@ public struct KeyboardRootView: View {
                 Spacer()
                 if undo.rawText != undo.insertedText {
                     Button("Use Raw") {
-                        replaceLastInserted(count: undo.insertedText.count, with: undo.rawText)
-                        dictation.clearUndoBanner()
+                        replaceLastInserted(with: undo.rawText)
                     }
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 10)
@@ -213,8 +213,7 @@ public struct KeyboardRootView: View {
                     .background(.quaternary, in: Capsule())
                 }
                 Button("Undo") {
-                    replaceLastInserted(count: undo.insertedText.count, with: "")
-                    dictation.clearUndoBanner()
+                    replaceLastInserted(with: "")
                 }
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, 10)
@@ -327,9 +326,9 @@ public struct KeyboardRootView: View {
 
     @ViewBuilder
     private var suggestionChips: some View {
-        if !suggestions.isEmpty {
+        if let suggestions {
             HStack(spacing: 6) {
-                ForEach(suggestions.prefix(2), id: \.self) { word in
+                ForEach(suggestions.words, id: \.self) { word in
                     Button {
                         acceptSuggestion(word)
                     } label: {
@@ -390,9 +389,10 @@ public struct KeyboardRootView: View {
                         if case .character(let letter) = key { return (letter, frame) }
                         return nil
                     } as [(String, CGRect)])
-                    SwipeTouchSurface(keys: keys, onStart: {
-                        canUseSwipeResults && target?.allowsSwipeTyping == true ? currentSwipeDocument : nil
-                    }, onTap: { letter in
+                    SwipeTouchSurface(keys: keys, canTrack: {
+                        canUseSwipeResults && target?.canInsert == true
+                            && target?.allowsSwipeTyping == true && target?.hasSelection == false
+                    }, onStart: { currentDocument }, onTap: { letter in
                         tapCharacter(shift == .off ? letter : letter.uppercased())
                     }, onSwipe: { points, document in
                         finishSwipe(points, keys: keys, document: document)
@@ -415,7 +415,7 @@ public struct KeyboardRootView: View {
                 Text(display)
                     .font(.system(size: 24, weight: .regular))
                     .frame(width: width, height: height)
-                    .background(keyBackground(isSpecial: false, isPressed: pressedKey == key))
+                    .background(keyBackground(isSpecial: false, isPressed: false))
                     .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
@@ -424,7 +424,7 @@ public struct KeyboardRootView: View {
             Button {
                 tapShift()
             } label: {
-                Image(systemName: shift == .capsLock ? "capslock.fill" : (shift == .oneShot ? "shift.fill" : "shift"))
+                Image(systemName: shift == .locked ? "capslock.fill" : (shift == .oneShot ? "shift.fill" : "shift"))
                     .font(.system(size: 16, weight: .medium))
                     .frame(width: width, height: height)
                     .background(keyBackground(isSpecial: shift == .off, isPressed: shift != .off))
@@ -432,26 +432,19 @@ public struct KeyboardRootView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Shift")
-            .accessibilityValue(shift == .capsLock ? "Caps Lock" : (shift == .oneShot ? "On" : "Off"))
+            .accessibilityValue(shift == .locked ? "Caps Lock" : (shift == .oneShot ? "On" : "Off"))
 
         case .backspace:
             Image(systemName: "delete.left")
                 .font(.system(size: 17, weight: .medium))
                 .frame(width: width, height: height)
-                .background(keyBackground(isSpecial: true, isPressed: pressedKey == key))
+                .background(keyBackground(isSpecial: true, isPressed: isBackspaceHeld))
                 .foregroundStyle(.primary)
                 .gesture(
                     DragGesture(minimumDistance: 0)
-                        .onChanged { _ in
-                            if pressedKey != key {
-                                pressedKey = key
-                                startBackspaceRepeat()
-                            }
-                        }
-                        .onEnded { _ in
-                            pressedKey = nil
-                            stopBackspaceRepeat()
-                        }
+                        .updating($isBackspaceHeld) { _, held, _ in held = true }
+                        .onChanged { _ in startBackspaceRepeat() }
+                        .onEnded { _ in stopBackspaceRepeat() }
                 )
                 .accessibilityLabel("Backspace")
                 .accessibilityAddTraits(.isButton)
@@ -493,11 +486,14 @@ public struct KeyboardRootView: View {
                 .contentShape(Rectangle())
                 .gesture(
                     DragGesture(minimumDistance: 0)
+                        .updating($isSpacebarHeld) { _, held, _ in held = true }
                         .onChanged { value in
-                            if abs(value.translation.width) > 18 {
+                            if isTrackpadActive || abs(value.translation.width) > 18 {
                                 if !isTrackpadActive {
                                     isTrackpadActive = true
                                     swipeResult = nil
+                                    suggestions = nil
+                                    clearUndo()
                                     lastTrackpadStep = 0
                                     selectionFeedback.prepare()
                                 }
@@ -514,8 +510,7 @@ public struct KeyboardRootView: View {
                             if !isTrackpadActive {
                                 tapSpace()
                             }
-                            isTrackpadActive = false
-                            lastTrackpadStep = 0
+                            endTrackpad()
                         }
                 )
                 .accessibilityLabel("Space")
@@ -526,6 +521,7 @@ public struct KeyboardRootView: View {
             let isAction = label != "return"
             Button {
                 swipeResult = nil
+                clearUndo()
                 target?.playClick()
                 target?.insertText("\n")
                 recomputeAutomaticShift()
@@ -557,9 +553,10 @@ public struct KeyboardRootView: View {
     // MARK: - Typing Actions
 
     private func tapCharacter(_ ch: String) {
+        clearUndo()
         target?.playClick()
         let pendingSpace = swipeResult?.expectsSpace == true
-            && currentSwipeDocument.map { swipeResult?.document.matches($0) == true } == true
+            && currentDocument.map { swipeResult?.document.matches($0) == true } == true
         swipeResult = nil
         if pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true) {
             target?.insertText(" ")
@@ -569,10 +566,7 @@ public struct KeyboardRootView: View {
             target?.insertText("I")
         }
         target?.insertText(ch)
-        if shift == .oneShot {
-            shift = .off
-            shiftIsAutomatic = false
-        }
+        shift.consumedByCharacter()
         recomputeAutomaticShift()
         updateSuggestions()
     }
@@ -580,65 +574,71 @@ public struct KeyboardRootView: View {
     private func tapShift() {
         target?.playClick()
         let now = Date()
-        if shift == .off {
-            shift = .oneShot
-        } else if shift == .oneShot && now.timeIntervalSince(lastShiftTap) < 0.35 {
-            shift = .capsLock
-        } else {
-            shift = .off
-        }
+        shift.tapped(withinDoubleTapWindow: now.timeIntervalSince(lastShiftTap) < 0.35)
         shiftIsAutomatic = false
         lastShiftTap = now
     }
 
     private func tapSpace() {
+        clearUndo()
         swipeResult = nil
         target?.playClick()
-        let now = Date()
+        let now = ProcessInfo.processInfo.systemUptime
         if TypingBehavior.shouldCapitalizeStandaloneI(before: target?.textBeforeCursor) {
             target?.deleteBackward()
             target?.insertText("I")
         }
-        if TypingBehavior.completesSentence(before: target?.textBeforeCursor, secondsSincePreviousSpace: now.timeIntervalSince(lastSpaceAt)) {
+        let document = currentDocument
+        if let lastSpace, let document, lastSpace.document.matches(document),
+           TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - lastSpace.at) {
             target?.deleteBackward()
             target?.insertText(". ")
-            lastSpaceAt = .distantPast
+            self.lastSpace = nil
         } else {
             target?.insertText(" ")
-            lastSpaceAt = now
+            lastSpace = document.map { (now, $0.afterInserting(" ")) }
         }
         if plane != .letters { plane = .letters }
         recomputeAutomaticShift()
-        suggestions = []
+        suggestions = nil
+    }
+
+    private func endTrackpad() {
+        isTrackpadActive = false
+        lastTrackpadStep = 0
     }
 
     private func startBackspaceRepeat() {
+        guard backspaceRepeat == nil else { return }
         performSingleBackspace()
-        backspaceTicks = 0
-        stopBackspaceRepeat()
-        let timer = Timer.scheduledTimer(withTimeInterval: 0.085, repeats: true) { _ in
-            Task { @MainActor in
-                backspaceTicks += 1
-                if backspaceTicks < 5 { return }
-                if backspaceTicks > 18 {
-                    deleteWordBackward()
-                } else {
-                    performSingleBackspace()
+        backspaceRepeat = Task { @MainActor in
+            let clock = ContinuousClock()
+            let wordRepeatStart = clock.now + .milliseconds(1_615)
+            do {
+                try await Task.sleep(for: .milliseconds(425))
+                while !Task.isCancelled {
+                    guard target?.canInsert == true else { return }
+                    if clock.now >= wordRepeatStart {
+                        deleteWordBackward()
+                    } else {
+                        performSingleBackspace()
+                    }
+                    try await Task.sleep(for: .milliseconds(85))
                 }
+            } catch {
+                return
             }
         }
-        RunLoop.main.add(timer, forMode: .common)
-        backspaceTimer = timer
     }
 
     private func stopBackspaceRepeat() {
-        backspaceTimer?.invalidate()
-        backspaceTimer = nil
-        backspaceTicks = 0
+        backspaceRepeat?.cancel()
+        backspaceRepeat = nil
     }
 
     private func performSingleBackspace() {
         swipeResult = nil
+        clearUndo()
         target?.playClick()
         target?.deleteBackward()
         recomputeAutomaticShift()
@@ -646,32 +646,19 @@ public struct KeyboardRootView: View {
     }
 
     private func deleteWordBackward() {
-        guard let before = target?.textBeforeCursor, !before.isEmpty else {
-            target?.deleteBackward()
-            return
-        }
-        var count = 0
-        var idx = before.endIndex
-        while idx > before.startIndex {
-            let prev = before.index(before: idx)
-            if !before[prev].isWhitespace { break }
-            count += 1
-            idx = prev
-        }
-        while idx > before.startIndex {
-            let prev = before.index(before: idx)
-            if before[prev].isWhitespace { break }
-            count += 1
-            idx = prev
-        }
-        for _ in 0..<max(1, count) {
-            target?.deleteBackward()
+        guard let target else { return }
+        let reversed = (target.textBeforeCursor ?? "").reversed()
+        let spaces = reversed.prefix(while: \.isWhitespace).count
+        let word = reversed.dropFirst(spaces).prefix { !$0.isWhitespace }.count
+        for _ in 0..<max(1, spaces + word) {
+            target.deleteBackward()
         }
         recomputeAutomaticShift()
+        updateSuggestions()
     }
 
     private func recomputeAutomaticShift() {
-        guard plane == .letters, shift != .capsLock else { return }
+        guard plane == .letters, shift != .locked else { return }
         if shift == .oneShot && !shiftIsAutomatic { return }
         let should = TypingBehavior.shouldCapitalizeNext(
             before: target?.textBeforeCursor,
@@ -681,36 +668,44 @@ public struct KeyboardRootView: View {
         shiftIsAutomatic = should
     }
 
+    private struct WordSuggestions {
+        let document: KeyboardDocument
+        let originalWord: String
+        let words: [String]
+    }
+
     private func updateSuggestions() {
-        guard let before = target?.textBeforeCursor,
-              let lastWord = before.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).last,
-              lastWord.count >= 2,
-              !before.hasSuffix(" ") else {
-            suggestions = []
+        guard let target, target.allowsSwipeTyping,
+              let document = currentDocument, !document.hasSelection,
+              let word = TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: document.after) else {
+            suggestions = nil
             return
         }
-        let word = String(lastWord)
-        let nsRange = NSRange(location: 0, length: (word as NSString).length)
-        let guesses = checker.guesses(forWordRange: nsRange, in: word, language: "en_US") ?? []
-        let completions = checker.completions(forPartialWordRange: nsRange, in: word, language: "en_US") ?? []
-        var seen: Set<String> = []
-        suggestions = Array((guesses + completions).filter { seen.insert($0).inserted }.prefix(3))
+        let range = NSRange(word.startIndex..<word.endIndex, in: word)
+        let guesses = checker.guesses(forWordRange: range, in: word, language: "en_US") ?? []
+        let completions = checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
+        var seen: Set<String> = [word]
+        let words = Array((guesses + completions).filter { seen.insert($0).inserted }.prefix(2))
+        suggestions = words.isEmpty ? nil : WordSuggestions(document: document, originalWord: word, words: words)
     }
 
     private func acceptSuggestion(_ word: String) {
-        guard let before = target?.textBeforeCursor,
-              let lastWord = before.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).last else { return }
-        for _ in 0..<lastWord.count { target?.deleteBackward() }
-        target?.insertText(word + " ")
-        suggestions = []
+        defer { suggestions = nil }
+        guard let target, let suggestions, let current = currentDocument,
+              target.allowsSwipeTyping, suggestions.document.matches(current),
+              TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: current.after) == suggestions.originalWord
+        else { return }
+        clearUndo()
+        for _ in suggestions.originalWord { target.deleteBackward() }
+        target.insertText(TypingBehavior.suggestionInsertion(word, after: current.after))
         recomputeAutomaticShift()
     }
 
     // MARK: - Swipe Typing
 
     private struct SwipeResult {
-        var document: SwipeDocument
-        let original: SwipeDocument
+        var document: KeyboardDocument
+        let original: KeyboardDocument
         var choices: [String]
         var insertion: String
 
@@ -719,21 +714,21 @@ public struct KeyboardRootView: View {
 
     private var canUseSwipeResults: Bool {
         switch dictation.phase {
-        case .warmIdle, .asleep, .failed: return true
+        case .warmIdle, .failed: return true
         case .recording, .processing, .ready: return false
         }
     }
 
-    private var currentSwipeDocument: SwipeDocument? {
+    private var currentDocument: KeyboardDocument? {
         guard let target, target.canInsert else { return nil }
-        return SwipeDocument(id: target.swipeDocumentID, revision: target.swipeDocumentRevision,
-                             before: target.textBeforeCursor.map { String($0.suffix(24)) },
-                             after: target.textAfterCursor.map { String($0.prefix(24)) })
+        return KeyboardDocument(id: target.documentID, revision: target.documentRevision,
+                                before: target.textBeforeCursor, after: target.textAfterCursor,
+                                hasSelection: target.hasSelection)
     }
 
-    private func finishSwipe(_ points: [CGPoint], keys: [String: CGRect], document: SwipeDocument) {
+    private func finishSwipe(_ points: [CGPoint], keys: [String: CGRect], document: KeyboardDocument) {
         guard canUseSwipeResults, target?.allowsSwipeTyping == true,
-              let current = currentSwipeDocument, document.matches(current, retainingRevision: true),
+              let current = currentDocument, document.matches(current, requiringRevision: true),
               let first = keys["q"], let second = keys["a"] else { return }
         let width = max(1, first.width + 5)
         let height = max(1, second.midY - first.midY)
@@ -751,13 +746,13 @@ public struct KeyboardRootView: View {
             return
         }
         let words = candidates.map { item in
-            if shift == .capsLock { return item.word.uppercased() }
+            if shift == .locked { return item.word.uppercased() }
             if shift == .oneShot || target?.autocapitalization == .words {
                 return item.word.prefix(1).uppercased() + item.word.dropFirst()
             }
             return item.word
         }
-        suggestions = []
+        suggestions = nil
         var result = SwipeResult(document: current, original: current, choices: words, insertion: "")
         if SwipeDecoder.shouldInsert(candidates), let first = words.first {
             result.choices.removeFirst()
@@ -767,8 +762,8 @@ public struct KeyboardRootView: View {
     }
 
     private func chooseSwipeWord(_ word: String) {
-        guard var result = swipeResult, let current = currentSwipeDocument,
-              result.document.matches(current, retainingRevision: result.insertion.isEmpty) else {
+        guard var result = swipeResult, let current = currentDocument,
+              result.document.matches(current, requiringRevision: result.insertion.isEmpty) else {
             swipeResult = nil
             return
         }
@@ -781,22 +776,12 @@ public struct KeyboardRootView: View {
     private func insertSwipeWord(_ word: String, result: inout SwipeResult) {
         let insertion = TypingBehavior.smartInsertionText(word, before: result.original.before,
                                                           after: result.original.after)
-        dictation.clearUndoBanner()
+        clearUndo()
         target?.playClick()
         target?.insertText(insertion)
-        let expected = String(((result.original.before ?? "") + insertion).suffix(24))
-        var snapshot = currentSwipeDocument
-        // Remote text proxies can publish their latest context after insertText returns.
-        if snapshot?.before?.hasSuffix(insertion) != true {
-            snapshot = SwipeDocument(id: result.original.id, revision: result.original.revision,
-                                     before: expected, after: result.original.after)
-        }
         result.insertion = insertion
-        if let snapshot { result.document = snapshot }
-        if shift == .oneShot {
-            shift = .off
-            shiftIsAutomatic = false
-        }
+        result.document = result.original.afterInserting(insertion)
+        shift.consumedByCharacter()
         recomputeAutomaticShift()
     }
 
@@ -813,13 +798,14 @@ public struct KeyboardRootView: View {
     }
 
     private func insertSmart(_ text: String, rawText: String) {
-        guard let target, target.canInsert else { return }
+        guard let target, let document = currentDocument else { return }
         let before = target.textBeforeCursor
         let after = target.textAfterCursor
         let formatted = TypingBehavior.smartInsertionText(text, before: before, after: after)
         // Use Raw deletes the inserted characters, so its replacement carries the same spacing.
         let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after)
         target.insertText(formatted)
+        undoDocument = document.afterInserting(formatted)
         dictation.markInserted(text: formatted, rawText: formattedRaw)
         recomputeAutomaticShift()
 
@@ -827,27 +813,27 @@ public struct KeyboardRootView: View {
         undoHideWork = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard !Task.isCancelled else { return }
-            dictation.clearUndoBanner()
+            clearUndo()
         }
     }
 
-    private func replaceLastInserted(count: Int, with replacement: String) {
-        guard let target, target.canInsert, let undo = dictation.lastInsertedUndoInfo,
-              let before = target.textBeforeCursor,
-              before.hasSuffix(undo.insertedText) else {
-            dictation.clearUndoBanner()
-            return
-        }
-        for _ in 0..<count {
-            target.deleteBackward()
-        }
-        if !replacement.isEmpty {
-            target.insertText(replacement)
-        }
+    private func clearUndo() {
+        guard undoDocument != nil || dictation.lastInsertedUndoInfo != nil else { return }
+        undoHideWork?.cancel()
+        undoHideWork = nil
+        undoDocument = nil
+        dictation.clearUndoBanner()
     }
 
-    private enum ShiftState: Equatable {
-        case off, oneShot, capsLock
+    private func replaceLastInserted(with replacement: String) {
+        defer { clearUndo() }
+        guard let target, let undo = dictation.lastInsertedUndoInfo,
+              let current = currentDocument, undoDocument?.matches(current) == true,
+              target.textBeforeCursor?.hasSuffix(undo.insertedText) == true else { return }
+        for _ in undo.insertedText { target.deleteBackward() }
+        if !replacement.isEmpty { target.insertText(replacement) }
+        recomputeAutomaticShift()
+        updateSuggestions()
     }
 }
 #endif

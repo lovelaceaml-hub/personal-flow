@@ -12,7 +12,6 @@ import PersonalFlowContracts
 public final class KeyboardDictation {
 
     public enum Phase: Equatable, Sendable {
-        case asleep
         case warmIdle
         case recording
         case processing
@@ -24,7 +23,6 @@ public final class KeyboardDictation {
             public let rawText: String
             public var mayAutoInsert: Bool
         }
-
         public var isBusy: Bool {
             switch self {
             case .recording, .processing: return true
@@ -57,10 +55,9 @@ public final class KeyboardDictation {
     public private(set) var inputLevel: Float = 0
     public private(set) var isMicrophoneReady = false
     public private(set) var partialTranscript: String = ""
-    public private(set) var sessionExpiresAt: Date?
-    public private(set) var memory: MemoryProbe = .current()
     public private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
+    private let instanceID: UUID
     private let hasFullAccess: Bool
     private let appGroupProbe: AppGroup.Probe
     private let container: URL?
@@ -74,18 +71,14 @@ public final class KeyboardDictation {
     static let processingDeadline: Duration = .seconds(120)
 
     private var activeRequestID: String?
-    private var activeAudioURL: URL?
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     /// Text around the cursor when dictation started, for recognition and polish.
     private var activeContext: FieldContext?
-    private var startTask: Task<Void, Never>?
+    private var captureTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
-    /// The streamer handed to the in-flight processing. Kept so cancelDictation() can close its socket.
-    private var processingStreamer: (any RealtimeTranscriptionStreamer)?
     private var processingWatchdog: Task<Void, Never>?
-    private var meterTimer: Timer?
-    private var hasProvisionedKey = false
-    private var revisionAtStart = 0
+    private var documentAtStart: (id: UUID?, revision: Int)?
+    private let documentID: @MainActor () -> UUID?
     private let documentRevision: @MainActor () -> Int
 
     func swipeVocabulary() -> [String] {
@@ -97,12 +90,14 @@ public final class KeyboardDictation {
         hasFullAccess: Bool,
         appGroup: AppGroup.Probe,
         credentials: KeychainVault = KeychainVault(),
+        documentID: @escaping @MainActor () -> UUID?,
         documentRevision: @escaping @MainActor () -> Int
     ) {
-        _ = instanceID
+        self.instanceID = instanceID
         self.hasFullAccess = hasFullAccess
         self.appGroupProbe = appGroup
         self.credentials = credentials
+        self.documentID = documentID
         self.documentRevision = documentRevision
         self.container = appGroup.isUsable ? AppGroup.containerURL() : nil
         self.database = appGroup.isUsable ? (try? FlowDatabase.defaultDatabase()) : nil
@@ -112,23 +107,6 @@ public final class KeyboardDictation {
             self.activeToneID = savedTone
         }
 
-        if !hasFullAccess {
-            blocker = .fullAccessOff
-        } else if !appGroup.isUsable {
-            blocker = .appGroupUnavailable(appGroup.detail ?? appGroup.availability.rawValue)
-        } else if !credentials.loadConfig().hasAnyTranscriptionKey {
-            blocker = .notProvisioned
-        } else {
-            hasProvisionedKey = true
-        }
-
-        writeKeyboardDiagnostics()
-
-        DarwinNotification.envelopeUpdated.observe { [weak self] in
-            Task { @MainActor in
-                self?.refreshProvisionedCache()
-            }
-        }
     }
 
     /// The keyboard's view hosts the hidden web view that does the capturing.
@@ -136,43 +114,28 @@ public final class KeyboardDictation {
         recorder.attach(to: view)
     }
 
-    /// Called when the keyboard disappears. A capture in progress is discarded. A transcription
-    /// already in flight is left running, so its result is delivered when the keyboard returns
-    /// (the auto-insert check rejects it if the document changed), and a phase is never stranded.
-    public func stopObserving() {
-        startTask?.cancel()
-        startTask = nil
-        meterTimer?.invalidate()
-        meterTimer = nil
-        guard phase == .recording else { return }
-        activeStreamer?.cancel()
-        activeStreamer = nil
-        activeRequestID = nil
-        activeAudioURL = nil
-        recorder.cancel()
-        partialTranscript = ""
-        inputLevel = 0
-        recordedSeconds = 0
-        isMicrophoneReady = false
-        phase = .warmIdle
+    /// A capture is discarded when the keyboard hides. Processing can finish in the background.
+    public func keyboardDidHide() {
+        if phase == .recording { cancelDictation() }
     }
 
     public func canAutoInsertNow() -> Bool {
-        documentRevision() == revisionAtStart
+        guard let documentAtStart, let id = documentAtStart.id else { return false }
+        return documentID() == id && documentRevision() == documentAtStart.revision
     }
 
     public func refreshFromHost() {
-        memory = .current()
-        refreshProvisionedCache()
+        let provisioned = credentials.loadConfig().hasAnyTranscriptionKey
+        updateBlocker(provisioned: provisioned)
+        writeKeyboardDiagnostics(provisioned: provisioned)
     }
 
-    private func refreshProvisionedCache() {
-        hasProvisionedKey = credentials.loadConfig().hasAnyTranscriptionKey
+    private func updateBlocker(provisioned: Bool) {
         if !hasFullAccess {
             blocker = .fullAccessOff
         } else if !appGroupProbe.isUsable {
             blocker = .appGroupUnavailable(appGroupProbe.detail ?? appGroupProbe.availability.rawValue)
-        } else if !hasProvisionedKey {
+        } else if !provisioned {
             blocker = .notProvisioned
         } else {
             blocker = nil
@@ -180,7 +143,7 @@ public final class KeyboardDictation {
     }
 
     public func startDictation(context: FieldContext? = nil) {
-        refreshProvisionedCache()
+        updateBlocker(provisioned: credentials.loadConfig().hasAnyTranscriptionKey)
         guard blocker == nil, !phase.isBusy else { return }
         // An undelivered result stays visible until the user inserts or dismisses it.
         if case .ready = phase { return }
@@ -192,20 +155,14 @@ public final class KeyboardDictation {
         let reqID = UUID().uuidString.lowercased()
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(reqID).wav")
         activeRequestID = reqID
-        activeAudioURL = audioURL
         activeContext = context
-        revisionAtStart = documentRevision()
+        documentAtStart = (documentID(), documentRevision())
         lastInsertedUndoInfo = nil
-        partialTranscript = ""
-        recordedSeconds = 0
-        inputLevel = 0
-        isMicrophoneReady = false
+        resetCapturePresentation()
         phase = .recording
 
-        startTask?.cancel()
-        startTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard !Task.isCancelled, self.activeRequestID == reqID else { return }
+        captureTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
 
             let streamer = coordinator.startStreamingSession(context: context) { [weak self] partial in
                 Task { @MainActor in
@@ -225,72 +182,49 @@ public final class KeyboardDictation {
                     return
                 }
             } catch {
-                // A start that was cancelled (Done or dismiss) or superseded must not overwrite the current request.
-                streamer?.cancel()
-                if error is CancellationError { return }
-                guard self.activeRequestID == reqID else { return }
-                self.activeStreamer = nil
-                self.recorder.cancel()
-                self.activeRequestID = nil
-                self.activeAudioURL = nil
+                guard self.activeRequestID == reqID else {
+                    streamer?.cancel()
+                    return
+                }
+                self.cancelDictation()
                 self.phase = .failed(message: "Mic start failed: \(error.localizedDescription)")
                 return
             }
 
-            let startedAt = Date()
+            let startedAt = ProcessInfo.processInfo.systemUptime
             self.isMicrophoneReady = true
-            self.meterTimer?.invalidate()
-            let t = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self, self.phase == .recording, self.activeRequestID == reqID else { return }
-                    if self.recorder.wasInterrupted {
-                        self.abandonInterruptedCapture(reqID: reqID)
-                        return
-                    }
-                    self.inputLevel = self.recorder.inputLevel
-                    self.recordedSeconds = Date().timeIntervalSince(startedAt)
-                    // The cap ends the capture through the Done path, so the audio so far is still transcribed.
-                    if DictationLimits.reachedCap(elapsed: self.recordedSeconds) {
-                        self.stopDictation()
-                    }
-                }
-            }
-            RunLoop.main.add(t, forMode: .common)
-            self.meterTimer = t
+            self.trackCapture(reqID: reqID, startedAt: startedAt)
         }
     }
 
-    /// The mic was lost or muted during capture: discard it, say so, and never paste a partial.
-    private func abandonInterruptedCapture(reqID: String) {
-        guard activeRequestID == reqID else { return }
-        meterTimer?.invalidate()
-        meterTimer = nil
-        startTask?.cancel()
-        startTask = nil
-        activeStreamer?.cancel()
-        activeStreamer = nil
-        recorder.cancel(recordStats: true)
-        activeRequestID = nil
-        activeAudioURL = nil
-        partialTranscript = ""
-        inputLevel = 0
-        isMicrophoneReady = false
-        phase = .failed(message: "The mic was interrupted. Nothing was pasted.")
+    private func trackCapture(reqID: String, startedAt: TimeInterval) {
+        captureTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
+                guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
+                if self.recorder.wasInterrupted {
+                    self.cancelDictation(recordStats: true)
+                    self.phase = .failed(message: "The mic was interrupted. Nothing was pasted.")
+                    return
+                }
+                self.inputLevel = self.recorder.inputLevel
+                self.recordedSeconds = ProcessInfo.processInfo.systemUptime - startedAt
+                if DictationLimits.reachedCap(elapsed: self.recordedSeconds) {
+                    self.stopDictation()
+                    return
+                }
+            }
+        }
     }
 
     public func stopDictation() {
         guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
-        // Idempotent: the length cap and a Done tap can both call this. A second call must not
-        // cancel the first stop's processing task (which would delete the finished WAV).
-        startTask?.cancel()
-        startTask = nil
-        meterTimer?.invalidate()
-        meterTimer = nil
+        captureTask?.cancel()
+        captureTask = nil
 
         let streamer = activeStreamer
-        activeStreamer = nil
-        processingStreamer = streamer
-        activeAudioURL = nil
+        let context = activeContext
+        activeContext = nil
         inputLevel = 0
         isMicrophoneReady = false
         phase = .processing
@@ -335,7 +269,7 @@ public final class KeyboardDictation {
                     audioURL: audioURL,
                     source: .iPhoneKeyboard,
                     durationMS: durationMS,
-                    context: self.activeContext,
+                    context: context,
                     toneOverrideID: tone,
                     saveToNotes: false,
                     activeStreamer: streamer
@@ -344,11 +278,10 @@ public final class KeyboardDictation {
                 // A capture cut short (not acknowledged, or a write failed) is shown, not auto-pasted.
                 let mayAuto = self.canAutoInsertNow() && summary.complete
                 self.endProcessing(reqID: reqID, phase: .ready(.init(text: res.text, rawText: res.rawText, mayAutoInsert: mayAuto)))
-            } catch is CancellationError {
-                return
             } catch {
                 guard !Task.isCancelled else { return }
-                self.endProcessing(reqID: reqID, phase: .failed(message: error.localizedDescription))
+                let message = error is CancellationError ? "Transcription was interrupted. Check History." : error.localizedDescription
+                self.endProcessing(reqID: reqID, phase: .failed(message: message))
             }
         }
 
@@ -358,6 +291,7 @@ public final class KeyboardDictation {
             do { try await Task.sleep(for: Self.processingDeadline) } catch { return }
             guard let self, self.activeRequestID == reqID, self.phase == .processing else { return }
             self.processingTask?.cancel()
+            self.activeStreamer?.cancel()
             self.endProcessing(reqID: reqID, phase: .failed(message: "Transcription took too long. Check History."))
         }
     }
@@ -367,34 +301,39 @@ public final class KeyboardDictation {
         guard activeRequestID == reqID else { return }
         processingWatchdog?.cancel()
         processingWatchdog = nil
-        processingStreamer = nil
+        processingTask = nil
+        activeStreamer = nil
         activeRequestID = nil
-        partialTranscript = ""
+        resetCapturePresentation()
         phase = next
     }
 
     public func cancelDictation() {
-        startTask?.cancel()
-        startTask = nil
+        cancelDictation(recordStats: false)
+    }
+
+    private func cancelDictation(recordStats: Bool) {
+        captureTask?.cancel()
+        captureTask = nil
         processingTask?.cancel()
         processingTask = nil
         processingWatchdog?.cancel()
         processingWatchdog = nil
-        // The processing task moved the streamer out of activeStreamer, so cancel it explicitly as well.
-        processingStreamer?.cancel()
-        processingStreamer = nil
-        meterTimer?.invalidate()
-        meterTimer = nil
         activeStreamer?.cancel()
         activeStreamer = nil
         activeRequestID = nil
-        activeAudioURL = nil
-        recorder.cancel()
+        activeContext = nil
+        documentAtStart = nil
+        recorder.cancel(recordStats: recordStats)
+        resetCapturePresentation()
+        phase = .warmIdle
+    }
+
+    private func resetCapturePresentation() {
         partialTranscript = ""
         inputLevel = 0
         recordedSeconds = 0
         isMicrophoneReady = false
-        phase = .warmIdle
     }
 
     public func setTone(_ toneID: String) {
@@ -403,6 +342,7 @@ public final class KeyboardDictation {
     }
 
     public func markInserted(text: String, rawText: String) {
+        documentAtStart = nil
         lastInsertedUndoInfo = (text, rawText)
         phase = .warmIdle
     }
@@ -420,15 +360,17 @@ public final class KeyboardDictation {
     }
 
     public func dismissResult() {
+        documentAtStart = nil
         phase = .warmIdle
     }
 
-    private func writeKeyboardDiagnostics() {
+    private func writeKeyboardDiagnostics(provisioned: Bool) {
         guard let container else { return }
+        let memory = MemoryProbe.current()
         let payload = KeyboardStatePayload(
             hasFullAccess: hasFullAccess,
             appGroupUsable: appGroupProbe.isUsable,
-            canReadCredentials: credentials.loadConfig().hasAnyTranscriptionKey,
+            canReadCredentials: provisioned,
             seenAt: Date(),
             memoryUsedMB: memory.physFootprintMB,
             memoryAvailableMB: memory.availableMB ?? 0
@@ -438,7 +380,7 @@ public final class KeyboardDictation {
             requestID: nil,
             createdAt: Date(),
             expiresAt: Date().addingTimeInterval(300),
-            owner: Owner(keyboardInstanceID: UUID(), generation: 1),
+            owner: Owner(keyboardInstanceID: instanceID, generation: 1),
             payload: payload
         )
         try? AppGroupIO.write(envelope, to: AppGroup.keyboardStateURL(container: container))

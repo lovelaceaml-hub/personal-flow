@@ -6,9 +6,10 @@ import UIKit
 /// without activating it. The actual SwiftUI buttons remain accessible to VoiceOver.
 struct SwipeTouchSurface: UIViewRepresentable {
     let keys: [String: CGRect]
-    let onStart: () -> SwipeDocument?
+    let canTrack: () -> Bool
+    let onStart: () -> KeyboardDocument?
     let onTap: (String) -> Void
-    let onSwipe: ([CGPoint], SwipeDocument) -> Void
+    let onSwipe: ([CGPoint], KeyboardDocument) -> Void
 
     func makeUIView(context: Context) -> TouchView {
         TouchView(frame: .zero)
@@ -23,7 +24,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
     final class TouchView: UIView {
         private struct Tracking {
             let letter: String
-            let document: SwipeDocument?
+            let document: KeyboardDocument
             var points: [CGPoint]
             var startedGliding = false
             var overlapped = false
@@ -59,20 +60,20 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
             !UIAccessibility.isVoiceOverRunning && !UIAccessibility.isSwitchControlRunning
-                && letter(at: point) != nil
+                && letter(at: point) != nil && surface?.canTrack() == true
         }
 
         override func touchesBegan(_ newTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in newTouches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let point = touch.location(in: self)
-                guard let letter = letter(at: point) else { continue }
+                guard let letter = letter(at: point), let document = surface?.onStart() else { continue }
                 let overlapping = !touches.isEmpty
                 for activeTouch in Array(touches.keys) where touches[activeTouch]?.startedGliding == false {
                     touches[activeTouch]?.overlapped = true
                 }
                 // A second finger should never interrupt a glide already in progress.
                 guard !touches.values.contains(where: \.startedGliding) else { continue }
-                touches[touch] = Tracking(letter: letter, document: surface?.onStart(),
+                touches[touch] = Tracking(letter: letter, document: document,
                                           points: [point], overlapped: overlapping)
             }
         }
@@ -82,7 +83,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 for sample in event?.coalescedTouches(for: touch) ?? [touch] {
                     advance(touch, to: sample.location(in: self))
                 }
-                if let tracking = touches[touch], tracking.startedGliding, tracking.document != nil {
+                if let tracking = touches[touch], tracking.startedGliding {
                     drawTrail(tracking.points)
                 }
             }
@@ -94,13 +95,13 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 advance(touch, to: point)
                 guard let tracking = touches.removeValue(forKey: touch) else { continue }
                 if tracking.startedGliding {
-                    if tracking.document != nil { drawTrail([]) }
+                    drawTrail([])
                     let lastRowEdge = surface?.keys.values.map(\.maxY).max() ?? 0
-                    if point.y <= lastRowEdge + 12, bounds.insetBy(dx: -12, dy: -12).contains(point),
-                       let document = tracking.document {
-                        surface?.onSwipe(tracking.points, document)
+                    if point.y <= lastRowEdge + 12, bounds.insetBy(dx: -12, dy: -12).contains(point) {
+                        surface?.onSwipe(tracking.points, tracking.document)
                     }
-                } else {
+                } else if let frame = surface?.keys[tracking.letter],
+                          frame.insetBy(dx: -8, dy: -8).contains(point) {
                     surface?.onTap(tracking.letter)
                 }
             }
@@ -148,18 +149,6 @@ struct SwipeTouchSurface: UIViewRepresentable {
             tracking.points.append(point)
             touches[touch] = tracking
         }
-    }
-}
-
-struct SwipeDocument: Equatable {
-    let id: UUID
-    let revision: Int
-    let before: String?
-    let after: String?
-
-    func matches(_ current: SwipeDocument, retainingRevision: Bool = false) -> Bool {
-        id == current.id && before == current.before && after == current.after
-            && (!retainingRevision || revision == current.revision)
     }
 }
 #endif

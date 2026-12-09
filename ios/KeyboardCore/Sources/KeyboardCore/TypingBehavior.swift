@@ -75,6 +75,23 @@ public enum TypingBehavior {
         return prev.isWhitespace || prev.isNewline || "([\"'".contains(prev)
     }
 
+    /// Suggestions may replace a word ending at the cursor, with punctuation left intact.
+    static func suggestionWord(before: String?, after: String?) -> String? {
+        func isWordCharacter(_ character: Character) -> Bool {
+            character.isLetter || character == "'" || character == "’"
+        }
+        if let first = after?.first, isWordCharacter(first) || first.isNumber { return nil }
+        guard let before, before.last?.isLetter == true else { return nil }
+        let suffix = before.reversed().prefix(while: isWordCharacter)
+        guard (2...24).contains(suffix.count), suffix.last?.isLetter == true else { return nil }
+        let word = String(suffix.reversed())
+        return word
+    }
+
+    static func suggestionInsertion(_ word: String, after: String) -> String {
+        after.isEmpty ? word + " " : word
+    }
+
     /// Adds a leading space when inserting dictated text right after a word/punctuation without trailing space.
     public static func smartInsertionText(_ text: String, before: String?, after: String?) -> String {
         var result = text
