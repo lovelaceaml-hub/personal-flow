@@ -72,6 +72,16 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
     }
 
+    // The persisted model still selects Realtime. File transcription has a separate successor.
+    var openAIFileASRModel: String {
+        switch openAIASRModel {
+        case "gpt-4o-transcribe", "gpt-4o-transcribe-2025-03-20", "gpt-live-transcribe":
+            "gpt-transcribe"
+        default:
+            openAIASRModel
+        }
+    }
+
     public var hasASRKey: Bool {
         !openAIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

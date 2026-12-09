@@ -28,6 +28,61 @@ private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Senda
 @Suite("PersonalFlow v2 Shared Engine")
 struct V2EngineTests {
 
+    @Test("OpenAI file transcription uses its current model and multipart language field")
+    func fileTranscriptionRequest() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        try Data([1, 2, 3, 4]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let transport = MockCloudHTTPTransport { request in
+            let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
+            #expect(body.contains("name=\"model\"\r\n\r\ngpt-transcribe"))
+            #expect(body.contains("name=\"languages[]\"\r\n\r\nen"))
+            #expect(!body.contains("name=\"language\""))
+            #expect(!body.contains("name=\"response_format\""))
+            return HTTPResponse(statusCode: 200, data: Data(#"{"text":"A synthetic transcript.","languages":[{"code":"en"}]}"#.utf8))
+        }
+        let config = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test","openAIASRModel":"gpt-4o-transcribe"}"#.utf8))
+        #expect(config.openAIASRModel == "gpt-4o-transcribe")
+        let result = try await OpenAITranscriber(transport: transport).transcribeWithConfig(audioURL: file, config: config)
+        #expect(result.model == "gpt-transcribe")
+        #expect(result.text == "A synthetic transcript.")
+    }
+
+    @Test("A cancelled Groq transcription never tries OpenAI")
+    func cancelledTranscriptionDoesNotFailOver() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        try Data([1, 2, 3, 4]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let transport = MockCloudHTTPTransport { request in
+            #expect(request.url?.host == "api.groq.com")
+            throw CancellationError()
+        }
+        await #expect(throws: CancellationError.self) {
+            try await OpenAITranscriber(transport: transport).transcribeWithConfig(
+                audioURL: file, config: CloudConfig(openAIKey: "test", groqKey: "test")
+            )
+        }
+    }
+
+    @Test("An unavailable OpenAI command model retries on a supported model")
+    func openAICommandFallback() async throws {
+        let transport = MockCloudHTTPTransport { request in
+            let body = try #require(request.httpBody)
+            let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            if fields["model"] as? String == "gpt-6.1-terra" {
+                return HTTPResponse(statusCode: 404, data: Data())
+            }
+            #expect(fields["model"] as? String == "gpt-6-luna")
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"A shorter version."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let config = CloudConfig(openAIKey: "test")
+        let output = try await AnthropicPolisher(transport: transport).rewriteSelection(
+            instruction: "Make this shorter", selection: "This is a longer version.", vocabularyHint: "", config: config
+        )
+        #expect(output.model == "gpt-6-luna")
+    }
+
     @Test("Vocabulary respects boundaries, possessives, and deliberate casing")
     func vocabularyBoundariesAndCasing() {
         let pairs = [

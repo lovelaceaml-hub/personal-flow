@@ -111,7 +111,6 @@ enum PCMResampler {
 actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     private let apiKey: String
     private let model: String
-    private let vocabularyHint: String
     private let contextHint: String
     private let factory: any RealtimeWebSocketFactory
     private let onPartialTranscript: (@Sendable (String) -> Void)?
@@ -154,14 +153,12 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     init(
         apiKey: String,
         model: String = "gpt-4o-transcribe",
-        vocabularyHint: String = "",
         contextHint: String = "",
         factory: any RealtimeWebSocketFactory = URLSessionRealtimeWebSocketFactory(),
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
     ) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = model
-        self.vocabularyHint = vocabularyHint
         self.contextHint = contextHint
         self.factory = factory
         self.onPartialTranscript = onPartialTranscript
@@ -293,7 +290,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         // Allow brief handshake completion if user did a very short tap (< 500ms).
         let handshakeDeadline = Date().addingTimeInterval(0.8)
-        while !isReady && terminalError == nil && !isClosed && Date() < handshakeDeadline {
+        while !isReady && terminalError == nil && !isClosed && !Task.isCancelled && Date() < handshakeDeadline {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
 
@@ -336,11 +333,17 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             || (orderedItemIDs.isEmpty && totalAppendedBytes >= Self.minChunkBytes24k)
         if shouldCommit {
             waitingForManualCommitAck = true
-            try? await BoundedSend.run(timeout: Self.sendTimeoutSeconds, timeoutMessage: "Realtime commit send timed out.") {
-                try await conn.sendText("{\"type\":\"input_audio_buffer.commit\"}")
+            do {
+                try await BoundedSend.run(timeout: Self.sendTimeoutSeconds, timeoutMessage: "Realtime commit send timed out.") {
+                    try await conn.sendText("{\"type\":\"input_audio_buffer.commit\"}")
+                }
+            } catch {
+                closeInternal()
+                try Task.checkCancellation()
+                throw CloudError(code: "stream_incomplete", message: "Realtime commit failed.", retryable: true)
             }
             let commitDeadline = Date().addingTimeInterval(0.35)
-            while waitingForManualCommitAck && terminalError == nil && Date() < commitDeadline {
+            while waitingForManualCommitAck && terminalError == nil && !Task.isCancelled && Date() < commitDeadline {
                 try? await Task.sleep(nanoseconds: 15_000_000)
             }
         }
@@ -579,14 +582,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     }
 
     private func buildPrompt() -> String {
-        var parts: [String] = []
-        if !vocabularyHint.isEmpty {
-            parts.append("Terms & spellings: \(vocabularyHint)")
-        }
-        if !contextHint.isEmpty {
-            parts.append("Context: \(String(contextHint.prefix(350)))")
-        }
-        return String(parts.joined(separator: "\n").prefix(800))
+        contextHint.isEmpty ? "" : "Context: " + String(contextHint.prefix(350))
     }
 
     private func closeInternal() {

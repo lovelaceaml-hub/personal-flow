@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 #if canImport(AVFoundation)
 @preconcurrency import AVFoundation
 #endif
@@ -40,6 +41,7 @@ public final class DictationCoordinator: Sendable {
     private let polisher: AnthropicPolisher
     public let sync: EncryptedGistSync
     private let syncGate = SyncGate()
+    private let activeRetries = Mutex(Set<String>())
 
     public init(
         database: FlowDatabase,
@@ -65,10 +67,7 @@ public final class DictationCoordinator: Sendable {
         // (TextPipeline.recognitionBoostHint). Boosting the whole dictionary before any speech
         // is heard lets the model hear names that were never said.
         let vocab = database.listVocabulary()
-        let contextText = [context?.appName, context?.windowTitle, context?.surroundingText]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " | ")
+        let contextText = Self.transcriptionContext(context)
         let vocabHint = TextPipeline.recognitionBoostHint(vocab, in: contextText)
 
         if config.hasDeepgramKey {
@@ -83,16 +82,10 @@ public final class DictationCoordinator: Sendable {
         }
 
         guard config.hasASRKey else { return nil }
-        let contextHint = [context?.appName, context?.windowTitle, context?.surroundingText]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " | ")
-
         let streamer = OpenAIRealtimeStreamer(
             apiKey: config.openAIKey,
             model: config.openAIASRModel,
-            vocabularyHint: "",
-            contextHint: contextHint,
+            contextHint: contextText,
             onPartialTranscript: onPartialTranscript
         )
         Task { await streamer.start() }
@@ -114,22 +107,19 @@ public final class DictationCoordinator: Sendable {
     ) async -> TranscriptionResult {
         guard live.model.contains("realtime"), config.hasASRKey, durationMS >= 1500 else { return live }
         let started = Date()
-        let box = FullPassBox()
         let transcriber = self.transcriber
-        let model = config.openAIASRModel
+        let model = config.openAIFileASRModel
         let key = config.openAIKey
         do {
-            try await BoundedSend.run(timeout: timeout, timeoutMessage: "full-recording pass timed out") {
+            let full = try await BoundedSend.run(timeout: timeout, timeoutMessage: "full-recording pass timed out") {
                 let uploadURL = await self.compressIfLarge(url: audioURL)
                 defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-                let res = try await transcriber.transcribe(audioURL: uploadURL, apiKey: key, model: model)
-                box.set(res)
+                return try await transcriber.transcribe(audioURL: uploadURL, apiKey: key, model: model)
             }
+            return Self.preferFullPass(live: live, full: full, extraMS: Int(Date().timeIntervalSince(started) * 1000))
         } catch {
             return live
         }
-        guard let full = box.get() else { return live }
-        return Self.preferFullPass(live: live, full: full, extraMS: Int(Date().timeIntervalSince(started) * 1000))
     }
 
     /// The full pass wins unless it has fewer words than the live text.
@@ -183,10 +173,7 @@ public final class DictationCoordinator: Sendable {
 
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
-        let contextHint = [context?.appName, context?.windowTitle, context?.surroundingText]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " | ")
+        let contextHint = Self.transcriptionContext(context)
 
         let asrResult: TranscriptionResult
         do {
@@ -197,37 +184,11 @@ public final class DictationCoordinator: Sendable {
                     asrResult = await fullRecordingPass(
                         live: live, audioURL: persistedURL, durationMS: durationMS, config: config
                     )
-                } catch let streamErr as CloudError where streamErr.code != "no_speech" {
-                    // The live stream heard nothing: trust it. Re-sending silence to a REST
-                    // transcriber with a vocabulary prompt makes it invent a sentence.
-                    // A cancelled dictation must not spend a paid REST transcription.
-                    try stopIfCancelled(&item)
-                    let uploadURL = await compressIfLarge(url: persistedURL)
-                    defer {
-                        if uploadURL != persistedURL {
-                            try? FileManager.default.removeItem(at: uploadURL)
-                        }
-                    }
-                    asrResult = try await transcriber.transcribeWithConfig(
-                        audioURL: uploadURL,
-                        config: config,
-                        vocabularyHint: "",
-                        contextHint: contextHint
-                    )
+                } catch let streamError as CloudError where streamError.code != "no_speech" {
+                    asrResult = try await transcribeSavedAudio(persistedURL, config: config, contextHint: contextHint)
                 }
             } else {
-                let uploadURL = await compressIfLarge(url: persistedURL)
-                defer {
-                    if uploadURL != persistedURL {
-                        try? FileManager.default.removeItem(at: uploadURL)
-                    }
-                }
-                asrResult = try await transcriber.transcribeWithConfig(
-                    audioURL: uploadURL,
-                    config: config,
-                    vocabularyHint: "",
-                    contextHint: contextHint
-                )
+                asrResult = try await transcribeSavedAudio(persistedURL, config: config, contextHint: contextHint)
             }
         } catch let cloudErr as CloudError {
             item.state = cloudErr.retryable ? .failedRetryable : .cancelled
@@ -366,47 +327,52 @@ public final class DictationCoordinator: Sendable {
         try database.upsertHistory(item)
 
         let instruction: String
-        if let transform {
-            instruction = transform.instruction
-        } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
-            instruction = typed
-        } else if let audioURL {
-            let asr: TranscriptionResult
-            if let activeStreamer {
-                do {
-                    asr = try await activeStreamer.finish()
-                } catch {
-                    asr = try await transcriber.transcribeWithConfig(
-                        audioURL: audioURL,
-                        config: config,
-                        vocabularyHint: ""
-                    )
+        let polishOut: PolishOutput
+        do {
+            if let transform {
+                instruction = transform.instruction
+            } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
+                instruction = typed
+            } else if let audioURL {
+                let asr: TranscriptionResult
+                if let activeStreamer {
+                    do {
+                        asr = try await activeStreamer.finish()
+                    } catch let streamError as CloudError where streamError.code != "no_speech" {
+                        asr = try await transcriber.transcribeWithConfig(audioURL: audioURL, config: config)
+                    }
+                } else {
+                    asr = try await transcriber.transcribeWithConfig(audioURL: audioURL, config: config)
                 }
+                instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
+                item.asrModel = asr.model
+                item.asrMS = asr.durationMS
             } else {
-                asr = try await transcriber.transcribeWithConfig(
-                    audioURL: audioURL,
-                    config: config,
-                    vocabularyHint: ""
-                )
+                throw CloudError(code: "bad_request", message: "No command instruction provided.", retryable: false)
             }
-            instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
-            item.asrModel = asr.model
-            item.asrMS = asr.durationMS
-        } else {
-            throw CloudError(code: "bad_request", message: "No command instruction provided.", retryable: false)
+
+            item.rawText = instruction
+            item.state = .polishing
+            item.updatedAt = Date()
+            try? database.upsertHistory(item)
+
+            try Task.checkCancellation()
+            polishOut = try await polisher.rewriteSelection(
+                instruction: instruction,
+                selection: selectionText,
+                vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText),
+                config: config
+            )
+            try Task.checkCancellation()
+        } catch {
+            let failure = error as? CloudError
+            item.state = .cancelled
+            item.errorCode = failure?.code
+            item.errorMessage = failure?.message
+            item.updatedAt = Date()
+            try? database.upsertHistory(item)
+            throw error
         }
-
-        item.rawText = instruction
-        item.state = .polishing
-        item.updatedAt = Date()
-        try? database.upsertHistory(item)
-
-        let polishOut = try await polisher.rewriteSelection(
-            instruction: instruction,
-            selection: selectionText,
-            vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText),
-            config: config
-        )
 
         let policy: GuardPolicy = (transform?.isExpanding == true) ? .expanding : .rewrite
         let verdict = TextPipeline.evaluateRewrite(
@@ -438,7 +404,12 @@ public final class DictationCoordinator: Sendable {
     }
 
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
+        guard activeRetries.withLock({ $0.insert(id).inserted }) else {
+            throw CloudError(code: "busy_timeout", message: "This dictation is already being retried.", retryable: false)
+        }
+        defer { activeRetries.withLock { _ = $0.remove(id) } }
         guard let item = database.historyItem(id: id),
+              item.state == .failedRetryable, item.deletedAt == nil,
               let rel = item.audioRelPath else {
             throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
         }
@@ -468,6 +439,24 @@ public final class DictationCoordinator: Sendable {
     }
 
     // MARK: - Helpers
+
+    private static func transcriptionContext(_ context: FieldContext?) -> String {
+        [context?.appName, context?.windowTitle, context?.surroundingText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " | ")
+    }
+
+    private func transcribeSavedAudio(
+        _ audioURL: URL,
+        config: CloudConfig,
+        contextHint: String
+    ) async throws -> TranscriptionResult {
+        try Task.checkCancellation()
+        let uploadURL = await compressIfLarge(url: audioURL)
+        defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
+        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, contextHint: contextHint)
+    }
 
     func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {
         let ext = sourceURL.pathExtension.isEmpty ? "wav" : sourceURL.pathExtension.lowercased()
@@ -542,12 +531,4 @@ private actor SyncGate {
             await operation()
         } while pendingRerun
     }
-}
-
-/// Carries the full-pass result out of the bounded task.
-private final class FullPassBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: TranscriptionResult?
-    func set(_ v: TranscriptionResult) { lock.withLock { value = v } }
-    func get() -> TranscriptionResult? { lock.withLock { value } }
 }

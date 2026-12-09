@@ -46,8 +46,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var capturedCommandSelection: String?
     private var loginItemMessage: String?
 
-    override init() {
-        let db = (try? FlowDatabase.defaultDatabase()) ?? (try! FlowDatabase(rootDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("pf-fallback")))
+    init(database db: FlowDatabase) {
         self.database = db
         self.coordinator = DictationCoordinator(database: db, vault: vault)
         let savedBindings: HotkeyBindings = {

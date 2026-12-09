@@ -447,32 +447,6 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    public func latestDeliveredDictation() -> HistoryItem? {
-        lock.withLock {
-            let rows = (try? queryRowsLocked(
-                """
-                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
-                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
-                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
-                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
-                FROM history_items
-                WHERE deleted_at IS NULL AND source != 'mac_command' AND delivered_text != ''
-                ORDER BY created_at DESC LIMIT 1
-                """
-            )) ?? []
-            return rows.first.flatMap(Self.decodeHistoryRow)
-        }
-    }
-
-    public func toggleHistoryPin(id: String) throws {
-        try lock.withLock {
-            try runLocked(
-                "UPDATE history_items SET pinned = CASE WHEN pinned = 1 THEN 0 ELSE 1 END, updated_at = ? WHERE id = ?",
-                params: [Date().timeIntervalSince1970, id]
-            )
-        }
-    }
-
     public func softDeleteHistory(id: String) throws {
         let now = Date().timeIntervalSince1970
         var audioRel: String?

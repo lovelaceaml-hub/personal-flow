@@ -55,15 +55,6 @@ final class AudioRecorder: @unchecked Sendable {
         AVCaptureDevice.default(for: .audio)?.localizedName ?? "Default Microphone"
     }
 
-    static func availableMicrophones() -> [String] {
-        let discovery = AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.microphone, .external],
-            mediaType: .audio,
-            position: .unspecified
-        )
-        return discovery.devices.map(\.localizedName)
-    }
-
     // MARK: - Lifecycle
 
     func start(requestID: UUID, url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {

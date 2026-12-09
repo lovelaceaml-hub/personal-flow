@@ -16,20 +16,6 @@ enum Permissions {
         AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
     }
 
-    /// The raw status, in words. Shown in the menu because "permission missing" with no
-    /// further detail is undiagnosable — and this exact ambiguity cost a debugging session
-    /// on 2026-08-05, when the app said the microphone was missing while macOS had no
-    /// record of it either way.
-    static func microphoneStatusText() -> String {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: return "granted"
-        case .notDetermined: return "never asked"
-        case .denied: return "denied"
-        case .restricted: return "blocked by policy"
-        @unknown default: return "unknown"
-        }
-    }
-
     /// Triggers the system prompt the FIRST time only; after that macOS silently says no and
     /// the menu has to send him to System Settings instead.
     ///

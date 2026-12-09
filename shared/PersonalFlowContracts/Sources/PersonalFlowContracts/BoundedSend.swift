@@ -4,42 +4,45 @@ import Foundation
 /// open forever: the caller gets `stream_incomplete` at the deadline, and the stalled send is
 /// cancelled on a best-effort basis. Used by the realtime streamers, which fail closed to the saved WAV.
 enum BoundedSend {
-    private final class Outcome: @unchecked Sendable {
+    private final class Outcome<Value: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
-        private var result: Result<Void, Error>?
+        private var result: Result<Value, Error>?
 
-        func record(_ value: Result<Void, Error>) {
+        func record(_ value: Result<Value, Error>) {
             lock.withLock { if result == nil { result = value } }
         }
 
-        var value: Result<Void, Error>? {
+        var value: Result<Value, Error>? {
             lock.withLock { result }
         }
     }
 
-    static func run(
+    static func run<Value: Sendable>(
         timeout: TimeInterval,
         timeoutMessage: String,
-        _ operation: @escaping @Sendable () async throws -> Void
-    ) async throws {
-        let outcome = Outcome()
+        _ operation: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        try Task.checkCancellation()
+        let outcome = Outcome<Value>()
         let task = Task {
             do {
-                try await operation()
-                outcome.record(.success(()))
+                outcome.record(.success(try await operation()))
             } catch {
                 outcome.record(.failure(error))
             }
         }
-        let deadline = Date().addingTimeInterval(max(0, timeout))
-        while outcome.value == nil && Date() < deadline {
-            try? await Task.sleep(nanoseconds: 5_000_000)
+        defer { task.cancel() }
+
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(max(0, timeout))
+        while outcome.value == nil && clock.now < deadline {
+            try await clock.sleep(until: min(deadline, clock.now + .milliseconds(5)))
         }
+        try Task.checkCancellation()
         guard let result = outcome.value else {
-            task.cancel()
             throw CloudError(code: "stream_incomplete", message: timeoutMessage, retryable: true)
         }
-        try result.get()
+        return try result.get()
     }
 }
 
