@@ -45,18 +45,19 @@ if [ -n "$IOS_SDK" ]; then
     tail -25 /tmp/pf-ios-build.log
   fi
 
+  # SwiftPM's current Xcode build backend puts modules in debug; the native backend uses debug/Modules.
+  app_modules=(-I /tmp/pf-swiftpm/ios-app/debug -I /tmp/pf-swiftpm/ios-app/debug/Modules)
+  keyboard_modules=(-I /tmp/pf-swiftpm/ios-kb/debug -I /tmp/pf-swiftpm/ios-kb/debug/Modules)
+  contract_modules=(-I /tmp/pf-swiftpm/ios-contracts/debug -I /tmp/pf-swiftpm/ios-contracts/debug/Modules)
   if (
     swiftc -typecheck -parse-as-library -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      -I /tmp/pf-swiftpm/ios-app/arm64-apple-ios/debug/Modules \
-      -I /tmp/pf-swiftpm/ios-kb/arm64-apple-ios/debug/Modules \
-      -I /tmp/pf-swiftpm/ios-contracts/arm64-apple-ios/debug/Modules \
+      "${app_modules[@]}" "${keyboard_modules[@]}" "${contract_modules[@]}" \
       "$ROOT/ios/App/PersonalFlowApp.swift" >/tmp/pf-ios-typecheck.log 2>&1 &&
     swiftc -typecheck -parse-as-library -application-extension -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      -I /tmp/pf-swiftpm/ios-kb/arm64-apple-ios/debug/Modules \
-      -I /tmp/pf-swiftpm/ios-contracts/arm64-apple-ios/debug/Modules \
+      "${keyboard_modules[@]}" "${contract_modules[@]}" \
       "$ROOT/ios/Keyboard/KeyboardViewController.swift" >>/tmp/pf-ios-typecheck.log 2>&1 &&
     swiftc -typecheck -parse-as-library -application-extension -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      -I /tmp/pf-swiftpm/ios-contracts/arm64-apple-ios/debug/Modules \
+      "${contract_modules[@]}" \
       "$ROOT/ios/Widgets/PersonalFlowWidgets.swift" >>/tmp/pf-ios-typecheck.log 2>&1
   ); then
     ok "ios target entry typecheck (App, Keyboard extension, Widgets extension)"
