@@ -31,13 +31,7 @@ private func makeMachine(
 private func response(
     requestID: UUID = fixedID, text: String = rewritten, unchanged: Bool = false
 ) -> CommandResponse {
-    CommandResponse(
-        requestID: requestID, rewrittenText: text, instructionText: "make this shorter",
-        unchanged: unchanged, model: "qwen-long",
-        command: CommandIdentity(slug: "adhoc", name: "Spoken instruction"),
-        timingsMS: CommandTimings(queueWait: 1, asr: 300, vocab: 1, command: 700, total: 1010),
-        historyID: 7
-    )
+    CommandResponse(requestID: requestID, rewrittenText: text, unchanged: unchanged)
 }
 
 /// Drive the machine from idle to "recording, with a selection in hand".
@@ -52,6 +46,25 @@ private func engage(
 
 @Suite("The hold gesture")
 struct HoldGestureTests {
+
+    @Test("saved transforms enter sending without submitting the voice recording")
+    func savedTransformLeavesTheMicrophoneFlow() {
+        var machine = makeMachine()
+        engage(&machine)
+        #expect(machine.handle(.savedTransformChosen(requestID: fixedID)) == [.showPill(.working)])
+        #expect(machine.handle(.keyUp(at: 1)).isEmpty)
+        let effects = machine.handle(.responseReceived(requestID: fixedID, response: response(), at: 2))
+        #expect(effects.contains(.pasteReplacement(requestID: fixedID, text: rewritten)))
+    }
+
+    @Test("a keyboard shortcut cancels the command hold")
+    func shortcutDoesNotRecord() {
+        var machine = makeMachine()
+        _ = machine.handle(.keyDown(at: 0))
+        #expect(machine.handle(.triggerUsedInShortcut) == [.cancelHoldTimer])
+        #expect(machine.handle(.holdElapsed(at: 0.3)).isEmpty)
+        #expect(machine.handle(.keyUp(at: 1)).isEmpty)
+    }
 
     @Test("a hold reads the selection, then records — and reads nothing before the threshold")
     func holdEngages() {

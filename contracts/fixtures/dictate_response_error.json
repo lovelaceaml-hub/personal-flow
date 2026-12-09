@@ -1,9 +1,0 @@
-{
-  "error": {
-    "code": "asr_failure",
-    "message": "Transcription failed. Your recording is saved and can be retried.",
-    "request_id": "b7d2a911-4c63-4f2e-8a0d-1e9f6c3b5a84",
-    "retryable": true,
-    "user_action": "Use Retry from the menu — the audio was kept."
-  }
-}

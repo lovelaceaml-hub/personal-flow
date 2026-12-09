@@ -124,12 +124,10 @@ final class SelectionReader {
     /// timeout expires — and an app that never answers means nothing was selected, which is
     /// exactly what we report.
     ///
-    /// **Every exit restores.** Success, timeout and cancellation all owe Anthony the
-    /// clipboard he had. Two of the three used not to, which meant an ordinary Esc or a
-    /// slow app silently replaced his clipboard — an image, some RTF, a list of file URLs —
-    /// with the text he had selected.
+    /// Restore a copy observed while the request is active. Leave later changes alone.
     private func copyFallback(_ completion: @escaping @MainActor (String?) -> Void) {
         let pasteboard = NSPasteboard.general
+        let sourcePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let saved = PasteboardIO.snapshot(pasteboard)
         let before = pasteboard.changeCount
         abandoned = false
@@ -156,6 +154,10 @@ final class SelectionReader {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: interval)
                 guard !Task.isCancelled, let self else { return }
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == sourcePID else {
+                    finish(nil)
+                    return
+                }
                 if NSPasteboard.general.changeCount != before {
                     let copied = NSPasteboard.general.string(forType: .string)
                     FlowLog.event("command.selection_via_copy")
@@ -163,29 +165,7 @@ final class SelectionReader {
                     return
                 }
                 if Date() >= deadline {
-                    // The pasteboard never changed, so there is nothing of ours to undo
-                    // YET — but the app may still be about to answer, and that answer would
-                    // land on his clipboard with nobody watching. Report "nothing selected"
-                    // now so the UX moves on, and keep the restore armed a little longer.
                     finish(nil)
-                    self.watchForLateCopy(saved: saved, before: before)
-                    return
-                }
-            }
-        }
-    }
-
-    /// A ⌘C we had given up on can still land. If it does, the selection is now sitting on
-    /// Anthony's clipboard and his own item is gone — so keep looking, and put it back.
-    private func watchForLateCopy(saved: PasteboardSnapshot, before: Int) {
-        let until = Date().addingTimeInterval(SelectionCapturePolicy.copyFallbackLateGrace)
-        Task { @MainActor in
-            let interval = UInt64(max(0, SelectionCapturePolicy.copyFallbackPollInterval) * 1_000_000_000)
-            while Date() < until {
-                try? await Task.sleep(nanoseconds: interval)
-                if NSPasteboard.general.changeCount != before {
-                    PasteboardIO.write(saved, to: NSPasteboard.general)
-                    FlowLog.event("command.late_copy_restored")
                     return
                 }
             }
@@ -202,8 +182,8 @@ final class SelectionReader {
         else { return }
         down.flags = .maskCommand
         up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        PersonalFlowInputEvent.post(down)
+        PersonalFlowInputEvent.post(up)
     }
 }
 

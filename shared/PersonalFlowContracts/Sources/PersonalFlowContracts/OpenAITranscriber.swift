@@ -31,19 +31,18 @@ public struct TranscriptionResult: Sendable, Equatable {
     }
 }
 
-public final class OpenAITranscriber: Sendable {
+final class OpenAITranscriber: Sendable {
     private let transport: CloudHTTPTransport
     private let endpointURL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
     private let groqEndpointURL = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
 
-    public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
+    init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
     }
 
-    public func transcribeWithConfig(
+    func transcribeWithConfig(
         audioURL: URL,
         config: CloudConfig,
-        vocabularyHint: String = "",
         contextHint: String = ""
     ) async throws -> TranscriptionResult {
         if config.hasGroqKey && config.groqTurboEnabled {
@@ -52,44 +51,35 @@ public final class OpenAITranscriber: Sendable {
                     audioURL: audioURL,
                     apiKey: config.groqKey,
                     model: "whisper-large-v3-turbo",
-                    vocabularyHint: vocabularyHint,
                     contextHint: contextHint,
                     endpoint: groqEndpointURL,
                     providerName: "Groq"
                 )
-            } catch let err as CloudError where err.code == "no_speech" {
-                throw err
             } catch {
-                if config.hasASRKey {
-                    return try await transcribe(
-                        audioURL: audioURL,
-                        apiKey: config.openAIKey,
-                        model: config.openAIASRModel,
-                        vocabularyHint: vocabularyHint,
-                        contextHint: contextHint
-                    )
-                }
-                throw error
+                try Task.checkCancellation()
+                guard config.hasASRKey, !(error is CancellationError),
+                      (error as? CloudError)?.code != "no_speech" else { throw error }
+                // Recover with the OpenAI file endpoint when Groq cannot finish.
             }
         }
+
         return try await transcribe(
             audioURL: audioURL,
             apiKey: config.openAIKey,
-            model: config.openAIASRModel,
-            vocabularyHint: vocabularyHint,
+            model: config.openAIFileASRModel,
             contextHint: contextHint
         )
     }
 
-    public func transcribe(
+    func transcribe(
         audioURL: URL,
         apiKey: String,
-        model: String = "gpt-4o-transcribe",
-        vocabularyHint: String = "",
+        model: String,
         contextHint: String = "",
         endpoint: URL? = nil,
         providerName: String = "OpenAI"
     ) async throws -> TranscriptionResult {
+        try Task.checkCancellation()
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             throw CloudError(code: "unauthorized", message: "\(providerName) API key is not configured in Settings.", retryable: false)
@@ -110,16 +100,19 @@ public final class OpenAITranscriber: Sendable {
         form.addFile(
             name: "file",
             filename: filename,
-            mimeType: DictateRequest.mimeType(for: filename),
+            mimeType: MultipartFormData.mimeType(for: filename),
             data: audioData
         )
         form.addField(name: "model", value: model)
-        form.addField(name: "language", value: "en")
-        form.addField(name: "response_format", value: "json")
+        if model == "gpt-transcribe" {
+            form.addField(name: "languages[]", value: "en")
+        } else {
+            form.addField(name: "language", value: "en")
+            form.addField(name: "response_format", value: "json")
+        }
 
-        let promptText = buildPrompt(vocabularyHint: vocabularyHint, contextHint: contextHint)
-        if !promptText.isEmpty {
-            form.addField(name: "prompt", value: promptText)
+        if !contextHint.isEmpty {
+            form.addField(name: "prompt", value: "Context: " + String(contextHint.prefix(350)))
         }
 
         var request = URLRequest(url: endpoint ?? endpointURL)
@@ -133,7 +126,10 @@ public final class OpenAITranscriber: Sendable {
         let response: HTTPResponse
         do {
             response = try await transport.send(request)
+            try Task.checkCancellation()
         } catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
             throw CloudError(
                 code: "network_unreachable",
                 message: "Could not reach \(providerName) (\(error.localizedDescription)). Recording saved for retry.",
@@ -158,31 +154,6 @@ public final class OpenAITranscriber: Sendable {
         return TranscriptionResult(text: text, model: model, durationMS: elapsed)
     }
 
-    public func verifyKey(apiKey: String) async throws {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else {
-            throw CloudError(code: "unauthorized", message: "OpenAI API key is empty.", retryable: false)
-        }
-        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/models")!)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 15
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        let resp = try await transport.send(request)
-        guard (200..<300).contains(resp.statusCode) else {
-            throw mapHTTPError(status: resp.statusCode, data: resp.data, provider: "OpenAI")
-        }
-    }
-
-    private func buildPrompt(vocabularyHint: String, contextHint: String) -> String {
-        var parts: [String] = []
-        if !vocabularyHint.isEmpty {
-            parts.append("Terms & spellings: \(vocabularyHint)")
-        }
-        if !contextHint.isEmpty {
-            parts.append("Context: \(String(contextHint.prefix(350)))")
-        }
-        return String(parts.joined(separator: "\n").prefix(800))
-    }
 }
 
 func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {

@@ -1,0 +1,124 @@
+import Foundation
+
+/// On-device English swipe matching. Coordinates are measured in key widths and row heights.
+struct SwipeDecoder: Sendable {
+    struct Candidate: Sendable {
+        let word: String
+        let score: Double
+    }
+
+    private struct Entry: Sendable {
+        let word: String
+        let keys: [UInt8]
+        let frequency: Double
+
+        init?(word: String, frequency: Double) {
+            var keys: [UInt8] = []
+            for letter in word.lowercased().utf8 where letter != 39 {
+                guard (97...122).contains(letter) else { return nil }
+                let key = letter - 97
+                if keys.last != key { keys.append(key) }
+            }
+            guard (2...24).contains(keys.count) else { return nil }
+            self.word = word
+            self.keys = keys
+            self.frequency = frequency
+        }
+
+        var bucket: Int { Int(keys[0]) * 26 + Int(keys[keys.count - 1]) }
+    }
+
+    static let english: SwipeDecoder = {
+        guard let url = Bundle.module.url(forResource: "english-swipe-lexicon", withExtension: "tsv"),
+              let data = try? String(contentsOf: url, encoding: .utf8) else {
+            return SwipeDecoder(words: [])
+        }
+        return SwipeDecoder(words: data.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t")
+            guard parts.count == 2, let frequency = Double(parts[1]) else { return nil }
+            return (String(parts[0]), frequency)
+        })
+    }()
+
+    private let entries: [Int: [Entry]]
+
+    init(words: [(String, Double)]) {
+        entries = Dictionary(grouping: words.compactMap { Entry(word: $0.0, frequency: $0.1) }, by: \.bucket)
+    }
+
+    func candidates(for path: [CGPoint], centers: [CGPoint], personalWords: [String] = []) -> [Candidate] {
+        guard centers.count == 26, let start = path.first, let end = path.last,
+              let gesture = Self.sample(path), gesture.length >= 0.7 else { return [] }
+
+        let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
+        let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
+        let personal = Dictionary(grouping: personalWords.prefix(256).compactMap {
+            Entry(word: $0, frequency: 5.5)
+        }, by: \.bucket)
+        var ranked: [Candidate] = []
+        for first in starts {
+            for last in ends {
+                let bucket = first * 26 + last
+                let endpointCost = 0.36 * (Self.distance(start, centers[first]) + Self.distance(end, centers[last]))
+                for entry in (personal[bucket] ?? []) + (entries[bucket] ?? []) {
+                    let route = entry.keys.map { centers[Int($0)] }
+                    guard let template = Self.sample(route) else { continue }
+                    let lengthRatio = abs(log(gesture.length / template.length))
+                    guard lengthRatio < 0.9 else { continue }
+                    let shape = zip(gesture.points, template.points).reduce(0.0) {
+                        $0 + Self.distance($1.0, $1.1)
+                    } / Double(gesture.points.count)
+                    let cost = shape + endpointCost + 0.44 * lengthRatio
+                    guard cost < 1.12 else { continue }
+                    let score = cost - 0.065 * (entry.frequency - 4)
+                    ranked.append(Candidate(word: entry.word, score: score))
+                }
+            }
+        }
+
+        ranked.sort {
+            if $0.score == $1.score { return $0.word < $1.word }
+            return $0.score < $1.score
+        }
+        var seen: Set<String> = []
+        var unique: [Candidate] = []
+        for candidate in ranked where seen.insert(candidate.word.lowercased()).inserted {
+            unique.append(candidate)
+            if unique.count == 3 { break }
+        }
+        return unique
+    }
+
+    static func shouldInsert(_ candidates: [Candidate]) -> Bool {
+        guard let best = candidates.first, best.score < 0.68 else { return false }
+        return best.score < 0.38 || (candidates.dropFirst().first?.score ?? .infinity) - best.score > 0.075
+    }
+
+    private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {
+        hypot(a.x - b.x, a.y - b.y)
+    }
+
+    /// Resample by distance so a held or unusually fast key crossing doesn't weight a shape.
+    private static func sample(_ path: [CGPoint]) -> (points: [CGPoint], length: Double)? {
+        guard let first = path.first else { return nil }
+        var distances: [Double] = [0]
+        for (a, b) in zip(path, path.dropFirst()) {
+            distances.append(distances[distances.count - 1] + distance(a, b))
+        }
+        guard let length = distances.last, length > 0 else { return nil }
+
+        let steps = 20
+        var points = [first]
+        var segment = 1
+        for step in 1..<steps {
+            let offset = length * Double(step) / Double(steps)
+            while distances[segment] <= offset && segment < path.count - 1 { segment += 1 }
+            let fraction = (offset - distances[segment - 1]) / (distances[segment] - distances[segment - 1])
+            let a = path[segment - 1]
+            let b = path[segment]
+            points.append(CGPoint(x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction))
+        }
+        points.append(path[path.count - 1])
+        return (points, length)
+    }
+}

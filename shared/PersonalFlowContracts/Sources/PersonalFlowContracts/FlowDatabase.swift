@@ -63,6 +63,7 @@ public final class FlowDatabase: @unchecked Sendable {
             sqlite3_close(handle)
             throw FlowDatabaseError.openFailed("Could not open SQLite database: \(msg)")
         }
+        sqlite3_busy_timeout(handle, 2_000)
         self.db = handle
         try hardenDatabaseFiles()
         try migrateSchema()
@@ -345,52 +346,82 @@ public final class FlowDatabase: @unchecked Sendable {
     // MARK: - History
 
     public func upsertHistory(_ item: HistoryItem) throws {
+        try upsertHistory(item, onlyIfNewer: false)
+    }
+
+    func upsertHistory(_ item: HistoryItem, onlyIfNewer: Bool) throws {
+        try lock.withLock { try upsertHistoryLocked(item, preservingDeletion: false, onlyIfNewer: onlyIfNewer) }
+    }
+
+    /// Pipeline writes cannot resurrect a row deleted while transcription was running.
+    /// A Quick Note and its history record commit together.
+    func savePipelineHistory(_ item: HistoryItem, note: QuickNote? = nil) throws {
         try lock.withLock {
-            try runLocked(
-                """
-                INSERT INTO history_items (
-                    id, source, state, raw_text, polished_text, delivered_text, selection_original,
-                    audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
-                    polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
-                    duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    source = excluded.source,
-                    state = excluded.state,
-                    raw_text = excluded.raw_text,
-                    polished_text = excluded.polished_text,
-                    delivered_text = excluded.delivered_text,
-                    selection_original = excluded.selection_original,
-                    audio_rel_path = COALESCE(excluded.audio_rel_path, history_items.audio_rel_path),
-                    app_bundle_id = excluded.app_bundle_id,
-                    app_name = excluded.app_name,
-                    tone_id = excluded.tone_id,
-                    asr_model = excluded.asr_model,
-                    polish_model = excluded.polish_model,
-                    polish_skipped_reason = excluded.polish_skipped_reason,
-                    semantic_guard_triggered = excluded.semantic_guard_triggered,
-                    error_code = excluded.error_code,
-                    error_message = excluded.error_message,
-                    duration_ms = excluded.duration_ms,
-                    asr_ms = excluded.asr_ms,
-                    polish_ms = excluded.polish_ms,
-                    word_count = excluded.word_count,
-                    pinned = excluded.pinned,
-                    updated_at = excluded.updated_at,
-                    deleted_at = excluded.deleted_at
-                """,
-                params: [
-                    item.id, item.source.rawValue, item.state.rawValue,
-                    item.rawText, item.polishedText, item.deliveredText, item.selectionOriginal,
-                    item.audioRelPath, item.appBundleID, item.appName, item.toneID,
-                    item.asrModel, item.polishModel, item.polishSkippedReason,
-                    item.semanticGuardTriggered ? 1 : 0, item.errorCode, item.errorMessage,
-                    item.durationMS, item.asrMS, item.polishMS, item.wordCount,
-                    item.pinned ? 1 : 0, item.createdAt.timeIntervalSince1970,
-                    item.updatedAt.timeIntervalSince1970, item.deletedAt?.timeIntervalSince1970
-                ]
-            )
+            guard let note else {
+                try upsertHistoryLocked(item, preservingDeletion: true)
+                return
+            }
+            try exec("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                try upsertHistoryLocked(item, preservingDeletion: true)
+                try upsertNoteLocked(note)
+                try exec("COMMIT;")
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
         }
+    }
+
+    private func upsertHistoryLocked(_ item: HistoryItem, preservingDeletion: Bool, onlyIfNewer: Bool = false) throws {
+        try runLocked(
+            """
+            INSERT INTO history_items (
+                id, source, state, raw_text, polished_text, delivered_text, selection_original,
+                audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
+                polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
+                duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                source = excluded.source,
+                state = excluded.state,
+                raw_text = excluded.raw_text,
+                polished_text = excluded.polished_text,
+                delivered_text = excluded.delivered_text,
+                selection_original = excluded.selection_original,
+                audio_rel_path = COALESCE(excluded.audio_rel_path, history_items.audio_rel_path),
+                app_bundle_id = excluded.app_bundle_id,
+                app_name = excluded.app_name,
+                tone_id = excluded.tone_id,
+                asr_model = excluded.asr_model,
+                polish_model = excluded.polish_model,
+                polish_skipped_reason = excluded.polish_skipped_reason,
+                semantic_guard_triggered = excluded.semantic_guard_triggered,
+                error_code = excluded.error_code,
+                error_message = excluded.error_message,
+                duration_ms = excluded.duration_ms,
+                asr_ms = excluded.asr_ms,
+                polish_ms = excluded.polish_ms,
+                word_count = excluded.word_count,
+                pinned = excluded.pinned,
+                updated_at = excluded.updated_at,
+                deleted_at = excluded.deleted_at
+            WHERE (? = 0 OR history_items.deleted_at IS NULL)
+              AND (? = 0 OR excluded.updated_at > history_items.updated_at)
+            """,
+            params: [
+                item.id, item.source.rawValue, item.state.rawValue,
+                item.rawText, item.polishedText, item.deliveredText, item.selectionOriginal,
+                item.audioRelPath, item.appBundleID, item.appName, item.toneID,
+                item.asrModel, item.polishModel, item.polishSkippedReason,
+                item.semanticGuardTriggered ? 1 : 0, item.errorCode, item.errorMessage,
+                item.durationMS, item.asrMS, item.polishMS, item.wordCount,
+                item.pinned ? 1 : 0, item.createdAt.timeIntervalSince1970,
+                item.updatedAt.timeIntervalSince1970, item.deletedAt?.timeIntervalSince1970,
+                preservingDeletion ? 1 : 0, onlyIfNewer ? 1 : 0
+            ]
+        )
+        if preservingDeletion, sqlite3_changes(db) == 0 { throw CancellationError() }
     }
 
     public func listHistory(limit: Int = 200, includeDeleted: Bool = false) -> [HistoryItem] {
@@ -447,32 +478,6 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    public func latestDeliveredDictation() -> HistoryItem? {
-        lock.withLock {
-            let rows = (try? queryRowsLocked(
-                """
-                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
-                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
-                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
-                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
-                FROM history_items
-                WHERE deleted_at IS NULL AND source != 'mac_command' AND delivered_text != ''
-                ORDER BY created_at DESC LIMIT 1
-                """
-            )) ?? []
-            return rows.first.flatMap(Self.decodeHistoryRow)
-        }
-    }
-
-    public func toggleHistoryPin(id: String) throws {
-        try lock.withLock {
-            try runLocked(
-                "UPDATE history_items SET pinned = CASE WHEN pinned = 1 THEN 0 ELSE 1 END, updated_at = ? WHERE id = ?",
-                params: [Date().timeIntervalSince1970, id]
-            )
-        }
-    }
-
     public func softDeleteHistory(id: String) throws {
         let now = Date().timeIntervalSince1970
         var audioRel: String?
@@ -509,6 +514,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertVocabulary(_ entry: VocabEntry) throws {
+        try upsertVocabulary(entry, onlyIfNewer: false)
+    }
+
+    func upsertVocabulary(_ entry: VocabEntry, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -517,8 +526,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
                     starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > vocabulary_items.updated_at
                 """,
-                params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970]
+                params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -543,6 +553,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertSnippet(_ entry: SnippetEntry) throws {
+        try upsertSnippet(entry, onlyIfNewer: false)
+    }
+
+    func upsertSnippet(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -551,8 +565,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
                     starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > snippet_items.updated_at
                 """,
-                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970]
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -579,6 +594,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertTone(_ tone: ToneProfile) throws {
+        try upsertTone(tone, onlyIfNewer: false)
+    }
+
+    func upsertTone(_ tone: ToneProfile, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -587,8 +606,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instructions = excluded.instructions,
                     is_built_in = excluded.is_built_in, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > tone_profiles.updated_at
                 """,
-                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970]
+                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -612,6 +632,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertAppToneMapping(_ mapping: AppToneMapping) throws {
+        try upsertAppToneMapping(mapping, onlyIfNewer: false)
+    }
+
+    func upsertAppToneMapping(_ mapping: AppToneMapping, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -620,8 +644,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(bundle_id) DO UPDATE SET
                     app_name = excluded.app_name, tone_id = excluded.tone_id,
                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > app_tone_mappings.updated_at
                 """,
-                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970]
+                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -673,6 +698,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertTransform(_ spec: TransformSpec) throws {
+        try upsertTransform(spec, onlyIfNewer: false)
+    }
+
+    func upsertTransform(_ spec: TransformSpec, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -682,8 +711,9 @@ public final class FlowDatabase: @unchecked Sendable {
                     name = excluded.name, instruction = excluded.instruction,
                     is_expanding = excluded.is_expanding, is_built_in = excluded.is_built_in,
                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > transform_specs.updated_at
                 """,
-                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970]
+                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -709,18 +739,25 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertNote(_ note: QuickNote) throws {
-        try lock.withLock {
-            try runLocked(
-                """
-                INSERT INTO quick_notes (id, title, body, pinned, created_at, updated_at, deleted_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    title = excluded.title, body = excluded.body, pinned = excluded.pinned,
-                    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
-                """,
-                params: [note.id, note.title, note.body, note.pinned ? 1 : 0, note.createdAt.timeIntervalSince1970, note.updatedAt.timeIntervalSince1970, note.deletedAt?.timeIntervalSince1970]
-            )
-        }
+        try upsertNote(note, onlyIfNewer: false)
+    }
+
+    func upsertNote(_ note: QuickNote, onlyIfNewer: Bool) throws {
+        try lock.withLock { try upsertNoteLocked(note, onlyIfNewer: onlyIfNewer) }
+    }
+
+    private func upsertNoteLocked(_ note: QuickNote, onlyIfNewer: Bool = false) throws {
+        try runLocked(
+            """
+            INSERT INTO quick_notes (id, title, body, pinned, created_at, updated_at, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title, body = excluded.body, pinned = excluded.pinned,
+                updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+            WHERE ? = 0 OR excluded.updated_at > quick_notes.updated_at
+            """,
+            params: [note.id, note.title, note.body, note.pinned ? 1 : 0, note.createdAt.timeIntervalSince1970, note.updatedAt.timeIntervalSince1970, note.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+        )
     }
 
     // MARK: - Statistics & Retention
@@ -773,12 +810,21 @@ public final class FlowDatabase: @unchecked Sendable {
 
         var pathsToDelete: [String] = []
         try lock.withLock {
-            let audioRows = try queryRowsLocked(
-                "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state != 'failed_retryable'",
-                params: [audioCutoff]
-            )
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
+                try runLocked(
+                    """
+                    UPDATE history_items
+                    SET state = 'failed_retryable', error_code = 'interrupted', updated_at = ?
+                    WHERE state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                          AND audio_rel_path IS NOT NULL AND updated_at < ?
+                    """,
+                    params: [now.timeIntervalSince1970, now.timeIntervalSince1970 - Self.orphanRecordingGrace]
+                )
+                let audioRows = try queryRowsLocked(
+                    "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')",
+                    params: [audioCutoff]
+                )
                 for row in audioRows {
                     if let id = row[0] as? String, let rel = row[1] as? String {
                         pathsToDelete.append(rel)
@@ -786,7 +832,7 @@ public final class FlowDatabase: @unchecked Sendable {
                     }
                 }
                 try runLocked(
-                    "DELETE FROM history_items WHERE pinned = 0 AND created_at < ? AND state != 'failed_retryable'",
+                    "DELETE FROM history_items WHERE pinned = 0 AND created_at < ? AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')",
                     params: [historyCutoff]
                 )
                 try exec("COMMIT;")

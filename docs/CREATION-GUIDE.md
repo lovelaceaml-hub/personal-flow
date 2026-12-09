@@ -1,5 +1,7 @@
 # Creation Guide — Personal Flow
 
+> Historical build record. The original Mac spike is available in Git history. See the [Setup Guide](SETUP-GUIDE.md) for the current native app.
+
 How this project is built and why. Written as we go; finalized in Phase 5.
 
 ## What it is

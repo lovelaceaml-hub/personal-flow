@@ -1,18 +1,18 @@
 import Foundation
 
-public struct PolishOutput: Sendable, Equatable {
-    public let text: String
-    public let model: String
-    public let durationMS: Int
-    public let usedFallbackProvider: Bool
-    public let finishReason: String?
+struct PolishOutput: Sendable, Equatable {
+    let text: String
+    let model: String
+    let durationMS: Int
+    let usedFallbackProvider: Bool
+    let finishReason: String?
 
-    public var isTruncated: Bool {
+    var isTruncated: Bool {
         finishReason == "length" || finishReason == "max_tokens"
     }
 }
 
-public final class AnthropicPolisher: @unchecked Sendable {
+final class AnthropicPolisher: @unchecked Sendable {
     private let transport: CloudHTTPTransport
     private let anthropicURL = URL(string: "https://api.anthropic.com/v1/messages")!
     private let openAIChatURL = URL(string: "https://api.openai.com/v1/chat/completions")!
@@ -22,11 +22,11 @@ public final class AnthropicPolisher: @unchecked Sendable {
     private var anthropicDisabledUntil: Date?
     private var modelFallbackMap: [String: String] = [:]
 
-    public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
+    init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
     }
 
-    public func prewarm(config: CloudConfig) async {
+    func prewarm(config: CloudConfig) async {
         if config.hasGroqKey && config.groqTurboEnabled {
             await transport.prewarm(
                 url: URL(string: "https://api.groq.com/openai/v1/models")!,
@@ -47,7 +47,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
 
     // MARK: - Dictation Polish
 
-    public func polishDictation(
+    func polishDictation(
         text: String,
         tone: ToneProfile?,
         vocabularyHint: String,
@@ -85,7 +85,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
 
     // MARK: - Command Mode & Transforms
 
-    public func rewriteSelection(
+    func rewriteSelection(
         instruction: String,
         selection: String,
         vocabularyHint: String,
@@ -122,21 +122,6 @@ public final class AnthropicPolisher: @unchecked Sendable {
         )
     }
 
-    public func verifyAnthropicKey(apiKey: String, model: String = "claude-haiku-5-5") async throws {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else {
-            throw CloudError(code: "unauthorized", message: "Anthropic API key is empty.", retryable: false)
-        }
-        resetAnthropicCircuitBreaker()
-        _ = try await callAnthropic(
-            system: "Reply with OK.",
-            messages: [("user", "ping")],
-            maxTokens: 8,
-            apiKey: key,
-            model: model
-        )
-    }
-
     // MARK: - Provider Execution & Failover
 
     private var isAnthropicCircuitOpen: Bool {
@@ -168,13 +153,6 @@ public final class AnthropicPolisher: @unchecked Sendable {
         anthropicDisabledUntil = Date().addingTimeInterval(seconds)
     }
 
-    private func resetAnthropicCircuitBreaker() {
-        lock.lock()
-        defer { lock.unlock() }
-        anthropicDisabledUntil = nil
-        modelFallbackMap.removeAll()
-    }
-
     private func isModelNotFoundError(_ error: Error) -> Bool {
         guard let cloud = error as? CloudError else { return false }
         let lower = cloud.message.lowercased()
@@ -203,6 +181,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
         openAIKey: String,
         openAIModel: String
     ) async throws -> PolishOutput {
+        try Task.checkCancellation()
         let ant = anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -224,6 +203,8 @@ public final class AnthropicPolisher: @unchecked Sendable {
                     reasoningEffort: effort
                 )
             } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
                 if isModelNotFoundError(error) && groqModel == "qwen/qwen3.8-27b" {
                     recordAnthropicModelFallback(from: "qwen/qwen3.8-27b", to: "openai/gpt-oss-20b")
                     if let fallbackOut = try? await callOpenAICompatible(
@@ -240,6 +221,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
                         return fallbackOut
                     }
                 }
+                try Task.checkCancellation()
                 // Fall through to Anthropic / OpenAI on Groq error.
             }
         }
@@ -255,6 +237,8 @@ public final class AnthropicPolisher: @unchecked Sendable {
                     model: resolvedModel
                 )
             } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
                 if isModelNotFoundError(error) && resolvedModel == "claude-haiku-5-5" {
                     recordAnthropicModelFallback(from: "claude-haiku-5-5", to: "claude-haiku-4-5")
                     do {
@@ -266,6 +250,8 @@ public final class AnthropicPolisher: @unchecked Sendable {
                             model: "claude-haiku-4-5"
                         )
                     } catch let retryError {
+                        try Task.checkCancellation()
+                        if retryError is CancellationError { throw retryError }
                         if shouldTripCircuitBreaker(for: retryError) {
                             tripAnthropicCircuitBreaker()
                         }
@@ -322,8 +308,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
             )
         } catch {
             let fallback: String? = switch resolvedModel {
-            case "gpt-6-luna": "gpt-4.1-nano"
-            case "gpt-6.1-terra": "gpt-4.1"
+            case "gpt-6.1-terra": "gpt-6-luna"
             default: nil
             }
             guard let fallback, isModelNotFoundError(error) else {
@@ -377,8 +362,12 @@ public final class AnthropicPolisher: @unchecked Sendable {
         let started = Date()
         let resp: HTTPResponse
         do {
+            try Task.checkCancellation()
             resp = try await transport.send(request)
+            try Task.checkCancellation()
         } catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
             throw CloudError(code: "network_unreachable", message: "Anthropic unreachable: \(error.localizedDescription)", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
@@ -438,8 +427,12 @@ public final class AnthropicPolisher: @unchecked Sendable {
         let started = Date()
         let resp: HTTPResponse
         do {
+            try Task.checkCancellation()
             resp = try await transport.send(request)
+            try Task.checkCancellation()
         } catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
             throw CloudError(code: "network_unreachable", message: "\(provider) polish unreachable: \(error.localizedDescription)", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))

@@ -3,6 +3,12 @@
 !/.gitignore
 !/README.md
 !/AGENTS.md
+!/.github/
+/.github/*
+!/.github/dependabot.yml
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/verify.yml
 !/PLAN.md
 !/contracts/
 !/docs/
@@ -20,12 +26,19 @@ data/
 *.sqlite3
 recordings/
 benchmarks-local/
+# Keep local credentials and voice recordings out of Git.
+.env
+.env.*
+*.wav
+*.m4a
+*.caf
+*.aac
+*.mp3
 *.log
 # Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
 spikes/**/probe.wav
 spikes/**/spike-log.txt
-# Raw/intermediate real-voice recordings — the canonical committed copy is
-# daemon/tests/fixtures/audio/*.wav; these are scratch duplicates.
+# Local real-voice benchmark recordings.
 bench/real-voice/
 bench/real-voice-wav/
 # Model weights, wherever they appear.

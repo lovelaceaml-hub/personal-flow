@@ -74,23 +74,12 @@ public struct ErrorCode: RawRepresentable, Codable, Sendable, Equatable, Hashabl
     /// gap between the plan and the frozen contract — NOT silently resolved.
     public static let invalidResponse = ErrorCode("invalid_response")
 
-    /// Every code docs/CONTRACTS.md lists, in taxonomy order. Test-facing.
-    public static let contractCodes: [ErrorCode] = [
-        .invalidRequest, .requestConflict, .unsupportedAudio, .audioCorrupt, .audioTooLong,
-        .microphoneDenied, .accessibilityDenied, .keyboardFullAccessOff, .appGroupUnavailable,
-        .daemonUnreachable, .modelMissing, .ffmpegMissing, .asrFailure, .polishFailed,
-        .polishTimeout, .workerCrashed, .outOfMemory, .busyTimeout,
-        .cancelled, .staleRequest, .queueExpired, .sessionDead, .networkUnreachable,
-        .secureInputActive, .pasteboardChanged, .commandRejected, .noSelection,
-        .unauthorized, .pairingExpired, .profileExpiring, .profileExpired, .installFailed
-    ]
 }
 
-/// What the Mac app shows and acts on. Built either from an `APIError` off the wire or
-/// locally (permission refused, daemon unreachable, hard timeout).
+/// A failure the Mac app can display and act on.
 public struct DictationError: Error, Equatable, Sendable {
     public let code: ErrorCode
-    /// One plain sentence for Anthony. NEVER logged — a daemon message can quote his words.
+    /// User-visible message. Do not log it because it can contain dictated text.
     public let message: String
     public let requestID: UUID?
     public let retryable: Bool
@@ -103,16 +92,6 @@ public struct DictationError: Error, Equatable, Sendable {
         self.requestID = requestID
         self.retryable = retryable
         self.userAction = userAction
-    }
-
-    public init(_ api: APIError, requestID fallbackRequestID: UUID? = nil) {
-        self.init(
-            code: api.code,
-            message: api.message,
-            requestID: api.requestID ?? fallbackRequestID,
-            retryable: api.retryable,
-            userAction: api.userAction
-        )
     }
 
     // MARK: Locally generated failures

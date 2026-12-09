@@ -7,10 +7,12 @@ final class HotkeyManager {
     enum Action {
         case dictateDown
         case dictateUp
+        case dictateChord
         case cancel
         case pasteLast
         case commandDown
         case commandUp
+        case commandChord
     }
 
     var onAction: ((Action, Timestamp) -> Void)?
@@ -168,8 +170,17 @@ final class HotkeyManager {
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
 
         switch type {
+        case .keyDown where PersonalFlowInputEvent.isSynthetic(event):
+            return
+
         case .keyDown where keyCode == bindings.cancelKeyCode:
+            pasteLastDetector.interrupt()
             onAction?(.cancel, now)
+
+        case .keyDown:
+            pasteLastDetector.interrupt()
+            if dictateKeyDown { onAction?(.dictateChord, now) }
+            if commandKeyDown { onAction?(.commandChord, now) }
 
         case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode) || (bindings.dictate == .fnGlobe && keyCode == 0):
             let down = isFlagHeld(bindings.dictate, in: event.flags.rawValue)
@@ -195,5 +206,19 @@ final class HotkeyManager {
         } else if pasteLastDetector.keyUp(at: now) {
             onAction?(.pasteLast, now)
         }
+    }
+}
+
+
+enum PersonalFlowInputEvent {
+    private static let marker: Int64 = 0x50464C4F57
+
+    static func post(_ event: CGEvent) {
+        event.setIntegerValueField(.eventSourceUserData, value: marker)
+        event.post(tap: .cghidEventTap)
+    }
+
+    static func isSynthetic(_ event: CGEvent) -> Bool {
+        event.getIntegerValueField(.eventSourceUserData) == marker
     }
 }

@@ -1,5 +1,7 @@
 # Personal Flow — quality-parity relaunch plan
 
+Historical record. Current release steps are in the [release checklist](CHECKLISTS.md).
+
 - **Status:** Planning complete and independently reviewed; implementation not started.
 - **Owner:** Anthony.
 - **Implementation lane:** Codex only, one fresh Codex task per section.

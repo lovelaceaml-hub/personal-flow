@@ -1,5 +1,9 @@
 # Phase 0A results — Python lane (venv, models, benchmarks)
 
+Historical record. The daemon, HTTP fixtures, and associated tooling are retired.
+
+> Historical measurements from the retired daemon and MLX pipeline. The original benchmark scripts are available in Git history.
+
 Date: 2026-07-29. Machine: M1 Pro, 16 GB RAM, macOS 26.5.2. All numbers measured on this machine; nothing estimated.
 
 ## Verdict: every gate PASSED
@@ -93,7 +97,9 @@ Also: **psutil RSS does not see Metal unified memory** (a process holding a 1.3 
 
 - Pin loading rule: neither `parakeet_mlx.from_pretrained` nor `mlx_lm.load` accepts a revision — always resolve `snapshot_download(repo, revision=sha)` first (offline-resolves from cache) and load from that path. `daemon/app/models.py` documents this.
 
-## Fixtures (bench/synthetic/, all SYNTHETIC-labeled, regenerate with bench/make-synthetic-fixtures.sh)
+## Synthetic fixtures
+
+Run `bash bench/make-synthetic-fixtures.sh` to recreate the benchmark audio in `bench/synthetic/`. The durations below are from the original run.
 
 short 2.58 s WAV (+ AAC .m4a twin), medium 10.55 s (fillers + self-correction), long 40.63 s, silence 2.0 s, corrupt/truncated WAV. 16 kHz mono PCM16. Parakeet transcripts cached in `SYNTHETIC-transcripts.json` (input to the polish bench).
 

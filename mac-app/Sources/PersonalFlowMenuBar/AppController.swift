@@ -46,8 +46,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var capturedCommandSelection: String?
     private var loginItemMessage: String?
 
-    override init() {
-        let db = (try? FlowDatabase.defaultDatabase()) ?? (try! FlowDatabase(rootDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("pf-fallback")))
+    init(database db: FlowDatabase) {
         self.database = db
         self.coordinator = DictationCoordinator(database: db, vault: vault)
         let savedBindings: HotkeyBindings = {
@@ -69,7 +68,6 @@ final class AppController: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = try? store.prepareDirectories()
         importPendingKeysIfPresent()
-        store.pruneOlderThan(hours: 24)
         try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
 
@@ -174,6 +172,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             send(.hotkeyDown(at: timestamp))
         case .dictateUp:
             send(.hotkeyUp(at: timestamp))
+        case .dictateChord:
+            send(.triggerUsedInShortcut)
         case .cancel:
             send(.escPressed(at: timestamp))
             sendCommand(.escPressed(at: timestamp))
@@ -189,6 +189,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             sendCommand(.keyDown(at: timestamp))
         case .commandUp:
             sendCommand(.keyUp(at: timestamp))
+        case .commandChord:
+            sendCommand(.triggerUsedInShortcut)
         }
     }
 
@@ -435,22 +437,25 @@ final class AppController: NSObject, NSApplicationDelegate {
                     saveToNotes: saveToNotes,
                     activeStreamer: streamer
                 )
+                if let recording = res.item.audioRelPath {
+                    self.store.removeCaptureCopy(
+                        requestID, persistedAt: self.database.recordingsDirectory.appendingPathComponent(recording)
+                    )
+                }
                 let response = PersonalFlowCore.DictateResponse(
                     requestID: requestID,
                     text: res.text,
                     rawText: res.rawText,
-                    polished: res.polished,
-                    polishSkippedReason: res.item.polishSkippedReason.flatMap(PolishSkippedReason.init(rawValue:)),
-                    asrModel: res.item.asrModel ?? "gpt-4o-transcribe",
-                    polishModel: res.item.polishModel,
-                    timingsMS: .init(queueWait: 0, asr: res.item.asrMS, vocab: 0, polish: res.item.polishMS, total: res.item.asrMS + res.item.polishMS),
-                    historyID: 0
+                    polished: res.polished
                 )
                 guard !Task.isCancelled else { return }
-                self.hubModel.reloadAll()
                 self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
+                self.hubModel.reloadAll()
             } catch is CancellationError {
-                return
+                guard !Task.isCancelled else { return }
+                let error = DictationError(code: .cancelled, message: "Dictation was cancelled.",
+                                           requestID: requestID, retryable: false, userAction: "")
+                self.send(.requestFailed(requestID: requestID, error: error, at: self.now()))
             } catch let err as CloudError {
                 guard !Task.isCancelled else { return }
                 self.hubModel.reloadAll()
@@ -531,7 +536,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             capturedCommandSelection = nil
             recorder.discard(requestID: requestID)
             store.delete(requestID)
-            pill.hide()
 
         case .rememberOriginal:
             break
@@ -551,7 +555,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 switch refusal {
                 case .secureInputActive: msg = "Secure input active — copied rewrite to clipboard."
                 case .applicationChanged: msg = "App changed — copied rewrite to clipboard."
-                case .selectionChanged: msg = "Selection changed — copied rewrite to clipboard."
+                case .selectionChanged: msg = "Selection could not be verified. Rewrite copied to clipboard."
                 case .noFrontmostApplication: msg = "Copied rewrite to clipboard."
                 }
                 pill.showToast(msg, isError: true, duration: 3.0)
@@ -624,7 +628,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func submitCommand(_ requestID: UUID, selection: String) {
+    private func submitCommand(_ requestID: UUID, selection: String, transform: TransformSpec? = nil) {
         commandInFlight?.cancel()
         let audioURL = store.url(for: requestID)
         let streamer = activeCommandStreamer
@@ -634,8 +638,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             do {
                 let res = try await coordinator.processCommand(
                     requestID: requestID.uuidString.lowercased(),
-                    audioURL: audioURL,
+                    audioURL: transform == nil ? audioURL : nil,
                     selectionText: selection,
+                    transform: transform,
                     context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? ""),
                     activeStreamer: streamer
                 )
@@ -645,19 +650,17 @@ final class AppController: NSObject, NSApplicationDelegate {
                     let resp = CommandResponse(
                         requestID: requestID,
                         rewrittenText: res.rewrittenText,
-                        instructionText: res.item.rawText,
-                        unchanged: res.unchanged,
-                        model: res.item.polishModel ?? "claude-sonnet-5-5",
-                        command: .init(slug: "adhoc", name: "Voice Edit"),
-                        timingsMS: .init(queueWait: 0, asr: res.item.asrMS, vocab: 0, command: res.item.polishMS, total: res.item.asrMS + res.item.polishMS),
-                        historyID: 0
+                        unchanged: res.unchanged
                     )
                     self.sendCommand(.responseReceived(requestID: requestID, response: resp, at: self.now()))
                 } else {
                     self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .commandRejected, message: res.verdict.message ?? "Rewrite rejected", requestID: requestID, retryable: false, userAction: ""), at: self.now()))
                 }
             } catch is CancellationError {
-                return
+                guard !Task.isCancelled else { return }
+                let error = DictationError(code: .cancelled, message: "Voice edit was cancelled.",
+                                           requestID: requestID, retryable: false, userAction: "")
+                self.sendCommand(.requestFailed(requestID: requestID, error: error, at: self.now()))
             } catch {
                 guard !Task.isCancelled else { return }
                 self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: requestID, retryable: true, userAction: ""), at: self.now()))
@@ -666,43 +669,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func runSavedTransformFromPill(_ spec: TransformSpec) {
-        guard let reqID = commandMachine.currentRequestID,
-              let selection = capturedCommandSelection else { return }
-        recorder.discard(requestID: reqID)
+        guard case .recording(let requestID, let selection) = commandMachine.state else { return }
+        sendCommand(.savedTransformChosen(requestID: requestID))
+        recorder.discard(requestID: requestID)
+        activeCommandStreamer?.cancel()
+        activeCommandStreamer = nil
+        commandMaxDurationWork?.cancel()
         stopPillMeter()
         pill.showProcessing("Running \(spec.name)…")
-        commandInFlight?.cancel()
-        commandInFlight = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let res = try await coordinator.processCommand(
-                    requestID: reqID.uuidString.lowercased(),
-                    selectionText: selection,
-                    transform: spec,
-                    context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? "")
-                )
-                guard !Task.isCancelled else { return }
-                self.hubModel.reloadAll()
-                if res.verdict.ok {
-                    let resp = CommandResponse(
-                        requestID: reqID,
-                        rewrittenText: res.rewrittenText,
-                        instructionText: spec.instruction,
-                        unchanged: res.unchanged,
-                        model: res.item.polishModel ?? "claude-sonnet-5-5",
-                        command: .init(slug: spec.id, name: spec.name),
-                        timingsMS: .init(queueWait: 0, asr: 0, vocab: 0, command: res.item.polishMS, total: res.item.polishMS),
-                        historyID: 0
-                    )
-                    self.sendCommand(.responseReceived(requestID: reqID, response: resp, at: self.now()))
-                } else {
-                    self.sendCommand(.requestFailed(requestID: reqID, error: DictationError(code: .commandRejected, message: res.verdict.message ?? "Transform rejected", requestID: reqID, retryable: false, userAction: ""), at: self.now()))
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                self.sendCommand(.requestFailed(requestID: reqID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: reqID, retryable: true, userAction: ""), at: self.now()))
-            }
-        }
+        submitCommand(requestID, selection: selection, transform: spec)
     }
 
     // MARK: - Pill Metering & Timers

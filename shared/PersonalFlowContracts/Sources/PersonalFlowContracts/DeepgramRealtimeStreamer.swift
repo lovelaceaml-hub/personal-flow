@@ -2,7 +2,7 @@ import Foundation
 
 /// Streams 16 kHz mono PCM16 audio over Deepgram's Nova-3 WebSocket (`/v1/listen`)
 /// for sub-300 ms live captions and post-release transcription.
-public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
+actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private let apiKey: String
     private let model: String
     private let vocabularyHint: String
@@ -27,7 +27,7 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private var currentInterim: String = ""
     private var terminalError: CloudError?
 
-    public init(
+    init(
         apiKey: String,
         model: String = "nova-3",
         vocabularyHint: String = "",
@@ -47,7 +47,7 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     }
 
     /// Thread-safe, ordered entry point for audio-tap callbacks.
-    public nonisolated func enqueuePCM16_16kHz(_ data: Data) {
+    nonisolated func enqueuePCM16_16kHz(_ data: Data) {
         guard !data.isEmpty else { return }
         switch chunkContinuation.yield(data) {
         case .enqueued:
@@ -60,7 +60,7 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
     }
 
-    public func start() async {
+    func start() async {
         guard !isClosed, connection == nil else { return }
         guard !apiKey.isEmpty else {
             terminalError = CloudError(code: "unauthorized", message: "Deepgram API key is empty.", retryable: false)
@@ -107,7 +107,7 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// the end of the stream, this throws `stream_incomplete`, and the caller transcribes the saved
     /// WAV instead. One deadline covers draining audio, the end-of-stream handshake and the final
     /// Metadata, so the timeout is a real bound on the whole call.
-    public func finish(timeoutSeconds: TimeInterval = 4.0) async throws -> TranscriptionResult {
+    func finish(timeoutSeconds: TimeInterval = 4.0) async throws -> TranscriptionResult {
         let started = Date()
         let deadline = started.addingTimeInterval(timeoutSeconds)
         finishRequested = true
@@ -179,7 +179,7 @@ public actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         CloudError(code: "stream_incomplete", message: message, retryable: true)
     }
 
-    public nonisolated func cancel() {
+    nonisolated func cancel() {
         Task { await self.closeInternal() }
     }
 

@@ -1,5 +1,7 @@
 # Hosting Decision
 
+Historical record. The daemon, HTTP fixtures, and associated tooling are retired.
+
 ## Status
 
 - **Decision:** Approved for local deployment only

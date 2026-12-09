@@ -17,9 +17,9 @@
 	<key>CFBundleDisplayName</key>
 	<string>Personal Flow</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<!-- Phase 3B: the keyboard records on its own now, so the purpose string has to be in
 	     the EXTENSION's Info.plist. The container app's copy does not cover it — a binary
 	     that asks for the microphone without one of these is terminated, not denied. -->

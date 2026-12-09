@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+@testable import KeyboardCore
+
+struct SwipeDecoderTests {
+    private var centers: [CGPoint] {
+        let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+        let insets = [0.0, 0.5, 1.4]
+        return "abcdefghijklmnopqrstuvwxyz".map { letter in
+            for (row, letters) in rows.enumerated() {
+                if let index = letters.firstIndex(of: letter) {
+                    let column = letters.distance(from: letters.startIndex, to: index)
+                    return CGPoint(x: Double(column) + insets[row], y: Double(row))
+                }
+            }
+            preconditionFailure("Missing center")
+        }
+    }
+
+    private func path(_ word: String, offset: Double = 0) -> [CGPoint] {
+        word.utf8.enumerated().map { index, letter in
+            let center = centers[Int(letter - 97)]
+            let direction = index.isMultiple(of: 2) ? 1.0 : -1.0
+            return CGPoint(x: center.x + offset * direction, y: center.y - offset * direction)
+        }
+    }
+
+    @Test func ranksCommonWordsFromBundledLexicon() {
+        for word in ["hello", "swift", "keyboard", "today", "message", "quick", "love", "thank"] {
+            let result = SwipeDecoder.english.candidates(for: path(word), centers: centers)
+            #expect(result.first?.word == word, "Expected \(word), got \(result.map(\.word))")
+            #expect(SwipeDecoder.shouldInsert(result))
+        }
+    }
+
+    @Test func ranksNearbyThumbTraces() {
+        for word in ["hello", "keyboard", "today", "message", "quick", "love"] {
+            let result = SwipeDecoder.english.candidates(for: path(word, offset: 0.16), centers: centers)
+            #expect(result.first?.word == word, "Expected \(word), got \(result.map(\.word))")
+        }
+    }
+
+    @Test func choosesContractionsAndDoubleLettersFromOnePass() {
+        let decoder = SwipeDecoder(words: [("can't", 6), ("better", 6)])
+        #expect(decoder.candidates(for: path("cant"), centers: centers).first?.word == "can't")
+        #expect(decoder.candidates(for: path("beter"), centers: centers).first?.word == "better")
+    }
+
+    @Test func retainsPersonalSpellingWithoutCandidateDuplicates() {
+        let decoder = SwipeDecoder(words: [("personalflow", 3)])
+        let result = decoder.candidates(for: path("personalflow"), centers: centers,
+                                        personalWords: ["PersonalFlow", "Ignored phrase", "PersonalFlow"])
+        #expect(result.map(\.word) == ["PersonalFlow"])
+    }
+
+    @Test func rejectsTapAndUnrelatedGeometry() {
+        let decoder = SwipeDecoder(words: [("hello", 6), ("help", 6)])
+        #expect(decoder.candidates(for: path("hh"), centers: centers).isEmpty)
+        #expect(decoder.candidates(for: path("qxobza"), centers: centers).isEmpty)
+        #expect(decoder.candidates(for: path("hello"), centers: []).isEmpty)
+    }
+
+    @Test func ambiguousNoisyTraceWaitsForSelection() {
+        let candidates = [SwipeDecoder.Candidate(word: "car", score: 0.53),
+                          SwipeDecoder.Candidate(word: "carry", score: 0.55)]
+        #expect(!SwipeDecoder.shouldInsert(candidates))
+        #expect(!SwipeDecoder.shouldInsert([]))
+    }
+}

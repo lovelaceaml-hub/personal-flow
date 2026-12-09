@@ -6,11 +6,11 @@ import Foundation
 /// (`spikes/keyboardkit-license/VERDICT.md`): no third-party keyboard dependency, so the
 /// layout is ours. Pure data with no UIKit import, which is what makes it testable on the
 /// Mac with `swift test` — no simulator needed.
-public enum KeyboardPlane: String, Sendable, CaseIterable {
+enum KeyboardPlane: String, Sendable, CaseIterable {
     case letters, numbers, symbols
 }
 
-public enum Key: Sendable, Equatable {
+enum Key: Sendable, Equatable {
     case character(String)
     case shift
     case backspace
@@ -23,7 +23,7 @@ public enum Key: Sendable, Equatable {
     case globe
 
     /// Width relative to a single letter key. Used by the view to lay a row out.
-    public var relativeWidth: Double {
+    var relativeWidth: Double {
         switch self {
         case .character: return 1
         case .shift, .backspace: return 1.5
@@ -33,24 +33,12 @@ public enum Key: Sendable, Equatable {
         case .globe: return 1.25
         }
     }
-
-    public var accessibilityLabel: String {
-        switch self {
-        case .character(let text): return text
-        case .shift: return "Shift"
-        case .backspace: return "Backspace"
-        case .plane(_, let label): return label
-        case .space: return "Space"
-        case .return(let label): return label.capitalized
-        case .globe: return "Next keyboard"
-        }
-    }
 }
 
-public struct KeyboardLayout: Sendable {
-    public let rows: [[Key]]
+struct KeyboardLayout: Sendable {
+    let rows: [[Key]]
 
-    public static func layout(
+    static func layout(
         for plane: KeyboardPlane,
         hasGlobeKey: Bool,
         returnLabel: String = "return"
@@ -104,10 +92,10 @@ public struct KeyboardLayout: Sendable {
 }
 
 /// Shift behaves the way iOS users expect: tap for one capital, double-tap to lock.
-public enum ShiftState: Sendable, Equatable {
+enum ShiftState: Sendable, Equatable {
     case off, oneShot, locked
 
-    public mutating func tapped(withinDoubleTapWindow: Bool) {
+    mutating func tapped(withinDoubleTapWindow: Bool) {
         switch self {
         case .off: self = withinDoubleTapWindow ? .locked : .oneShot
         case .oneShot: self = withinDoubleTapWindow ? .locked : .off
@@ -116,9 +104,9 @@ public enum ShiftState: Sendable, Equatable {
     }
 
     /// Called after a character is typed. One-shot shift falls away; a lock persists.
-    public mutating func consumedByCharacter() {
+    mutating func consumedByCharacter() {
         if self == .oneShot { self = .off }
     }
 
-    public var producesUppercase: Bool { self != .off }
+    var producesUppercase: Bool { self != .off }
 }

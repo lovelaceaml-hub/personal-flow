@@ -184,8 +184,8 @@ final class Paster {
            let up = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: false) {
             down.flags = .maskCommand
             up.flags = .maskCommand
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+            PersonalFlowInputEvent.post(down)
+            PersonalFlowInputEvent.post(up)
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 80_000_000)
@@ -312,7 +312,7 @@ final class Paster {
               let up = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: false) else { return }
         down.flags = .maskCommand
         up.flags = .maskCommand
-        down.post(tap: .cghidEventTap)
-        up.post(tap: .cghidEventTap)
+        PersonalFlowInputEvent.post(down)
+        PersonalFlowInputEvent.post(up)
     }
 }

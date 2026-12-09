@@ -1,4 +1,6 @@
 import Foundation
+import os
+import SQLite3
 import Testing
 @testable import PersonalFlowContracts
 
@@ -27,6 +29,82 @@ private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Senda
 
 @Suite("PersonalFlow v2 Shared Engine")
 struct V2EngineTests {
+
+    @Test("OpenAI file transcription uses its current model and multipart language field")
+    func fileTranscriptionRequest() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        try Data([1, 2, 3, 4]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let transport = MockCloudHTTPTransport { request in
+            let body = String(decoding: try #require(request.httpBody), as: UTF8.self)
+            #expect(body.contains("name=\"model\"\r\n\r\ngpt-transcribe"))
+            #expect(body.contains("name=\"languages[]\"\r\n\r\nen"))
+            #expect(!body.contains("name=\"language\""))
+            #expect(!body.contains("name=\"response_format\""))
+            return HTTPResponse(statusCode: 200, data: Data(#"{"text":"A synthetic transcript.","languages":[{"code":"en"}]}"#.utf8))
+        }
+        let config = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test","openAIASRModel":"gpt-4o-transcribe"}"#.utf8))
+        #expect(config.openAIASRModel == "gpt-4o-transcribe")
+        let result = try await OpenAITranscriber(transport: transport).transcribeWithConfig(audioURL: file, config: config)
+        #expect(result.model == "gpt-transcribe")
+        #expect(result.text == "A synthetic transcript.")
+    }
+
+    @Test("A cancelled Groq transcription never tries OpenAI")
+    func cancelledTranscriptionDoesNotFailOver() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        try Data([1, 2, 3, 4]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let transport = MockCloudHTTPTransport { request in
+            #expect(request.url?.host == "api.groq.com")
+            throw CancellationError()
+        }
+        await #expect(throws: CancellationError.self) {
+            try await OpenAITranscriber(transport: transport).transcribeWithConfig(
+                audioURL: file, config: CloudConfig(openAIKey: "test", groqKey: "test")
+            )
+        }
+    }
+
+    @Test("A Groq outage falls back to OpenAI for a saved recording")
+    func groqTranscriptionFailover() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+        try Data([1, 2, 3, 4]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let hosts = OSAllocatedUnfairLock(initialState: [String]())
+        let transport = MockCloudHTTPTransport { request in
+            let host = try #require(request.url?.host)
+            hosts.withLock { $0.append(host) }
+            if host == "api.groq.com" {
+                return HTTPResponse(statusCode: 503, data: Data())
+            }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"text":"Fallback transcript."}"#.utf8))
+        }
+        let result = try await OpenAITranscriber(transport: transport).transcribeWithConfig(
+            audioURL: file, config: CloudConfig(openAIKey: "test", groqKey: "test")
+        )
+        #expect(hosts.withLock { $0 } == ["api.groq.com", "api.openai.com"])
+        #expect(result.text == "Fallback transcript.")
+    }
+
+    @Test("An unavailable OpenAI command model retries on a supported model")
+    func openAICommandFallback() async throws {
+        let transport = MockCloudHTTPTransport { request in
+            let body = try #require(request.httpBody)
+            let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            if fields["model"] as? String == "gpt-6.1-terra" {
+                return HTTPResponse(statusCode: 404, data: Data())
+            }
+            #expect(fields["model"] as? String == "gpt-6-luna")
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"A shorter version."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let config = CloudConfig(openAIKey: "test")
+        let output = try await AnthropicPolisher(transport: transport).rewriteSelection(
+            instruction: "Make this shorter", selection: "This is a longer version.", vocabularyHint: "", config: config
+        )
+        #expect(output.model == "gpt-6-luna")
+    }
 
     @Test("Vocabulary respects boundaries, possessives, and deliberate casing")
     func vocabularyBoundariesAndCasing() {
@@ -226,6 +304,161 @@ struct V2EngineTests {
         #expect(res.text == "Hello team, let us ship this feature today.")
         #expect(res.usedFallbackProvider)
         #expect(db.listNotes().count == 1)
+    }
+
+    @Test("Cancelling while polishing keeps dictation out of Quick Notes")
+    func cancelWhilePolishing() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
+        try vault.saveConfig(CloudConfig(openAIKey: "test"))
+        let recording = root.appendingPathComponent("synthetic.wav")
+        try Data("RIFFdemo".utf8).write(to: recording)
+
+        let transport = MockCloudHTTPTransport { request in
+            if request.url?.path == "/v1/audio/transcriptions" {
+                return HTTPResponse(statusCode: 200, data: Data(#"{"text":"um hello team let us ship this feature today"}"#.utf8))
+            }
+            #expect(request.url?.path == "/v1/chat/completions")
+            throw CancellationError()
+        }
+        let coordinator = DictationCoordinator(database: database, vault: vault, transport: transport)
+        let requestID = UUID().uuidString
+        await #expect(throws: CancellationError.self) {
+            try await coordinator.processRecording(
+                requestID: requestID, audioURL: recording, source: .macDictation,
+                durationMS: 2500, saveToNotes: true
+            )
+        }
+        #expect(database.historyItem(id: requestID)?.state == .cancelled)
+        #expect(database.historyItem(id: requestID)?.deliveredText == "")
+        #expect(database.listNotes().isEmpty)
+    }
+
+    @Test("A completed Deepgram stream does not upload its recording to OpenAI")
+    func deepgramSuccessHasNoSecondaryTranscription() async throws {
+        final class FinishedStream: RealtimeTranscriptionStreamer {
+            func start() async {}
+            func enqueuePCM16_16kHz(_ data: Data) {}
+            func finish(timeoutSeconds: TimeInterval) async throws -> TranscriptionResult {
+                TranscriptionResult(text: "Hello.", model: "deepgram-nova-3+realtime", durationMS: 75)
+            }
+            func cancel() {}
+        }
+
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
+        try vault.saveConfig(CloudConfig(openAIKey: "test"))
+        let recording = root.appendingPathComponent("synthetic.wav")
+        try Data("RIFFdemo".utf8).write(to: recording)
+        let transport = MockCloudHTTPTransport { request in
+            #expect(request.url?.path != "/v1/audio/transcriptions")
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hello."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let coordinator = DictationCoordinator(database: database, vault: vault, transport: transport)
+        let result = try await coordinator.processRecording(
+            audioURL: recording, source: .macDictation, durationMS: 2500, activeStreamer: FinishedStream()
+        )
+        #expect(result.item.asrModel == "deepgram-nova-3+realtime")
+    }
+
+    @Test("A finishing retry cannot restore deleted history or create a note")
+    func finishingRetryRespectsDeletion() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let worker = try FlowDatabase(rootDirectory: root)
+        let editor = try FlowDatabase(rootDirectory: root)
+        var item = HistoryItem(id: "recording", source: .macNote, state: .failedRetryable, audioRelPath: "test.wav")
+        try worker.savePipelineHistory(item)
+        try editor.softDeleteHistory(id: item.id)
+
+        item.state = .savedToNotes
+        item.deliveredText = "Discarded text"
+        let note = QuickNote(id: item.id, title: "Discarded", body: item.deliveredText)
+        #expect(throws: CancellationError.self) { try worker.savePipelineHistory(item, note: note) }
+        #expect(worker.historyItem(id: item.id)?.deletedAt != nil)
+        #expect(worker.historyItem(id: item.id)?.audioRelPath == nil)
+        #expect(worker.listNotes().isEmpty)
+    }
+
+    @Test("A failed note insert rolls back the history save")
+    func quickNoteCommitIsAtomic() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        try #require(sqlite3_open(database.databaseURL.path, &connection) == SQLITE_OK)
+        let trigger = """
+            CREATE TRIGGER block_note BEFORE INSERT ON quick_notes
+            BEGIN SELECT RAISE(ABORT, 'test write failure'); END;
+            """
+        try #require(sqlite3_exec(connection, trigger, nil, nil, nil) == SQLITE_OK)
+
+        var item = HistoryItem(id: "recording", source: .macNote, state: .polishing)
+        try database.savePipelineHistory(item)
+        item.state = .savedToNotes
+        item.deliveredText = "Synthetic note"
+        let note = QuickNote(id: item.id, title: "Synthetic", body: item.deliveredText)
+
+        #expect(throws: FlowDatabaseError.self) { try database.savePipelineHistory(item, note: note) }
+        #expect(database.historyItem(id: item.id)?.state == .polishing)
+        #expect(database.historyItem(id: item.id)?.deliveredText == "")
+        #expect(database.listNotes().isEmpty)
+    }
+
+    @Test("Sync imports retain an edit made after the remote snapshot")
+    func staleSyncRowsNeverReplaceLocalChanges() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        let older = Date(timeIntervalSince1970: 100)
+        let newer = older.addingTimeInterval(1)
+        let remote = VocabEntry(id: "vocab", wrong: "heard", correct: "old", updatedAt: older)
+        let local = VocabEntry(id: remote.id, wrong: remote.wrong, correct: "new", updatedAt: newer)
+        try database.upsertVocabulary(local)
+        try database.upsertVocabulary(remote, onlyIfNewer: true)
+        #expect(database.listVocabulary().first(where: { $0.id == remote.id })?.correct == "new")
+
+        let remoteNote = QuickNote(id: "note", title: "Old", body: "Old", updatedAt: older)
+        let deleted = QuickNote(id: remoteNote.id, title: "Local", body: "", updatedAt: newer, deletedAt: newer)
+        try database.upsertNote(deleted)
+        try database.upsertNote(remoteNote, onlyIfNewer: true)
+        #expect(database.listNotes().isEmpty)
+    }
+
+    @Test("An unchanged vault round-trip compares equal at stored timestamp precision")
+    func unchangedVaultDoesNotNeedUpload() throws {
+        let timestamp = Date(timeIntervalSince1970: 1_800_000_000.1234567)
+        let snapshot = SyncSnapshot(notes: [QuickNote(title: "Example", body: "Text", updatedAt: timestamp)])
+        let key = EncryptedGistSync.generateAESKeyBase64()
+        let envelope = try EncryptedGistSync.encrypt(snapshot, keyBase64: key)
+        let remote = try EncryptedGistSync.decrypt(envelope, keyBase64: key)
+        #expect(snapshot.contentEquals(remote))
+        var edited = snapshot
+        edited.notes[0].body = "Changed"
+        #expect(!edited.contentEquals(remote))
+    }
+
+    @Test("Retention preserves an older recording during a fresh retry")
+    func activeRetrySurvivesRetention() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let worker = try FlowDatabase(rootDirectory: root)
+        let housekeeper = try FlowDatabase(rootDirectory: root)
+        let recording = worker.recordingsDirectory.appendingPathComponent("retry.wav")
+        try Data("RIFFdemo".utf8).write(to: recording)
+        let item = HistoryItem(
+            id: "retry", source: .macDictation, state: .transcribing, audioRelPath: "retry.wav",
+            createdAt: Date().addingTimeInterval(-45 * 86400), updatedAt: Date()
+        )
+        try worker.savePipelineHistory(item)
+        try housekeeper.runRetentionSweep()
+        #expect(worker.historyItem(id: item.id)?.state == .transcribing)
+        #expect(FileManager.default.fileExists(atPath: recording.path))
     }
 
     @Test("PCMResampler upsamples 16kHz Int16 mono to 24kHz cleanly")

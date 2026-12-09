@@ -55,21 +55,20 @@ struct RecordingStoreTests {
         store.delete(id) // deleting something already gone is not worth reporting
     }
 
-    @Test("failed audio is swept once it is older than the TTL, and fresh audio is kept")
-    func prune() throws {
+    @Test("cleanup preserves database-owned audio and removes a distinct capture copy")
+    func removesOnlyDuplicateCapture() throws {
         let store = try temporaryStore()
         defer { try? FileManager.default.removeItem(at: store.root) }
+        let requestID = UUID()
+        let capture = store.url(for: requestID)
+        try Data("RIFF".utf8).write(to: capture)
+        store.removeCaptureCopy(requestID, persistedAt: capture)
+        #expect(store.exists(requestID))
 
-        let old = UUID(), fresh = UUID()
-        try Data("old".utf8).write(to: store.url(for: old))
-        try Data("new".utf8).write(to: store.url(for: fresh))
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date().addingTimeInterval(-48 * 3600)],
-            ofItemAtPath: store.url(for: old).path
-        )
-
-        #expect(store.pruneOlderThan(hours: 24) == 1)
-        #expect(store.exists(old) == false)
-        #expect(store.exists(fresh))
+        let persisted = store.root.appendingPathComponent("persisted.wav")
+        try FileManager.default.copyItem(at: capture, to: persisted)
+        store.removeCaptureCopy(requestID, persistedAt: persisted)
+        #expect(!store.exists(requestID))
+        #expect(try Data(contentsOf: persisted) == Data("RIFF".utf8))
     }
 }

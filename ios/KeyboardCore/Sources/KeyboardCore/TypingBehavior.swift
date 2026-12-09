@@ -21,13 +21,15 @@ public enum TypingBehavior {
     /// `before` is the document text preceding the cursor, which is all a keyboard
     /// extension gets — and it can be `nil` (an empty field) or truncated by the system, so
     /// the rules only ever look at its tail.
-    public static func shouldCapitalizeNext(
+    static func shouldCapitalizeNext(
         before: String?,
         mode: Autocapitalization
     ) -> Bool {
         switch mode {
-        case .none, .words:
+        case .none:
             return false
+        case .words:
+            return before?.last?.isWhitespace ?? true
         case .allCharacters:
             return true
         case .sentences:
@@ -49,14 +51,14 @@ public enum TypingBehavior {
 
     /// iOS's window for the double-space shortcut. Two spaces a minute apart are two
     /// spaces; two spaces in the same breath are a full stop.
-    public static let doubleSpaceWindow: TimeInterval = 1.0
+    static let doubleSpaceWindow: TimeInterval = 1.0
 
     /// Whether this space should become ". " — replacing the space already typed.
     ///
     /// Refused after anything that is not a word: a double space following a full stop, an
     /// existing space, or the start of the field would produce "..", " ." or a leading
     /// stop, all of which are worse than the extra space he asked for.
-    public static func completesSentence(
+    static func completesSentence(
         before: String?,
         secondsSincePreviousSpace: TimeInterval
     ) -> Bool {
@@ -68,15 +70,32 @@ public enum TypingBehavior {
     }
 
     /// Standalone lowercase "i" preceded by whitespace or start of field -> "I" when space/punctuation follows.
-    public static func shouldCapitalizeStandaloneI(before: String?) -> Bool {
+    static func shouldCapitalizeStandaloneI(before: String?) -> Bool {
         guard let before, before.hasSuffix("i") else { return false }
         let prefix = before.dropLast()
         guard let prev = prefix.last else { return true }
         return prev.isWhitespace || prev.isNewline || "([\"'".contains(prev)
     }
 
+    /// Suggestions may replace a word ending at the cursor, with punctuation left intact.
+    static func suggestionWord(before: String?, after: String?) -> String? {
+        func isWordCharacter(_ character: Character) -> Bool {
+            character.isLetter || character == "'" || character == "’"
+        }
+        if let first = after?.first, isWordCharacter(first) || first.isNumber { return nil }
+        guard let before, before.last?.isLetter == true else { return nil }
+        let suffix = before.reversed().prefix(while: isWordCharacter)
+        guard (2...24).contains(suffix.count), suffix.last?.isLetter == true else { return nil }
+        let word = String(suffix.reversed())
+        return word
+    }
+
+    static func suggestionInsertion(_ word: String, after: String) -> String {
+        after.isEmpty ? word + " " : word
+    }
+
     /// Adds a leading space when inserting dictated text right after a word/punctuation without trailing space.
-    public static func smartInsertionText(_ text: String, before: String?, after: String?) -> String {
+    static func smartInsertionText(_ text: String, before: String?, after: String?) -> String {
         var result = text
         if let before, let last = before.last, !last.isWhitespace && !last.isNewline && !"([\"'“".contains(last) {
             if !result.hasPrefix(" ") && !result.hasPrefix("\n") {

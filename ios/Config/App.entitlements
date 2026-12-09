@@ -6,13 +6,7 @@
 	<array>
 		<string>group.com.anthony.personalflow</string>
 	</array>
-	<!-- Phase 3B. The keyboard extension is now the primary dictation client: it records
-	     and uploads on its own, so it needs the device token, and an app-private Keychain
-	     item is invisible to an extension. A shared access group is the supported way to
-	     let two signed binaries of the same team read one credential — the alternative,
-	     a token file in the App Group container, would be protected by nothing but file
-	     permissions. Both targets declare the SAME group; if only one did, the keyboard
-	     would report "not paired" forever with no other symptom. -->
+	<!-- The app and keyboard share provider credentials through this access group. -->
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)com.anthony.personalflow.shared</string>
