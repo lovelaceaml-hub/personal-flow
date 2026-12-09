@@ -22,19 +22,19 @@ struct KeyboardDocumentTests {
         #expect(!original.matches(snapshot(selected: true)))
     }
 
-    @Test func aSwipeCanRejectMovementThatReturnsToTheSameText() {
+    @Test func deferredEditsRejectMovementToAnIdenticalContext() {
         let original = snapshot()
-        #expect(original.matches(snapshot(revision: 2)))
-        #expect(!original.matches(snapshot(revision: 2), requiringRevision: true))
+        #expect(!original.matches(snapshot(revision: 2)))
     }
 
     @Test func projectedInsertionCanBeCheckedAfterTheHostUpdatesItsContext() {
         let original = snapshot(before: nil, after: nil, selected: true)
         let inserted = String(repeating: "text ", count: 12)
-        let projected = original.afterInserting(inserted)
+        let projected = original.afterInserting(inserted, revision: 2)
         #expect(projected.matches(snapshot(revision: 2, before: inserted, after: "")))
-        #expect(!projected.matches(snapshot(id: UUID(), before: inserted, after: "")))
-        #expect(!projected.matches(snapshot(before: inserted + "x", after: "")))
+        #expect(!projected.matches(snapshot(id: UUID(), revision: 2, before: inserted, after: "")))
+        #expect(!projected.matches(snapshot(revision: 3, before: inserted, after: "")))
+        #expect(!projected.matches(snapshot(revision: 2, before: inserted + "x", after: "")))
     }
 
     @Test func suggestionsRespectWordBoundariesAndPreserveTrailingText() {

@@ -580,23 +580,24 @@ public struct KeyboardRootView: View {
     }
 
     private func tapSpace() {
+        guard let target else { return }
         clearUndo()
         swipeResult = nil
-        target?.playClick()
+        target.playClick()
         let now = ProcessInfo.processInfo.systemUptime
-        if TypingBehavior.shouldCapitalizeStandaloneI(before: target?.textBeforeCursor) {
-            target?.deleteBackward()
-            target?.insertText("I")
+        if TypingBehavior.shouldCapitalizeStandaloneI(before: target.textBeforeCursor) {
+            target.deleteBackward()
+            target.insertText("I")
         }
         let document = currentDocument
         if let lastSpace, let document, lastSpace.document.matches(document),
            TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - lastSpace.at) {
-            target?.deleteBackward()
-            target?.insertText(". ")
+            target.deleteBackward()
+            target.insertText(". ")
             self.lastSpace = nil
         } else {
-            target?.insertText(" ")
-            lastSpace = document.map { (now, $0.afterInserting(" ")) }
+            target.insertText(" ")
+            lastSpace = document.map { (now, $0.afterInserting(" ", revision: target.documentRevision)) }
         }
         if plane != .letters { plane = .letters }
         recomputeAutomaticShift()
@@ -728,7 +729,7 @@ public struct KeyboardRootView: View {
 
     private func finishSwipe(_ points: [CGPoint], keys: [String: CGRect], document: KeyboardDocument) {
         guard canUseSwipeResults, target?.allowsSwipeTyping == true,
-              let current = currentDocument, document.matches(current, requiringRevision: true),
+              let current = currentDocument, document.matches(current),
               let first = keys["q"], let second = keys["a"] else { return }
         let width = max(1, first.width + 5)
         let height = max(1, second.midY - first.midY)
@@ -763,7 +764,7 @@ public struct KeyboardRootView: View {
 
     private func chooseSwipeWord(_ word: String) {
         guard var result = swipeResult, let current = currentDocument,
-              result.document.matches(current, requiringRevision: result.insertion.isEmpty) else {
+              result.document.matches(current) else {
             swipeResult = nil
             return
         }
@@ -774,13 +775,14 @@ public struct KeyboardRootView: View {
     }
 
     private func insertSwipeWord(_ word: String, result: inout SwipeResult) {
+        guard let target else { return }
         let insertion = TypingBehavior.smartInsertionText(word, before: result.original.before,
                                                           after: result.original.after)
         clearUndo()
-        target?.playClick()
-        target?.insertText(insertion)
+        target.playClick()
+        target.insertText(insertion)
         result.insertion = insertion
-        result.document = result.original.afterInserting(insertion)
+        result.document = result.original.afterInserting(insertion, revision: target.documentRevision)
         shift.consumedByCharacter()
         recomputeAutomaticShift()
     }
@@ -805,7 +807,7 @@ public struct KeyboardRootView: View {
         // Use Raw deletes the inserted characters, so its replacement carries the same spacing.
         let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after)
         target.insertText(formatted)
-        undoDocument = document.afterInserting(formatted)
+        undoDocument = document.afterInserting(formatted, revision: target.documentRevision)
         dictation.markInserted(text: formatted, rawText: formattedRaw)
         recomputeAutomaticShift()
 

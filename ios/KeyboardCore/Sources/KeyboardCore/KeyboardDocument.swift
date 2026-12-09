@@ -18,13 +18,12 @@ struct KeyboardDocument: Equatable {
         self.hasSelection = hasSelection
     }
 
-    func matches(_ current: KeyboardDocument, requiringRevision: Bool = false) -> Bool {
-        id == current.id && before == current.before && after == current.after
-            && !hasSelection && !current.hasSelection
-            && (!requiringRevision || revision == current.revision)
+    func matches(_ current: KeyboardDocument) -> Bool {
+        id == current.id && revision == current.revision && before == current.before
+            && after == current.after && !hasSelection && !current.hasSelection
     }
 
-    func afterInserting(_ text: String) -> KeyboardDocument {
+    func afterInserting(_ text: String, revision: Int) -> KeyboardDocument {
         KeyboardDocument(id: id, revision: revision, before: before + text, after: after, hasSelection: false)
     }
 }
