@@ -31,16 +31,16 @@ public struct TranscriptionResult: Sendable, Equatable {
     }
 }
 
-public final class OpenAITranscriber: Sendable {
+final class OpenAITranscriber: Sendable {
     private let transport: CloudHTTPTransport
     private let endpointURL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
     private let groqEndpointURL = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
 
-    public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
+    init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
     }
 
-    public func transcribeWithConfig(
+    func transcribeWithConfig(
         audioURL: URL,
         config: CloudConfig,
         vocabularyHint: String = "",
@@ -81,7 +81,7 @@ public final class OpenAITranscriber: Sendable {
         )
     }
 
-    public func transcribe(
+    func transcribe(
         audioURL: URL,
         apiKey: String,
         model: String = "gpt-4o-transcribe",
@@ -158,7 +158,7 @@ public final class OpenAITranscriber: Sendable {
         return TranscriptionResult(text: text, model: model, durationMS: elapsed)
     }
 
-    public func verifyKey(apiKey: String) async throws {
+    func verifyKey(apiKey: String) async throws {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             throw CloudError(code: "unauthorized", message: "OpenAI API key is empty.", retryable: false)

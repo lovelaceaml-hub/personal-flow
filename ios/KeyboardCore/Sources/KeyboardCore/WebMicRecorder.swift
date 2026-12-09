@@ -19,9 +19,9 @@ import WebKit
 @MainActor
 public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
 
-    public enum RecorderError: LocalizedError {
+    enum RecorderError: LocalizedError {
         case notAttached, pageNotReady, denied(String), fileFailed(String)
-        public var errorDescription: String? {
+        var errorDescription: String? {
             switch self {
             case .notAttached: return "Keyboard mic is not ready yet. Try again."
             case .pageNotReady: return "Keyboard mic is still starting. Try again."
@@ -37,16 +37,16 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// - `interrupted`: the mic was muted for over a second, its track ended, its audio context
     ///   was suspended, or the web process died. Nothing from this capture should be pasted.
     public struct CaptureSummary: Sendable {
-        public let url: URL
+        let url: URL
         public let seconds: Double
         public let peak: Float
-        public let speechSeconds: Double
+        let speechSeconds: Double
         public let complete: Bool
         public let interrupted: Bool
     }
 
-    public private(set) var isRecording = false
-    public private(set) var inputLevel: Float = 0
+    private(set) var isRecording = false
+    private(set) var inputLevel: Float = 0
 
     private var webView: WKWebView?
     private weak var host: UIView?
@@ -84,7 +84,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
 
     /// True once the capture has been interrupted (mic muted for over a second, track ended,
     /// audio suspended, or web process lost). The owner should stop and discard the capture.
-    public var wasInterrupted: Bool { interrupted || lostMidRecording }
+    var wasInterrupted: Bool { interrupted || lostMidRecording }
 
     /// TEST ONLY: record a synthetic tone at this frequency instead of the microphone.
     #if DEBUG
@@ -115,7 +115,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         web.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
     }
 
-    public func detach() {
+    func detach() {
         cancel()
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "mic")
         webView?.removeFromSuperview()

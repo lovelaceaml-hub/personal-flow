@@ -1,13 +1,13 @@
 import Foundation
 
-public protocol RealtimeWebSocketConnection: Sendable {
+protocol RealtimeWebSocketConnection: Sendable {
     func sendText(_ text: String) async throws
     func sendData(_ data: Data) async throws
     func receiveText() async throws -> String
     func close()
 }
 
-public extension RealtimeWebSocketConnection {
+extension RealtimeWebSocketConnection {
     func sendData(_ data: Data) async throws {
         throw CloudError(code: "unsupported", message: "Binary WebSocket frames unsupported.", retryable: false)
     }
@@ -26,27 +26,27 @@ public extension RealtimeTranscriptionStreamer {
     }
 }
 
-public protocol RealtimeWebSocketFactory: Sendable {
+protocol RealtimeWebSocketFactory: Sendable {
     func connect(request: URLRequest) -> any RealtimeWebSocketConnection
 }
 
-public final class URLSessionRealtimeWebSocketConnection: RealtimeWebSocketConnection, @unchecked Sendable {
+final class URLSessionRealtimeWebSocketConnection: RealtimeWebSocketConnection, @unchecked Sendable {
     private let task: URLSessionWebSocketTask
 
-    public init(task: URLSessionWebSocketTask) {
+    init(task: URLSessionWebSocketTask) {
         self.task = task
         self.task.resume()
     }
 
-    public func sendText(_ text: String) async throws {
+    func sendText(_ text: String) async throws {
         try await task.send(.string(text))
     }
 
-    public func sendData(_ data: Data) async throws {
+    func sendData(_ data: Data) async throws {
         try await task.send(.data(data))
     }
 
-    public func receiveText() async throws -> String {
+    func receiveText() async throws -> String {
         let msg = try await task.receive()
         switch msg {
         case .string(let s):
@@ -58,26 +58,26 @@ public final class URLSessionRealtimeWebSocketConnection: RealtimeWebSocketConne
         }
     }
 
-    public func close() {
+    func close() {
         task.cancel(with: .normalClosure, reason: nil)
     }
 }
 
-public struct URLSessionRealtimeWebSocketFactory: RealtimeWebSocketFactory {
+struct URLSessionRealtimeWebSocketFactory: RealtimeWebSocketFactory {
     private let session: URLSession
 
-    public init(session: URLSession = .shared) {
+    init(session: URLSession = .shared) {
         self.session = session
     }
 
-    public func connect(request: URLRequest) -> any RealtimeWebSocketConnection {
+    func connect(request: URLRequest) -> any RealtimeWebSocketConnection {
         URLSessionRealtimeWebSocketConnection(task: session.webSocketTask(with: request))
     }
 }
 
-public enum PCMResampler {
+enum PCMResampler {
     /// Deterministic 3:2 linear upsample from 16 kHz mono Int16 LE to 24 kHz mono Int16 LE.
-    public static func upsample16kTo24k(_ pcm16LE: Data) -> Data {
+    static func upsample16kTo24k(_ pcm16LE: Data) -> Data {
         let sampleCount = pcm16LE.count / 2
         guard sampleCount > 0 else { return Data() }
 
@@ -108,7 +108,7 @@ public enum PCMResampler {
 
 /// Streams 16 kHz mono PCM16 audio over OpenAI's GA Realtime transcription WebSocket
 /// while the user holds the dictation key, so release-to-transcript latency is sub-second.
-public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
+actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     private let apiKey: String
     private let model: String
     private let vocabularyHint: String
@@ -151,7 +151,7 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// Mean-square energy of a 16 kHz frame above this is treated as speech (about -40 dBFS RMS).
     static let voicedRMSFloor = 0.01 * 32768.0
 
-    public init(
+    init(
         apiKey: String,
         model: String = "gpt-4o-transcribe",
         vocabularyHint: String = "",
@@ -173,7 +173,7 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     }
 
     /// Thread-safe, ordered entry point for audio-tap callbacks (avoids spawning racing Tasks per buffer).
-    public nonisolated func enqueuePCM16_16kHz(_ data: Data) {
+    nonisolated func enqueuePCM16_16kHz(_ data: Data) {
         guard !data.isEmpty else { return }
         switch chunkContinuation.yield(data) {
         case .enqueued:
@@ -185,7 +185,7 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
     }
 
-    public func start() async {
+    func start() async {
         guard !isClosed, connection == nil else { return }
         guard !apiKey.isEmpty else {
             terminalError = CloudError(code: "unauthorized", message: "OpenAI API key is empty.", retryable: false)
@@ -264,7 +264,7 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
     }
 
-    public func appendPCM16_16kHz(_ data: Data) async {
+    func appendPCM16_16kHz(_ data: Data) async {
         guard !isClosed, !data.isEmpty else { return }
         let upsampled = PCMResampler.upsample16kTo24k(data)
         guard !upsampled.isEmpty else { return }
@@ -287,7 +287,7 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
     }
 
-    public func finish(timeoutSeconds: Double = 2.8) async throws -> TranscriptionResult {
+    func finish(timeoutSeconds: Double = 2.8) async throws -> TranscriptionResult {
         let releaseStart = Date()
         chunkContinuation.finish()
 
@@ -402,7 +402,7 @@ public actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false)
     }
 
-    public nonisolated func cancel() {
+    nonisolated func cancel() {
         Task { await self.closeInternal() }
     }
 

@@ -11,19 +11,19 @@ import PersonalFlowContracts
 @Observable
 public final class KeyboardDictation {
 
-    public enum Phase: Equatable, Sendable {
+    enum Phase: Equatable, Sendable {
         case warmIdle
         case recording
         case processing
         case ready(Ready)
         case failed(message: String)
 
-        public struct Ready: Equatable, Sendable {
-            public let text: String
-            public let rawText: String
-            public var mayAutoInsert: Bool
+        struct Ready: Equatable, Sendable {
+            let text: String
+            let rawText: String
+            var mayAutoInsert: Bool
         }
-        public var isBusy: Bool {
+        var isBusy: Bool {
             switch self {
             case .recording, .processing: return true
             default: return false
@@ -31,12 +31,12 @@ public final class KeyboardDictation {
         }
     }
 
-    public enum Blocker: Equatable, Sendable {
+    enum Blocker: Equatable, Sendable {
         case fullAccessOff
         case appGroupUnavailable(String)
         case notProvisioned
 
-        public var message: String {
+        var message: String {
             switch self {
             case .fullAccessOff:
                 return "Turn on Full Access in Settings › Personal Flow"
@@ -48,14 +48,14 @@ public final class KeyboardDictation {
         }
     }
 
-    public private(set) var phase: Phase = .warmIdle
-    public private(set) var blocker: Blocker?
-    public private(set) var activeToneID: String = "auto"
-    public private(set) var recordedSeconds: Double = 0
-    public private(set) var inputLevel: Float = 0
-    public private(set) var isMicrophoneReady = false
-    public private(set) var partialTranscript: String = ""
-    public private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
+    private(set) var phase: Phase = .warmIdle
+    private(set) var blocker: Blocker?
+    private(set) var activeToneID: String = "auto"
+    private(set) var recordedSeconds: Double = 0
+    private(set) var inputLevel: Float = 0
+    private(set) var isMicrophoneReady = false
+    private(set) var partialTranscript: String = ""
+    private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
     private let hasFullAccess: Bool
     private let appGroupProbe: AppGroup.Probe
@@ -114,7 +114,7 @@ public final class KeyboardDictation {
         if phase == .recording { cancelDictation() }
     }
 
-    public func canAutoInsertNow() -> Bool {
+    func canAutoInsertNow() -> Bool {
         guard let documentAtStart, let id = documentAtStart.id else { return false }
         return documentID() == id && documentRevision() == documentAtStart.revision
     }
@@ -136,7 +136,7 @@ public final class KeyboardDictation {
         }
     }
 
-    public func startDictation(context: FieldContext? = nil) {
+    func startDictation(context: FieldContext? = nil) {
         updateBlocker(provisioned: credentials.loadConfig().hasAnyTranscriptionKey)
         guard blocker == nil, !phase.isBusy else { return }
         // An undelivered result stays visible until the user inserts or dismisses it.
@@ -211,7 +211,7 @@ public final class KeyboardDictation {
         }
     }
 
-    public func stopDictation() {
+    func stopDictation() {
         guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
         captureTask?.cancel()
         captureTask = nil
@@ -302,7 +302,7 @@ public final class KeyboardDictation {
         phase = next
     }
 
-    public func cancelDictation() {
+    func cancelDictation() {
         cancelDictation(recordStats: false)
     }
 
@@ -330,12 +330,12 @@ public final class KeyboardDictation {
         isMicrophoneReady = false
     }
 
-    public func setTone(_ toneID: String) {
+    func setTone(_ toneID: String) {
         activeToneID = toneID
         try? database?.setSettings(["ios_active_tone_id": toneID])
     }
 
-    public func markInserted(text: String, rawText: String) {
+    func markInserted(text: String, rawText: String) {
         documentAtStart = nil
         lastInsertedUndoInfo = (text, rawText)
         phase = .warmIdle
@@ -343,17 +343,17 @@ public final class KeyboardDictation {
 
     /// The result could not be placed automatically (wrong field, or the field changed).
     /// Keep it on screen with an explicit Insert, instead of leaving it invisible.
-    public func keepResultForManualInsert() {
+    func keepResultForManualInsert() {
         guard case .ready(var ready) = phase, ready.mayAutoInsert else { return }
         ready.mayAutoInsert = false
         phase = .ready(ready)
     }
 
-    public func clearUndoBanner() {
+    func clearUndoBanner() {
         lastInsertedUndoInfo = nil
     }
 
-    public func dismissResult() {
+    func dismissResult() {
         documentAtStart = nil
         phase = .warmIdle
     }

@@ -1,18 +1,18 @@
 import Foundation
 
-public struct PolishOutput: Sendable, Equatable {
-    public let text: String
-    public let model: String
-    public let durationMS: Int
-    public let usedFallbackProvider: Bool
-    public let finishReason: String?
+struct PolishOutput: Sendable, Equatable {
+    let text: String
+    let model: String
+    let durationMS: Int
+    let usedFallbackProvider: Bool
+    let finishReason: String?
 
-    public var isTruncated: Bool {
+    var isTruncated: Bool {
         finishReason == "length" || finishReason == "max_tokens"
     }
 }
 
-public final class AnthropicPolisher: @unchecked Sendable {
+final class AnthropicPolisher: @unchecked Sendable {
     private let transport: CloudHTTPTransport
     private let anthropicURL = URL(string: "https://api.anthropic.com/v1/messages")!
     private let openAIChatURL = URL(string: "https://api.openai.com/v1/chat/completions")!
@@ -22,11 +22,11 @@ public final class AnthropicPolisher: @unchecked Sendable {
     private var anthropicDisabledUntil: Date?
     private var modelFallbackMap: [String: String] = [:]
 
-    public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
+    init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
     }
 
-    public func prewarm(config: CloudConfig) async {
+    func prewarm(config: CloudConfig) async {
         if config.hasGroqKey && config.groqTurboEnabled {
             await transport.prewarm(
                 url: URL(string: "https://api.groq.com/openai/v1/models")!,
@@ -47,7 +47,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
 
     // MARK: - Dictation Polish
 
-    public func polishDictation(
+    func polishDictation(
         text: String,
         tone: ToneProfile?,
         vocabularyHint: String,
@@ -85,7 +85,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
 
     // MARK: - Command Mode & Transforms
 
-    public func rewriteSelection(
+    func rewriteSelection(
         instruction: String,
         selection: String,
         vocabularyHint: String,
@@ -122,7 +122,7 @@ public final class AnthropicPolisher: @unchecked Sendable {
         )
     }
 
-    public func verifyAnthropicKey(apiKey: String, model: String = "claude-haiku-5-5") async throws {
+    func verifyAnthropicKey(apiKey: String, model: String = "claude-haiku-5-5") async throws {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             throw CloudError(code: "unauthorized", message: "Anthropic API key is empty.", retryable: false)

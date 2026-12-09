@@ -2,14 +2,14 @@ import AVFoundation
 import Foundation
 
 /// The PCM WAV format written by the in-app recorder.
-public enum DictationAudioFormat {
+enum DictationAudioFormat {
 
-    public static let sampleRate: Double = 16_000
-    public static let channels: AVAudioChannelCount = 1
-    public static let bitDepth = 16
+    static let sampleRate: Double = 16_000
+    static let channels: AVAudioChannelCount = 1
+    static let bitDepth = 16
 
     /// Passed to `AVAudioFile(forWriting:settings:)`.
-    public static var fileSettings: [String: Any] {
+    static var fileSettings: [String: Any] {
         [
             AVFormatIDKey: kAudioFormatLinearPCM,
             AVSampleRateKey: sampleRate,
@@ -23,7 +23,7 @@ public enum DictationAudioFormat {
 
     /// The in-memory format buffers are converted to before being written. Must agree with
     /// `fileSettings`, or `AVAudioFile` quietly converts a second time on every write.
-    public static func processingFormat() -> AVAudioFormat? {
+    static func processingFormat() -> AVAudioFormat? {
         AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: sampleRate,

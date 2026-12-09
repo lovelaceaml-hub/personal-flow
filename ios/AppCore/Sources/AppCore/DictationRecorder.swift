@@ -4,15 +4,15 @@ import Foundation
 
 /// Records in-app voice notes and converts microphone input to 16 kHz PCM WAV.
 @MainActor
-public final class DictationRecorder {
+final class DictationRecorder {
 
-    public enum RecorderError: Error, LocalizedError {
+    enum RecorderError: Error, LocalizedError {
         case microphoneDenied
         case sessionFailed(String)
         case engineFailed(String)
         case formatUnavailable(String)
 
-        public var errorDescription: String? {
+        var errorDescription: String? {
             switch self {
             case .microphoneDenied:
                 return "Personal Flow needs the microphone. Settings › Personal Flow › Microphone."
@@ -24,38 +24,47 @@ public final class DictationRecorder {
     }
 
     /// Sample rate used for transcription.
-    public nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
+    nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
 
     private let engine = AVAudioEngine()
     private var writer: RecordingWriter?
     private var tapInstalled = false
 
-    public private(set) var isEngineRunning = false
-    public private(set) var isRecording = false
+    private var isEngineRunning = false
+    private var isRecording = false
 
     /// What the hardware says, not what we last set. An audio interruption (a call, Siri,
     /// another app taking the mic) stops the engine without telling `isEngineRunning`.
-    public var isEngineLive: Bool { isEngineRunning && engine.isRunning }
+    private var isEngineLive: Bool { isEngineRunning && engine.isRunning }
 
     /// Loudest sample (0...1) in the last finished recording. Near zero means the mic
     /// delivered silence, and nothing should be sent to a transcriber (which would invent
     /// text from a vocabulary prompt rather than return nothing).
-    public private(set) var lastRecordingPeak: Float = 0
+    private(set) var lastRecordingPeak: Float = 0
 
     private var installedFormat: (rate: Double, channels: AVAudioChannelCount)?
 
-    /// Rebuilds the tap if the input route changed since it was installed (AirPods,
-    /// another app's audio session, a call). A stale tap records perfect silence.
-    public func refreshTapIfRouteChanged() {
+    /// Rebuilds a stale tap after the input format changes. During a recording, keep the
+    /// existing format so a single WAV never contains audio captured at different rates.
+    func refreshTapIfRouteChanged() {
         guard isEngineLive, !isRecording, let installed = installedFormat else { return }
-        let now = engine.inputNode.inputFormat(forBus: 0)
-        if now.sampleRate != installed.rate || now.channelCount != installed.channels {
-            handleRouteChange()
+        let format = engine.inputNode.inputFormat(forBus: 0)
+        guard format.sampleRate > 0,
+              format.sampleRate != installed.rate || format.channelCount != installed.channels else { return }
+
+        engine.stop()
+        do {
+            try installTap()
+            engine.prepare()
+            try engine.start()
+        } catch {
+            removeTap()
+            isEngineRunning = false
         }
     }
 
     /// Brings a stopped engine back. Safe to call when it is already live.
-    public func restartEngineIfNeeded() throws {
+    func restartEngineIfNeeded() throws {
         if isEngineLive { return }
         if isEngineRunning || tapInstalled {
             stopEngine(deactivateSession: false)
@@ -65,28 +74,19 @@ public final class DictationRecorder {
 
     // MARK: - Permission
 
-    public static func microphoneStatus() -> AVAudioApplication.recordPermission {
+    static func microphoneStatus() -> AVAudioApplication.recordPermission {
         AVAudioApplication.shared.recordPermission
     }
 
     @discardableResult
-    public static func requestMicrophone() async -> Bool {
+    static func requestMicrophone() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
     }
 
     // MARK: - Engine
 
-    /// Starts the audio session and the engine.
-    ///
-    /// In the **app**, this must be called while it is in the foreground: iOS will not let a
-    /// suspended or background-launched app begin an audio session. That limitation is real
-    /// and still shapes `SessionHost`.
-    ///
-    /// It is **not** why Phase 3 made the keyboard go through the app — that was a separate
-    /// claim, "a keyboard extension cannot record", which was never tested and is false. A
-    /// keyboard extension with Full Access starts a session here directly, in response to a
-    /// tap, which is a foreground event by definition.
-    public func startEngine() throws {
+    /// Starts the app's audio session and installs its recording tap.
+    private func startEngine() throws {
         guard !isEngineRunning else { return }
         guard Self.microphoneStatus() == .granted else { throw RecorderError.microphoneDenied }
 
@@ -111,13 +111,14 @@ public final class DictationRecorder {
         isEngineRunning = true
     }
 
-    public func stopEngine(deactivateSession: Bool = true) {
-        guard isEngineRunning || tapInstalled else { return }
-        finishWriter()
-        removeTap()
-        engine.stop()
-        isEngineRunning = false
-        isRecording = false
+    func stopEngine(deactivateSession: Bool = true) {
+        if isEngineRunning || tapInstalled {
+            finishWriter()
+            removeTap()
+            engine.stop()
+            isEngineRunning = false
+            isRecording = false
+        }
         if deactivateSession {
             try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         }
@@ -173,41 +174,11 @@ public final class DictationRecorder {
         tapInstalled = false
     }
 
-    /// The audio route changed — AirPods connected, a headset was unplugged, the phone was
-    /// put on a car's Bluetooth.
-    ///
-    /// A tap is installed with one specific input format, and the new route very often has
-    /// a different one. Left alone, the engine either stops or feeds the tap buffers it
-    /// cannot convert, and the symptom is a dictation that records perfect silence. So the
-    /// tap is rebuilt against the new format. Mid-recording it deliberately is not: the
-    /// file already holds audio at the old rate, and splicing a different rate into it
-    /// would produce a chipmunk halfway through a sentence. The recording is ended instead,
-    /// and the caller is told, which is the honest outcome.
-    @discardableResult
-    public func handleRouteChange() -> Bool {
-        guard isEngineRunning else { return false }
-        guard !isRecording else { return false }
-        let newFormat = engine.inputNode.inputFormat(forBus: 0)
-        guard newFormat.sampleRate > 0 else { return false }
-
-        engine.stop()
-        do {
-            try installTap()
-            engine.prepare()
-            try engine.start()
-            return true
-        } catch {
-            removeTap()
-            isEngineRunning = false
-            return false
-        }
-    }
-
     // MARK: - Recording
 
     /// Opens `url` and starts writing to it. The engine must already be running; a caller
     /// that has not started it gets an honest error rather than a silent empty file.
-    public func beginRecording(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
+    func beginRecording(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
         guard isEngineRunning else { throw RecorderError.engineFailed("The audio engine is not running.") }
         finishWriter()
 
@@ -225,7 +196,7 @@ public final class DictationRecorder {
     /// Closes the file and reports how much audio it holds. Returns `nil` when nothing was
     /// being recorded — the caller must treat that as a failure, never as silence.
     @discardableResult
-    public func finishRecording() -> (url: URL, seconds: Double)? {
+    func finishRecording() -> (url: URL, seconds: Double)? {
         guard let writer, isRecording else { return nil }
         isRecording = false
         // Detach the tap from the writer BEFORE closing it. The other order leaves the
@@ -241,7 +212,7 @@ public final class DictationRecorder {
 
     /// Throws the recording away — the file is deleted, not left half-written for someone
     /// to find and upload later.
-    public func cancelRecording() {
+    func cancelRecording() {
         guard let writer else { return }
         isRecording = false
         writerBox.current = nil
@@ -249,9 +220,6 @@ public final class DictationRecorder {
         self.writer = nil
         try? FileManager.default.removeItem(at: summary.url)
     }
-
-    /// Seconds captured so far in the current recording, for the live timer.
-    public var recordedSeconds: Double { writer?.seconds ?? 0 }
 
     private func finishWriter() {
         guard let writer else { return }

@@ -36,8 +36,8 @@ public struct CommandPipelineResult: Sendable, Equatable {
 public final class DictationCoordinator: Sendable {
     public let database: FlowDatabase
     public let vault: KeychainVault
-    public let transcriber: OpenAITranscriber
-    public let polisher: AnthropicPolisher
+    private let transcriber: OpenAITranscriber
+    private let polisher: AnthropicPolisher
     public let sync: EncryptedGistSync
     private let syncGate = SyncGate()
 

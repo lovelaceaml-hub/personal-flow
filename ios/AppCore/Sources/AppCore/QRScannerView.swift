@@ -3,27 +3,27 @@
 import SwiftUI
 import UIKit
 
-public struct QRScannerView: UIViewControllerRepresentable {
-    public let onScanned: (String) -> Void
-    public let onCancel: () -> Void
+struct QRScannerView: UIViewControllerRepresentable {
+    let onScanned: (String) -> Void
+    let onCancel: () -> Void
 
-    public init(onScanned: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+    init(onScanned: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.onScanned = onScanned
         self.onCancel = onCancel
     }
 
-    public func makeUIViewController(context: Context) -> QRScannerController {
+    func makeUIViewController(context: Context) -> QRScannerController {
         let controller = QRScannerController()
         controller.onScanned = onScanned
         controller.onCancel = onCancel
         return controller
     }
 
-    public func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
+    func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
 }
 
 @MainActor
-public final class QRScannerController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
+final class QRScannerController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
     var onScanned: ((String) -> Void)?
     var onCancel: (() -> Void)?
 
@@ -31,7 +31,7 @@ public final class QRScannerController: UIViewController, @preconcurrency AVCapt
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var didEmit = false
 
-    public override func viewDidLoad() {
+    override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
 
@@ -63,12 +63,12 @@ public final class QRScannerController: UIViewController, @preconcurrency AVCapt
         }
     }
 
-    public override func viewDidLayoutSubviews() {
+    override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer?.frame = view.bounds
     }
 
-    public override func viewWillDisappear(_ animated: Bool) {
+    override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         let captureSession = self.session
         DispatchQueue.global(qos: .utility).async {
@@ -78,7 +78,7 @@ public final class QRScannerController: UIViewController, @preconcurrency AVCapt
         }
     }
 
-    public func metadataOutput(
+    func metadataOutput(
         _ output: AVCaptureMetadataOutput,
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection

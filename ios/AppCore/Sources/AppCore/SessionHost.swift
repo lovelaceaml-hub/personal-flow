@@ -13,35 +13,35 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Observable State
 
-    public private(set) var appGroup: AppGroup.Probe
-    public private(set) var microphone: AVAudioApplication.recordPermission
-    public private(set) var isSessionWarm = false
-    public private(set) var sessionExpiresAt: Date?
+    private(set) var appGroup: AppGroup.Probe
+    private(set) var microphone: AVAudioApplication.recordPermission
+    private(set) var isSessionWarm = false
+    private(set) var sessionExpiresAt: Date?
     private let activeToneID = "auto"
-    public private(set) var activity: ActivityState = .idle
-    public private(set) var recordedSeconds: Double = 0
-    public private(set) var lastError: String?
-    public private(set) var statusMessage: String?
+    private(set) var activity: ActivityState = .idle
+    private(set) var recordedSeconds: Double = 0
+    private(set) var lastError: String?
+    private(set) var statusMessage: String?
 
-    public private(set) var stats = DictationStats()
-    public private(set) var history: [HistoryItem] = []
-    public private(set) var notes: [QuickNote] = []
-    public private(set) var vocabulary: [VocabEntry] = []
-    public private(set) var snippets: [SnippetEntry] = []
-    public private(set) var tones: [ToneProfile] = []
-    public private(set) var transforms: [TransformSpec] = []
-    public private(set) var config = CloudConfig()
-    public private(set) var lastSyncAt: String = "Never"
-    public private(set) var isSyncing = false
-    public private(set) var profileExpiresAt: Date?
-    public private(set) var playingHistoryID: String?
+    private(set) var stats = DictationStats()
+    private(set) var history: [HistoryItem] = []
+    private(set) var notes: [QuickNote] = []
+    private(set) var vocabulary: [VocabEntry] = []
+    private(set) var snippets: [SnippetEntry] = []
+    private(set) var tones: [ToneProfile] = []
+    private(set) var transforms: [TransformSpec] = []
+    private(set) var config = CloudConfig()
+    private(set) var lastSyncAt: String = "Never"
+    private(set) var isSyncing = false
+    private(set) var profileExpiresAt: Date?
+    private(set) var playingHistoryID: String?
     /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
-    public var selectedTab: AppTab = .home
-    public var idleTimeoutMinutes: Int = 60 {
+    var selectedTab: AppTab = .home
+    var idleTimeoutMinutes: Int = 60 {
         didSet { try? database.setSettings(["ios_idle_timeout_minutes": "\(idleTimeoutMinutes)"]) }
     }
 
-    public enum ActivityState: Equatable, Sendable {
+    enum ActivityState: Equatable, Sendable {
         case idle
         case recording(isQuickNote: Bool)
         case processing
@@ -49,9 +49,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Collaborators
 
-    public let vault = KeychainVault()
-    public let database: FlowDatabase
-    public let coordinator: DictationCoordinator
+    let vault = KeychainVault()
+    let database: FlowDatabase
+    let coordinator: DictationCoordinator
     private let recorder = DictationRecorder()
     private let pathMonitor = NWPathMonitor()
     private var liveActivity: Activity<FlowActivityAttributes>?
@@ -64,7 +64,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private var releaseMicAfterRecording = false
 
-    public static let maxRecordingSeconds: Double = 1200 // 20 minutes
+    static let maxRecordingSeconds: Double = 1200 // 20 minutes
     /// Peak sample below this (about -40 dBFS) for a whole recording is treated as silence.
     static let silencePeakThreshold: Float = 0.01
 
@@ -121,7 +121,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    public func reloadAll() {
+    func reloadAll() {
         config = vault.loadConfig()
         stats = database.computeStats()
         history = database.listHistory(limit: 250)
@@ -139,7 +139,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    public func requestMicrophone() async {
+    func requestMicrophone() async {
         _ = await DictationRecorder.requestMicrophone()
         microphone = DictationRecorder.microphoneStatus()
     }
@@ -162,7 +162,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - 1-Hour Warm Flow Session + Live Activity
 
-    public func startFlowSession() async {
+    func startFlowSession() async {
         lastError = nil
         if microphone != .granted {
             await requestMicrophone()
@@ -173,8 +173,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
 
         do {
-            try activateWarmAudioSession()
-            try recorder.startEngine()
+            try recorder.restartEngineIfNeeded()
         } catch {
             lastError = "Audio session failed: \(error.localizedDescription)"
             return
@@ -186,7 +185,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready for Keyboard", elapsed: 0)
     }
 
-    public func stopFlowSession() {
+    func stopFlowSession() {
         if activity == .recording(isQuickNote: false) || activity == .recording(isQuickNote: true) {
             cancelRecording()
         }
@@ -195,7 +194,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         isSessionWarm = false
         sessionExpiresAt = nil
         recorder.stopEngine()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         Task { await endLiveActivity() }
         statusMessage = nil
     }
@@ -228,16 +226,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         idleTimer = t
     }
 
-    private func activateWarmAudioSession() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default,
-                                options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .mixWithOthers])
-        try session.setActive(true)
-    }
-
     // MARK: - In-app recording
 
-    public func startInAppRecording(saveToNotes: Bool) async {
+    func startInAppRecording(saveToNotes: Bool) async {
         if !isSessionWarm {
             await startFlowSession()
             // Started only for this recording: release the mic when it is done, so other apps'
@@ -249,12 +240,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         beginRecording(requestID: reqID, source: saveToNotes ? .iPhoneNote : .iPhoneApp, saveToNotes: saveToNotes)
     }
 
-    public func stopInAppRecording() {
+    func stopInAppRecording() {
         guard let reqID = activeRequestID else { return }
         finishRecording(requestID: reqID)
     }
 
-    public func cancelRecording() {
+    func cancelRecording() {
         guard activeRequestID != nil else { return }
         activeRequestID = nil
         activeStreamer?.cancel()
@@ -395,7 +386,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Sync & Keychain Actions
 
-    public func applyQRCode(_ qrString: String) throws {
+    func applyQRCode(_ qrString: String) throws {
         let payload = try QRProvisioningPayload.decode(from: qrString)
         let current = try vault.loadConfigOrThrow()
         let next = payload.applying(to: current)
@@ -405,12 +396,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         Task { await syncNow() }
     }
 
-    public func saveConfig(_ newConfig: CloudConfig) {
+    func saveConfig(_ newConfig: CloudConfig) {
         try? vault.saveConfig(newConfig)
         reloadAll()
     }
 
-    public func syncNow() async {
+    func syncNow() async {
         guard !isSyncing, config.hasSyncConfig else { return }
         isSyncing = true
         defer { isSyncing = false }
@@ -422,7 +413,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    public func retryOfflinePending() async {
+    func retryOfflinePending() async {
         let failed = database.listRetryableHistory(limit: 50)
         for item in failed {
             _ = try? await coordinator.retryFailedItem(id: item.id)
@@ -430,21 +421,21 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         if !failed.isEmpty { reloadAll() }
     }
 
-    public func addVocabulary(wrong: String, correct: String) {
+    func addVocabulary(wrong: String, correct: String) {
         guard !wrong.isEmpty, !correct.isEmpty else { return }
         try? database.upsertVocabulary(VocabEntry(wrong: wrong, correct: correct))
         reloadAll()
         coordinator.triggerBackgroundSync()
     }
 
-    public func addSnippet(trigger: String, expansion: String) {
+    func addSnippet(trigger: String, expansion: String) {
         guard !trigger.isEmpty, !expansion.isEmpty else { return }
         try? database.upsertSnippet(SnippetEntry(trigger: trigger, expansion: expansion))
         reloadAll()
         coordinator.triggerBackgroundSync()
     }
 
-    public func toggleAudioPlayback(for item: HistoryItem) {
+    func toggleAudioPlayback(for item: HistoryItem) {
         if playingHistoryID == item.id {
             audioPlayer?.stop()
             playingHistoryID = nil
@@ -530,6 +521,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 #endif
 
 /// The app's tabs, so a URL can pick one.
-public enum AppTab: Hashable, Sendable {
+enum AppTab: Hashable, Sendable {
     case home, notes, history, library, settings
 }
