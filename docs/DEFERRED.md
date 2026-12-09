@@ -70,9 +70,8 @@
 - **The iPhone app has no history list.** The Mac's page and the phone web page both have
   one, and the app's job is the session. A "Recent" tab would be a third copy of the same
   view to keep correct.
-- **`VerifyPhonePath` cannot cover the microphone, the App Group or the keyboard.** It
-  drives the shipping client against the real daemon from the Mac, which is everything
-  between "audio on disk" and "text back". The rest is the manual checklist, by necessity.
+- **Retired daemon verifier.** The original `VerifyPhonePath` harness sent saved audio to
+  the old daemon from the Mac. The simulator WebKit self-test now covers capture and restart.
 
 ## From Phase 3B (the keyboard became the product)
 

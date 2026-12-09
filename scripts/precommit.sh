@@ -73,9 +73,9 @@ if [ -n "$IOS_SDK" ]; then
   fi
 
   # AVAudioSession / AVAudioEngine are refused inside keyboard extensions (AGENTS.md rule 6).
-  # Comment lines are ignored. DictationRecorder.swift is app-only and is excluded until it moves to AppCore.
+  # Comment lines are ignored. The in-app recorder lives in AppCore.
   avhits="$(grep -rnE 'AVAudio(Session|Engine|Recorder|Application)' "$ROOT/ios/Keyboard" "$ROOT/ios/KeyboardCore" "$ROOT/ios/Widgets" 2>/dev/null \
-    | grep -v 'DictationRecorder\.swift' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)"
+    | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)"
   if [ -n "$avhits" ]; then
     bad "AVAudioSession/AVAudioEngine used in an app extension target"
     printf '%s\n' "$avhits" | head -5

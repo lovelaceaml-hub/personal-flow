@@ -2,20 +2,7 @@
 import AVFoundation
 import Foundation
 
-/// Captures a dictation to a file the daemon can use without touching ffmpeg.
-///
-/// The format is deliberate. `daemon/app/audio.py` calls 16 kHz mono PCM16 WAV "exactly
-/// what the models want (the Mac app's format)" and skips the ffmpeg conversion entirely
-/// for it — that is the hot path, and there is no reason the iPhone should take the slow
-/// one. The microphone hands us 48 kHz float, so an `AVAudioConverter` does the resampling
-/// here, where a CPU has cycles to spare, rather than on the Mac while Anthony waits.
-///
-/// **Whether the engine stays warm between dictations depends on the `SessionPolicy`.**
-/// Under `.app` it does: activating a session and starting an engine costs a few hundred
-/// milliseconds, and the app holds one session across many dictations. Under `.keyboard` it
-/// deliberately does not — the keyboard stops the engine and deactivates the session after
-/// every dictation, trading those milliseconds for an orange microphone indicator that is
-/// lit only while he is actually speaking.
+/// Records in-app voice notes and converts microphone input to 16 kHz PCM WAV.
 @MainActor
 public final class DictationRecorder {
 
@@ -24,7 +11,6 @@ public final class DictationRecorder {
         case sessionFailed(String)
         case engineFailed(String)
         case formatUnavailable(String)
-        case notRecording
 
         public var errorDescription: String? {
             switch self {
@@ -33,69 +19,14 @@ public final class DictationRecorder {
             case .sessionFailed(let detail): return "Could not start the audio session. \(detail)"
             case .engineFailed(let detail): return "Could not start recording. \(detail)"
             case .formatUnavailable(let detail): return "The microphone did not become ready. \(detail)"
-            case .notRecording: return "Nothing was being recorded."
-            }
-        }
-
-        /// docs/CONTRACTS.md error taxonomy.
-        public var code: String {
-            switch self {
-            case .microphoneDenied: return "microphone_denied"
-            default: return "asr_failure"
             }
         }
     }
 
-    /// What the daemon wants, verbatim — see `DictationAudioFormat`.
+    /// Sample rate used for transcription.
     public nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
 
-    /// How the audio session is configured. The app and the keyboard want different things
-    /// from the same recorder, and the difference is not cosmetic.
-    public struct SessionPolicy: Sendable {
-        public let category: AVAudioSession.Category
-        public let mode: AVAudioSession.Mode
-        public let options: AVAudioSession.CategoryOptions
-
-        /// The container app: it may also play, and it keeps the engine warm across a whole
-        /// session, so routing to the speaker and allowing a Bluetooth headset is right.
-        public static let app = SessionPolicy(
-            category: .playAndRecord, mode: .measurement,
-            options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers]
-        )
-
-        /// The keyboard: duck whatever is playing, capture, and get out of the way.
-        ///
-        /// `.duckOthers` rather than the obvious `.record` category, and the difference is
-        /// the whole point. `.record` **stops** other audio: dictating a reply while a
-        /// podcast is playing would kill the podcast, and it would not come back on its
-        /// own. Ducking lowers it for the few seconds he is speaking and `setActive(false,
-        /// .notifyOthersOnDeactivation)` brings it straight back. Not `.mixWithOthers`
-        /// either — audio at full volume out of the speaker is audio going back into the
-        /// microphone, and the Mac would be asked to transcribe both. (`.duckOthers`
-        /// implies `.mixWithOthers`; the distinction being drawn is against mixing at FULL
-        /// volume, which is what `.mixWithOthers` alone would give.)
-        ///
-        /// The engine is stopped and the session deactivated after every dictation, so the
-        /// orange microphone indicator is lit exactly while he is speaking, and not for the
-        /// whole time the keyboard happens to be on screen.
-        public static let keyboard = SessionPolicy(
-            category: .playAndRecord, mode: .measurement,
-            options: [.allowBluetoothHFP, .defaultToSpeaker, .duckOthers]
-        )
-
-        public init(
-            category: AVAudioSession.Category,
-            mode: AVAudioSession.Mode,
-            options: AVAudioSession.CategoryOptions
-        ) {
-            self.category = category
-            self.mode = mode
-            self.options = options
-        }
-    }
-
     private let engine = AVAudioEngine()
-    private let policy: SessionPolicy
     private var writer: RecordingWriter?
     private var tapInstalled = false
 
@@ -132,17 +63,6 @@ public final class DictationRecorder {
         try startEngine()
     }
 
-    public init(policy: SessionPolicy = .app) {
-        self.policy = policy
-    }
-
-    /// The name of the input the microphone is actually coming from — "iPhone Microphone",
-    /// "AirPods Pro". Shown while recording so "is it hearing me, and through what?" is
-    /// answerable without guessing.
-    public var inputRouteName: String? {
-        AVAudioSession.sharedInstance().currentRoute.inputs.first?.portName
-    }
-
     // MARK: - Permission
 
     public static func microphoneStatus() -> AVAudioApplication.recordPermission {
@@ -172,7 +92,8 @@ public final class DictationRecorder {
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(policy.category, mode: policy.mode, options: policy.options)
+            try session.setCategory(.playAndRecord, mode: .measurement,
+                                    options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers])
             try session.setActive(true)
         } catch {
             throw RecorderError.sessionFailed(error.localizedDescription)
@@ -332,9 +253,6 @@ public final class DictationRecorder {
     /// Seconds captured so far in the current recording, for the live timer.
     public var recordedSeconds: Double { writer?.seconds ?? 0 }
 
-    /// A crude 0…1 level for the waveform, so "is it hearing me?" is answerable at a glance.
-    public var inputLevel: Float { writer?.level ?? 0 }
-
     private func finishWriter() {
         guard let writer else { return }
         writerBox.current = nil
@@ -373,7 +291,6 @@ private final class RecordingWriter: @unchecked Sendable {
     private let onPCM16Chunk: (@Sendable (Data) -> Void)?
 
     private var framesWritten: AVAudioFramePosition = 0
-    private var currentLevel: Float = 0
     private var peakSeen: Float = 0
     private var closed = false
 
@@ -408,10 +325,6 @@ private final class RecordingWriter: @unchecked Sendable {
         lock.withLock { Double(framesWritten) / DictationRecorder.targetSampleRate }
     }
 
-    var level: Float {
-        lock.withLock { currentLevel }
-    }
-
     var maxPeak: Float {
         lock.withLock { peakSeen }
     }
@@ -422,7 +335,7 @@ private final class RecordingWriter: @unchecked Sendable {
         if let channel = copy.floatChannelData?[0] {
             var peak: Float = 0
             for index in 0..<Int(copy.frameLength) { peak = max(peak, abs(channel[index])) }
-            lock.withLock { currentLevel = peak; peakSeen = max(peakSeen, peak) }
+            lock.withLock { peakSeen = max(peakSeen, peak) }
         }
         queue.async { [weak self] in self?.convertAndWrite(copy) }
     }

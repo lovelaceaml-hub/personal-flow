@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 import Testing
-@testable import KeyboardCore
+@testable import AppCore
 
 /// Proves the claim the whole iPhone latency story rests on: the file this app writes is
 /// **already** what the models want, so `daemon/app/audio.py` returns it untouched instead

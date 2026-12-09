@@ -57,10 +57,8 @@ public final class KeyboardDictation {
     public private(set) var partialTranscript: String = ""
     public private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
-    private let instanceID: UUID
     private let hasFullAccess: Bool
     private let appGroupProbe: AppGroup.Probe
-    private let container: URL?
     private let credentials: KeychainVault
     private let database: FlowDatabase?
     private let coordinator: DictationCoordinator?
@@ -86,20 +84,17 @@ public final class KeyboardDictation {
     }
 
     public init(
-        instanceID: UUID = UUID(),
         hasFullAccess: Bool,
         appGroup: AppGroup.Probe,
         credentials: KeychainVault = KeychainVault(),
         documentID: @escaping @MainActor () -> UUID?,
         documentRevision: @escaping @MainActor () -> Int
     ) {
-        self.instanceID = instanceID
         self.hasFullAccess = hasFullAccess
         self.appGroupProbe = appGroup
         self.credentials = credentials
         self.documentID = documentID
         self.documentRevision = documentRevision
-        self.container = appGroup.isUsable ? AppGroup.containerURL() : nil
         self.database = appGroup.isUsable ? (try? FlowDatabase.defaultDatabase()) : nil
         self.coordinator = database.map { DictationCoordinator(database: $0, vault: credentials) }
 
@@ -127,7 +122,6 @@ public final class KeyboardDictation {
     public func refreshFromHost() {
         let provisioned = credentials.loadConfig().hasAnyTranscriptionKey
         updateBlocker(provisioned: provisioned)
-        writeKeyboardDiagnostics(provisioned: provisioned)
     }
 
     private func updateBlocker(provisioned: Bool) {
@@ -362,28 +356,6 @@ public final class KeyboardDictation {
     public func dismissResult() {
         documentAtStart = nil
         phase = .warmIdle
-    }
-
-    private func writeKeyboardDiagnostics(provisioned: Bool) {
-        guard let container else { return }
-        let memory = MemoryProbe.current()
-        let payload = KeyboardStatePayload(
-            hasFullAccess: hasFullAccess,
-            appGroupUsable: appGroupProbe.isUsable,
-            canReadCredentials: provisioned,
-            seenAt: Date(),
-            memoryUsedMB: memory.physFootprintMB,
-            memoryAvailableMB: memory.availableMB ?? 0
-        )
-        let envelope = Envelope(
-            kind: .keyboardState,
-            requestID: nil,
-            createdAt: Date(),
-            expiresAt: Date().addingTimeInterval(300),
-            owner: Owner(keyboardInstanceID: instanceID, generation: 1),
-            payload: payload
-        )
-        try? AppGroupIO.write(envelope, to: AppGroup.keyboardStateURL(container: container))
     }
 }
 #endif

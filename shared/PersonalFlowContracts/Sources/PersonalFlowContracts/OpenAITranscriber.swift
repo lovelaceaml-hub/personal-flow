@@ -110,7 +110,7 @@ public final class OpenAITranscriber: Sendable {
         form.addFile(
             name: "file",
             filename: filename,
-            mimeType: DictateRequest.mimeType(for: filename),
+            mimeType: MultipartFormData.mimeType(for: filename),
             data: audioData
         )
         form.addField(name: "model", value: model)

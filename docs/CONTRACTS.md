@@ -1,6 +1,6 @@
 # Contracts v1 — frozen 2026-07-29
 
-The cross-language canon. Python (pydantic), the Mac app, and the iOS targets all validate against the golden examples in `contracts/fixtures/`. After Phase 1: **additive changes only** (new optional fields; never rename/remove/change meaning). Any change edits this file AND the fixtures in the same commit, or `test_contracts.py` fails.
+> Historical specification for the retired local daemon and App Group command files. The current app uses the [native Swift engine](../README.md#architecture-v2-native-cloud). The old App Group fixture is available in Git history.
 
 ## POST /api/dictate (multipart/form-data)
 
@@ -69,7 +69,7 @@ App Group container/
 └── keyboard-spool/<request_id>.{wav,json}   keyboard writes (Phase 3B), app drains
 ```
 
-Common envelope (see `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`. Payload keys by kind — `command`: `{sequence: int, action: "start"|"stop"|"cancel"}`; `host_state`: `{host_session_id, generation, state, heartbeat_at, can_capture}`; `result`: `{state, text, is_polished, source, error_code}`; `ack`: `{outcome: "inserted"|"copied"|"dismissed", at}`; `keyboard_state` (Phase 3B, additive): `{has_full_access, app_group_usable, can_read_credentials, seen_at, memory_used_mb, memory_available_mb}` — `request_id` is null, as it describes a keyboard rather than a request.
+Common envelope (historical fixture formerly at `contracts/fixtures/appgroup_envelope.json`): `{version, kind, envelope_id, request_id, revision, created_at, expires_at, owner{keyboard_instance_id, generation}, payload}`. Payload keys by kind — `command`: `{sequence: int, action: "start"|"stop"|"cancel"}`; `host_state`: `{host_session_id, generation, state, heartbeat_at, can_capture}`; `result`: `{state, text, is_polished, source, error_code}`; `ack`: `{outcome: "inserted"|"copied"|"dismissed", at}`; `keyboard_state` (Phase 3B, additive): `{has_full_access, app_group_usable, can_read_credentials, seen_at, memory_used_mb, memory_available_mb}` — `request_id` is null, as it describes a keyboard rather than a request.
 
 Darwin names: `com.anthony.personalflow.rec.start` / `.rec.stop` / `.rec.cancel` (keyboard → app), `com.anthony.personalflow.env.updated` (app → keyboard, posted after every write).
 

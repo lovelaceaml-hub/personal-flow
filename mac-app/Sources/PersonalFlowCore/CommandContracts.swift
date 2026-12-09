@@ -1,28 +1,5 @@
 import Foundation
 
-/// Swift mirror of `POST /api/command` (Phase 4) from docs/CONTRACTS.md.
-///
-/// The `command` object is not decoration. `docs/WISPR-GAP-ANALYSIS.md` item B3 adds saved,
-/// named commands on top of this route; today the daemon fills it with `adhoc` / "Spoken
-/// instruction", and a client that already renders it needs no change when a saved command
-/// starts filling it in with its own name.
-public struct CommandRequest: Sendable, Equatable {
-    public var requestID: UUID
-    /// The wav holding the spoken instruction — written and CLOSED before this is built.
-    public var audioURL: URL
-    /// Exactly what Anthony had highlighted. Sent verbatim: leading spaces, line breaks and
-    /// all, because the rewrite replaces this text character for character.
-    public var selectionText: String
-    public var source: String
-
-    public init(requestID: UUID, audioURL: URL, selectionText: String, source: String = "mac") {
-        self.requestID = requestID
-        self.audioURL = audioURL
-        self.selectionText = selectionText
-        self.source = source
-    }
-}
-
 public struct CommandResponse: Codable, Sendable, Equatable {
     public let requestID: UUID
     /// What replaces the selection. The client pastes this or nothing — there is no
@@ -106,40 +83,5 @@ public struct CommandTimings: Codable, Sendable, Equatable {
         case vocab
         case command
         case total
-    }
-}
-
-// MARK: - Multipart
-
-public extension MultipartBody {
-    /// `POST /api/command`, built by hand for the same reason `/api/dictate` is.
-    ///
-    /// The selection goes in as a plain UTF-8 field. It is not escaped, quoted or trimmed —
-    /// a multipart part's body is opaque bytes, and any tidying here would mean the daemon
-    /// rewrote text that differs from what is actually on screen.
-    static func encode(_ request: CommandRequest, audio: Data, boundary: String) -> Data {
-        var body = Data()
-
-        func field(_ name: String, _ value: String) {
-            body.append(Data("--\(boundary)\r\n".utf8))
-            body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
-            body.append(Data(value.utf8))
-            body.append(Data("\r\n".utf8))
-        }
-
-        body.append(Data("--\(boundary)\r\n".utf8))
-        body.append(Data(
-            "Content-Disposition: form-data; name=\"instruction_audio\"; filename=\"\(request.requestID.uuidString).wav\"\r\n".utf8
-        ))
-        body.append(Data("Content-Type: audio/wav\r\n\r\n".utf8))
-        body.append(audio)
-        body.append(Data("\r\n".utf8))
-
-        field("request_id", request.requestID.uuidString)
-        field("source", request.source)
-        field("selection_text", request.selectionText)
-
-        body.append(Data("--\(boundary)--\r\n".utf8))
-        return body
     }
 }
