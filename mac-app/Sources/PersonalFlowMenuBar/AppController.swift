@@ -449,7 +449,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.hubModel.reloadAll()
                 self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
             } catch is CancellationError {
-                return
+                guard !Task.isCancelled else { return }
+                let error = DictationError(code: .daemonUnreachable, message: "Dictation was cancelled.",
+                                           requestID: requestID, retryable: false, userAction: "")
+                self.send(.requestFailed(requestID: requestID, error: error, at: self.now()))
             } catch let err as CloudError {
                 guard !Task.isCancelled else { return }
                 self.hubModel.reloadAll()
@@ -656,7 +659,10 @@ final class AppController: NSObject, NSApplicationDelegate {
                     self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .commandRejected, message: res.verdict.message ?? "Rewrite rejected", requestID: requestID, retryable: false, userAction: ""), at: self.now()))
                 }
             } catch is CancellationError {
-                return
+                guard !Task.isCancelled else { return }
+                let error = DictationError(code: .daemonUnreachable, message: "Voice edit was cancelled.",
+                                           requestID: requestID, retryable: false, userAction: "")
+                self.sendCommand(.requestFailed(requestID: requestID, error: error, at: self.now()))
             } catch {
                 guard !Task.isCancelled else { return }
                 self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: requestID, retryable: true, userAction: ""), at: self.now()))

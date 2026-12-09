@@ -98,14 +98,14 @@ public final class DictationCoordinator: Sendable {
     /// that text is used, unless it fails, takes too long, or comes back shorter than the live
     /// text (a sign it lost something itself). No prompt is sent: a prompted transcriber can
     /// write the prompt back as speech. Deepgram streams keep one session and are used as is.
-    func fullRecordingPass(
+    private func fullRecordingPass(
         live: TranscriptionResult,
         audioURL: URL,
         durationMS: Int,
         config: CloudConfig,
         timeout: TimeInterval = 12
     ) async -> TranscriptionResult {
-        guard live.model.contains("realtime"), config.hasASRKey, durationMS >= 1500 else { return live }
+        guard config.hasASRKey, durationMS >= 1500 else { return live }
         let started = Date()
         let transcriber = self.transcriber
         let model = config.openAIFileASRModel
@@ -135,12 +135,15 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
-    /// Ends a cancelled dictation before any more paid work, marking its history row cancelled.
-    private func stopIfCancelled(_ item: inout HistoryItem) throws {
-        guard Task.isCancelled else { return }
+    private func markCancelled(_ item: inout HistoryItem) {
         item.state = .cancelled
         item.updatedAt = Date()
-        try? database.upsertHistory(item)
+        try? database.savePipelineHistory(item)
+    }
+
+    private func stopIfCancelled(_ item: inout HistoryItem) throws {
+        guard Task.isCancelled else { return }
+        markCancelled(&item)
         throw CancellationError()
     }
 
@@ -169,7 +172,7 @@ public final class DictationCoordinator: Sendable {
             toneID: tone?.id,
             durationMS: durationMS
         )
-        try database.upsertHistory(item)
+        try database.savePipelineHistory(item)
 
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
@@ -180,10 +183,14 @@ public final class DictationCoordinator: Sendable {
             if let activeStreamer {
                 do {
                     let live = try await activeStreamer.finish()
-                    try stopIfCancelled(&item)
-                    asrResult = await fullRecordingPass(
-                        live: live, audioURL: persistedURL, durationMS: durationMS, config: config
-                    )
+                    try Task.checkCancellation()
+                    if activeStreamer is OpenAIRealtimeStreamer {
+                        asrResult = await fullRecordingPass(
+                            live: live, audioURL: persistedURL, durationMS: durationMS, config: config
+                        )
+                    } else {
+                        asrResult = live
+                    }
                 } catch let streamError as CloudError where streamError.code != "no_speech" {
                     asrResult = try await transcribeSavedAudio(persistedURL, config: config, contextHint: contextHint)
                 }
@@ -195,12 +202,10 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = cloudErr.code
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
-            try? database.upsertHistory(item)
+            try? database.savePipelineHistory(item)
             throw cloudErr
         } catch is CancellationError {
-            item.state = .cancelled
-            item.updatedAt = Date()
-            try? database.upsertHistory(item)
+            markCancelled(&item)
             throw CancellationError()
         }
 
@@ -209,7 +214,7 @@ public final class DictationCoordinator: Sendable {
         item.asrMS = asrResult.durationMS
         item.state = .polishing
         item.updatedAt = Date()
-        try? database.upsertHistory(item)
+        try database.savePipelineHistory(item)
 
         // Cancelled while transcribing: no polish call (a paid request) and no pasted result.
         try stopIfCancelled(&item)
@@ -271,6 +276,9 @@ public final class DictationCoordinator: Sendable {
                     polished = !guardRes.triggered
                     usedFallbackProvider = polishOut.usedFallbackProvider
                 }
+            } catch is CancellationError {
+                markCancelled(&item)
+                throw CancellationError()
             } catch {
                 item.polishSkippedReason = "worker_error"
             }
@@ -278,6 +286,8 @@ public final class DictationCoordinator: Sendable {
             item.polishSkippedReason = "disabled"
         }
 
+        // A provider may finish as Cancel arrives. Commit only while the request is active.
+        try stopIfCancelled(&item)
         if item.polishedText.isEmpty {
             item.polishedText = finalText
         }
@@ -287,11 +297,20 @@ public final class DictationCoordinator: Sendable {
         item.errorCode = nil
         item.errorMessage = nil
         item.updatedAt = Date()
-        try database.upsertHistory(item)
-
-        if saveToNotes {
-            let noteTitle = makeNoteTitle(from: finalText)
-            try? database.upsertNote(QuickNote(id: requestID, title: noteTitle, body: finalText))
+        let note = saveToNotes ? QuickNote(id: requestID, title: makeNoteTitle(from: finalText), body: finalText) : nil
+        do {
+            try database.savePipelineHistory(item, note: note)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Preserve the source recording and make a transient storage error retryable.
+            item.deliveredText = ""
+            item.wordCount = 0
+            item.state = .failedRetryable
+            item.errorCode = "storage_failed"
+            item.errorMessage = error.localizedDescription
+            try? database.savePipelineHistory(item)
+            throw error
         }
 
         triggerBackgroundSync()
@@ -324,7 +343,7 @@ public final class DictationCoordinator: Sendable {
             appBundleID: context?.bundleID,
             appName: context?.appName
         )
-        try database.upsertHistory(item)
+        try database.savePipelineHistory(item)
 
         let instruction: String
         let polishOut: PolishOutput
@@ -354,7 +373,7 @@ public final class DictationCoordinator: Sendable {
             item.rawText = instruction
             item.state = .polishing
             item.updatedAt = Date()
-            try? database.upsertHistory(item)
+            try database.savePipelineHistory(item)
 
             try Task.checkCancellation()
             polishOut = try await polisher.rewriteSelection(
@@ -370,7 +389,7 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = failure?.code
             item.errorMessage = failure?.message
             item.updatedAt = Date()
-            try? database.upsertHistory(item)
+            try? database.savePipelineHistory(item)
             throw error
         }
 
@@ -397,7 +416,7 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = verdict.message
         }
         item.updatedAt = Date()
-        try database.upsertHistory(item)
+        try database.savePipelineHistory(item)
 
         if verdict.ok { triggerBackgroundSync() }
         return CommandPipelineResult(item: item, rewrittenText: polishOut.text, verdict: verdict, unchanged: unchanged)
