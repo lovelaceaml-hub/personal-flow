@@ -27,7 +27,8 @@ fi
 for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
   name="$(basename "$pkg")"
   if (cd "$pkg" && pf_swift "$name" test >"$LOG_DIR/$name.log" 2>&1); then
-    ok "swift test: $pkg"
+    count="$(sed -nE 's/.*Test run with ([0-9]+) tests? in .* passed.*/\1/p' "$LOG_DIR/$name.log" | tail -1)"
+    ok "swift test: $pkg${count:+ ($count passed)}"
   else
     bad "swift test: $pkg"
     tail -25 "$LOG_DIR/$name.log"

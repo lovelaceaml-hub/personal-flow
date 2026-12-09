@@ -14,13 +14,15 @@ esac
 
 umask 077
 mkdir -p "$STATUS_DIR"
-LOCK="$STATUS_DIR/.iphone-signing-lock"
-if ! mkdir "$LOCK" 2>/dev/null; then
-  echo "Another iPhone signing run holds $LOCK." >&2
-  [ "$MODE" = "--auto" ] && exit 0
-  exit 1
+if [ "${PF_SIGNER_LOCKED:-}" != "1" ]; then
+  status=0
+  PF_SIGNER_LOCKED=1 lockf -t 0 "$STATUS_DIR/.iphone-signing.lock" /bin/bash "$0" "$MODE" || status=$?
+  if [ "$MODE" = "--auto" ] && [ "$status" -eq 75 ]; then
+    echo "An iPhone signing run is already in progress."
+    exit 0
+  fi
+  exit "$status"
 fi
-trap 'rmdir "$LOCK"' EXIT
 
 REMAINING_HOURS="$(python3 - "$STATUS_FILE" <<'PY'
 import json
@@ -44,7 +46,7 @@ fi
 
 DEV_JSON="$(mktemp -t pf-iphone-devices)"
 XCODE_LOG="$(mktemp -t pf-iphone-build)"
-trap 'rm -f "$DEV_JSON" "$XCODE_LOG"; rmdir "$LOCK"' EXIT
+trap 'rm -f "$DEV_JSON" "$XCODE_LOG"' EXIT
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
 DEVICE_ID="$(python3 - "$DEV_JSON" <<'PY'

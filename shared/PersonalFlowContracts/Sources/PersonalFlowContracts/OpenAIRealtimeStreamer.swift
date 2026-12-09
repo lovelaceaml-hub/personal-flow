@@ -378,6 +378,9 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
         let stillWaitingAck = waitingForManualCommitAck
         closeInternal()
+        if let err = terminalError {
+            throw err
+        }
 
         let allKnownCompleted = !orderedItemIDs.isEmpty && orderedItemIDs.allSatisfy({ completed[$0] != nil })
         if allKnownCompleted && !stillWaitingAck {

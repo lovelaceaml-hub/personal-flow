@@ -1,5 +1,7 @@
 # Personal Flow — historical Phase 0–4 plan (revision 3)
 
+Historical record. Current release steps are in the [release checklist](docs/CHECKLISTS.md).
+
 > **Superseded for future work on 2026-08-16.** Preserve this file as the Phase 0–4 decisions/build record. The active implementation sequence, model/reviewer setup, acceptance gates, and Build log now live in [`docs/PLAN-QUALITY-PARITY-RELAUNCH.md`](docs/PLAN-QUALITY-PARITY-RELAUNCH.md). Start there and read [`docs/HANDOFF.md`](docs/HANDOFF.md); do not execute this historical phase sequence or rely on its iPhone/release claims.
 
 ## Context

@@ -1,5 +1,5 @@
 import Foundation
-import Synchronization
+import os
 #if canImport(AVFoundation)
 @preconcurrency import AVFoundation
 #endif
@@ -41,7 +41,7 @@ public final class DictationCoordinator: Sendable {
     private let polisher: AnthropicPolisher
     public let sync: EncryptedGistSync
     private let syncGate = SyncGate()
-    private let activeRetries = Mutex(Set<String>())
+    private let activeRetries = OSAllocatedUnfairLock(initialState: Set<String>())
 
     public init(
         database: FlowDatabase,
