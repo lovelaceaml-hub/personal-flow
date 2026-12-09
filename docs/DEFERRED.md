@@ -156,7 +156,5 @@ Sent mid-phase; none of it is Phase 3B scope, and it is here so it is not lost:
   Both look like a pasteboard that never changed, so both report "nothing was selected". An
   app that supports neither Accessibility nor ⌘C would therefore be diagnosed wrongly, and
   the honest fix is a per-app note in the manual once one is actually found.
-- **`scripts/smoke.sh` leaves its test dictation in Anthony's history**, one row per run,
-  and always the same fixture sentence. That predates Phase 4 (the oldest examples are from
-  Phase 1) and is why "Sounds good. See you at seven." appears repeatedly on the history
-  page. Deleting it needs the id, which the script currently throws away.
+- **Retired smoke script.** `scripts/smoke.sh` left one test dictation row in the history
+  per run. The script was removed with the daemon in `ee8c53d`, so nothing adds such rows now.

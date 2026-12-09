@@ -1,12 +1,11 @@
 import Foundation
 
-/// The error taxonomy from docs/CONTRACTS.md.
+/// The error taxonomy, first written for the retired daemon contract (docs/CONTRACTS.md,
+/// now a historical record).
 ///
-/// A `RawRepresentable` struct rather than a closed enum, on purpose: a daemon that grows
-/// a new code must not make the Mac app fail to decode its own error message. Unknown
-/// codes survive, display honestly, and are simply not retryable-by-name. Every code the
-/// contract lists has a named constant below, and `ContractDecodingTests` asserts the full
-/// list is present so a taxonomy edit cannot land here unnoticed.
+/// A `RawRepresentable` struct rather than a closed enum, on purpose: an unknown code still
+/// decodes, displays honestly, and is simply not retryable-by-name. No test pins the list
+/// against the contract any more (`ContractDecodingTests` was removed with the daemon).
 public struct ErrorCode: RawRepresentable, Codable, Sendable, Equatable, Hashable, CustomStringConvertible {
     public let rawValue: String
 
