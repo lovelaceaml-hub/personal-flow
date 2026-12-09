@@ -6,6 +6,12 @@ The current iPhone keyboard source records via `KeyboardDictation` and `WebMicRe
 
 On the swipe-typing branch, English swipe recognition runs locally in the keyboard. The dictation panel distinguishes startup from listening, keeps its controls in place, and shows a scrollable transcript when the result requires confirmation. The full verification script and three-target simulator build passed. Device checks should cover tap and glide together, correcting a just-swiped word, typing with Full Access off, switching keyboards, cancelling while the mic starts, and reviewing a dictation after changing fields.
 
+## Provider maintenance
+
+OpenAI will retire `gpt-4o-transcribe` on February 26, 2027. Personal Flow uses it for both WebSocket and file transcription through `CloudConfig.openAIASRModel`. Check `gpt-transcribe` for file uploads and committed turns, and `gpt-live-transcribe` for continuous captions. The live model requires client-managed commits and changes the session inputs. Verify silence, small trailing phrases, reconnects, saved-WAV retry, and existing settings migration before switching. [Transcription guide](https://developers.openai.com/api/docs/guides/transcription) · [Realtime guide](https://developers.openai.com/api/docs/guides/realtime-transcription)
+
+OpenAI shut down `gpt-4.1-nano` on October 23, 2026. Its polish retry was removed, and saved settings selecting that model still decode to the current default. The command retry still uses `gpt-4.1`, scheduled to shut down on January 14, 2027. Verify request compatibility and account access for a replacement before switching the command retry. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
+
 ## November 30 baseline
 
 Personal Flow v2 was built, verified, and installed on both Anthony's **MacBook Pro** (`/Applications/Personal Flow.app`) and **iPhone 16 Pro Max** (`Anthony’s iPhone`, `356C05B3-B845-513F-93C2-E07A479C0F9C`).

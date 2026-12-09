@@ -322,7 +322,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             )
         } catch {
             let fallback: String? = switch resolvedModel {
-            case "gpt-6-luna": "gpt-4.1-nano"
             case "gpt-6.1-terra": "gpt-4.1"
             default: nil
             }
