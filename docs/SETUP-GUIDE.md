@@ -17,7 +17,7 @@
    - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
    - Open **Personal Flow**, tap **Scan Mac Setup QR Code** in **Settings**, and scan the QR code shown in Mac Settings.
    - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
-4. Switch to the **Personal Flow** keyboard in any app. On the in-keyboard build (`spike/keyboard-webmic`), tap the mic button directly, with no screen switching. On the current `main` release, tap **Start Flow** once in the Personal Flow app first, then swipe back. The in-keyboard build is not yet device-verified (see `docs/HANDOFF.md`).
+4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap **Dictate** and wait for **Listening**. Open the companion app when you want to record a Quick Note.
 
 ## 3. Automated 7-Day Renewal
 

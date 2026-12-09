@@ -68,8 +68,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     /// Peak sample below this (about -40 dBFS) for a whole recording is treated as silence.
     static let silencePeakThreshold: Float = 0.01
 
-    public override init() {
-        let db = (try? FlowDatabase.defaultDatabase()) ?? (try! FlowDatabase(rootDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("pf-ios-fallback")))
+    public static func open() throws -> SessionHost {
+        try SessionHost(database: FlowDatabase.defaultDatabase())
+    }
+
+    private init(database db: FlowDatabase) {
         self.database = db
         self.coordinator = DictationCoordinator(database: db, vault: vault)
         self.appGroup = AppGroup.probe()

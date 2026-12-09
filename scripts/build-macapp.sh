@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build + sign + install Personal Flow.app (macOS 15+) into /Applications.
+# Build and sign Personal Flow.app. Install and launch by default.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -7,8 +7,15 @@ APP_SOURCE="$ROOT/mac-app"
 BUNDLE_ID="com.anthony.personal-flow-menubar"
 APP_NAME="Personal Flow"
 EXECUTABLE="PersonalFlowMenuBar"
-SCRATCH="/tmp/pf-swiftpm/mac-release"
-STAGE="/tmp/pf-mac-stage/$APP_NAME.app"
+# shellcheck source=scripts/swift-scratch.sh
+source "$ROOT/scripts/swift-scratch.sh"
+case "${1:---install}" in
+  --install|--build-only) MODE="${1:---install}" ;;
+  *) echo "Usage: $0 [--install | --build-only]" >&2; exit 2 ;;
+esac
+SCRATCH="$(pf_scratch mac-release)"
+STAGE_DIR="$(mktemp -d -t pf-mac-stage)"
+STAGE="$STAGE_DIR/$APP_NAME.app"
 
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 if [ -z "${IDENTITY:-}" ]; then
@@ -18,9 +25,8 @@ fi
 echo "Signing identity: $IDENTITY"
 
 cd "$APP_SOURCE"
-SDKROOT="$(xcrun --show-sdk-path)" swift build -c release --product "$EXECUTABLE" --scratch-path "$SCRATCH"
+SDKROOT="$(xcrun --show-sdk-path)" pf_swift mac-release build -c release --product "$EXECUTABLE"
 
-rm -rf "$STAGE"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp "$SCRATCH/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$APP_NAME"
 
@@ -51,7 +57,7 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$STAGE/Contents/Info.plist" >/dev/null
 
-ENTITLEMENTS="/tmp/pf-mac-stage/PersonalFlow.entitlements"
+ENTITLEMENTS="$STAGE_DIR/PersonalFlow.entitlements"
 cat > "$ENTITLEMENTS" <<'ENTEOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -64,6 +70,12 @@ ENTEOF
 
 codesign --force --options runtime --entitlements "$ENTITLEMENTS" --sign "$IDENTITY" "$STAGE"
 codesign -d --entitlements - --xml "$STAGE" 2>/dev/null | plutil -p - 2>/dev/null | grep -q "com.apple.security.device.audio-input"
+
+codesign --verify --deep --strict "$STAGE"
+if [ "$MODE" = "--build-only" ]; then
+  echo "Signed build: $STAGE"
+  exit 0
+fi
 
 if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
   pkill -x "$APP_NAME" || true

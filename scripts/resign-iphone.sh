@@ -1,124 +1,149 @@
 #!/bin/bash
-# Automated 7-day Free Apple ID iPhone re-signer and installer.
-# Usage: resign-iphone.sh [--force | --auto]
+# Build, verify, and install Personal Flow on the paired iPhone.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-STATUS_FILE="$HOME/.personal-flow/iphone-signing-status.json"
-DERIVED="/tmp/pf-ios-device"
+STATUS_DIR="$HOME/.personal-flow"
+STATUS_FILE="$STATUS_DIR/iphone-signing-status.json"
+DERIVED="${PF_IOS_DERIVED_DATA:-/tmp/pf-ios-device}"
 MODE="${1:---auto}"
+case "$MODE" in
+  --auto|--force) ;;
+  *) echo "Usage: $0 [--auto | --force]" >&2; exit 2 ;;
+esac
 
-mkdir -p "$HOME/.personal-flow"
-chmod 700 "$HOME/.personal-flow"
-
-# In --auto mode, skip if >= 72 hours remain on the current profile.
-if [ "$MODE" = "--auto" ] && [ -f "$STATUS_FILE" ]; then
-  REMAINING_HOURS=$(python3 -c '
-import json, sys
-from datetime import datetime, timezone
-try:
-    d = json.load(open(sys.argv[1]))
-    exp = datetime.fromisoformat(d["expires_at"].replace("Z", "+00:00"))
-    print((exp - datetime.now(timezone.utc)).total_seconds() / 3600.0)
-except Exception:
-    print(0)
-' "$STATUS_FILE")
-  if python3 -c "import sys; sys.exit(0 if float(sys.argv[1]) >= 72 else 1)" "$REMAINING_HOURS"; then
-    echo "Profile still has ${REMAINING_HOURS%.*}h remaining (>=72h). Skipping."
-    exit 0
-  fi
+umask 077
+mkdir -p "$STATUS_DIR"
+LOCK="$STATUS_DIR/.iphone-signing-lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  echo "Another iPhone signing run holds $LOCK." >&2
+  [ "$MODE" = "--auto" ] && exit 0
+  exit 1
 fi
+trap 'rmdir "$LOCK"' EXIT
 
-# Find Anthony's paired iPhone via devicectl
-DEV_JSON="/tmp/pf-devices.json"
-xcrun devicectl list devices --json-output "$DEV_JSON" >/dev/null 2>&1 || true
-
-DEVICE_ID=$(python3 -c '
-import json, sys
-try:
-    data = json.load(open(sys.argv[1]))
-    for d in data.get("result", {}).get("devices", []):
-        hw = d.get("hardwareProperties", {})
-        props = d.get("deviceProperties", {})
-        conn = d.get("connectionProperties", {})
-        is_ios = (hw.get("platform") == "iOS") or (props.get("platform") == "iOS") or ("iPhone" in hw.get("marketingName", ""))
-        reachable = conn.get("tunnelState") in ("connected", "available") or (
-            conn.get("pairingState") == "paired" and conn.get("transportType") in ("wired", "localNetwork") and conn.get("tunnelState") != "unavailable"
-        )
-        if is_ios and reachable:
-            print(d["identifier"])
-            break
-except Exception:
-    pass
-' "$DEV_JSON" 2>/dev/null || true)
-
-if [ -z "${DEVICE_ID:-}" ]; then
-  echo "iPhone is currently unreachable over Wi-Fi or USB."
-  if [ -f "$STATUS_FILE" ]; then
-    HOURS_LEFT=$(python3 -c '
-import json, sys
+REMAINING_HOURS="$(python3 - "$STATUS_FILE" <<'PY'
+import json
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
+
 try:
-    d = json.load(open(sys.argv[1]))
-    exp = datetime.fromisoformat(d["expires_at"].replace("Z", "+00:00"))
-    print(int((exp - datetime.now(timezone.utc)).total_seconds() / 3600))
-except Exception:
-    print(999)
-' "$STATUS_FILE")
-    if [ "$HOURS_LEFT" -lt 48 ]; then
-      osascript -e "display notification \"Unlock your iPhone on Wi-Fi or plug it in to refresh Personal Flow (${HOURS_LEFT}h left).\" with title \"Personal Flow iPhone Signing\"" >/dev/null 2>&1 || true
-    fi
-  fi
+    expires = json.loads(Path(sys.argv[1]).read_text())["expires_at"]
+    delta = datetime.fromisoformat(expires.replace("Z", "+00:00")) - datetime.now(timezone.utc)
+    print(int(delta.total_seconds() // 3600))
+except (KeyError, OSError, TypeError, ValueError):
+    print("unknown")
+PY
+)"
+
+if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -ge 72 ]; then
+  echo "Provisioning has $REMAINING_HOURS hours remaining."
   exit 0
 fi
 
-echo "Building & signing PersonalFlow for device $DEVICE_ID..."
-XCODE_LOG="/tmp/pf-xcodebuild.log"
-if ! xcodebuild \
-  -project "$ROOT/ios/PersonalFlow.xcodeproj" \
-  -scheme PersonalFlow \
-  -destination "id=$DEVICE_ID" \
-  -derivedDataPath "$DERIVED" \
-  -allowProvisioningUpdates \
-  build >"$XCODE_LOG" 2>&1; then
-  cat "$XCODE_LOG"
-  if grep -q "is not installed. Please download and install the platform" "$XCODE_LOG"; then
-    echo "Run: xcodebuild -downloadPlatform iOS (or install iOS in Xcode > Settings > Components)"
+DEV_JSON="$(mktemp -t pf-iphone-devices)"
+XCODE_LOG="$(mktemp -t pf-iphone-build)"
+trap 'rm -f "$DEV_JSON" "$XCODE_LOG"; rmdir "$LOCK"' EXIT
+xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
+
+DEVICE_ID="$(python3 - "$DEV_JSON" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+for device in json.loads(Path(sys.argv[1]).read_text())["result"]["devices"]:
+    hardware = device.get("hardwareProperties", {})
+    connection = device.get("connectionProperties", {})
+    if hardware.get("reality") == "simulated":
+        continue
+    if hardware.get("platform") != "iOS" and "iPhone" not in hardware.get("marketingName", ""):
+        continue
+    if connection.get("pairingState") == "paired" and (
+        connection.get("tunnelState") in ("connected", "available")
+        or (connection.get("transportType") in ("wired", "localNetwork")
+            and connection.get("tunnelState") != "unavailable")
+    ):
+        print(device["identifier"])
+        break
+PY
+)"
+if [ -z "$DEVICE_ID" ]; then
+  echo "The paired iPhone is unreachable over Wi-Fi or USB." >&2
+  if [ "$MODE" = "--auto" ]; then
+    if [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -lt 48 ]; then
+      osascript -e 'display notification "Unlock your iPhone on Wi-Fi or plug it in to refresh Personal Flow." with title "Personal Flow iPhone Signing"' >/dev/null 2>&1 || true
+    fi
     exit 0
   fi
   exit 1
 fi
-cat "$XCODE_LOG"
 
-APP_PATH="$DERIVED/Build/Products/Debug-iphoneos/Personal Flow.app"
-[ -d "$APP_PATH" ] || APP_PATH="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
-if [ ! -d "$APP_PATH" ]; then
-  echo "ERROR: Built Personal Flow.app not found under $DERIVED."
+echo "Building and signing Personal Flow..."
+if ! xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
+  -configuration Debug -destination "id=$DEVICE_ID" -derivedDataPath "$DERIVED" \
+  -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
+  tail -60 "$XCODE_LOG" >&2
   exit 1
 fi
 
-PROFILE="$APP_PATH/embedded.mobileprovision"
-if [ ! -f "$PROFILE" ]; then
-  echo "ERROR: embedded.mobileprovision missing from built app."
-  exit 1
-fi
+APP="$DERIVED/Build/Products/Debug-iphoneos/Personal Flow.app"
+codesign --verify --deep --strict "$APP"
 
-EXPIRES_AT=$(python3 -c '
-import plistlib, subprocess, sys
-raw = subprocess.check_output(["security", "cms", "-D", "-i", sys.argv[1]])
-p = plistlib.loads(raw)
-print(p["ExpirationDate"].strftime("%Y-%m-%dT%H:%M:%SZ"))
-' "$PROFILE")
+EXPIRES_AT="$(python3 - "$APP" "$ROOT" <<'PY'
+import fnmatch
+import plistlib
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
 
-echo "Installing onto iPhone ($DEVICE_ID), profile expires $EXPIRES_AT..."
-xcrun devicectl device install app --device "$DEVICE_ID" "$APP_PATH"
+app, root = map(Path, sys.argv[1:])
+expires_at = []
+for bundle, config in (
+    (app, "App"),
+    (app / "PlugIns/PersonalFlowKeyboard.appex", "Keyboard"),
+    (app / "PlugIns/PersonalFlowWidgets.appex", "Widgets"),
+):
+    profile = bundle / "embedded.mobileprovision"
+    granted = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", profile]))
+    requires = plistlib.loads((root / f"ios/Config/{config}.entitlements").read_bytes())
+    signed = plistlib.loads(subprocess.check_output(
+        ["codesign", "-d", "--entitlements", "-", "--xml", bundle], stderr=subprocess.DEVNULL
+    ))
+    expiry = granted["ExpirationDate"].replace(tzinfo=timezone.utc)
+    if expiry <= datetime.now(timezone.utc):
+        sys.exit(f"{config} provisioning profile is expired.")
+    for entitlement in requires:
+        rules = granted["Entitlements"].get(entitlement, [])
+        values = signed.get(entitlement, [])
+        expected = [value.replace("$(AppIdentifierPrefix)", granted["ApplicationIdentifierPrefix"][0] + ".")
+                    for value in requires[entitlement]]
+        if any(value not in values or not any(fnmatch.fnmatchcase(value, rule) for rule in rules)
+               for value in expected):
+            sys.exit(f"{config} is missing a required entitlement: {entitlement}")
+    expires_at.append(expiry)
+print(min(expires_at).strftime("%Y-%m-%dT%H:%M:%SZ"))
+PY
+)"
 
-cat > "$STATUS_FILE" <<JSON
-{
-  "device_id": "$DEVICE_ID",
-  "expires_at": "$EXPIRES_AT",
-  "refreshed_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-}
-JSON
-chmod 600 "$STATUS_FILE"
-echo "Done. Profile expires $EXPIRES_AT."
+xcrun devicectl device install app --timeout 90 --device "$DEVICE_ID" "$APP"
+python3 - "$STATUS_FILE" "$DEVICE_ID" "$EXPIRES_AT" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+target = Path(sys.argv[1])
+with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as output:
+    json.dump({
+        "device_id": sys.argv[2],
+        "expires_at": sys.argv[3],
+        "refreshed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }, output)
+    output.write("\n")
+os.replace(output.name, target)
+PY
+echo "Installed. Earliest profile expiry: $EXPIRES_AT."

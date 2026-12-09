@@ -12,7 +12,7 @@ Project instructions for Personal Flow, including linked Git worktrees.
   - `PersonalFlow` (`AppCore`): Companion app for Quick Notes, QR provisioning scanner, History, Dictionary, Snippets, Styles, Transforms, and Settings.
   - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
   - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and Action Button / Control Center `StartFlowControlWidget`.
-- `scripts`: Build, signing, secret provisioning, and verification scripts (`verify.sh`, `smoke.sh`, `precommit.sh`, `build-macapp.sh`, `resign-iphone.sh`, `provision-mac-secrets.sh`, `swift-scratch.sh`).
+- `scripts`: Build, signing, secret provisioning, and verification scripts (`verify.sh`, `build-macapp.sh`, `resign-iphone.sh`, `provision-mac-secrets.sh`, `swift-scratch.sh`).
 
 ## Maintenance
 
@@ -20,13 +20,13 @@ Project instructions for Personal Flow, including linked Git worktrees.
 - When replacing a feature, remove the retired implementation in the same change. Search source, tests, package and project manifests, resources, scripts, and docs. Keep tests for surviving behavior and retain readers or migrations needed for existing user data.
 - Default Swift declarations to internal. Use private for implementation details and public for interfaces another target calls or Apple frameworks discover.
 - Review stable Xcode releases and the providers' model and deprecation notices monthly. Apply each upgrade in its own change and verify existing behavior with the repo's tests. Dependabot checks GitHub Actions monthly.
-- Run `bash scripts/verify.sh` before merging. GitHub's **Verify Personal Flow** check runs the same command on pull requests to `main`. Check whitespace on the changed lines and add focused regression tests for reproduced bugs.
+- Run `bash scripts/verify.sh` before merging. GitHub's **Verify Personal Flow** check runs the same command on pull requests to `main`. Check whitespace on the changed lines and add focused regression tests for reproduced bugs. Use `bash scripts/build-macapp.sh --build-only` to verify signing before replacing the installed Mac app.
 
 ## Environment & Tooling Notes
 
-1. **SwiftPM `--scratch-path`:** Running `swift build` or `swift test` inside `~/Projects` without an external `--scratch-path` triggers a SwiftPM SQLite `disk I/O error`. Use `--scratch-path /tmp/pf-swiftpm/<target>` (or `scripts/swift-scratch.sh`).
+1. **SwiftPM `--scratch-path`:** Running `swift build` or `swift test` inside `~/Projects` without an external `--scratch-path` triggers a SwiftPM SQLite `disk I/O error`. Use `scripts/swift-scratch.sh` to keep each checkout’s scratch directory separate.
 2. **Swift 6.2 Release timers:** Use structured `Task<Void, Never>` with `Task.sleep` instead of passing `@MainActor` closures to `DispatchWorkItem(block:)` or `DispatchQueue.main.asyncAfter` (which triggers `_swift_dispatch_block_create` `EXC_BAD_ACCESS` in release builds).
 3. **App Extension APIs:** `KeyboardCore`, `ios/Keyboard/`, and `ios/Widgets/` run inside iOS extensions; use SwiftUI `Link(destination:)` or `AppIntent` rather than `UIApplication.shared`.
 4. **Secrets & Privacy:** Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, GitHub tokens, AES keys, `.db`, `.sqlite`, `.mobileprovision`, `.p12`, and user recordings out of commits and logs.
 5. **Mac Side-by-Side:** Port `8823` belongs to `personal-plaud`, and Wispr Flow may be running alongside. Use the in-app **Pause Hotkeys** toggle when testing side by side.
-6. **Keyboard microphone capture:** In `PersonalFlowKeyboard`, `KeyboardCore`, `ios/Keyboard/`, and `ios/Widgets/`, use the hidden WKWebView `getUserMedia` path (`WebMicRecorder` + `WebMicScripts`, device-verified on 2026-11-30) rather than `AVAudioSession` or `AVAudioEngine` (iOS returns "Mic start failed" for those in keyboard extensions, checked by `scripts/precommit.sh`). Test it end to end with the DEBUG in-app self-test (`-pfWebMicSelfTest` launch flag on the simulator), since XCTest does not attach to the simulator on this Mac. App-side capture (Quick Notes) goes through `SessionHost`.
+6. **Keyboard microphone capture:** In `PersonalFlowKeyboard`, `KeyboardCore`, `ios/Keyboard/`, and `ios/Widgets/`, use the hidden WKWebView `getUserMedia` path (`WebMicRecorder` + `WebMicScripts`, device-verified on 2026-11-30) rather than `AVAudioSession` or `AVAudioEngine` (iOS returns "Mic start failed" for those in keyboard extensions, checked by `scripts/verify.sh`). Test it end to end with the DEBUG in-app self-test (`-pfWebMicSelfTest` launch flag on the simulator), since XCTest does not attach to the simulator on this Mac. App-side capture (Quick Notes) goes through `SessionHost`.

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Where SwiftPM keeps its build databases. Sourced, never run.
-# Always place scratch directories outside ~/Projects (/tmp/pf-swiftpm) to avoid
-# SwiftPM's SQLite disk I/O error under ~/Projects.
-
-PF_SCRATCH_ROOT="${PF_SCRATCH_ROOT:-/tmp/pf-swiftpm}"
+# Keep build products outside the checkout and isolate linked worktrees.
+if [ -z "${PF_SCRATCH_ROOT:-}" ]; then
+  pf_checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+  pf_checksum="$(printf '%s' "$pf_checkout" | cksum)"
+  PF_SCRATCH_ROOT="/tmp/pf-swiftpm/${pf_checksum%% *}"
+fi
 
 # Usage: pf_scratch <package-dir-name> -> prints the scratch path for that package
 pf_scratch() {
