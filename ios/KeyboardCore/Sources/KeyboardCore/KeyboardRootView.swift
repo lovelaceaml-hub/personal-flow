@@ -59,19 +59,40 @@ public struct KeyboardRootView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 6) {
-            topFlowBar
-                .frame(height: 40)
+        Group {
+            switch dictation.phase {
+            case .recording:
+                KeyboardDictationPanel(
+                    content: .recording(ready: dictation.isMicrophoneReady,
+                                        seconds: dictation.recordedSeconds, levels: levels,
+                                        caption: dictation.partialTranscript),
+                    cancel: {
+                        impactLight.impactOccurred()
+                        dictation.cancelDictation()
+                    },
+                    confirm: {
+                        impactLight.impactOccurred()
+                        dictation.stopDictation()
+                    },
+                    nextKeyboard: panelKeyboardSwitch
+                )
                 .padding(.horizontal, 6)
-
-            if dictation.phase == .recording {
-                recordingPanel
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 6)
-            } else {
-                keyboardRows
-                    .opacity(isTrackpadActive ? 0.35 : 1.0)
+            case .ready(let result) where !result.mayAutoInsert:
+                KeyboardDictationPanel(
+                    content: .review(text: result.text),
+                    cancel: { dictation.dismissResult() },
+                    confirm: { insertSmart(result.text, rawText: result.rawText) },
+                    nextKeyboard: panelKeyboardSwitch
+                )
+                .padding(.horizontal, 6)
+            default:
+                VStack(spacing: 6) {
+                    topFlowBar
+                        .frame(height: 44)
+                        .padding(.horizontal, 6)
+                    keyboardRows
+                        .opacity(isTrackpadActive ? 0.35 : 1.0)
+                }
             }
         }
         .padding(.top, 4)
@@ -97,7 +118,11 @@ public struct KeyboardRootView: View {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
             }
         }
-        .onChange(of: dictation.phase) { _, _ in
+        .onChange(of: dictation.phase) { _, phase in
+            if phase == .recording {
+                levels = Array(repeating: 0.1, count: levels.count)
+                stopBackspaceRepeat()
+            }
             swipeResult = nil
             tryDeliverReadyResult()
         }
@@ -126,7 +151,7 @@ public struct KeyboardRootView: View {
                             .font(.callout.weight(.medium))
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
-                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
@@ -137,7 +162,7 @@ public struct KeyboardRootView: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.semibold))
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss swipe suggestions")
@@ -199,36 +224,12 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
-        } else if case .ready(let ready) = dictation.phase, !ready.mayAutoInsert {
-            HStack(spacing: 8) {
-                Text(ready.text)
-                    .font(.caption)
-                    .lineLimit(1)
-                Spacer()
-                Button("Insert") {
-                    insertSmart(ready.text, rawText: ready.rawText)
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.accentColor, in: Capsule())
-                .foregroundStyle(.white)
-                Button {
-                    dictation.dismissResult()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.bold())
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.ultraThinMaterial, in: Capsule())
         } else if dictation.phase == .processing {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Transcribing & Polishing…")
                     .font(.caption.weight(.medium))
+                    .lineLimit(1)
                 Spacer()
                 Button("Cancel") { dictation.cancelDictation() }
                     .font(.caption.weight(.semibold))
@@ -303,7 +304,7 @@ public struct KeyboardRootView: View {
             }
             .font(.caption)
             .padding(.horizontal, compact ? 11 : 14)
-            .frame(minHeight: 34)
+            .frame(minWidth: compact ? 44 : nil, minHeight: 44)
             .background(Color.accentColor, in: Capsule())
             .foregroundStyle(.white)
         }
@@ -318,7 +319,7 @@ public struct KeyboardRootView: View {
             Image(systemName: "gearshape.fill")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 40, height: 40)
+                .frame(width: 44, height: 44)
                 .background(.ultraThinMaterial, in: Circle())
         }
         .accessibilityLabel("Keyboard settings")
@@ -329,86 +330,26 @@ public struct KeyboardRootView: View {
         if !suggestions.isEmpty {
             HStack(spacing: 6) {
                 ForEach(suggestions.prefix(2), id: \.self) { word in
-                    Button(word) {
+                    Button {
                         acceptSuggestion(word)
+                    } label: {
+                        Text(word)
+                            .font(.caption.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(.quaternary, in: Capsule())
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    // MARK: - Inline Recording Panel
-
-    private var recordingPanel: some View {
-        VStack(spacing: 14) {
-            HStack {
-                HStack(spacing: 6) {
-                    Circle().fill(.red).frame(width: 8, height: 8)
-                    Text("Listening")
-                        .font(.subheadline.weight(.semibold))
-                }
-                Spacer()
-                Text(String(format: "%d:%02d", Int(dictation.recordedSeconds) / 60, Int(dictation.recordedSeconds) % 60))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            if !dictation.partialTranscript.isEmpty {
-                Text(dictation.partialTranscript)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(4)
-                    .truncationMode(.head)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
-            HStack(spacing: 4) {
-                ForEach(Array(levels.enumerated()), id: \.offset) { _, lvl in
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(Color.accentColor)
-                        .frame(width: 4, height: CGFloat(10 + lvl * 42))
-                }
-            }
-            .frame(height: 54)
-            .animation(.easeOut(duration: 0.08), value: levels)
-
-            HStack(spacing: 16) {
-                Button {
-                    impactLight.impactOccurred()
-                    dictation.cancelDictation()
-                } label: {
-                    Label("Cancel", systemImage: "xmark")
-                        .font(.callout.weight(.medium))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .foregroundStyle(.primary)
-
-                Button {
-                    impactLight.impactOccurred()
-                    dictation.stopDictation()
-                } label: {
-                    Label("Done", systemImage: "checkmark")
-                        .font(.callout.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .foregroundStyle(.white)
-            }
-        }
-        .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    private var panelKeyboardSwitch: (() -> Void)? {
+        guard let target, target.needsGlobeKey else { return nil }
+        return { [weak target] in target?.advanceToNextInputMode() }
     }
 
     // MARK: - Keyboard Rows
@@ -490,6 +431,8 @@ public struct KeyboardRootView: View {
                     .foregroundStyle(shift != .off ? Color.accentColor : .primary)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Shift")
+            .accessibilityValue(shift == .capsLock ? "Caps Lock" : (shift == .oneShot ? "On" : "Off"))
 
         case .backspace:
             Image(systemName: "delete.left")
@@ -510,6 +453,9 @@ public struct KeyboardRootView: View {
                             stopBackspaceRepeat()
                         }
                 )
+                .accessibilityLabel("Backspace")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { performSingleBackspace() }
 
         case .plane(let nextPlane, let label):
             Button {
@@ -536,6 +482,7 @@ public struct KeyboardRootView: View {
                     .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Next keyboard")
 
         case .space:
             Text(isTrackpadActive ? "◀  cursor  ▶" : "space")
@@ -571,6 +518,9 @@ public struct KeyboardRootView: View {
                             lastTrackpadStep = 0
                         }
                 )
+                .accessibilityLabel("Space")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { tapSpace() }
 
         case .return(let label):
             let isAction = label != "return"
@@ -743,7 +693,8 @@ public struct KeyboardRootView: View {
         let nsRange = NSRange(location: 0, length: (word as NSString).length)
         let guesses = checker.guesses(forWordRange: nsRange, in: word, language: "en_US") ?? []
         let completions = checker.completions(forPartialWordRange: nsRange, in: word, language: "en_US") ?? []
-        suggestions = Array((guesses + completions).prefix(3))
+        var seen: Set<String> = []
+        suggestions = Array((guesses + completions).filter { seen.insert($0).inserted }.prefix(3))
     }
 
     private func acceptSuggestion(_ word: String) {
@@ -862,12 +813,13 @@ public struct KeyboardRootView: View {
     }
 
     private func insertSmart(_ text: String, rawText: String) {
-        let before = target?.textBeforeCursor
-        let after = target?.textAfterCursor
+        guard let target, target.canInsert else { return }
+        let before = target.textBeforeCursor
+        let after = target.textAfterCursor
         let formatted = TypingBehavior.smartInsertionText(text, before: before, after: after)
         // Use Raw deletes the inserted characters, so its replacement carries the same spacing.
         let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after)
-        target?.insertText(formatted)
+        target.insertText(formatted)
         dictation.markInserted(text: formatted, rawText: formattedRaw)
         recomputeAutomaticShift()
 
@@ -880,17 +832,17 @@ public struct KeyboardRootView: View {
     }
 
     private func replaceLastInserted(count: Int, with replacement: String) {
-        guard let undo = dictation.lastInsertedUndoInfo,
-              let before = target?.textBeforeCursor,
+        guard let target, target.canInsert, let undo = dictation.lastInsertedUndoInfo,
+              let before = target.textBeforeCursor,
               before.hasSuffix(undo.insertedText) else {
             dictation.clearUndoBanner()
             return
         }
         for _ in 0..<count {
-            target?.deleteBackward()
+            target.deleteBackward()
         }
         if !replacement.isEmpty {
-            target?.insertText(replacement)
+            target.insertText(replacement)
         }
     }
 

@@ -4,7 +4,7 @@
 
 The current iPhone keyboard source records via `KeyboardDictation` and `WebMicRecorder`. PR #7 merged that WebKit AudioWorklet path on November 30. The 72-second device result below applies to that November build. The current phone install has not been checked for this update.
 
-On the swipe-typing branch, English swipe recognition runs locally in the keyboard. The Swift KeyboardCore suite and full iOS simulator build passed. Device checks should cover tap and glide together, correcting a just-swiped word, typing with Full Access off, switching keyboards, and returning to dictation.
+On the swipe-typing branch, English swipe recognition runs locally in the keyboard. The dictation panel distinguishes startup from listening, keeps its controls in place, and shows a scrollable transcript when the result requires confirmation. The full verification script and three-target simulator build passed. Device checks should cover tap and glide together, correcting a just-swiped word, typing with Full Access off, switching keyboards, cancelling while the mic starts, and reviewing a dictation after changing fields.
 
 ## November 30 baseline
 

@@ -12,7 +12,7 @@
 
 ## iPhone Controls
 
-1. **Keyboard Dictation:** Switch to the **Personal Flow** keyboard in any app. Tap **Dictate** on the keyboard and talk; tap again to stop. It records right inside the keyboard, so you stay in your app and there is nothing to start first. If it hears no speech, nothing is pasted. If the mic cut out briefly, the text waits for you to tap **Insert** instead of pasting itself. If the mic is interrupted (a call, for example), Personal Flow says so and pastes nothing.
+1. **Keyboard Dictation:** Switch to **Personal Flow** and tap **Dictate**. Speak when the panel shows **Listening**. Tap **Done** to transcribe or **Cancel** to discard the recording. If the cursor moved or the mic was briefly muted, scroll through the result under **Review dictation**, then tap **Insert** to place it at the current cursor. Silence and a microphone interruption produce no inserted text.
 2. **Typing Features:**
    - **Swipe to Type** is on by default for English. Start on the first letter, slide through the rest of the word, and lift. Tap a suggestion to insert an uncertain match or replace the word just inserted. Switch it off under the keyboard gear. Common words work offline without a sign-in or Full Access. Your Personal Flow Dictionary can supply extra words when shared storage is available.
    - Keys are taller (about 50 pt) and the spacebar is wider. Slide along the spacebar to move the cursor like a trackpad; a small wobble still types a space.

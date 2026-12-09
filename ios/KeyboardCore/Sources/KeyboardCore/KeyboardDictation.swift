@@ -55,6 +55,7 @@ public final class KeyboardDictation {
     public private(set) var activeToneID: String = "auto"
     public private(set) var recordedSeconds: Double = 0
     public private(set) var inputLevel: Float = 0
+    public private(set) var isMicrophoneReady = false
     public private(set) var partialTranscript: String = ""
     public private(set) var sessionExpiresAt: Date?
     public private(set) var memory: MemoryProbe = .current()
@@ -83,7 +84,6 @@ public final class KeyboardDictation {
     private var processingStreamer: (any RealtimeTranscriptionStreamer)?
     private var processingWatchdog: Task<Void, Never>?
     private var meterTimer: Timer?
-    private var recordingStartedAt: Date?
     private var hasProvisionedKey = false
     private var revisionAtStart = 0
     private let documentRevision: @MainActor () -> Int
@@ -153,6 +153,7 @@ public final class KeyboardDictation {
         partialTranscript = ""
         inputLevel = 0
         recordedSeconds = 0
+        isMicrophoneReady = false
         phase = .warmIdle
     }
 
@@ -198,6 +199,7 @@ public final class KeyboardDictation {
         partialTranscript = ""
         recordedSeconds = 0
         inputLevel = 0
+        isMicrophoneReady = false
         phase = .recording
 
         startTask?.cancel()
@@ -217,7 +219,11 @@ public final class KeyboardDictation {
                 try await self.recorder.start(to: audioURL) { pcmChunk in
                     streamer?.enqueuePCM16_16kHz(pcmChunk)
                 }
-                guard self.activeRequestID == reqID else { self.recorder.cancel(); return }
+                guard self.activeRequestID == reqID else {
+                    // Cancelling the old request already stopped its recorder generation.
+                    streamer?.cancel()
+                    return
+                }
             } catch {
                 // A start that was cancelled (Done or dismiss) or superseded must not overwrite the current request.
                 streamer?.cancel()
@@ -232,11 +238,11 @@ public final class KeyboardDictation {
             }
 
             let startedAt = Date()
-            self.recordingStartedAt = startedAt
+            self.isMicrophoneReady = true
             self.meterTimer?.invalidate()
             let t = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.phase == .recording else { return }
+                    guard let self, self.phase == .recording, self.activeRequestID == reqID else { return }
                     if self.recorder.wasInterrupted {
                         self.abandonInterruptedCapture(reqID: reqID)
                         return
@@ -268,14 +274,14 @@ public final class KeyboardDictation {
         activeAudioURL = nil
         partialTranscript = ""
         inputLevel = 0
+        isMicrophoneReady = false
         phase = .failed(message: "The mic was interrupted. Nothing was pasted.")
     }
 
     public func stopDictation() {
-        guard let reqID = activeRequestID else { return }
+        guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
         // Idempotent: the length cap and a Done tap can both call this. A second call must not
         // cancel the first stop's processing task (which would delete the finished WAV).
-        if case .processing = phase { return }
         startTask?.cancel()
         startTask = nil
         meterTimer?.invalidate()
@@ -286,6 +292,7 @@ public final class KeyboardDictation {
         processingStreamer = streamer
         activeAudioURL = nil
         inputLevel = 0
+        isMicrophoneReady = false
         phase = .processing
 
         let tone = activeToneID
@@ -386,6 +393,7 @@ public final class KeyboardDictation {
         partialTranscript = ""
         inputLevel = 0
         recordedSeconds = 0
+        isMicrophoneReady = false
         phase = .warmIdle
     }
 
