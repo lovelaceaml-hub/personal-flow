@@ -7,7 +7,22 @@ cd "$ROOT"
 # shellcheck source=scripts/swift-scratch.sh
 source "$ROOT/scripts/swift-scratch.sh"
 LOG_DIR="$(mktemp -d -t pf-verify)" || exit 1
-trap 'rm -rf "$LOG_DIR"' EXIT
+SIMULATOR_TO_SHUT_DOWN=
+cleanup() {
+  if [ -n "$SIMULATOR_TO_SHUT_DOWN" ]; then
+    perl -e 'alarm 15; exec @ARGV' xcrun simctl shutdown "$SIMULATOR_TO_SHUT_DOWN" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$LOG_DIR"
+}
+trap cleanup EXIT
+
+case "${1:-}" in
+  "") SIMULATOR= ;;
+  --simulator)
+    if [ "$#" -ne 2 ]; then echo "Usage: $0 [--simulator UDID]" >&2; exit 2; fi
+    SIMULATOR="$2" ;;
+  *) echo "Usage: $0 [--simulator UDID]" >&2; exit 2 ;;
+esac
 FAIL=0
 ok()  { echo "  OK   $1"; }
 bad() { echo "  FAIL $1"; FAIL=1; }
@@ -35,35 +50,25 @@ for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
   fi
 done
 
-# 3. iOS SDK cross-compile & app extension API check.
-IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)"
-if [ -n "$IOS_SDK" ]; then
-  # AppCore depends on both KeyboardCore and PersonalFlowContracts. Build the graph once.
-  if (cd "$ROOT/ios/AppCore" && pf_swift ios-app build --triple arm64-apple-ios26.0 --sdk "$IOS_SDK") >"$LOG_DIR/ios-build.log" 2>&1; then
-    ok "ios arm64 cross-build (contracts, KeyboardCore, AppCore)"
-  else
-    bad "ios arm64 cross-build"
-    tail -25 "$LOG_DIR/ios-build.log"
-  fi
+# 3. Build the real app and embedded extensions using the iPhone SDK.
+build_iphone() {
+  local sdk="$1" destination="$2" output="$3"
+  xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration Debug \
+    -sdk "$sdk" -destination "$destination" -derivedDataPath "$output" \
+    -jobs "${PF_SWIFT_JOBS:-2}" CODE_SIGNING_ALLOWED=NO SWIFT_COMPILATION_MODE=wholemodule build
+}
 
-  # SwiftPM's Xcode backend places modules in debug; the native backend uses debug/Modules.
-  ios_build="$(pf_scratch ios-app)/debug"
-  ios_modules=(-I "$ios_build" -I "$ios_build/Modules")
-  if (
-    swiftc -typecheck -parse-as-library -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      "${ios_modules[@]}" \
-      "$ROOT/ios/App/PersonalFlowApp.swift" >"$LOG_DIR/ios-typecheck.log" 2>&1 &&
-    swiftc -typecheck -parse-as-library -application-extension -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      "${ios_modules[@]}" \
-      "$ROOT/ios/Keyboard/KeyboardViewController.swift" >>"$LOG_DIR/ios-typecheck.log" 2>&1 &&
-    swiftc -typecheck -parse-as-library -application-extension -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      "${ios_modules[@]}" \
-      "$ROOT/ios/Widgets/PersonalFlowWidgets.swift" >>"$LOG_DIR/ios-typecheck.log" 2>&1
-  ); then
-    ok "ios target entry typecheck (App, Keyboard extension, Widgets extension)"
+if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
+  device_build="$(pf_scratch ios-device)"
+  device_app="$device_build/Build/Products/Debug-iphoneos/Personal Flow.app"
+  if build_iphone iphoneos 'generic/platform=iOS' "$device_build" >"$LOG_DIR/ios-build.log" 2>&1 &&
+     [ -d "$device_app/PlugIns/PersonalFlowKeyboard.appex" ] &&
+     [ -d "$device_app/PlugIns/PersonalFlowWidgets.appex" ]; then
+    ok "iOS app and both embedded extensions linked"
+    du -sk "$device_app" "$device_app/PlugIns/"*.appex
   else
-    bad "ios target entry typecheck"
-    tail -25 "$LOG_DIR/ios-typecheck.log"
+    bad "iOS app build or extension embedding"
+    tail -25 "$LOG_DIR/ios-build.log" | cut -c1-300
   fi
 
   if grep -rn "UIApplication\.shared" "$ROOT/ios/KeyboardCore" "$ROOT/ios/Keyboard" "$ROOT/ios/Widgets" >/dev/null 2>&1; then
@@ -86,6 +91,53 @@ elif [ "${PF_SKIP_IOS:-0}" = "1" ]; then
   ok "iphoneos SDK skipped (PF_SKIP_IOS=1)"
 else
   bad "iphoneos SDK not present (required for release verification)"
+fi
+
+# Run only on a designated test simulator. This uses a generated tone and no provider.
+verify_simulator() {
+  local sim_build app data report
+  sim_build="$(pf_scratch ios-sim)"
+  app="$sim_build/Build/Products/Debug-iphonesimulator/Personal Flow.app"
+  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
+  if xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
+    SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
+  fi
+  perl -e 'alarm 50; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null &&
+    perl -e 'alarm 30; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app" || return
+  data="$(perl -e 'alarm 10; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
+  report="$data/Documents/webmic-selftest.json"
+  touch "$LOG_DIR/sim-start" || return
+  perl -e 'alarm 30; exec @ARGV' xcrun simctl launch --terminate-running-process "$SIMULATOR" \
+    com.anthony.personalflow -pfWebMicSelfTest || return
+
+  local deadline=$((SECONDS + 55))
+  while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
+  [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
+  python3 - "$report" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+report = json.loads(Path(sys.argv[1]).read_text())
+flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil")
+passed = (
+    all(report.get(flag) is True for flag in flags)
+    and report.get("interrupted") is False
+    and .95 <= report.get("coverage", 0) <= 1.05
+    and abs(report.get("toneHz", 0) - 440) <= 2
+)
+print("Simulator recorder:", json.dumps(report, sort_keys=True))
+raise SystemExit(0 if passed else 1)
+PYTHON
+}
+
+if [ -n "$SIMULATOR" ]; then
+  if verify_simulator; then
+    ok "iOS Simulator capture, WAV, and cancel/restart"
+  else
+    bad "iOS Simulator recorder smoke"
+    if [ -f "$LOG_DIR/sim-build.log" ]; then tail -12 "$LOG_DIR/sim-build.log" | cut -c1-300; fi
+  fi
 fi
 
 # 4. Plists & Xcode project lint (repo plists are required).

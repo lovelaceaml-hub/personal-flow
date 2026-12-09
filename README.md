@@ -22,7 +22,7 @@ Deepgram provides live transcription when configured. OpenAI Realtime is availab
 ## Build and verify
 
 ```bash
-bash scripts/verify.sh                     # Swift tests, iPhone SDK builds, and configuration checks
+bash scripts/verify.sh                     # Swift tests, linked iPhone app and extensions, and configuration checks
 bash scripts/build-macapp.sh --build-only  # Build and sign a Mac bundle for inspection
 bash scripts/build-macapp.sh               # Install and launch the signed Mac app
 bash scripts/resign-iphone.sh --force      # Build, verify signing, and install on the paired iPhone

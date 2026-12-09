@@ -49,25 +49,41 @@ XCODE_LOG="$(mktemp -t pf-iphone-build)"
 trap 'rm -f "$DEV_JSON" "$XCODE_LOG"' EXIT
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
-DEVICE_ID="$(python3 - "$DEV_JSON" <<'PY'
+DEVICE_ID="$(python3 - "$DEV_JSON" "$STATUS_FILE" "${PF_IOS_DEVICE:-}" <<'PY'
 import json
 import sys
 from pathlib import Path
 
+preferred = sys.argv[3]
+if not preferred:
+    try:
+        preferred = json.loads(Path(sys.argv[2]).read_text()).get("device_id", "")
+    except (OSError, ValueError):
+        pass
+
+eligible = []
 for device in json.loads(Path(sys.argv[1]).read_text())["result"]["devices"]:
     hardware = device.get("hardwareProperties", {})
     connection = device.get("connectionProperties", {})
     if hardware.get("reality") == "simulated":
         continue
-    if hardware.get("platform") != "iOS" and "iPhone" not in hardware.get("marketingName", ""):
+    if not any(hardware.get(key, "").startswith("iPhone") for key in ("marketingName", "productType")):
         continue
     if connection.get("pairingState") == "paired" and (
         connection.get("tunnelState") in ("connected", "available")
         or (connection.get("transportType") in ("wired", "localNetwork")
             and connection.get("tunnelState") != "unavailable")
     ):
-        print(device["identifier"])
-        break
+        eligible.append(device)
+if preferred:
+    for device in eligible:
+        if preferred in (device["identifier"], device.get("hardwareProperties", {}).get("udid")):
+            print(device["identifier"])
+            break
+elif len(eligible) == 1:
+    print(eligible[0]["identifier"])
+elif len(eligible) > 1:
+    sys.exit("More than one iPhone is paired. Set PF_IOS_DEVICE to the intended phone’s identifier.")
 PY
 )"
 if [ -z "$DEVICE_ID" ]; then
