@@ -88,6 +88,10 @@ public final class KeyboardDictation {
     private var revisionAtStart = 0
     private let documentRevision: @MainActor () -> Int
 
+    func swipeVocabulary() -> [String] {
+        database?.listVocabulary().map(\.correct) ?? []
+    }
+
     public init(
         instanceID: UUID = UUID(),
         hasFullAccess: Bool,

@@ -179,6 +179,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         textDocumentProxy.documentContextAfterInput
     }
 
+    var swipeDocumentID: UUID { textDocumentProxy.documentIdentifier }
+    var swipeDocumentRevision: Int { documentRevision }
+
+    var allowsSwipeTyping: Bool {
+        if textDocumentProxy.autocorrectionType == .no { return false }
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .default, .asciiCapable, .twitter, .webSearch: return true
+        default: return false
+        }
+    }
+
     var autocapitalization: TypingBehavior.Autocapitalization {
         switch textDocumentProxy.autocapitalizationType ?? .sentences {
         case .none: return .none

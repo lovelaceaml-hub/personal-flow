@@ -12,6 +12,9 @@ public protocol KeyboardTextTarget: AnyObject {
     var needsGlobeKey: Bool { get }
     var textBeforeCursor: String? { get }
     var textAfterCursor: String? { get }
+    var swipeDocumentID: UUID { get }
+    var swipeDocumentRevision: Int { get }
+    var allowsSwipeTyping: Bool { get }
     var autocapitalization: TypingBehavior.Autocapitalization { get }
     var returnKeyLabel: String { get }
     func playClick()
@@ -34,6 +37,9 @@ public struct KeyboardRootView: View {
     @State private var lastTrackpadStep = 0
     @State private var undoHideWork: Task<Void, Never>?
     @State private var suggestions: [String] = []
+    @AppStorage("swipeTypingEnabled") private var swipeTypingEnabled = true
+    @State private var swipeResult: SwipeResult?
+    @State private var swipeWords: [String] = []
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
     private weak var target: (any KeyboardTextTarget)?
@@ -73,14 +79,26 @@ public struct KeyboardRootView: View {
         .background(Color(.systemGroupedBackground).opacity(0.6))
         .onAppear {
             dictation.refreshFromHost()
+            swipeWords = dictation.swipeVocabulary()
+            if swipeTypingEnabled {
+                Task.detached(priority: .utility) { _ = SwipeDecoder.english }
+            }
             recomputeAutomaticShift()
             tryDeliverReadyResult()
         }
         .onDisappear {
             stopBackspaceRepeat()
+            swipeResult = nil
             dictation.stopObserving()
         }
+        .onChange(of: swipeTypingEnabled) { _, enabled in
+            swipeResult = nil
+            if enabled {
+                Task.detached(priority: .utility) { _ = SwipeDecoder.english }
+            }
+        }
         .onChange(of: dictation.phase) { _, _ in
+            swipeResult = nil
             tryDeliverReadyResult()
         }
         .onChange(of: dictation.inputLevel) { _, lvl in
@@ -97,14 +115,46 @@ public struct KeyboardRootView: View {
 
     @ViewBuilder
     private var topFlowBar: some View {
-        if let blocker = dictation.blocker {
+        if let result = swipeResult, !result.choices.isEmpty, canUseSwipeResults {
+            HStack(spacing: 6) {
+                keyboardSettings
+                ForEach(result.choices, id: \.self) { word in
+                    Button {
+                        chooseSwipeWord(word)
+                    } label: {
+                        Text(word)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(result.insertion.isEmpty ? "Inserts this word" : "Replaces the last swipe word")
+                }
+                Button {
+                    swipeResult?.choices = []
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss swipe suggestions")
+                if dictation.blocker == nil {
+                    dictationButton(compact: true)
+                }
+            }
+            .padding(.horizontal, 4)
+        } else if let blocker = dictation.blocker {
             HStack(spacing: 8) {
+                keyboardSettings
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.caption)
                 Text(blocker.message)
                     .font(.caption.weight(.medium))
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Spacer()
                 if blocker == .notProvisioned {
                     Link("Open App", destination: URL(string: "personalflow://setup")!)
@@ -200,14 +250,7 @@ public struct KeyboardRootView: View {
         } else {
             // Warm session ready: Settings + Tone picker + suggestions + inline Mic pill
             HStack(spacing: 8) {
-                Link(destination: URL(string: "personalflow://settings")!) {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
-                        .background(.ultraThinMaterial, in: Circle())
-                }
-                .accessibilityLabel("Personal Flow settings")
+                keyboardSettings
 
                 Menu {
                     ForEach(ToneProfile.builtInDefaults) { tone in
@@ -237,29 +280,48 @@ public struct KeyboardRootView: View {
 
                 Spacer()
 
-                Button {
-                    impactLight.impactOccurred()
-                    dictation.startDictation(context: FieldContext(
-                        surroundingText: ReferenceContextPolicy.keyboardWindow(
-                            before: target?.textBeforeCursor,
-                            after: target?.textAfterCursor
-                        )
-                    ))
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "mic.fill")
-                        Text("Dictate")
-                            .fontWeight(.semibold)
-                    }
-                    .font(.caption)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Color.accentColor, in: Capsule())
-                    .foregroundStyle(.white)
-                }
+                dictationButton(compact: false)
             }
             .padding(.horizontal, 4)
         }
+    }
+
+    private func dictationButton(compact: Bool) -> some View {
+        Button {
+            swipeResult = nil
+            impactLight.impactOccurred()
+            dictation.startDictation(context: FieldContext(
+                surroundingText: ReferenceContextPolicy.keyboardWindow(
+                    before: target?.textBeforeCursor,
+                    after: target?.textAfterCursor
+                )
+            ))
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "mic.fill")
+                if !compact { Text("Dictate").fontWeight(.semibold) }
+            }
+            .font(.caption)
+            .padding(.horizontal, compact ? 11 : 14)
+            .frame(minHeight: 34)
+            .background(Color.accentColor, in: Capsule())
+            .foregroundStyle(.white)
+        }
+        .accessibilityLabel("Dictate")
+    }
+
+    private var keyboardSettings: some View {
+        Menu {
+            Toggle("Swipe to Type", isOn: $swipeTypingEnabled)
+            Link("Open Personal Flow Settings", destination: URL(string: "personalflow://settings")!)
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 40, height: 40)
+                .background(.ultraThinMaterial, in: Circle())
+        }
+        .accessibilityLabel("Keyboard settings")
     }
 
     @ViewBuilder
@@ -357,20 +419,45 @@ public struct KeyboardRootView: View {
             hasGlobeKey: target?.needsGlobeKey ?? true,
             returnLabel: target?.returnKeyLabel ?? "return"
         )
-        return VStack(spacing: 8) {
-            ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, row in
-                GeometryReader { geo in
-                    let totalWeight = row.reduce(0.0) { $0 + $1.relativeWidth }
-                    let spacing: CGFloat = 5
-                    let usableWidth = max(1, geo.size.width - spacing * CGFloat(max(0, row.count - 1)))
+        return GeometryReader { geo in
+            let spacing: CGFloat = 5
+            let rowSpacing: CGFloat = 8
+            let rowHeight = max(1, (geo.size.height - rowSpacing * 3) / 4)
+            let rows = layout.rows.enumerated().map { index, row in
+                let weight = row.reduce(0) { $0 + $1.relativeWidth }
+                let available = max(1, geo.size.width - spacing * CGFloat(row.count - 1))
+                var x: CGFloat = 0
+                return row.map { key in
+                    let width = available * key.relativeWidth / weight
+                    defer { x += width + spacing }
+                    return (key, CGRect(x: x, y: CGFloat(index) * (rowHeight + rowSpacing),
+                                        width: width, height: rowHeight))
+                }
+            }
+            VStack(spacing: rowSpacing) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     HStack(spacing: spacing) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, key in
-                            let w = usableWidth * (key.relativeWidth / totalWeight)
-                            keyView(for: key, width: w, height: geo.size.height)
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, pair in
+                            keyView(for: pair.0, width: pair.1.width, height: rowHeight)
                         }
                     }
                 }
-                .frame(minHeight: 46, maxHeight: .infinity)
+            }
+            .overlay {
+                if plane == .letters && swipeTypingEnabled {
+                    let keys = Dictionary(uniqueKeysWithValues: rows.flatMap { $0 }.compactMap { key, frame in
+                        if case .character(let letter) = key { return (letter, frame) }
+                        return nil
+                    } as [(String, CGRect)])
+                    SwipeTouchSurface(keys: keys, onStart: {
+                        canUseSwipeResults && target?.allowsSwipeTyping == true ? currentSwipeDocument : nil
+                    }, onTap: { letter in
+                        tapCharacter(shift == .off ? letter : letter.uppercased())
+                    }, onSwipe: { points, document in
+                        finishSwipe(points, keys: keys, document: document)
+                    })
+                    .accessibilityHidden(true)
+                }
             }
         }
         .padding(.horizontal, 3)
@@ -427,6 +514,7 @@ public struct KeyboardRootView: View {
         case .plane(let nextPlane, let label):
             Button {
                 target?.playClick()
+                swipeResult?.choices = []
                 plane = nextPlane
             } label: {
                 Text(label)
@@ -462,6 +550,7 @@ public struct KeyboardRootView: View {
                             if abs(value.translation.width) > 18 {
                                 if !isTrackpadActive {
                                     isTrackpadActive = true
+                                    swipeResult = nil
                                     lastTrackpadStep = 0
                                     selectionFeedback.prepare()
                                 }
@@ -486,6 +575,7 @@ public struct KeyboardRootView: View {
         case .return(let label):
             let isAction = label != "return"
             Button {
+                swipeResult = nil
                 target?.playClick()
                 target?.insertText("\n")
                 recomputeAutomaticShift()
@@ -518,6 +608,12 @@ public struct KeyboardRootView: View {
 
     private func tapCharacter(_ ch: String) {
         target?.playClick()
+        let pendingSpace = swipeResult?.expectsSpace == true
+            && currentSwipeDocument.map { swipeResult?.document.matches($0) == true } == true
+        swipeResult = nil
+        if pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true) {
+            target?.insertText(" ")
+        }
         if ".!?,;:".contains(ch), TypingBehavior.shouldCapitalizeStandaloneI(before: target?.textBeforeCursor) {
             target?.deleteBackward()
             target?.insertText("I")
@@ -546,6 +642,7 @@ public struct KeyboardRootView: View {
     }
 
     private func tapSpace() {
+        swipeResult = nil
         target?.playClick()
         let now = Date()
         if TypingBehavior.shouldCapitalizeStandaloneI(before: target?.textBeforeCursor) {
@@ -591,6 +688,7 @@ public struct KeyboardRootView: View {
     }
 
     private func performSingleBackspace() {
+        swipeResult = nil
         target?.playClick()
         target?.deleteBackward()
         recomputeAutomaticShift()
@@ -654,6 +752,100 @@ public struct KeyboardRootView: View {
         for _ in 0..<lastWord.count { target?.deleteBackward() }
         target?.insertText(word + " ")
         suggestions = []
+        recomputeAutomaticShift()
+    }
+
+    // MARK: - Swipe Typing
+
+    private struct SwipeResult {
+        var document: SwipeDocument
+        let original: SwipeDocument
+        var choices: [String]
+        var insertion: String
+
+        var expectsSpace: Bool { insertion.last?.isLetter == true }
+    }
+
+    private var canUseSwipeResults: Bool {
+        switch dictation.phase {
+        case .warmIdle, .asleep, .failed: return true
+        case .recording, .processing, .ready: return false
+        }
+    }
+
+    private var currentSwipeDocument: SwipeDocument? {
+        guard let target, target.canInsert else { return nil }
+        return SwipeDocument(id: target.swipeDocumentID, revision: target.swipeDocumentRevision,
+                             before: target.textBeforeCursor.map { String($0.suffix(24)) },
+                             after: target.textAfterCursor.map { String($0.prefix(24)) })
+    }
+
+    private func finishSwipe(_ points: [CGPoint], keys: [String: CGRect], document: SwipeDocument) {
+        guard canUseSwipeResults, target?.allowsSwipeTyping == true,
+              let current = currentSwipeDocument, document.matches(current, retainingRevision: true),
+              let first = keys["q"], let second = keys["a"] else { return }
+        let width = max(1, first.width + 5)
+        let height = max(1, second.midY - first.midY)
+        func normalize(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: point.x / width, y: point.y / height)
+        }
+        let centers = "abcdefghijklmnopqrstuvwxyz".compactMap { letter in
+            keys[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
+        }
+        let candidates = SwipeDecoder.english.candidates(
+            for: points.map(normalize), centers: centers, personalWords: swipeWords
+        )
+        guard !candidates.isEmpty else {
+            swipeResult?.choices = []
+            return
+        }
+        let words = candidates.map { item in
+            if shift == .capsLock { return item.word.uppercased() }
+            if shift == .oneShot || target?.autocapitalization == .words {
+                return item.word.prefix(1).uppercased() + item.word.dropFirst()
+            }
+            return item.word
+        }
+        suggestions = []
+        var result = SwipeResult(document: current, original: current, choices: words, insertion: "")
+        if SwipeDecoder.shouldInsert(candidates), let first = words.first {
+            result.choices.removeFirst()
+            insertSwipeWord(first, result: &result)
+        }
+        swipeResult = result
+    }
+
+    private func chooseSwipeWord(_ word: String) {
+        guard var result = swipeResult, let current = currentSwipeDocument,
+              result.document.matches(current, retainingRevision: result.insertion.isEmpty) else {
+            swipeResult = nil
+            return
+        }
+        for _ in result.insertion { target?.deleteBackward() }
+        result.choices = []
+        insertSwipeWord(word, result: &result)
+        swipeResult = result
+    }
+
+    private func insertSwipeWord(_ word: String, result: inout SwipeResult) {
+        let insertion = TypingBehavior.smartInsertionText(word, before: result.original.before,
+                                                          after: result.original.after)
+        dictation.clearUndoBanner()
+        target?.playClick()
+        target?.insertText(insertion)
+        let expected = String(((result.original.before ?? "") + insertion).suffix(24))
+        var snapshot = currentSwipeDocument
+        // Remote text proxies can publish their latest context after insertText returns.
+        if snapshot?.before?.hasSuffix(insertion) != true {
+            snapshot = SwipeDocument(id: result.original.id, revision: result.original.revision,
+                                     before: expected, after: result.original.after)
+        }
+        result.insertion = insertion
+        if let snapshot { result.document = snapshot }
+        if shift == .oneShot {
+            shift = .off
+            shiftIsAutomatic = false
+        }
         recomputeAutomaticShift()
     }
 

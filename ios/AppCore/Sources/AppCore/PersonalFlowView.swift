@@ -440,10 +440,24 @@ private struct SettingsIOSTab: View {
     @State private var anthropicKey = ""
     @State private var groqKey = ""
     @State private var deepgramKey = ""
+    @State private var keyboardPractice = ""
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    TextField("Practice typing", text: $keyboardPractice, axis: .vertical)
+                        .lineLimit(2...3)
+                        .accessibilityLabel("Keyboard practice")
+                    if !keyboardPractice.isEmpty {
+                        Button("Clear Practice Text") { keyboardPractice = "" }
+                    }
+                } header: {
+                    Text("Keyboard")
+                } footer: {
+                    Text("Switch to Personal Flow with the globe key. Slide across the letters of a word and lift to try Swipe to Type.")
+                }
+
                 Section("Quick Setup from Mac") {
                     Button {
                         showScanner = true

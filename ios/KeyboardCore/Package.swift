@@ -30,13 +30,14 @@ let package = Package(
     targets: [
         .target(
             name: "KeyboardCore",
-            dependencies: [.product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")]
+            dependencies: [.product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")],
             // No -application-extension here: setting it as an unsafeFlag builds this
             // target as a distinct module variant that Xcode then cannot match against its
             // dependency, and the build fails to resolve PersonalFlowContracts. The rule is
             // enforced where it belongs instead — APPLICATION_EXTENSION_API_ONLY = YES in
             // Config/Keyboard.xcconfig, which Xcode propagates to every package target the
             // extension links.
+            resources: [.copy("Resources/english-swipe-lexicon.tsv"), .copy("Resources/wordfreq-NOTICE.md")]
         ),
         .testTarget(name: "KeyboardCoreTests", dependencies: ["KeyboardCore"])
     ]
