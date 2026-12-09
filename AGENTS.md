@@ -2,17 +2,25 @@
 
 Shared defaults: `~/.claude/INSTRUCTIONS.md`
 
-Instructions for AI coding agents working in `/Users/anthony/Projects/personal-flow`.
+Project instructions for Personal Flow, including linked Git worktrees.
 
 ## Repository Layout
 
-- `shared/PersonalFlowContracts`: Shared Swift 6.2 package used by both Mac and iPhone (`FlowDatabase`, `KeychainVault`, `DeepgramRealtimeStreamer`, `OpenAIRealtimeStreamer`, `OpenAITranscriber`, `AnthropicPolisher`, `TextPipeline`, `EncryptedGistSync`, `DictationCoordinator`, `FlowActivityAttributes`).
+- `shared/PersonalFlowContracts`: Shared Swift package used by Mac and iPhone. `DictationCoordinator` owns capture processing and provider selection. The package also contains storage, sync, and extension contracts.
 - `mac-app`: Native macOS 15+ menu bar app (`PersonalFlowMenuBar`), global hotkey engine (`Fn` / Globe + `Right Option`), `FlowBarPill` Dynamic Island HUD with 3-line `LiveCaptionCard`, `AXContextReader`, `Paster` with Backtrack, and the 6-section SwiftUI Hub window.
 - `ios`: Xcode project (`PersonalFlow.xcodeproj`) with three targets:
   - `PersonalFlow` (`AppCore`): Companion app for Quick Notes, QR provisioning scanner, History, Dictionary, Snippets, Styles, Transforms, and Settings.
   - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
   - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and Action Button / Control Center `StartFlowControlWidget`.
 - `scripts`: Build, signing, secret provisioning, and verification scripts (`verify.sh`, `smoke.sh`, `precommit.sh`, `build-macapp.sh`, `resign-iphone.sh`, `provision-mac-secrets.sh`, `swift-scratch.sh`).
+
+## Maintenance
+
+- Give each behavior one owner. Keep keyboard interaction in `KeyboardCore`, app-only recording and UI in `AppCore`, and code used by multiple targets in the shared package. Extract helpers when they remove duplicated decisions or make a regression test possible.
+- When replacing a feature, remove the retired implementation in the same change. Search source, tests, package and project manifests, resources, scripts, and docs. Keep tests for surviving behavior and retain readers or migrations needed for existing user data.
+- Default Swift declarations to internal. Use private for implementation details and public for interfaces another target calls or Apple frameworks discover.
+- Review stable Xcode releases and the providers' model and deprecation notices monthly. Apply each upgrade in its own change and verify existing behavior with the repo's tests. Dependabot checks GitHub Actions monthly.
+- Run `bash scripts/verify.sh` before merging. GitHub's **Verify Personal Flow** check runs the same command on pull requests to `main`. Check whitespace on the changed lines and add focused regression tests for reproduced bugs.
 
 ## Environment & Tooling Notes
 
@@ -22,4 +30,3 @@ Instructions for AI coding agents working in `/Users/anthony/Projects/personal-f
 4. **Secrets & Privacy:** Keep `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, GitHub tokens, AES keys, `.db`, `.sqlite`, `.mobileprovision`, `.p12`, and user recordings out of commits and logs.
 5. **Mac Side-by-Side:** Port `8823` belongs to `personal-plaud`, and Wispr Flow may be running alongside. Use the in-app **Pause Hotkeys** toggle when testing side by side.
 6. **Keyboard microphone capture:** In `PersonalFlowKeyboard`, `KeyboardCore`, `ios/Keyboard/`, and `ios/Widgets/`, use the hidden WKWebView `getUserMedia` path (`WebMicRecorder` + `WebMicScripts`, device-verified on 2026-11-30) rather than `AVAudioSession` or `AVAudioEngine` (iOS returns "Mic start failed" for those in keyboard extensions, checked by `scripts/precommit.sh`). Test it end to end with the DEBUG in-app self-test (`-pfWebMicSelfTest` launch flag on the simulator), since XCTest does not attach to the simulator on this Mac. App-side capture (Quick Notes) goes through `SessionHost`.
-7. **Verification:** Run `bash scripts/verify.sh` to check the Swift test suites, `arm64-apple-ios26.0` cross-build, iOS entry typecheck, and `plutil -lint`.

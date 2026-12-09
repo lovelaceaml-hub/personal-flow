@@ -21,7 +21,6 @@ fi
 
 # 2. Swift unit test suites across shared contracts, Mac app, KeyboardCore, and AppCore.
 for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
-  [ -d "$pkg" ] || continue
   name="$(basename "$pkg")"
   if (cd "$pkg" && pf_swift "$name" test >/tmp/pf-swift-"$name".log 2>&1); then
     ok "swift test: $pkg"
@@ -34,30 +33,26 @@ done
 # 3. iOS SDK cross-compile & app extension API check.
 IOS_SDK="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null || true)"
 if [ -n "$IOS_SDK" ]; then
-  if (
-    swift build --package-path "$ROOT/shared/PersonalFlowContracts" --scratch-path /tmp/pf-swiftpm/ios-contracts --triple arm64-apple-ios26.0 --sdk "$IOS_SDK" >/tmp/pf-ios-build.log 2>&1 &&
-    swift build --package-path "$ROOT/ios/KeyboardCore" --scratch-path /tmp/pf-swiftpm/ios-kb --triple arm64-apple-ios26.0 --sdk "$IOS_SDK" >>/tmp/pf-ios-build.log 2>&1 &&
-    swift build --package-path "$ROOT/ios/AppCore" --scratch-path /tmp/pf-swiftpm/ios-app --triple arm64-apple-ios26.0 --sdk "$IOS_SDK" >>/tmp/pf-ios-build.log 2>&1
-  ); then
+  # AppCore depends on both KeyboardCore and PersonalFlowContracts. Build the graph once.
+  if (cd "$ROOT/ios/AppCore" && pf_swift ios-app build --triple arm64-apple-ios26.0 --sdk "$IOS_SDK") >/tmp/pf-ios-build.log 2>&1; then
     ok "ios arm64 cross-build (contracts, KeyboardCore, AppCore)"
   else
     bad "ios arm64 cross-build"
     tail -25 /tmp/pf-ios-build.log
   fi
 
-  # SwiftPM's current Xcode build backend puts modules in debug; the native backend uses debug/Modules.
-  app_modules=(-I /tmp/pf-swiftpm/ios-app/debug -I /tmp/pf-swiftpm/ios-app/debug/Modules)
-  keyboard_modules=(-I /tmp/pf-swiftpm/ios-kb/debug -I /tmp/pf-swiftpm/ios-kb/debug/Modules)
-  contract_modules=(-I /tmp/pf-swiftpm/ios-contracts/debug -I /tmp/pf-swiftpm/ios-contracts/debug/Modules)
+  # SwiftPM's Xcode backend places modules in debug; the native backend uses debug/Modules.
+  ios_build="$(pf_scratch ios-app)/debug"
+  ios_modules=(-I "$ios_build" -I "$ios_build/Modules")
   if (
     swiftc -typecheck -parse-as-library -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      "${app_modules[@]}" "${keyboard_modules[@]}" "${contract_modules[@]}" \
+      "${ios_modules[@]}" \
       "$ROOT/ios/App/PersonalFlowApp.swift" >/tmp/pf-ios-typecheck.log 2>&1 &&
     swiftc -typecheck -parse-as-library -application-extension -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      "${keyboard_modules[@]}" "${contract_modules[@]}" \
+      "${ios_modules[@]}" \
       "$ROOT/ios/Keyboard/KeyboardViewController.swift" >>/tmp/pf-ios-typecheck.log 2>&1 &&
     swiftc -typecheck -parse-as-library -application-extension -target arm64-apple-ios26.0 -sdk "$IOS_SDK" \
-      "${contract_modules[@]}" \
+      "${ios_modules[@]}" \
       "$ROOT/ios/Widgets/PersonalFlowWidgets.swift" >>/tmp/pf-ios-typecheck.log 2>&1
   ); then
     ok "ios target entry typecheck (App, Keyboard extension, Widgets extension)"

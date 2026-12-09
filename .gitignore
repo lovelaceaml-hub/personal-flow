@@ -3,6 +3,12 @@
 !/.gitignore
 !/README.md
 !/AGENTS.md
+!/.github/
+/.github/*
+!/.github/dependabot.yml
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/verify.yml
 !/PLAN.md
 !/contracts/
 !/docs/
@@ -24,10 +30,12 @@ benchmarks-local/
 # Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
 spikes/**/probe.wav
 spikes/**/spike-log.txt
-# Raw/intermediate real-voice recordings — the canonical committed copy is
-# daemon/tests/fixtures/audio/*.wav; these are scratch duplicates.
+# Local real-voice benchmark recordings.
 bench/real-voice/
 bench/real-voice-wav/
+# Recreate synthetic benchmark audio with bench/make-synthetic-fixtures.sh.
+bench/synthetic/SYNTHETIC-*.wav
+bench/synthetic/SYNTHETIC-*.m4a
 # Model weights, wherever they appear.
 *.safetensors
 *.npz

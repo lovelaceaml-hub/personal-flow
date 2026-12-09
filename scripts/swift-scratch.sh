@@ -16,5 +16,9 @@ pf_swift() {
   local scratch
   scratch="$(pf_scratch "$name")"
   mkdir -p "$scratch"
-  swift "$@" --scratch-path "$scratch"
+  if [ -n "${PF_SWIFT_JOBS:-}" ]; then
+    swift "$@" --jobs "$PF_SWIFT_JOBS" --scratch-path "$scratch"
+  else
+    swift "$@" --scratch-path "$scratch"
+  fi
 }
