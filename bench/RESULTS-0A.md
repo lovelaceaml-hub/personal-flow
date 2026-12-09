@@ -1,5 +1,7 @@
 # Phase 0A results — Python lane (venv, models, benchmarks)
 
+Historical record. The daemon, HTTP fixtures, and associated tooling are retired.
+
 > Historical measurements from the retired daemon and MLX pipeline. The original benchmark scripts are available in Git history.
 
 Date: 2026-07-29. Machine: M1 Pro, 16 GB RAM, macOS 26.5.2. All numbers measured on this machine; nothing estimated.

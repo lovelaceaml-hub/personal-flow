@@ -55,21 +55,4 @@ struct RecordingStoreTests {
         store.delete(id) // deleting something already gone is not worth reporting
     }
 
-    @Test("failed audio is swept once it is older than the TTL, and fresh audio is kept")
-    func prune() throws {
-        let store = try temporaryStore()
-        defer { try? FileManager.default.removeItem(at: store.root) }
-
-        let old = UUID(), fresh = UUID()
-        try Data("old".utf8).write(to: store.url(for: old))
-        try Data("new".utf8).write(to: store.url(for: fresh))
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date().addingTimeInterval(-48 * 3600)],
-            ofItemAtPath: store.url(for: old).path
-        )
-
-        #expect(store.pruneOlderThan(hours: 24) == 1)
-        #expect(store.exists(old) == false)
-        #expect(store.exists(fresh))
-    }
 }

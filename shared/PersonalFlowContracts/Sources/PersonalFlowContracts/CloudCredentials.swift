@@ -103,7 +103,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     }
 
     public var hasPolishKey: Bool {
-        hasAnthropicKey || hasGroqKey || hasASRKey
+        hasAnthropicKey || (hasGroqKey && groqTurboEnabled) || hasASRKey
     }
 
     public var hasSyncConfig: Bool {
@@ -325,10 +325,8 @@ public final class KeychainVault: @unchecked Sendable {
     public func loadConfigOrThrow() throws -> CloudConfig {
         try lock.withLock {
             guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
-                let empty = CloudConfig()
-                cachedConfig = empty
-                hasLoadedCache = true
-                return empty
+                cachedConfig = nil
+                return CloudConfig()
             }
             let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
             cachedConfig = decoded
@@ -344,10 +342,7 @@ public final class KeychainVault: @unchecked Sendable {
             }
             do {
                 guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
-                    let empty = CloudConfig()
-                    cachedConfig = empty
-                    hasLoadedCache = true
-                    return empty
+                    return CloudConfig()
                 }
                 let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
                 cachedConfig = decoded

@@ -17,9 +17,9 @@ mkdir -p "$STATUS_DIR"
 if [ "${PF_SIGNER_LOCKED:-}" != "1" ]; then
   status=0
   PF_SIGNER_LOCKED=1 lockf -t 0 "$STATUS_DIR/.iphone-signing.lock" /bin/bash "$0" "$MODE" || status=$?
-  if [ "$MODE" = "--auto" ] && [ "$status" -eq 75 ]; then
+  if [ "$status" -eq 75 ]; then
     echo "An iPhone signing run is already in progress."
-    exit 0
+    if [ "$MODE" = "--auto" ]; then exit 0; fi
   fi
   exit "$status"
 fi

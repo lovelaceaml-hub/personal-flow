@@ -1,5 +1,7 @@
 # Wispr Flow analysis → what Personal Flow should take from it
 
+Historical record. The daemon, HTTP fixtures, and associated tooling are retired.
+
 Filed 2026-08-06 from *"Wispr Flow App: Product, UX, Architecture, Security, and Market
 Analysis"* — an external research report on the product Personal Flow was built to replace.
 

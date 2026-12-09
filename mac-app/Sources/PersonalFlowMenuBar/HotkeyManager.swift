@@ -7,10 +7,12 @@ final class HotkeyManager {
     enum Action {
         case dictateDown
         case dictateUp
+        case dictateChord
         case cancel
         case pasteLast
         case commandDown
         case commandUp
+        case commandChord
     }
 
     var onAction: ((Action, Timestamp) -> Void)?
@@ -169,7 +171,13 @@ final class HotkeyManager {
 
         switch type {
         case .keyDown where keyCode == bindings.cancelKeyCode:
+            pasteLastDetector.interrupt()
             onAction?(.cancel, now)
+
+        case .keyDown:
+            pasteLastDetector.interrupt()
+            if dictateKeyDown { onAction?(.dictateChord, now) }
+            if commandKeyDown { onAction?(.commandChord, now) }
 
         case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode) || (bindings.dictate == .fnGlobe && keyCode == 0):
             let down = isFlagHeld(bindings.dictate, in: event.flags.rawValue)

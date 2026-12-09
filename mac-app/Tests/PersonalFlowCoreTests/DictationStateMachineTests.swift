@@ -24,12 +24,7 @@ private func makeMachine(
 }
 
 private func okResponse(requestID: UUID = fixedID, text: String = "Hello there.") -> DictateResponse {
-    DictateResponse(
-        requestID: requestID, text: text, rawText: "hello there", polished: true,
-        polishSkippedReason: nil, asrModel: "parakeet-v3", polishModel: "qwen-short",
-        timingsMS: DictateTimings(queueWait: 1, asr: 200, vocab: 1, polish: 300, total: 502),
-        historyID: 1
-    )
+    DictateResponse(requestID: requestID, text: text, rawText: "hello there", polished: true)
 }
 
 private let serviceError = DictationError(
@@ -63,11 +58,19 @@ struct HoldModeTests {
 
         let answered = machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 102.7))
         #expect(answered == [
-            .paste(requestID: fixedID, text: "Hello there.", polished: true),
-            .deleteRecording(requestID: fixedID)
+            .paste(requestID: fixedID, text: "Hello there.", polished: true)
         ])
         #expect(machine.state == .idle)
         #expect(machine.lastDictation?.text == "Hello there.")
+    }
+
+    @Test("a keyboard shortcut discards the modifier hold")
+    func shortcutDoesNotDictate() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        #expect(machine.handle(.triggerUsedInShortcut) == [.deleteRecording(requestID: fixedID)])
+        #expect(machine.handle(.hotkeyUp(at: 1)).isEmpty)
+        #expect(machine.state == .idle)
     }
 
     @Test("submit never precedes the closed file")
@@ -329,7 +332,7 @@ struct CancelAndErrorTests {
 
         let failure = DictationError.audioCaptureFailed(requestID: fixedID, detail: "input device lost")
         let effects = machine.handle(.audioFailed(requestID: fixedID, error: failure, at: 1.2))
-        #expect(effects == [.presentError(failure), .deleteRecording(requestID: fixedID)])
+        #expect(effects == [.deleteRecording(requestID: fixedID), .presentError(failure)])
         #expect(machine.state == .error(failure))
         #expect(machine.retryableRequestID == nil) // there is no usable file
         #expect(machine.handle(.retryRequested(at: 2)) == [.notify("There is no saved recording to retry.")])

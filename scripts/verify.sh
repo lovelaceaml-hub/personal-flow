@@ -32,18 +32,29 @@ echo "== Personal Flow verification =="
 # 1. Privacy & secret scan on tracked files.
 if ! git ls-files > "$LOG_DIR/tracked"; then
   bad "could not list tracked files"
-elif grep -Eq '((^|/)data/|\.(db|sqlite|sqlite3|mobileprovision|p12|cer|ipa)$|probe\.wav|spike-log|^daemon/)' "$LOG_DIR/tracked"; then
+elif grep -Eq '((^|/)data/|\.(db|sqlite|sqlite3|mobileprovision|p12|cer|ipa)$|(^|/)\.env($|\.)|\.(wav|m4a|caf|aac|mp3)$|spike-log|^daemon/)' "$LOG_DIR/tracked"; then
   bad "sensitive or retired file tracked in git"
 else
   ok "no sensitive or retired files tracked"
 fi
+
+# Report only filenames so a suspected credential never appears in the log.
+git grep -IlE 'sk-(proj|ant)-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|BEGIN [A-Z ]*PRIVATE KEY' \
+  -- . ':(exclude,glob)**/Tests/**' >"$LOG_DIR/credential-files"
+case "$?" in
+  0) bad "possible credential in a tracked file"; cat "$LOG_DIR/credential-files" ;;
+  1) ok "no known credential patterns in tracked source" ;;
+  *) bad "credential scan failed to run" ;;
+esac
 
 # 2. Swift unit test suites across shared contracts, Mac app, KeyboardCore, and AppCore.
 for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
   name="$(basename "$pkg")"
   if (cd "$pkg" && pf_swift "$name" test >"$LOG_DIR/$name.log" 2>&1); then
     count="$(sed -nE 's/.*Test run with ([0-9]+) tests? in .* passed.*/\1/p' "$LOG_DIR/$name.log" | tail -1)"
-    ok "swift test: $pkg${count:+ ($count passed)}"
+    xctest_count="$(sed -nE 's/.*Executed ([0-9]+) tests?, with 0 failures.*/\1/p' "$LOG_DIR/$name.log" | tail -1)"
+    total=$(( ${count:-0} + ${xctest_count:-0} ))
+    ok "swift test: $pkg ($total passed)"
   else
     bad "swift test: $pkg"
     tail -25 "$LOG_DIR/$name.log"
@@ -99,16 +110,19 @@ verify_simulator() {
   sim_build="$(pf_scratch ios-sim)"
   app="$sim_build/Build/Products/Debug-iphonesimulator/Personal Flow.app"
   build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
-  if xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
+  if perl -e 'alarm 20; exec @ARGV' xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
-  perl -e 'alarm 50; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b >/dev/null &&
-    perl -e 'alarm 30; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app" || return
-  data="$(perl -e 'alarm 10; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
-  report="$data/Documents/webmic-selftest.json"
+  perl -e 'alarm 60; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
+    { echo "Simulator did not become ready."; return 1; }
+  perl -e 'alarm 30; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app" ||
+    { echo "Simulator app installation failed."; return 1; }
   touch "$LOG_DIR/sim-start" || return
-  perl -e 'alarm 30; exec @ARGV' xcrun simctl launch --terminate-running-process "$SIMULATOR" \
-    com.anthony.personalflow -pfWebMicSelfTest || return
+  perl -e 'alarm 40; exec @ARGV' xcrun simctl launch --terminate-running-process "$SIMULATOR" \
+    com.anthony.personalflow -pfWebMicSelfTest ||
+    { echo "Simulator app launch failed."; return 1; }
+  data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
+  report="$data/Documents/webmic-selftest.json"
 
   local deadline=$((SECONDS + 55))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
@@ -155,19 +169,5 @@ for plist in \
     plutil -lint "$plist" >/dev/null 2>&1 && ok "plutil: $(basename "$plist")" || bad "plutil: $plist"
   fi
 done
-if [ -f "$HOME/Library/LaunchAgents/com.anthony.personal-flow-signer.plist" ]; then
-  plutil -lint "$HOME/Library/LaunchAgents/com.anthony.personal-flow-signer.plist" >/dev/null 2>&1 \
-    && ok "plutil: com.anthony.personal-flow-signer.plist" \
-    || bad "plutil: com.anthony.personal-flow-signer.plist"
-fi
-
-if [ -d "/Applications/Personal Flow.app" ]; then
-  if codesign --verify --deep --strict "/Applications/Personal Flow.app" >/dev/null 2>&1; then
-    ok "/Applications/Personal Flow.app codesign valid"
-  else
-    bad "/Applications/Personal Flow.app codesign invalid"
-  fi
-fi
-
 echo "== Personal Flow verification: $([ $FAIL -eq 0 ] && echo GREEN || echo RED) =="
 exit $FAIL

@@ -26,6 +26,14 @@ data/
 *.sqlite3
 recordings/
 benchmarks-local/
+# Keep local credentials and voice recordings out of Git.
+.env
+.env.*
+*.wav
+*.m4a
+*.caf
+*.aac
+*.mp3
 *.log
 # Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
 spikes/**/probe.wav
@@ -33,9 +41,6 @@ spikes/**/spike-log.txt
 # Local real-voice benchmark recordings.
 bench/real-voice/
 bench/real-voice-wav/
-# Recreate synthetic benchmark audio with bench/make-synthetic-fixtures.sh.
-bench/synthetic/SYNTHETIC-*.wav
-bench/synthetic/SYNTHETIC-*.m4a
 # Model weights, wherever they appear.
 *.safetensors
 *.npz

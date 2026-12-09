@@ -63,6 +63,7 @@ public final class FlowDatabase: @unchecked Sendable {
             sqlite3_close(handle)
             throw FlowDatabaseError.openFailed("Could not open SQLite database: \(msg)")
         }
+        sqlite3_busy_timeout(handle, 2_000)
         self.db = handle
         try hardenDatabaseFiles()
         try migrateSchema()
@@ -345,7 +346,11 @@ public final class FlowDatabase: @unchecked Sendable {
     // MARK: - History
 
     public func upsertHistory(_ item: HistoryItem) throws {
-        try lock.withLock { try upsertHistoryLocked(item, preservingDeletion: false) }
+        try upsertHistory(item, onlyIfNewer: false)
+    }
+
+    func upsertHistory(_ item: HistoryItem, onlyIfNewer: Bool) throws {
+        try lock.withLock { try upsertHistoryLocked(item, preservingDeletion: false, onlyIfNewer: onlyIfNewer) }
     }
 
     /// Pipeline writes cannot resurrect a row deleted while transcription was running.
@@ -368,7 +373,7 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    private func upsertHistoryLocked(_ item: HistoryItem, preservingDeletion: Bool) throws {
+    private func upsertHistoryLocked(_ item: HistoryItem, preservingDeletion: Bool, onlyIfNewer: Bool = false) throws {
         try runLocked(
             """
             INSERT INTO history_items (
@@ -401,7 +406,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 pinned = excluded.pinned,
                 updated_at = excluded.updated_at,
                 deleted_at = excluded.deleted_at
-            WHERE ? = 0 OR history_items.deleted_at IS NULL
+            WHERE (? = 0 OR history_items.deleted_at IS NULL)
+              AND (? = 0 OR excluded.updated_at > history_items.updated_at)
             """,
             params: [
                 item.id, item.source.rawValue, item.state.rawValue,
@@ -412,7 +418,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 item.durationMS, item.asrMS, item.polishMS, item.wordCount,
                 item.pinned ? 1 : 0, item.createdAt.timeIntervalSince1970,
                 item.updatedAt.timeIntervalSince1970, item.deletedAt?.timeIntervalSince1970,
-                preservingDeletion ? 1 : 0
+                preservingDeletion ? 1 : 0, onlyIfNewer ? 1 : 0
             ]
         )
         if preservingDeletion, sqlite3_changes(db) == 0 { throw CancellationError() }
@@ -508,6 +514,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertVocabulary(_ entry: VocabEntry) throws {
+        try upsertVocabulary(entry, onlyIfNewer: false)
+    }
+
+    func upsertVocabulary(_ entry: VocabEntry, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -516,8 +526,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
                     starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > vocabulary_items.updated_at
                 """,
-                params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970]
+                params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -542,6 +553,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertSnippet(_ entry: SnippetEntry) throws {
+        try upsertSnippet(entry, onlyIfNewer: false)
+    }
+
+    func upsertSnippet(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -550,8 +565,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
                     starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > snippet_items.updated_at
                 """,
-                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970]
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -578,6 +594,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertTone(_ tone: ToneProfile) throws {
+        try upsertTone(tone, onlyIfNewer: false)
+    }
+
+    func upsertTone(_ tone: ToneProfile, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -586,8 +606,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instructions = excluded.instructions,
                     is_built_in = excluded.is_built_in, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > tone_profiles.updated_at
                 """,
-                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970]
+                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -611,6 +632,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertAppToneMapping(_ mapping: AppToneMapping) throws {
+        try upsertAppToneMapping(mapping, onlyIfNewer: false)
+    }
+
+    func upsertAppToneMapping(_ mapping: AppToneMapping, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -619,8 +644,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(bundle_id) DO UPDATE SET
                     app_name = excluded.app_name, tone_id = excluded.tone_id,
                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > app_tone_mappings.updated_at
                 """,
-                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970]
+                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -672,6 +698,10 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertTransform(_ spec: TransformSpec) throws {
+        try upsertTransform(spec, onlyIfNewer: false)
+    }
+
+    func upsertTransform(_ spec: TransformSpec, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
@@ -681,8 +711,9 @@ public final class FlowDatabase: @unchecked Sendable {
                     name = excluded.name, instruction = excluded.instruction,
                     is_expanding = excluded.is_expanding, is_built_in = excluded.is_built_in,
                     updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                WHERE ? = 0 OR excluded.updated_at > transform_specs.updated_at
                 """,
-                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970]
+                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -708,10 +739,14 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func upsertNote(_ note: QuickNote) throws {
-        try lock.withLock { try upsertNoteLocked(note) }
+        try upsertNote(note, onlyIfNewer: false)
     }
 
-    private func upsertNoteLocked(_ note: QuickNote) throws {
+    func upsertNote(_ note: QuickNote, onlyIfNewer: Bool) throws {
+        try lock.withLock { try upsertNoteLocked(note, onlyIfNewer: onlyIfNewer) }
+    }
+
+    private func upsertNoteLocked(_ note: QuickNote, onlyIfNewer: Bool = false) throws {
         try runLocked(
             """
             INSERT INTO quick_notes (id, title, body, pinned, created_at, updated_at, deleted_at)
@@ -719,8 +754,9 @@ public final class FlowDatabase: @unchecked Sendable {
             ON CONFLICT(id) DO UPDATE SET
                 title = excluded.title, body = excluded.body, pinned = excluded.pinned,
                 updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+            WHERE ? = 0 OR excluded.updated_at > quick_notes.updated_at
             """,
-            params: [note.id, note.title, note.body, note.pinned ? 1 : 0, note.createdAt.timeIntervalSince1970, note.updatedAt.timeIntervalSince1970, note.deletedAt?.timeIntervalSince1970]
+            params: [note.id, note.title, note.body, note.pinned ? 1 : 0, note.createdAt.timeIntervalSince1970, note.updatedAt.timeIntervalSince1970, note.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
         )
     }
 
@@ -774,6 +810,15 @@ public final class FlowDatabase: @unchecked Sendable {
 
         var pathsToDelete: [String] = []
         try lock.withLock {
+            try runLocked(
+                """
+                UPDATE history_items
+                SET state = 'failed_retryable', error_code = 'interrupted', updated_at = ?
+                WHERE state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                      AND audio_rel_path IS NOT NULL AND updated_at < ?
+                """,
+                params: [now.timeIntervalSince1970, now.timeIntervalSince1970 - Self.orphanRecordingGrace]
+            )
             let audioRows = try queryRowsLocked(
                 "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state != 'failed_retryable'",
                 params: [audioCutoff]

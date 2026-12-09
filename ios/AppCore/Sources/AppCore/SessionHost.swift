@@ -405,6 +405,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     func syncNow() async {
+        reloadAll()
         guard !isSyncing, config.hasSyncConfig else { return }
         isSyncing = true
         defer { isSyncing = false }

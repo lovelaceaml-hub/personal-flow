@@ -1,14 +1,13 @@
 import Foundation
 
 public enum ContractCoding {
-    /// The contract writes `"2026-07-29T15:32:11Z"` — ISO 8601, no fractional seconds.
-    /// Decoding also accepts fractional seconds so a future writer can add them without
-    /// breaking older readers; encoding never emits them.
+    /// Fractional UTC timestamps keep edits made within the same second ordered.
+    /// Older readers already accept both this format and second-only timestamps.
     public static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
-            try container.encode(iso8601.string(from: date))
+            try container.encode(iso8601Fractional.string(from: date))
         }
         encoder.outputFormatting = [.sortedKeys]
         return encoder

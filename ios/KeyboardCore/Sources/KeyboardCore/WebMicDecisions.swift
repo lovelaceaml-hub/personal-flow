@@ -15,14 +15,6 @@ enum WebMicDecisions {
         ms >= 100
     }
 
-    /// Mean-square RMS (0...1) at or above this counts a 100 ms chunk as speech. Room noise that
-    /// auto gain control lifts sits below it; normal speech sits well above.
-    static let voicedRMSThreshold = 0.01
-
-    static func isVoicedRMS(_ rms: Double) -> Bool {
-        rms >= voicedRMSThreshold
-    }
-
     /// Seconds of speech in a recording, from the RMS of each 100 ms chunk, judged against the
     /// room's own noise floor rather than one fixed level. On Anthony's iPhone the mic runs quiet
     /// (speech peaks near 0.05), so the old fixed 0.01 floor counted 2.5 s of a 72 s reading as

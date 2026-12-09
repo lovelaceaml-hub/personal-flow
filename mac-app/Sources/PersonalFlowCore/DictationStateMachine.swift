@@ -57,6 +57,7 @@ public enum DictationEffect: Equatable, Sendable {
 public enum DictationEvent: Sendable {
     case hotkeyDown(at: Timestamp)
     case hotkeyUp(at: Timestamp)
+    case triggerUsedInShortcut
     case escPressed(at: Timestamp)
     case tapWindowExpired(requestID: UUID, at: Timestamp)
     case maxDurationReached(requestID: UUID, at: Timestamp)
@@ -214,6 +215,9 @@ public struct DictationStateMachine: Sendable {
         switch event {
         case .hotkeyDown(let now): return hotkeyDown(now)
         case .hotkeyUp(let now): return hotkeyUp(now)
+        case .triggerUsedInShortcut:
+            guard case .recording(_, .hold, _) = state else { return [] }
+            return escape()
         case .escPressed: return escape()
         case .tapWindowExpired(let requestID, _): return tapWindowExpired(requestID)
         case .maxDurationReached(let requestID, _): return maxDurationReached(requestID)
@@ -372,7 +376,7 @@ public struct DictationStateMachine: Sendable {
         state = .error(error)
         keyDownAt = nil
         retryableRequestID = nil // there is no usable file to retry
-        return [.presentError(error), .deleteRecording(requestID: requestID)]
+        return [.deleteRecording(requestID: requestID), .presentError(error)]
     }
 
     // MARK: - Network
@@ -394,10 +398,7 @@ public struct DictationStateMachine: Sendable {
         retryableRequestID = nil
         backtrackWindow.reset()
         lastDictation = LastDictation(requestID: requestID, text: response.text, rawText: response.rawText, polished: response.polished)
-        return [
-            .paste(requestID: requestID, text: response.text, polished: response.polished),
-            .deleteRecording(requestID: requestID)
-        ]
+        return [.paste(requestID: requestID, text: response.text, polished: response.polished)]
     }
 
     private mutating func requestFailed(_ requestID: UUID, _ error: DictationError) -> [DictationEffect] {

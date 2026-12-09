@@ -351,9 +351,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             proc.standardError = pipe
             do {
                 try proc.run()
-                proc.waitUntilExit()
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                return String(data: data, encoding: .utf8) ?? "Done (exit \(proc.terminationStatus))"
+                proc.waitUntilExit()
+                let lastLines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).suffix(5)
+                return (["Refresh exited with status \(proc.terminationStatus)."] + lastLines.map(String.init))
+                    .joined(separator: "\n")
             } catch {
                 return "Failed to launch resign script: \(error.localizedDescription)"
             }

@@ -81,6 +81,12 @@ public struct DoubleTapDetector: Sendable, Equatable {
         pressCouldCompletePair = lastTapEndedAt.map { now - $0 <= window } ?? false
     }
 
+    public mutating func interrupt() {
+        downAt = nil
+        lastTapEndedAt = nil
+        pressCouldCompletePair = false
+    }
+
     public mutating func keyUp(at now: Timestamp) -> Bool {
         defer { downAt = nil }
         guard let downAt, now - downAt < holdThreshold else {

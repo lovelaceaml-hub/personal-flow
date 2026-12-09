@@ -10,6 +10,12 @@ The keyboard records through `WebMicRecorder` and its WebKit AudioWorklet. A Nov
 
 For audio diagnostics, check the App Group’s `Library/Caches/webmic-stats.json` for coverage, chunk gaps, mutes, and silence gates. Run `bash scripts/verify.sh --simulator UDID` on a dedicated test simulator. Its DEBUG launch runs the recorder with a synthetic tone and checks the resulting `Documents/webmic-selftest.json` without opening the normal app session. The historical phase notes and benchmarks are available in Git and [PLAN.md](../PLAN.md).
 
+## Audit outcomes
+
+Four Opus reviews covered Mac interaction, iOS and keyboard, shared processing and storage, and release tooling. Astra independently reviewed the changes for regressions. The fixes preserve Mac history audio, keep modifier shortcuts out of dictation, complete saved transforms, enforce cursor revisions for deferred keyboard edits, and preserve tombstones during retries. Quick Notes and their history now commit together. Sync applies only newer remote rows and compares snapshots at the timestamp precision it writes. The retired HTTP fixtures and duplicate provisioning utility are available in Git history.
+
+The linked iPhone build and offline simulator recorder test cover the bundled app. A physical iPhone still needs the launch and keyboard-host checks in the [release checklist](CHECKLISTS.md). The latest signed candidate installed as build 2, and iOS denied the remote launch. Establish the development profile’s trust on the phone if iOS prompts.
+
 ## Provider maintenance
 
 - OpenAI file transcription uses `gpt-transcribe` for the existing default configuration. The request sends `languages[]` and reads the JSON transcript. Custom file models keep their configured value. [OpenAI file transcription](https://developers.openai.com/api/docs/guides/speech-to-text)

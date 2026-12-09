@@ -38,12 +38,7 @@ final class V2MacHotkeyTests: XCTestCase {
             requestID: fixedID,
             text: "Polished text.",
             rawText: "um polished text",
-            polished: true,
-            polishSkippedReason: nil,
-            asrModel: "gpt-4o-transcribe",
-            polishModel: "claude-haiku-4-5",
-            timingsMS: .init(queueWait: 0, asr: 400, vocab: 0, polish: 200, total: 600),
-            historyID: 1
+            polished: true
         )
         _ = sm.handle(.responseReceived(requestID: fixedID, response: resp, at: 101.0))
 

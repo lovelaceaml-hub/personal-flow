@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 public struct PersonalFlowView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var host: SessionHost
 
     public init(host: SessionHost) {
@@ -32,8 +33,8 @@ public struct PersonalFlowView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
         }
-        .task {
-            host.reloadAll()
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { host.reloadAll() }
         }
     }
 }
@@ -254,6 +255,7 @@ private struct HistoryIOSTab: View {
         NavigationStack {
             List(filtered) { item in
                 let showRaw = rawIDs.contains(item.id)
+                let visibleText = showRaw || item.deliveredText.isEmpty ? item.rawText : item.deliveredText
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(item.source.displayLabel)
@@ -264,11 +266,12 @@ private struct HistoryIOSTab: View {
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
-                    Text(showRaw ? item.rawText : (item.deliveredText.isEmpty ? item.rawText : item.deliveredText))
+                    Text(visibleText)
                     HStack(spacing: 14) {
                         Button("Copy") {
-                            UIPasteboard.general.string = showRaw ? item.rawText : item.deliveredText
+                            UIPasteboard.general.string = visibleText
                         }
+                        .disabled(visibleText.isEmpty)
                         if !item.rawText.isEmpty && item.rawText != item.deliveredText {
                             Button(showRaw ? "Polished" : "Raw") {
                                 if showRaw { rawIDs.remove(item.id) } else { rawIDs.insert(item.id) }

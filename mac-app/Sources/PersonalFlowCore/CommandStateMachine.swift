@@ -77,6 +77,8 @@ public enum CommandEvent: Sendable {
     /// become a command hold.
     case pasteLastFired(at: Timestamp)
     case selectionCaptured(requestID: UUID, outcome: SelectionOutcome, at: Timestamp)
+    case savedTransformChosen(requestID: UUID)
+    case triggerUsedInShortcut
     case escPressed(at: Timestamp)
     case audioReady(requestID: UUID, at: Timestamp)
     case audioFailed(requestID: UUID, error: DictationError, at: Timestamp)
@@ -152,6 +154,15 @@ public struct CommandStateMachine: Sendable {
         case .pasteLastFired: return abandonPending()
         case .selectionCaptured(let id, let outcome, let now):
             return selectionCaptured(id, outcome, now)
+        case .savedTransformChosen(let id):
+            guard case .recording(let current, let selection) = state, current == id else { return [] }
+            state = .sending(requestID: id, selection: selection)
+            return [.showPill(.working)]
+        case .triggerUsedInShortcut:
+            switch state {
+            case .pending, .capturing, .recording: return escape()
+            default: return []
+            }
         case .escPressed: return escape()
         case .audioReady(let id, _): return audioReady(id)
         case .audioFailed(let id, let error, _): return audioFailed(id, error)

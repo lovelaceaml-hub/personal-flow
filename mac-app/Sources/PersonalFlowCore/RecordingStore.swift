@@ -60,24 +60,4 @@ public struct RecordingStore: Sendable {
     public func delete(_ requestID: UUID) {
         try? FileManager.default.removeItem(at: url(for: requestID))
     }
-
-    /// `failed_audio_ttl_hours` from settings: audio for a dictation that never succeeded is
-    /// kept just long enough to retry, then swept. Returns how many files it removed.
-    @discardableResult
-    public func pruneOlderThan(hours: Double, now: Date = Date()) -> Int {
-        let cutoff = now.addingTimeInterval(-hours * 3600)
-        let urls = (try? FileManager.default.contentsOfDirectory(
-            at: recordingsDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        var removed = 0
-        for url in urls where url.pathExtension == "wav" {
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            guard let modified, modified < cutoff else { continue }
-            try? FileManager.default.removeItem(at: url)
-            removed += 1
-        }
-        return removed
-    }
 }

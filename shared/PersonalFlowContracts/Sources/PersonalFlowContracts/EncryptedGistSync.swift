@@ -38,16 +38,23 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
     }
 
     public func contentEquals(_ other: SyncSnapshot?) -> Bool {
-        guard let other else { return false }
-        return schemaVersion == other.schemaVersion
-            && iphoneProfileExpiresAt == other.iphoneProfileExpiresAt
-            && vocabulary.sorted(by: { $0.id < $1.id }) == other.vocabulary.sorted(by: { $0.id < $1.id })
-            && snippets.sorted(by: { $0.id < $1.id }) == other.snippets.sorted(by: { $0.id < $1.id })
-            && tones.sorted(by: { $0.id < $1.id }) == other.tones.sorted(by: { $0.id < $1.id })
-            && appToneMappings.sorted(by: { $0.bundleID < $1.bundleID }) == other.appToneMappings.sorted(by: { $0.bundleID < $1.bundleID })
-            && transforms.sorted(by: { $0.id < $1.id }) == other.transforms.sorted(by: { $0.id < $1.id })
-            && notes.sorted(by: { $0.id < $1.id }) == other.notes.sorted(by: { $0.id < $1.id })
-            && recentHistory.sorted(by: { $0.id < $1.id }) == other.recentHistory.sorted(by: { $0.id < $1.id })
+        guard let other,
+              let local = try? ContractCoding.encoder.encode(sortedContent()),
+              let remote = try? ContractCoding.encoder.encode(other.sortedContent()) else { return false }
+        return local == remote
+    }
+
+    private func sortedContent() -> SyncSnapshot {
+        var copy = self
+        copy.exportedAt = .distantPast
+        copy.vocabulary.sort { $0.id < $1.id }
+        copy.snippets.sort { $0.id < $1.id }
+        copy.tones.sort { $0.id < $1.id }
+        copy.appToneMappings.sort { $0.bundleID < $1.bundleID }
+        copy.transforms.sort { $0.id < $1.id }
+        copy.notes.sort { $0.id < $1.id }
+        copy.recentHistory.sort { $0.id < $1.id }
+        return copy
     }
 }
 
@@ -67,12 +74,14 @@ public enum SyncError: Error, LocalizedError, Sendable {
     case missingConfig
     case invalidAESKey
     case decryptionFailed
+    case unsupportedSchema(Int)
     case githubError(Int, String)
 
     public var errorDescription: String? {
         switch self {
         case .missingConfig: return "GitHub Gist sync is not configured."
         case .invalidAESKey: return "Invalid AES-256 encryption key."
+        case .unsupportedSchema(let version): return "This vault uses schema \(version). Update Personal Flow before syncing."
         case .decryptionFailed: return "Could not decrypt Gist vault (key mismatch or tampered data)."
         case .githubError(let code, let msg): return "GitHub Gist error (\(code)): \(msg)"
         }
@@ -161,15 +170,18 @@ public final class EncryptedGistSync: Sendable {
         guard config.hasSyncConfig else { throw SyncError.missingConfig }
 
         let remote = try await fetchRemote(gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
-        let local = exportLocalSnapshot(from: database)
-        let merged = Self.merge(local: local, remote: remote)
-
-        try applyMergedToDatabase(merged, database: database)
-        if !merged.contentEquals(remote) {
-            try await pushRemote(merged, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
+        if let remote {
+            guard remote.schemaVersion <= SyncSnapshot().schemaVersion else {
+                throw SyncError.unsupportedSchema(remote.schemaVersion)
+            }
+            try importSnapshot(remote, database: database)
+        }
+        let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote)
+        if !latest.contentEquals(remote) {
+            try await pushRemote(latest, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
         }
         try? database.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date())])
-        return merged
+        return latest
     }
 
     // MARK: - Deterministic LWW + Tombstone Merge
@@ -287,16 +299,18 @@ public final class EncryptedGistSync: Sendable {
         )
     }
 
-    private func applyMergedToDatabase(_ snapshot: SyncSnapshot, database db: FlowDatabase) throws {
-        for v in snapshot.vocabulary { try db.upsertVocabulary(v) }
-        for s in snapshot.snippets { try db.upsertSnippet(s) }
-        for t in snapshot.tones { try db.upsertTone(t) }
-        for m in snapshot.appToneMappings { try db.upsertAppToneMapping(m) }
-        for tr in snapshot.transforms { try db.upsertTransform(tr) }
-        for n in snapshot.notes { try db.upsertNote(n) }
-        for h in snapshot.recentHistory { try db.upsertHistory(h) }
-        if let exp = snapshot.iphoneProfileExpiresAt {
-            try db.setSettings(["iphone_profile_expires_at": ISO8601DateFormatter().string(from: exp)])
+    private func importSnapshot(_ snapshot: SyncSnapshot, database db: FlowDatabase) throws {
+        for v in snapshot.vocabulary { try db.upsertVocabulary(v, onlyIfNewer: true) }
+        for s in snapshot.snippets { try db.upsertSnippet(s, onlyIfNewer: true) }
+        for t in snapshot.tones { try db.upsertTone(t, onlyIfNewer: true) }
+        for m in snapshot.appToneMappings { try db.upsertAppToneMapping(m, onlyIfNewer: true) }
+        for tr in snapshot.transforms { try db.upsertTransform(tr, onlyIfNewer: true) }
+        for n in snapshot.notes { try db.upsertNote(n, onlyIfNewer: true) }
+        for h in snapshot.recentHistory { try db.upsertHistory(h, onlyIfNewer: true) }
+        let formatter = ISO8601DateFormatter()
+        if let exp = snapshot.iphoneProfileExpiresAt,
+           exp > (db.getSetting("iphone_profile_expires_at").flatMap { formatter.date(from: $0) } ?? .distantPast) {
+            try db.setSettings(["iphone_profile_expires_at": formatter.string(from: exp)])
         }
     }
 }

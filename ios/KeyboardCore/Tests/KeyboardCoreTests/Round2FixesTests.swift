@@ -29,14 +29,6 @@ struct WebMicDecisionTests {
         #expect(WebMicDecisions.muteInterrupts(durationMS: 1000))
     }
 
-    @Test("room noise lifted by auto gain control is not speech; normal speech is")
-    func noiseFloorIsNotSpeech() {
-        // About -46 dBFS RMS: room noise after AGC.
-        #expect(!WebMicDecisions.isVoicedRMS(0.005))
-        // About -20 dBFS RMS: ordinary speech.
-        #expect(WebMicDecisions.isVoicedRMS(0.1))
-        #expect(WebMicDecisions.isVoicedRMS(WebMicDecisions.voicedRMSThreshold))
-    }
 }
 
 @Suite("Noise-relative speech detection")

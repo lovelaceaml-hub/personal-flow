@@ -410,6 +410,39 @@ struct V2EngineTests {
         #expect(database.listNotes().isEmpty)
     }
 
+    @Test("Sync imports retain an edit made after the remote snapshot")
+    func staleSyncRowsNeverReplaceLocalChanges() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        let older = Date(timeIntervalSince1970: 100)
+        let newer = older.addingTimeInterval(1)
+        let remote = VocabEntry(id: "vocab", wrong: "heard", correct: "old", updatedAt: older)
+        let local = VocabEntry(id: remote.id, wrong: remote.wrong, correct: "new", updatedAt: newer)
+        try database.upsertVocabulary(local)
+        try database.upsertVocabulary(remote, onlyIfNewer: true)
+        #expect(database.listVocabulary().first(where: { $0.id == remote.id })?.correct == "new")
+
+        let remoteNote = QuickNote(id: "note", title: "Old", body: "Old", updatedAt: older)
+        let deleted = QuickNote(id: remoteNote.id, title: "Local", body: "", updatedAt: newer, deletedAt: newer)
+        try database.upsertNote(deleted)
+        try database.upsertNote(remoteNote, onlyIfNewer: true)
+        #expect(database.listNotes().isEmpty)
+    }
+
+    @Test("An unchanged vault round-trip compares equal at stored timestamp precision")
+    func unchangedVaultDoesNotNeedUpload() throws {
+        let timestamp = Date(timeIntervalSince1970: 1_800_000_000.1234567)
+        let snapshot = SyncSnapshot(notes: [QuickNote(title: "Example", body: "Text", updatedAt: timestamp)])
+        let key = EncryptedGistSync.generateAESKeyBase64()
+        let envelope = try EncryptedGistSync.encrypt(snapshot, keyBase64: key)
+        let remote = try EncryptedGistSync.decrypt(envelope, keyBase64: key)
+        #expect(snapshot.contentEquals(remote))
+        var edited = snapshot
+        edited.notes[0].body = "Changed"
+        #expect(!edited.contentEquals(remote))
+    }
+
     @Test("PCMResampler upsamples 16kHz Int16 mono to 24kHz cleanly")
     func pcmUpsample() {
         var input = Data()

@@ -26,8 +26,10 @@ public enum TypingBehavior {
         mode: Autocapitalization
     ) -> Bool {
         switch mode {
-        case .none, .words:
+        case .none:
             return false
+        case .words:
+            return before?.last?.isWhitespace ?? true
         case .allCharacters:
             return true
         case .sentences:

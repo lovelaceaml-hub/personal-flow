@@ -1,5 +1,7 @@
 # Contracts v1 — frozen 2026-07-29
 
+Historical record. The daemon, HTTP fixtures, and associated tooling are retired.
+
 > Historical specification for the retired local daemon and App Group command files. The current app uses the [native Swift engine](../README.md#architecture-v2-native-cloud). The old App Group fixture is available in Git history.
 
 ## POST /api/dictate (multipart/form-data)

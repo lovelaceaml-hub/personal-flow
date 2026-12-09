@@ -52,7 +52,9 @@ struct AutoCapitalizationTests {
         #expect(!capitalises("Hello. ", .none))
         #expect(!capitalises("", .none))
         #expect(capitalises("hello", .allCharacters))
-        #expect(!capitalises("hello. ", .words))   // handled per-word by the field, not here
+        #expect(capitalises("hello. ", .words))
+        #expect(!capitalises("hello", .words))
+        #expect(capitalises(nil, .words))
     }
 }
 
