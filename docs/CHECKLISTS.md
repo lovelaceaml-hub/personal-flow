@@ -8,7 +8,7 @@ For recording changes, run `bash scripts/verify.sh --simulator UDID` against a d
 
 The **Verify** workflow can run manually with the release option. It creates a dedicated simulator, checks the synthetic recording and builds unsigned Apple silicon and iPhone releases. The compatibility option uses the macOS 26 runner and its default Xcode when the Xcode 27 queue is unavailable. Pull request checks still use Xcode 27.
 
-For visual review, the `keyboard-previews` artifact contains the letter keys, emoji grid and search results rendered in the simulator test host. Release binaries exclude these test actions.
+For visual review, the `keyboard-previews` artifact contains the letter keys, suggestions, emoji grid and search results rendered in the simulator test host. Release binaries exclude these test actions.
 
 Download only a successful run for the intended commit. Compare each SHA-256 digest with its build step before local signing. The private release artifact expires after one day. Keep all provisioning profiles and signing identities on the Mac. The normal local build commands remain available.
 
@@ -41,6 +41,7 @@ For the hardware and host app checks, use disposable text.
 4. Cancel while starting, while listening, and while processing. Verify a new recording starts after each cancellation. Move the cursor while processing and verify **Review dictation** offers manual insertion.
 5. In the companion app, record a Quick Note. Confirm finishing or cancelling releases the microphone. Check the widget and the keyboard’s settings link on the signed device.
 6. Tap the smiley. Search for `heart`, insert a result and confirm the search words stayed out of the document. Try a skin tone, a flag and a family. Check deletion, recents, **Clear**, **ABC**, and the keyboard switcher where iOS requires it. Check landscape and portrait with and without Full Access.
+7. Type `I love`, choose the suggested ❤️ and type `a`. Expect `I ❤️ a`. Try selecting a heart from the full picker to confirm it inserts at the cursor. Move the cursor before accepting a suggestion and check that the old suggestion cannot modify any text. Verify a word like `hello` also offers an emoji after a swipe. Change the writing tone from the gear and return to Smart Auto. Confirm the mic button starts recording. Turn off emoji suggestions and check that spelling suggestions and the full picker still work.
 
 ## Keep the repository lean
 

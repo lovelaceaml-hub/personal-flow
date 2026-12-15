@@ -1,6 +1,6 @@
 # Personal Flow
 
-Personal Flow is a private Swift dictation and text rewriting app for Anthony's Mac and iPhone. The Mac app supports hotkey dictation and selection rewriting. The iPhone includes a swipe-to-type keyboard with offline emoji search and in-keyboard dictation and a companion app for Quick Notes and settings.
+Personal Flow is a private Swift dictation and text rewriting app for Anthony's Mac and iPhone. The Mac app supports hotkey dictation and selection rewriting. The iPhone includes a swipe-to-type keyboard with offline emoji suggestions, emoji search and in-keyboard dictation and a companion app for Quick Notes and settings.
 
 - [Setup](docs/SETUP-GUIDE.md)
 - [User manual](docs/USER-MANUAL.md)

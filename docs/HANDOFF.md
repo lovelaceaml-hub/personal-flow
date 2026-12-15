@@ -4,6 +4,42 @@ Updated December 15, 2026.
 
 ## Current build
 
+Personal Flow 2.1 is on iPhone build 7 and Mac build 6. The iPhone-only follow-up changes suggestion taps from appending an emoji to replacing the matching word or phrase. Choosing an emoji from the full picker still inserts at the cursor. Before deleting anything, the keyboard rechecks field identity, cursor revision, selection, suffix, word boundary and offered glyph.
+
+Build 6 moves Smart Auto and the other styles into **Gear > Writing tone**. The blue mic keeps a 44-point tap target and a VoiceOver label. Suggested emoji share the row with spelling or swipe choices. The keyboard only inserts the next space if it is needed and the cursor is still in place. The gear has an independent switch for emoji suggestions.
+
+Exact names, common English words and short phrases are matched on the phone. The picker and suggestions share one catalog, loaded off the main thread on demand. Suggested emoji use the selected skin tone and the same recent list as the full picker. The swipe decoder rebuilds personal word groups only when the enabled word list changes. The Mac recording waveform updates ten times per second, down from about 17. Recording and caption delivery run independently of the display timer.
+
+### December 15 device measurements
+
+The [build 6 verification](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49643479905) passed 292 tests. The owner confirmed suggestions worked on the physical keyboard and reported that tapping one kept the word, prompting the iPhone follow-up.
+
+The [iPhone build 7 check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49645385627) passed 293 tests and exercised the mounted keyboard in a UIKit text view. A tap on the heart suggestion changed `I love` to `I ❤️`. The next letter produced `I ❤️ a`. The test also swiped `hello` and checked for 👋. The picker still inserted and deleted a toned emoji at the cursor. The additional test cases cover matching phrases, selections, punctuation, changed fields and cursor revisions.
+
+The replacement benchmark compiled the shipping matching and editing logic with Swift optimization on the Mac. Three background runs each looked up 4,704 prefixes and checked 1,224 valid edits plus their stale counterparts. Every stale edit was rejected. Median lookup took about 0.011 ms. The 95th percentile ranged from 0.068 to 0.231 ms. Creating the index once took 21 to 329 ms at background priority. The lookup timings exclude that step, UI work, spelling suggestions and iPhone rendering.
+
+Two runs on the same unplugged Mac used process counters from `proc_pid_rusage`. Memory is physical footprint. Energy is the change in the kernel’s `ri_energy_nj` counter for the measured process. The Hub and speech checks used separate signed diagnostic processes. Their totals exclude the display, the rest of the system and other processes. Each speech check used the same 7.168-second generated sentence and the configured providers.
+
+| Mac check | Build 5 | Build 6 |
+| --- | ---: | ---: |
+| Idle mean memory | 16.52 MiB | 16.44 MiB |
+| Idle CPU time | 22.2 ms | 18.5 ms |
+| Idle energy over about 65 seconds | 2.52 mJ | 3.40 mJ |
+| Six-section Hub peak memory | 51.70 MiB | 51.58 MiB |
+| Six-section Hub process energy | 3.08 J | 2.68 J |
+| Speech diagnostic peak memory | 12.06 MiB | 12.49 MiB |
+| Live speech diagnostic process energy | 0.48 J | 0.30 J |
+| Stop to final text | 338 ms | 602 ms |
+| Of that, polishing | 207 ms | 481 ms |
+
+Each check ran once per build on battery. Both speech checks produced nine live captions and retained all five target words. Timing varied most in polishing. The short runs do not establish a change in overall battery life or typical provider latency.
+
+On the physical iPhone, Activity Monitor showed a build 5 companion app peak of 23.49 MiB during an unplugged launch, settling at 21.21 MiB. A separate 55-second keyboard session peaked at 44.74 MiB. [Apple’s Power Profiler](https://developer.apple.com/documentation/Xcode/measuring-your-app-s-power-use-with-power-profiler) measured the whole phone at a weighted average of 6.59% of battery capacity per hour during that short keyboard session, including the display and other apps. The launch trace was 22.40% per hour over 31 seconds. Neither figure is an app-only drain rate or a prediction of battery life. Thermal state remained nominal.
+
+Later wireless sessions had connection drops. One build 6 keyboard sample showed 31.8 MiB, with less than a second of power data. That sample is too short for comparison. The post-update traces did not establish any reduction in battery drain.
+
+### Build 5
+
 Personal Flow 2.1 (build 5) adds a smiley key, offline keyword search, nine categories, skin tones and 32 clearable recent selections. [Keyboard controls](USER-MANUAL.md#iphone-controls) cover switching, search and one-off tone choices. The picker loads its catalog on first use. Recent selections and tone settings stay in the keyboard’s local preferences. No permission changes are needed.
 
 The Mac defers history and statistics reads until the Hub opens. Reopening reloads changes made while closed. The iPhone companion updates its whole-second recording clock once per second. Audio duration still comes from captured frames. Dictionary and snippet saves reload only their own list. The swipe decoder now requests up to 256 preferred spellings and skips this read when Full Access or swipe typing is off.
@@ -45,6 +81,8 @@ Both devices reported 2.1 build 4 after installation. The Mac logged hotkey read
 The owner later confirmed that Mac paste worked. While macOS reports Secure Input, the result stays on the clipboard.
 
 ### Build 5 verification
+
+The owner confirmed that searching for a red heart, selecting it, returning to letters and swiping a word worked on the physical iPhone. Only the heart and the swiped word were inserted.
 
 The [build 5 release check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49639754986) used macOS 26 and Xcode 26.6. All 288 tests passed across the shared engine (116), Mac (125), keyboard (44) and companion (3). A previous run timed out during simulator installation. The verifier now starts the simulator during compilation and retries installation once. The successful run captured a 21.32-second tone without interruption. It checked swipe, dictation insertion, Undo, review after a cursor move, cancellation, restart and Quick Note audio. With Full Access revoked, the mounted keyboard kept the search query local, inserted and deleted 👍🏽, returned to letters and swiped again. The simulator used a fixed local transcript.
 

@@ -23,11 +23,11 @@ If it keeps happening, close any password prompts, click into a blank TextEdit d
    - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
    - Open **Personal Flow**, tap **Scan Mac Setup QR Code** in **Settings**, and scan the QR code shown in Mac Settings.
    - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
-4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap **Dictate** and wait for **Listening**. Open the companion app when you want to record a Quick Note.
+4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap the blue microphone and wait for **Listening**. Choose a writing style under **Gear > Writing tone**. Open the companion app when you want to record a Quick Note.
 
 ### Emoji
 
-Tap the smiley beside **space**. Browse the categories or search by English keyword. Tap the hand to choose a skin tone, the clock for recent emoji or **ABC** to return to typing. The emoji picker works offline. Dictation still requires Full Access.
+Type `I love` and tap ❤️ in the suggestion bar to get `I ❤️`. Choose a heart in the full picker when you want to keep the word. Toggle **Emoji suggestions** under the gear. For the full picker, tap the smiley beside **space**. Browse the categories or search by English keyword. Tap the hand to choose a skin tone, the clock for recent emoji or **ABC** to return to typing. The emoji picker works offline. Dictation still requires Full Access.
 
 ## 3. Automated 7-Day Renewal
 
