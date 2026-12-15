@@ -270,15 +270,17 @@ private struct HistoryHubView: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
 
-                    Text(showingRaw ? item.rawText : (item.deliveredText.isEmpty ? item.rawText : item.deliveredText))
+                    let visibleText = showingRaw || item.deliveredText.isEmpty ? item.rawText : item.deliveredText
+                    Text(visibleText)
                         .textSelection(.enabled)
 
                     HStack(spacing: 12) {
                         Button("Copy") {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(showingRaw ? item.rawText : item.deliveredText, forType: .string)
+                            NSPasteboard.general.setString(visibleText, forType: .string)
                         }
-                        if !item.rawText.isEmpty && item.rawText != item.deliveredText {
+                        .disabled(visibleText.isEmpty)
+                        if !item.rawText.isEmpty && !item.deliveredText.isEmpty && item.rawText != item.deliveredText {
                             Button(showingRaw ? "Show Polished" : "Show Raw") {
                                 if showingRaw { showRawIDs.remove(item.id) } else { showRawIDs.insert(item.id) }
                             }
@@ -293,8 +295,13 @@ private struct HistoryHubView: View {
                         if item.state == .failedRetryable && item.audioRelPath != nil {
                             Button("Retry") {
                                 Task {
-                                    _ = try? await model.coordinator.retryFailedItem(id: item.id)
-                                    model.reloadAll()
+                                    do {
+                                        _ = try await model.coordinator.retryFailedItem(id: item.id)
+                                        model.statusBanner = "Recovered recording saved in History."
+                                    } catch {
+                                        model.statusBanner = error.localizedDescription
+                                    }
+                                    model.reloadHistory()
                                 }
                             }
                         }
@@ -305,8 +312,13 @@ private struct HistoryHubView: View {
                         }
                         Spacer()
                         Button(role: .destructive) {
-                            try? model.coordinator.database.softDeleteHistory(id: item.id)
-                            model.reloadAll()
+                            do {
+                                try model.coordinator.database.softDeleteHistory(id: item.id)
+                                model.reloadHistory()
+                                model.coordinator.triggerBackgroundSync()
+                            } catch {
+                                model.statusBanner = "Could not delete recording. \(error.localizedDescription)"
+                            }
                         } label: {
                             Image(systemName: "trash")
                         }

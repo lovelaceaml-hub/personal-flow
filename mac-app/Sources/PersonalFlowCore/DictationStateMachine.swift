@@ -55,6 +55,7 @@ public enum DictationEffect: Equatable, Sendable {
 }
 
 public enum DictationEvent: Sendable {
+    case quickNoteRequested(at: Timestamp)
     case hotkeyDown(at: Timestamp)
     case hotkeyUp(at: Timestamp)
     case triggerUsedInShortcut
@@ -213,6 +214,14 @@ public struct DictationStateMachine: Sendable {
     @discardableResult
     public mutating func handle(_ event: DictationEvent) -> [DictationEffect] {
         switch event {
+        case .quickNoteRequested(let now):
+            guard !isBusy else { return [] }
+            var effects = hotkeyDown(now)
+            guard case .recording(let id, _, _) = state else { return effects }
+            state = .recording(requestID: id, mode: .handsFree, awaitingSecondTap: false)
+            keyDownAt = nil
+            effects.append(.modeEngaged(requestID: id, mode: .handsFree))
+            return effects
         case .hotkeyDown(let now): return hotkeyDown(now)
         case .hotkeyUp(let now): return hotkeyUp(now)
         case .triggerUsedInShortcut:

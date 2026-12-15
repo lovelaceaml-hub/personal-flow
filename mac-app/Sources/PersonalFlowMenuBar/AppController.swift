@@ -36,6 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var activeCommandStreamer: (any RealtimeTranscriptionStreamer)?
 
     private var captureStartTime: Date?
+    private var recordedDurationMS = 0
     private var captureContext = FieldContext()
     private var captureSaveToNotes = false
     private var captureStartBundleID: String?
@@ -169,6 +170,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 refreshMenu()
                 return
             }
+            if !machine.isBusy { captureSaveToNotes = false }
             send(.hotkeyDown(at: timestamp))
         case .dictateUp:
             send(.hotkeyUp(at: timestamp))
@@ -226,14 +228,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func startQuickNoteDictation() {
         guard !machine.isBusy, !commandMachine.isBusy else { return }
         captureSaveToNotes = true
-        send(.hotkeyDown(at: now()))
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            guard let self else { return }
-            self.send(.hotkeyUp(at: self.now()))
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            self.send(.hotkeyDown(at: self.now()))
-        }
+        send(.quickNoteRequested(at: now()))
     }
 
     private func send(_ event: DictationEvent) {
@@ -318,7 +313,6 @@ final class AppController: NSObject, NSApplicationDelegate {
             captureSaveToNotes = false
             if shouldSaveNote {
                 paster.copyOnly(text: text)
-                hubModel.reloadAll()
                 pill.showToast("Saved to Quick Notes & Copied", actionTitle: "Open") { [weak self] in
                     self?.hubModel.selectedSection = .notes
                     self?.hubWindow.show()
@@ -349,7 +343,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         case .presentError(let error):
             stopPillMeter()
-            captureSaveToNotes = false
+            if !error.retryable { captureSaveToNotes = false }
             notifier.show(error.message)
             pill.showToast(error.message, actionTitle: error.retryable ? "Retry" : nil, isError: true, duration: 4.0) { [weak self] in
                 guard let self else { return }
@@ -377,12 +371,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         captureContext = AXContextReader.captureContext(enabled: contextEnabled)
         captureStartBundleID = captureContext.bundleID.isEmpty ? nil : captureContext.bundleID
         captureStartTime = Date()
+        recordedDurationMS = 0
         cachedMicRouteName = recorder.currentRouteName
         pill.updateLiveTranscript("")
 
         let streamer = coordinator.startStreamingSession(context: captureContext) { [weak self] partial in
             Task { @MainActor in
-                self?.pill.updateLiveTranscript(partial)
+                guard let self, self.machine.currentRequestID == requestID, self.activeStreamer != nil else { return }
+                self.pill.updateLiveTranscript(partial)
             }
         }
         activeStreamer = streamer
@@ -407,6 +403,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         switch recorder.stopAndFinalize() {
         case .success(let session):
             guard session.requestID == requestID else { return }
+            recordedDurationMS = max(200, Int(Date().timeIntervalSince(captureStartTime ?? Date()) * 1000))
             sendLater(.audioReady(requestID: requestID, at: now()))
         case .failure(let error):
             sendLater(.audioFailed(requestID: requestID, error: DictationError(code: .audioCorrupt, message: error.localizedDescription, requestID: requestID, retryable: false, userAction: ""), at: now()))
@@ -416,7 +413,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func submit(_ requestID: UUID) {
         inFlight?.cancel()
         let audioURL = store.url(for: requestID)
-        let durationMS = Int((Date().timeIntervalSince(captureStartTime ?? Date())) * 1000)
+        let durationMS = recordedDurationMS
         let context = captureContext
         let saveToNotes = captureSaveToNotes || !context.isEditableField
         let streamer = activeStreamer
@@ -450,7 +447,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 )
                 guard !Task.isCancelled else { return }
                 self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
-                self.hubModel.reloadAll()
+                self.hubModel.reloadHistory()
             } catch is CancellationError {
                 guard !Task.isCancelled else { return }
                 let error = DictationError(code: .cancelled, message: "Dictation was cancelled.",
@@ -458,7 +455,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 self.send(.requestFailed(requestID: requestID, error: error, at: self.now()))
             } catch let err as CloudError {
                 guard !Task.isCancelled else { return }
-                self.hubModel.reloadAll()
+                self.hubModel.reloadHistory()
                 self.send(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: err.message, requestID: requestID, retryable: err.retryable, userAction: ""), at: self.now()))
             } catch {
                 guard !Task.isCancelled else { return }
@@ -594,7 +591,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         pill.updateLiveTranscript("")
         let streamer = coordinator.startStreamingSession { [weak self] partial in
             Task { @MainActor in
-                self?.pill.updateLiveTranscript(partial)
+                guard let self, case .recording(let id, _) = self.commandMachine.state, id == requestID else { return }
+                self.pill.updateLiveTranscript(partial)
             }
         }
         activeCommandStreamer = streamer
@@ -645,7 +643,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     activeStreamer: streamer
                 )
                 guard !Task.isCancelled else { return }
-                self.hubModel.reloadAll()
+                defer { self.hubModel.reloadHistory() }
                 if res.verdict.ok {
                     let resp = CommandResponse(
                         requestID: requestID,

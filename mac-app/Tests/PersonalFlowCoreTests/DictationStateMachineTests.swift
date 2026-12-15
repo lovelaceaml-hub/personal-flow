@@ -529,3 +529,26 @@ struct DoubleTapDetectorTests {
         #expect(detector.keyUp(at: 0.65) == false)
     }
 }
+
+@Suite("Quick Note")
+struct QuickNoteStartTests {
+    @Test func startsHandsFreeWithoutSimulatedKeys() {
+        var machine = makeMachine()
+        let effects = machine.handle(.quickNoteRequested(at: 10))
+        #expect(effects == [
+            .startRecording(requestID: fixedID),
+            .armMaxDuration(requestID: fixedID, deadline: 250),
+            .modeEngaged(requestID: fixedID, mode: .handsFree)
+        ])
+        #expect(machine.handle(.quickNoteRequested(at: 11)).isEmpty)
+        #expect(machine.handle(.stopRequested(at: 12)) == [.finalizeRecording(requestID: fixedID)])
+    }
+
+    @Test func cancelledNoteNeverRestarts() {
+        var machine = makeMachine()
+        machine.handle(.quickNoteRequested(at: 10))
+        #expect(machine.handle(.escPressed(at: 10.01)) == [.deleteRecording(requestID: fixedID)])
+        #expect(machine.handle(.tapWindowExpired(requestID: fixedID, at: 11)).isEmpty)
+        #expect(machine.state == .idle)
+    }
+}

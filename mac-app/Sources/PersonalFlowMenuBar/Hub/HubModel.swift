@@ -70,11 +70,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         reloadAll()
     }
 
-    func reloadAll() {
+    func reloadHistory() {
         let db = coordinator.database
         stats = db.computeStats()
         history = db.listHistory(limit: 250)
         notes = db.listNotes()
+    }
+
+    func reloadAll() {
+        reloadHistory()
+        let db = coordinator.database
         vocabulary = db.listVocabulary()
         snippets = db.listSnippets()
         tones = db.listTones()
