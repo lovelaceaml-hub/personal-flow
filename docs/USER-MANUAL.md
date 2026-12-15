@@ -14,7 +14,9 @@ Choose **Record Quick Note** in the menu bar or Hub to start hands-free immediat
 
 ## iPhone Controls
 
-1. **Keyboard Dictation:** Switch to **Personal Flow** and tap the blue microphone. Speak when the panel shows **Listening**. Tap **Done** to transcribe or **Cancel** to discard the recording. If the cursor moved or the mic was briefly muted, scroll through the result under **Review dictation**, then tap **Insert** to place it at the current cursor. Silence and a microphone interruption produce no inserted text.
+The gear is at the upper left. **Personal Flow** gives way to suggestions as you type. Tap **123** for numbers, **#+=** for symbols and **ABC** to return to letters. The wide blank key is the spacebar. The Return arrow changes to **Search**, **Send** or another action when the app requests it. The keyboard follows light and dark appearance.
+
+1. **Keyboard Dictation:** Switch to **Personal Flow** and tap the microphone at the upper right. Speak when the panel shows **Listening**. Tap **Done** to transcribe or **Cancel** to discard the recording. If the cursor moved or the mic was briefly muted, scroll through the result under **Review dictation**, then tap **Insert** to place it at the current cursor. Silence and a microphone interruption produce no inserted text.
 2. **Typing Features:**
    - **Swipe to Type** is on by default for English. Start on the first letter, slide through the rest of the word, and lift. Tap a suggestion to insert an uncertain match or replace the word just inserted. Switch it off under the keyboard gear. Common words work offline without a sign-in or Full Access. Your Personal Flow Dictionary can supply extra words when shared storage is available.
    - Tap the **smiley** beside the spacebar. Browse the nine categories or tap **Search emoji** and type an English keyword like `heart`, `pray` or `thumbs up`. Only the emoji you select goes into your message. Tap **Cancel** to leave search or **ABC** to go back to letters.

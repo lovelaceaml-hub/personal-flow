@@ -4,11 +4,17 @@ Updated December 15, 2026.
 
 ## Current build
 
-Personal Flow 2.1 is on iPhone build 7 and Mac build 6. The iPhone-only follow-up changes suggestion taps from appending an emoji to replacing the matching word or phrase. Choosing an emoji from the full picker still inserts at the cursor. Before deleting anything, the keyboard rechecks field identity, cursor revision, selection, suffix, word boundary and offered glyph.
+The iPhone build 8 keyboard has staggered letter rows, white rounded keys on a light gray background, a dark appearance, a blank spacebar and a Return arrow. The gear and microphone flank the suggestion row. The microphone still has a 44-point tap target and a VoiceOver label. The system controls the area below the extension. The app asks UIKit whether to show an additional keyboard switcher.
 
-Build 6 moves Smart Auto and the other styles into **Gear > Writing tone**. The blue mic keeps a 44-point tap target and a VoiceOver label. Suggested emoji share the row with spelling or swipe choices. The keyboard only inserts the next space if it is needed and the cursor is still in place. The gear has an independent switch for emoji suggestions.
+The key faces and swipe coordinates come from the same layout. Taps divide the gaps halfway between visible keys. The grid adjusts to the host width and recalculates on rotation. The Mac remains on build 6. A separate check ran the shipping Swift grid from 320 through 956 points wide. All 121,667 key centers across 3,822 layouts mapped to their intended keys.
+
+On iPhone build 7, the owner confirmed that a suggested emoji replaces the matching word or phrase on the physical phone. Choosing an emoji from the full picker still inserts at the cursor. Before deleting anything, the keyboard rechecks field identity, cursor revision, selection, suffix, word boundary and offered glyph.
+
+Find Smart Auto and the other styles under **Gear > Writing tone**. Suggested emoji share the row with spelling or swipe choices. The keyboard only inserts the next space if it is needed and the cursor is still in place. The gear has an independent switch for emoji suggestions.
 
 Exact names, common English words and short phrases are matched on the phone. The picker and suggestions share one catalog, loaded off the main thread on demand. Suggested emoji use the selected skin tone and the same recent list as the full picker. The swipe decoder rebuilds personal word groups only when the enabled word list changes. The Mac recording waveform updates ten times per second, down from about 17. Recording and caption delivery run independently of the display timer.
+
+The [iPhone build 8 check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49649997940) passed 296 Swift tests with Xcode 26.6. The simulator used a UIKit text field, generated audio and an offline transcription response to exercise swiping, dictation, review, Undo and emoji replacement. Seven previews covered letters, numbers, symbols, dark mode, suggestions, the emoji picker and search. The paired iPhone confirmed installation of Personal Flow 2.1 build 8. The installed Mac app is unchanged.
 
 ### December 15 device measurements
 
