@@ -75,6 +75,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         super.viewDidAppear(animated)
         heightConstraint?.constant = preferredHeight
         isOnScreen = true
+        dictation?.hostFieldDidChange()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -89,6 +90,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         documentRevision += 1
+        if isOnScreen { dictation?.hostFieldDidChange() }
     }
 
     /// Cursor moves do not always call textDidChange (a tap in the same field, for example).
@@ -96,6 +98,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func selectionDidChange(_ textInput: (any UITextInput)?) {
         super.selectionDidChange(textInput)
         documentRevision += 1
+        if isOnScreen { dictation?.hostFieldDidChange() }
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
@@ -166,13 +169,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var documentID: UUID { textDocumentProxy.documentIdentifier }
     var hasSelection: Bool { textDocumentProxy.selectedText?.isEmpty == false }
 
-    var allowsSwipeTyping: Bool {
-        if textDocumentProxy.autocorrectionType == .no { return false }
-        switch textDocumentProxy.keyboardType ?? .default {
-        case .default, .asciiCapable, .twitter, .webSearch: return true
-        default: return false
-        }
-    }
+    var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(textDocumentProxy) }
+    var allowsSpellingCorrections: Bool { textDocumentProxy.autocorrectionType != .no }
 
     var autocapitalization: TypingBehavior.Autocapitalization {
         switch textDocumentProxy.autocapitalizationType ?? .sentences {

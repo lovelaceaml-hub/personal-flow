@@ -76,4 +76,29 @@ struct SwipeDecoderTests {
         #expect(!SwipeDecoder.shouldInsert(candidates))
         #expect(!SwipeDecoder.shouldInsert([]))
     }
+
+    @Test func contextCanResolveTheSamePathWithoutForcingAnUnrelatedWord() {
+        let model = SwipeDecoder(words: [("were", 5), ("we're", 5), ("hello", 6)])
+        let likely = model.candidates(for: path("were"), centers: centers, context: ["we're"])
+        #expect(likely.first?.word == "we're")
+        let unrelated = model.candidates(for: path("hello"), centers: centers, context: ["were"])
+        #expect(unrelated.first?.word == "hello")
+    }
+
+    @Test func curvedSwipesWithThumbOffsetsStillOfferTheRightWord() {
+        for word in ["hello", "love", "message", "keyboard", "thanks", "please", "tomorrow"] {
+            let points = path(word, offset: 0.25)
+            var thumb = [points[0]]
+            for i in 1..<(points.count - 1) {
+                let middle = points[i]
+                for neighbor in [points[i - 1], points[i + 1]] {
+                    thumb.append(CGPoint(x: middle.x * 0.88 + neighbor.x * 0.12,
+                                         y: middle.y * 0.88 + neighbor.y * 0.12))
+                }
+            }
+            thumb.append(points[points.count - 1])
+            let matches = SwipeDecoder.english.candidates(for: thumb, centers: centers)
+            #expect(matches.contains { $0.word == word })
+        }
+    }
 }

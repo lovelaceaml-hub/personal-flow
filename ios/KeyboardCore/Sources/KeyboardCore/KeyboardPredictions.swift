@@ -1,0 +1,75 @@
+import Foundation
+
+/// Common English continuations supplement the system spelling checker.
+/// No text is logged or learned from the host.
+enum KeyboardPredictions {
+    private static let next: [String: [String]] = [
+        "i": ["am", "will", "have"], "i'm": ["going", "not", "so"],
+        "i will": ["be", "send", "let"], "i am": ["going", "not", "so"],
+        "i have": ["a", "to", "been"], "i would": ["like", "love", "be"],
+        "i think": ["we", "it", "that"], "let me": ["know", "check", "see"],
+        "can you": ["please", "send", "help"], "could you": ["please", "send", "help"],
+        "do you": ["have", "want", "know"], "are you": ["going", "still", "free"],
+        "how are": ["you", "things", "we"], "thank you": ["for", "so", "very"],
+        "talk to": ["you", "me", "the"], "see you": ["soon", "tomorrow", "then"],
+        "on my": ["way", "phone", "end"], "have a": ["great", "good", "nice"],
+        "going to": ["the", "be", "get"], "would like": ["to", "a", "the"],
+        "thank": ["you", "everyone", "them"], "thanks": ["for", "so", "again"],
+        "please": ["let", "send", "confirm"], "let": ["me", "us", "them"],
+        "can": ["you", "we", "I"], "could": ["you", "we", "I"],
+        "will": ["be", "send", "you"], "would": ["you", "like", "be"],
+        "we": ["can", "will", "are"], "you": ["are", "can", "have"],
+        "they": ["are", "will", "have"], "it": ["is", "was", "will"],
+        "is": ["the", "a", "that"], "are": ["you", "we", "the"],
+        "do": ["you", "we", "not"], "did": ["you", "we", "not"],
+        "what": ["is", "time", "are"], "when": ["you", "can", "is"],
+        "how": ["are", "can", "much"], "where": ["is", "are", "can"],
+        "that": ["is", "you", "we"], "this": ["is", "week", "will"],
+        "there": ["is", "are", "was"], "need": ["to", "a", "the"],
+        "want": ["to", "a", "the"], "have": ["a", "to", "the"],
+        "like": ["to", "a", "the"], "going": ["to", "on", "back"],
+        "see": ["you", "the", "if"], "love": ["you", "it", "this"],
+        "call": ["me", "you", "back"], "send": ["me", "you", "the"],
+        "check": ["the", "in", "on"], "hello": ["there", "everyone", "how"],
+        "hi": ["there", "everyone", "how"], "good": ["morning", "night", "afternoon"],
+        "happy": ["birthday", "to", "new"], "happy new": ["year", "beginning", "chapter"],
+        "on": ["the", "my", "a"], "in": ["the", "a", "my"],
+        "for": ["the", "your", "a"], "to": ["the", "be", "you"],
+        "and": ["I", "the", "then"], "of": ["the", "your", "a"],
+        "at": ["the", "home", "work"], "with": ["you", "the", "me"],
+        "a": ["few", "good", "little"], "the": ["same", "first", "next"],
+        "my": ["phone", "way", "family"], "your": ["time", "help", "message"]
+    ]
+
+    static func nextWords(before text: String, capitalized: Bool, locked: Bool) -> [String] {
+        guard text.isEmpty || text.last?.isWhitespace == true else { return [] }
+        let words = text.suffix(48).lowercased().replacingOccurrences(of: "’", with: "'")
+            .split(whereSeparator: { $0.isWhitespace })
+        let last = words.last.map(String.init) ?? ""
+        let start = last.isEmpty || text.last?.isNewline == true || last.last.map { ".?!".contains($0) } == true
+        let phrase = words.suffix(2).joined(separator: " ")
+        let choices = start ? ["I", "The", "Hi"] : next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        return choices.map { word in
+            if locked { return word.uppercased() }
+            if capitalized { return word.prefix(1).uppercased() + word.dropFirst() }
+            return word
+        }
+    }
+
+    /// Start predicting after a single letter, but never replace a word fragment
+    /// that continues beyond the cursor or started outside the visible context.
+    static func prefix(before: String?, after: String?) -> String? {
+        if let word = TypingBehavior.suggestionWord(before: before, after: after) { return word }
+        guard let before, let last = before.last, last.isLetter,
+              before.dropLast().last?.isWhitespace ?? true else { return nil }
+        if let first = after?.first, !first.isWhitespace && !".,!?;:)]}".contains(first) { return nil }
+        return String(last)
+    }
+
+    static func matching(_ prefix: String, before: String, capitalized: Bool) -> [String] {
+        let prior = String(before.dropLast(prefix.count))
+        let lower = prefix.lowercased()
+        let choices = nextWords(before: prior, capitalized: capitalized, locked: false)
+        return choices.filter { $0.lowercased().hasPrefix(lower) && $0.lowercased() != lower }
+    }
+}

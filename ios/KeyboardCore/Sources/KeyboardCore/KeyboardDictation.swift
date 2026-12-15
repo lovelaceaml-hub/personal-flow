@@ -48,6 +48,9 @@ public final class KeyboardDictation {
         }
     }
 
+    private(set) var hostRevision = 0
+    public func hostFieldDidChange() { hostRevision &+= 1 }
+
     private(set) var phase: Phase = .warmIdle
     private(set) var blocker: Blocker?
     private(set) var activeToneID: String = "auto"
@@ -115,9 +118,9 @@ public final class KeyboardDictation {
 
     #if DEBUG
     enum TestAction {
-        case swipe, undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
+        case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
-        case typeDigits, typeSpace, typePeriod
+        case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?

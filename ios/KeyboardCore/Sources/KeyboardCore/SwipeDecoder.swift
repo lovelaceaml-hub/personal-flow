@@ -56,10 +56,12 @@ struct SwipeDecoder: Sendable {
         self.init(words: personalWords.prefix(Self.personalWordLimit).map { ($0, 5.5) })
     }
 
-    func candidates(for path: [CGPoint], centers: [CGPoint], personal: SwipeDecoder? = nil) -> [Candidate] {
+    func candidates(for path: [CGPoint], centers: [CGPoint], personal: SwipeDecoder? = nil,
+                    context: [String] = []) -> [Candidate] {
         guard centers.count == 26, let start = path.first, let end = path.last,
               let gesture = Self.sample(path), gesture.length >= Self.minimumLength else { return [] }
 
+        let likely = context.map { $0.lowercased() }
         let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
         let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
         var ranked: [Candidate] = []
@@ -68,7 +70,7 @@ struct SwipeDecoder: Sendable {
         for first in starts {
             for last in ends {
                 let bucket = first * 26 + last
-                let endpointCost = 0.36 * (Self.distance(start, centers[first]) + Self.distance(end, centers[last]))
+                let endpointCost = 0.30 * (Self.distance(start, centers[first]) + Self.distance(end, centers[last]))
                 for group in [personal?.entries[bucket], entries[bucket]] {
                     guard let group else { continue }
                     for entry in group {
@@ -84,7 +86,7 @@ struct SwipeDecoder: Sendable {
                         guard lengthRatio < 0.9 else { continue }
 
                         // Stop when even a perfect match on every remaining point would fail.
-                        let limit = (1.12 - endpointCost - 0.44 * lengthRatio) * Double(gesture.points.count)
+                        let limit = (1.12 - endpointCost - 0.26 * lengthRatio) * Double(gesture.points.count)
                         var shape = Self.distance(gesture.points[0], centers[first])
                         var segment = 1
                         for i in 1..<Self.steps {
@@ -99,9 +101,12 @@ struct SwipeDecoder: Sendable {
                         }
                         guard shape <= limit else { continue }
                         shape += Self.distance(gesture.points[Self.steps], centers[last])
-                        let cost = shape / Double(gesture.points.count) + endpointCost + 0.44 * lengthRatio
+                        let cost = shape / Double(gesture.points.count) + endpointCost + 0.26 * lengthRatio
                         guard cost < 1.12 else { continue }
-                        let score = cost - 0.065 * (entry.frequency - 4)
+                        // Context only breaks close calls. A predicted word must
+                        // still pass the same geometric filters as any other word.
+                        let boost = likely.contains(entry.word) ? 0.09 : 0.0
+                        let score = cost - 0.065 * (entry.frequency - 4) - boost
                         ranked.append(Candidate(word: entry.word, score: score))
                     }
                 }
@@ -122,8 +127,8 @@ struct SwipeDecoder: Sendable {
     }
 
     static func shouldInsert(_ candidates: [Candidate]) -> Bool {
-        guard let best = candidates.first, best.score < 0.68 else { return false }
-        return best.score < 0.38 || (candidates.dropFirst().first?.score ?? .infinity) - best.score > 0.075
+        guard let best = candidates.first, best.score < 0.76 else { return false }
+        return best.score < 0.38 || (candidates.dropFirst().first?.score ?? .infinity) - best.score > 0.065
     }
 
     private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {

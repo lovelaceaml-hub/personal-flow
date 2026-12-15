@@ -63,6 +63,20 @@ public enum KeyboardSelfTest {
             try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
         }
         preview("letters")
+        input.testAction = .showSettings
+        try? await Task.sleep(for: .milliseconds(200))
+        preview("settings")
+        input.testAction = .closeSettings
+        try? await Task.sleep(for: .milliseconds(180))
+        input.testAction = .typeThank
+        checks["predictionInput"] = await waitFor { target.field.text == "Thank " }
+        try? await Task.sleep(for: .milliseconds(150))
+        preview("predictions")
+        input.testAction = .chooseYou
+        checks["predictionInsert"] = await waitFor { target.field.text == "Thank you " }
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
         input.testAction = .numbers
         try? await Task.sleep(for: .milliseconds(180))
         preview("numbers")
@@ -109,7 +123,9 @@ public enum KeyboardSelfTest {
         input.testAction = .clearTest
         UserDefaults.standard.removeObject(forKey: EmojiRecents.key)
         try? await Task.sleep(for: .milliseconds(150))
-        input.testAction = .swipe
+        target.field.autocorrectionType = .no
+        checks["autocorrectionOffSwipe"] = !target.allowsSpellingCorrections && target.allowsSwipeTyping
+        checks["letterHitTesting"] = replayHello(in: host.view)
         checks["swipe"] = await waitFor { target.field.text == "Hello" }
         checks["swipeEmoji"] = await waitFor { input.firstEmojiSuggestion == "👋" }
         guard checks["swipe"] == true, await record() else { return checks }
@@ -150,20 +166,33 @@ public enum KeyboardSelfTest {
         checks["emojiDelete"] = await waitFor { target.field.text == before }
         input.testAction = .closeEmoji
         try? await Task.sleep(for: .milliseconds(150))
-        input.testAction = .swipe
+        target.field.autocorrectionType = .default
+        _ = replayHello(in: host.view)
         checks["emojiReturn"] = await waitFor { target.field.text.lowercased().contains("hello") }
         return checks
     }
 
-    static func helloTrace(size: CGSize, document: KeyboardDocument) -> (points: [CGPoint], grid: KeyboardGrid) {
-        let layout = KeyboardLayout.layout(for: .letters, hasGlobeKey: false)
-        let grid = KeyboardGrid(layout: layout, size: size)
-        let points = "hello".compactMap { grid.letters[String($0)] }.map { CGPoint(x: $0.midX, y: $0.midY) }
-        guard let start = points.first, let hit = grid.hitAreas["h"] else { return ([], grid) }
-        var stroke = SwipeStroke(letter: "h", document: document, start: start, hit: hit,
-                                 pitch: grid.pitch, overlapped: false)
+    /// Replay through the mounted UIKit surface and its production callbacks.
+    /// Hit testing checks that SwiftUI actually routes the letter keys to this view.
+    private static func replayHello(in host: UIView) -> Bool {
+        func findSurface(_ view: UIView) -> SwipeTouchSurface.TouchView? {
+            if let touch = view as? SwipeTouchSurface.TouchView { return touch }
+            for child in view.subviews {
+                if let found = findSurface(child) { return found }
+            }
+            return nil
+        }
+        guard let surface = findSurface(host), let grid = surface.surface?.grid else { return false }
+        let centers = grid.letters.mapValues { CGPoint(x: $0.midX, y: $0.midY) }
+        let routed = centers.count == 26 && centers.values.allSatisfy { point in
+            host.hitTest(surface.convert(point, to: host), with: nil) === surface
+        }
+        let points = "hello".compactMap { centers[String($0)] }
+        guard let start = points.first, let end = points.last,
+              var stroke = surface.beginStroke(at: start) else { return false }
         for point in points.dropFirst() { stroke.advance(to: point) }
-        return (stroke.startedGliding ? stroke.points : [], grid)
+        surface.finishStroke(stroke, at: end)
+        return routed && stroke.startedGliding
     }
 
     private struct OfflineTranscript: CloudHTTPTransport {
@@ -181,7 +210,8 @@ public enum KeyboardSelfTest {
         let documentID = UUID()
         var documentRevision = 0
         let needsGlobeKey = false
-        let allowsSwipeTyping = true
+        var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(field) }
+        var allowsSpellingCorrections: Bool { field.autocorrectionType != .no }
         var autocapitalization = TypingBehavior.Autocapitalization.sentences
         let returnKeyLabel = "return"
         var canInsert: Bool { field.window != nil }

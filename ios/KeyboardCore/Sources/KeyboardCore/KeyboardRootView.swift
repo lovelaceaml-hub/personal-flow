@@ -16,10 +16,23 @@ public protocol KeyboardTextTarget: AnyObject {
     var documentRevision: Int { get }
     var hasSelection: Bool { get }
     var allowsSwipeTyping: Bool { get }
+    var allowsSpellingCorrections: Bool { get }
     var autocapitalization: TypingBehavior.Autocapitalization { get }
     var returnKeyLabel: String { get }
     func playClick()
     var canInsert: Bool { get }
+}
+
+/// Swiping is direct text entry. Host autocorrection preferences only govern
+/// spelling guesses, not whether the user can draw a word.
+public enum KeyboardField {
+    @MainActor public static func allowsSwipe(_ traits: any UITextInputTraits) -> Bool {
+        guard traits.isSecureTextEntry != true else { return false }
+        switch traits.keyboardType ?? .default {
+        case .default, .asciiCapable, .twitter, .webSearch: return true
+        default: return false
+        }
+    }
 }
 
 enum KeyboardPalette {
@@ -40,6 +53,7 @@ public struct KeyboardRootView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var dictation: KeyboardDictation
     @State private var showingEmoji = false
+    @State private var showingSettings = false
     @State private var plane: KeyboardPlane = .letters
     @State private var shift: ShiftState = .oneShot
     @State private var shiftIsAutomatic = true
@@ -58,6 +72,11 @@ public struct KeyboardRootView: View {
     @AppStorage("suggestEmoji") private var suggestEmoji = true
     @AppStorage("emojiTone") private var emojiTone = 0
     @AppStorage("swipeTypingEnabled") private var swipeTypingEnabled = true
+    @AppStorage("predictWords") private var predictWords = true
+    @AppStorage("autoInsertSwipe") private var autoInsertSwipe = true
+    @AppStorage("deleteSwipeWord") private var deleteSwipeWord = false
+    @AppStorage("autoCapitalize") private var autoCapitalize = true
+    @AppStorage("doubleSpacePeriod") private var doubleSpacePeriod = true
     @State private var swipeResult: SwipeResult?
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
@@ -98,6 +117,8 @@ public struct KeyboardRootView: View {
                     nextKeyboard: panelKeyboardSwitch
                 )
                 .padding(.horizontal, 6)
+            case .warmIdle where showingSettings, .failed where showingSettings:
+                settingsPanel
             case .warmIdle where showingEmoji, .failed where showingEmoji:
                 EmojiPanel(
                     dictation: dictation, needsGlobe: target?.needsGlobeKey == true,
@@ -125,8 +146,14 @@ public struct KeyboardRootView: View {
             if swipeTypingEnabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
             }
-            recomputeAutomaticShift()
+            refreshAfterEdit()
             tryDeliverReadyResult()
+        }
+        .onChange(of: dictation.hostRevision) { _, _ in
+            guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
+            if let swipeResult, let currentDocument, swipeResult.document.matches(currentDocument) { return }
+            swipeResult = nil
+            refreshAfterEdit()
         }
         .task(id: needsEmojiIndex) {
             guard needsEmojiIndex else { return }
@@ -135,6 +162,7 @@ public struct KeyboardRootView: View {
         }
         .onDisappear {
             stopBackspaceRepeat()
+            showingSettings = false
             showingEmoji = false
             spaceAfterEmoji = nil
             swipeResult = nil
@@ -157,6 +185,7 @@ public struct KeyboardRootView: View {
         }
         .onChange(of: dictation.phase) { _, phase in
             if phase.isBusy {
+                showingSettings = false
                 showingEmoji = false
                 suggestions = nil
                 spaceAfterEmoji = nil
@@ -174,11 +203,6 @@ public struct KeyboardRootView: View {
         }
         .onChange(of: dictation.testAction) { _, action in
             switch action {
-            case .swipe:
-                if let currentDocument {
-                    let trace = KeyboardSelfTest.helloTrace(size: dictation.testGridSize, document: currentDocument)
-                    finishSwipe(trace.points, grid: trace.grid, document: currentDocument)
-                }
             case .undo: replaceLastInserted(with: "")
             case .insert:
                 if case .ready(let result) = dictation.phase {
@@ -187,6 +211,15 @@ public struct KeyboardRootView: View {
             case .letters: plane = .letters
             case .numbers: plane = .numbers
             case .symbols: plane = .symbols
+            case .showSettings: showingSettings = true
+            case .closeSettings:
+                showingSettings = false
+                refreshAfterEdit()
+            case .typeThank:
+                for ch in "Thank" { tapCharacter(String(ch)) }
+                tapSpace()
+            case .chooseYou:
+                if suggestions?.words.first == "you" { acceptSuggestion("you") }
             case .typeDigits:
                 if plane == .numbers { for digit in "123" { tapCharacter(String(digit)) } }
             case .typeSpace: tapSpace()
@@ -201,7 +234,7 @@ public struct KeyboardRootView: View {
             case .clearTest:
                 spaceAfterEmoji = nil
                 suggestions = nil
-                recomputeAutomaticShift()
+                refreshAfterEdit()
             case .openEmoji: setEmojiPanel(true)
             default: break
             }
@@ -261,7 +294,7 @@ public struct KeyboardRootView: View {
         } else if let document = emojiDocument, !matches.isEmpty {
             HStack(spacing: 0) {
                 keyboardSettings
-                suggestionChips
+                suggestionChips(limit: 2)
                 if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
                 ForEach(matches.prefix(suggestions?.words.isEmpty == false ? 2 : 3)) { entry in
                     if suggestions?.words.isEmpty == false || entry.id != matches.first?.id { suggestionDivider }
@@ -360,16 +393,9 @@ public struct KeyboardRootView: View {
             HStack(spacing: 0) {
                 keyboardSettings
                 if suggestions?.words.isEmpty == false {
-                    suggestionChips
+                    suggestionChips(limit: 3)
                 } else {
-                    HStack(spacing: 7) {
-                        Image(systemName: "waveform")
-                        Text("Personal Flow")
-                    }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary.opacity(0.68))
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
+                    Spacer(minLength: 0)
                 }
                 dictationButton
             }
@@ -398,19 +424,10 @@ public struct KeyboardRootView: View {
     }
 
     private var keyboardSettings: some View {
-        Menu {
-            Picker("Writing tone", selection: Binding(
-                get: { dictation.activeToneID },
-                set: { dictation.setTone($0) }
-            )) {
-                ForEach(ToneProfile.builtInDefaults) { tone in
-                    Text(tone.name).tag(tone.id)
-                }
-            }
-            .pickerStyle(.menu)
-            Toggle("Emoji suggestions", isOn: $suggestEmoji)
-            Toggle("Swipe to Type", isOn: $swipeTypingEnabled)
-            Link("Open Personal Flow Settings", destination: URL(string: "personalflow://settings")!)
+        Button {
+            stopBackspaceRepeat()
+            swipeResult = nil
+            showingSettings = true
         } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 21, weight: .medium))
@@ -418,7 +435,81 @@ public struct KeyboardRootView: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Keyboard settings")
+    }
+
+    private var settingsPanel: some View {
+        VStack(spacing: 0) {
+            HStack {
+                if target?.needsGlobeKey == true {
+                    KeyboardGlobe(controller: target as? UIInputViewController,
+                                  fallback: { target?.advanceToNextInputMode() })
+                        .frame(width: 44, height: 44)
+                }
+                Text("Keyboard settings").font(.headline)
+                Spacer()
+                Button("Done") {
+                    showingSettings = false
+                    refreshAfterEdit()
+                }
+                .font(.body.weight(.semibold))
+                .frame(minHeight: 44)
+            }
+            .padding(.horizontal, 18)
+            ScrollView {
+                VStack(spacing: 12) {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Writing tone")
+                            Spacer()
+                            Picker("Writing tone", selection: Binding(
+                                get: { dictation.activeToneID },
+                                set: { dictation.setTone($0) }
+                            )) {
+                                ForEach(ToneProfile.builtInDefaults) { tone in
+                                    Text(tone.name).tag(tone.id)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+                        .frame(minHeight: 44)
+                        Divider()
+                        Toggle("Predictive text", isOn: $predictWords).frame(minHeight: 44)
+                        Divider()
+                        Toggle("Emoji suggestions", isOn: $suggestEmoji).frame(minHeight: 44)
+                    }
+                    .padding(.horizontal, 14)
+                    .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
+                    VStack(spacing: 0) {
+                        Toggle("Swipe to Type", isOn: $swipeTypingEnabled).frame(minHeight: 44)
+                        if swipeTypingEnabled {
+                            Divider()
+                            Toggle("Auto-insert swipes", isOn: $autoInsertSwipe).frame(minHeight: 44)
+                                .accessibilityHint("Turn off to choose each word before inserting it")
+                            Divider()
+                            Toggle("Delete swipe by word", isOn: $deleteSwipeWord).frame(minHeight: 44)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
+                    VStack(spacing: 0) {
+                        Toggle("Auto-capitalization", isOn: $autoCapitalize).frame(minHeight: 44)
+                        Divider()
+                        Toggle("Double-space period", isOn: $doubleSpacePeriod).frame(minHeight: 44)
+                        Divider()
+                        Link("Open App Settings", destination: URL(string: "personalflow://settings")!)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .padding(.horizontal, 14)
+                    .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
+                }
+                .font(.system(size: 16))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 12)
+            }
+        }
     }
 
     private var suggestionDivider: some View {
@@ -429,10 +520,10 @@ public struct KeyboardRootView: View {
     }
 
     @ViewBuilder
-    private var suggestionChips: some View {
+    private func suggestionChips(limit: Int) -> some View {
         if let suggestions, !suggestions.words.isEmpty {
             HStack(spacing: 0) {
-                ForEach(suggestions.words, id: \.self) { word in
+                ForEach(suggestions.words.prefix(limit), id: \.self) { word in
                     if word != suggestions.words.first { suggestionDivider }
                     Button {
                         acceptSuggestion(word)
@@ -664,7 +755,7 @@ public struct KeyboardRootView: View {
         clearUndo()
         plane = .letters
         showingEmoji = visible
-        if !visible { recomputeAutomaticShift() }
+        if !visible { refreshAfterEdit() }
     }
 
     private func insertEmoji(_ glyph: String) -> Bool {
@@ -700,7 +791,7 @@ public struct KeyboardRootView: View {
     }
 
     private func capitalizeStandaloneI() {
-        guard let target, !target.hasSelection, target.autocapitalization != .none,
+        guard autoCapitalize, let target, !target.hasSelection, target.autocapitalization != .none,
               TypingBehavior.shouldCapitalizeStandaloneI(before: target.textBeforeCursor) else { return }
         target.deleteBackward()
         target.insertText("I")
@@ -715,7 +806,7 @@ public struct KeyboardRootView: View {
         let now = ProcessInfo.processInfo.systemUptime
         capitalizeStandaloneI()
         let document = currentDocument
-        if target.autocapitalization == .sentences,
+        if doubleSpacePeriod, target.autocapitalization == .sentences,
            let lastSpace, let document, lastSpace.document.matches(document),
            TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - lastSpace.at) {
             target.deleteBackward()
@@ -763,10 +854,17 @@ public struct KeyboardRootView: View {
     }
 
     private func performSingleBackspace() {
+        let previousSwipe = swipeResult
         swipeResult = nil
         clearUndo()
         target?.playClick()
-        target?.deleteBackward()
+        if deleteSwipeWord, let previousSwipe, !previousSwipe.insertion.isEmpty,
+           let currentDocument, previousSwipe.document.matches(currentDocument),
+           target?.textBeforeCursor?.hasSuffix(previousSwipe.insertion) == true {
+            for _ in previousSwipe.insertion { target?.deleteBackward() }
+        } else {
+            target?.deleteBackward()
+        }
         guard !showingEmoji else { return }
         refreshAfterEdit()
     }
@@ -789,7 +887,7 @@ public struct KeyboardRootView: View {
     private func recomputeAutomaticShift(before: String?) {
         guard plane == .letters, shift != .locked else { return }
         if shift == .oneShot && !shiftIsAutomatic { return }
-        let should = TypingBehavior.shouldCapitalizeNext(
+        let should = autoCapitalize && TypingBehavior.shouldCapitalizeNext(
             before: before,
             mode: target?.autocapitalization ?? .sentences
         )
@@ -814,23 +912,39 @@ public struct KeyboardRootView: View {
         }
         let document = KeyboardDocument(id: target.documentID, revision: target.documentRevision,
                                         before: before, after: target.textAfterCursor, hasSelection: false)
-        guard let word = TypingBehavior.suggestionWord(before: before, after: document.after) else {
-            suggestions = document.before.last == " "
-                ? WordSuggestions(document: document, originalWord: "", words: []) : nil
+        guard let word = KeyboardPredictions.prefix(before: before, after: document.after) else {
+            let atBoundary = document.before.isEmpty || document.before.last?.isWhitespace == true
+            guard atBoundary, document.after.isEmpty || document.after.first?.isWhitespace == true else {
+                suggestions = nil
+                return
+            }
+            let words = predictWords ? KeyboardPredictions.nextWords(
+                before: document.before, capitalized: shift != .off, locked: shift == .locked
+            ) : []
+            suggestions = WordSuggestions(document: document, originalWord: "", words: words)
+            return
+        }
+        guard predictWords else {
+            suggestions = WordSuggestions(document: document, originalWord: word, words: [])
             return
         }
         let range = NSRange(word.startIndex..<word.endIndex, in: word)
-        let guesses = checker.guesses(forWordRange: range, in: word, language: "en_US") ?? []
-        let words = TypingBehavior.suggestionWords(for: word, guesses: guesses) {
+        let context = KeyboardPredictions.matching(word, before: document.before,
+                                                   capitalized: word.first?.isUppercase == true)
+        let guesses = target.allowsSpellingCorrections && word.count > 1
+            ? checker.guesses(forWordRange: range, in: word, language: "en_US") ?? [] : []
+        let words = TypingBehavior.suggestionWords(for: word, guesses: context + guesses) {
             checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
         }
         suggestions = WordSuggestions(document: document, originalWord: word, words: words)
     }
 
     private func acceptSuggestion(_ word: String) {
-        guard let target, let suggestions, let current = currentDocument,
+        guard predictWords, let target, let suggestions, let current = currentDocument,
               target.allowsSwipeTyping, suggestions.document.matches(current),
-              TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: current.after) == suggestions.originalWord
+              suggestions.words.contains(word),
+              suggestions.originalWord.isEmpty ||
+                  KeyboardPredictions.prefix(before: target.textBeforeCursor, after: current.after) == suggestions.originalWord
         else {
             self.suggestions = nil
             return
@@ -838,8 +952,9 @@ public struct KeyboardRootView: View {
         clearUndo()
         for _ in suggestions.originalWord { target.deleteBackward() }
         target.insertText(TypingBehavior.suggestionInsertion(word, after: current.after))
-        self.suggestions = currentDocument.map { WordSuggestions(document: $0, originalWord: "", words: []) }
-        recomputeAutomaticShift()
+        lastSpace = nil
+        shift.consumedByCharacter()
+        refreshAfterEdit()
     }
 
     // MARK: - Emoji suggestions
@@ -925,14 +1040,18 @@ public struct KeyboardRootView: View {
         let centers = "abcdefghijklmnopqrstuvwxyz".compactMap { letter in
             grid.letters[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
         }
+        let context = predictWords ? KeyboardPredictions.nextWords(
+            before: current.before, capitalized: false, locked: false
+        ) : []
         let candidates = SwipeDecoder.english.candidates(
-            for: points.map(normalize), centers: centers, personal: dictation.personalDecoder
+            for: points.map(normalize), centers: centers, personal: dictation.personalDecoder,
+            context: context
         )
         guard !candidates.isEmpty else {
             swipeResult?.choices = []
             return
         }
-        let mode = target?.autocapitalization
+        let mode = autoCapitalize ? target?.autocapitalization : nil
         let words = candidates.map { item in
             if shift == .locked || mode == .allCharacters { return item.word.uppercased() }
             if shift == .oneShot || mode == .words {
@@ -942,7 +1061,7 @@ public struct KeyboardRootView: View {
         }
         suggestions = nil
         var result = SwipeResult(document: current, original: current, choices: words, insertion: "")
-        if SwipeDecoder.shouldInsert(candidates), let first = words.first {
+        if autoInsertSwipe, SwipeDecoder.shouldInsert(candidates), let first = words.first {
             result.choices.removeFirst()
             insertSwipeWord(first, result: &result)
         }

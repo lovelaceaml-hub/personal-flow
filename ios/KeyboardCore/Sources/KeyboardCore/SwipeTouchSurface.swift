@@ -62,16 +62,10 @@ struct SwipeTouchSurface: UIViewRepresentable {
         override func touchesBegan(_ newTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in newTouches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let point = touch.location(in: self)
-                guard let surface, let letter = letter(at: point),
-                      let hit = surface.grid.hitAreas[letter], let document = surface.onStart() else { continue }
-                let overlapping = !touches.isEmpty
-                for activeTouch in Array(touches.keys) where touches[activeTouch]?.startedGliding == false {
-                    touches[activeTouch]?.overlapped = true
-                }
-                // A second finger should never interrupt a glide already in progress.
-                guard !touches.values.contains(where: \.startedGliding) else { continue }
-                touches[touch] = SwipeStroke(letter: letter, document: document, start: point,
-                                              hit: hit, pitch: surface.grid.pitch, overlapped: overlapping)
+                guard !touches.values.contains(where: \.startedGliding),
+                      let stroke = beginStroke(at: point) else { continue }
+                for other in Array(touches.keys) { touches[other]?.overlapped = true }
+                touches[touch] = stroke
             }
             highlightTouches()
         }
@@ -93,17 +87,28 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 let point = touch.location(in: self)
                 touches[touch]?.advance(to: point)
                 guard let tracking = touches.removeValue(forKey: touch) else { continue }
-                if tracking.startedGliding {
-                    drawTrail([])
-                    let lastRowEdge = surface?.grid.letters["z"]?.maxY ?? 0
-                    if point.y <= lastRowEdge + 12, bounds.insetBy(dx: -12, dy: -12).contains(point) {
-                        surface?.onSwipe(tracking.points, tracking.document)
-                    }
-                } else if tracking.acceptsTap(at: point) {
-                    surface?.onTap(tracking.letter)
-                }
+                finishStroke(tracking, at: point)
             }
             highlightTouches()
+        }
+
+        func beginStroke(at point: CGPoint) -> SwipeStroke? {
+            guard let surface, surface.canTrack(), let letter = letter(at: point),
+                  let hit = surface.grid.hitAreas[letter], let document = surface.onStart() else { return nil }
+            return SwipeStroke(letter: letter, document: document, start: point, hit: hit,
+                               pitch: surface.grid.pitch, overlapped: !touches.isEmpty)
+        }
+
+        func finishStroke(_ tracking: SwipeStroke, at point: CGPoint) {
+            if tracking.startedGliding {
+                drawTrail([])
+                let lastRowEdge = surface?.grid.letters["z"]?.maxY ?? 0
+                if point.y <= lastRowEdge + 12, bounds.insetBy(dx: -12, dy: -12).contains(point) {
+                    surface?.onSwipe(tracking.points, tracking.document)
+                }
+            } else if tracking.acceptsTap(at: point) {
+                surface?.onTap(tracking.letter)
+            }
         }
 
         override func touchesCancelled(_ cancelledTouches: Set<UITouch>, with event: UIEvent?) {
