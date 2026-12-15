@@ -4,9 +4,21 @@ Updated December 15, 2026.
 
 ## Current build
 
+Personal Flow 2.1 build 9 is installed on the paired iPhone. The [release check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49659463138) passed 310 Swift tests and the mounted keyboard scenarios under Xcode 26.6. Both extensions matched the app’s build number. Local checks verified signing, profiles and entitlements. The phone confirmed launch and a subsequent process check. The Mac remains on build 6.
+
+The keyboard in iPhone build 9 puts next-word predictions in the idle bar. The gear opens an inline settings panel. Word prediction, emoji suggestions, swipe input, automatic swipe insertion, deletion by word, capitalization and double-space punctuation have independent controls. The host’s [autocorrection preference](https://developer.apple.com/documentation/uikit/uitextinputtraits/autocorrectiontype) governs spelling guesses. It no longer blocks a gesture in an ordinary text field. The keyboard still checks field type and selection.
+
+A touch stays a tap until it leaves the original key and moves at least 70% of the distance between adjacent key centers. Overlapping taps stay independent. Very long swipes retain a sample of earlier points when the path reaches 256 points. The same row and column spacing drives gesture classification and decoding.
+
+The keyboard reads the text before the cursor once per shift and suggestion refresh. It requests system completions only when contextual matches and spelling guesses leave a position open. Spaces and punctuation leave the preceding lowercase `i` intact when a selection exists or the field disables capitalization. The double-space shortcut applies in sentence fields.
+
+The mounted simulator check uses a UIKit text view, turns off autocorrection and hit-tests all 26 letter centers. The test passes a synthetic path through the mounted swipe view’s start, movement and finish logic. It verifies `Hello`, the wave suggestion, accepting `you` after `Thank `, number entry, inserting over a selection and lowercase punctuation in a literal field. A simulator replay does not reproduce all characteristics of a physical thumb gesture.
+
+A scoring simulation used the first 700 eligible English words to compare options, then 1,250 to refine the confidence threshold. A separate check used the next 1,200 words with three paths per word. Eligible words have at least three key positions after removing apostrophes and collapsing repeated keys. A JavaScript model of the scoring rules used the bundled lexicon, no personal dictionary or phrase boost, and a fixed seed. Correct automatic inserts across the 3,600 simulated paths rose from 3,147 to 3,230. Incorrect automatic inserts went from 78 to 77. On the widest curves there were 89 additional correct inserts and four additional incorrect ones. These counts are specific to this simulation.
+
 The iPhone build 8 keyboard has staggered letter rows, white rounded keys on a light gray background, a dark appearance, a blank spacebar and a Return arrow. The gear and microphone flank the suggestion row. The microphone still has a 44-point tap target and a VoiceOver label. The system controls the area below the extension. The app asks UIKit whether to show an additional keyboard switcher.
 
-The key faces and swipe coordinates come from the same layout. Taps divide the gaps halfway between visible keys. The grid adjusts to the host width and recalculates on rotation. The Mac remains on build 6. A separate check ran the shipping Swift grid from 320 through 956 points wide. All 121,667 key centers across 3,822 layouts mapped to their intended keys.
+The key faces and swipe coordinates come from the same layout. Taps divide the gaps halfway between visible keys. The grid adjusts to the host width and recalculates on rotation. A separate check ran the shipping Swift grid from 320 through 956 points wide. All 121,667 key centers across 3,822 layouts mapped to their intended keys.
 
 On iPhone build 7, the owner confirmed that a suggested emoji replaces the matching word or phrase on the physical phone. Choosing an emoji from the full picker still inserts at the cursor. Before deleting anything, the keyboard rechecks field identity, cursor revision, selection, suffix, word boundary and offered glyph.
 
@@ -43,6 +55,8 @@ Each check ran once per build on battery. Both speech checks produced nine live 
 On the physical iPhone, Activity Monitor showed a build 5 companion app peak of 23.49 MiB during an unplugged launch, settling at 21.21 MiB. A separate 55-second keyboard session peaked at 44.74 MiB. [Apple’s Power Profiler](https://developer.apple.com/documentation/Xcode/measuring-your-app-s-power-use-with-power-profiler) measured the whole phone at a weighted average of 6.59% of battery capacity per hour during that short keyboard session, including the display and other apps. The launch trace was 22.40% per hour over 31 seconds. Neither figure is an app-only drain rate or a prediction of battery life. Thermal state remained nominal.
 
 Later wireless sessions had connection drops. One build 6 keyboard sample showed 31.8 MiB, with less than a second of power data. That sample is too short for comparison. The post-update traces did not establish any reduction in battery drain.
+
+The paired phone accepted launch of build 8 and the keyboard ran during two 45-second Activity Monitor and Power Profiler recordings. Each gave 35 process samples. With the screen mostly off, keyboard memory peaked at 24.83 MiB and the CPU time delta was 271 ms. With the screen at 53% brightness, memory peaked at 53.96 MiB and ended at 51.31 MiB. CPU time increased by 848 ms. Both sessions had nominal thermal status and the phone was charging. The power samples read zero. These checks do not establish battery drain or a matched before-and-after memory comparison.
 
 ### Build 5
 
@@ -86,6 +100,8 @@ Both devices reported 2.1 build 4 after installation. The Mac logged hotkey read
 
 The owner later confirmed that Mac paste worked. While macOS reports Secure Input, the result stays on the clipboard.
 
+The paired phone accepted launch of build 8 and the keyboard ran during two 45-second Activity Monitor and Power Profiler recordings. Each gave 35 process samples. With the screen mostly off, keyboard memory peaked at 24.83 MiB and the CPU time delta was 271 ms. With the screen at 53% brightness, memory peaked at 53.96 MiB and ended at 51.31 MiB. CPU time increased by 848 ms. Both sessions had nominal thermal status and the phone was charging. The power samples read zero. These checks do not establish battery drain or a matched before-and-after memory comparison.
+
 ### Build 5 verification
 
 The owner confirmed that searching for a red heart, selecting it, returning to letters and swiping a word worked on the physical iPhone. Only the heart and the swiped word were inserted.
@@ -95,6 +111,8 @@ The [build 5 release check](https://github.com/lovelaceaml-hub/personal-flow/act
 The signed Mac build passed six Hub sections, edit, delete, reopen, deferred history refresh while the Hub was closed, insertion into a private field and clipboard restoration. On the installed app a 7.168-second synthetic speech check through the configured providers returned nine live captions. All five target words survived transcription and polishing. The result arrived 344 ms after stop, including 190 ms for polishing. This was one run. Mac hotkeys, encrypted sync and SQLite integrity checks passed.
 
 Both installations reported version 2.1 build 5. The iPhone app, widget and keyboard had matching signing identities, profiles and entitlements. iOS accepted launch and the app stayed running. The automatic signing check skipped the fresh profile, and eight offline renewal scenarios passed. An actual future extension of the profile remains unverified.
+
+The paired phone accepted launch of build 8 and the keyboard ran during two 45-second Activity Monitor and Power Profiler recordings. Each gave 35 process samples. With the screen mostly off, keyboard memory peaked at 24.83 MiB and the CPU time delta was 271 ms. With the screen at 53% brightness, memory peaked at 53.96 MiB and ended at 51.31 MiB. CPU time increased by 848 ms. Both sessions had nominal thermal status and the phone was charging. The power samples read zero. These checks do not establish battery drain or a matched before-and-after memory comparison.
 
 ### Build 5 performance checks
 
