@@ -9,6 +9,12 @@
    - Use the **Pause Hotkeys** toggle in the menu bar or Hub anytime you want Wispr Flow to handle hotkeys without conflict.
    - Deepgram Nova-3, Groq Turbo, OpenAI, and Encrypted Gist sync keys are stored in macOS Keychain (`com.anthony.personalflow.cloud`) and editable in **Settings**.
 
+### If dictation copies instead of pasting
+
+When macOS Secure Input is active, Personal Flow displays a clipboard-only warning while recording. The result stays on the clipboard. Move to an ordinary text field and press **⌘V** once. The app checks again for the next dictation and never pastes the previous one on its own.
+
+If it keeps happening, close any password prompts, click into a blank TextEdit document and try a new dictation. If that works, return to the original app and focus its regular text field. An app that keeps Secure Input active can be relaunched after saving your work. Leave password protections enabled.
+
 ## 2. iPhone Setup (Free Apple ID Personal Team)
 
 1. Unlock your iPhone and connect it on the same Wi-Fi network or via USB.
