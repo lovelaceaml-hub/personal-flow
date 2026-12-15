@@ -390,6 +390,6 @@ public struct DictationStats: Sendable, Equatable {
             && lhs.averageWPM == rhs.averageWPM
             && lhs.estimatedMinutesSaved == rhs.estimatedMinutesSaved
             && lhs.streakDays == rhs.streakDays
-            && lhs.topApps.count == rhs.topApps.count
+            && lhs.topApps.elementsEqual(rhs.topApps) { $0.name == $1.name && $0.count == $1.count }
     }
 }

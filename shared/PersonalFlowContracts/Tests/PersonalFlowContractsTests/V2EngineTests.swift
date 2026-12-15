@@ -247,6 +247,38 @@ struct V2EngineTests {
         }
     }
 
+    @Test func vaultNeverExportsLocalRecordingPaths() throws {
+        let key = EncryptedGistSync.generateAESKeyBase64()
+        let item = HistoryItem(source: .macNote, state: .savedToNotes, deliveredText: "Note", audioRelPath: "local.wav")
+        let snapshot = SyncSnapshot(recentHistory: [item])
+        let data = try EncryptedGistSync.encrypt(snapshot, keyBase64: key)
+        let read = try EncryptedGistSync.decrypt(data, keyBase64: key)
+        #expect(read.recentHistory.first?.audioRelPath == nil)
+        #expect(read.recentHistory.first?.deliveredText == "Note")
+        #expect(snapshot.recentHistory.first?.audioRelPath == "local.wav")
+    }
+
+    @Test(arguments: [
+        #"{"files":{}}"#,
+        #"{"files":{"personal-flow-vault.json":{"content":"  "}}}"#,
+        #"{"files":{"personal-flow-vault.json":{"content":"partial","truncated":true}}}"#
+    ])
+    func incompleteVaultDoesNotUpload(_ response: String) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        let config = CloudConfig(githubToken: "test", gistID: "test", gistAESKeyBase64: EncryptedGistSync.generateAESKeyBase64())
+        let transport = MockCloudHTTPTransport { request in
+            #expect(request.httpMethod == "GET")
+            return HTTPResponse(statusCode: 200, data: Data(response.utf8))
+        }
+        do {
+            _ = try await EncryptedGistSync(transport: transport).syncNow(database: database, config: config)
+            Issue.record("Incomplete vault was accepted")
+        } catch SyncError.incompleteVault {}
+        #expect(database.getSetting("last_sync_at") == nil)
+    }
+
     @Test("FlowDatabase enforces 0700/0600 permissions, computes stats, and cleans retention")
     func databasePermissionsAndStats() throws {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-db-test-\(UUID().uuidString)")

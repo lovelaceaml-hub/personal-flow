@@ -37,6 +37,14 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         self.recentHistory = recentHistory
     }
 
+    /// Even the initial pairing snapshot and older vaults must not transfer local recording paths.
+    fileprivate func withoutLocalAudio() -> SyncSnapshot {
+        guard recentHistory.contains(where: { $0.audioRelPath != nil }) else { return self }
+        var copy = self
+        for index in copy.recentHistory.indices { copy.recentHistory[index].audioRelPath = nil }
+        return copy
+    }
+
     public func contentEquals(_ other: SyncSnapshot?) -> Bool {
         guard let other,
               let local = try? ContractCoding.encoder.encode(sortedContent()),
@@ -73,6 +81,7 @@ public struct EncryptedVaultEnvelope: Codable, Sendable, Equatable {
 public enum SyncError: Error, LocalizedError, Sendable {
     case missingConfig
     case invalidAESKey
+    case incompleteVault
     case decryptionFailed
     case unsupportedSchema(Int)
     case githubError(Int, String)
@@ -82,6 +91,7 @@ public enum SyncError: Error, LocalizedError, Sendable {
         case .missingConfig: return "GitHub Gist sync is not configured."
         case .invalidAESKey: return "Invalid AES-256 encryption key."
         case .unsupportedSchema(let version): return "This vault uses schema \(version). Update Personal Flow before syncing."
+        case .incompleteVault: return "The encrypted vault is missing or incomplete. No changes were uploaded."
         case .decryptionFailed: return "Could not decrypt Gist vault (key mismatch or tampered data)."
         case .githubError(let code, let msg): return "GitHub Gist error (\(code)): \(msg)"
         }
@@ -105,7 +115,7 @@ public final class EncryptedGistSync: Sendable {
             throw SyncError.invalidAESKey
         }
         let key = SymmetricKey(data: keyData)
-        let plain = try ContractCoding.encoder.encode(snapshot)
+        let plain = try ContractCoding.encoder.encode(snapshot.withoutLocalAudio())
         let sealed = try AES.GCM.seal(plain, using: key)
         guard let combined = sealed.combined else {
             throw SyncError.decryptionFailed
@@ -126,7 +136,7 @@ public final class EncryptedGistSync: Sendable {
         do {
             let box = try AES.GCM.SealedBox(combined: combined)
             let plain = try AES.GCM.open(box, using: key)
-            return try ContractCoding.decoder.decode(SyncSnapshot.self, from: plain)
+            return try ContractCoding.decoder.decode(SyncSnapshot.self, from: plain).withoutLocalAudio()
         } catch {
             throw SyncError.decryptionFailed
         }
@@ -170,12 +180,10 @@ public final class EncryptedGistSync: Sendable {
         guard config.hasSyncConfig else { throw SyncError.missingConfig }
 
         let remote = try await fetchRemote(gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
-        if let remote {
-            guard remote.schemaVersion <= SyncSnapshot().schemaVersion else {
-                throw SyncError.unsupportedSchema(remote.schemaVersion)
-            }
-            try importSnapshot(remote, database: database)
+        guard remote.schemaVersion <= SyncSnapshot().schemaVersion else {
+            throw SyncError.unsupportedSchema(remote.schemaVersion)
         }
+        try importSnapshot(remote, database: database)
         let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote)
         if !latest.contentEquals(remote) {
             try await pushRemote(latest, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
@@ -229,7 +237,7 @@ public final class EncryptedGistSync: Sendable {
 
     // MARK: - Helpers
 
-    private func fetchRemote(gistID: String, token: String, keyBase64: String) async throws -> SyncSnapshot? {
+    private func fetchRemote(gistID: String, token: String, keyBase64: String) async throws -> SyncSnapshot {
         var req = URLRequest(url: URL(string: "https://api.github.com/gists/\(gistID)")!)
         req.httpMethod = "GET"
         req.timeoutInterval = 20
@@ -242,14 +250,18 @@ public final class EncryptedGistSync: Sendable {
         }
 
         struct GistGet: Decodable {
-            struct FileItem: Decodable { let content: String? }
+            struct FileItem: Decodable {
+                let content: String?
+                let truncated: Bool?
+            }
             let files: [String: FileItem]
         }
         let decoded = try JSONDecoder().decode(GistGet.self, from: resp.data)
-        guard let content = decoded.files[Self.vaultFilename]?.content,
+        guard let file = decoded.files[Self.vaultFilename], file.truncated != true,
+              let content = file.content,
               !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let data = content.data(using: .utf8) else {
-            return nil
+            throw SyncError.incompleteVault
         }
         return try Self.decrypt(data, keyBase64: keyBase64)
     }
@@ -280,12 +292,6 @@ public final class EncryptedGistSync: Sendable {
     private func exportLocalSnapshot(from db: FlowDatabase) -> SyncSnapshot {
         let expiresISO = db.getSetting("iphone_profile_expires_at")
         let expiresDate = expiresISO.flatMap { ISO8601DateFormatter().date(from: $0) }
-        // Strip local audio file paths from synced history; audio remains strictly local.
-        let historyTextOnly = db.listHistory(limit: 200, includeDeleted: true).map { item -> HistoryItem in
-            var copy = item
-            copy.audioRelPath = nil
-            return copy
-        }
         return SyncSnapshot(
             exportedAt: Date(),
             iphoneProfileExpiresAt: expiresDate,
@@ -295,8 +301,8 @@ public final class EncryptedGistSync: Sendable {
             appToneMappings: db.listAppToneMappings(includeDeleted: true),
             transforms: db.listTransforms(includeDeleted: true),
             notes: db.listNotes(includeDeleted: true),
-            recentHistory: historyTextOnly
-        )
+            recentHistory: db.listHistory(limit: 200, includeDeleted: true)
+        ).withoutLocalAudio()
     }
 
     private func importSnapshot(_ snapshot: SyncSnapshot, database db: FlowDatabase) throws {
