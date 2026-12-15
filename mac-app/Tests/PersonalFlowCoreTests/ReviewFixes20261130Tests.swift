@@ -126,6 +126,43 @@ struct BacktrackGuardTests {
         #expect(BacktrackGuard.decide(requestID: id, target: target, now: now()) == .undoAndPasteRaw)
     }
 
+    @Test func undoMustRemoveTheExactUTF16LengthBeforeRawPaste() {
+        let text = "Hi 👋🏽"
+        let paste = BacktrackTarget(requestID: id, bundleID: target.bundleID, processID: 42, pastedText: text)
+        var start = now(before: text)
+        start.caretOffset = 4 + text.utf16.count
+        start.fieldLength = 9 + text.utf16.count
+        var end = now(before: "")
+        end.caretOffset = 4
+        end.fieldLength = 9
+        func decision(_ after: BacktrackObservation) -> BacktrackDecision {
+            BacktrackGuard.confirmUndo(target: paste, before: start, after: after)
+        }
+        #expect(decision(end) == .undoAndPasteRaw)
+        #expect(decision(start) == .copyRawOnly(.fieldEdited))
+        var moved = end
+        moved.fieldLength = start.fieldLength
+        #expect(decision(moved) == .copyRawOnly(.fieldEdited))
+        moved = end
+        moved.caretOffset = 5
+        #expect(decision(moved) == .copyRawOnly(.fieldEdited))
+        moved = end
+        moved.selectionLength = 2
+        #expect(decision(moved) == .copyRawOnly(.fieldEdited))
+        moved = end
+        moved.caretOffset = nil
+        #expect(decision(moved) == .copyRawOnly(.unverifiable))
+    }
+
+    @Test func refuseDelayedPasteIntoAnotherField() {
+        #expect(BacktrackGuard.confirmUndo(target: target, before: now(), after: now(secure: true))
+                == .copyRawOnly(.secureInputActive))
+        #expect(BacktrackGuard.confirmUndo(target: target, before: now(), after: now(pid: 43))
+                == .copyRawOnly(.applicationChanged))
+        #expect(BacktrackGuard.confirmUndo(target: target, before: now(), after: now(sameElement: false))
+                == .copyRawOnly(.focusChanged))
+    }
+
     @Test("line-ending differences do not count as an edit")
     func lineEndings() {
         let t = BacktrackTarget(requestID: id, bundleID: "com.apple.Notes", processID: 42, pastedText: "a\nb")

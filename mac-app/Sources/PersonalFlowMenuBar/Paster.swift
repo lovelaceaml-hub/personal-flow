@@ -35,8 +35,8 @@ final class Paster {
         if let code = decision.errorCode {
             FlowLog.failure("paste.blocked", code: code, requestID: requestID)
         }
-        if !put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
-            return PasteDecision(action: .copyOnly(.secureInputActive), frontmostAppChanged: decision.frontmostAppChanged)
+        if let reason = put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
+            return PasteDecision(action: .copyOnly(reason), frontmostAppChanged: decision.frontmostAppChanged)
         }
         return decision
     }
@@ -75,12 +75,14 @@ final class Paster {
                 FlowLog.event("command.replace_blocked_app_changed", requestID: requestID)
             case .selectionChanged:
                 FlowLog.event("command.replace_blocked_selection_changed", requestID: requestID)
+            case .shortcutUnavailable:
+                FlowLog.event("command.shortcut_unavailable", requestID: requestID)
             case .noFrontmostApplication:
                 FlowLog.event("command.replace_blocked_no_frontmost", requestID: requestID)
             }
         }
-        if !put(text: text, requestID: requestID, paste: action == .replace), action == .replace {
-            return .copyOnly(.secureInputActive)
+        if let reason = put(text: text, requestID: requestID, paste: action == .replace), action == .replace {
+            return .copyOnly(reason == .secureInputActive ? .secureInputActive : .shortcutUnavailable)
         }
         return action
     }
@@ -89,7 +91,8 @@ final class Paster {
     /// old clipboard back. The single implementation both paths go through, so the
     /// snapshot-carrying and change-count rules cannot diverge between them.
     @discardableResult
-    private func put(text: String, requestID: UUID, paste: Bool) -> Bool {
+    private func put(text: String, requestID: UUID, paste: Bool,
+                     validate: () -> Bool = { true }) -> CopyOnlyReason? {
         let pasteboard = NSPasteboard.general
 
         // A restore may still be pending from the delivery before this one — the "two
@@ -117,11 +120,15 @@ final class Paster {
         if saved != nil { recordPasteTarget(text: text, requestID: requestID) }
         // Clipboard providers and Accessibility may take time. Recheck after both operations,
         // including the deferred second half of Backtrack.
-        let canPaste = saved != nil && !IsSecureEventInputEnabled()
-        if canPaste {
-            synthesizeCommandV()
-        } else if paste {
-            FlowLog.failure("paste.blocked", code: .secureInputActive, requestID: requestID)
+        let valid = saved != nil && validate()
+        let secure = IsSecureEventInputEnabled()
+        let canPaste = valid && !secure && postCommand(CGKeyCode(kVK_ANSI_V))
+        if paste && !canPaste {
+            if secure {
+                FlowLog.failure("paste.blocked", code: .secureInputActive, requestID: requestID)
+            } else {
+                FlowLog.event("paste.shortcut_unavailable", requestID: requestID)
+            }
         }
         FlowLog.paste(
             canPaste ? "paste.delivered" : "paste.copy_only",
@@ -138,7 +145,7 @@ final class Paster {
             pendingChangeCount = nil
             lastPaste = nil
             lastPasteElement = nil
-            return false
+            return secure ? .secureInputActive : .shortcutUnavailable
         }
 
         pendingSaved = saved
@@ -151,7 +158,7 @@ final class Paster {
             guard let self, self.restoreGeneration == generation else { return }  // superseded
             self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
-        return true
+        return nil
     }
 
     /// Settle any restore that is still pending, right now, instead of at its deadline.
@@ -178,36 +185,44 @@ final class Paster {
     /// Backtrack: undo the last paste with Cmd+Z and paste the raw transcript instead —
     /// but only when `BacktrackGuard` can show ⌘Z would undo OUR paste. Otherwise the raw
     /// text goes to the clipboard and nothing is sent to the app.
-    @discardableResult
-    func backtrackWithRaw(rawText: String, requestID: UUID) -> BacktrackDecision {
-        let decision = BacktrackGuard.decide(
-            requestID: requestID, target: lastPaste, now: observeForBacktrack()
-        )
-        guard decision == .undoAndPasteRaw,
-              let source = CGEventSource(stateID: .combinedSessionState) else {
-            if case .copyRawOnly(let reason) = decision {
-                logBacktrackRefusal(reason, requestID: requestID)
-            }
-            lastPaste = nil
-            lastPasteElement = nil
-            copyOnly(text: rawText)
-            return decision == .undoAndPasteRaw ? .copyRawOnly(.unverifiable) : decision
-        }
+    func backtrackWithRaw(rawText: String, requestID: UUID) async -> BacktrackDecision? {
+        settlePendingRestore(requestID: requestID)
+        let element = lastPasteElement
+        let before = observeForBacktrack(element: element, pastedLength: lastPaste?.pastedText.utf16.count ?? 0)
+        let decision = BacktrackGuard.decide(requestID: requestID, target: lastPaste, now: before)
+        let target = lastPaste
         lastPaste = nil
         lastPasteElement = nil
-        let z = CGKeyCode(kVK_ANSI_Z)
-        if let down = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: true),
-           let up = CGEvent(keyboardEventSource: source, virtualKey: z, keyDown: false) {
-            down.flags = .maskCommand
-            up.flags = .maskCommand
-            PersonalFlowInputEvent.post(down)
-            PersonalFlowInputEvent.post(up)
+
+        func fallback(_ refusal: BacktrackDecision) -> BacktrackDecision {
+            if case .copyRawOnly(let reason) = refusal { logBacktrackRefusal(reason, requestID: requestID) }
+            copyOnly(text: rawText)
+            return refusal
         }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 80_000_000)
-            self?.put(text: rawText, requestID: requestID, paste: true)
+
+        guard decision == .undoAndPasteRaw, let target else { return fallback(decision) }
+        let generation = restoreGeneration
+        let clipboard = NSPasteboard.general.changeCount
+        guard !IsSecureEventInputEnabled(), postCommand(CGKeyCode(kVK_ANSI_Z)) else {
+            return fallback(.copyRawOnly(.unverifiable))
         }
-        return decision
+        try? await Task.sleep(for: .milliseconds(80))
+        // A newer delivery or a user copy takes priority over this delayed action.
+        guard !Task.isCancelled, restoreGeneration == generation,
+              NSPasteboard.general.changeCount == clipboard else { return nil }
+
+        func verify() -> BacktrackDecision {
+            let after = observeForBacktrack(element: element, pastedLength: 0)
+            return BacktrackGuard.confirmUndo(target: target, before: before, after: after)
+        }
+        let confirmation = verify()
+        guard confirmation == .undoAndPasteRaw else { return fallback(confirmation) }
+        if let reason = put(text: rawText, requestID: requestID, paste: true, validate: {
+            verify() == .undoAndPasteRaw
+        }) {
+            return .copyRawOnly(reason == .secureInputActive ? .secureInputActive : .unverifiable)
+        }
+        return .undoAndPasteRaw
     }
 
     private func logBacktrackRefusal(_ reason: BacktrackRefusal, requestID: UUID) {
@@ -238,7 +253,7 @@ final class Paster {
         lastPasteElement = focusedElement(pid: app.processIdentifier)
     }
 
-    private func observeForBacktrack() -> BacktrackObservation {
+    private func observeForBacktrack(element original: AXUIElement?, pastedLength: Int) -> BacktrackObservation {
         let app = NSWorkspace.shared.frontmostApplication
         var observation = BacktrackObservation(
             secureInputActive: IsSecureEventInputEnabled(),
@@ -248,12 +263,13 @@ final class Paster {
             selectionLength: nil,
             textBeforeCaret: nil
         )
-        guard let app, AXIsProcessTrusted(),
-              let then = lastPasteElement,
+        guard !observation.secureInputActive, let app, AXIsProcessTrusted(),
+              let then = original,
               let element = focusedElement(pid: app.processIdentifier) else {
             return observation
         }
         observation.sameFocusedElement = CFEqual(then, element)
+        guard observation.sameFocusedElement == true else { return observation }
 
         var rangeRef: CFTypeRef?
         var valueRef: CFTypeRef?
@@ -266,10 +282,12 @@ final class Paster {
         var range = CFRange(location: 0, length: 0)
         guard AXValueGetValue(axVal as! AXValue, .cfRange, &range) else { return observation }
         observation.selectionLength = range.length
-        let pastedLength = (lastPaste?.pastedText as NSString?)?.length ?? 0
         let ns = value as NSString
         let caret = range.location
-        if caret >= pastedLength, caret <= ns.length {
+        guard caret >= 0, caret <= ns.length else { return observation }
+        observation.caretOffset = caret
+        observation.fieldLength = ns.length
+        if caret >= pastedLength {
             observation.textBeforeCaret = ns.substring(
                 with: NSRange(location: caret - pastedLength, length: pastedLength)
             )
@@ -321,14 +339,15 @@ final class Paster {
     // MARK: - Keystroke
 
     /// Needs Accessibility. Posted to the HID tap so it reaches whatever is frontmost.
-    private func synthesizeCommandV() {
-        guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
-        let v = CGKeyCode(kVK_ANSI_V)
-        guard let down = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: v, keyDown: false) else { return }
+    private func postCommand(_ key: CGKeyCode) -> Bool {
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
+        else { return false }
         down.flags = .maskCommand
         up.flags = .maskCommand
         PersonalFlowInputEvent.post(down)
         PersonalFlowInputEvent.post(up)
+        return true
     }
 }

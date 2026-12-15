@@ -49,6 +49,7 @@ public enum CommandPasteRefusal: String, Equatable, Sendable {
     /// pasting would replace text that was never part of the command and is recorded
     /// nowhere (found by review, 2026-08-06).
     case selectionChanged
+    case shortcutUnavailable
     case noFrontmostApplication
 }
 
@@ -149,6 +150,8 @@ public enum SelectionCapturePolicy {
         case .applicationChanged:
             return "You switched apps, so nothing was replaced. The rewrite is on the "
                 + "clipboard — press ⌘V where you want it."
+        case .shortcutUnavailable:
+            return "Paste could not start. The rewrite is on the clipboard."
         case .selectionChanged:
             return "The original selection could not be verified. The rewrite is on the "
                 + "clipboard — press ⌘V where you want it."

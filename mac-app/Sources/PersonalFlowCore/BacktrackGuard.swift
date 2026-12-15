@@ -28,6 +28,9 @@ public struct BacktrackObservation: Equatable, Sendable {
     /// The `pastedText.utf16.count` characters immediately before the caret. nil when the
     /// field's value or caret cannot be read.
     public var textBeforeCaret: String?
+    /// AX reports both offsets in UTF-16 units. Only counts survive the read.
+    public var caretOffset: Int? = nil
+    public var fieldLength: Int? = nil
 
     public init(
         secureInputActive: Bool,
@@ -98,6 +101,27 @@ public enum BacktrackGuard {
         guard selectionLength == 0,
               normalized(before) == normalized(target.pastedText),
               !target.pastedText.isEmpty else {
+            return .copyRawOnly(.fieldEdited)
+        }
+        return .undoAndPasteRaw
+    }
+
+    /// Sending Undo does not guarantee that the receiving app honored it.
+    /// Require the caret and the document length to shrink by the same amount.
+    public static func confirmUndo(
+        target: BacktrackTarget, before: BacktrackObservation, after: BacktrackObservation
+    ) -> BacktrackDecision {
+        if after.secureInputActive { return .copyRawOnly(.secureInputActive) }
+        guard after.frontmostBundleID == target.bundleID, after.frontmostProcessID == target.processID else {
+            return .copyRawOnly(.applicationChanged)
+        }
+        guard after.sameFocusedElement == true else { return .copyRawOnly(.focusChanged) }
+        guard let caret = before.caretOffset, let length = before.fieldLength,
+              let newCaret = after.caretOffset, let newLength = after.fieldLength,
+              let selection = after.selectionLength else { return .copyRawOnly(.unverifiable) }
+        let removed = target.pastedText.utf16.count
+        guard removed > 0, selection == 0, newCaret >= 0, newCaret <= newLength,
+              caret - newCaret == removed, length - newLength == removed else {
             return .copyRawOnly(.fieldEdited)
         }
         return .undoAndPasteRaw

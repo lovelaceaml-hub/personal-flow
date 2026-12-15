@@ -357,11 +357,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = polished
 
         case .replaceWithRaw(let requestID, let rawText, _):
-            if paster.backtrackWithRaw(rawText: rawText, requestID: requestID) == .undoAndPasteRaw {
-                pill.showToast("Switched to Raw", duration: 1.6)
-            } else {
-                // The field changed since the paste (or AX cannot show it): nothing was undone.
-                pill.showToast("Raw copied. Press ⌘V to use it.", duration: 2.4)
+            Task { @MainActor [weak self] in
+                guard let self, let result = await self.paster.backtrackWithRaw(
+                    rawText: rawText, requestID: requestID
+                ) else { return }
+                if result == .undoAndPasteRaw {
+                    self.pill.showToast("Switched to Raw", duration: 1.6)
+                } else {
+                    self.pill.showToast("Raw copied. Press ⌘V to use it.", duration: 2.4)
+                }
             }
 
         case .presentError(let error):
@@ -577,7 +581,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case .secureInputActive: msg = "Secure Input is on. Rewrite copied for manual paste."
                 case .applicationChanged: msg = "App changed — copied rewrite to clipboard."
                 case .selectionChanged: msg = "Selection could not be verified. Rewrite copied to clipboard."
-                case .noFrontmostApplication: msg = "Copied rewrite to clipboard."
+                case .noFrontmostApplication, .shortcutUnavailable: msg = "Copied rewrite to clipboard."
                 }
                 pill.showToast(msg, isError: true, duration: 3.0)
             } else {

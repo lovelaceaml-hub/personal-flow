@@ -27,6 +27,7 @@ public enum CopyOnlyReason: String, Equatable, Sendable {
     case secureInputActive
     /// Nothing is frontmost to paste into (e.g. only the Desktop).
     case noFrontmostApplication
+    case shortcutUnavailable
 }
 
 public enum PasteAction: Equatable, Sendable {
@@ -53,7 +54,7 @@ public struct PasteDecision: Equatable, Sendable {
     /// is not an error anyway (the text is safely on the clipboard).
     public var errorCode: ErrorCode? {
         switch action {
-        case .paste, .copyOnly(.noFrontmostApplication): return nil
+        case .paste, .copyOnly(.noFrontmostApplication), .copyOnly(.shortcutUnavailable): return nil
         case .copyOnly(.secureInputActive): return .secureInputActive
         }
     }
