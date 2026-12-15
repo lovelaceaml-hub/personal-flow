@@ -1,4 +1,5 @@
 #if DEBUG && os(iOS) && canImport(WebKit)
+import AVFoundation
 import Foundation
 import KeyboardCore
 import UIKit
@@ -86,7 +87,50 @@ public enum WebMicSelfTest {
         for (name, passed) in await KeyboardSelfTest.run(in: view) {
             out[name] = passed
         }
+        out["quickNoteAudio"] = (try? checkNoteWriter(in: docs)) == true
         out["done"] = true
+    }
+
+    // Exercise the actual companion app writer with both stereo memory layouts. Immediately
+    // reuse the tap buffer, then close while conversion is queued and read the saved file.
+    private static func checkNoteWriter(in directory: URL) throws -> Bool {
+        for interleaved in [true, false] {
+            guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                             channels: 2, interleaved: interleaved),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4800) else { return false }
+            let url = directory.appendingPathComponent("writer-\(UUID().uuidString).wav")
+            defer { try? FileManager.default.removeItem(at: url) }
+            buffer.frameLength = buffer.frameCapacity
+            let writer = try RecordingWriter(url: url, sourceFormat: format)
+            let buffers = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
+            for index in 0..<6 {
+                for channel in buffers {
+                    guard let bytes = channel.mData else { return false }
+                    let samples = bytes.assumingMemoryBound(to: Float.self)
+                    for n in 0..<(Int(channel.mDataByteSize) / 4) {
+                        let frame = interleaved ? n / 2 : n
+                        samples[n] = 0.3 * sin(Float(frame + index * 4800) * 0.06)
+                    }
+                }
+                writer.append(buffer)
+                for channel in buffers {
+                    guard let bytes = channel.mData else { return false }
+                    memset(bytes, 0, Int(channel.mDataByteSize))
+                }
+            }
+            let summary = writer.close()
+            let file = try AVAudioFile(forReading: url)
+            guard summary.complete, (0.58...0.61).contains(summary.seconds), writer.maxPeak > 0.1,
+                  file.fileFormat.channelCount == 1, file.fileFormat.sampleRate == 16_000,
+                  file.length == Int64((summary.seconds * 16_000).rounded()) else { return false }
+            let mismatch = try RecordingWriter(url: directory.appendingPathComponent("mismatch-\(UUID().uuidString).wav"),
+                                               sourceFormat: file.processingFormat)
+            mismatch.append(buffer)
+            let failure = mismatch.close()
+            try? FileManager.default.removeItem(at: failure.url)
+            if failure.complete { return false }
+        }
+        return true
     }
 }
 

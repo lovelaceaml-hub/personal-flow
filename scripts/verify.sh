@@ -138,7 +138,7 @@ from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
 flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
-         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults")
+         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and report.get("interrupted") is False

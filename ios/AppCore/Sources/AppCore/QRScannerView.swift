@@ -93,12 +93,13 @@ final class QRScannerController: UIViewController, @preconcurrency AVCaptureMeta
     }
 
     private func addOverlayUI() {
-        let cancelBtn = UIButton(type: .system)
-        cancelBtn.setTitle("Cancel", for: .normal)
-        cancelBtn.tintColor = .white
-        cancelBtn.backgroundColor = UIColor.black.withAlphaComponent(0.6)
-        cancelBtn.layer.cornerRadius = 16
-        cancelBtn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+        var style = UIButton.Configuration.filled()
+        style.title = "Cancel"
+        style.baseForegroundColor = .white
+        style.baseBackgroundColor = UIColor.black.withAlphaComponent(0.6)
+        style.cornerStyle = .capsule
+        style.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16)
+        let cancelBtn = UIButton(configuration: style)
         cancelBtn.translatesAutoresizingMaskIntoConstraints = false
         cancelBtn.addAction(UIAction { [weak self] _ in
             self?.onCancel?()

@@ -332,7 +332,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         // Silence guard: if the mic delivered no audio, or only near-silence, paste nothing.
         // Sending silence on to a transcriber is how invented sentences get pasted.
         let capturedSeconds = summary?.seconds ?? 0
-        if capturedSeconds < 0.3 || recorder.lastRecordingPeak < Self.silencePeakThreshold {
+        let incomplete = summary?.complete != true
+        if incomplete || capturedSeconds < 0.3 || recorder.lastRecordingPeak < Self.silencePeakThreshold {
             activeStreamer?.cancel()
             activeStreamer = nil
             activeRequestID = nil
@@ -341,7 +342,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             let message = capturedSeconds < 0.3
                 ? "The mic didn't pick up any audio. Nothing was pasted. If this repeats, tap Stop Flow, then Start Flow."
                 : "Didn't hear any speech. Nothing was pasted."
-            lastError = message
+            lastError = incomplete ? "The recording could not be saved completely. Please record again." : message
             Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
             releaseMicIfOnlyForThisRecording()
             refreshIdleExpiry()

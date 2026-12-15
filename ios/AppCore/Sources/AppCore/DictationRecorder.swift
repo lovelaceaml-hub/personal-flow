@@ -157,7 +157,7 @@ final class DictationRecorder {
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { @Sendable [writerBox] buffer, _ in
             // Realtime audio thread. Copy the buffer and hand it off — no allocation-heavy
             // work, no file IO, and above all no main-actor hop.
-            writerBox.current?.append(buffer)
+            writerBox.append(buffer)
         }
         tapInstalled = true
         installedFormat = (format.sampleRate, format.channelCount)
@@ -186,7 +186,7 @@ final class DictationRecorder {
         do {
             let writer = try RecordingWriter(url: url, sourceFormat: sourceFormat, onPCM16Chunk: onPCM16Chunk)
             self.writer = writer
-            writerBox.current = writer
+            writerBox.set(writer)
             isRecording = true
         } catch {
             throw RecorderError.engineFailed(error.localizedDescription)
@@ -196,14 +196,14 @@ final class DictationRecorder {
     /// Closes the file and reports how much audio it holds. Returns `nil` when nothing was
     /// being recorded — the caller must treat that as a failure, never as silence.
     @discardableResult
-    func finishRecording() -> (url: URL, seconds: Double)? {
+    func finishRecording() -> (url: URL, seconds: Double, complete: Bool)? {
         guard let writer, isRecording else { return nil }
         isRecording = false
         // Detach the tap from the writer BEFORE closing it. The other order leaves the
         // realtime thread still handing buffers to a writer that has already been marked
         // closed, and those buffers are dropped — up to one buffer period (~85 ms) of the
         // end of the sentence. Found by the Phase 3 review.
-        writerBox.current = nil
+        writerBox.set(nil)
         let summary = writer.close()
         lastRecordingPeak = writer.maxPeak
         self.writer = nil
@@ -215,7 +215,7 @@ final class DictationRecorder {
     func cancelRecording() {
         guard let writer else { return }
         isRecording = false
-        writerBox.current = nil
+        writerBox.set(nil)
         let summary = writer.close()
         self.writer = nil
         try? FileManager.default.removeItem(at: summary.url)
@@ -223,7 +223,7 @@ final class DictationRecorder {
 
     private func finishWriter() {
         guard let writer else { return }
-        writerBox.current = nil
+        writerBox.set(nil)
         _ = writer.close()
         self.writer = nil
     }
@@ -234,9 +234,13 @@ private final class WriterBox: @unchecked Sendable {
     private let lock = NSLock()
     private var writer: RecordingWriter?
 
-    var current: RecordingWriter? {
-        get { lock.withLock { writer } }
-        set { lock.withLock { writer = newValue } }
+    func set(_ next: RecordingWriter?) {
+        lock.withLock { writer = next }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        // Detaching must wait for the in-flight buffer to join the queue. Disk IO stays off the tap.
+        lock.withLock { writer?.append(buffer) }
     }
 }
 
@@ -247,7 +251,7 @@ private final class WriterBox: @unchecked Sendable {
 /// Deliberately not an actor: an actor hop is not allowed inside an audio tap. Buffers are
 /// copied on the realtime thread (cheap, no locks held across IO) and converted plus
 /// written on a private serial queue, so disk latency can never stall Core Audio.
-private final class RecordingWriter: @unchecked Sendable {
+final class RecordingWriter: @unchecked Sendable {
 
     private let queue = DispatchQueue(label: "com.anthony.personalflow.recording-writer", qos: .userInitiated)
     private let lock = NSLock()
@@ -260,7 +264,12 @@ private final class RecordingWriter: @unchecked Sendable {
 
     private var framesWritten: AVAudioFramePosition = 0
     private var peakSeen: Float = 0
-    private var closed = false
+    private var failed = false
+
+    // This owns a deep copy. The tap never mutates it after handing it to the serial queue.
+    private struct OwnedBuffer: @unchecked Sendable {
+        let audio: AVAudioPCMBuffer
+    }
 
     init(url: URL, sourceFormat: AVAudioFormat, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
         guard let targetFormat = DictationAudioFormat.processingFormat() else {
@@ -299,26 +308,30 @@ private final class RecordingWriter: @unchecked Sendable {
 
     /// Called on the realtime audio thread.
     func append(_ buffer: AVAudioPCMBuffer) {
-        guard let copy = buffer.deepCopy() else { return }
-        if let channel = copy.floatChannelData?[0] {
-            var peak: Float = 0
-            for index in 0..<Int(copy.frameLength) { peak = max(peak, abs(channel[index])) }
-            lock.withLock { peakSeen = max(peakSeen, peak) }
+        guard buffer.frameLength > 0 else { return }
+        guard buffer.format.sampleRate == sourceFormat.sampleRate,
+              buffer.format.channelCount == sourceFormat.channelCount,
+              buffer.format.commonFormat == sourceFormat.commonFormat,
+              buffer.format.isInterleaved == sourceFormat.isInterleaved,
+              let copy = buffer.deepCopy() else {
+            lock.withLock { failed = true }
+            return
         }
-        queue.async { [weak self] in self?.convertAndWrite(copy) }
+        let owned = OwnedBuffer(audio: copy)
+        queue.async { [weak self] in self?.convertAndWrite(owned.audio) }
     }
 
     private func convertAndWrite(_ buffer: AVAudioPCMBuffer) {
-        lock.lock()
-        let isClosed = closed
-        lock.unlock()
-        guard !isClosed else { return }
+        guard !lock.withLock({ failed }) else { return }
 
         let ratio = targetFormat.sampleRate / sourceFormat.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
         guard capacity > 0,
               let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity)
-        else { return }
+        else {
+            lock.withLock { failed = true }
+            return
+        }
 
         var consumed = false
         var conversionError: NSError?
@@ -335,28 +348,34 @@ private final class RecordingWriter: @unchecked Sendable {
             return buffer
         }
 
-        guard status != .error, conversionError == nil, output.frameLength > 0 else { return }
+        guard status != .error, conversionError == nil else {
+            lock.withLock { failed = true }
+            return
+        }
+        guard output.frameLength > 0, let ptr = output.int16ChannelData?[0] else { return }
         do {
             try file.write(from: output)
-            lock.withLock { framesWritten += AVAudioFramePosition(output.frameLength) }
-            if let onPCM16Chunk, output.frameLength > 0, let ptr = output.int16ChannelData?[0] {
+            var peak: Float = 0
+            for index in 0..<Int(output.frameLength) { peak = max(peak, abs(Float(ptr[index]))) }
+            lock.withLock {
+                framesWritten += AVAudioFramePosition(output.frameLength)
+                peakSeen = max(peakSeen, peak / 32_768)
+            }
+            if let onPCM16Chunk {
                 let pcmData = Data(bytes: ptr, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
                 onPCM16Chunk(pcmData)
             }
         } catch {
-            // Disk full, or the file went away. Nothing useful can be done from the audio
-            // path; the caller finds out because the finished recording is short or empty,
-            // and an empty recording is refused by the spool rather than uploaded.
+            lock.withLock { failed = true }
         }
     }
 
     /// Blocks until every queued buffer has been written, so the file on disk really does
     /// contain everything he said. Anything less would silently clip the end of a dictation.
-    func close() -> (url: URL, seconds: Double) {
-        queue.sync {}
-        lock.withLock { closed = true }
-        queue.sync {}
-        return (url, seconds)
+    func close() -> (url: URL, seconds: Double, complete: Bool) {
+        // WriterBox has already detached and finished enqueuing the last tap.
+        queue.sync { file.close() }
+        return (url, seconds, lock.withLock { !failed })
     }
 }
 
@@ -367,20 +386,17 @@ private extension AVAudioPCMBuffer {
     func deepCopy() -> AVAudioPCMBuffer? {
         guard let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameLength) else { return nil }
         copy.frameLength = frameLength
-        let channels = Int(format.channelCount)
-        if let source = floatChannelData, let destination = copy.floatChannelData {
-            for channel in 0..<channels {
-                destination[channel].update(from: source[channel], count: Int(frameLength))
-            }
-            return copy
+        // Interleaved stereo has one buffer holding both channels. Planar stereo has two.
+        let sources = UnsafeMutableAudioBufferListPointer(mutableAudioBufferList)
+        let destinations = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
+        guard sources.count == destinations.count else { return nil }
+        for index in sources.indices {
+            let bytes = Int(sources[index].mDataByteSize)
+            guard bytes == Int(destinations[index].mDataByteSize),
+                  let source = sources[index].mData, let destination = destinations[index].mData else { return nil }
+            destination.copyMemory(from: source, byteCount: bytes)
         }
-        if let source = int16ChannelData, let destination = copy.int16ChannelData {
-            for channel in 0..<channels {
-                destination[channel].update(from: source[channel], count: Int(frameLength))
-            }
-            return copy
-        }
-        return nil
+        return copy
     }
 }
 #endif
