@@ -490,6 +490,11 @@ private struct SettingsIOSTab: View {
         NavigationStack {
             Form {
                 Section {
+                    NavigationLink {
+                        SwipePracticeView()
+                    } label: {
+                        Label("Swipe check", systemImage: "keyboard")
+                    }
                     TextField("Practice typing", text: $keyboardPractice, axis: .vertical)
                         .lineLimit(2...3)
                         .accessibilityLabel("Keyboard practice")
