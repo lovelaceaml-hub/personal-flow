@@ -2,6 +2,8 @@
 
 ## Mac Controls
 
+Choose **Record Quick Note** in the menu bar or Hub to start hands-free immediately. Use Stop to save the note or Esc to cancel. Retry in the recording alert keeps the original destination and recording duration. A retry from History stores the recovered result there without pasting into the current app.
+
 - **Hold `Fn` / Globe:** Dictate into the active text field with live streaming transcription (Deepgram Nova-3 / OpenAI Realtime) shown in the 3-line `LiveCaptionCard` above the `FlowBar` pill. Release to finish and paste.
 - **Double-tap `Fn` / Globe:** Lock hands-free dictation (up to 20 minutes). Tap `Fn` again to finish, or press `Esc` to cancel.
 - **Hold `Right Option` (with text selected):** Command Mode. Speak an instruction (for example, "make this shorter and friendlier") to rewrite the selected text in place.
@@ -21,9 +23,10 @@
    - Tap the gear at the left of the bar for **Swipe to Type** and **Open Personal Flow Settings**.
    - Dictation reads the text around your cursor to spell names and fix misheard words. Words you **star** in the Dictionary, or teach a correction for (wrong → right), are listened for specially.
    - Tap **Undo** or **Use Raw** within 6 seconds after insertion to revert or swap to raw text.
-3. **Quick Notes (Companion App):** Open **Personal Flow** anytime to record long **Quick Notes**, review History, or teach Dictionary terms.
+3. **Quick Notes (Companion App):** Tap **Quick Note** in Personal Flow. Tap **Done** to save or the circular **×** to cancel. If the app started the microphone for this note, it releases it when you finish or cancel. You can also review History or teach Dictionary terms.
 
 ## Cross-Device Sync & Privacy
 
 - Dictionary words, Snippets, Tones, App Mappings, Saved Transforms, Quick Notes, and your latest 200 History items sync through your private Secret GitHub Gist, encrypted with AES-256-GCM before leaving your device.
-- Audio recordings are saved locally before upload so offline or interrupted dictations can be retried later without losing a word.
+- Audio stays out of the sync vault. Dictation sends audio to the configured transcription service. When processing fails and a recording is available, choose **Retry** in History.
+- If sync reports that the vault is missing or incomplete, check pairing and the network connection. The app stops before uploading changes to that vault.

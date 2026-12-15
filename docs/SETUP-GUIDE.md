@@ -21,4 +21,6 @@
 
 ## 3. Automated 7-Day Renewal
 
-The `com.anthony.personal-flow-signer` LaunchAgent checks your iPhone provisioning profile twice daily (10:15 AM and 8:15 PM). When under 72 hours remain and your iPhone is reachable, it rebuilds and installs automatically. If under 48 hours remain while unreachable, it sends a macOS notification reminding you to unlock your iPhone.
+The Mac checks at 10:15 AM and 8:15 PM. With fewer than 72 hours left, it checks the paired phone, builds the optimized release, and verifies all three signatures and profiles. It only records a successful install after the phone reports the expected app version and build.
+
+If Xcode returns the same expiration date, the automatic check skips the reinstall and reports that renewal is still pending. The next scheduled check tries again. A reminder appears if the phone is unreachable with under 48 hours left or if Xcode has not extended a profile with under 24 hours left. Unlock the phone and use **Refresh iPhone Now** to run a manual install. Check the displayed expiration date afterwards.

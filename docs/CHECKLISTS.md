@@ -4,6 +4,12 @@ Run [the verifier](../scripts/verify.sh) before every merge. It links the iPhone
 
 For recording changes, run `bash scripts/verify.sh --simulator UDID` against a dedicated test simulator. It installs the Debug app, records an offline synthetic tone through WebKit, and checks WAV integrity, duration, and cancel/restart. This test opens a dedicated view and skips the normal app’s startup work.
 
+## Cloud release check
+
+The **Verify** workflow can run manually with the release option. It creates a dedicated simulator, checks the synthetic recording and builds unsigned Apple silicon and iPhone releases. The compatibility option uses the macOS 26 runner and its default Xcode when the Xcode 27 queue is unavailable. Pull request checks still use Xcode 27.
+
+Download only a successful run for the intended commit. Compare each SHA-256 digest with its build step before local signing. The private release artifact expires after one day. Keep all provisioning profiles and signing identities on the Mac. The normal local build commands remain available.
+
 ## Mac
 
 - Dictate into Notes, a browser text field, and an app that re-formats pasted text. Confirm a single insertion and restoration of an existing clipboard item.
