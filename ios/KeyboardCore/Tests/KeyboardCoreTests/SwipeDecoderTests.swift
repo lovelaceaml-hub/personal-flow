@@ -49,7 +49,7 @@ struct SwipeDecoderTests {
     @Test func retainsPersonalSpellingWithoutCandidateDuplicates() {
         let decoder = SwipeDecoder(words: [("personalflow", 3)])
         let result = decoder.candidates(for: path("personalflow"), centers: centers,
-                                        personalWords: ["PersonalFlow", "Ignored phrase", "PersonalFlow"])
+                                        personal: SwipeDecoder(personalWords: ["PersonalFlow", "Ignored phrase", "PersonalFlow"]))
         #expect(result.map(\.word) == ["PersonalFlow"])
     }
 

@@ -147,7 +147,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters emoji search; do
+    for view in letters emoji search suggestions; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -159,6 +159,7 @@ from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
 flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
+         "suggestedHeart", "keptWord", "spaceAfterEmoji", "swipeEmoji",
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
 passed = (
     all(report.get(flag) is True for flag in flags)

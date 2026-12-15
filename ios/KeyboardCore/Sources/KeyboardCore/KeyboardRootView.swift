@@ -38,6 +38,10 @@ public struct KeyboardRootView: View {
     @State private var undoHideWork: Task<Void, Never>?
     @State private var undoDocument: KeyboardDocument?
     @State private var suggestions: WordSuggestions?
+    @State private var emojiIndex: EmojiSuggestions?
+    @State private var spaceAfterEmoji: KeyboardDocument?
+    @AppStorage("suggestEmoji") private var suggestEmoji = true
+    @AppStorage("emojiTone") private var emojiTone = 0
     @AppStorage("swipeTypingEnabled") private var swipeTypingEnabled = true
     @State private var swipeResult: SwipeResult?
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
@@ -108,9 +112,15 @@ public struct KeyboardRootView: View {
             recomputeAutomaticShift()
             tryDeliverReadyResult()
         }
+        .task(id: needsEmojiIndex) {
+            guard needsEmojiIndex else { return }
+            let loaded = await Task.detached(priority: .userInitiated) { EmojiSuggestions.shared }.value
+            if !Task.isCancelled { emojiIndex = loaded }
+        }
         .onDisappear {
             stopBackspaceRepeat()
             showingEmoji = false
+            spaceAfterEmoji = nil
             swipeResult = nil
             suggestions = nil
             lastSpace = nil
@@ -130,7 +140,11 @@ public struct KeyboardRootView: View {
             }
         }
         .onChange(of: dictation.phase) { _, phase in
-            if phase.isBusy { showingEmoji = false }
+            if phase.isBusy {
+                showingEmoji = false
+                suggestions = nil
+                spaceAfterEmoji = nil
+            }
             if phase == .recording {
                 levels = Array(repeating: 0.1, count: levels.count)
                 stopBackspaceRepeat()
@@ -139,6 +153,9 @@ public struct KeyboardRootView: View {
             tryDeliverReadyResult()
         }
         #if DEBUG
+        .onChange(of: suggestedEmoji.first?.id) { _, glyph in
+            dictation.firstEmojiSuggestion = glyph
+        }
         .onChange(of: dictation.testAction) { _, action in
             switch action {
             case .swipe:
@@ -151,6 +168,17 @@ public struct KeyboardRootView: View {
                 if case .ready(let result) = dictation.phase {
                     insertSmart(result.text, rawText: result.rawText)
                 }
+            case .typeLove:
+                for letter in "Love" { tapCharacter(String(letter)) }
+            case .chooseHeart:
+                if let first = suggestedEmoji.first, let document = emojiDocument {
+                    acceptEmoji(first.glyph(tone: emojiTone), from: document)
+                }
+            case .typeNext: tapCharacter("a")
+            case .clearTest:
+                spaceAfterEmoji = nil
+                suggestions = nil
+                recomputeAutomaticShift()
             case .openEmoji: setEmojiPanel(true)
             default: break
             }
@@ -170,6 +198,7 @@ public struct KeyboardRootView: View {
 
     @ViewBuilder
     private var topFlowBar: some View {
+        let matches = suggestedEmoji
         if let result = swipeResult, !result.choices.isEmpty, canUseSwipeResults {
             HStack(spacing: 6) {
                 keyboardSettings
@@ -187,6 +216,9 @@ public struct KeyboardRootView: View {
                     .buttonStyle(.plain)
                     .accessibilityHint(result.insertion.isEmpty ? "Inserts this word" : "Replaces the last swipe word")
                 }
+                if let first = matches.first {
+                    emojiChip(first, document: result.document)
+                }
                 Button {
                     swipeResult?.choices = []
                 } label: {
@@ -197,7 +229,29 @@ public struct KeyboardRootView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss swipe suggestions")
                 if dictation.blocker == nil {
-                    dictationButton(compact: true)
+                    dictationButton
+                }
+            }
+            .padding(.horizontal, 4)
+        } else if let document = emojiDocument, !matches.isEmpty {
+            HStack(spacing: 4) {
+                keyboardSettings
+                suggestionChips
+                if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
+                ForEach(matches.prefix(suggestions?.words.isEmpty == false ? 2 : 3)) { entry in
+                    emojiChip(entry, document: document)
+                }
+                if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
+                if dictation.blocker == nil {
+                    dictationButton
+                } else {
+                    Button {
+                        suggestions = nil
+                        swipeResult = nil
+                    } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Dismiss suggestions")
                 }
             }
             .padding(.horizontal, 4)
@@ -277,45 +331,17 @@ public struct KeyboardRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
         } else {
-            // Warm session ready: Settings + Tone picker + suggestions + inline Mic pill
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 keyboardSettings
-
-                Menu {
-                    ForEach(ToneProfile.builtInDefaults) { tone in
-                        Button {
-                            dictation.setTone(tone.id)
-                        } label: {
-                            if tone.id == dictation.activeToneID {
-                                Label(tone.name, systemImage: "checkmark")
-                            } else {
-                                Text(tone.name)
-                            }
-                        }
-                    }
-                } label: {
-                    let toneLabel = ToneProfile.builtInDefaults.first(where: { $0.id == dictation.activeToneID })?.name ?? "Auto"
-                    HStack(spacing: 4) {
-                        Image(systemName: "sparkles")
-                        Text(toneLabel)
-                    }
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5)
-                    .background(.ultraThinMaterial, in: Capsule())
-                }
-
                 suggestionChips
-
-                Spacer()
-
-                dictationButton(compact: false)
+                if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
+                dictationButton
             }
             .padding(.horizontal, 4)
         }
     }
 
-    private func dictationButton(compact: Bool) -> some View {
+    private var dictationButton: some View {
         Button {
             swipeResult = nil
             impactLight.impactOccurred()
@@ -326,21 +352,27 @@ public struct KeyboardRootView: View {
                 )
             ))
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "mic.fill")
-                if !compact { Text("Dictate").fontWeight(.semibold) }
-            }
-            .font(.caption)
-            .padding(.horizontal, compact ? 11 : 14)
-            .frame(minWidth: compact ? 44 : nil, minHeight: 44)
-            .background(Color.accentColor, in: Capsule())
-            .foregroundStyle(.white)
+            Image(systemName: "mic.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .background(Color.accentColor, in: Circle())
+                .foregroundStyle(.white)
         }
         .accessibilityLabel("Dictate")
     }
 
     private var keyboardSettings: some View {
         Menu {
+            Picker("Writing tone", selection: Binding(
+                get: { dictation.activeToneID },
+                set: { dictation.setTone($0) }
+            )) {
+                ForEach(ToneProfile.builtInDefaults) { tone in
+                    Text(tone.name).tag(tone.id)
+                }
+            }
+            .pickerStyle(.menu)
+            Toggle("Emoji suggestions", isOn: $suggestEmoji)
             Toggle("Swipe to Type", isOn: $swipeTypingEnabled)
             Link("Open Personal Flow Settings", destination: URL(string: "personalflow://settings")!)
         } label: {
@@ -355,8 +387,8 @@ public struct KeyboardRootView: View {
 
     @ViewBuilder
     private var suggestionChips: some View {
-        if let suggestions {
-            HStack(spacing: 6) {
+        if let suggestions, !suggestions.words.isEmpty {
+            HStack(spacing: 4) {
                 ForEach(suggestions.words, id: \.self) { word in
                     Button {
                         acceptSuggestion(word)
@@ -610,8 +642,9 @@ public struct KeyboardRootView: View {
     private func tapCharacter(_ ch: String) {
         clearUndo()
         target?.playClick()
-        let pendingSpace = swipeResult?.expectsSpace == true
-            && currentDocument.map { swipeResult?.document.matches($0) == true } == true
+        let pending = swipeResult?.expectsSpace == true ? swipeResult?.document : spaceAfterEmoji
+        let pendingSpace = pending.map { snapshot in currentDocument.map(snapshot.matches) == true } ?? false
+        spaceAfterEmoji = nil
         swipeResult = nil
         if pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true) {
             target?.insertText(" ")
@@ -656,7 +689,7 @@ public struct KeyboardRootView: View {
         }
         if plane != .letters { plane = .letters }
         recomputeAutomaticShift()
-        suggestions = nil
+        updateSuggestions()
     }
 
     private func endTrackpad() {
@@ -733,9 +766,13 @@ public struct KeyboardRootView: View {
 
     private func updateSuggestions() {
         guard let target, target.allowsSwipeTyping,
-              let document = currentDocument, !document.hasSelection,
-              let word = TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: document.after) else {
+              let document = currentDocument, !document.hasSelection else {
             suggestions = nil
+            return
+        }
+        guard let word = TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: document.after) else {
+            suggestions = document.before.last == " "
+                ? WordSuggestions(document: document, originalWord: "", words: []) : nil
             return
         }
         let range = NSRange(word.startIndex..<word.endIndex, in: word)
@@ -743,18 +780,68 @@ public struct KeyboardRootView: View {
         let completions = checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
         var seen: Set<String> = [word]
         let words = Array((guesses + completions).filter { seen.insert($0).inserted }.prefix(2))
-        suggestions = words.isEmpty ? nil : WordSuggestions(document: document, originalWord: word, words: words)
+        suggestions = WordSuggestions(document: document, originalWord: word, words: words)
     }
 
     private func acceptSuggestion(_ word: String) {
-        defer { suggestions = nil }
         guard let target, let suggestions, let current = currentDocument,
               target.allowsSwipeTyping, suggestions.document.matches(current),
               TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: current.after) == suggestions.originalWord
-        else { return }
+        else {
+            self.suggestions = nil
+            return
+        }
         clearUndo()
         for _ in suggestions.originalWord { target.deleteBackward() }
         target.insertText(TypingBehavior.suggestionInsertion(word, after: current.after))
+        self.suggestions = currentDocument.map { WordSuggestions(document: $0, originalWord: "", words: []) }
+        recomputeAutomaticShift()
+    }
+
+    // MARK: - Emoji suggestions
+
+    private var emojiDocument: KeyboardDocument? {
+        guard suggestEmoji, !showingEmoji, dictation.phase == .warmIdle,
+              dictation.lastInsertedUndoInfo == nil else { return nil }
+        if let result = swipeResult { return result.insertion.isEmpty ? nil : result.document }
+        return suggestions?.document
+    }
+
+    private var needsEmojiIndex: Bool {
+        emojiIndex == nil && emojiDocument != nil
+    }
+
+    private var suggestedEmoji: [EmojiEntry] {
+        guard let document = emojiDocument, let emojiIndex else { return [] }
+        return emojiIndex.matches(in: document)
+    }
+
+    private func emojiChip(_ entry: EmojiEntry, document: KeyboardDocument) -> some View {
+        let glyph = entry.glyph(tone: emojiTone)
+        return Button { acceptEmoji(glyph, from: document) } label: {
+            Text(glyph).font(.system(size: 26)).lineLimit(1)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Insert \(entry.name)")
+        .accessibilityHint("Keeps your typed words")
+    }
+
+    private func acceptEmoji(_ glyph: String, from document: KeyboardDocument) {
+        defer {
+            swipeResult = nil
+            suggestions = nil
+        }
+        guard let target, target.allowsSwipeTyping, let current = currentDocument,
+              emojiDocument == document,
+              let text = EmojiSuggestions.insertion(glyph, from: document, at: current) else { return }
+        clearUndo()
+        lastSpace = nil
+        target.playClick()
+        target.insertText(text)
+        spaceAfterEmoji = current.afterInserting(text, revision: target.documentRevision)
+        EmojiRecents.record(glyph)
+        shift.consumedByCharacter()
         recomputeAutomaticShift()
     }
 
@@ -796,7 +883,7 @@ public struct KeyboardRootView: View {
             keys[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
         }
         let candidates = SwipeDecoder.english.candidates(
-            for: points.map(normalize), centers: centers, personalWords: dictation.swipeWords
+            for: points.map(normalize), centers: centers, personal: dictation.personalDecoder
         )
         guard !candidates.isEmpty else {
             swipeResult?.choices = []

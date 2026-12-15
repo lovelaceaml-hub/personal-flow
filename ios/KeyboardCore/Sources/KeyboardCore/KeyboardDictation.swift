@@ -79,12 +79,16 @@ public final class KeyboardDictation {
     private let documentID: @MainActor () -> UUID?
     private let documentRevision: @MainActor () -> Int
 
-    private(set) var swipeWords: [String] = []
+    private var swipeWords: [String] = []
+    private(set) var personalDecoder: SwipeDecoder?
 
     func refreshSwipeWords(enabled: Bool) {
-        swipeWords = enabled && hasFullAccess
+        let words = enabled && hasFullAccess
             ? database?.preferredSpellings(limit: SwipeDecoder.personalWordLimit) ?? []
             : []
+        guard words != swipeWords else { return }
+        swipeWords = words
+        personalDecoder = words.isEmpty ? nil : SwipeDecoder(personalWords: words)
     }
 
     public init(
@@ -110,7 +114,11 @@ public final class KeyboardDictation {
     }
 
     #if DEBUG
-    enum TestAction { case swipe, undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji }
+    enum TestAction {
+        case swipe, undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
+        case typeLove, chooseHeart, typeNext, clearTest
+    }
+    var firstEmojiSuggestion: String?
     var emojiPanelReady = false
     var emojiMatchReady = false
     var testAction: TestAction?

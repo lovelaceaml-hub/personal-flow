@@ -50,15 +50,17 @@ struct SwipeDecoder: Sendable {
         entries = Dictionary(grouping: words.compactMap { Entry(word: $0.0, frequency: $0.1) }, by: \.bucket)
     }
 
-    func candidates(for path: [CGPoint], centers: [CGPoint], personalWords: [String] = []) -> [Candidate] {
+    /// Rebuild when shared vocabulary changes, never in the gesture handler.
+    init(personalWords: [String]) {
+        self.init(words: personalWords.prefix(Self.personalWordLimit).map { ($0, 5.5) })
+    }
+
+    func candidates(for path: [CGPoint], centers: [CGPoint], personal: SwipeDecoder? = nil) -> [Candidate] {
         guard centers.count == 26, let start = path.first, let end = path.last,
               let gesture = Self.sample(path), gesture.length >= 0.7 else { return [] }
 
         let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
         let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
-        let personal = Dictionary(grouping: personalWords.prefix(Self.personalWordLimit).compactMap {
-            Entry(word: $0, frequency: 5.5)
-        }, by: \.bucket)
         var ranked: [Candidate] = []
         // One scratch buffer per gesture, not a route, distance table and 21 points per word.
         var distances = Array(repeating: 0.0, count: Self.maxKeys)
@@ -66,7 +68,7 @@ struct SwipeDecoder: Sendable {
             for last in ends {
                 let bucket = first * 26 + last
                 let endpointCost = 0.36 * (Self.distance(start, centers[first]) + Self.distance(end, centers[last]))
-                for group in [personal[bucket], entries[bucket]] {
+                for group in [personal?.entries[bucket], entries[bucket]] {
                     guard let group else { continue }
                     for entry in group {
                         let keys = entry.keys

@@ -62,8 +62,24 @@ public enum KeyboardSelfTest {
             try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
         }
         preview("letters")
+        let priorRecents = UserDefaults.standard.stringArray(forKey: EmojiRecents.key)
+        defer { UserDefaults.standard.set(priorRecents, forKey: EmojiRecents.key) }
+        input.testAction = .typeLove
+        checks["suggestedHeart"] = await waitFor { input.firstEmojiSuggestion == "❤️" && target.field.text == "Love" }
+        try? await Task.sleep(for: .milliseconds(150))
+        preview("suggestions")
+        input.testAction = .chooseHeart
+        checks["keptWord"] = await waitFor { target.field.text == "Love ❤️" }
+        input.testAction = .typeNext
+        checks["spaceAfterEmoji"] = await waitFor { target.field.text == "Love ❤️ a" }
+        target.field.text = ""
+        target.documentRevision += 1
+        input.testAction = .clearTest
+        UserDefaults.standard.removeObject(forKey: EmojiRecents.key)
+        try? await Task.sleep(for: .milliseconds(150))
         input.testAction = .swipe
         checks["swipe"] = await waitFor { target.field.text == "Hello" }
+        checks["swipeEmoji"] = await waitFor { input.firstEmojiSuggestion == "👋" }
         guard checks["swipe"] == true, await record() else { return checks }
         checks["autoInsert"] = await waitFor {
             target.field.text == "Hello blue notebook." && input.phase == .warmIdle

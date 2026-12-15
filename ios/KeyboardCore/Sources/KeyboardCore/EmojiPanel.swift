@@ -18,7 +18,6 @@ struct EmojiPanel: View {
     @State private var query: String?
     @State private var matches: [EmojiEntry] = []
     @AppStorage("emojiTone") private var tone = 0
-    private static let recentKey = "emojiRecentSelections"
     private static let tones = ["🖐️", "🖐🏻", "🖐🏼", "🖐🏽", "🖐🏾", "🖐🏿"]
     private static let toneNames = ["Default", "Light", "Medium light", "Medium", "Medium dark", "Dark"]
 
@@ -46,7 +45,7 @@ struct EmojiPanel: View {
             let loaded = await Task.detached(priority: .userInitiated) { EmojiCatalog.bundled }.value
             guard !Task.isCancelled else { return }
             catalog = loaded
-            let saved = UserDefaults.standard.stringArray(forKey: Self.recentKey) ?? []
+            let saved = UserDefaults.standard.stringArray(forKey: EmojiRecents.key) ?? []
             recent = loaded.recentEntries(Array(saved.prefix(EmojiRecents.limit))).map(\.id)
             if !recent.isEmpty { group = .recent }
             if let query { matches = loaded.search(query) }
@@ -100,7 +99,7 @@ struct EmojiPanel: View {
             } else if group == .recent && !recent.isEmpty {
                 Button("Clear") {
                     recent = []
-                    UserDefaults.standard.removeObject(forKey: Self.recentKey)
+                    UserDefaults.standard.removeObject(forKey: EmojiRecents.key)
                 }
                 .font(.subheadline.weight(.medium))
                 .accessibilityLabel("Clear recent emoji")
@@ -262,11 +261,7 @@ struct EmojiPanel: View {
 
     private func select(_ glyph: String) {
         guard onSelect(glyph) else { return }
-        let updated = EmojiRecents.adding(glyph, to: recent)
-        if updated != recent {
-            recent = updated
-            UserDefaults.standard.set(updated, forKey: Self.recentKey)
-        }
+        recent = EmojiRecents.record(glyph)
         query = nil
     }
 }

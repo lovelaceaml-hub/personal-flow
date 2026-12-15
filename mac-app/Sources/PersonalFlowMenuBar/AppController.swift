@@ -707,11 +707,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startPillMeter(isCommand: Bool) {
         pillMeterTimer?.invalidate()
         lastMeterSecond = -1
-        pillMeterTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
+        pillMeterTimer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.pillMeterTimer != nil, self.recorder.isRecording else { return }
                 self.pill.pushLevel(self.recorder.currentLevel)
-                // The waveform runs at 60 ms. Labels and elapsed time only change once a second.
+                // The waveform runs at 10 Hz. Labels and elapsed time only change once a second.
                 guard let start = isCommand ? self.commandStartTime : self.captureStartTime else { return }
                 let elapsed = Int(Date().timeIntervalSince(start))
                 guard elapsed != self.lastMeterSecond else { return }

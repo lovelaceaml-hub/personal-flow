@@ -66,7 +66,7 @@ struct EmojiEntry: Identifiable, Sendable {
 }
 
 struct EmojiCatalog: Sendable {
-    // No parsing at extension startup. The panel requests this once on a worker task.
+    // No parsing at extension startup. The picker and suggestions share one worker-loaded catalog.
     static let bundled: Self = {
         guard let url = Bundle.module.url(forResource: "emoji", withExtension: "tsv"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return Self("", include17: false) }
@@ -117,6 +117,15 @@ struct EmojiCatalog: Sendable {
 
 enum EmojiRecents {
     static let limit = 32
+    static let key = "emojiRecentSelections"
+
+    @discardableResult
+    static func record(_ glyph: String, defaults: UserDefaults = .standard) -> [String] {
+        let saved = defaults.stringArray(forKey: key) ?? []
+        let updated = adding(glyph, to: saved)
+        if saved != updated { defaults.set(updated, forKey: key) }
+        return updated
+    }
 
     static func adding(_ emoji: String, to items: [String]) -> [String] {
         [emoji] + Array(items.lazy.filter { $0 != emoji }.prefix(limit - 1))
