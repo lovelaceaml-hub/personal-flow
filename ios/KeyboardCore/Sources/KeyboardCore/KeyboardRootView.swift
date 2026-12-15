@@ -208,9 +208,9 @@ public struct KeyboardRootView: View {
                 if case .ready(let result) = dictation.phase {
                     insertSmart(result.text, rawText: result.rawText)
                 }
-            case .letters: plane = .letters
-            case .numbers: plane = .numbers
-            case .symbols: plane = .symbols
+            case .letters: switchPlane(to: .letters)
+            case .numbers: switchPlane(to: .numbers)
+            case .symbols: switchPlane(to: .symbols)
             case .showSettings: showingSettings = true
             case .closeSettings:
                 showingSettings = false
@@ -656,8 +656,7 @@ public struct KeyboardRootView: View {
         case .plane(let nextPlane, let label):
             Button {
                 target?.playClick()
-                swipeResult?.choices = []
-                plane = nextPlane
+                switchPlane(to: nextPlane)
             } label: {
                 face(cell) {
                     Text(label)
@@ -744,6 +743,12 @@ public struct KeyboardRootView: View {
     }
 
     // MARK: - Typing Actions
+
+    private func switchPlane(to nextPlane: KeyboardPlane) {
+        swipeResult?.choices = []
+        plane = nextPlane
+        if nextPlane == .letters, swipeResult == nil { refreshAfterEdit() }
+    }
 
     private func setEmojiPanel(_ visible: Bool) {
         guard !visible || canUseSwipeResults else { return }
@@ -906,7 +911,8 @@ public struct KeyboardRootView: View {
     private func refreshAfterEdit() {
         let before = target?.textBeforeCursor
         recomputeAutomaticShift(before: before)
-        guard let target, target.allowsSwipeTyping, target.canInsert, !target.hasSelection else {
+        guard predictWords || suggestEmoji, let target,
+              target.allowsSwipeTyping, target.canInsert, !target.hasSelection else {
             suggestions = nil
             return
         }
@@ -951,7 +957,10 @@ public struct KeyboardRootView: View {
         }
         clearUndo()
         for _ in suggestions.originalWord { target.deleteBackward() }
-        target.insertText(TypingBehavior.suggestionInsertion(word, after: current.after))
+        let afterSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.matches(current) == true
+        let insertion = TypingBehavior.suggestionInsertion(word, after: current.after)
+        target.insertText(afterSwipe ? " " + insertion : insertion)
+        swipeResult = nil
         lastSpace = nil
         shift.consumedByCharacter()
         refreshAfterEdit()
@@ -967,7 +976,10 @@ public struct KeyboardRootView: View {
     }
 
     private var needsEmojiIndex: Bool {
-        emojiIndex == nil && emojiDocument != nil
+        guard emojiIndex == nil, let before = emojiDocument?.before else { return false }
+        // Do not load the emoji catalog for the empty predictive bar.
+        let tail = before.last == " " ? before.dropLast() : before[...]
+        return tail.last?.isLetter == true && tail.dropLast().last?.isLetter == true
     }
 
     private var suggestedEmoji: [EmojiEntry] {
@@ -1040,8 +1052,9 @@ public struct KeyboardRootView: View {
         let centers = "abcdefghijklmnopqrstuvwxyz".compactMap { letter in
             grid.letters[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
         }
+        let followsSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.matches(current) == true
         let context = predictWords ? KeyboardPredictions.nextWords(
-            before: current.before, capitalized: false, locked: false
+            before: current.before + (followsSwipe ? " " : ""), capitalized: false, locked: false
         ) : []
         let candidates = SwipeDecoder.english.candidates(
             for: points.map(normalize), centers: centers, personal: dictation.personalDecoder,
@@ -1091,6 +1104,13 @@ public struct KeyboardRootView: View {
         result.document = result.original.afterInserting(insertion, revision: target.documentRevision)
         shift.consumedByCharacter()
         recomputeAutomaticShift()
+        // Offer the next word when corrections are dismissed, without leaving
+        // an extra space behind if the user types punctuation instead.
+        if predictWords, result.expectsSpace, result.document.after.isEmpty {
+            let choices = KeyboardPredictions.nextWords(before: result.document.before + " ",
+                                                        capitalized: shift != .off, locked: shift == .locked)
+            suggestions = WordSuggestions(document: result.document, originalWord: "", words: choices)
+        }
     }
 
     // MARK: - Result Insertion & Undo

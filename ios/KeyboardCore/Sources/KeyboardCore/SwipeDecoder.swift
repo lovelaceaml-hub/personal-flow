@@ -38,11 +38,16 @@ struct SwipeDecoder: Sendable {
               let data = try? String(contentsOf: url, encoding: .utf8) else {
             return SwipeDecoder(words: [])
         }
-        return SwipeDecoder(words: data.split(separator: "\n").compactMap { line in
+        let words: [(String, Double)] = data.split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\t")
             guard parts.count == 2, let frequency = Double(parts[1]) else { return nil }
             return (String(parts[0]), frequency)
-        })
+        }
+        // Everyday phone vocabulary absent from the bundled frequency sample.
+        let extra = ["swiped", "swiping", "keyboards", "emoji", "emojis", "dictation", "dictating",
+                     "correcting", "autocorrect", "reminders", "shortcut", "shortcuts", "voicemail",
+                     "iMessage", "MacBook", "AirTags"]
+        return SwipeDecoder(words: words + extra.map { ($0, 4.2) })
     }()
 
     private let entries: [Int: [Entry]]
@@ -128,7 +133,7 @@ struct SwipeDecoder: Sendable {
 
     static func shouldInsert(_ candidates: [Candidate]) -> Bool {
         guard let best = candidates.first, best.score < 0.76 else { return false }
-        return best.score < 0.38 || (candidates.dropFirst().first?.score ?? .infinity) - best.score > 0.065
+        return best.score < 0.34 || (candidates.dropFirst().first?.score ?? .infinity) - best.score > 0.08
     }
 
     private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {

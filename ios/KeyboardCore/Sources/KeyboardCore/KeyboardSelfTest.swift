@@ -84,6 +84,7 @@ public enum KeyboardSelfTest {
         checks["digits"] = await waitFor { target.field.text == "123" }
         target.field.text = ""
         target.documentRevision += 1
+        input.hostFieldDidChange()
         input.testAction = .symbols
         try? await Task.sleep(for: .milliseconds(180))
         preview("symbols")

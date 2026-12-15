@@ -48,7 +48,7 @@ enum KeyboardPredictions {
         let last = words.last.map(String.init) ?? ""
         let start = last.isEmpty || text.last?.isNewline == true || last.last.map { ".?!".contains($0) } == true
         let phrase = words.suffix(2).joined(separator: " ")
-        let choices = start ? ["I", "The", "Hi"] : next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        let choices = start ? ["I", "the", "hi"] : next[phrase] ?? next[last] ?? ["the", "to", "and"]
         return choices.map { word in
             if locked { return word.uppercased() }
             if capitalized { return word.prefix(1).uppercased() + word.dropFirst() }

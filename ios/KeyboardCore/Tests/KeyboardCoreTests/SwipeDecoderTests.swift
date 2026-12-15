@@ -5,7 +5,7 @@ import Testing
 struct SwipeDecoderTests {
     private var centers: [CGPoint] {
         let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
-        let insets = [0.0, 0.5, 1.4]
+        let insets = [0.0, 0.5, 1.5]
         return "abcdefghijklmnopqrstuvwxyz".map { letter in
             for (row, letters) in rows.enumerated() {
                 if let index = letters.firstIndex(of: letter) {
@@ -68,6 +68,21 @@ struct SwipeDecoderTests {
         #expect(decoder.candidates(for: path("hh"), centers: centers).isEmpty)
         #expect(decoder.candidates(for: path("qxobza"), centers: centers).isEmpty)
         #expect(decoder.candidates(for: path("hello"), centers: []).isEmpty)
+    }
+
+    @Test func everydayPhoneWordsCanBeSwipedOffline() {
+        for word in ["swiping", "emoji", "emojis", "keyboards", "dictation", "voicemail"] {
+            let candidates = SwipeDecoder.english.candidates(for: path(word), centers: centers)
+            #expect(candidates.first?.word == word)
+            #expect(SwipeDecoder.shouldInsert(candidates))
+        }
+    }
+
+    @Test func aCloseRunnerUpNeedsConfirmationForAnImperfectSwipe() {
+        let pair = [SwipeDecoder.Candidate(word: "were", score: 0.37),
+                    SwipeDecoder.Candidate(word: "we're", score: 0.44)]
+        #expect(!SwipeDecoder.shouldInsert(pair))
+        #expect(SwipeDecoder.shouldInsert([SwipeDecoder.Candidate(word: "were", score: 0.71)]))
     }
 
     @Test func ambiguousNoisyTraceWaitsForSelection() {
