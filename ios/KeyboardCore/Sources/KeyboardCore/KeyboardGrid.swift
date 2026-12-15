@@ -14,6 +14,10 @@ struct KeyboardGrid {
     let letters: [String: CGRect]
     let hitAreas: [String: CGRect]
 
+    func letter(at point: CGPoint) -> String? {
+        hitAreas.first { $0.value.contains(point) }?.key
+    }
+
     static func preferredHeight(width: CGFloat) -> CGFloat {
         guard width > 0 else { return 274 }
         if width > 600 { return 246 }

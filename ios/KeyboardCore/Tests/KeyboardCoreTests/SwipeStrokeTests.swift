@@ -75,6 +75,21 @@ struct SwipeStrokeTests {
         #expect(touch.acceptsTap(at: start))
     }
 
+    @Test("A small slip below M keeps the final letter, a drag off the keyboard cancels")
+    func bottomRowLift() throws {
+        let grid = grid(440)
+        var touch = try stroke("a", in: grid)
+        let m = try #require(grid.letters["m"])
+        let end = CGPoint(x: m.midX, y: m.midY)
+        touch.advance(to: end)
+        let slip = CGPoint(x: end.x, y: end.y + grid.pitch.height * 0.72)
+        touch.advance(to: slip)
+        #expect(touch.pathForDecoding(in: grid, lift: slip)?.last == end)
+        let cancelled = CGPoint(x: end.x, y: end.y + grid.pitch.height * 1.6)
+        touch.advance(to: cancelled)
+        #expect(touch.pathForDecoding(in: grid, lift: cancelled) == nil)
+    }
+
     @Test("Long strokes keep early bends and both ends in bounded storage")
     func longPath() throws {
         var touch = try stroke("q", in: grid(440))

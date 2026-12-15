@@ -231,7 +231,16 @@ public struct KeyboardRootView: View {
                     acceptEmoji(first.glyph(tone: emojiTone), from: document)
                 }
             case .typeNext: tapCharacter("a")
+            case .manualSwipe: autoInsertSwipe = false
+            case .autoSwipe: autoInsertSwipe = true
+            case .acceptFirstSwipe:
+                if let first = swipeResult?.choices.first { chooseSwipeWord(first) }
+            case .correctLastSwipe:
+                if let choice = swipeResult?.choices.first(where: { $0.lowercased() == "help" }) {
+                    chooseSwipeWord(choice)
+                }
             case .clearTest:
+                swipeResult = nil
                 spaceAfterEmoji = nil
                 suggestions = nil
                 refreshAfterEdit()
@@ -255,7 +264,25 @@ public struct KeyboardRootView: View {
     @ViewBuilder
     private var topFlowBar: some View {
         let matches = suggestedEmoji
-        if let result = swipeResult, !result.choices.isEmpty, canUseSwipeResults {
+        if swipeResult?.missed == true, canUseSwipeResults {
+            HStack(spacing: 0) {
+                keyboardSettings
+                Text("No match. Swipe again")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity)
+                Button {
+                    swipeResult?.missed = false
+                } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss swipe hint")
+                if dictation.blocker == nil { dictationButton }
+            }
+            .padding(.horizontal, 4)
+        } else if let result = swipeResult, !result.choices.isEmpty, canUseSwipeResults {
             HStack(spacing: 0) {
                 keyboardSettings
                 ForEach(result.choices, id: \.self) { word in
@@ -487,7 +514,7 @@ public struct KeyboardRootView: View {
                         if swipeTypingEnabled {
                             Divider()
                             Toggle("Auto-insert swipes", isOn: $autoInsertSwipe).frame(minHeight: 44)
-                                .accessibilityHint("Turn off to choose each word before inserting it")
+                                .accessibilityHint("Inserts the best match on lift. Turn off to choose each word.")
                             Divider()
                             Toggle("Delete swipe by word", isOn: $deleteSwipeWord).frame(minHeight: 44)
                         }
@@ -746,6 +773,7 @@ public struct KeyboardRootView: View {
 
     private func switchPlane(to nextPlane: KeyboardPlane) {
         swipeResult?.choices = []
+        swipeResult?.missed = false
         plane = nextPlane
         if nextPlane == .letters, swipeResult == nil { refreshAfterEdit() }
     }
@@ -1025,6 +1053,7 @@ public struct KeyboardRootView: View {
         let original: KeyboardDocument
         var choices: [String]
         var insertion: String
+        var missed = false
 
         var expectsSpace: Bool { insertion.last?.isLetter == true }
     }
@@ -1061,7 +1090,15 @@ public struct KeyboardRootView: View {
             context: context
         )
         guard !candidates.isEmpty else {
-            swipeResult?.choices = []
+            // Clear stale alternatives, but retain the last inserted word for
+            // spacing and correction if the user retries the unrecognized path.
+            if var previous = swipeResult, previous.document.matches(current), !previous.insertion.isEmpty {
+                previous.missed = true
+                swipeResult = previous
+            } else {
+                swipeResult = SwipeResult(document: current, original: current,
+                                          choices: [], insertion: "", missed: true)
+            }
             return
         }
         let mode = autoCapitalize ? target?.autocapitalization : nil
@@ -1074,7 +1111,7 @@ public struct KeyboardRootView: View {
         }
         suggestions = nil
         var result = SwipeResult(document: current, original: current, choices: words, insertion: "")
-        if autoInsertSwipe, SwipeDecoder.shouldInsert(candidates), let first = words.first {
+        if autoInsertSwipe, let first = words.first {
             result.choices.removeFirst()
             insertSwipeWord(first, result: &result)
         }
@@ -1083,7 +1120,8 @@ public struct KeyboardRootView: View {
 
     private func chooseSwipeWord(_ word: String) {
         guard var result = swipeResult, let current = currentDocument,
-              result.document.matches(current) else {
+              result.document.matches(current), result.choices.contains(word),
+              result.insertion.isEmpty || target?.textBeforeCursor?.hasSuffix(result.insertion) == true else {
             swipeResult = nil
             return
         }

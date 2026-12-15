@@ -107,6 +107,8 @@ struct SwipeDecoder: Sendable {
                         guard shape <= limit else { continue }
                         shape += Self.distance(gesture.points[Self.steps], centers[last])
                         let cost = shape / Double(gesture.points.count) + endpointCost + 0.26 * lengthRatio
+                        // This is the acceptance boundary. Once a path matches, a close
+                        // runner-up should be a correction option, not a dropped word.
                         guard cost < 1.12 else { continue }
                         // Context only breaks close calls. A predicted word must
                         // still pass the same geometric filters as any other word.
@@ -129,11 +131,6 @@ struct SwipeDecoder: Sendable {
             if unique.count == 3 { break }
         }
         return unique
-    }
-
-    static func shouldInsert(_ candidates: [Candidate]) -> Bool {
-        guard let best = candidates.first, best.score < 0.76 else { return false }
-        return best.score < 0.34 || (candidates.dropFirst().first?.score ?? .infinity) - best.score > 0.08
     }
 
     private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {

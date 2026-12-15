@@ -29,7 +29,6 @@ struct SwipeDecoderTests {
         for word in ["hello", "swift", "keyboard", "today", "message", "quick", "love", "thank"] {
             let result = SwipeDecoder.english.candidates(for: path(word), centers: centers)
             #expect(result.first?.word == word, "Expected \(word), got \(result.map(\.word))")
-            #expect(SwipeDecoder.shouldInsert(result))
         }
     }
 
@@ -74,22 +73,17 @@ struct SwipeDecoderTests {
         for word in ["swiping", "emoji", "emojis", "keyboards", "dictation", "voicemail"] {
             let candidates = SwipeDecoder.english.candidates(for: path(word), centers: centers)
             #expect(candidates.first?.word == word)
-            #expect(SwipeDecoder.shouldInsert(candidates))
         }
     }
 
-    @Test func aCloseRunnerUpNeedsConfirmationForAnImperfectSwipe() {
-        let pair = [SwipeDecoder.Candidate(word: "were", score: 0.37),
-                    SwipeDecoder.Candidate(word: "we're", score: 0.44)]
-        #expect(!SwipeDecoder.shouldInsert(pair))
-        #expect(SwipeDecoder.shouldInsert([SwipeDecoder.Candidate(word: "were", score: 0.71)]))
-    }
-
-    @Test func ambiguousNoisyTraceWaitsForSelection() {
-        let candidates = [SwipeDecoder.Candidate(word: "car", score: 0.53),
-                          SwipeDecoder.Candidate(word: "carry", score: 0.55)]
-        #expect(!SwipeDecoder.shouldInsert(candidates))
-        #expect(!SwipeDecoder.shouldInsert([]))
+    @Test func closeMatchesKeepTheBestWordAndAlternatives() throws {
+        for (word, alternative) in [("hello", "help"), ("good", "god"), ("words", "woods")] {
+            let offset = path(word).map { CGPoint(x: $0.x + 0.30, y: $0.y + 0.23) }
+            let matches = SwipeDecoder.english.candidates(for: offset, centers: centers)
+            let best = try #require(matches.first)
+            #expect(best.word == word)
+            #expect(matches.dropFirst().contains { $0.word == alternative })
+        }
     }
 
     @Test func contextCanResolveTheSamePathWithoutForcingAnUnrelatedWord() {

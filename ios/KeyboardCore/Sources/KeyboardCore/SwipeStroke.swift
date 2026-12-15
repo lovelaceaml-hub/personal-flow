@@ -42,6 +42,20 @@ struct SwipeStroke {
         points.append(point)
     }
 
+    /// A thumb can drift just beyond the letter rows during lift-off. Stop
+    /// at the last letter in that case. A deliberate drag away still cancels.
+    func pathForDecoding(in grid: KeyboardGrid, lift: CGPoint) -> [CGPoint]? {
+        guard startedGliding else { return nil }
+        if grid.letter(at: lift) != nil { return points }
+        for i in points.indices.reversed() {
+            let p = points[i]
+            let drift = hypot((lift.x - p.x) / pitch.width, (lift.y - p.y) / pitch.height)
+            guard drift <= 0.85 else { break }
+            if grid.letter(at: p) != nil, i > 0 { return Array(points[...i]) }
+        }
+        return nil
+    }
+
     func acceptsTap(at point: CGPoint) -> Bool {
         !startedGliding && hit.insetBy(dx: -8, dy: -8).contains(point)
     }

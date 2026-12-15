@@ -126,7 +126,43 @@ public enum KeyboardSelfTest {
         try? await Task.sleep(for: .milliseconds(150))
         target.field.autocorrectionType = .no
         checks["autocorrectionOffSwipe"] = !target.allowsSpellingCorrections && target.allowsSwipeTyping
-        checks["letterHitTesting"] = replayHello(in: host.view)
+        // These near-edge swipes include five close decisions where build 9
+        // showed the correct word in the bar, then lost it on the next lift.
+        let sentence = "hello world good morning thank you for the message how are you doing today swiping works then it misses few words"
+        var expected = ""
+        var allInserted = true
+        for word in sentence.split(separator: " ").map(String.init) {
+            let routed = replaySwipe(word, in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
+            expected += expected.isEmpty ? "Hello" : " " + word
+            if !routed || target.field.text != expected { allInserted = false }
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+        checks["continuousSwipes"] = allInserted && target.field.text == expected
+
+        // A correction replaces only the last word. Manual mode must wait
+        // for the requested selection and never double-insert.
+        _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
+        input.testAction = .correctLastSwipe
+        checks["swipeCorrection"] = await waitFor { target.field.text == expected + " help" }
+        let priorAuto = UserDefaults.standard.object(forKey: "autoInsertSwipe")
+        defer { UserDefaults.standard.set(priorAuto, forKey: "autoInsertSwipe") }
+        input.testAction = .manualSwipe
+        try? await Task.sleep(for: .milliseconds(120))
+        let beforeChoice = target.field.text
+        let manual = replaySwipe("world", in: host.view)
+        let held = manual && target.field.text == beforeChoice
+        input.testAction = .acceptFirstSwipe
+        checks["manualSwipe"] = await waitFor { target.field.text == expected + " help world" } && held
+        input.testAction = .autoSwipe
+        try? await Task.sleep(for: .milliseconds(120))
+        let unchanged = target.field.text
+        _ = replaySwipe("hello", in: host.view, beforeLift: { target.moveCursor(by: -1) })
+        checks["staleSwipeRejected"] = target.field.text == unchanged
+        target.field.text = ""
+        target.documentRevision += 1
+        input.testAction = .clearTest
+        try? await Task.sleep(for: .milliseconds(150))
+        checks["letterHitTesting"] = replaySwipe("hello", in: host.view)
         checks["swipe"] = await waitFor { target.field.text == "Hello" }
         checks["swipeEmoji"] = await waitFor { input.firstEmojiSuggestion == "👋" }
         guard checks["swipe"] == true, await record() else { return checks }
@@ -168,14 +204,15 @@ public enum KeyboardSelfTest {
         input.testAction = .closeEmoji
         try? await Task.sleep(for: .milliseconds(150))
         target.field.autocorrectionType = .default
-        _ = replayHello(in: host.view)
+        _ = replaySwipe("hello", in: host.view)
         checks["emojiReturn"] = await waitFor { target.field.text.lowercased().contains("hello") }
         return checks
     }
 
     /// Replay through the mounted UIKit surface and its production callbacks.
     /// Hit testing checks that SwiftUI actually routes the letter keys to this view.
-    private static func replayHello(in host: UIView) -> Bool {
+    private static func replaySwipe(_ word: String, in host: UIView, offset: CGPoint = .zero,
+                                    beforeLift: () -> Void = {}) -> Bool {
         func findSurface(_ view: UIView) -> SwipeTouchSurface.TouchView? {
             if let touch = view as? SwipeTouchSurface.TouchView { return touch }
             for child in view.subviews {
@@ -188,10 +225,13 @@ public enum KeyboardSelfTest {
         let routed = centers.count == 26 && centers.values.allSatisfy { point in
             host.hitTest(surface.convert(point, to: host), with: nil) === surface
         }
-        let points = "hello".compactMap { centers[String($0)] }
+        let points = word.compactMap { centers[String($0)] }.map {
+            CGPoint(x: $0.x + grid.pitch.width * offset.x, y: $0.y + grid.pitch.height * offset.y)
+        }
         guard let start = points.first, let end = points.last,
               var stroke = surface.beginStroke(at: start) else { return false }
         for point in points.dropFirst() { stroke.advance(to: point) }
+        beforeLift()
         surface.finishStroke(stroke, at: end)
         return routed && stroke.startedGliding
     }

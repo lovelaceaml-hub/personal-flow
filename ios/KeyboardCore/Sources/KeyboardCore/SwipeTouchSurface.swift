@@ -102,9 +102,8 @@ struct SwipeTouchSurface: UIViewRepresentable {
         func finishStroke(_ tracking: SwipeStroke, at point: CGPoint) {
             if tracking.startedGliding {
                 drawTrail([])
-                let lastRowEdge = surface?.grid.letters["z"]?.maxY ?? 0
-                if point.y <= lastRowEdge + 12, bounds.insetBy(dx: -12, dy: -12).contains(point) {
-                    surface?.onSwipe(tracking.points, tracking.document)
+                if let surface, let path = tracking.pathForDecoding(in: surface.grid, lift: point) {
+                    surface.onSwipe(path, tracking.document)
                 }
             } else if tracking.acceptsTap(at: point) {
                 surface?.onTap(tracking.letter)
@@ -153,7 +152,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         private func letter(at point: CGPoint) -> String? {
-            surface?.grid.hitAreas.first { $0.value.contains(point) }?.key
+            surface?.grid.letter(at: point)
         }
     }
 }
