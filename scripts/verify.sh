@@ -122,14 +122,19 @@ verify_simulator() {
   local sim_build app data report
   sim_build="$(pf_scratch ios-sim)"
   app="$sim_build/Build/Products/Debug-iphonesimulator/Personal Flow.app"
-  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
+  # Start the simulator before compiling so a fresh runtime can initialize its services.
   if perl -e 'alarm 20; exec @ARGV' xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
-  perl -e 'alarm 60; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
+  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
+  perl -e 'alarm 120; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
     { echo "Simulator did not become ready."; return 1; }
-  perl -e 'alarm 30; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app" ||
-    { echo "Simulator app installation failed."; return 1; }
+  # On cold runners, installation services may still be starting after bootstatus.
+  if ! perl -e 'alarm 90; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app"; then
+    echo "Retrying simulator installation once."
+    perl -e 'alarm 90; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app" ||
+      { echo "Simulator app installation failed."; return 1; }
+  fi
   touch "$LOG_DIR/sim-start" || return
   perl -e 'alarm 40; exec @ARGV' xcrun simctl launch --terminate-running-process "$SIMULATOR" \
     com.anthony.personalflow -pfWebMicSelfTest ||
