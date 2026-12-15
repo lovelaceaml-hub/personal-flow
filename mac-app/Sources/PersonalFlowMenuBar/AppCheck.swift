@@ -1,0 +1,128 @@
+import AppKit
+import AVFoundation
+import os
+import PersonalFlowContracts
+
+/// Explicit diagnostics for the signed executable. No hotkeys, user database or clipboard.
+@MainActor
+enum AppCheck: String {
+    case hub = "--check-hub"
+    case dictation = "--check-dictation"
+
+    enum Failure: String, Error {
+        case storage, section, reopen, configuration, audio, transcription, streaming, polish
+    }
+
+    func run() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        switch self {
+        case .hub: try await checkHub(db)
+        case .dictation: try await checkDictation(db)
+        }
+    }
+
+    private func checkHub(_ db: FlowDatabase) async throws {
+        let vault = KeychainVault(readOnly: CloudConfig())
+        let model = HubModel(coordinator: DictationCoordinator(database: db, vault: vault))
+        let hub = HubWindowController(model: model)
+        var visible: HubModel.Section?
+        hub.onSectionShown = { visible = $0 }
+        try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, deliveredText: "Example", wordCount: 1))
+        var note = QuickNote(title: "Notebook", body: "First draft")
+        guard model.saveNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
+              model.addSnippet(trigger: "insert test", expansion: "Sample"),
+              !model.addVocabulary(wrong: " ", correct: "Empty") else { throw Failure.storage }
+        note.body = "Revised"
+        guard model.saveNote(note) else { throw Failure.storage }
+        hub.show()
+        defer { hub.window?.close() }
+        guard model.history.count == 1, model.notes.first?.body == note.body, let term = model.vocabulary.first,
+              let snippet = model.snippets.first else { throw Failure.storage }
+
+        for section in HubModel.Section.allCases {
+            model.selectedSection = section
+            for _ in 0..<100 where visible != section { try await Task.sleep(for: .milliseconds(25)) }
+            guard visible == section, let window = hub.window, window.isVisible,
+                  let view = window.contentView else { throw Failure.section }
+            view.layoutSubtreeIfNeeded()
+            guard view.bounds.width >= 800, view.bounds.height >= 500 else { throw Failure.section }
+            print("Hub displayed \(section.rawValue)")
+        }
+        hub.window?.close()
+        model.deleteNote(note)
+        model.deleteVocabulary(term)
+        model.deleteSnippet(snippet)
+        hub.show()
+        guard hub.window?.isVisible == true, model.notes.isEmpty, model.vocabulary.isEmpty,
+              model.snippets.isEmpty else { throw Failure.reopen }
+        print("Hub passed editing, persistence, deletion and reopen.")
+    }
+
+    // Only this explicit mode sends synthetic audio to the user's configured providers.
+    private func checkDictation(_ db: FlowDatabase) async throws {
+        var config = try KeychainVault().loadConfigOrThrow()
+        config.githubToken = ""
+        config.gistID = ""
+        config.gistAESKeyBase64 = ""
+        guard config.hasAnyTranscriptionKey, !config.hasSyncConfig else { throw Failure.configuration }
+        let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config))
+        let wav = db.rootDirectory.appendingPathComponent("check.wav")
+        let pcm = try syntheticAudio(wav)
+        let partials = OSAllocatedUnfairLock(initialState: 0)
+        let streamer = coordinator.startStreamingSession { text in
+            if !text.isEmpty { partials.withLock { $0 += 1 } }
+        }
+        defer { streamer?.cancel() }
+        let duration = pcm.count / 32
+        if let streamer {
+            for start in stride(from: 0, to: pcm.count, by: 3_200) {
+                let end = min(start + 3_200, pcm.count)
+                streamer.enqueuePCM16_16kHz(pcm.subdata(in: start..<end))
+                try await Task.sleep(for: .milliseconds((end - start) / 32))
+            }
+        }
+        let stop = ProcessInfo.processInfo.systemUptime
+        let result = try await coordinator.processRecording(
+            audioURL: wav, source: .macDictation, durationMS: duration, activeStreamer: streamer
+        )
+        let elapsed = Int((ProcessInfo.processInfo.systemUptime - stop) * 1_000)
+        let model = result.item.asrModel ?? ""
+        let live = model.hasSuffix("+realtime") || model.hasSuffix("+fullpass")
+        let count = partials.withLock { $0 }
+        let anchors = ["blue", "notebook", "table", "library", "friday"]
+        let matched = anchors.allSatisfy {
+            result.rawText.lowercased().contains($0) && result.text.lowercased().contains($0)
+        }
+        print("Audio \(duration) ms, live \(live), captions \(count), words matched \(matched)")
+        print("After stop \(elapsed) ms, polished \(result.polished), polish \(result.item.polishMS) ms")
+        guard matched, db.listHistory().first?.state == .delivered else { throw Failure.transcription }
+        if streamer != nil && !live { throw Failure.streaming }
+        if config.hasPolishKey && result.item.polishModel == nil { throw Failure.polish }
+    }
+
+    private func syntheticAudio(_ wav: URL) throws -> Data {
+        let aiff = wav.deletingPathExtension().appendingPathExtension("aiff")
+        let line = "The blue notebook is on the table. Please bring it to the library on Friday morning so we can finish reading the last chapter together."
+        for (path, args) in [
+            ("/usr/bin/say", ["-r", "165", "-o", aiff.path, line]),
+            ("/usr/bin/afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", aiff.path, wav.path])
+        ] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: path)
+            process.arguments = args
+            try process.run()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { throw Failure.audio }
+        }
+        let file = try AVAudioFile(forReading: wav, commonFormat: .pcmFormatInt16, interleaved: true)
+        guard file.length > 0, file.length < 480_000, file.processingFormat.sampleRate == 16_000,
+              file.processingFormat.channelCount == 1,
+              let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))
+        else { throw Failure.audio }
+        try file.read(into: buffer)
+        guard let samples = buffer.int16ChannelData?[0], buffer.frameLength > 0 else { throw Failure.audio }
+        return Data(bytes: samples, count: Int(buffer.frameLength) * 2)
+    }
+}

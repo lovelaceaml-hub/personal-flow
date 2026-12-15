@@ -127,6 +127,23 @@ public struct KeyboardRootView: View {
             swipeResult = nil
             tryDeliverReadyResult()
         }
+        #if DEBUG
+        .onChange(of: dictation.testAction) { _, action in
+            switch action {
+            case .swipe:
+                if let currentDocument {
+                    let trace = KeyboardSelfTest.helloTrace()
+                    finishSwipe(trace.points, keys: trace.keys, document: currentDocument)
+                }
+            case .undo: replaceLastInserted(with: "")
+            case .insert:
+                if case .ready(let result) = dictation.phase {
+                    insertSmart(result.text, rawText: result.rawText)
+                }
+            case nil: break
+            }
+        }
+        #endif
         .onChange(of: dictation.inputLevel) { _, lvl in
             if dictation.phase == .recording {
                 var next = levels

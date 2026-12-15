@@ -128,7 +128,7 @@ verify_simulator() {
   data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
   report="$data/Documents/webmic-selftest.json"
 
-  local deadline=$((SECONDS + 55))
+  local deadline=$((SECONDS + 80))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   python3 - "$report" <<'PYTHON'
@@ -137,7 +137,8 @@ import sys
 from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
-flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil")
+flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
+         "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and report.get("interrupted") is False
@@ -151,7 +152,7 @@ PYTHON
 
 if [ -n "$SIMULATOR" ]; then
   if verify_simulator; then
-    ok "iOS Simulator capture, WAV, and cancel/restart"
+    ok "iOS Simulator capture, WAV, cancel/restart, swipe, insertion, review and undo"
   else
     bad "iOS Simulator recorder smoke"
     if [ -f "$LOG_DIR/sim-build.log" ]; then tail -12 "$LOG_DIR/sim-build.log" | cut -c1-300; fi

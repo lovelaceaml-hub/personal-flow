@@ -8,6 +8,20 @@ import PersonalFlowContracts
 // bundle, never on a `swift run` binary (PLAN.md guardrail).
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
+if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "") {
+    Task { @MainActor in
+        do {
+            try await check.run()
+            exit(EXIT_SUCCESS)
+        } catch {
+            // Provider errors can contain response text. Only report a fixed, local stage.
+            print("Check failed at \((error as? AppCheck.Failure)?.rawValue ?? "setup or provider request").")
+            exit(EXIT_FAILURE)
+        }
+    }
+    application.run()
+    exit(EXIT_FAILURE)
+}
 do {
     let controller = try AppController(database: FlowDatabase.defaultDatabase())
     application.delegate = controller

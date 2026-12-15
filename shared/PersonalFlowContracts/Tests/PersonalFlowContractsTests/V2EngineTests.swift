@@ -29,6 +29,30 @@ private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Senda
 
 @Suite("PersonalFlow v2 Shared Engine")
 struct V2EngineTests {
+    @Test func readOnlyVaultRejectsChanges() throws {
+        let config = CloudConfig(openAIKey: "fixture")
+        let vault = KeychainVault(readOnly: config)
+        #expect(throws: (any Error).self) { try vault.saveConfig(CloudConfig()) }
+        #expect(try vault.loadConfigOrThrow() == config)
+    }
+
+    @Test func failedDictionaryImportRollsBackEveryEntry() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        var handle: OpaquePointer?
+        try #require(sqlite3_open(db.databaseURL.path, &handle) == SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        let reject = "CREATE TRIGGER reject_term BEFORE INSERT ON vocabulary_items WHEN NEW.wrong='second' BEGIN SELECT RAISE(ABORT,'fixture'); END;"
+        try #require(sqlite3_exec(handle, reject, nil, nil, nil) == SQLITE_OK)
+        let words = [VocabEntry(wrong: "first", correct: "One"), VocabEntry(wrong: "second", correct: "Two")]
+        #expect(throws: (any Error).self) { try db.importVocabulary(words) }
+        #expect(db.listVocabulary().isEmpty)
+        try #require(sqlite3_exec(handle, "DROP TRIGGER reject_term", nil, nil, nil) == SQLITE_OK)
+        try db.importVocabulary(words)
+        #expect(db.listVocabulary().map(\.correct) == ["One", "Two"])
+    }
+
     @Test func transcriptionReadinessHonorsProviderSwitches() {
         var config = CloudConfig(deepgramKey: "test")
         #expect(config.hasAnyTranscriptionKey)

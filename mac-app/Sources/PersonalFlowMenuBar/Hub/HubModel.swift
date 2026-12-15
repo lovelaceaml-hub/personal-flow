@@ -208,90 +208,113 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - Library & Notes CRUD
 
-    func addVocabulary(wrong: String, correct: String) {
+    // Only refresh the edited collection. A write failure keeps the user's draft intact.
+    @discardableResult
+    private func persist(_ change: (FlowDatabase) throws -> Void) -> Bool {
+        do {
+            try change(coordinator.database)
+            coordinator.triggerBackgroundSync()
+            return true
+        } catch {
+            statusBanner = "Changes could not be saved. Check available storage and try again."
+            return false
+        }
+    }
+
+    @discardableResult
+    func addVocabulary(wrong: String, correct: String) -> Bool {
         let w = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
         let c = correct.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !w.isEmpty, !c.isEmpty else { return }
-        try? coordinator.database.upsertVocabulary(VocabEntry(wrong: w, correct: c))
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        guard !w.isEmpty, !c.isEmpty else { return false }
+        return saveVocabulary(VocabEntry(wrong: w, correct: c))
+    }
+
+    @discardableResult
+    private func saveVocabulary(_ entry: VocabEntry) -> Bool {
+        persist { db in
+            try db.upsertVocabulary(entry)
+            vocabulary = db.listVocabulary()
+        }
     }
 
     func deleteVocabulary(_ entry: VocabEntry) {
         var copy = entry
         copy.deletedAt = Date()
         copy.updatedAt = Date()
-        try? coordinator.database.upsertVocabulary(copy)
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        saveVocabulary(copy)
     }
 
-    func importVocabularyCSV(_ csv: String) -> Int {
-        var count = 0
-        for line in csv.components(separatedBy: .newlines) {
+    func importVocabularyCSV(_ csv: String) -> Int? {
+        let entries = csv.components(separatedBy: .newlines).compactMap { line -> VocabEntry? in
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty || trimmed.lowercased().hasPrefix("wrong,") { continue }
-            let parts = trimmed.split(separator: ",", maxSplits: 1).map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-            if parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty {
-                try? coordinator.database.upsertVocabulary(VocabEntry(wrong: parts[0], correct: parts[1]))
-                count += 1
-            } else if parts.count == 1, !parts[0].isEmpty {
-                try? coordinator.database.upsertVocabulary(VocabEntry(wrong: parts[0].lowercased(), correct: parts[0]))
-                count += 1
-            }
+            guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("wrong,") else { return nil }
+            let parts = trimmed.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard let correct = parts.last, !correct.isEmpty else { return nil }
+            let wrong = parts.count == 2 && !parts[0].isEmpty ? parts[0] : correct.lowercased()
+            return VocabEntry(wrong: wrong, correct: correct)
         }
-        reloadAll()
-        coordinator.triggerBackgroundSync()
-        return count
+        guard !entries.isEmpty else { return 0 }
+        guard persist({ db in
+            try db.importVocabulary(entries)
+            vocabulary = db.listVocabulary()
+        }) else { return nil }
+        return entries.count
     }
 
-    func addSnippet(trigger: String, expansion: String) {
+    @discardableResult
+    func addSnippet(trigger: String, expansion: String) -> Bool {
         let t = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !expansion.isEmpty else { return }
-        try? coordinator.database.upsertSnippet(SnippetEntry(trigger: t, expansion: expansion))
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        guard !t.isEmpty, !expansion.isEmpty else { return false }
+        return saveSnippet(SnippetEntry(trigger: t, expansion: expansion))
+    }
+
+    @discardableResult
+    private func saveSnippet(_ entry: SnippetEntry) -> Bool {
+        persist { db in
+            try db.upsertSnippet(entry)
+            snippets = db.listSnippets()
+        }
     }
 
     func deleteSnippet(_ entry: SnippetEntry) {
         var copy = entry
         copy.deletedAt = Date()
         copy.updatedAt = Date()
-        try? coordinator.database.upsertSnippet(copy)
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        saveSnippet(copy)
     }
 
-    func saveNote(_ note: QuickNote) {
+    @discardableResult
+    func saveNote(_ note: QuickNote) -> Bool {
         var copy = note
         copy.updatedAt = Date()
-        try? coordinator.database.upsertNote(copy)
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        return persist { db in
+            try db.upsertNote(copy)
+            notes = db.listNotes()
+        }
     }
 
     func deleteNote(_ note: QuickNote) {
         var copy = note
         copy.deletedAt = Date()
-        copy.updatedAt = Date()
-        try? coordinator.database.upsertNote(copy)
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        saveNote(copy)
     }
 
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {
         guard !bundleID.isEmpty else { return }
-        try? coordinator.database.upsertAppToneMapping(AppToneMapping(bundleID: bundleID, appName: appName, toneID: toneID))
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        persist { db in
+            try db.upsertAppToneMapping(AppToneMapping(bundleID: bundleID, appName: appName, toneID: toneID))
+            appMappings = db.listAppToneMappings()
+        }
     }
 
     func saveTransform(_ spec: TransformSpec) {
         var copy = spec
         copy.updatedAt = Date()
-        try? coordinator.database.upsertTransform(copy)
-        reloadAll()
-        coordinator.triggerBackgroundSync()
+        persist { db in
+            try db.upsertTransform(copy)
+            transforms = db.listTransforms()
+        }
     }
 
     // MARK: - Audio Playback

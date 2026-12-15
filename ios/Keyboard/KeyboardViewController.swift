@@ -67,11 +67,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        dictation?.refreshFromHost()
+        heightConstraint?.constant = preferredHeight
+        dictation?.refreshFromHost(hasFullAccess: hasFullAccess)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        heightConstraint?.constant = preferredHeight
         isOnScreen = true
     }
 
@@ -107,7 +109,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// Phase 3B raised it: the bar above the keys is a 38pt control, not a 22pt caption,
     /// and taking that out of the key rows would have shrunk every key to pay for it.
     private var preferredHeight: CGFloat {
-        let screen = view.window?.windowScene?.screen.bounds.height ?? UIScreen.main.bounds.height
+        guard let screen = view.window?.windowScene?.screen.bounds.height else { return 320 }
         return min(360, max(290, screen * 0.40))
     }
 

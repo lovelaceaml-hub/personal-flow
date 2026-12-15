@@ -518,19 +518,36 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     func upsertVocabulary(_ entry: VocabEntry, onlyIfNewer: Bool) throws {
+        try lock.withLock { try upsertVocabularyLocked(entry, onlyIfNewer: onlyIfNewer) }
+    }
+
+    /// One disk commit per import. A failed batch leaves no partial rows to duplicate on retry.
+    public func importVocabulary(_ entries: [VocabEntry]) throws {
+        guard !entries.isEmpty else { return }
         try lock.withLock {
-            try runLocked(
-                """
-                INSERT INTO vocabulary_items (id, wrong, correct, phonetic_hint, starred, updated_at, deleted_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
-                    starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
-                WHERE ? = 0 OR excluded.updated_at > vocabulary_items.updated_at
-                """,
-                params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
-            )
+            try exec("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                for entry in entries { try upsertVocabularyLocked(entry, onlyIfNewer: false) }
+                try exec("COMMIT;")
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
         }
+    }
+
+    private func upsertVocabularyLocked(_ entry: VocabEntry, onlyIfNewer: Bool) throws {
+        try runLocked(
+            """
+            INSERT INTO vocabulary_items (id, wrong, correct, phonetic_hint, starred, updated_at, deleted_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
+                starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+            WHERE ? = 0 OR excluded.updated_at > vocabulary_items.updated_at
+            """,
+            params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+        )
     }
 
     public func listSnippets(includeDeleted: Bool = false) -> [SnippetEntry] {

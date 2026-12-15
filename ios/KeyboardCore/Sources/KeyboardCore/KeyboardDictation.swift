@@ -57,12 +57,12 @@ public final class KeyboardDictation {
     private(set) var partialTranscript: String = ""
     private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
-    private let hasFullAccess: Bool
-    private let appGroupProbe: AppGroup.Probe
+    private var hasFullAccess: Bool
+    private var appGroupProbe: AppGroup.Probe
     private let credentials: KeychainVault
-    private let database: FlowDatabase?
-    private let coordinator: DictationCoordinator?
-    private let recorder = WebMicRecorder()
+    private var database: FlowDatabase?
+    private var coordinator: DictationCoordinator?
+    private let recorder: WebMicRecorder
     /// A capture that never reaches this much speech (in seconds) is treated as silence.
     static let minimumSpeechSeconds: Double = 0.25
     /// Processing that has not produced a result by this point is failed, so the keyboard can never wedge.
@@ -90,12 +90,13 @@ public final class KeyboardDictation {
         documentID: @escaping @MainActor () -> UUID?,
         documentRevision: @escaping @MainActor () -> Int
     ) {
+        self.recorder = WebMicRecorder()
         self.hasFullAccess = hasFullAccess
         self.appGroupProbe = appGroup
         self.credentials = credentials
         self.documentID = documentID
         self.documentRevision = documentRevision
-        self.database = appGroup.isUsable ? (try? FlowDatabase.defaultDatabase()) : nil
+        self.database = hasFullAccess && appGroup.isUsable ? (try? FlowDatabase.defaultDatabase()) : nil
         self.coordinator = database.map { DictationCoordinator(database: $0, vault: credentials) }
 
         if let savedTone = database?.getSetting("ios_active_tone_id"), !savedTone.isEmpty {
@@ -103,6 +104,23 @@ public final class KeyboardDictation {
         }
 
     }
+
+    #if DEBUG
+    enum TestAction { case swipe, undo, insert }
+    var testAction: TestAction?
+
+    init(testing coordinator: DictationCoordinator, target: any KeyboardTextTarget) {
+        self.hasFullAccess = true
+        self.appGroupProbe = AppGroup.probe()
+        self.credentials = coordinator.vault
+        self.documentID = { [weak target] in target?.documentID }
+        self.documentRevision = { [weak target] in target?.documentRevision ?? 0 }
+        self.database = coordinator.database
+        self.coordinator = coordinator
+        self.recorder = WebMicRecorder()
+        self.recorder.syntheticToneHz = 440
+    }
+    #endif
 
     /// The keyboard's view hosts the hidden web view that does the capturing.
     public func attachMicHost(_ view: UIView) {
@@ -119,19 +137,35 @@ public final class KeyboardDictation {
         return documentID() == id && documentRevision() == documentAtStart.revision
     }
 
-    public func refreshFromHost() {
+    public func refreshFromHost(hasFullAccess access: Bool? = nil) {
+        if let access, access != hasFullAccess {
+            hasFullAccess = access
+            if !access {
+                cancelDictation()
+                coordinator = nil
+                database = nil
+            }
+        }
+        if hasFullAccess && database == nil {
+            appGroupProbe = AppGroup.probe()
+            if appGroupProbe.isUsable, let db = try? FlowDatabase.defaultDatabase() {
+                database = db
+                coordinator = DictationCoordinator(database: db, vault: credentials)
+            }
+        }
         // The companion app can rotate or remove keys while iOS keeps this extension alive.
-        guard hasFullAccess, appGroupProbe.isUsable else {
+        guard hasFullAccess, appGroupProbe.isUsable, let database else {
             updateBlocker(provisioned: false)
             return
         }
+        activeToneID = database.getSetting("ios_active_tone_id").flatMap { $0.isEmpty ? nil : $0 } ?? "auto"
         updateBlocker(provisioned: (try? credentials.loadConfigOrThrow().hasAnyTranscriptionKey) == true)
     }
 
     private func updateBlocker(provisioned: Bool) {
         if !hasFullAccess {
             blocker = .fullAccessOff
-        } else if !appGroupProbe.isUsable {
+        } else if !appGroupProbe.isUsable || database == nil {
             blocker = .appGroupUnavailable(appGroupProbe.detail ?? appGroupProbe.availability.rawValue)
         } else if !provisioned {
             blocker = .notProvisioned

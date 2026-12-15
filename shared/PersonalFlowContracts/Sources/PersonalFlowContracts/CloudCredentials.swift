@@ -216,6 +216,23 @@ public protocol KeychainBackend: Sendable {
     func deleteData(service: String, account: String, accessGroup: String?) throws
 }
 
+/// Isolated configuration for diagnostics. Never reads or modifies a user's Keychain item.
+private struct ReadOnlyConfig: KeychainBackend {
+    let config: CloudConfig
+
+    func readData(service: String, account: String, accessGroup: String?) throws -> Data? {
+        try JSONEncoder().encode(config)
+    }
+
+    func writeData(_ data: Data, service: String, account: String, accessGroup: String?) throws {
+        throw CocoaError(.fileWriteNoPermission)
+    }
+
+    func deleteData(service: String, account: String, accessGroup: String?) throws {
+        throw CocoaError(.fileWriteNoPermission)
+    }
+}
+
 public struct SystemKeychainBackend: KeychainBackend {
     public init() {}
 
@@ -306,6 +323,10 @@ public final class KeychainVault: @unchecked Sendable {
         self.service = service
         self.account = account
         self.accessGroup = accessGroup
+    }
+
+    public convenience init(readOnly config: CloudConfig) {
+        self.init(backend: ReadOnlyConfig(config: config), accessGroup: nil)
     }
 
     public static func resolveDefaultAccessGroup() -> String? {

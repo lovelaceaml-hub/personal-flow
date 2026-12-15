@@ -69,6 +69,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = try? store.prepareDirectories()
         importPendingKeysIfPresent()
+        hubModel.config = vault.loadConfig()
         try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
 
@@ -135,11 +136,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshStatusIcon()
         FlowLog.event("app.launched")
         if perms.canDictate && hotkeys.isRunning { FlowLog.event("hotkey.ready") }
-        if vault.loadConfig().hasAnyTranscriptionKey { FlowLog.event("transcription.configured") }
+        if hubModel.config.hasAnyTranscriptionKey { FlowLog.event("transcription.configured") }
 
-        if vault.loadConfig().hasSyncConfig {
+        if hubModel.config.hasSyncConfig {
             Task { await hubModel.syncNow() }
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        hubWindow.show()
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1,0 +1,133 @@
+#if DEBUG && os(iOS)
+import PersonalFlowContracts
+import SwiftUI
+import UIKit
+
+/// Exercises the mounted keyboard against a real text view. Only the provider is stubbed.
+@MainActor
+public enum KeyboardSelfTest {
+    public static func run(in view: UIView) async -> [String: Bool] {
+        var checks: [String: Bool] = [:]
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        guard let db = try? FlowDatabase(rootDirectory: root),
+              let parent = (view as? UIWindow)?.rootViewController else { return checks }
+        let config = CloudConfig(openAIKey: "fixture", realtimeStreamingEnabled: false)
+        let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
+                                               transport: OfflineTranscript())
+        let target = Field()
+        let input = KeyboardDictation(testing: coordinator, target: target)
+        let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target))
+        parent.addChild(host)
+        let width = parent.view.bounds.width
+        target.field.frame = CGRect(x: 0, y: 80, width: width, height: 140)
+        parent.view.addSubview(target.field)
+        host.view.frame = CGRect(x: 0, y: 240, width: width, height: 330)
+        parent.view.addSubview(host.view)
+        host.didMove(toParent: parent)
+        input.attachMicHost(host.view)
+        defer {
+            input.cancelDictation()
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+            target.field.removeFromSuperview()
+        }
+
+        func waitFor(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<100 {
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            return false
+        }
+        func record() async -> Bool {
+            input.startDictation()
+            guard await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }),
+                  input.isMicrophoneReady else { return false }
+            try? await Task.sleep(for: .milliseconds(1_200))
+            input.stopDictation()
+            return true
+        }
+
+        try? await Task.sleep(for: .milliseconds(350))
+        input.testAction = .swipe
+        checks["swipe"] = await waitFor { target.field.text == "Hello" }
+        guard checks["swipe"] == true, await record() else { return checks }
+        checks["autoInsert"] = await waitFor {
+            target.field.text == "Hello blue notebook." && input.phase == .warmIdle
+        }
+        guard checks["autoInsert"] == true else { return checks }
+        input.testAction = .undo
+        checks["undo"] = await waitFor { target.field.text == "Hello" }
+        guard checks["undo"] == true, await record() else { return checks }
+        target.moveCursor(by: -1)
+        checks["reviewAfterMove"] = await waitFor {
+            guard case .ready(let result) = input.phase else { return false }
+            return !result.mayAutoInsert && target.field.text == "Hello"
+        }
+        guard checks["reviewAfterMove"] == true else { return checks }
+        input.testAction = .insert
+        checks["manualInsert"] = await waitFor {
+            target.field.text == "Hell blue notebook. o" && input.phase == .warmIdle
+        }
+        input.refreshFromHost(hasFullAccess: false)
+        input.startDictation()
+        checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
+        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered }.count == 2
+        return checks
+    }
+
+    static func helloTrace() -> (points: [CGPoint], keys: [String: CGRect]) {
+        var keys: [String: CGRect] = [:]
+        for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
+            let inset: CGFloat = [0, 20, 56][row]
+            for (index, letter) in letters.enumerated() {
+                keys[String(letter)] = CGRect(x: CGFloat(index * 40) + inset, y: CGFloat(row * 50),
+                                              width: 35, height: 45)
+            }
+        }
+        let points = "hello".compactMap { keys[String($0)] }.map { CGPoint(x: $0.midX, y: $0.midY) }
+        return (points, keys)
+    }
+
+    private struct OfflineTranscript: CloudHTTPTransport {
+        func send(_ request: URLRequest) async throws -> HTTPResponse {
+            guard request.url?.path.hasSuffix("/audio/transcriptions") == true,
+                  let data = request.httpBody, data.count > 8_000,
+                  data.range(of: Data("RIFF".utf8)) != nil else { throw URLError(.badURL) }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"text":"blue notebook."}"#.utf8))
+        }
+    }
+
+    @MainActor
+    private final class Field: KeyboardTextTarget {
+        let field = UITextView()
+        let documentID = UUID()
+        var documentRevision = 0
+        let needsGlobeKey = false
+        let allowsSwipeTyping = true
+        let autocapitalization = TypingBehavior.Autocapitalization.sentences
+        let returnKeyLabel = "return"
+        var canInsert: Bool { field.window != nil }
+        var hasSelection: Bool { field.selectedRange.length > 0 }
+        var textBeforeCursor: String? { (field.text as NSString).substring(to: field.selectedRange.location) }
+        var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
+
+        func insertText(_ text: String) {
+            field.insertText(text)
+            documentRevision += 1
+        }
+        func deleteBackward() {
+            field.deleteBackward()
+            documentRevision += 1
+        }
+        func moveCursor(by offset: Int) {
+            field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
+            documentRevision += 1
+        }
+        func advanceToNextInputMode() {}
+        func playClick() {}
+    }
+}
+#endif

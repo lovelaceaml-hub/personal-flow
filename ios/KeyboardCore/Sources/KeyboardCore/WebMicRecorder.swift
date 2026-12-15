@@ -151,7 +151,11 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
               let handle = try? FileHandle(forWritingTo: url) else {
             throw RecorderError.fileFailed("cannot create \(url.lastPathComponent)")
         }
-        try? handle.seekToEnd()
+        guard (try? handle.seekToEnd()) == 44 else {
+            try? handle.close()
+            try? FileManager.default.removeItem(at: url)
+            throw RecorderError.fileFailed("cannot initialize audio header")
+        }
         fileHandle = handle
         fileURL = url
         bytesWritten = 0

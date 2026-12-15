@@ -83,6 +83,9 @@ public enum WebMicSelfTest {
             out["restartError"] = error.localizedDescription
         }
         try? FileManager.default.removeItem(at: url2)
+        for (name, passed) in await KeyboardSelfTest.run(in: view) {
+            out[name] = passed
+        }
         out["done"] = true
     }
 }

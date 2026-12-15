@@ -5,7 +5,8 @@ import SwiftUI
 
 @MainActor
 final class HubWindowController: NSObject, NSWindowDelegate {
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
+    var onSectionShown: ((HubModel.Section) -> Void)?
     private let model: HubModel
 
     init(model: HubModel) {
@@ -28,12 +29,13 @@ final class HubWindowController: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
+        win.isReleasedWhenClosed = false
         win.title = "Personal Flow"
         win.titlebarAppearsTransparent = true
         win.minSize = NSSize(width: 820, height: 560)
         win.center()
         win.delegate = self
-        win.contentView = NSHostingView(rootView: HubRootView(model: model))
+        win.contentView = NSHostingView(rootView: HubRootView(model: model, onSectionShown: onSectionShown))
         self.window = win
 
         NSApp.setActivationPolicy(.regular)
@@ -48,6 +50,7 @@ final class HubWindowController: NSObject, NSWindowDelegate {
 
 struct HubRootView: View {
     @Bindable var model: HubModel
+    let onSectionShown: ((HubModel.Section) -> Void)?
 
     var body: some View {
         NavigationSplitView {
@@ -59,12 +62,12 @@ struct HubRootView: View {
         } detail: {
             Group {
                 switch model.selectedSection {
-                case .home: HomeHubView(model: model)
-                case .history: HistoryHubView(model: model)
-                case .notes: NotesHubView(model: model)
-                case .library: LibraryHubView(model: model)
-                case .tones: TonesHubView(model: model)
-                case .settings: SettingsHubView(model: model)
+                case .home: HomeHubView(model: model).onAppear { onSectionShown?(.home) }
+                case .history: HistoryHubView(model: model).onAppear { onSectionShown?(.history) }
+                case .notes: NotesHubView(model: model).onAppear { onSectionShown?(.notes) }
+                case .library: LibraryHubView(model: model).onAppear { onSectionShown?(.library) }
+                case .tones: TonesHubView(model: model).onAppear { onSectionShown?(.tones) }
+                case .settings: SettingsHubView(model: model).onAppear { onSectionShown?(.settings) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -402,8 +405,7 @@ private struct NotesHubView: View {
                     Spacer()
                     Button {
                         let note = QuickNote(title: "Untitled Note", body: "")
-                        model.saveNote(note)
-                        selectedNoteID = note.id
+                        if model.saveNote(note) { selectedNoteID = note.id }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -488,6 +490,7 @@ private struct LibraryHubView: View {
     @State private var newExpansion = ""
     @State private var showImport = false
     @State private var csvText = ""
+    @State private var importError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -510,8 +513,10 @@ private struct LibraryHubView: View {
                     TextField("Misheard (e.g. anse hong)", text: $newWrong).textFieldStyle(.roundedBorder)
                     TextField("Correct (e.g. Ahnsahnghong)", text: $newCorrect).textFieldStyle(.roundedBorder)
                     Button("Add") {
-                        model.addVocabulary(wrong: newWrong, correct: newCorrect)
-                        newWrong = ""; newCorrect = ""
+                        if model.addVocabulary(wrong: newWrong, correct: newCorrect) {
+                            newWrong = ""
+                            newCorrect = ""
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -533,8 +538,10 @@ private struct LibraryHubView: View {
                     HStack {
                         TextField("Exact expansion text…", text: $newExpansion).textFieldStyle(.roundedBorder)
                         Button("Add Snippet") {
-                            model.addSnippet(trigger: newTrigger, expansion: newExpansion)
-                            newTrigger = ""; newExpansion = ""
+                            if model.addSnippet(trigger: newTrigger, expansion: newExpansion) {
+                                newTrigger = ""
+                                newExpansion = ""
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                     }
@@ -558,12 +565,21 @@ private struct LibraryHubView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Import Wispr / Custom Dictionary CSV").font(.headline)
                 Text("Paste lines as `wrong,correct` or one term per line.").font(.caption).foregroundStyle(.secondary)
+                if let importError { Text(importError).foregroundStyle(.red) }
                 TextEditor(text: $csvText).frame(height: 180).border(Color.secondary.opacity(0.3))
                 HStack {
                     Spacer()
                     Button("Cancel") { showImport = false }
                     Button("Import") {
-                        let count = model.importVocabularyCSV(csvText)
+                        guard let count = model.importVocabularyCSV(csvText) else {
+                            importError = "Couldn’t save the dictionary. Your text is still here."
+                            return
+                        }
+                        guard count > 0 else {
+                            importError = "Paste at least one term to import."
+                            return
+                        }
+                        importError = nil
                         model.statusBanner = "Imported \(count) dictionary terms."
                         csvText = ""
                         showImport = false
