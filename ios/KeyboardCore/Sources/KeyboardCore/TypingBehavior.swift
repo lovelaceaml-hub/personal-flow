@@ -90,6 +90,22 @@ public enum TypingBehavior {
         return word
     }
 
+    /// The bar has room for two words. Ask the system for completions only
+    /// when spelling guesses alone did not fill both positions.
+    static func suggestionWords(for typed: String, guesses: [String],
+                                completions: () -> [String]) -> [String] {
+        var words: [String] = []
+        for candidate in guesses where candidate != typed && !words.contains(candidate) {
+            words.append(candidate)
+            if words.count == 2 { return words }
+        }
+        for candidate in completions() where candidate != typed && !words.contains(candidate) {
+            words.append(candidate)
+            if words.count == 2 { break }
+        }
+        return words
+    }
+
     static func suggestionInsertion(_ word: String, after: String) -> String {
         after.isEmpty ? word + " " : word
     }

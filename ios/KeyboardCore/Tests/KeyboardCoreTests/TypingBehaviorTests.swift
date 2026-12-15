@@ -96,3 +96,26 @@ struct DoubleSpaceTests {
         #expect(!completes("hello"))
     }
 }
+
+@Suite("Suggestion work")
+struct SuggestionWorkTests {
+    @Test func skipCompletionsWhenGuessesFillBothPositions() {
+        var reads = 0
+        let result = TypingBehavior.suggestionWords(for: "sen", guesses: ["sen", "send", "send", "sent"]) {
+            reads += 1
+            return ["sense"]
+        }
+        #expect(result == ["send", "sent"])
+        #expect(reads == 0)
+    }
+
+    @Test func completionsOnlyFillRemainingUniquePositions() {
+        var reads = 0
+        let result = TypingBehavior.suggestionWords(for: "sen", guesses: ["send", "sen"]) {
+            reads += 1
+            return ["send", "sen", "sense", "sent"]
+        }
+        #expect(result == ["send", "sense"])
+        #expect(reads == 1)
+    }
+}

@@ -159,7 +159,7 @@ from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
 flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
-         "keyboardGrid", "suggestedHeart", "replacedWord", "spaceAfterEmoji", "swipeEmoji",
+         "keyboardGrid", "digits", "selectionSpace", "literalPeriod", "suggestedHeart", "replacedWord", "spaceAfterEmoji", "swipeEmoji",
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
 passed = (
     all(report.get(flag) is True for flag in flags)

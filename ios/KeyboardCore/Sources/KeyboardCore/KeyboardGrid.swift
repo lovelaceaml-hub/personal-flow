@@ -9,6 +9,7 @@ struct KeyboardGrid {
         let hit: CGRect
     }
 
+    let pitch: CGSize
     let rows: [[Cell]]
     let letters: [String: CGRect]
     let hitAreas: [String: CGRect]
@@ -27,6 +28,7 @@ struct KeyboardGrid {
         let pitch = (width - 2 * edge + gap) / 10
         let regular = pitch - gap
         let step = height / 4
+        self.pitch = CGSize(width: pitch, height: step)
         let capHeight = step - min(step * 0.21, min(11, width * 0.025))
         var faces = [String: CGRect]()
         var touches = [String: CGRect]()

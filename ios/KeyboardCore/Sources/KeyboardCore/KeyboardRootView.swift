@@ -176,8 +176,8 @@ public struct KeyboardRootView: View {
             switch action {
             case .swipe:
                 if let currentDocument {
-                    let trace = KeyboardSelfTest.helloTrace(size: dictation.testGridSize)
-                    finishSwipe(trace.points, keys: trace.keys, document: currentDocument)
+                    let trace = KeyboardSelfTest.helloTrace(size: dictation.testGridSize, document: currentDocument)
+                    finishSwipe(trace.points, grid: trace.grid, document: currentDocument)
                 }
             case .undo: replaceLastInserted(with: "")
             case .insert:
@@ -187,6 +187,10 @@ public struct KeyboardRootView: View {
             case .letters: plane = .letters
             case .numbers: plane = .numbers
             case .symbols: plane = .symbols
+            case .typeDigits:
+                if plane == .numbers { for digit in "123" { tapCharacter(String(digit)) } }
+            case .typeSpace: tapSpace()
+            case .typePeriod: tapCharacter(".")
             case .typeLove:
                 for letter in "I love" { tapCharacter(String(letter)) }
             case .chooseHeart:
@@ -477,14 +481,13 @@ public struct KeyboardRootView: View {
             #endif
             .overlay {
                 if plane == .letters && swipeTypingEnabled {
-                    let keys = grid.letters
-                    SwipeTouchSurface(keys: keys, hitAreas: grid.hitAreas, canTrack: {
+                    SwipeTouchSurface(grid: grid, canTrack: {
                         canUseSwipeResults && target?.canInsert == true
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
                     }, onStart: { currentDocument }, onTap: { letter in
                         tapCharacter(shift == .off ? letter : letter.uppercased())
                     }, onSwipe: { points, document in
-                        finishSwipe(points, keys: keys, document: document)
+                        finishSwipe(points, grid: grid, document: document)
                     })
                     .accessibilityHidden(true)
                 }
@@ -634,8 +637,7 @@ public struct KeyboardRootView: View {
                 clearUndo()
                 target?.playClick()
                 target?.insertText("\n")
-                recomputeAutomaticShift()
-                updateSuggestions()
+                refreshAfterEdit()
             } label: {
                 face(cell, action: isAction) {
                     if isAction {
@@ -683,14 +685,10 @@ public struct KeyboardRootView: View {
         if pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true) {
             target?.insertText(" ")
         }
-        if ".!?,;:".contains(ch), TypingBehavior.shouldCapitalizeStandaloneI(before: target?.textBeforeCursor) {
-            target?.deleteBackward()
-            target?.insertText("I")
-        }
+        if ".!?,;:".contains(ch) { capitalizeStandaloneI() }
         target?.insertText(ch)
         shift.consumedByCharacter()
-        recomputeAutomaticShift()
-        updateSuggestions()
+        refreshAfterEdit()
     }
 
     private func tapShift() {
@@ -701,18 +699,24 @@ public struct KeyboardRootView: View {
         lastShiftTap = now
     }
 
+    private func capitalizeStandaloneI() {
+        guard let target, !target.hasSelection, target.autocapitalization != .none,
+              TypingBehavior.shouldCapitalizeStandaloneI(before: target.textBeforeCursor) else { return }
+        target.deleteBackward()
+        target.insertText("I")
+    }
+
     private func tapSpace() {
         guard let target else { return }
         clearUndo()
         swipeResult = nil
+        spaceAfterEmoji = nil
         target.playClick()
         let now = ProcessInfo.processInfo.systemUptime
-        if TypingBehavior.shouldCapitalizeStandaloneI(before: target.textBeforeCursor) {
-            target.deleteBackward()
-            target.insertText("I")
-        }
+        capitalizeStandaloneI()
         let document = currentDocument
-        if let lastSpace, let document, lastSpace.document.matches(document),
+        if target.autocapitalization == .sentences,
+           let lastSpace, let document, lastSpace.document.matches(document),
            TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - lastSpace.at) {
             target.deleteBackward()
             target.insertText(". ")
@@ -722,8 +726,7 @@ public struct KeyboardRootView: View {
             lastSpace = document.map { (now, $0.afterInserting(" ", revision: target.documentRevision)) }
         }
         if plane != .letters { plane = .letters }
-        recomputeAutomaticShift()
-        updateSuggestions()
+        refreshAfterEdit()
     }
 
     private func endTrackpad() {
@@ -765,8 +768,7 @@ public struct KeyboardRootView: View {
         target?.playClick()
         target?.deleteBackward()
         guard !showingEmoji else { return }
-        recomputeAutomaticShift()
-        updateSuggestions()
+        refreshAfterEdit()
     }
 
     private func deleteWordBackward() {
@@ -777,15 +779,18 @@ public struct KeyboardRootView: View {
         for _ in 0..<max(1, spaces + word) {
             target.deleteBackward()
         }
-        recomputeAutomaticShift()
-        updateSuggestions()
+        refreshAfterEdit()
     }
 
     private func recomputeAutomaticShift() {
+        recomputeAutomaticShift(before: target?.textBeforeCursor)
+    }
+
+    private func recomputeAutomaticShift(before: String?) {
         guard plane == .letters, shift != .locked else { return }
         if shift == .oneShot && !shiftIsAutomatic { return }
         let should = TypingBehavior.shouldCapitalizeNext(
-            before: target?.textBeforeCursor,
+            before: before,
             mode: target?.autocapitalization ?? .sentences
         )
         shift = should ? .oneShot : .off
@@ -798,22 +803,27 @@ public struct KeyboardRootView: View {
         let words: [String]
     }
 
-    private func updateSuggestions() {
-        guard let target, target.allowsSwipeTyping,
-              let document = currentDocument, !document.hasSelection else {
+    /// Share one proxy read across shift, word boundaries and the suggestion
+    /// snapshot. Keep the full context local to this call.
+    private func refreshAfterEdit() {
+        let before = target?.textBeforeCursor
+        recomputeAutomaticShift(before: before)
+        guard let target, target.allowsSwipeTyping, target.canInsert, !target.hasSelection else {
             suggestions = nil
             return
         }
-        guard let word = TypingBehavior.suggestionWord(before: target.textBeforeCursor, after: document.after) else {
+        let document = KeyboardDocument(id: target.documentID, revision: target.documentRevision,
+                                        before: before, after: target.textAfterCursor, hasSelection: false)
+        guard let word = TypingBehavior.suggestionWord(before: before, after: document.after) else {
             suggestions = document.before.last == " "
                 ? WordSuggestions(document: document, originalWord: "", words: []) : nil
             return
         }
         let range = NSRange(word.startIndex..<word.endIndex, in: word)
         let guesses = checker.guesses(forWordRange: range, in: word, language: "en_US") ?? []
-        let completions = checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
-        var seen: Set<String> = [word]
-        let words = Array((guesses + completions).filter { seen.insert($0).inserted }.prefix(2))
+        let words = TypingBehavior.suggestionWords(for: word, guesses: guesses) {
+            checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
+        }
         suggestions = WordSuggestions(document: document, originalWord: word, words: words)
     }
 
@@ -906,17 +916,14 @@ public struct KeyboardRootView: View {
                                 hasSelection: target.hasSelection)
     }
 
-    private func finishSwipe(_ points: [CGPoint], keys: [String: CGRect], document: KeyboardDocument) {
+    private func finishSwipe(_ points: [CGPoint], grid: KeyboardGrid, document: KeyboardDocument) {
         guard canUseSwipeResults, target?.allowsSwipeTyping == true,
-              let current = currentDocument, document.matches(current),
-              let first = keys["q"], let adjacent = keys["w"], let second = keys["a"] else { return }
-        let width = max(1, adjacent.midX - first.midX)
-        let height = max(1, second.midY - first.midY)
+              let current = currentDocument, document.matches(current) else { return }
         func normalize(_ point: CGPoint) -> CGPoint {
-            CGPoint(x: point.x / width, y: point.y / height)
+            CGPoint(x: point.x / grid.pitch.width, y: point.y / grid.pitch.height)
         }
         let centers = "abcdefghijklmnopqrstuvwxyz".compactMap { letter in
-            keys[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
+            grid.letters[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
         }
         let candidates = SwipeDecoder.english.candidates(
             for: points.map(normalize), centers: centers, personal: dictation.personalDecoder
@@ -925,9 +932,10 @@ public struct KeyboardRootView: View {
             swipeResult?.choices = []
             return
         }
+        let mode = target?.autocapitalization
         let words = candidates.map { item in
-            if shift == .locked { return item.word.uppercased() }
-            if shift == .oneShot || target?.autocapitalization == .words {
+            if shift == .locked || mode == .allCharacters { return item.word.uppercased() }
+            if shift == .oneShot || mode == .words {
                 return item.word.prefix(1).uppercased() + item.word.dropFirst()
             }
             return item.word
@@ -1013,8 +1021,7 @@ public struct KeyboardRootView: View {
               target.textBeforeCursor?.hasSuffix(undo.insertedText) == true else { return }
         for _ in undo.insertedText { target.deleteBackward() }
         if !replacement.isEmpty { target.insertText(replacement) }
-        recomputeAutomaticShift()
-        updateSuggestions()
+        refreshAfterEdit()
     }
 }
 #endif

@@ -7,6 +7,7 @@ struct SwipeDecoder: Sendable {
         let score: Double
     }
 
+    static let minimumLength = 0.7
     private static let steps = 20
     private static let maxKeys = 24
     static let personalWordLimit = 256
@@ -57,7 +58,7 @@ struct SwipeDecoder: Sendable {
 
     func candidates(for path: [CGPoint], centers: [CGPoint], personal: SwipeDecoder? = nil) -> [Candidate] {
         guard centers.count == 26, let start = path.first, let end = path.last,
-              let gesture = Self.sample(path), gesture.length >= 0.7 else { return [] }
+              let gesture = Self.sample(path), gesture.length >= Self.minimumLength else { return [] }
 
         let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
         let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }

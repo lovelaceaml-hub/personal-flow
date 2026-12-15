@@ -66,6 +66,10 @@ public enum KeyboardSelfTest {
         input.testAction = .numbers
         try? await Task.sleep(for: .milliseconds(180))
         preview("numbers")
+        input.testAction = .typeDigits
+        checks["digits"] = await waitFor { target.field.text == "123" }
+        target.field.text = ""
+        target.documentRevision += 1
         input.testAction = .symbols
         try? await Task.sleep(for: .milliseconds(180))
         preview("symbols")
@@ -75,6 +79,21 @@ public enum KeyboardSelfTest {
         preview("dark")
         host.overrideUserInterfaceStyle = .unspecified
         checks["keyboardGrid"] = input.testGridSize.width > 300 && input.testGridSize.height >= 175
+        // A space replaces a selection without changing the preceding lowercase i.
+        target.field.text = "iword"
+        target.field.selectedRange = NSRange(location: 1, length: 4)
+        target.documentRevision += 1
+        input.testAction = .typeSpace
+        checks["selectionSpace"] = await waitFor { target.field.text == "i " }
+        target.autocapitalization = .none
+        target.field.text = "i"
+        target.field.selectedRange = NSRange(location: 1, length: 0)
+        target.documentRevision += 1
+        input.testAction = .typePeriod
+        checks["literalPeriod"] = await waitFor { target.field.text == "i." }
+        target.autocapitalization = .sentences
+        target.field.text = ""
+        target.documentRevision += 1
         let priorRecents = UserDefaults.standard.stringArray(forKey: EmojiRecents.key)
         defer { UserDefaults.standard.set(priorRecents, forKey: EmojiRecents.key) }
         input.testAction = .typeLove
@@ -136,11 +155,15 @@ public enum KeyboardSelfTest {
         return checks
     }
 
-    static func helloTrace(size: CGSize) -> (points: [CGPoint], keys: [String: CGRect]) {
+    static func helloTrace(size: CGSize, document: KeyboardDocument) -> (points: [CGPoint], grid: KeyboardGrid) {
         let layout = KeyboardLayout.layout(for: .letters, hasGlobeKey: false)
-        let keys = KeyboardGrid(layout: layout, size: size).letters
-        let points = "hello".compactMap { keys[String($0)] }.map { CGPoint(x: $0.midX, y: $0.midY) }
-        return (points, keys)
+        let grid = KeyboardGrid(layout: layout, size: size)
+        let points = "hello".compactMap { grid.letters[String($0)] }.map { CGPoint(x: $0.midX, y: $0.midY) }
+        guard let start = points.first, let hit = grid.hitAreas["h"] else { return ([], grid) }
+        var stroke = SwipeStroke(letter: "h", document: document, start: start, hit: hit,
+                                 pitch: grid.pitch, overlapped: false)
+        for point in points.dropFirst() { stroke.advance(to: point) }
+        return (stroke.startedGliding ? stroke.points : [], grid)
     }
 
     private struct OfflineTranscript: CloudHTTPTransport {
@@ -159,7 +182,7 @@ public enum KeyboardSelfTest {
         var documentRevision = 0
         let needsGlobeKey = false
         let allowsSwipeTyping = true
-        let autocapitalization = TypingBehavior.Autocapitalization.sentences
+        var autocapitalization = TypingBehavior.Autocapitalization.sentences
         let returnKeyLabel = "return"
         var canInsert: Bool { field.window != nil }
         var hasSelection: Bool { field.selectedRange.length > 0 }
