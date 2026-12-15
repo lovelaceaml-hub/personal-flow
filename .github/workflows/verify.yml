@@ -4,6 +4,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      compatibility:
+        description: Test with the macOS 26 runner's default Xcode
+        type: boolean
+        default: false
+      release:
+        description: Check simulator capture and produce an unsigned Mac executable
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,10 +24,9 @@ concurrency:
 jobs:
   verify:
     name: Verify Personal Flow
-    runs-on: xcode-27
+    runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       PF_SWIFT_JOBS: 2
     steps:
       - name: Check out source
@@ -31,5 +39,32 @@ jobs:
         run: git diff --check HEAD^1 HEAD
       - name: Verify with Xcode
         run: |
+          if [[ "${{ inputs.compatibility }}" != true ]]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          fi
           xcodebuild -version
-          bash scripts/verify.sh
+          args=()
+          if [[ "${{ inputs.release }}" == true ]]; then
+            device="$(xcrun simctl create PersonalFlowTest com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max)"
+            args=(--simulator "$device")
+          fi
+          bash scripts/verify.sh "${args[@]}"
+      - name: Build unsigned Apple silicon executable
+        if: inputs.release
+        run: |
+          source scripts/swift-scratch.sh
+          cd mac-app
+          pf_swift mac-release build -c release --product PersonalFlowMenuBar
+          bin="$(pf_swift mac-release build -c release --show-bin-path)"
+          cp "$bin/PersonalFlowMenuBar" "$RUNNER_TEMP/PersonalFlowMenuBar"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 PersonalFlowMenuBar
+      - name: Keep unsigned executable for local signing
+        if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-arm64-${{ github.sha }}
+          path: ${{ runner.temp }}/PersonalFlowMenuBar
+          if-no-files-found: error
+          retention-days: 1
