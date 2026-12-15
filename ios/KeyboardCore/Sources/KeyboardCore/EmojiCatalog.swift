@@ -37,8 +37,20 @@ enum EmojiGroup: Int, CaseIterable, Sendable {
 struct EmojiEntry: Identifiable, Sendable {
     let id: String
     let name: String
-    let keywords: String
+    // Generated keywords are space-separated ASCII. Compare prefixes without building
+    // a new search string or running a localized substring search for every row.
+    let keywords: [UInt8]
     let variants: [String]
+
+    func matches(_ term: [UInt8]) -> Bool {
+        guard let first = term.first else { return false }
+        for i in keywords.indices where keywords[i] == first {
+            if (i == 0 || keywords[i - 1] == 32) && keywords[i...].starts(with: term) {
+                return true
+            }
+        }
+        return false
+    }
 
     /// Tone zero is the neutral form. Never manufacture a sequence by appending modifiers.
     func glyph(tone: Int, partner: Int? = nil) -> String {
@@ -74,7 +86,7 @@ struct EmojiCatalog: Sendable {
             let hasVariants = fields[5] != "-" && (include17 || fields[4] != "tones")
             let variants = hasVariants ? fields[5].split(separator: " ").map(String.init) : []
             let entry = EmojiEntry(id: String(fields[1]), name: String(fields[2]),
-                                   keywords: String(fields[3]), variants: variants)
+                                   keywords: Array(fields[3].utf8), variants: variants)
             entries.append(entry)
             groups[group, default: []].append(entry)
             labels[entry.id] = entry.name
@@ -84,18 +96,18 @@ struct EmojiCatalog: Sendable {
 
     func recentEntries(_ recent: [String]) -> [EmojiEntry] {
         recent.compactMap { glyph in
-            labels[glyph].map { EmojiEntry(id: glyph, name: $0, keywords: "", variants: []) }
+            labels[glyph].map { EmojiEntry(id: glyph, name: $0, keywords: [], variants: []) }
         }
     }
 
     func search(_ text: String) -> [EmojiEntry] {
-        let terms = text.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        let terms = text.lowercased().split(whereSeparator: \.isWhitespace).map { Array($0.utf8) }
         guard !terms.isEmpty else { return [] }
         var starts: [EmojiEntry] = []
         var other: [EmojiEntry] = []
         for item in entries {
-            if terms.allSatisfy({ item.keywords.hasPrefix($0) || item.keywords.contains(" " + $0) }) {
-                if item.keywords.hasPrefix(terms[0]) { starts.append(item) }
+            if terms.allSatisfy(item.matches) {
+                if item.keywords.starts(with: terms[0]) { starts.append(item) }
                 else { other.append(item) }
             }
         }

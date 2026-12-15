@@ -27,6 +27,28 @@ struct EmojiCatalogTests {
         #expect(catalog.search("xyzzy").isEmpty)
     }
 
+    @Test func optimizedSearchPreservesKeywordBoundariesAndRanking() {
+        let catalog = EmojiCatalog.bundled
+        let reference = catalog.entries.map { entry in
+            (entry.id, String(decoding: entry.keywords, as: UTF8.self).split(separator: " "))
+        }
+        // Independent word-by-word matching. Primary name prefixes come before alias matches.
+        for phrase in ["thumbs up", "family", "red heart", "korea", "dog", "star", "prayer", "usa",
+                       "smile", "hand", "thank", "food", "a", "rainbow", "zzzzz"] {
+            for length in 1...phrase.count {
+                let query = String(phrase.prefix(length))
+                let terms = query.split(separator: " ")
+                let hits = reference.filter { row in
+                    terms.allSatisfy { term in row.1.contains { $0.hasPrefix(term) } }
+                }
+                let primary = hits.filter { $0.1.first?.hasPrefix(terms[0]) == true }
+                let alias = hits.filter { $0.1.first?.hasPrefix(terms[0]) != true }
+                let expected = (primary + alias).map { $0.0 }
+                #expect(catalog.search(query).map(\.id) == expected, "Result order for \(query)")
+            }
+        }
+    }
+
     @Test func validSkinTonesOnly() throws {
         let catalog = EmojiCatalog.bundled
         let wave = try #require(catalog.entries.first { $0.id == "👋" })
