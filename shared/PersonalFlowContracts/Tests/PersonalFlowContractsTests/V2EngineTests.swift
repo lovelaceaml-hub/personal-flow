@@ -29,6 +29,42 @@ private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Senda
 
 @Suite("PersonalFlow v2 Shared Engine")
 struct V2EngineTests {
+    @Test func keyboardSpellingProjectionMatchesRankedTerms() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        let words = (0..<300).map { VocabEntry(wrong: "old\($0)", correct: "term\($0)") }
+        try db.importVocabulary(words + [
+            VocabEntry(wrong: "z", correct: "Zion", starred: true),
+            VocabEntry(wrong: "gone", correct: "Deleted", starred: true, deletedAt: Date())
+        ])
+        let selected = db.preferredSpellings(limit: 256)
+        #expect(selected == Array(db.listVocabulary().prefix(256).map(\.correct)))
+        #expect(selected.first == "Zion")
+        #expect(db.preferredSpellings(limit: 0).isEmpty)
+    }
+
+    @Test func pendingRecordingsRespectRetryStateOrderAndDeletion() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        let first = HistoryItem(source: .iPhoneKeyboard, state: .failedRetryable, audioRelPath: "one.wav",
+                                createdAt: Date(timeIntervalSince1970: 10))
+        var second = HistoryItem(source: .macNote, state: .failedRetryable, audioRelPath: "two.wav",
+                                 createdAt: Date(timeIntervalSince1970: 11))
+        try db.upsertHistory(first)
+        try db.upsertHistory(second)
+        try db.upsertHistory(HistoryItem(source: .macDictation, state: .failedRetryable))
+        try db.upsertHistory(HistoryItem(source: .iPhoneNote, state: .failedRetryable,
+                                         audioRelPath: "deleted.wav", deletedAt: Date()))
+        #expect(db.listRetryableHistory(limit: 1).map(\.id) == [second.id])
+        second.state = .delivered
+        try db.upsertHistory(second)
+        #expect(db.listRetryableHistory().map(\.id) == [first.id])
+        try db.softDeleteHistory(id: first.id)
+        #expect(db.listRetryableHistory().isEmpty)
+    }
+
     @Test func readOnlyVaultRejectsChanges() throws {
         let config = CloudConfig(openAIKey: "fixture")
         let vault = KeychainVault(readOnly: config)

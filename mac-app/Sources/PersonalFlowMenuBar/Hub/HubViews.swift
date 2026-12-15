@@ -15,7 +15,7 @@ final class HubWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
-        model.reloadAll()
+        model.willShow()
         if let window {
             NSApp.setActivationPolicy(.regular)
             window.makeKeyAndOrderFront(nil)
@@ -44,6 +44,7 @@ final class HubWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        model.didClose()
         NSApp.setActivationPolicy(.accessory)
     }
 }

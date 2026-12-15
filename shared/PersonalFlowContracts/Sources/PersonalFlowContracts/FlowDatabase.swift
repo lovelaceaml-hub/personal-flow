@@ -142,6 +142,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 deleted_at REAL
             );
             CREATE INDEX IF NOT EXISTS idx_history_created ON history_items(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_history_retryable ON history_items(created_at DESC)
+                WHERE deleted_at IS NULL AND state = 'failed_retryable' AND audio_rel_path IS NOT NULL;
 
             CREATE TABLE IF NOT EXISTS vocabulary_items (
                 id TEXT PRIMARY KEY,
@@ -492,6 +494,20 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     // MARK: - Vocabulary & Snippets
+
+    /// The keyboard needs only the ranked spelling strings it can use this session.
+    public func preferredSpellings(limit: Int) -> [String] {
+        guard limit > 0 else { return [] }
+        return lock.withLock {
+            let rows = (try? queryRowsLocked(
+                """
+                SELECT correct FROM vocabulary_items WHERE deleted_at IS NULL
+                ORDER BY starred DESC, correct COLLATE NOCASE ASC LIMIT ?
+                """, params: [limit]
+            )) ?? []
+            return rows.compactMap { $0.first as? String }
+        }
+    }
 
     public func listVocabulary(includeDeleted: Bool = false) -> [VocabEntry] {
         lock.withLock {

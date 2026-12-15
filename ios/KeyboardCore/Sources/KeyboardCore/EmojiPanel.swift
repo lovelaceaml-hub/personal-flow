@@ -92,6 +92,8 @@ struct EmojiPanel: View {
                 .background(Color(.secondarySystemGroupedBackground), in: Capsule())
             }
             .accessibilityLabel("Search emoji")
+            .accessibilityValue(query ?? "")
+            .accessibilityHint(query == nil ? "Opens the emoji search keyboard" : "Type with the letters below")
             if query != nil {
                 Button("Cancel") { query = nil }
                     .font(.subheadline.weight(.medium)).foregroundStyle(Color.accentColor)

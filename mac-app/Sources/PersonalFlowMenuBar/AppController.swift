@@ -72,7 +72,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = try? store.prepareDirectories()
         importPendingKeysIfPresent()
-        hubModel.config = vault.loadConfig()
         try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
 
@@ -215,12 +214,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let groqKey: String?
             let deepgramKey: String?
         }
-        defer { try? FileManager.default.removeItem(at: url) }
+        // Never leave a plaintext credential file behind after an import attempt.
+        defer {
+            do { try FileManager.default.removeItem(at: url) }
+            catch { hubModel.statusBanner = "Couldn’t remove the temporary setup file. Check file permissions." }
+        }
         guard let data = try? Data(contentsOf: url),
               let pending = try? JSONDecoder().decode(PendingKeys.self, from: data) else {
             return
         }
-        var cfg = coordinator.vault.loadConfig()
+        // A failed Keychain read must not overwrite a previously configured account.
+        guard var cfg = try? coordinator.vault.loadConfigOrThrow() else {
+            hubModel.statusBanner = "Couldn’t read Keychain. Check access and enter your keys in Settings."
+            return
+        }
         var changed = false
         if let g = pending.groqKey?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty {
             cfg.groqKey = g
@@ -232,8 +239,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             changed = true
         }
         if changed {
-            try? coordinator.vault.saveConfig(cfg)
-            hubModel.reloadAll()
+            do {
+                try coordinator.vault.saveConfig(cfg)
+                hubModel.config = cfg
+            } catch {
+                hubModel.statusBanner = "Couldn’t save keys. Check Keychain access and enter your keys in Settings."
+            }
         }
     }
 
@@ -942,8 +953,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 duration: 6.0
             ) { [weak self] in
                 guard let self else { return }
-                self.hubModel.addVocabulary(wrong: wrong, correct: correct)
-                self.pill.showToast("Added to Dictionary", duration: 1.8)
+                if self.hubModel.addVocabulary(wrong: wrong, correct: correct) {
+                    self.pill.showToast("Added to Dictionary", duration: 1.8)
+                } else {
+                    self.pill.showToast("Couldn’t save the dictionary term.", isError: true)
+                }
             }
         }
     }

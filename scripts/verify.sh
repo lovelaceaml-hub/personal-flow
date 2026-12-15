@@ -80,9 +80,18 @@ if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
      [ -d "$device_app/PlugIns/PersonalFlowKeyboard.appex" ] &&
      [ -d "$device_app/PlugIns/PersonalFlowWidgets.appex" ]; then
     ok "iOS app and both embedded extensions linked"
+    for resource in english-swipe-lexicon.tsv wordfreq-NOTICE.md emoji.tsv Unicode-LICENSE.txt; do
+      packaged="$(find "$device_app/PlugIns/PersonalFlowKeyboard.appex" -type f -name "$resource" -print -quit)"
+      if [ -n "$packaged" ] && cmp -s "ios/KeyboardCore/Sources/KeyboardCore/Resources/$resource" "$packaged"; then
+        ok "keyboard resource: $resource"
+      else
+        bad "missing or changed keyboard resource: $resource"
+      fi
+    done
     du -sk "$device_app" "$device_app/PlugIns/"*.appex
   else
     bad "iOS app build or extension embedding"
+    grep -m 8 'error:' "$LOG_DIR/ios-build.log" | cut -c1-350
     tail -25 "$LOG_DIR/ios-build.log" | cut -c1-300
   fi
 
@@ -160,10 +169,13 @@ PYTHON
 
 if [ -n "$SIMULATOR" ]; then
   if verify_simulator; then
-    ok "iOS Simulator capture, WAV, cancel/restart, swipe, insertion, review and undo"
+    ok "iOS Simulator capture, WAV, cancel/restart, swipe, emoji, insertion, review and undo"
   else
     bad "iOS Simulator recorder smoke"
-    if [ -f "$LOG_DIR/sim-build.log" ]; then tail -12 "$LOG_DIR/sim-build.log" | cut -c1-300; fi
+    if [ -f "$LOG_DIR/sim-build.log" ]; then
+      grep -m 8 'error:' "$LOG_DIR/sim-build.log" | cut -c1-350
+      tail -12 "$LOG_DIR/sim-build.log" | cut -c1-300
+    fi
   fi
 fi
 

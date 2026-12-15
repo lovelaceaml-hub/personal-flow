@@ -153,7 +153,7 @@ final class SelectionReader {
             let interval = UInt64(max(0, SelectionCapturePolicy.copyFallbackPollInterval) * 1_000_000_000)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: interval)
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, self != nil else { return }
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == sourcePID else {
                     finish(nil)
                     return

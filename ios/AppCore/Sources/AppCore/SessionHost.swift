@@ -126,10 +126,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private func reloadHistory() {
+    private func reloadHistory(includeNotes: Bool = true) {
         stats = database.computeStats()
         history = database.listHistory(limit: 250)
-        notes = database.listNotes()
+        if includeNotes { notes = database.listNotes() }
     }
 
     func reloadAll() {
@@ -371,10 +371,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                     saveToNotes: isNote,
                     activeStreamer: streamer
                 )
+                lastError = nil
             } catch {
                 lastError = error.localizedDescription
             }
-            reloadHistory()
+            reloadHistory(includeNotes: isNote)
             activity = .idle
             refreshIdleExpiry()
             await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0)
@@ -383,11 +384,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private func startMetering(requestID: String) {
         meterTimer?.invalidate()
-        let started = Date()
-        let t = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+        // Only whole seconds are shown. Audio delivery and file duration use the recorder's frames.
+        let started = ProcessInfo.processInfo.systemUptime
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.activeRequestID == requestID else { return }
-                self.recordedSeconds = Date().timeIntervalSince(started)
+                self.recordedSeconds = ProcessInfo.processInfo.systemUptime - started
                 if self.recordedSeconds >= Self.maxRecordingSeconds {
                     self.finishRecording(requestID: requestID)
                 }
@@ -452,18 +454,31 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         if !failed.isEmpty { reloadHistory() }
     }
 
-    func addVocabulary(wrong: String, correct: String) {
-        guard !wrong.isEmpty, !correct.isEmpty else { return }
-        try? database.upsertVocabulary(VocabEntry(wrong: wrong, correct: correct))
-        reloadAll()
+    func addVocabulary(wrong: String, correct: String) -> Bool {
+        let wrong = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
+        let correct = correct.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wrong.isEmpty, !correct.isEmpty else { return false }
+        do {
+            try database.upsertVocabulary(VocabEntry(wrong: wrong, correct: correct))
+            vocabulary = database.listVocabulary()
+        } catch {
+            return false
+        }
         coordinator.triggerBackgroundSync()
+        return true
     }
 
-    func addSnippet(trigger: String, expansion: String) {
-        guard !trigger.isEmpty, !expansion.isEmpty else { return }
-        try? database.upsertSnippet(SnippetEntry(trigger: trigger, expansion: expansion))
-        reloadAll()
+    func addSnippet(trigger: String, expansion: String) -> Bool {
+        let trigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trigger.isEmpty, !expansion.isEmpty else { return false }
+        do {
+            try database.upsertSnippet(SnippetEntry(trigger: trigger, expansion: expansion))
+            snippets = database.listSnippets()
+        } catch {
+            return false
+        }
         coordinator.triggerBackgroundSync()
+        return true
     }
 
     func toggleAudioPlayback(for item: HistoryItem) {

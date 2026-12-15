@@ -33,7 +33,8 @@ public struct PersonalFlowView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
+        // SessionHost already loaded the initial state. Refresh on later returns to the app.
+        .onChange(of: scenePhase) { _, phase in
             if phase == .active { host.reloadAll() }
         }
     }
@@ -250,6 +251,7 @@ private struct HistoryIOSTab: View {
     @State private var teachTarget: HistoryItem?
     @State private var teachWrong = ""
     @State private var teachCorrect = ""
+    @State private var saveFailed = false
 
     var filtered: [HistoryItem] {
         guard !query.isEmpty else { return host.history }
@@ -335,14 +337,18 @@ private struct HistoryIOSTab: View {
                         }
                     }
                     .navigationTitle("Teach Dictionary")
+                    .librarySaveAlert($saveFailed)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel") { teachTarget = nil }
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
-                                host.addVocabulary(wrong: teachWrong, correct: teachCorrect)
-                                teachTarget = nil
+                                if host.addVocabulary(wrong: teachWrong, correct: teachCorrect) {
+                                    teachTarget = nil
+                                } else {
+                                    saveFailed = true
+                                }
                             }
                             .disabled(teachWrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || teachCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
@@ -371,6 +377,16 @@ private struct HistoryIOSTab: View {
 
 // MARK: - Library
 
+private extension View {
+    func librarySaveAlert(_ failed: Binding<Bool>) -> some View {
+        alert("Couldn’t save your entry", isPresented: failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your text is still here. Check available storage and try again.")
+        }
+    }
+}
+
 private struct LibraryIOSTab: View {
     @Bindable var host: SessionHost
     @State private var tab = 0
@@ -378,6 +394,7 @@ private struct LibraryIOSTab: View {
     @State private var correct = ""
     @State private var trigger = ""
     @State private var expansion = ""
+    @State private var saveFailed = false
 
     var body: some View {
         NavigationStack {
@@ -394,9 +411,15 @@ private struct LibraryIOSTab: View {
                         TextField("Misheard", text: $wrong)
                         TextField("Correct spelling", text: $correct)
                         Button("Add to Dictionary") {
-                            host.addVocabulary(wrong: wrong, correct: correct)
-                            wrong = ""; correct = ""
+                            if host.addVocabulary(wrong: wrong, correct: correct) {
+                                wrong = ""
+                                correct = ""
+                            } else {
+                                saveFailed = true
+                            }
                         }
+                        .disabled(wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                  || correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     Section("Terms (\(host.vocabulary.count))") {
                         ForEach(host.vocabulary) { v in
@@ -412,9 +435,14 @@ private struct LibraryIOSTab: View {
                         TextField("Spoken trigger", text: $trigger)
                         TextField("Exact expansion", text: $expansion)
                         Button("Add Snippet") {
-                            host.addSnippet(trigger: trigger, expansion: expansion)
-                            trigger = ""; expansion = ""
+                            if host.addSnippet(trigger: trigger, expansion: expansion) {
+                                trigger = ""
+                                expansion = ""
+                            } else {
+                                saveFailed = true
+                            }
                         }
+                        .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
                     }
                     Section("Snippets (\(host.snippets.count))") {
                         ForEach(host.snippets) { s in
@@ -436,6 +464,7 @@ private struct LibraryIOSTab: View {
                 }
             }
             .navigationTitle("Library")
+            .librarySaveAlert($saveFailed)
             .refreshable { await host.syncNow() }
         }
     }

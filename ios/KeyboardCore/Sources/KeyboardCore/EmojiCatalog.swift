@@ -107,6 +107,6 @@ enum EmojiRecents {
     static let limit = 32
 
     static func adding(_ emoji: String, to items: [String]) -> [String] {
-        [emoji] + items.lazy.filter { $0 != emoji }.prefix(limit - 1)
+        [emoji] + Array(items.lazy.filter { $0 != emoji }.prefix(limit - 1))
     }
 }

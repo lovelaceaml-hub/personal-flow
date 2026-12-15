@@ -9,6 +9,7 @@ struct SwipeDecoder: Sendable {
 
     private static let steps = 20
     private static let maxKeys = 24
+    static let personalWordLimit = 256
 
     private struct Entry: Sendable {
         let word: String
@@ -55,7 +56,7 @@ struct SwipeDecoder: Sendable {
 
         let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
         let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
-        let personal = Dictionary(grouping: personalWords.prefix(256).compactMap {
+        let personal = Dictionary(grouping: personalWords.prefix(Self.personalWordLimit).compactMap {
             Entry(word: $0, frequency: 5.5)
         }, by: \.bucket)
         var ranked: [Candidate] = []

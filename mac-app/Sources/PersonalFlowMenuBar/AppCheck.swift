@@ -31,6 +31,8 @@ enum AppCheck: String {
         var visible: HubModel.Section?
         hub.onSectionShown = { visible = $0 }
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, deliveredText: "Example", wordCount: 1))
+        model.reloadHistory()
+        guard model.history.isEmpty else { throw Failure.storage }
         var note = QuickNote(title: "Notebook", body: "First draft")
         guard model.saveNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
               model.addSnippet(trigger: "insert test", expansion: "Sample"),
@@ -52,11 +54,14 @@ enum AppCheck: String {
             print("Hub displayed \(section.rawValue)")
         }
         hub.window?.close()
+        try db.upsertHistory(HistoryItem(source: .iPhoneKeyboard, state: .delivered, wordCount: 2))
+        model.reloadHistory()
+        guard !model.isPresented, model.history.count == 1 else { throw Failure.reopen }
         model.deleteNote(note)
         model.deleteVocabulary(term)
         model.deleteSnippet(snippet)
         hub.show()
-        guard hub.window?.isVisible == true, model.notes.isEmpty, model.vocabulary.isEmpty,
+        guard hub.window?.isVisible == true, model.history.count == 2, model.notes.isEmpty, model.vocabulary.isEmpty,
               model.snippets.isEmpty else { throw Failure.reopen }
         print("Hub passed editing, persistence, deletion and reopen.")
         try checkPasteboard()

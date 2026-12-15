@@ -40,7 +40,6 @@ public struct KeyboardRootView: View {
     @State private var suggestions: WordSuggestions?
     @AppStorage("swipeTypingEnabled") private var swipeTypingEnabled = true
     @State private var swipeResult: SwipeResult?
-    @State private var swipeWords: [String] = []
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
     private weak var target: (any KeyboardTextTarget)?
@@ -103,7 +102,6 @@ public struct KeyboardRootView: View {
         .padding(.bottom, 4)
         .background(Color(.systemGroupedBackground).opacity(0.6))
         .onAppear {
-            swipeWords = dictation.swipeVocabulary()
             if swipeTypingEnabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
             }
@@ -126,6 +124,7 @@ public struct KeyboardRootView: View {
         }
         .onChange(of: swipeTypingEnabled) { _, enabled in
             swipeResult = nil
+            dictation.refreshSwipeWords(enabled: enabled)
             if enabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
             }
@@ -797,7 +796,7 @@ public struct KeyboardRootView: View {
             keys[String(letter)].map { normalize(CGPoint(x: $0.midX, y: $0.midY)) }
         }
         let candidates = SwipeDecoder.english.candidates(
-            for: points.map(normalize), centers: centers, personalWords: swipeWords
+            for: points.map(normalize), centers: centers, personalWords: dictation.swipeWords
         )
         guard !candidates.isEmpty else {
             swipeResult?.choices = []

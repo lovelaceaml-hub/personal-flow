@@ -79,8 +79,12 @@ public final class KeyboardDictation {
     private let documentID: @MainActor () -> UUID?
     private let documentRevision: @MainActor () -> Int
 
-    func swipeVocabulary() -> [String] {
-        database?.listVocabulary().map(\.correct) ?? []
+    private(set) var swipeWords: [String] = []
+
+    func refreshSwipeWords(enabled: Bool) {
+        swipeWords = enabled && hasFullAccess
+            ? database?.preferredSpellings(limit: SwipeDecoder.personalWordLimit) ?? []
+            : []
     }
 
     public init(
@@ -155,6 +159,8 @@ public final class KeyboardDictation {
                 coordinator = DictationCoordinator(database: db, vault: credentials)
             }
         }
+        let swipeEnabled = UserDefaults.standard.object(forKey: "swipeTypingEnabled") as? Bool ?? true
+        refreshSwipeWords(enabled: swipeEnabled)
         // The companion app can rotate or remove keys while iOS keeps this extension alive.
         guard hasFullAccess, appGroupProbe.isUsable, let database else {
             updateBlocker(provisioned: false)

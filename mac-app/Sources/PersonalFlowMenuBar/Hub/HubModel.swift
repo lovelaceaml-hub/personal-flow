@@ -67,10 +67,23 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     init(coordinator: DictationCoordinator) {
         self.coordinator = coordinator
         super.init()
+        // The menu bar starts without a window. Defer fetching the Hub collections until show().
+        config = coordinator.vault.loadConfig()
+    }
+
+    private(set) var isPresented = false
+
+    func willShow() {
+        isPresented = true
         reloadAll()
     }
 
+    func didClose() {
+        isPresented = false
+    }
+
     func reloadHistory() {
+        guard isPresented else { return }
         let db = coordinator.database
         stats = db.computeStats()
         history = db.listHistory(limit: 250)
@@ -150,7 +163,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         defer { isSyncing = false }
         do {
             _ = try await coordinator.sync.syncNow(database: coordinator.database, config: config)
-            reloadAll()
+            if isPresented {
+                reloadAll()
+            } else {
+                lastSyncAt = coordinator.database.getSetting("last_sync_at") ?? "Never"
+            }
             statusBanner = "Encrypted Gist sync complete."
         } catch {
             syncError = error.localizedDescription
