@@ -4,6 +4,7 @@ import UIKit
 
 /// Search is typed inside the extension. No search string enters the host document.
 struct EmojiPanel: View {
+    @Environment(\.colorScheme) private var scheme
     let dictation: KeyboardDictation
     let needsGlobe: Bool
     weak var inputController: UIInputViewController?
@@ -208,9 +209,9 @@ struct EmojiPanel: View {
                 HStack(spacing: 4) {
                     ForEach(Array(row), id: \.self) { letter in
                         Button { appendQuery(String(letter)) } label: {
-                            Text(String(letter)).font(.system(size: 21))
+                            Text(String(letter)).font(.system(size: 22, weight: .medium))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 6))
+                                .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
                     }
                 }
@@ -230,9 +231,11 @@ struct EmojiPanel: View {
             }
             if query != nil {
                 Button { appendQuery(" ") } label: {
-                    Text("space").frame(maxWidth: .infinity, minHeight: 42)
-                        .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 7))
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(KeyboardPalette.key(scheme))
+                        .frame(maxWidth: .infinity, minHeight: 42)
                 }
+                .accessibilityLabel("Space")
             } else {
                 Text(group.name).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)

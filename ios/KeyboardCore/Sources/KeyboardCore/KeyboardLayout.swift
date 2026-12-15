@@ -22,18 +22,6 @@ enum Key: Sendable, Equatable {
     case `return`(String)
     case globe
     case emoji
-
-    /// Width relative to a single letter key. Used by the view to lay a row out.
-    var relativeWidth: Double {
-        switch self {
-        case .character: return 1
-        case .shift, .backspace: return 1.5
-        case .plane: return 1.5
-        case .space: return 5
-        case .return: return 2
-        case .globe, .emoji: return 1.25
-        }
-    }
 }
 
 struct KeyboardLayout: Sendable {
@@ -50,8 +38,7 @@ struct KeyboardLayout: Sendable {
             case .letters: keys.append(.plane(.numbers, label: "123"))
             case .numbers, .symbols: keys.append(.plane(.letters, label: "ABC"))
             }
-            // The globe key is only shown when the system says another keyboard exists —
-            // Apple requires it then, and showing a dead globe key otherwise is a lie.
+            // On phones that supply a system switcher below the keyboard, avoid a duplicate.
             if hasGlobeKey { keys.append(.globe) }
             keys.append(.emoji)
             keys.append(.space)

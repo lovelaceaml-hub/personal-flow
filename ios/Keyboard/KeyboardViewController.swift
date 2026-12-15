@@ -100,17 +100,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        heightConstraint?.constant = preferredHeight
+        heightConstraint?.constant = KeyboardRootView.preferredHeight(for: size.width)
     }
 
-    /// Four key rows plus the dictation bar. Proportional to the screen so it is not
-    /// oversized on a small phone and not cramped on a large one, clamped either way.
-    ///
-    /// Phase 3B raised it: the bar above the keys is a 38pt control, not a 22pt caption,
-    /// and taking that out of the key rows would have shrunk every key to pay for it.
+    /// The system owns the area below the keys. Size the four rows from the available width.
     private var preferredHeight: CGFloat {
-        guard let screen = view.window?.windowScene?.screen.bounds.height else { return 320 }
-        return min(360, max(290, screen * 0.40))
+        KeyboardRootView.preferredHeight(for: view.bounds.width)
     }
 
     /// Opens Personal Flow from the keyboard. The shared application object is off limits

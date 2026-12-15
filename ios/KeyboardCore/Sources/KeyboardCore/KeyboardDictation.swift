@@ -116,8 +116,9 @@ public final class KeyboardDictation {
     #if DEBUG
     enum TestAction {
         case swipe, undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
-        case typeLove, chooseHeart, typeNext, clearTest
+        case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
     }
+    var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?
     var emojiPanelReady = false
     var emojiMatchReady = false

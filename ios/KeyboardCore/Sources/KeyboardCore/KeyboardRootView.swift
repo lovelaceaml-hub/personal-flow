@@ -22,7 +22,22 @@ public protocol KeyboardTextTarget: AnyObject {
     var canInsert: Bool { get }
 }
 
+enum KeyboardPalette {
+    static func tray(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(white: 0.115) : Color(red: 0.883, green: 0.89, blue: 0.91)
+    }
+
+    static func key(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(white: 0.285) : .white
+    }
+}
+
 public struct KeyboardRootView: View {
+    public static func preferredHeight(for width: CGFloat) -> CGFloat {
+        KeyboardGrid.preferredHeight(width: width)
+    }
+
+    @Environment(\.colorScheme) private var scheme
     @State private var dictation: KeyboardDictation
     @State private var showingEmoji = false
     @State private var plane: KeyboardPlane = .letters
@@ -93,7 +108,7 @@ public struct KeyboardRootView: View {
                     onClose: { setEmojiPanel(false) }
                 )
             default:
-                VStack(spacing: 6) {
+                VStack(spacing: 0) {
                     topFlowBar
                         .frame(height: 44)
                         .padding(.horizontal, 6)
@@ -102,9 +117,10 @@ public struct KeyboardRootView: View {
                 }
             }
         }
-        .padding(.top, 4)
-        .padding(.bottom, 4)
-        .background(Color(.systemGroupedBackground).opacity(0.6))
+        .padding(.top, 3)
+        .padding(.bottom, showingEmoji ? 4 : 0)
+        .background(KeyboardPalette.tray(scheme))
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 27, topTrailingRadius: 27, style: .continuous))
         .onAppear {
             if swipeTypingEnabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
@@ -160,7 +176,7 @@ public struct KeyboardRootView: View {
             switch action {
             case .swipe:
                 if let currentDocument {
-                    let trace = KeyboardSelfTest.helloTrace()
+                    let trace = KeyboardSelfTest.helloTrace(size: dictation.testGridSize)
                     finishSwipe(trace.points, keys: trace.keys, document: currentDocument)
                 }
             case .undo: replaceLastInserted(with: "")
@@ -168,6 +184,9 @@ public struct KeyboardRootView: View {
                 if case .ready(let result) = dictation.phase {
                     insertSmart(result.text, rawText: result.rawText)
                 }
+            case .letters: plane = .letters
+            case .numbers: plane = .numbers
+            case .symbols: plane = .symbols
             case .typeLove:
                 for letter in "I love" { tapCharacter(String(letter)) }
             case .chooseHeart:
@@ -200,9 +219,10 @@ public struct KeyboardRootView: View {
     private var topFlowBar: some View {
         let matches = suggestedEmoji
         if let result = swipeResult, !result.choices.isEmpty, canUseSwipeResults {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 keyboardSettings
                 ForEach(result.choices, id: \.self) { word in
+                    if word != result.choices.first { suggestionDivider }
                     Button {
                         chooseSwipeWord(word)
                     } label: {
@@ -211,12 +231,13 @@ public struct KeyboardRootView: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint(result.insertion.isEmpty ? "Inserts this word" : "Replaces the last swipe word")
                 }
                 if let first = matches.first {
+                    suggestionDivider
                     emojiChip(first, document: result.document)
                 }
                 Button {
@@ -234,11 +255,12 @@ public struct KeyboardRootView: View {
             }
             .padding(.horizontal, 4)
         } else if let document = emojiDocument, !matches.isEmpty {
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 keyboardSettings
                 suggestionChips
                 if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
                 ForEach(matches.prefix(suggestions?.words.isEmpty == false ? 2 : 3)) { entry in
+                    if suggestions?.words.isEmpty == false || entry.id != matches.first?.id { suggestionDivider }
                     emojiChip(entry, document: document)
                 }
                 if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
@@ -331,10 +353,20 @@ public struct KeyboardRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
         } else {
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 keyboardSettings
-                suggestionChips
-                if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
+                if suggestions?.words.isEmpty == false {
+                    suggestionChips
+                } else {
+                    HStack(spacing: 7) {
+                        Image(systemName: "waveform")
+                        Text("Personal Flow")
+                    }
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary.opacity(0.68))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
+                }
                 dictationButton
             }
             .padding(.horizontal, 4)
@@ -352,11 +384,11 @@ public struct KeyboardRootView: View {
                 )
             ))
         } label: {
-            Image(systemName: "mic.fill")
-                .font(.system(size: 18, weight: .semibold))
+            Image(systemName: "mic")
+                .font(.system(size: 23, weight: .medium))
                 .frame(width: 44, height: 44)
-                .background(Color.accentColor, in: Circle())
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.primary)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Dictate")
     }
@@ -376,28 +408,36 @@ public struct KeyboardRootView: View {
             Toggle("Swipe to Type", isOn: $swipeTypingEnabled)
             Link("Open Personal Flow Settings", destination: URL(string: "personalflow://settings")!)
         } label: {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
+            Image(systemName: "gearshape")
+                .font(.system(size: 21, weight: .medium))
+                .foregroundStyle(Color.primary)
                 .frame(width: 44, height: 44)
-                .background(.ultraThinMaterial, in: Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel("Keyboard settings")
+    }
+
+    private var suggestionDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.12))
+            .frame(width: 0.75, height: 23)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var suggestionChips: some View {
         if let suggestions, !suggestions.words.isEmpty {
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 ForEach(suggestions.words, id: \.self) { word in
+                    if word != suggestions.words.first { suggestionDivider }
                     Button {
                         acceptSuggestion(word)
                     } label: {
                         Text(word)
-                            .font(.caption.weight(.medium))
+                            .font(.system(size: 16, weight: .medium))
                             .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                            .padding(.horizontal, 8)
+                            .minimumScaleFactor(0.72)
+                            .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }
@@ -421,36 +461,24 @@ public struct KeyboardRootView: View {
             returnLabel: target?.returnKeyLabel ?? "return"
         )
         return GeometryReader { geo in
-            let spacing: CGFloat = 5
-            let rowSpacing: CGFloat = 8
-            let rowHeight = max(1, (geo.size.height - rowSpacing * 3) / 4)
-            let rows = layout.rows.enumerated().map { index, row in
-                let weight = row.reduce(0) { $0 + $1.relativeWidth }
-                let available = max(1, geo.size.width - spacing * CGFloat(row.count - 1))
-                var x: CGFloat = 0
-                return row.map { key in
-                    let width = available * key.relativeWidth / weight
-                    defer { x += width + spacing }
-                    return (key, CGRect(x: x, y: CGFloat(index) * (rowHeight + rowSpacing),
-                                        width: width, height: rowHeight))
-                }
-            }
-            VStack(spacing: rowSpacing) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: spacing) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, pair in
-                            keyView(for: pair.0, width: pair.1.width, height: rowHeight)
-                        }
+            let grid = KeyboardGrid(layout: layout, size: geo.size)
+            ZStack(alignment: .topLeading) {
+                ForEach(grid.rows.indices, id: \.self) { i in
+                    ForEach(grid.rows[i].indices, id: \.self) { j in
+                        let cell = grid.rows[i][j]
+                        keyView(cell)
+                            .position(x: cell.hit.midX, y: cell.hit.midY)
                     }
                 }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            #if DEBUG
+            .onChange(of: geo.size, initial: true) { _, size in dictation.testGridSize = size }
+            #endif
             .overlay {
                 if plane == .letters && swipeTypingEnabled {
-                    let keys = Dictionary(uniqueKeysWithValues: rows.flatMap { $0 }.compactMap { key, frame in
-                        if case .character(let letter) = key { return (letter, frame) }
-                        return nil
-                    } as [(String, CGRect)])
-                    SwipeTouchSurface(keys: keys, canTrack: {
+                    let keys = grid.letters
+                    SwipeTouchSurface(keys: keys, hitAreas: grid.hitAreas, canTrack: {
                         canUseSwipeResults && target?.canInsert == true
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
                     }, onStart: { currentDocument }, onTap: { letter in
@@ -462,45 +490,65 @@ public struct KeyboardRootView: View {
                 }
             }
         }
-        .padding(.horizontal, 3)
+    }
+
+    private struct KeyStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.opacity(configuration.isPressed ? 0.53 : 1)
+        }
+    }
+
+    /// The visible key is inset inside a continuous tap area. The two centers can
+    /// differ near the screen edges and beside Shift and Delete.
+    private func face<Label: View>(_ cell: KeyboardGrid.Cell, pressed: Bool = false,
+                                   action: Bool = false, @ViewBuilder label: () -> Label) -> some View {
+        let fill = action ? Color.accentColor : KeyboardPalette.key(scheme)
+        let radius = min(10, cell.face.height * 0.215)
+        return label()
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .frame(width: cell.face.width, height: cell.face.height)
+            .foregroundStyle(action ? Color.white : Color.primary)
+            .background(fill.opacity(pressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .position(x: cell.face.midX - cell.hit.minX, y: cell.face.midY - cell.hit.minY)
+            .frame(width: cell.hit.width, height: cell.hit.height)
+            .contentShape(Rectangle())
     }
 
     @ViewBuilder
-    private func keyView(for key: Key, width: CGFloat, height: CGFloat) -> some View {
-        switch key {
+    private func keyView(_ cell: KeyboardGrid.Cell) -> some View {
+        switch cell.key {
         case .character(let ch):
             let display = (plane == .letters && shift != .off) ? ch.uppercased() : ch
             Button {
                 tapCharacter(display)
             } label: {
-                Text(display)
-                    .font(.system(size: 24, weight: .regular))
-                    .frame(width: width, height: height)
-                    .background(keyBackground(isSpecial: false, isPressed: false))
-                    .foregroundStyle(.primary)
+                face(cell) {
+                    Text(display)
+                        .font(.system(size: plane == .letters && shift == .off ? 24 : 22,
+                                      weight: plane == .letters && shift == .off ? .medium : .semibold))
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KeyStyle())
 
         case .shift:
             Button {
                 tapShift()
             } label: {
-                Image(systemName: shift == .locked ? "capslock.fill" : (shift == .oneShot ? "shift.fill" : "shift"))
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: width, height: height)
-                    .background(keyBackground(isSpecial: shift == .off, isPressed: shift != .off))
-                    .foregroundStyle(shift != .off ? Color.accentColor : .primary)
+                face(cell) {
+                    Image(systemName: shift == .locked ? "capslock.fill" : (shift == .oneShot ? "shift.fill" : "shift"))
+                        .font(.system(size: 19, weight: .semibold))
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KeyStyle())
             .accessibilityLabel("Shift")
             .accessibilityValue(shift == .locked ? "Caps Lock" : (shift == .oneShot ? "On" : "Off"))
 
         case .backspace:
-            Image(systemName: "delete.left")
-                .font(.system(size: 17, weight: .medium))
-                .frame(width: width, height: height)
-                .background(keyBackground(isSpecial: true, isPressed: isBackspaceHeld))
-                .foregroundStyle(.primary)
+            face(cell, pressed: isBackspaceHeld) {
+                Image(systemName: "delete.left")
+                    .font(.system(size: 19, weight: .semibold))
+            }
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .updating($isBackspaceHeld) { _, held, _ in held = true }
@@ -517,39 +565,35 @@ public struct KeyboardRootView: View {
                 swipeResult?.choices = []
                 plane = nextPlane
             } label: {
-                Text(label)
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: width, height: height)
-                    .background(keyBackground(isSpecial: true, isPressed: false))
-                    .foregroundStyle(.primary)
+                face(cell) {
+                    Text(label)
+                        .font(.system(size: label == "#+=" ? 15 : 17, weight: .semibold))
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KeyStyle())
 
         case .emoji:
             Button { setEmojiPanel(true) } label: {
-                Image(systemName: "face.smiling")
-                    .font(.system(size: 20))
-                    .frame(width: width, height: height)
-                    .background(keyBackground(isSpecial: true, isPressed: false))
-                    .foregroundStyle(.primary)
+                face(cell) {
+                    Image(systemName: "face.smiling")
+                        .font(.system(size: 21, weight: .semibold))
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KeyStyle())
             .disabled(!canUseSwipeResults)
             .accessibilityLabel("Emoji")
 
         case .globe:
-            KeyboardGlobe(controller: target as? UIInputViewController,
-                          fallback: { target?.advanceToNextInputMode() })
-                .frame(width: width, height: height)
-                .background(keyBackground(isSpecial: true, isPressed: false))
+            face(cell) {
+                KeyboardGlobe(controller: target as? UIInputViewController,
+                              fallback: { target?.advanceToNextInputMode() })
+            }
 
         case .space:
-            Text(isTrackpadActive ? "◀  cursor  ▶" : "space")
-                .font(.system(size: 14))
-                .foregroundStyle(isTrackpadActive ? Color.accentColor : .secondary)
-                .frame(width: width, height: height)
-                .background(keyBackground(isSpecial: false, isPressed: isTrackpadActive))
-                .contentShape(Rectangle())
+            face(cell, pressed: isSpacebarHeld) {
+                Text(isTrackpadActive ? "◀  cursor  ▶" : "")
+                    .font(.system(size: 14, weight: .medium))
+            }
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .updating($isSpacebarHeld) { _, held, _ in held = true }
@@ -593,27 +637,17 @@ public struct KeyboardRootView: View {
                 recomputeAutomaticShift()
                 updateSuggestions()
             } label: {
-                Text(label.capitalized)
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: width, height: height)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(isAction ? Color.accentColor : Color(.systemBackground).opacity(0.85))
-                            .shadow(color: .black.opacity(0.18), radius: 0.5, y: 1)
-                    )
-                    .foregroundStyle(isAction ? .white : .primary)
+                face(cell, action: isAction) {
+                    if isAction {
+                        Text(label.capitalized).font(.system(size: 16, weight: .semibold))
+                    } else {
+                        Image(systemName: "return").font(.system(size: 20, weight: .semibold))
+                    }
+                }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(KeyStyle())
+            .accessibilityLabel(Text(label.capitalized))
         }
-    }
-
-    private func keyBackground(isSpecial: Bool, isPressed: Bool) -> some View {
-        let base: Color = isSpecial
-            ? Color(.secondarySystemFill)
-            : Color(.systemBackground).opacity(0.92)
-        return RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(isPressed ? Color.accentColor.opacity(0.22) : base)
-            .shadow(color: .black.opacity(0.18), radius: 0.5, y: 1)
     }
 
     // MARK: - Typing Actions
@@ -819,7 +853,7 @@ public struct KeyboardRootView: View {
     private func emojiChip(_ entry: EmojiEntry, document: KeyboardDocument) -> some View {
         let glyph = entry.glyph(tone: emojiTone)
         return Button { acceptEmoji(glyph, from: document) } label: {
-            Text(glyph).font(.system(size: 26)).lineLimit(1)
+            Text(glyph).font(.system(size: 22)).lineLimit(1)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -875,8 +909,8 @@ public struct KeyboardRootView: View {
     private func finishSwipe(_ points: [CGPoint], keys: [String: CGRect], document: KeyboardDocument) {
         guard canUseSwipeResults, target?.allowsSwipeTyping == true,
               let current = currentDocument, document.matches(current),
-              let first = keys["q"], let second = keys["a"] else { return }
-        let width = max(1, first.width + 5)
+              let first = keys["q"], let adjacent = keys["w"], let second = keys["a"] else { return }
+        let width = max(1, adjacent.midX - first.midX)
         let height = max(1, second.midY - first.midY)
         func normalize(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x / width, y: point.y / height)

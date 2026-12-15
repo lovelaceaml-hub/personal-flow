@@ -6,6 +6,7 @@ import UIKit
 /// without activating it. The actual SwiftUI buttons remain accessible to VoiceOver.
 struct SwipeTouchSurface: UIViewRepresentable {
     let keys: [String: CGRect]
+    let hitAreas: [String: CGRect]
     let canTrack: () -> Bool
     let onStart: () -> KeyboardDocument?
     let onTap: (String) -> Void
@@ -33,10 +34,13 @@ struct SwipeTouchSurface: UIViewRepresentable {
         var surface: SwipeTouchSurface?
         private var touches: [UITouch: Tracking] = [:]
         private let trail = CAShapeLayer()
+        private let pressed = CAShapeLayer()
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             isMultipleTouchEnabled = true
+            pressed.fillColor = UIColor.black.withAlphaComponent(0.14).cgColor
+            layer.addSublayer(pressed)
             trail.fillColor = nil
             trail.lineWidth = 5
             trail.lineCap = .round
@@ -56,6 +60,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             trail.frame = bounds
+            pressed.frame = bounds
         }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -76,6 +81,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 touches[touch] = Tracking(letter: letter, document: document,
                                           points: [point], overlapped: overlapping)
             }
+            highlightTouches()
         }
 
         override func touchesMoved(_ movedTouches: Set<UITouch>, with event: UIEvent?) {
@@ -84,6 +90,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
                     advance(touch, to: sample.location(in: self))
                 }
                 if let tracking = touches[touch], tracking.startedGliding {
+                    if pressed.path != nil { highlightTouches() }
                     drawTrail(tracking.points)
                 }
             }
@@ -100,11 +107,12 @@ struct SwipeTouchSurface: UIViewRepresentable {
                     if point.y <= lastRowEdge + 12, bounds.insetBy(dx: -12, dy: -12).contains(point) {
                         surface?.onSwipe(tracking.points, tracking.document)
                     }
-                } else if let frame = surface?.keys[tracking.letter],
+                } else if let frame = surface?.hitAreas[tracking.letter],
                           frame.insetBy(dx: -8, dy: -8).contains(point) {
                     surface?.onTap(tracking.letter)
                 }
             }
+            highlightTouches()
         }
 
         override func touchesCancelled(_ cancelledTouches: Set<UITouch>, with event: UIEvent?) {
@@ -113,10 +121,25 @@ struct SwipeTouchSurface: UIViewRepresentable {
                     drawTrail([])
                 }
             }
+            highlightTouches()
+        }
+
+        private func highlightTouches() {
+            let path = UIBezierPath()
+            for touch in touches.values where !touch.startedGliding {
+                if let frame = surface?.keys[touch.letter] {
+                    path.append(UIBezierPath(roundedRect: frame, cornerRadius: min(10, frame.height * 0.215)))
+                }
+            }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            pressed.path = path.isEmpty ? nil : path.cgPath
+            CATransaction.commit()
         }
 
         func resetTouches() {
             touches.removeAll()
+            highlightTouches()
             drawTrail([])
         }
 
@@ -134,7 +157,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         private func letter(at point: CGPoint) -> String? {
-            surface?.keys.first { $0.value.contains(point) }?.key
+            surface?.hitAreas.first { $0.value.contains(point) }?.key
         }
 
         private func advance(_ touch: UITouch, to point: CGPoint) {

@@ -22,7 +22,8 @@ public enum KeyboardSelfTest {
         let width = parent.view.bounds.width
         target.field.frame = CGRect(x: 0, y: 80, width: width, height: 140)
         parent.view.addSubview(target.field)
-        host.view.frame = CGRect(x: 0, y: 240, width: width, height: 330)
+        host.view.frame = CGRect(x: 0, y: 240, width: width,
+                                 height: KeyboardRootView.preferredHeight(for: width))
         parent.view.addSubview(host.view)
         host.didMove(toParent: parent)
         input.attachMicHost(host.view)
@@ -62,6 +63,18 @@ public enum KeyboardSelfTest {
             try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
         }
         preview("letters")
+        input.testAction = .numbers
+        try? await Task.sleep(for: .milliseconds(180))
+        preview("numbers")
+        input.testAction = .symbols
+        try? await Task.sleep(for: .milliseconds(180))
+        preview("symbols")
+        host.overrideUserInterfaceStyle = .dark
+        input.testAction = .letters
+        try? await Task.sleep(for: .milliseconds(180))
+        preview("dark")
+        host.overrideUserInterfaceStyle = .unspecified
+        checks["keyboardGrid"] = input.testGridSize.width > 300 && input.testGridSize.height >= 175
         let priorRecents = UserDefaults.standard.stringArray(forKey: EmojiRecents.key)
         defer { UserDefaults.standard.set(priorRecents, forKey: EmojiRecents.key) }
         input.testAction = .typeLove
@@ -123,15 +136,9 @@ public enum KeyboardSelfTest {
         return checks
     }
 
-    static func helloTrace() -> (points: [CGPoint], keys: [String: CGRect]) {
-        var keys: [String: CGRect] = [:]
-        for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
-            let inset: CGFloat = [0, 20, 56][row]
-            for (index, letter) in letters.enumerated() {
-                keys[String(letter)] = CGRect(x: CGFloat(index * 40) + inset, y: CGFloat(row * 50),
-                                              width: 35, height: 45)
-            }
-        }
+    static func helloTrace(size: CGSize) -> (points: [CGPoint], keys: [String: CGRect]) {
+        let layout = KeyboardLayout.layout(for: .letters, hasGlobeKey: false)
+        let keys = KeyboardGrid(layout: layout, size: size).letters
         let points = "hello".compactMap { keys[String($0)] }.map { CGPoint(x: $0.midX, y: $0.midY) }
         return (points, keys)
     }
