@@ -222,6 +222,23 @@ public enum KeyboardSelfTest {
         target.field.autocorrectionType = .default
         _ = replaySwipe("hello", in: host.view)
         checks["emojiReturn"] = await waitFor { target.field.text.lowercased().contains("hello") }
+
+        // Moving in and out of a panel must not join the next word to a swipe.
+        func checkPanel(_ open: KeyboardDictation.TestAction, _ close: KeyboardDictation.TestAction) async -> Bool {
+            target.field.text = ""
+            target.documentRevision += 1
+            input.testAction = .clearTest
+            try? await Task.sleep(for: .milliseconds(100))
+            guard replaySwipe("hello", in: host.view), target.field.text == "Hello" else { return false }
+            input.testAction = open
+            try? await Task.sleep(for: .milliseconds(200))
+            input.testAction = close
+            try? await Task.sleep(for: .milliseconds(180))
+            input.testAction = .typeWorld
+            return await waitFor { target.field.text == "Hello world" }
+        }
+        checks["emojiSwipeSpace"] = await checkPanel(.openEmoji, .closeEmoji)
+        checks["settingsSwipeSpace"] = await checkPanel(.showSettings, .closeSettings)
         return checks
     }
 

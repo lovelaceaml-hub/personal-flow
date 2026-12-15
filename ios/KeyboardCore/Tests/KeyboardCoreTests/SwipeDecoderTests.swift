@@ -94,6 +94,17 @@ struct SwipeDecoderTests {
         #expect(unrelated.first?.word == "hello")
     }
 
+    @Test func theBendInWoodOutweighsTheMoreFrequentWord() {
+        let trace: [CGPoint] = [
+            .init(x: 1.243, y: 0.193), .init(x: 7.562, y: -0.159), .init(x: 7.768, y: -0.167),
+            .init(x: 7.838, y: -0.158), .init(x: 7.772, y: -0.134), .init(x: 7.569, y: -0.095),
+            .init(x: 2.258, y: 0.839)
+        ]
+        let results = SwipeDecoder.english.candidates(for: trace, centers: centers)
+        #expect(results.first?.word == "wood")
+        #expect(results.dropFirst().contains { $0.word == "word" })
+    }
+
     @Test func roundedTurnsDistinguishLeftFromLet() {
         let trace: [CGPoint] = [
             .init(x: 8.63, y: 0.99), .init(x: 2.58, y: 0.16), .init(x: 2.37, y: 0.15),

@@ -63,13 +63,16 @@ struct SwipeDecoder: Sendable {
 
     func candidates(for path: [CGPoint], centers: [CGPoint], personal: SwipeDecoder? = nil,
                     context: [String] = []) -> [Candidate] {
+        var samples: [CGPoint] = []
+        var offsets: [Double] = []
         guard centers.count == 26, let start = path.first, let end = path.last,
-              let gesture = Self.sample(path), gesture.length >= Self.minimumLength else { return [] }
+              let gestureLength = Self.sample(path, into: &samples, offsets: &offsets),
+              gestureLength >= Self.minimumLength else { return [] }
 
         let likely = context.map { $0.lowercased() }
         let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
         let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
-        var ranked: [(entry: Entry, pathCost: Double, score: Double)] = []
+        var ranked: [(entry: Entry, pathCost: Double, peak: Double, score: Double)] = []
         // One scratch buffer per gesture, not a route, distance table and 21 points per word.
         var distances = Array(repeating: 0.0, count: Self.maxKeys)
         for first in starts {
@@ -88,12 +91,13 @@ struct SwipeDecoder: Sendable {
                         }
                         let length = distances[keys.count - 1]
                         guard length > 0 else { continue }
-                        let lengthRatio = abs(log(gesture.length / length))
+                        let lengthRatio = abs(log(gestureLength / length))
                         guard lengthRatio < 0.9 else { continue }
 
                         // Stop when even a perfect match on every remaining point would fail.
-                        let limit = (1.12 - endpointCost - 0.26 * lengthRatio) * Double(gesture.points.count)
-                        var shape = Self.distance(gesture.points[0], centers[first])
+                        let limit = (1.12 - endpointCost - 0.26 * lengthRatio) * Double(samples.count)
+                        var shape = Self.distance(samples[0], centers[first])
+                        var peak = shape
                         var segment = 1
                         for i in 1..<Self.steps {
                             if shape > limit { break }
@@ -103,20 +107,24 @@ struct SwipeDecoder: Sendable {
                             let b = centers[Int(keys[segment])]
                             let t = (offset - distances[segment - 1]) / (distances[segment] - distances[segment - 1])
                             let point = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-                            shape += Self.distance(gesture.points[i], point)
+                            let deviation = Self.distance(samples[i], point)
+                            shape += deviation
+                            peak = max(peak, deviation)
                         }
                         guard shape <= limit else { continue }
-                        shape += Self.distance(gesture.points[Self.steps], centers[last])
-                        let pathCost = shape / Double(gesture.points.count) + 0.26 * lengthRatio
+                        let endDeviation = Self.distance(samples[Self.steps], centers[last])
+                        shape += endDeviation
+                        peak = max(peak, endDeviation)
+                        let pathCost = shape / Double(samples.count) + 0.26 * lengthRatio
                         let cost = pathCost + endpointCost
                         // This is the acceptance boundary. Once a path matches, a close
                         // runner-up should be a correction option, not a dropped word.
                         guard cost < 1.12 else { continue }
                         // Context only breaks close calls. A predicted word must
                         // still pass the same geometric filters as any other word.
-                        let boost = likely.contains(entry.word) ? 0.09 : 0.0
-                        let score = cost + 0.10 * endpointDistance - 0.065 * (entry.frequency - 4) - boost
-                        ranked.append((entry, pathCost, score))
+                        let boost = !likely.isEmpty && likely.contains(entry.word.lowercased()) ? 0.12 : 0.0
+                        let score = cost + 0.20 * endpointDistance - 0.08 * (entry.frequency - 4) - boost
+                        ranked.append((entry, pathCost, peak, score))
                     }
                 }
             }
@@ -129,21 +137,29 @@ struct SwipeDecoder: Sendable {
             return $0.score < $1.score
         }
         var curve: [CGPoint] = []
+        var rounded: [CGPoint] = []
         var finalists: [Candidate] = []
+        finalists.reserveCapacity(min(8, ranked.count))
         for match in ranked.prefix(8) {
-            var score = match.score
+            // An average alone can hide one missed turn on a long path.
+            // The worst deviation changes rank only, never gesture acceptance.
+            var pathCost = match.pathCost + 0.4 * match.peak
             if match.entry.keys.count > 2 {
                 Self.roundCorners(match.entry.keys, centers: centers, into: &curve)
-                if let rounded = Self.sample(curve) {
+                if let curveLength = Self.sample(curve, into: &rounded, offsets: &offsets) {
                     var shape = 0.0
-                    for i in gesture.points.indices {
-                        shape += Self.distance(gesture.points[i], rounded.points[i])
+                    var peak = 0.0
+                    for i in samples.indices {
+                        let deviation = Self.distance(samples[i], rounded[i])
+                        shape += deviation
+                        peak = max(peak, deviation)
                     }
-                    let cost = shape / Double(gesture.points.count)
-                        + 0.26 * abs(log(gesture.length / rounded.length))
-                    score += min(0, cost - match.pathCost)
+                    let cost = shape / Double(samples.count)
+                        + 0.26 * abs(log(gestureLength / curveLength))
+                    pathCost = min(pathCost, cost + 0.4 * peak)
                 }
             }
+            let score = match.score + (pathCost - match.pathCost)
             finalists.append(Candidate(word: match.entry.word, score: score))
         }
         finalists.sort {
@@ -189,15 +205,21 @@ struct SwipeDecoder: Sendable {
     }
 
     /// Resample by distance so a held or unusually fast key crossing doesn't weight a shape.
-    private static func sample(_ path: [CGPoint]) -> (points: [CGPoint], length: Double)? {
+    /// Reuse the two buffers across all finalists on this lift.
+    private static func sample(_ path: [CGPoint], into points: inout [CGPoint],
+                               offsets distances: inout [Double]) -> Double? {
         guard let first = path.first else { return nil }
-        var distances: [Double] = [0]
+        distances.removeAll(keepingCapacity: true)
+        distances.reserveCapacity(path.count)
+        distances.append(0)
         for (a, b) in zip(path, path.dropFirst()) {
             distances.append(distances[distances.count - 1] + distance(a, b))
         }
         guard let length = distances.last, length > 0 else { return nil }
 
-        var points = [first]
+        points.removeAll(keepingCapacity: true)
+        points.reserveCapacity(steps + 1)
+        points.append(first)
         var segment = 1
         for step in 1..<steps {
             let offset = length * Double(step) / Double(steps)
@@ -208,6 +230,6 @@ struct SwipeDecoder: Sendable {
             points.append(CGPoint(x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction))
         }
         points.append(path[path.count - 1])
-        return (points, length)
+        return length
     }
 }

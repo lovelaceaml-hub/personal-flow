@@ -24,6 +24,18 @@ struct KeyboardPredictionsTests {
         #expect(KeyboardPredictions.matching("mo", before: "good mo", capitalized: false).first == "morning")
     }
 
+    @Test func contractionsAndContinuationsStayWithinTheCurrentLine() {
+        func first(_ text: String) -> String? {
+            KeyboardPredictions.nextWords(before: text, capitalized: false, locked: false).first
+        }
+        #expect(first("I’ll ") == "be")
+        #expect(first("I don't ") == "know")
+        #expect(first("As soon ") == "as")
+        #expect(first("Let you ") == "know")
+        #expect(first("Let\nyou ") == "are")
+        #expect(first("hello\n  ") == "I")
+    }
+
     @Test func wordsRespectCase() {
         let words = KeyboardPredictions.nextWords(before: "good ", capitalized: true, locked: false)
         #expect(words.first == "Morning")

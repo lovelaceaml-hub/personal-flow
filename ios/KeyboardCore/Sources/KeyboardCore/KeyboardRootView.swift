@@ -177,7 +177,9 @@ public struct KeyboardRootView: View {
             if !held { endTrackpad() }
         }
         .onChange(of: swipeTypingEnabled) { _, enabled in
-            swipeResult = nil
+            if swipeResult?.insertion.isEmpty == true { swipeResult = nil }
+            swipeResult?.choices = []
+            swipeResult?.missed = false
             dictation.refreshSwipeWords(enabled: enabled)
             if enabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
@@ -211,10 +213,10 @@ public struct KeyboardRootView: View {
             case .letters: switchPlane(to: .letters)
             case .numbers: switchPlane(to: .numbers)
             case .symbols: switchPlane(to: .symbols)
-            case .showSettings: showingSettings = true
-            case .closeSettings:
-                showingSettings = false
-                refreshAfterEdit()
+            case .showSettings: setSettingsPanel(true)
+            case .closeSettings: setSettingsPanel(false)
+            case .typeWorld:
+                for letter in "world" { tapCharacter(String(letter)) }
             case .typeThank:
                 for ch in "Thank" { tapCharacter(String(ch)) }
                 tapSpace()
@@ -452,9 +454,7 @@ public struct KeyboardRootView: View {
 
     private var keyboardSettings: some View {
         Button {
-            stopBackspaceRepeat()
-            swipeResult = nil
-            showingSettings = true
+            setSettingsPanel(true)
         } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 21, weight: .medium))
@@ -477,8 +477,7 @@ public struct KeyboardRootView: View {
                 Text("Keyboard settings").font(.headline)
                 Spacer()
                 Button("Done") {
-                    showingSettings = false
-                    refreshAfterEdit()
+                    setSettingsPanel(false)
                 }
                 .font(.body.weight(.semibold))
                 .frame(minHeight: 44)
@@ -778,22 +777,43 @@ public struct KeyboardRootView: View {
         if nextPlane == .letters, swipeResult == nil { refreshAfterEdit() }
     }
 
+    private func setSettingsPanel(_ visible: Bool) {
+        stopBackspaceRepeat()
+        lastSpace = nil
+        showingSettings = visible
+        if !visible { resumeTyping() }
+    }
+
+    // Visiting a panel is not an edit. Retain spacing and corrections only
+    // while the previously inserted word is still at the same cursor.
+    private func resumeTyping() {
+        if let result = swipeResult, let currentDocument, result.document.matches(currentDocument),
+           target?.allowsSwipeTyping == true {
+            recomputeAutomaticShift(before: currentDocument.before)
+            offerNextWord(after: result)
+        } else {
+            swipeResult = nil
+            refreshAfterEdit()
+        }
+    }
+
     private func setEmojiPanel(_ visible: Bool) {
         guard !visible || canUseSwipeResults else { return }
         stopBackspaceRepeat()
         endTrackpad()
         lastSpace = nil
-        swipeResult = nil
         suggestions = nil
         clearUndo()
         plane = .letters
         showingEmoji = visible
-        if !visible { refreshAfterEdit() }
+        if !visible { resumeTyping() }
     }
 
     private func insertEmoji(_ glyph: String) -> Bool {
         guard showingEmoji, canUseSwipeResults, let target, target.canInsert else { return false }
         target.playClick()
+        swipeResult = nil
+        spaceAfterEmoji = nil
         target.insertText(glyph)
         shift.consumedByCharacter()
         return true
@@ -806,11 +826,9 @@ public struct KeyboardRootView: View {
         let pendingSpace = pending.map { snapshot in currentDocument.map(snapshot.matches) == true } ?? false
         spaceAfterEmoji = nil
         swipeResult = nil
-        if pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true) {
-            target?.insertText(" ")
-        }
+        let separate = pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true)
         if ".!?,;:".contains(ch) { capitalizeStandaloneI() }
-        target?.insertText(ch)
+        target?.insertText(separate ? " " + ch : ch)
         shift.consumedByCharacter()
         refreshAfterEdit()
     }
@@ -1154,8 +1172,11 @@ public struct KeyboardRootView: View {
         result.document = result.original.afterInserting(insertion, revision: target.documentRevision)
         shift.consumedByCharacter()
         recomputeAutomaticShift()
-        // Offer the next word when corrections are dismissed, without leaving
-        // an extra space behind if the user types punctuation instead.
+        offerNextWord(after: result)
+    }
+
+    private func offerNextWord(after result: SwipeResult) {
+        suggestions = nil
         if predictWords, result.expectsSpace, result.document.after.isEmpty {
             let choices = KeyboardPredictions.nextWords(before: result.document.before + " ",
                                                         capitalized: shift != .off, locked: shift == .locked)

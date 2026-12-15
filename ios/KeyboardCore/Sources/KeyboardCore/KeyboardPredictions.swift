@@ -38,12 +38,29 @@ enum KeyboardPredictions {
         "and": ["I", "the", "then"], "of": ["the", "your", "a"],
         "at": ["the", "home", "work"], "with": ["you", "the", "me"],
         "a": ["few", "good", "little"], "the": ["same", "first", "next"],
-        "my": ["phone", "way", "family"], "your": ["time", "help", "message"]
+        "my": ["phone", "way", "family"], "your": ["time", "help", "message"],
+        "what time": ["is", "are", "does"], "how long": ["will", "does", "is"],
+        "how much": ["is", "do", "does"], "do we": ["have", "need", "want"],
+        "can we": ["meet", "talk", "get"], "will you": ["be", "please", "have"],
+        "would you": ["like", "be", "please"], "let's": ["go", "meet", "talk"],
+        "i'll": ["be", "let", "call"], "i've": ["been", "got", "already"],
+        "i can": ["do", "help", "send"], "i need": ["to", "a", "some"],
+        "i don't": ["know", "think", "have"], "don't": ["forget", "know", "worry"],
+        "don't forget": ["to", "the", "your"], "i hope": ["you", "it", "we"],
+        "are we": ["still", "going", "meeting"], "we are": ["going", "on", "still"],
+        "on the": ["way", "phone", "same"], "be there": ["in", "at", "soon"],
+        "get back": ["to", "home", "from"], "get home": ["safe", "soon", "today"],
+        "call me": ["when", "back", "at"], "let you": ["know", "go", "see"],
+        "as soon": ["as"], "looking forward": ["to"],
+        "sounds": ["good", "great", "like"], "no": ["problem", "worries", "thanks"],
+        "running": ["late", "out", "a"], "right": ["now", "away", "there"]
     ]
 
     static func nextWords(before text: String, capitalized: Bool, locked: Bool) -> [String] {
         guard text.isEmpty || text.last?.isWhitespace == true else { return [] }
-        let words = text.suffix(48).lowercased().replacingOccurrences(of: "’", with: "'")
+        let tail = text.suffix(48)
+        let line = tail.lastIndex(where: { $0.isNewline }).map { tail[tail.index(after: $0)...] } ?? tail
+        let words = line.lowercased().replacingOccurrences(of: "’", with: "'")
             .split(whereSeparator: { $0.isWhitespace })
         let last = words.last.map(String.init) ?? ""
         let start = last.isEmpty || text.last?.isNewline == true || last.last.map { ".?!".contains($0) } == true
