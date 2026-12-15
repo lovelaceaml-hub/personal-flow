@@ -120,8 +120,12 @@ public final class KeyboardDictation {
     }
 
     public func refreshFromHost() {
-        let provisioned = credentials.loadConfig().hasAnyTranscriptionKey
-        updateBlocker(provisioned: provisioned)
+        // The companion app can rotate or remove keys while iOS keeps this extension alive.
+        guard hasFullAccess, appGroupProbe.isUsable else {
+            updateBlocker(provisioned: false)
+            return
+        }
+        updateBlocker(provisioned: (try? credentials.loadConfigOrThrow().hasAnyTranscriptionKey) == true)
     }
 
     private func updateBlocker(provisioned: Bool) {
@@ -137,8 +141,9 @@ public final class KeyboardDictation {
     }
 
     func startDictation(context: FieldContext? = nil) {
-        updateBlocker(provisioned: credentials.loadConfig().hasAnyTranscriptionKey)
-        guard blocker == nil, !phase.isBusy else { return }
+        guard !phase.isBusy else { return }
+        if blocker != nil { refreshFromHost() }
+        guard blocker == nil, hasFullAccess else { return }
         // An undelivered result stays visible until the user inserts or dismisses it.
         if case .ready = phase { return }
         guard let database, let coordinator else {
@@ -160,7 +165,7 @@ public final class KeyboardDictation {
 
             let streamer = coordinator.startStreamingSession(context: context) { [weak self] partial in
                 Task { @MainActor in
-                    guard let self, self.activeRequestID == reqID else { return }
+                    guard let self, self.activeRequestID == reqID, self.phase == .recording else { return }
                     self.partialTranscript = partial
                 }
             }

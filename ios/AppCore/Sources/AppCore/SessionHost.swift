@@ -63,6 +63,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeSaveToNotes = false
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private var releaseMicAfterRecording = false
+    private var startingRecording = false
+    private var retryingOffline = false
 
     static let maxRecordingSeconds: Double = 1200 // 20 minutes
     /// Peak sample below this (about -40 dBFS) for a whole recording is treated as silence.
@@ -80,8 +82,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         super.init()
 
         idleTimeoutMinutes = db.getSettingInt("ios_idle_timeout_minutes", default: 60)
-        reloadAll()
         try? db.runRetentionSweep(audioDays: 14, historyDays: 30)
+        reloadAll()
 
         NotificationCenter.default.addObserver(forName: .personalFlowStartSession, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.startFlowSession() }
@@ -124,23 +126,26 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func reloadAll() {
-        config = vault.loadConfig()
+    private func reloadHistory() {
         stats = database.computeStats()
         history = database.listHistory(limit: 250)
         notes = database.listNotes()
+    }
+
+    func reloadAll() {
+        reloadHistory()
+        config = vault.loadConfig()
         vocabulary = database.listVocabulary()
         snippets = database.listSnippets()
         tones = database.listTones()
         transforms = database.listTransforms()
         lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
-        if let expStr = database.getSetting("iphone_profile_expires_at") {
-            profileExpiresAt = ISO8601DateFormatter().date(from: expStr)
-        }
-        if profileExpiresAt == nil, let embedded = Self.embeddedProfileExpiry() {
-            profileExpiresAt = embedded
-        }
+        profileExpiresAt = Self.installedProfileExpiry
+            ?? database.getSetting("iphone_profile_expires_at").flatMap { ISO8601DateFormatter().date(from: $0) }
     }
+
+    // Signing changes replace the app bundle. Read it once for this process.
+    private static let installedProfileExpiry = embeddedProfileExpiry()
 
     func requestMicrophone() async {
         _ = await DictationRecorder.requestMicrophone()
@@ -166,6 +171,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     // MARK: - 1-Hour Warm Flow Session + Live Activity
 
     func startFlowSession() async {
+        guard activity == .idle else { return }
         lastError = nil
         if microphone != .granted {
             await requestMicrophone()
@@ -217,12 +223,14 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     private func refreshIdleExpiry() {
+        guard isSessionWarm, activity == .idle else { return }
         let exp = Date().addingTimeInterval(TimeInterval(idleTimeoutMinutes) * 60)
         sessionExpiresAt = exp
         idleTimer?.invalidate()
         let t = Timer.scheduledTimer(withTimeInterval: TimeInterval(idleTimeoutMinutes) * 60, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                self?.stopFlowSession()
+                guard let self, self.sessionExpiresAt == exp, self.activity == .idle else { return }
+                self.stopFlowSession()
             }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -232,6 +240,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     // MARK: - In-app recording
 
     func startInAppRecording(saveToNotes: Bool) async {
+        // A second URL or widget action may arrive while permissions or Live Activity start.
+        guard activity == .idle, !startingRecording else { return }
+        startingRecording = true
+        defer { startingRecording = false }
         if !isSessionWarm {
             await startFlowSession()
             // Started only for this recording: release the mic when it is done, so other apps'
@@ -259,6 +271,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         activity = .idle
         recordedSeconds = 0
         releaseMicIfOnlyForThisRecording()
+        refreshIdleExpiry()
         Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
     }
 
@@ -285,20 +298,23 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         } catch {
             activeStreamer?.cancel()
             activeStreamer = nil
+            activeRequestID = nil
             if UIApplication.shared.applicationState != .active {
                 // iOS cannot restart this microphone session from the background.
                 lastError = "The microphone session was interrupted. Open Personal Flow and try again."
-                isSessionWarm = false
-                sessionExpiresAt = nil
-                activeRequestID = nil
-                Task { await endLiveActivity() }
+                releaseMicAfterRecording = false
+                stopFlowSession()
                 return
             }
             lastError = "Mic start failed: \(error.localizedDescription)"
-            activeRequestID = nil
+            releaseMicIfOnlyForThisRecording()
             return
         }
 
+        // An old idle deadline must never cancel a recording already in progress.
+        idleTimer?.invalidate()
+        idleTimer = nil
+        sessionExpiresAt = nil
         activity = .recording(isQuickNote: saveToNotes)
         startMetering(requestID: requestID)
         Task { await startOrUpdateLiveActivity(phase: "recording", statusText: saveToNotes ? "Recording Note…" : "Listening…", elapsed: 0) }
@@ -328,6 +344,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             lastError = message
             Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
             releaseMicIfOnlyForThisRecording()
+            refreshIdleExpiry()
             return
         }
 
@@ -353,21 +370,13 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                     saveToNotes: isNote,
                     activeStreamer: streamer
                 )
-                reloadAll()
-                activity = .idle
-                refreshIdleExpiry()
-                await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0)
-            } catch let err as CloudError {
-                reloadAll()
-                activity = .idle
-                lastError = err.message
-                await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0)
             } catch {
-                reloadAll()
-                activity = .idle
                 lastError = error.localizedDescription
-                await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0)
             }
+            reloadHistory()
+            activity = .idle
+            refreshIdleExpiry()
+            await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0)
         }
     }
 
@@ -400,12 +409,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     func saveConfig(_ newConfig: CloudConfig) {
-        try? vault.saveConfig(newConfig)
-        reloadAll()
+        do {
+            try vault.saveConfig(newConfig)
+            config = newConfig
+            lastError = nil
+        } catch {
+            lastError = "Could not save settings. \(error.localizedDescription)"
+        }
     }
 
     func syncNow() async {
-        reloadAll()
         guard !isSyncing, config.hasSyncConfig else { return }
         isSyncing = true
         defer { isSyncing = false }
@@ -417,12 +430,25 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    func retryRecording(id: String) async {
+        do {
+            _ = try await coordinator.retryFailedItem(id: id)
+            lastError = nil
+        } catch {
+            lastError = error.localizedDescription
+        }
+        reloadHistory()
+    }
+
     func retryOfflinePending() async {
+        guard !retryingOffline else { return }
+        retryingOffline = true
+        defer { retryingOffline = false }
         let failed = database.listRetryableHistory(limit: 50)
         for item in failed {
             _ = try? await coordinator.retryFailedItem(id: item.id)
         }
-        if !failed.isEmpty { reloadAll() }
+        if !failed.isEmpty { reloadHistory() }
     }
 
     func addVocabulary(wrong: String, correct: String) {

@@ -272,7 +272,7 @@ private struct HistoryIOSTab: View {
                             UIPasteboard.general.string = visibleText
                         }
                         .disabled(visibleText.isEmpty)
-                        if !item.rawText.isEmpty && item.rawText != item.deliveredText {
+                        if !item.rawText.isEmpty && !item.deliveredText.isEmpty && item.rawText != item.deliveredText {
                             Button(showRaw ? "Polished" : "Raw") {
                                 if showRaw { rawIDs.remove(item.id) } else { rawIDs.insert(item.id) }
                             }
@@ -284,7 +284,7 @@ private struct HistoryIOSTab: View {
                         }
                         if item.state == .failedRetryable && item.audioRelPath != nil {
                             Button("Retry") {
-                                Task { _ = try? await host.coordinator.retryFailedItem(id: item.id); host.reloadAll() }
+                                Task { await host.retryRecording(id: item.id) }
                             }
                         }
                         Button("+ Dictionary") {

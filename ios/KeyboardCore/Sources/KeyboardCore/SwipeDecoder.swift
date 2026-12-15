@@ -7,6 +7,9 @@ struct SwipeDecoder: Sendable {
         let score: Double
     }
 
+    private static let steps = 20
+    private static let maxKeys = 24
+
     private struct Entry: Sendable {
         let word: String
         let keys: [UInt8]
@@ -19,7 +22,7 @@ struct SwipeDecoder: Sendable {
                 let key = letter - 97
                 if keys.last != key { keys.append(key) }
             }
-            guard (2...24).contains(keys.count) else { return nil }
+            guard (2...SwipeDecoder.maxKeys).contains(keys.count) else { return nil }
             self.word = word
             self.keys = keys
             self.frequency = frequency
@@ -56,22 +59,47 @@ struct SwipeDecoder: Sendable {
             Entry(word: $0, frequency: 5.5)
         }, by: \.bucket)
         var ranked: [Candidate] = []
+        // One scratch buffer per gesture, not a route, distance table and 21 points per word.
+        var distances = Array(repeating: 0.0, count: Self.maxKeys)
         for first in starts {
             for last in ends {
                 let bucket = first * 26 + last
                 let endpointCost = 0.36 * (Self.distance(start, centers[first]) + Self.distance(end, centers[last]))
-                for entry in (personal[bucket] ?? []) + (entries[bucket] ?? []) {
-                    let route = entry.keys.map { centers[Int($0)] }
-                    guard let template = Self.sample(route) else { continue }
-                    let lengthRatio = abs(log(gesture.length / template.length))
-                    guard lengthRatio < 0.9 else { continue }
-                    let shape = zip(gesture.points, template.points).reduce(0.0) {
-                        $0 + Self.distance($1.0, $1.1)
-                    } / Double(gesture.points.count)
-                    let cost = shape + endpointCost + 0.44 * lengthRatio
-                    guard cost < 1.12 else { continue }
-                    let score = cost - 0.065 * (entry.frequency - 4)
-                    ranked.append(Candidate(word: entry.word, score: score))
+                for group in [personal[bucket], entries[bucket]] {
+                    guard let group else { continue }
+                    for entry in group {
+                        let keys = entry.keys
+                        for i in 1..<keys.count {
+                            distances[i] = distances[i - 1] + Self.distance(
+                                centers[Int(keys[i - 1])], centers[Int(keys[i])]
+                            )
+                        }
+                        let length = distances[keys.count - 1]
+                        guard length > 0 else { continue }
+                        let lengthRatio = abs(log(gesture.length / length))
+                        guard lengthRatio < 0.9 else { continue }
+
+                        // Stop when even a perfect match on every remaining point would fail.
+                        let limit = (1.12 - endpointCost - 0.44 * lengthRatio) * Double(gesture.points.count)
+                        var shape = Self.distance(gesture.points[0], centers[first])
+                        var segment = 1
+                        for i in 1..<Self.steps {
+                            if shape > limit { break }
+                            let offset = length * Double(i) / Double(Self.steps)
+                            while segment < keys.count - 1 && distances[segment] <= offset { segment += 1 }
+                            let a = centers[Int(keys[segment - 1])]
+                            let b = centers[Int(keys[segment])]
+                            let t = (offset - distances[segment - 1]) / (distances[segment] - distances[segment - 1])
+                            let point = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+                            shape += Self.distance(gesture.points[i], point)
+                        }
+                        guard shape <= limit else { continue }
+                        shape += Self.distance(gesture.points[Self.steps], centers[last])
+                        let cost = shape / Double(gesture.points.count) + endpointCost + 0.44 * lengthRatio
+                        guard cost < 1.12 else { continue }
+                        let score = cost - 0.065 * (entry.frequency - 4)
+                        ranked.append(Candidate(word: entry.word, score: score))
+                    }
                 }
             }
         }
@@ -107,7 +135,6 @@ struct SwipeDecoder: Sendable {
         }
         guard let length = distances.last, length > 0 else { return nil }
 
-        let steps = 20
         var points = [first]
         var segment = 1
         for step in 1..<steps {

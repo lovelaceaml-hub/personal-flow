@@ -53,6 +53,16 @@ struct SwipeDecoderTests {
         #expect(result.map(\.word) == ["PersonalFlow"])
     }
 
+    @Test func unevenlySpacedSwipesKeepExactTemplateScores() {
+        let decoder = SwipeDecoder(words: [("better", 4), ("keyboard", 4), ("can\'t", 4)])
+        for word in ["better", "keyboard", "cant"] {
+            let trace = path(word).flatMap { [$0, $0, $0] }
+            let results = decoder.candidates(for: trace, centers: centers)
+            #expect(results.first?.word.replacingOccurrences(of: "'", with: "") == word)
+            #expect(abs(results.first?.score ?? 1) < 1e-9)
+        }
+    }
+
     @Test func rejectsTapAndUnrelatedGeometry() {
         let decoder = SwipeDecoder(words: [("hello", 6), ("help", 6)])
         #expect(decoder.candidates(for: path("hh"), centers: centers).isEmpty)
