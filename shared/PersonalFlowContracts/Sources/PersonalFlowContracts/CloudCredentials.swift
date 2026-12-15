@@ -99,7 +99,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     }
 
     public var hasAnyTranscriptionKey: Bool {
-        hasDeepgramKey || hasASRKey || (hasGroqKey && groqTurboEnabled)
+        (hasDeepgramKey && realtimeStreamingEnabled) || hasASRKey || (hasGroqKey && groqTurboEnabled)
     }
 
     public var hasPolishKey: Bool {

@@ -198,6 +198,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         do {
             let initial = try await conn.receiveText()
+            guard !isClosed else { return }
             if let err = parseErrorEvent(initial) {
                 terminalError = err
                 closeInternal()
@@ -239,6 +240,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             try await conn.sendText(jsonStr)
 
             let updated = try await conn.receiveText()
+            guard !isClosed else { return }
             if let err = parseErrorEvent(updated) {
                 terminalError = err
                 closeInternal()
@@ -262,7 +264,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     }
 
     func appendPCM16_16kHz(_ data: Data) async {
-        guard !isClosed, !data.isEmpty else { return }
+        guard !isClosed, terminalError == nil, !data.isEmpty else { return }
         let upsampled = PCMResampler.upsample16kTo24k(data)
         guard !upsampled.isEmpty else { return }
         if pending24kBytes.count + upsampled.count > Self.maxPending24kBytes {
@@ -289,7 +291,8 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         chunkContinuation.finish()
 
         // Allow brief handshake completion if user did a very short tap (< 500ms).
-        let handshakeDeadline = Date().addingTimeInterval(0.8)
+        let deadline = releaseStart.addingTimeInterval(timeoutSeconds)
+        let handshakeDeadline = min(deadline, releaseStart.addingTimeInterval(0.8))
         while !isReady && terminalError == nil && !isClosed && !Task.isCancelled && Date() < handshakeDeadline {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -297,11 +300,10 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         // Bounded: the ingest loop drains buffered audio, but a stalled send must not hold finish() past
         // the budget. If it has not drained by the deadline, the stream is incomplete.
         if ingestTask != nil {
-            let ingestDeadline = releaseStart.addingTimeInterval(timeoutSeconds)
-            while !ingestDone && terminalError == nil && !Task.isCancelled && Date() < ingestDeadline {
+            while !ingestDone && terminalError == nil && !Task.isCancelled && !isClosed && Date() < deadline {
                 try? await Task.sleep(nanoseconds: 10_000_000)
             }
-            if Task.isCancelled {
+            if Task.isCancelled || (isClosed && terminalError == nil) {
                 closeInternal()
                 throw CancellationError()
             }
@@ -318,12 +320,24 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             closeInternal()
             throw err
         }
+        if isClosed || Task.isCancelled {
+            closeInternal()
+            throw CancellationError()
+        }
         guard isReady, let conn = connection else {
             closeInternal()
             throw CloudError(code: "stream_failed", message: "Realtime stream was not ready.", retryable: true)
         }
 
-        await flushPendingChunks(force: true)
+        await flushPendingChunks(force: true, deadline: deadline)
+        if let err = terminalError {
+            closeInternal()
+            throw err
+        }
+        if isClosed || Task.isCancelled {
+            closeInternal()
+            throw CancellationError()
+        }
 
         // Commit any unacknowledged audio that has speech in it, even when server VAD never reported
         // speech_started for it (the phrase onset was still arriving at release). Trailing silence alone
@@ -334,7 +348,10 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         if shouldCommit {
             waitingForManualCommitAck = true
             do {
-                try await BoundedSend.run(timeout: Self.sendTimeoutSeconds, timeoutMessage: "Realtime commit send timed out.") {
+                try await BoundedSend.run(
+                    timeout: min(Self.sendTimeoutSeconds, deadline.timeIntervalSinceNow),
+                    timeoutMessage: "Realtime commit send timed out."
+                ) {
                     try await conn.sendText("{\"type\":\"input_audio_buffer.commit\"}")
                 }
             } catch {
@@ -342,20 +359,10 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
                 try Task.checkCancellation()
                 throw CloudError(code: "stream_incomplete", message: "Realtime commit failed.", retryable: true)
             }
-            let commitDeadline = Date().addingTimeInterval(0.35)
-            while waitingForManualCommitAck && terminalError == nil && !Task.isCancelled && Date() < commitDeadline {
-                try? await Task.sleep(nanoseconds: 15_000_000)
-            }
         }
 
-        // Closed with no recorded error means cancel() ran (error paths record terminalError first).
-        if terminalError == nil && (isClosed || Task.isCancelled) {
-            closeInternal()
-            throw CancellationError()
-        }
-
-        let waitDeadline = Date().addingTimeInterval(timeoutSeconds)
-        while Date() < waitDeadline && !Task.isCancelled {
+        // Acknowledgement and final transcript share the remaining release budget.
+        while Date() < deadline && !Task.isCancelled {
             if terminalError == nil && isClosed { break }
             if !orderedItemIDs.isEmpty
                 && !waitingForManualCommitAck
@@ -414,7 +421,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
 
     // MARK: - Internals
 
-    private func flushPendingChunks(force: Bool) async {
+    private func flushPendingChunks(force: Bool, deadline: Date? = nil) async {
         guard isReady, !isClosed, terminalError == nil, let conn = connection else { return }
         while !pending24kBytes.isEmpty {
             guard terminalError == nil else { break }
@@ -429,15 +436,20 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             bytesSinceSpeechStopped += sliceCount
             let payload = "{\"type\":\"input_audio_buffer.append\",\"audio\":\"\(chunk.base64EncodedString())\"}"
             do {
-                try await BoundedSend.run(timeout: Self.sendTimeoutSeconds, timeoutMessage: "Realtime audio send timed out.") {
+                let remaining = deadline?.timeIntervalSinceNow ?? Self.sendTimeoutSeconds
+                try await BoundedSend.run(
+                    timeout: min(Self.sendTimeoutSeconds, remaining), timeoutMessage: "Realtime audio send timed out."
+                ) {
                     try await conn.sendText(payload)
                 }
             } catch {
+                guard !isClosed, terminalError == nil else { return }
                 terminalError = CloudError(
                     code: "stream_failed",
                     message: "Realtime send failed: \(error.localizedDescription)",
                     retryable: true
                 )
+                closeInternal()
                 break
             }
         }
@@ -496,10 +508,11 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             message: "Realtime stream disconnected: \(error.localizedDescription)",
             retryable: true
         )
+        closeInternal()
     }
 
     private func handleServerMessage(_ text: String) {
-        guard let data = text.data(using: .utf8),
+        guard !isClosed, let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = json["type"] as? String else {
             return
@@ -544,7 +557,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
                 emitPartialPreview()
             }
 
-        case "error":
+        case "error", "conversation.item.input_audio_transcription.failed":
             let errObj = json["error"] as? [String: Any]
             let code = errObj?["code"] as? String ?? "stream_error"
             if code == "input_audio_buffer_commit_empty" {
@@ -553,6 +566,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             }
             let message = errObj?["message"] as? String ?? "Realtime transcription error."
             terminalError = CloudError(code: code, message: message, retryable: true)
+            closeInternal()
 
         default:
             break

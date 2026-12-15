@@ -61,7 +61,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     }
 
     func start() async {
-        guard !isClosed, connection == nil else { return }
+        guard !isClosed, !finishRequested, connection == nil else { return }
         guard !apiKey.isEmpty else {
             terminalError = CloudError(code: "unauthorized", message: "Deepgram API key is empty.", retryable: false)
             return
@@ -114,6 +114,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         chunkContinuation.finish()
 
         guard let conn = connection else {
+            closeInternal()
             throw CloudError(code: "stream_unavailable", message: "Deepgram streaming session did not start.", retryable: true)
         }
 
@@ -145,6 +146,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             }
         } catch {
             closeInternal()
+            try Task.checkCancellation()
             throw Self.incomplete("Deepgram end-of-stream send failed: \(error.localizedDescription)")
         }
 
@@ -209,7 +211,13 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         while !isClosed {
             do {
                 let raw = try await conn.receiveText()
+                guard !isClosed else { break }
                 handleServerMessage(raw)
+                if terminalError != nil {
+                    chunkContinuation.finish()
+                    ingestTask?.cancel()
+                    break
+                }
             } catch {
                 // A socket that drops before Metadata is an incomplete stream, not a finished one.
                 if !isClosed && !serverFinished && terminalError == nil {
@@ -264,9 +272,10 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             currentInterim = transcript
         }
 
+        guard let onPartialTranscript else { return }
         let live = assembledLiveText()
         if !live.isEmpty {
-            onPartialTranscript?(live)
+            onPartialTranscript(live)
         }
 
     }

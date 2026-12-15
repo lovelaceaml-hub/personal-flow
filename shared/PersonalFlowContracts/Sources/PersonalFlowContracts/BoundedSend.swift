@@ -4,44 +4,44 @@ import Foundation
 /// open forever: the caller gets `stream_incomplete` at the deadline, and the stalled send is
 /// cancelled on a best-effort basis. Used by the realtime streamers, which fail closed to the saved WAV.
 enum BoundedSend {
-    private final class Outcome<Value: Sendable>: @unchecked Sendable {
-        private let lock = NSLock()
-        private var result: Result<Value, Error>?
-
-        func record(_ value: Result<Value, Error>) {
-            lock.withLock { if result == nil { result = value } }
-        }
-
-        var value: Result<Value, Error>? {
-            lock.withLock { result }
-        }
-    }
-
     static func run<Value: Sendable>(
         timeout: TimeInterval,
         timeoutMessage: String,
         _ operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
-        let outcome = Outcome<Value>()
-        let task = Task {
-            do {
-                outcome.record(.success(try await operation()))
-            } catch {
-                outcome.record(.failure(error))
-            }
-        }
-        defer { task.cancel() }
-
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(max(0, timeout))
-        while outcome.value == nil && clock.now < deadline {
-            try await clock.sleep(until: min(deadline, clock.now + .milliseconds(5)))
-        }
-        try Task.checkCancellation()
-        guard let result = outcome.value else {
+        // A task group would wait for an uncooperative socket before returning.
+        // Wake the caller on the first result and cancel the other task without joining it.
+        guard timeout > 0 else {
             throw CloudError(code: "stream_incomplete", message: timeoutMessage, retryable: true)
         }
+        let deadline = ContinuousClock.now + .seconds(timeout)
+        let (results, continuation) = AsyncStream.makeStream(
+            of: Result<Value, Error>.self, bufferingPolicy: .bufferingOldest(1)
+        )
+        let operationTask = Task {
+            do {
+                try Task.checkCancellation()
+                continuation.yield(.success(try await operation()))
+            } catch {
+                continuation.yield(.failure(error))
+            }
+        }
+        let timer = Task {
+            do { try await Task.sleep(until: deadline, clock: .continuous) }
+            catch { return }
+            continuation.yield(.failure(CloudError(
+                code: "stream_incomplete", message: timeoutMessage, retryable: true
+            )))
+        }
+        defer {
+            continuation.finish()
+            timer.cancel()
+            operationTask.cancel()
+        }
+        var iterator = results.makeAsyncIterator()
+        guard let result = await iterator.next() else { throw CancellationError() }
+        try Task.checkCancellation()
         return try result.get()
     }
 }

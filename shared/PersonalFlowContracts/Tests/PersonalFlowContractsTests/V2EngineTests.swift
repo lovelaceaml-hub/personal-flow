@@ -29,6 +29,36 @@ private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Senda
 
 @Suite("PersonalFlow v2 Shared Engine")
 struct V2EngineTests {
+    @Test func transcriptionReadinessHonorsProviderSwitches() {
+        var config = CloudConfig(deepgramKey: "test")
+        #expect(config.hasAnyTranscriptionKey)
+        config.realtimeStreamingEnabled = false
+        #expect(!config.hasAnyTranscriptionKey)
+        config.groqKey = "test"
+        #expect(config.hasAnyTranscriptionKey)
+        config.groqTurboEnabled = false
+        #expect(!config.hasAnyTranscriptionKey)
+    }
+
+    @Test("Statistics use saved counts and count older transcripts with no metadata")
+    func historyProjection() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        try db.upsertHistory(HistoryItem(source: .macNote, state: .savedToNotes,
+                                        deliveredText: "one\ntwo\tthree", appName: "", durationMS: 15000))
+        try db.upsertHistory(HistoryItem(source: .iPhoneKeyboard, state: .delivered,
+                                        appName: "Notes", durationMS: 45000, wordCount: 120))
+        try db.upsertHistory(HistoryItem(source: .macDictation, state: .failedRetryable, wordCount: 900))
+        try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, wordCount: 900, deletedAt: Date()))
+        let stats = db.computeStats()
+        #expect(stats.totalDictations == 2)
+        #expect(stats.totalWords == 123)
+        #expect(stats.averageWPM == 123)
+        #expect(stats.topApps.map { $0.name } == ["Mac Note", "Notes"])
+        #expect(stats.streakDays == 1)
+    }
+
 
     @Test("OpenAI file transcription uses its current model and multipart language field")
     func fileTranscriptionRequest() async throws {

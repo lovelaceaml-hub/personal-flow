@@ -76,6 +76,20 @@ private let finalResult = #"{"type":"Results","is_final":true,"channel":{"altern
 
 @Suite("Deepgram stream integrity")
 struct DeepgramIntegrityTests {
+    @Test("A terminal error from the service stops capture intake immediately")
+    func serviceErrorClosesIntake() async throws {
+        let conn = ScriptedConnection(inbox: [#"{"type":"Error","message":"unavailable"}"#], sendsMetadata: false)
+        let stream = DeepgramRealtimeStreamer(apiKey: "test", factory: ScriptedFactory(conn: conn))
+        await stream.start()
+        for _ in 0..<100 {
+            stream.enqueuePCM16_16kHz(Data(count: 16))
+            if stream.intake.counts.rejected > 0 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(stream.intake.counts.rejected > 0)
+        await #expect(throws: CloudError.self) { try await stream.finish(timeoutSeconds: 1) }
+    }
+
 
     @Test("a stream that never gets Metadata after CloseStream fails closed, even with final text")
     func missingMetadataIsIncomplete() async throws {

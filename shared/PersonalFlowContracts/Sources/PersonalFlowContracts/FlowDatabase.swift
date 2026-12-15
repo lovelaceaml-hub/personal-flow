@@ -763,23 +763,42 @@ public final class FlowDatabase: @unchecked Sendable {
     // MARK: - Statistics & Retention
 
     public func computeStats() -> DictationStats {
-        let items = listHistory(limit: 5000)
-            .filter { $0.state == .delivered || $0.state == .savedToNotes }
-        guard !items.isEmpty else { return DictationStats() }
-
-        let totalWords = items.reduce(0) { $0 + max($1.wordCount, $1.deliveredText.split(whereSeparator: { $0.isWhitespace }).count) }
-        let totalSpeechSeconds = items.reduce(0.0) { $0 + Double($1.durationMS) / 1000.0 }
-        let avgWPM = totalSpeechSeconds > 10 ? Int((Double(totalWords) / (totalSpeechSeconds / 60.0)).rounded()) : 145
-        let minutesSaved = max(0, Int((Double(totalWords) / 55.0) - (totalSpeechSeconds / 60.0)))
-
+        // Keep the same latest-5,000 window. Only older rows without a stored
+        // count need their transcript read. Never load raw text or selections here.
+        let rows = lock.withLock {
+            (try? queryRowsLocked(
+                """
+                SELECT source, app_name, created_at, duration_ms, word_count,
+                       CASE WHEN word_count <= 0 THEN delivered_text END
+                FROM (
+                    SELECT source, app_name, created_at, duration_ms, word_count, delivered_text, state
+                    FROM history_items WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5000
+                )
+                WHERE state IN ('delivered', 'saved_to_notes')
+                """
+            )) ?? []
+        }
+        var totalWords = 0
+        var totalMS = 0
         var appCounts: [String: Int] = [:]
         var activeDays: Set<Date> = []
         let cal = Calendar.current
-        for item in items {
-            let label = (item.appName?.isEmpty == false) ? item.appName! : item.source.displayLabel
-            appCounts[label, default: 0] += 1
-            activeDays.insert(cal.startOfDay(for: item.createdAt))
+        var count = 0
+        for row in rows {
+            guard let raw = row[0] as? String, let source = AudioSourceKind(rawValue: raw) else { continue }
+            count += 1
+            let label = row[1] as? String ?? ""
+            appCounts[label.isEmpty ? source.displayLabel : label, default: 0] += 1
+            let date = Date(timeIntervalSince1970: row[2] as? Double ?? 0)
+            activeDays.insert(cal.startOfDay(for: date))
+            totalMS += Int(row[3] as? Int64 ?? 0)
+            let words = Int(row[4] as? Int64 ?? 0)
+            totalWords += words > 0 ? words : (row[5] as? String ?? "").split(whereSeparator: \.isWhitespace).count
         }
+        guard count > 0 else { return DictationStats() }
+        let totalSpeechSeconds = Double(totalMS) / 1000
+        let avgWPM = totalSpeechSeconds > 10 ? Int((Double(totalWords) / (totalSpeechSeconds / 60.0)).rounded()) : 145
+        let minutesSaved = max(0, Int((Double(totalWords) / 55.0) - (totalSpeechSeconds / 60.0)))
 
         var streak = 0
         var day = cal.startOfDay(for: Date())
@@ -792,9 +811,9 @@ public final class FlowDatabase: @unchecked Sendable {
             day = prev
         }
 
-        let topApps = appCounts.sorted { $0.value > $1.value }.prefix(5).map { (name: $0.key, count: $0.value) }
+        let topApps = appCounts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(5).map { (name: $0.key, count: $0.value) }
         return DictationStats(
-            totalDictations: items.count,
+            totalDictations: count,
             totalWords: totalWords,
             averageWPM: max(60, min(260, avgWPM)),
             estimatedMinutesSaved: minutesSaved,

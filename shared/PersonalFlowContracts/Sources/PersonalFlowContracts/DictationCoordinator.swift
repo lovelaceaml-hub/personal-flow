@@ -157,6 +157,8 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
+        defer { activeStreamer?.cancel() }
+        try Task.checkCancellation()
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
@@ -332,6 +334,8 @@ public final class DictationCoordinator: Sendable {
         context: FieldContext? = nil,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> CommandPipelineResult {
+        defer { activeStreamer?.cancel() }
+        try Task.checkCancellation()
         let config = vault.loadConfig()
         let vocab = database.listVocabulary()
 
@@ -526,6 +530,7 @@ public final class DictationCoordinator: Sendable {
             try await session.export(to: outURL, as: .m4a)
             return outURL
         } catch {
+            try? FileManager.default.removeItem(at: outURL)
             return url
         }
         #else

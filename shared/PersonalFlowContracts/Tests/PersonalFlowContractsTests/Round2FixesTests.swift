@@ -114,6 +114,56 @@ private func openAICompleted(_ id: String, _ text: String) -> String {
 
 @Suite("Round 2: bounded realtime streams")
 struct RealtimeBoundsTests {
+    @Test("An expired send budget does not start another operation")
+    func expiredSendBudget() async {
+        do {
+            _ = try await BoundedSend.run(timeout: 0, timeoutMessage: "expired") {
+                Issue.record("Operation ran after deadline")
+            }
+            Issue.record("Expired operation succeeded")
+        } catch let error as CloudError {
+            #expect(error.code == "stream_incomplete")
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test("A cancelled caller does not wait for the socket deadline")
+    func cancelledSend() async {
+        let operation = Task {
+            try await BoundedSend.run(timeout: 30, timeoutMessage: "deadline") {
+                try await Task.sleep(for: .seconds(30))
+            }
+        }
+        await Task.yield()
+        operation.cancel()
+        await #expect(throws: CancellationError.self) { try await operation.value }
+    }
+
+    @Test("A failed transcription event closes intake and forces file fallback")
+    func providerFailureStopsIntake() async throws {
+        let conn = ScriptedRealtime(
+            initial: [openAICreated, openAIUpdated,
+                      #"{"type":"conversation.item.input_audio_transcription.failed","error":{"code":"transcription_failed"}}"#],
+            respond: { _ in [] }, stall: { _ in false }
+        )
+        let streamer = OpenAIRealtimeStreamer(apiKey: "test", factory: FixedFactory(conn: conn))
+        await streamer.start()
+        for _ in 0..<100 {
+            streamer.enqueuePCM16_16kHz(Data(count: 16))
+            if streamer.intake.counts.rejected > 0 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(streamer.intake.counts.rejected > 0)
+        do {
+            _ = try await streamer.finish(timeoutSeconds: 1)
+            Issue.record("Expected a file fallback")
+        } catch let error as CloudError {
+            #expect(error.code == "transcription_failed")
+            #expect(error.retryable)
+        }
+    }
+
 
     @Test("Deepgram stops buffering audio after a send failure, so memory stops growing")
     func deepgramStopsBufferingAfterSendFailure() async throws {
