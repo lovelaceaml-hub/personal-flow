@@ -30,6 +30,8 @@ For the hardware and host app checks, use disposable text.
 
 - Dictate into Notes, a browser text field, and an app that re-formats pasted text. Confirm a single insertion and restoration of an existing clipboard item.
 - Check hold-to-dictate, hands-free, cancel, paste last, and Backtrack. A password field must receive no dictated text.
+- Try Backtrack in a disposable editor where Undo is disabled. No duplicate text should appear. Check that switching to a different field stops the replacement, including if the change happens just after Undo.
+- Search for one term from a Quick Note title and another from its body. Change the draft, filter it out, then return. Press Command-S to save. Test a concurrent edit with two temporary database connections. Save a separate copy and verify the newer original is intact.
 - Rewrite a selected test sentence with Right Option. Change the selection while processing and confirm protection against replacing the wrong text. If the host cannot verify the selection, expect the rewrite on the clipboard.
 - Dictate with no editable field and confirm the Quick Note is saved. Test one interrupted recording against the local retry path.
 
@@ -46,6 +48,8 @@ For the hardware and host app checks, use disposable text.
 9. Slide a thumb a little within a single letter before lifting. Check that it types once. Type quickly with two thumbs, then swipe between neighboring keys. Try a long swipe and confirm the first letters still affect the choices. In a blank note, select `word` in `iword` and press Space. Expect `i ` with a single lowercase `i`.
 10. In a regular text field that disables autocorrection, swipe `hello` and check that you get a word. In a new field, type `Thank ` and tap **you**. Toggle **Predictive text** and **Emoji suggestions** independently. Disable **Auto-insert swipes** and verify you can choose a result. Enable **Delete swipe by word**, confirm one Backspace undoes a fresh swipe, and check that a cursor move cancels that behavior. Restore the original settings.
 11. Swipe `hello world good morning thank you` in a blank note, lifting once per word. Leave out the spacebar and check the text after each lift. Repeat in the app where typing failed. Test a rounded turn in `left` and an off-center `hello`. If a word is wrong, choose an alternative and verify that only the last word changes. Repeat with **Auto-insert swipes** off and check that each word waits for a tap. Restore the original setting.
+12. Swipe `hello`, open the emoji picker, return to letters without choosing anything and type `world`. Expect `Hello world`. Repeat with the gear. Move the cursor while a panel is open and confirm the old correction cannot change the text.
+13. Open Settings → Swipe check in the app. Skip a word in the middle of a sentence, then try a substitution and a duplicate. Verify that later correct words still count. Leave the screen and verify the attempt clears. Search Quick Notes using text in the body and title.
 
 ## Keep the repository lean
 

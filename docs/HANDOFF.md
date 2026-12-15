@@ -4,6 +4,18 @@ Updated December 15, 2026.
 
 ## Current build
 
+[Release verification](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49672738312) passed all 322 Swift tests and the mounted iPhone keyboard checks under Xcode 26.6. All 21 sequential swipes, both panel spacing checks, corrections and stale input checks passed. The release digests, local signing identities, provisioning profiles and entitlements matched. iPhone build 11 supersedes build 10. The paired phone remains unavailable and build 9 is the last confirmed installation.
+
+Mac build 7 is installed. All six Hub sections, persistence, conflict rejection, reopen and the private pasteboard test passed. The installed live speech diagnostic used 7.168 seconds of synthetic audio with the configured providers. All five target words matched in the raw and final text. Nine partial captions arrived, and the final text took 584 ms after stop. These checks do not verify a physical hotkey press or Backtrack in a third-party editor.
+
+The keyboard now weighs the largest local deviation as well as the average distance when ranking candidates. It reuses sample buffers between finalists. The geometric acceptance rule is unchanged. It preserves a pending word boundary through a visit to the emoji picker or gear if the document still matches. The companion app’s **Settings → Swipe check** compares five short prompts locally. It uses bounded word alignment so a single omission does not shift all later words.
+
+On the same 11,872 generated paths with no personal vocabulary or context, the optimized Swift decoder improved from 11,320 to 11,418 correct insertions. Wrong insertions dropped from 544 to 446. Eight paths remained unmatched in each build. A fresh 3,600-path subset accounted for 61 of the 98 extra correct choices. The 1,072 everyday phrase gestures were unchanged. These are Mac simulations, independent of physical iPhone input.
+
+Quick Notes search uses the same title and body matching in both apps. Unsaved Mac drafts live in memory and are lost on quit. Editor changes and deletions use a conditional SQLite update so a stale editor cannot overwrite or resurrect a synced note. Save as Copy creates a separate note. Mac Backtrack checks for the expected caret and field length after Undo and refuses a replacement when the field, app or selection changes. The Hub checks the installed Wispr Flow bundle identifier directly to avoid a synchronous scan of running apps.
+
+## iPhone build 10
+
 The [iPhone build 10 release check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49663676729) passed 312 Swift tests under Xcode 26.6. The mounted simulator keyboard inserted all 21 off-center words in sequence with 45 ms between replays. It also passed last-word correction, manual choice, late text update, mid-gesture refresh and cursor movement checks. The release digests, local signatures, profiles and entitlements matched. The paired phone was unreachable at release time. Build 9 is the last confirmed physical installation. The Mac remains on build 6.
 
 With **Auto-insert swipes** enabled, lift inserts the first candidate that passes the geometric filter. Close alternatives remain available for correcting the most recent word. If the decoder finds no candidate, the keyboard shows **No match. Swipe again**. An intentional drag away cancels. A slip up to 0.85 key spacings past the last letter can finish the word. Manual mode waits for a tap.
