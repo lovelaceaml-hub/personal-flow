@@ -118,9 +118,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     }
 
     func checkEnvironmentHelpers() {
-        wisprRunning = NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier?.lowercased().contains("wispr") == true
-        }
+        // Query Launch Services directly. Reading every application's bundle
+        // identifier synchronously can stall the Hub before its first frame.
+        wisprRunning = !NSRunningApplication.runningApplications(
+            withBundleIdentifier: "com.electron.wispr-flow"
+        ).isEmpty
         if let val = UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int {
             fnEmojiPopupActive = (val != 0)
         } else {
