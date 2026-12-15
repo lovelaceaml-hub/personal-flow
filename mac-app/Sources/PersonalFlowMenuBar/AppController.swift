@@ -3,7 +3,7 @@ import PersonalFlowContracts
 import PersonalFlowCore
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var machine = DictationStateMachine()
     private var commandMachine = CommandStateMachine()
@@ -90,11 +90,11 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         hubModel.onBindingsChanged = { [weak self] newBindings in
             self?.hotkeys.updateBindings(newBindings)
-            self?.refreshMenu()
+            self?.refreshStatusIcon()
         }
         hubModel.onTogglePause = { [weak self] paused in
             self?.hotkeys.isPaused = paused
-            self?.refreshMenu()
+            self?.refreshStatusIcon()
         }
         hubModel.onRecordQuickNote = { [weak self] in
             self?.startQuickNoteDictation()
@@ -116,7 +116,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                     updated.microphoneGranted = granted
                     self.send(.permissionsChanged(updated, at: self.now()))
                     self.sendCommand(.permissionsChanged(updated, at: self.now()))
-                    self.refreshMenu()
+                    self.refreshStatusIcon()
                 }
             }
         }
@@ -132,8 +132,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
         startPermissionPolling()
-        refreshMenu()
+        refreshStatusIcon()
         FlowLog.event("app.launched")
+        if perms.canDictate && hotkeys.isRunning { FlowLog.event("hotkey.ready") }
+        if vault.loadConfig().hasAnyTranscriptionKey { FlowLog.event("transcription.configured") }
 
         if vault.loadConfig().hasSyncConfig {
             Task { await hubModel.syncNow() }
@@ -156,6 +158,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
         switch action {
         case .dictateDown:
+            soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
             if let missing = machine.permissions.missing {
                 let msg = missing == .microphone
                     ? "Grant Microphone access to dictate"
@@ -167,7 +170,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
             guard FlowGate.mayStartDictation(commandBusy: commandMachine.isBusy) else {
                 notifier.show(FlowGate.dictationBusyMessage)
-                refreshMenu()
+                refreshStatusIcon()
                 return
             }
             if !machine.isBusy { captureSaveToNotes = false }
@@ -185,7 +188,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         case .commandDown:
             guard FlowGate.mayStartCommand(dictationBusy: machine.isBusy) else {
                 notifier.show(FlowGate.commandBusyMessage)
-                refreshMenu()
+                refreshStatusIcon()
                 return
             }
             sendCommand(.keyDown(at: timestamp))
@@ -253,7 +256,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         for effect in effects {
             apply(effect)
         }
-        refreshMenu()
+        refreshStatusIcon()
     }
 
     private func apply(_ effect: DictationEffect) {
@@ -470,7 +473,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         for effect in effects {
             applyCommand(effect)
         }
-        refreshMenu()
+        refreshStatusIcon()
     }
 
     private func applyCommand(_ effect: CommandEffect) {
@@ -742,7 +745,7 @@ final class AppController: NSObject, NSApplicationDelegate {
                 if current.accessibilityGranted && !self.hotkeys.isRunning {
                     self.hotkeys.start()
                 }
-                self.refreshMenu()
+                self.refreshStatusIcon()
             }
         }
     }
@@ -752,10 +755,15 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func buildStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.imagePosition = .imageOnly
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = self
+        menuNeedsUpdate(menu)
+        item.menu = menu
         statusItem = item
     }
 
-    private func refreshMenu() {
+    private func refreshStatusIcon() {
         guard let item = statusItem else { return }
         let status = commandMachine.isBusy ? .recording(.hold) : machine.menuStatus
         if let button = item.button {
@@ -776,14 +784,18 @@ final class AppController: NSObject, NSApplicationDelegate {
             image?.isTemplate = true
             button.image = image
         }
+    }
 
-        let menu = NSMenu()
+    // Hotkey events change the icon only. Read settings and build actions when opened.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
         let openItem = NSMenuItem(title: "Open Personal Flow…", action: #selector(openHubWindow), keyEquivalent: "o")
         openItem.target = self
         menu.addItem(openItem)
 
         let noteItem = NSMenuItem(title: "Record Quick Note", action: #selector(recordQuickNoteMenu), keyEquivalent: "n")
         noteItem.target = self
+        noteItem.isEnabled = !machine.isBusy && !commandMachine.isBusy
         menu.addItem(noteItem)
 
         let pauseTitle = hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys (Wispr Side-by-Side)"
@@ -807,6 +819,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             toneMenu.addItem(tItem)
         }
         let toneRoot = NSMenuItem(title: "Active Tone", action: nil, keyEquivalent: "")
+        toneRoot.isEnabled = true
         toneRoot.submenu = toneMenu
         menu.addItem(toneRoot)
 
@@ -816,6 +829,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         soundItem.state = soundCues.isEnabled ? .on : .off
         menu.addItem(soundItem)
 
+        hubModel.lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         let syncItem = NSMenuItem(title: "Sync Now (\(hubModel.lastSyncAt))", action: #selector(syncNowMenu), keyEquivalent: "")
         syncItem.target = self
         syncItem.isEnabled = hubModel.config.hasSyncConfig && !hubModel.isSyncing
@@ -851,8 +865,6 @@ final class AppController: NSObject, NSApplicationDelegate {
         let quitItem = NSMenuItem(title: "Quit Personal Flow", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
-
-        item.menu = menu
     }
 
     @objc private func openHubWindow() {
@@ -866,26 +878,26 @@ final class AppController: NSObject, NSApplicationDelegate {
     @objc private func togglePauseHotkeys() {
         hotkeys.isPaused.toggle()
         hubModel.hotkeysPaused = hotkeys.isPaused
-        refreshMenu()
+        refreshStatusIcon()
     }
 
     @objc private func selectToneOverride(_ sender: NSMenuItem) {
         let id = sender.representedObject as? String ?? ""
         manualToneOverrideID = id.isEmpty ? nil : id
-        refreshMenu()
+        refreshStatusIcon()
     }
 
     @objc private func toggleSoundCues() {
         let next = !database.getSettingBool("sound_cues_enabled", default: true)
         try? database.setSettings(["sound_cues_enabled": next ? "1" : "0"])
         soundCues.isEnabled = next
-        refreshMenu()
+        refreshStatusIcon()
     }
 
     @objc private func syncNowMenu() {
         Task {
             await hubModel.syncNow()
-            refreshMenu()
+            refreshStatusIcon()
         }
     }
 

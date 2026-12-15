@@ -72,7 +72,9 @@ private struct HomeIOSTab: View {
                                     .font(.headline)
                                 Text(host.isSessionWarm
                                      ? "The app is holding the mic. Tap Release Mic when you are done so other audio plays normally."
-                                     : "In any app, switch to the Personal Flow keyboard and tap Dictate. No setup needed.")
+                                     : host.config.hasAnyTranscriptionKey
+                                        ? "Switch to the Personal Flow keyboard and tap Dictate."
+                                        : "Open Settings to connect a transcription provider.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -91,6 +93,11 @@ private struct HomeIOSTab: View {
                                     Spacer()
                                     Text(String(format: "%d:%02d", Int(host.recordedSeconds) / 60, Int(host.recordedSeconds) % 60))
                                         .font(.subheadline.monospacedDigit())
+                                    Button(role: .cancel) { host.cancelRecording() } label: {
+                                        Image(systemName: "xmark.circle")
+                                    }
+                                    .accessibilityLabel("Cancel recording")
+                                    .buttonStyle(.borderless)
                                     Button("Done") { host.stopInAppRecording() }
                                         .buttonStyle(.borderedProminent)
                                 } else {

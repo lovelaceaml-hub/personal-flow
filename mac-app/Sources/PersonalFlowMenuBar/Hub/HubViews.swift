@@ -159,12 +159,13 @@ private struct HomeHubView: View {
                         ContentUnavailableView("No dictations yet", systemImage: "waveform", description: Text("Hold \(model.bindings.dictate.displayName) anywhere to start dictating."))
                     } else {
                         ForEach(model.history.prefix(6)) { item in
+                            let visibleText = item.deliveredText.isEmpty ? item.rawText : item.deliveredText
                             HStack(alignment: .top, spacing: 12) {
                                 Image(systemName: item.source.isMac ? "laptopcomputer" : "iphone")
                                     .foregroundStyle(.secondary)
                                     .frame(width: 20)
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.deliveredText.isEmpty ? item.rawText : item.deliveredText)
+                                    Text(visibleText.isEmpty ? "No transcript available" : visibleText)
                                         .lineLimit(2)
                                     HStack(spacing: 8) {
                                         Text(item.source.displayLabel)
@@ -177,11 +178,12 @@ private struct HomeHubView: View {
                                 Spacer()
                                 Button {
                                     NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(item.deliveredText, forType: .string)
+                                    NSPasteboard.general.setString(visibleText, forType: .string)
                                     model.statusBanner = "Copied to clipboard."
                                 } label: {
                                     Image(systemName: "doc.on.doc")
                                 }
+                                .disabled(visibleText.isEmpty)
                                 .buttonStyle(.borderless)
                             }
                             .padding(10)
