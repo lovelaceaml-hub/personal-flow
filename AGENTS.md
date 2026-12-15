@@ -10,7 +10,7 @@ Project instructions for Personal Flow, including linked Git worktrees.
 - `mac-app`: Native macOS 15+ menu bar app (`PersonalFlowMenuBar`), global hotkey engine (`Fn` / Globe + `Right Option`), `FlowBarPill` Dynamic Island HUD with 3-line `LiveCaptionCard`, `AXContextReader`, `Paster` with Backtrack, and the 6-section SwiftUI Hub window.
 - `ios`: Xcode project (`PersonalFlow.xcodeproj`) with three targets:
   - `PersonalFlow` (`AppCore`): Companion app for Quick Notes, QR provisioning scanner, History, Dictionary, Snippets, Styles, Transforms, and Settings.
-  - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
+  - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also offline swipe typing, an on-demand emoji picker, spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
   - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and Action Button / Control Center `StartFlowControlWidget`.
 - `scripts`: Build, signing, and verification scripts (`verify.sh`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`).
 
@@ -21,6 +21,10 @@ Project instructions for Personal Flow, including linked Git worktrees.
 - Default Swift declarations to internal. Use private for implementation details and public for interfaces another target calls or Apple frameworks discover.
 - Review stable Xcode releases and the providers' model and deprecation notices monthly. Apply each upgrade in its own change and verify existing behavior with the repo's tests. Dependabot checks GitHub Actions monthly.
 - Run `bash scripts/verify.sh` before merging. GitHub's **Verify Personal Flow** check runs the same command on pull requests to `main`. The verifier builds the iOS app with both extensions, reports bundle sizes, and runs the four Swift suites. Check changed lines and add focused regression tests for reproduced bugs. Use `bash scripts/build-macapp.sh --build-only` to verify signing before replacing the installed Mac app.
+
+### Keyboard resources
+
+Regenerate the offline emoji catalog with `python3 scripts/generate-emoji.py`. The script checks pinned SHA-256 hashes for Unicode and CLDR. Keep the Unicode license with the resource. When updating the data, review the oldest supported iOS version, adjust the availability checks and test counts, and run the simulator scenarios.
 
 ## Environment & Tooling Notes
 

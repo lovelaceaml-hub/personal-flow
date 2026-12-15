@@ -17,7 +17,10 @@ Choose **Record Quick Note** in the menu bar or Hub to start hands-free immediat
 1. **Keyboard Dictation:** Switch to **Personal Flow** and tap **Dictate**. Speak when the panel shows **Listening**. Tap **Done** to transcribe or **Cancel** to discard the recording. If the cursor moved or the mic was briefly muted, scroll through the result under **Review dictation**, then tap **Insert** to place it at the current cursor. Silence and a microphone interruption produce no inserted text.
 2. **Typing Features:**
    - **Swipe to Type** is on by default for English. Start on the first letter, slide through the rest of the word, and lift. Tap a suggestion to insert an uncertain match or replace the word just inserted. Switch it off under the keyboard gear. Common words work offline without a sign-in or Full Access. Your Personal Flow Dictionary can supply extra words when shared storage is available.
-   - Keys are taller (about 50 pt) and the spacebar is wider. Slide along the spacebar to move the cursor like a trackpad; a small wobble still types a space.
+   - Tap the **smiley** beside the spacebar. Browse the nine categories or tap **Search emoji** and type an English keyword like `heart`, `pray` or `thumbs up`. Only the emoji you select goes into your message. Tap **Cancel** to leave search or **ABC** to go back to letters.
+   - Use the hand at the top right to pick a default skin tone. In a category or search result, hold a supported emoji to choose a different tone for one insertion. For pairs, choose each person’s tone.
+   - The clock opens your last 32 distinct selections. Tap **Clear** to remove them. Recent emoji and your preferred skin tone stay on this device. Browsing and search work without Full Access.
+   - Slide along the spacebar to move the cursor like a trackpad. A small wobble still types a space.
    - Hold Backspace for accelerating word-by-word deletion.
    - Tap the `Tone` pill to switch writing styles (Smart Auto, Casual, Professional, Email, Code).
    - Tap the gear at the left of the bar for **Swipe to Type** and **Open Personal Flow Settings**.

@@ -2,11 +2,13 @@
 
 Run [the verifier](../scripts/verify.sh) before every merge. It links the iPhone app and both extensions and reports unsigned Debug bundle sizes in KiB. Compare size readings from the same build configuration and Xcode version. Run the device checks for changes to capture, swipe input, text insertion, hotkeys, signing, or permissions.
 
-For recording changes, run `bash scripts/verify.sh --simulator UDID` against a dedicated test simulator. It installs the Debug app, records an offline synthetic tone through WebKit, and checks WAV integrity, duration, and cancel/restart. The test hosts the real SwiftUI keyboard over a temporary UIKit text view. It decodes a swipe, feeds the captured WAV through the coordinator using a fixed local provider response, then checks insertion, Undo, cursor movement, manual review and Full Access revocation. The companion recorder also checks stereo conversion, immediate buffer reuse and a sample format change. The normal app session stays closed.
+For recording changes, run `bash scripts/verify.sh --simulator UDID` against a dedicated test simulator. It installs the Debug app, records an offline synthetic tone through WebKit, and checks WAV integrity, duration, and cancel/restart. The test hosts the real SwiftUI keyboard over a temporary UIKit text view. It decodes a swipe, feeds the captured WAV through the coordinator using a fixed local provider response, then checks insertion, Undo, cursor movement, manual review and Full Access revocation. With Full Access disabled, it opens emoji, checks that the search query stays in the keyboard, inserts and deletes a toned emoji, then swipes again. The verifier compares the embedded catalogs and notices with their source files. The companion recorder also checks stereo conversion, immediate buffer reuse and a sample format change. The normal app session stays closed.
 
 ## Cloud release check
 
 The **Verify** workflow can run manually with the release option. It creates a dedicated simulator, checks the synthetic recording and builds unsigned Apple silicon and iPhone releases. The compatibility option uses the macOS 26 runner and its default Xcode when the Xcode 27 queue is unavailable. Pull request checks still use Xcode 27.
+
+For visual review, the `keyboard-previews` artifact contains the letter keys, emoji grid and search results rendered in the simulator test host. Release binaries exclude these test actions.
 
 Download only a successful run for the intended commit. Compare each SHA-256 digest with its build step before local signing. The private release artifact expires after one day. Keep all provisioning profiles and signing identities on the Mac. The normal local build commands remain available.
 
@@ -38,6 +40,7 @@ For the hardware and host app checks, use disposable text.
 3. With Full Access enabled, dictate a short quiet sentence and a longer passage. Confirm one insertion per result, silence inserts nothing, and the mic stops when dismissed.
 4. Cancel while starting, while listening, and while processing. Verify a new recording starts after each cancellation. Move the cursor while processing and verify **Review dictation** offers manual insertion.
 5. In the companion app, record a Quick Note. Confirm finishing or cancelling releases the microphone. Check the widget and the keyboard’s settings link on the signed device.
+6. Tap the smiley. Search for `heart`, insert a result and confirm the search words stayed out of the document. Try a skin tone, a flag and a family. Check deletion, recents, **Clear**, **ABC**, and the keyboard switcher where iOS requires it. Check landscape and portrait with and without Full Access.
 
 ## Keep the repository lean
 

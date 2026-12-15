@@ -25,6 +25,10 @@ If it keeps happening, close any password prompts, click into a blank TextEdit d
    - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
 4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap **Dictate** and wait for **Listening**. Open the companion app when you want to record a Quick Note.
 
+### Emoji
+
+Tap the smiley beside **space**. Browse the categories or search by English keyword. Tap the hand to choose a skin tone, the clock for recent emoji or **ABC** to return to typing. The emoji picker works offline. Dictation still requires Full Access.
+
 ## 3. Automated 7-Day Renewal
 
 The Mac checks at 10:15 AM and 8:15 PM. With fewer than 72 hours left, it checks the paired phone, builds the optimized release, and verifies all three signatures and profiles. It only records a successful install after the phone reports the expected app version and build.
