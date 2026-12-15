@@ -22,15 +22,19 @@ struct LayoutTests {
         #expect(!without.rows[3].contains(.globe))
     }
 
-    @Test("the bottom row is 123 · (globe) · space · return, and nothing else")
-    func bottomRowIsTheReferenceLayout() {
-        // Phase 3B moved dictation out of the key rows and onto the Start pill above them,
-        // and dropped the `,`/`.` keys with it. This test is here so that layout is a
-        // decision with a name on it rather than something a later edit can drift back.
+    @Test("every plane offers emoji without displacing the system globe or return action")
+    func bottomRowWithEmoji() {
+        for plane in KeyboardPlane.allCases {
+            for globe in [true, false] {
+                let row = KeyboardLayout.layout(for: plane, hasGlobeKey: globe).rows[3]
+                #expect(row.filter { $0 == .emoji }.count == 1)
+                #expect(row.contains(.globe) == globe)
+            }
+        }
         #expect(KeyboardLayout.layout(for: .letters, hasGlobeKey: false).rows[3]
-            == [.plane(.numbers, label: "123"), .space, .return("return")])
+            == [.plane(.numbers, label: "123"), .emoji, .space, .return("return")])
         #expect(KeyboardLayout.layout(for: .letters, hasGlobeKey: true, returnLabel: "send").rows[3]
-            == [.plane(.numbers, label: "123"), .globe, .space, .return("send")])
+            == [.plane(.numbers, label: "123"), .globe, .emoji, .space, .return("send")])
     }
 
     @Test("every plane is reachable and can get back to letters")

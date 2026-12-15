@@ -131,6 +131,13 @@ verify_simulator() {
   local deadline=$((SECONDS + 80))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
+  if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
+    mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
+    for view in letters emoji search; do
+      [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
+      cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
+    done
+  fi
   python3 - "$report" <<'PYTHON'
 import json
 import sys
@@ -141,6 +148,7 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
 passed = (
     all(report.get(flag) is True for flag in flags)
+    and all(report.get(key) is True for key in ("emojiOpens", "emojiSearchLocal", "emojiInsert", "emojiDelete", "emojiReturn"))
     and report.get("interrupted") is False
     and .95 <= report.get("coverage", 0) <= 1.05
     and abs(report.get("toneHz", 0) - 440) <= 2

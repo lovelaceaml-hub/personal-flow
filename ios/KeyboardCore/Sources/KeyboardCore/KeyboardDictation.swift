@@ -106,7 +106,9 @@ public final class KeyboardDictation {
     }
 
     #if DEBUG
-    enum TestAction { case swipe, undo, insert }
+    enum TestAction { case swipe, undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji }
+    var emojiPanelReady = false
+    var emojiMatchReady = false
     var testAction: TestAction?
 
     init(testing coordinator: DictationCoordinator, target: any KeyboardTextTarget) {

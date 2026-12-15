@@ -22,7 +22,8 @@ let package = Package(
             // enforced where it belongs instead — APPLICATION_EXTENSION_API_ONLY = YES in
             // Config/Keyboard.xcconfig, which Xcode propagates to every package target the
             // extension links.
-            resources: [.copy("Resources/english-swipe-lexicon.tsv"), .copy("Resources/wordfreq-NOTICE.md")]
+            resources: [.copy("Resources/english-swipe-lexicon.tsv"), .copy("Resources/wordfreq-NOTICE.md"),
+                        .copy("Resources/emoji.tsv"), .copy("Resources/Unicode-LICENSE.txt")]
         ),
         .testTarget(name: "KeyboardCoreTests", dependencies: ["KeyboardCore"])
     ]

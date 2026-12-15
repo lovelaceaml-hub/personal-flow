@@ -51,6 +51,17 @@ public enum KeyboardSelfTest {
         }
 
         try? await Task.sleep(for: .milliseconds(350))
+        // The local picker must work even without Full Access or a microphone session.
+        func preview(_ name: String) {
+            guard let container = host.view else { return }
+            let renderer = UIGraphicsImageRenderer(bounds: container.bounds)
+            let image = renderer.image { _ in
+                container.drawHierarchy(in: container.bounds, afterScreenUpdates: true)
+            }
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
+        }
+        preview("letters")
         input.testAction = .swipe
         checks["swipe"] = await waitFor { target.field.text == "Hello" }
         guard checks["swipe"] == true, await record() else { return checks }
@@ -75,6 +86,24 @@ public enum KeyboardSelfTest {
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
         checks["twoResults"] = db.listHistory().filter { $0.state == .delivered }.count == 2
+        let before = target.field.text
+        input.testAction = .openEmoji
+        checks["emojiOpens"] = await waitFor { input.emojiPanelReady }
+        guard checks["emojiOpens"] == true else { return checks }
+        try? await Task.sleep(for: .milliseconds(250))
+        preview("emoji")
+        input.testAction = .searchEmoji
+        checks["emojiSearchLocal"] = await waitFor { input.emojiMatchReady } && target.field.text == before
+        try? await Task.sleep(for: .milliseconds(250))
+        preview("search")
+        input.testAction = .selectEmoji
+        checks["emojiInsert"] = await waitFor { target.field.text == "Hell blue notebook. 👍🏽o" }
+        input.testAction = .deleteEmoji
+        checks["emojiDelete"] = await waitFor { target.field.text == before }
+        input.testAction = .closeEmoji
+        try? await Task.sleep(for: .milliseconds(150))
+        input.testAction = .swipe
+        checks["emojiReturn"] = await waitFor { target.field.text.lowercased().contains("hello") }
         return checks
     }
 

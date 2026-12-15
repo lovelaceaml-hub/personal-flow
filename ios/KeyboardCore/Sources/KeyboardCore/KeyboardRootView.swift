@@ -24,6 +24,7 @@ public protocol KeyboardTextTarget: AnyObject {
 
 public struct KeyboardRootView: View {
     @State private var dictation: KeyboardDictation
+    @State private var showingEmoji = false
     @State private var plane: KeyboardPlane = .letters
     @State private var shift: ShiftState = .oneShot
     @State private var shiftIsAutomatic = true
@@ -79,6 +80,15 @@ public struct KeyboardRootView: View {
                     nextKeyboard: panelKeyboardSwitch
                 )
                 .padding(.horizontal, 6)
+            case .warmIdle where showingEmoji, .failed where showingEmoji:
+                EmojiPanel(
+                    dictation: dictation, needsGlobe: target?.needsGlobeKey == true,
+                    inputController: target as? UIInputViewController,
+                    nextKeyboard: { target?.advanceToNextInputMode() },
+                    onSelect: insertEmoji,
+                    onDelete: performSingleBackspace,
+                    onClose: { setEmojiPanel(false) }
+                )
             default:
                 VStack(spacing: 6) {
                     topFlowBar
@@ -102,6 +112,7 @@ public struct KeyboardRootView: View {
         }
         .onDisappear {
             stopBackspaceRepeat()
+            showingEmoji = false
             swipeResult = nil
             suggestions = nil
             lastSpace = nil
@@ -120,6 +131,7 @@ public struct KeyboardRootView: View {
             }
         }
         .onChange(of: dictation.phase) { _, phase in
+            if phase.isBusy { showingEmoji = false }
             if phase == .recording {
                 levels = Array(repeating: 0.1, count: levels.count)
                 stopBackspaceRepeat()
@@ -140,7 +152,8 @@ public struct KeyboardRootView: View {
                 if case .ready(let result) = dictation.phase {
                     insertSmart(result.text, rawText: result.rawText)
                 }
-            case nil: break
+            case .openEmoji: setEmojiPanel(true)
+            default: break
             }
         }
         #endif
@@ -481,18 +494,23 @@ public struct KeyboardRootView: View {
             }
             .buttonStyle(.plain)
 
-        case .globe:
-            Button {
-                target?.advanceToNextInputMode()
-            } label: {
-                Image(systemName: "globe")
-                    .font(.system(size: 17))
+        case .emoji:
+            Button { setEmojiPanel(true) } label: {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: 20))
                     .frame(width: width, height: height)
                     .background(keyBackground(isSpecial: true, isPressed: false))
                     .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Next keyboard")
+            .disabled(!canUseSwipeResults)
+            .accessibilityLabel("Emoji")
+
+        case .globe:
+            KeyboardGlobe(controller: target as? UIInputViewController,
+                          fallback: { target?.advanceToNextInputMode() })
+                .frame(width: width, height: height)
+                .background(keyBackground(isSpecial: true, isPressed: false))
 
         case .space:
             Text(isTrackpadActive ? "◀  cursor  ▶" : "space")
@@ -568,6 +586,27 @@ public struct KeyboardRootView: View {
     }
 
     // MARK: - Typing Actions
+
+    private func setEmojiPanel(_ visible: Bool) {
+        guard !visible || canUseSwipeResults else { return }
+        stopBackspaceRepeat()
+        endTrackpad()
+        lastSpace = nil
+        swipeResult = nil
+        suggestions = nil
+        clearUndo()
+        plane = .letters
+        showingEmoji = visible
+        if !visible { recomputeAutomaticShift() }
+    }
+
+    private func insertEmoji(_ glyph: String) -> Bool {
+        guard showingEmoji, canUseSwipeResults, let target, target.canInsert else { return false }
+        target.playClick()
+        target.insertText(glyph)
+        shift.consumedByCharacter()
+        return true
+    }
 
     private func tapCharacter(_ ch: String) {
         clearUndo()
@@ -659,6 +698,7 @@ public struct KeyboardRootView: View {
         clearUndo()
         target?.playClick()
         target?.deleteBackward()
+        guard !showingEmoji else { return }
         recomputeAutomaticShift()
         updateSuggestions()
     }
