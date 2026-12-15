@@ -65,13 +65,13 @@ public enum KeyboardSelfTest {
         let priorRecents = UserDefaults.standard.stringArray(forKey: EmojiRecents.key)
         defer { UserDefaults.standard.set(priorRecents, forKey: EmojiRecents.key) }
         input.testAction = .typeLove
-        checks["suggestedHeart"] = await waitFor { input.firstEmojiSuggestion == "❤️" && target.field.text == "Love" }
+        checks["suggestedHeart"] = await waitFor { input.firstEmojiSuggestion == "❤️" && target.field.text == "I love" }
         try? await Task.sleep(for: .milliseconds(150))
         preview("suggestions")
         input.testAction = .chooseHeart
-        checks["keptWord"] = await waitFor { target.field.text == "Love ❤️" }
+        checks["replacedWord"] = await waitFor { target.field.text == "I ❤️" }
         input.testAction = .typeNext
-        checks["spaceAfterEmoji"] = await waitFor { target.field.text == "Love ❤️ a" }
+        checks["spaceAfterEmoji"] = await waitFor { target.field.text == "I ❤️ a" }
         target.field.text = ""
         target.documentRevision += 1
         input.testAction = .clearTest

@@ -169,7 +169,7 @@ public struct KeyboardRootView: View {
                     insertSmart(result.text, rawText: result.rawText)
                 }
             case .typeLove:
-                for letter in "Love" { tapCharacter(String(letter)) }
+                for letter in "I love" { tapCharacter(String(letter)) }
             case .chooseHeart:
                 if let first = suggestedEmoji.first, let document = emojiDocument {
                     acceptEmoji(first.glyph(tone: emojiTone), from: document)
@@ -824,7 +824,7 @@ public struct KeyboardRootView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Insert \(entry.name)")
-        .accessibilityHint("Keeps your typed words")
+        .accessibilityHint("Replaces the matching word or phrase")
     }
 
     private func acceptEmoji(_ glyph: String, from document: KeyboardDocument) {
@@ -834,12 +834,14 @@ public struct KeyboardRootView: View {
         }
         guard let target, target.allowsSwipeTyping, let current = currentDocument,
               emojiDocument == document,
-              let text = EmojiSuggestions.insertion(glyph, from: document, at: current) else { return }
+              let edit = emojiIndex?.replacement(glyph, from: document, at: current,
+                                                 beforeCursor: target.textBeforeCursor) else { return }
         clearUndo()
         lastSpace = nil
         target.playClick()
-        target.insertText(text)
-        spaceAfterEmoji = current.afterInserting(text, revision: target.documentRevision)
+        for _ in edit.trigger { target.deleteBackward() }
+        target.insertText(edit.text)
+        spaceAfterEmoji = edit.text.last == " " ? nil : currentDocument
         EmojiRecents.record(glyph)
         shift.consumedByCharacter()
         recomputeAutomaticShift()

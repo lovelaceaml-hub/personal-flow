@@ -35,14 +35,29 @@ struct EmojiSuggestionTests {
         #expect(index.matches(in: document("cat", after: "!")).first?.id == "🐱")
     }
 
-    @Test func preservesWordsSpacesPunctuationAndRejectsStaleTargets() {
-        for original in ["Love", "Love "] {
-            let d = document(original, after: "!")
-            let addition = EmojiSuggestions.insertion("❤️", from: d, at: d)
-            #expect(original + (addition ?? "") + d.after == "Love ❤️!")
-            #expect(EmojiSuggestions.insertion("❤️", from: d, at: document(original, after: "!", revision: 2)) == nil)
-            #expect(EmojiSuggestions.insertion("❤️", from: d, at: document(original, after: "!", selected: true)) == nil)
+    @Test func replacesOnlyMatchingSuffixAndPreservesSurroundings() throws {
+        for (before, after, glyph, expected) in [
+            ("Love", "", "❤️", "❤️"), ("I love", "!", "❤️", "I ❤️!"),
+            ("Say hello ", "", "👋", "Say 👋 "), ("a red heart", ".", "❤️", "a ❤️."),
+            ("Happy BIRTHDAY ", "", "🎂", "🎂 "), ("I said thank you", "", "🙏🏾", "I said 🙏🏾"),
+            ("I like pizza", " too", "🍕", "I like 🍕 too"), ("(cat", ")", "🐱", "(🐱)")
+        ] {
+            let d = document(before, after: after)
+            let edit = try #require(index.replacement(glyph, from: d, at: d, beforeCursor: before))
+            #expect(String(before.dropLast(edit.trigger.count)) + edit.text + after == expected)
         }
+    }
+
+    @Test func rejectsChangedOrUnrelatedEdits() {
+        let original = document("I love", after: "!")
+        for other in [document("I love", after: "!", revision: 2), document("I love", after: "!", selected: true),
+                      document("I love", after: "?"), document("I loved", after: "!")] {
+            #expect(index.replacement("❤️", from: original, at: other, beforeCursor: other.before) == nil)
+        }
+        for stale in ["I loveable", "above", "glove", "@love"] {
+            #expect(index.replacement("❤️", from: original, at: original, beforeCursor: stale) == nil)
+        }
+        #expect(index.replacement("🍕", from: original, at: original, beforeCursor: original.before) == nil)
     }
 
     @Test func recordsOnlySelectedGlyphAndUsesSameRecentsAsPicker() throws {

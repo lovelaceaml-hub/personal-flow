@@ -61,14 +61,24 @@ struct EmojiSuggestions: Sendable {
         index = terms
     }
 
+    private struct Match {
+        let trigger: String
+        let ids: [Int]
+    }
+
     func matches(in document: KeyboardDocument) -> [EmojiEntry] {
-        guard !document.hasSelection, !document.before.isEmpty else { return [] }
-        if let next = document.after.first, !next.isWhitespace && !".,!?;:)]}\"”".contains(next) { return [] }
+        guard let match = match(in: document) else { return [] }
+        return match.ids.prefix(3).map { entries[$0] }
+    }
+
+    private func match(in document: KeyboardDocument) -> Match? {
+        guard !document.hasSelection, !document.before.isEmpty else { return nil }
+        if let next = document.after.first, !next.isWhitespace && !".,!?;:)]}\"”".contains(next) { return nil }
         var text = document.before[...]
         if text.last == " " { text = text.dropLast() }
-        guard text.last?.isLetter == true else { return [] }
+        guard text.last?.isLetter == true else { return nil }
         var phrase = ""
-        var best: [Int] = []
+        var best: Match?
         for _ in 0..<3 {
             let letters = text.reversed().prefix(while: { $0.isLetter })
             guard !letters.isEmpty else { break }
@@ -76,15 +86,29 @@ struct EmojiSuggestions: Sendable {
             if let last = text.last, !last.isWhitespace && !"([{\"“".contains(last) { break }
             let word = String(letters.reversed()).lowercased()
             phrase = phrase.isEmpty ? word : word + " " + phrase
-            if let ids = index[phrase] { best = ids }
+            if let ids = index[phrase] {
+                best = Match(trigger: String(document.before[text.endIndex...]), ids: ids)
+            }
             guard text.last == " " else { break }
             text = text.dropLast()
         }
-        return best.prefix(3).map { entries[$0] }
+        return best
     }
 
-    static func insertion(_ glyph: String, from original: KeyboardDocument, at current: KeyboardDocument) -> String? {
-        guard original.matches(current), !glyph.isEmpty else { return nil }
-        return current.before.last == " " ? glyph : " " + glyph
+    struct Replacement: Equatable {
+        let trigger: String
+        let text: String
+    }
+
+    /// Recheck the original field, cursor, exact suffix and offered glyph before any deletion.
+    func replacement(_ glyph: String, from original: KeyboardDocument, at current: KeyboardDocument,
+                     beforeCursor: String?) -> Replacement? {
+        guard original.matches(current), let match = match(in: current),
+              match.ids.prefix(3).contains(where: { entries[$0].id == glyph || entries[$0].variants.contains(glyph) }),
+              let beforeCursor, beforeCursor.hasSuffix(match.trigger) else { return nil }
+        // The document snapshot is bounded. A longer host context can reveal a cut-off word.
+        if let preceding = beforeCursor.dropLast(match.trigger.count).last,
+           !preceding.isWhitespace && !"([{\"“".contains(preceding) { return nil }
+        return Replacement(trigger: match.trigger, text: glyph + (match.trigger.last == " " ? " " : ""))
     }
 }
