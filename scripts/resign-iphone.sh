@@ -8,8 +8,8 @@ STATUS_FILE="$STATUS_DIR/iphone-signing-status.json"
 DERIVED="${PF_IOS_DERIVED_DATA:-/tmp/pf-ios-device}"
 MODE="${1:---auto}"
 case "$MODE" in
-  --auto|--force) ;;
-  *) echo "Usage: $0 [--auto | --force]" >&2; exit 2 ;;
+  --auto|--force|--build-only) ;;
+  *) echo "Usage: $0 [--auto | --force | --build-only]" >&2; exit 2 ;;
 esac
 
 umask 077
@@ -86,26 +86,29 @@ elif len(eligible) > 1:
     sys.exit("More than one iPhone is paired. Set PF_IOS_DEVICE to the intended phone’s identifier.")
 PY
 )"
-if [ -z "$DEVICE_ID" ]; then
+# Test only the selected phone. A disconnected phone can have a stale wired label.
+if [ "$MODE" != "--build-only" ] && { [ -z "$DEVICE_ID" ] ||
+    ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id com.anthony.personalflow \
+        --timeout 15 > /dev/null 2>&1; }; then
   echo "The paired iPhone is unreachable over Wi-Fi or USB." >&2
   if [ "$MODE" = "--auto" ]; then
     if [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -lt 48 ]; then
       osascript -e 'display notification "Unlock your iPhone on Wi-Fi or plug it in to refresh Personal Flow." with title "Personal Flow iPhone Signing"' >/dev/null 2>&1 || true
     fi
-    exit 0
+    if [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -gt 0 ]; then exit 0; fi
   fi
   exit 1
 fi
 
 echo "Building and signing Personal Flow..."
 if ! xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
-  -configuration Debug -destination "id=$DEVICE_ID" -derivedDataPath "$DERIVED" \
+  -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
   -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
-  tail -60 "$XCODE_LOG" >&2
+  echo "Personal Flow release build failed. Check signing and provisioning in Xcode." >&2
   exit 1
 fi
 
-APP="$DERIVED/Build/Products/Debug-iphoneos/Personal Flow.app"
+APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
 codesign --verify --deep --strict "$APP"
 
 EXPIRES_AT="$(python3 - "$APP" "$ROOT" <<'PY'
@@ -145,20 +148,66 @@ print(min(expires_at).strftime("%Y-%m-%dT%H:%M:%SZ"))
 PY
 )"
 
-xcrun devicectl device install app --timeout 90 --device "$DEVICE_ID" "$APP"
-python3 - "$STATUS_FILE" "$DEVICE_ID" "$EXPIRES_AT" <<'PY'
+if [ "$MODE" = "--build-only" ]; then
+  echo "Signed release verified. Earliest profile expiry: $EXPIRES_AT."
+  exit 0
+fi
+
+# Reinstalling a cached profile does not renew it. Leave the last verified date
+# intact, report failure to the scheduled job and retry on the next check.
+if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ]; then
+  if ! python3 - "$STATUS_FILE" "$EXPIRES_AT" <<'PY'
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+old = json.loads(Path(sys.argv[1]).read_text())["expires_at"]
+def parse(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+sys.exit(0 if parse(sys.argv[2]) > parse(old) else 1)
+PY
+  then
+    echo "Xcode did not extend the profile. No reinstall performed. Next check will retry." >&2
+    if [ "$REMAINING_HOURS" -lt 24 ]; then
+      osascript -e 'display notification "Signing did not extend. Keep your iPhone connected for the next check." with title "Personal Flow iPhone Signing"' >/dev/null 2>&1 || true
+    fi
+    exit 1
+  fi
+fi
+
+if ! xcrun devicectl device install app --timeout 90 --device "$DEVICE_ID" "$APP" >"$XCODE_LOG" 2>&1; then
+  echo "Installation failed. Unlock the paired iPhone and check its connection." >&2
+  exit 1
+fi
+if ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id com.anthony.personalflow \
+    --timeout 20 --json-output "$DEV_JSON" >"$XCODE_LOG" 2>&1; then
+  echo "The iPhone did not confirm the installation. Signing status was not updated." >&2
+  exit 1
+fi
+python3 - "$STATUS_FILE" "$DEVICE_ID" "$EXPIRES_AT" "$DEV_JSON" "$APP" <<'PY'
 import json
 import os
+import plistlib
 import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 target = Path(sys.argv[1])
+info = plistlib.loads((Path(sys.argv[5]) / "Info.plist").read_bytes())
+apps = json.loads(Path(sys.argv[4]).read_text())["result"]["apps"]
+if not any(app.get("bundleIdentifier") == info["CFBundleIdentifier"]
+           and app.get("bundleVersion") == info["CFBundleVersion"]
+           and app.get("version") == info["CFBundleShortVersionString"] for app in apps):
+    sys.exit("Installed version did not match. Signing status was not updated.")
+print(f'Verified Personal Flow {info["CFBundleShortVersionString"]} build {info["CFBundleVersion"]} on the iPhone.')
 with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as output:
     json.dump({
         "device_id": sys.argv[2],
         "expires_at": sys.argv[3],
+        "build": info["CFBundleVersion"],
+        "version": info["CFBundleShortVersionString"],
         "refreshed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }, output)
     output.write("\n")

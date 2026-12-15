@@ -22,13 +22,22 @@ if [ -z "${IDENTITY:-}" ]; then
   echo "ERROR: no 'Apple Development' signing identity found."
   exit 1
 fi
-echo "Signing identity: $IDENTITY"
 
 cd "$APP_SOURCE"
-SDKROOT="$(xcrun --show-sdk-path)" pf_swift mac-release build -c release --product "$EXECUTABLE"
+if [ -n "${PF_MAC_EXECUTABLE:-}" ]; then
+  # Only use the private release run after checking its logged digest.
+  if [ -z "${PF_MAC_SHA256:-}" ] || [ "$(shasum -a 256 "$PF_MAC_EXECUTABLE" | awk '{print $1}')" != "$PF_MAC_SHA256" ]; then
+    echo "Release executable checksum mismatch." >&2
+    exit 1
+  fi
+  BINARY="$PF_MAC_EXECUTABLE"
+else
+  SDKROOT="$(xcrun --show-sdk-path)" pf_swift mac-release build -c release --product "$EXECUTABLE"
+  BINARY="$SCRATCH/release/$EXECUTABLE"
+fi
 
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
-cp "$SCRATCH/release/$EXECUTABLE" "$STAGE/Contents/MacOS/$APP_NAME"
+install -m 755 "$BINARY" "$STAGE/Contents/MacOS/$APP_NAME"
 
 cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -72,14 +81,35 @@ if [ "$MODE" = "--build-only" ]; then
   exit 0
 fi
 
+DEST="/Applications/$APP_NAME.app"
+# Stage on the destination volume. Do not remove the working copy until its
+# replacement is complete, signed and ready to launch.
+SWAP="$(mktemp -d "/Applications/.personal-flow-install.XXXXXX")"
+ditto "$STAGE" "$SWAP/new.app"
+codesign --verify --deep --strict "$SWAP/new.app"
 if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
   pkill -x "$APP_NAME" || true
-  sleep 1
+  for _ in {1..30}; do
+    pgrep -x "$APP_NAME" >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+  if pgrep -x "$APP_NAME" >/dev/null 2>&1; then
+    echo "Personal Flow is still running. Installation cancelled." >&2
+    exit 1
+  fi
 fi
-
-DEST="/Applications/$APP_NAME.app"
-rm -rf "$DEST"
-ditto "$STAGE" "$DEST"
+if [ -d "$DEST" ]; then mv "$DEST" "$SWAP/previous.app"; fi
+restore_previous() {
+  if [ -d "$DEST" ]; then mv "$DEST" "$SWAP/failed.app"; fi
+  if [ -d "$SWAP/previous.app" ]; then
+    mv "$SWAP/previous.app" "$DEST"
+    open "$DEST"
+  fi
+  echo "The replacement did not launch. Check the signed build." >&2
+  exit 1
+}
+mv "$SWAP/new.app" "$DEST" || restore_previous
+codesign --verify --deep --strict "$DEST" || restore_previous
 echo "Installed: $DEST"
 
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
@@ -87,6 +117,11 @@ if [ -x "$LSREGISTER" ]; then
   "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true
 fi
 
-codesign -d -r- "$DEST" 2>&1 | tail -1
-open "$DEST"
+open "$DEST" || restore_previous
+sleep 2
+pgrep -x "$APP_NAME" > /dev/null || restore_previous
 echo "Launched $DEST"
+if [ -d "$SWAP/previous.app" ]; then
+  mv "$SWAP/previous.app" "$STAGE_DIR/previous.app"
+fi
+rmdir "$SWAP"

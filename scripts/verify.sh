@@ -47,6 +47,10 @@ case "$?" in
   *) bad "credential scan failed to run" ;;
 esac
 
+for script in scripts/build-macapp.sh scripts/resign-iphone.sh scripts/swift-scratch.sh; do
+  bash -n "$script" && ok "shell syntax: $script" || bad "shell syntax: $script"
+done
+
 # 2. Swift unit test suites across shared contracts, Mac app, KeyboardCore, and AppCore.
 for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
   name="$(basename "$pkg")"
