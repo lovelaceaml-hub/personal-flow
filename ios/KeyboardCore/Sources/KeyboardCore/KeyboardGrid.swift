@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// One geometry for the key faces, button hit areas, VoiceOver and swipe recognizer.
