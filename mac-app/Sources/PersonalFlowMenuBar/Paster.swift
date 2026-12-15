@@ -35,7 +35,9 @@ final class Paster {
         if let code = decision.errorCode {
             FlowLog.failure("paste.blocked", code: code, requestID: requestID)
         }
-        put(text: text, requestID: requestID, paste: decision.shouldPaste)
+        if !put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
+            return PasteDecision(action: .copyOnly(.secureInputActive), frontmostAppChanged: decision.frontmostAppChanged)
+        }
         return decision
     }
 
@@ -77,14 +79,17 @@ final class Paster {
                 FlowLog.event("command.replace_blocked_no_frontmost", requestID: requestID)
             }
         }
-        put(text: text, requestID: requestID, paste: action == .replace)
+        if !put(text: text, requestID: requestID, paste: action == .replace), action == .replace {
+            return .copyOnly(.secureInputActive)
+        }
         return action
     }
 
     /// Write our text to the pasteboard and, when allowed, synthesise ⌘V — then hand the
     /// old clipboard back. The single implementation both paths go through, so the
     /// snapshot-carrying and change-count rules cannot diverge between them.
-    private func put(text: String, requestID: UUID, paste: Bool) {
+    @discardableResult
+    private func put(text: String, requestID: UUID, paste: Bool) -> Bool {
         let pasteboard = NSPasteboard.general
 
         // A restore may still be pending from the delivery before this one — the "two
@@ -93,8 +98,11 @@ final class Paster {
         // the clipboard as if it were his. Carry the older snapshot forward instead; it is
         // the real clipboard. Only do so if nothing else has touched the pasteboard since
         // we wrote, otherwise his newer copy wins as usual.
-        let saved: PasteboardSnapshot
-        if let pending = pendingSaved, pendingChangeCount == pasteboard.changeCount {
+        let saved: PasteboardSnapshot?
+        if !paste || IsSecureEventInputEnabled() {
+            // Copy-only never restores. Avoid reading the previous clipboard unnecessarily.
+            saved = nil
+        } else if let pending = pendingSaved, pendingChangeCount == pasteboard.changeCount {
             saved = pending
         } else {
             saved = snapshot(pasteboard)
@@ -106,14 +114,23 @@ final class Paster {
         pasteboard.setString(text, forType: .string)
         let changeCountAfterOurWrite = pasteboard.changeCount
 
+        if saved != nil { recordPasteTarget(text: text, requestID: requestID) }
+        // Clipboard providers and Accessibility may take time. Recheck after both operations,
+        // including the deferred second half of Backtrack.
+        let canPaste = saved != nil && !IsSecureEventInputEnabled()
+        if canPaste {
+            synthesizeCommandV()
+        } else if paste {
+            FlowLog.failure("paste.blocked", code: .secureInputActive, requestID: requestID)
+        }
         FlowLog.paste(
-            paste ? "paste.delivered" : "paste.copy_only",
+            canPaste ? "paste.delivered" : "paste.copy_only",
             requestID: requestID,
             bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
             characters: text.count
         )
 
-        guard paste else {
+        guard canPaste, let saved else {
             // The text is safely on the clipboard and the caller tells him so. Nothing is
             // restored — replacing the clipboard now would take away the only copy of what
             // he just said. Any older debt is dropped for the same reason.
@@ -121,11 +138,9 @@ final class Paster {
             pendingChangeCount = nil
             lastPaste = nil
             lastPasteElement = nil
-            return
+            return false
         }
 
-        recordPasteTarget(text: text, requestID: requestID)
-        synthesizeCommandV()
         pendingSaved = saved
         pendingChangeCount = changeCountAfterOurWrite
 
@@ -136,6 +151,7 @@ final class Paster {
             guard let self, self.restoreGeneration == generation else { return }  // superseded
             self.restore(saved, changeCountAfterOurWrite: changeCountAfterOurWrite, requestID: requestID)
         }
+        return true
     }
 
     /// Settle any restore that is still pending, right now, instead of at its deadline.

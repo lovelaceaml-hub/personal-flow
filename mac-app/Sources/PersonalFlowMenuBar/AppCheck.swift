@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import os
 import PersonalFlowContracts
+import PersonalFlowCore
 
 /// Explicit diagnostics for the signed executable. No hotkeys, user database or clipboard.
 @MainActor
@@ -10,7 +11,7 @@ enum AppCheck: String {
     case dictation = "--check-dictation"
 
     enum Failure: String, Error {
-        case storage, section, reopen, configuration, audio, transcription, streaming, polish
+        case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish
     }
 
     func run() async throws {
@@ -58,6 +59,29 @@ enum AppCheck: String {
         guard hub.window?.isVisible == true, model.notes.isEmpty, model.vocabulary.isEmpty,
               model.snippets.isEmpty else { throw Failure.reopen }
         print("Hub passed editing, persistence, deletion and reopen.")
+        try checkPasteboard()
+    }
+
+    /// Verify a real text view can receive the text and the prior clipboard can be restored.
+    /// This board is private to the check. No keystrokes are posted to other apps.
+    private func checkPasteboard() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 80))
+        field.isRichText = false
+        board.clearContents()
+        guard board.setString("Original", forType: .string) else { throw Failure.paste }
+        let original = PasteboardIO.snapshot(board)
+        board.clearContents()
+        let phrase = "The blue notebook is on the table."
+        guard board.setString(phrase, forType: .string) else { throw Failure.paste }
+        let written = board.changeCount
+        guard field.readSelection(from: board, type: .string), field.string == phrase,
+              ClipboardRestorePolicy.decideRestore(saved: original, changeCountAfterOurWrite: written,
+                                                    changeCountNow: board.changeCount) == .restore,
+              PasteboardIO.write(original, to: board) == 1,
+              board.string(forType: .string) == "Original" else { throw Failure.paste }
+        print("Private text field insertion and clipboard restoration passed.")
     }
 
     // Only this explicit mode sends synthetic audio to the user's configured providers.

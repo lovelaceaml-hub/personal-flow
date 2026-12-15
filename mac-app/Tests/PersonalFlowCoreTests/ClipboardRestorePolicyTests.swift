@@ -14,6 +14,16 @@ private func snapshot(changeCount: Int, types: [String] = ["public.utf8-plain-te
 
 @Suite("Paste decision")
 struct PasteDecisionTests {
+    @Test("A secure field never causes later dictations to stay in copy-only mode")
+    func resumesWhenSecureInputClears() {
+        let actions = [true, false, true].map { secure in
+            ClipboardRestorePolicy.decidePaste(secureInputActive: secure,
+                                               frontmostBundleID: "test.editor",
+                                               bundleIDAtCaptureStart: "test.editor").action
+        }
+        #expect(actions == [.copyOnly(.secureInputActive), .paste, .copyOnly(.secureInputActive)])
+    }
+
 
     @Test("normal case: paste into the frontmost app")
     func pastesNormally() {

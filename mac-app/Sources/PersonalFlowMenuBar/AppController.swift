@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import PersonalFlowContracts
 import PersonalFlowCore
 
@@ -40,6 +41,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var captureContext = FieldContext()
     private var captureSaveToNotes = false
     private var captureStartBundleID: String?
+    private var lastMeterSecond = -1
+    private var cachedToneName = "Smart Auto"
     private var cachedMicRouteName = "Default Microphone"
     private var commandBundleID: String?
     private var commandStartTime: Date?
@@ -330,10 +333,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let decision = paster.deliver(text: text, requestID: requestID, startedInBundleID: captureStartBundleID)
                 if case .copyOnly(let reason) = decision.action {
                     let msg = reason == .secureInputActive
-                        ? "Secure input active — copied to clipboard."
+                        ? "Secure Input is on. Copied for manual paste."
                         : "Copied to clipboard."
                     notifier.show(msg)
-                    pill.showToast(msg, isError: reason == .secureInputActive)
+                    pill.showToast(msg, isError: reason == .secureInputActive, duration: 4)
                 } else {
                     soundCues.play(.pasted)
                     pill.hide()
@@ -382,6 +385,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         captureStartTime = Date()
         recordedDurationMS = 0
         cachedMicRouteName = recorder.currentRouteName
+        refreshCaptureTone()
         pill.updateLiveTranscript("")
 
         let streamer = coordinator.startStreamingSession(context: captureContext) { [weak self] partial in
@@ -559,7 +563,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if case .copyOnly(let refusal) = outcome {
                 let msg: String
                 switch refusal {
-                case .secureInputActive: msg = "Secure input active — copied rewrite to clipboard."
+                case .secureInputActive: msg = "Secure Input is on. Rewrite copied for manual paste."
                 case .applicationChanged: msg = "App changed — copied rewrite to clipboard."
                 case .selectionChanged: msg = "Selection could not be verified. Rewrite copied to clipboard."
                 case .noFrontmostApplication: msg = "Copied rewrite to clipboard."
@@ -691,12 +695,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func startPillMeter(isCommand: Bool) {
         pillMeterTimer?.invalidate()
+        lastMeterSecond = -1
         pillMeterTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
+                guard let self, self.pillMeterTimer != nil, self.recorder.isRecording else { return }
                 self.pill.pushLevel(self.recorder.currentLevel)
+                // The waveform runs at 60 ms. Labels and elapsed time only change once a second.
+                guard let start = isCommand ? self.commandStartTime : self.captureStartTime else { return }
+                let elapsed = Int(Date().timeIntervalSince(start))
+                guard elapsed != self.lastMeterSecond else { return }
+                self.lastMeterSecond = elapsed
                 if isCommand {
-                    let elapsed = Int(Date().timeIntervalSince(self.commandStartTime ?? Date()))
+                    guard case .recording = self.commandMachine.state else { return }
                     self.pill.showCommandRecording(
                         appLabel: NSWorkspace.shared.frontmostApplication?.localizedName ?? "",
                         selectionPreview: self.commandSelectionPreview,
@@ -714,14 +724,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pillMeterTimer = nil
     }
 
+    private func refreshCaptureTone() {
+        cachedToneName = database.resolveTone(
+            forBundleID: captureContext.bundleID, overrideToneID: manualToneOverrideID
+        )?.name ?? "Smart Auto"
+    }
+
     private func updateRecordingPill(isHandsFree: Bool) {
         let elapsed = Int(Date().timeIntervalSince(captureStartTime ?? Date()))
-        let toneName = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: manualToneOverrideID)?.name ?? "Smart Auto"
+        let copying = !captureSaveToNotes && captureContext.isEditableField && IsSecureEventInputEnabled()
         pill.showRecording(
             isHandsFree: isHandsFree,
             appLabel: captureContext.appName,
-            toneName: toneName,
-            micName: cachedMicRouteName,
+            toneName: cachedToneName,
+            micName: copying ? "Secure Input is on. Clipboard only." : cachedMicRouteName,
             elapsedSeconds: elapsed,
             maxSeconds: Int(machine.timing.maxRecordingSeconds)
         )
@@ -798,6 +814,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let openItem = NSMenuItem(title: "Open Personal Flow…", action: #selector(openHubWindow), keyEquivalent: "o")
         openItem.target = self
         menu.addItem(openItem)
+        if IsSecureEventInputEnabled() {
+            let warning = NSMenuItem(title: "Secure Input is on. Dictations will be copied.", action: nil, keyEquivalent: "")
+            warning.isEnabled = false
+            menu.addItem(warning)
+        }
 
         let noteItem = NSMenuItem(title: "Record Quick Note", action: #selector(recordQuickNoteMenu), keyEquivalent: "n")
         noteItem.target = self
@@ -890,6 +911,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectToneOverride(_ sender: NSMenuItem) {
         let id = sender.representedObject as? String ?? ""
         manualToneOverrideID = id.isEmpty ? nil : id
+        if case .recording = machine.state { refreshCaptureTone() }
         refreshStatusIcon()
     }
 
