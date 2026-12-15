@@ -602,7 +602,7 @@ public struct KeyboardRootView: View {
                     SwipeTouchSurface(grid: grid, canTrack: {
                         canUseSwipeResults && target?.canInsert == true
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
-                    }, onStart: { currentDocument }, onTap: { letter in
+                    }, onStart: { swipeStartDocument }, onTap: { letter in
                         tapCharacter(shift == .off ? letter : letter.uppercased())
                     }, onSwipe: { points, document in
                         finishSwipe(points, grid: grid, document: document)
@@ -1072,9 +1072,21 @@ public struct KeyboardRootView: View {
                                 hasSelection: target.hasSelection)
     }
 
+    private var swipeStartDocument: KeyboardDocument? {
+        guard let current = currentDocument, !current.hasSelection else { return nil }
+        // The proxy can still show the text from before our last insertion
+        // when the next swipe starts. Require its exact projected result at lift.
+        if let previous = swipeResult, !previous.insertion.isEmpty,
+           previous.document.revision == current.revision,
+           previous.original.sameInsertionPoint(as: current) {
+            return previous.document
+        }
+        return current
+    }
+
     private func finishSwipe(_ points: [CGPoint], grid: KeyboardGrid, document: KeyboardDocument) {
         guard canUseSwipeResults, target?.allowsSwipeTyping == true,
-              let current = currentDocument, document.matches(current) else { return }
+              let current = currentDocument, document.sameInsertionPoint(as: current) else { return }
         func normalize(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x / grid.pitch.width, y: point.y / grid.pitch.height)
         }

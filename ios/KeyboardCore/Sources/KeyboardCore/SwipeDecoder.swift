@@ -69,13 +69,14 @@ struct SwipeDecoder: Sendable {
         let likely = context.map { $0.lowercased() }
         let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
         let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
-        var ranked: [Candidate] = []
+        var ranked: [(entry: Entry, pathCost: Double, score: Double)] = []
         // One scratch buffer per gesture, not a route, distance table and 21 points per word.
         var distances = Array(repeating: 0.0, count: Self.maxKeys)
         for first in starts {
             for last in ends {
                 let bucket = first * 26 + last
-                let endpointCost = 0.30 * (Self.distance(start, centers[first]) + Self.distance(end, centers[last]))
+                let endpointDistance = Self.distance(start, centers[first]) + Self.distance(end, centers[last])
+                let endpointCost = 0.30 * endpointDistance
                 for group in [personal?.entries[bucket], entries[bucket]] {
                     guard let group else { continue }
                     for entry in group {
@@ -106,31 +107,81 @@ struct SwipeDecoder: Sendable {
                         }
                         guard shape <= limit else { continue }
                         shape += Self.distance(gesture.points[Self.steps], centers[last])
-                        let cost = shape / Double(gesture.points.count) + endpointCost + 0.26 * lengthRatio
+                        let pathCost = shape / Double(gesture.points.count) + 0.26 * lengthRatio
+                        let cost = pathCost + endpointCost
                         // This is the acceptance boundary. Once a path matches, a close
                         // runner-up should be a correction option, not a dropped word.
                         guard cost < 1.12 else { continue }
                         // Context only breaks close calls. A predicted word must
                         // still pass the same geometric filters as any other word.
                         let boost = likely.contains(entry.word) ? 0.09 : 0.0
-                        let score = cost - 0.065 * (entry.frequency - 4) - boost
-                        ranked.append(Candidate(word: entry.word, score: score))
+                        let score = cost + 0.10 * endpointDistance - 0.065 * (entry.frequency - 4) - boost
+                        ranked.append((entry, pathCost, score))
                     }
                 }
             }
         }
 
+        // A thumb often rounds corners. Compare both paths for the strongest
+        // matches only, keeping the geometric filter and the work per lift bounded.
         ranked.sort {
+            if $0.score == $1.score { return $0.entry.word < $1.entry.word }
+            return $0.score < $1.score
+        }
+        var curve: [CGPoint] = []
+        var finalists: [Candidate] = []
+        for match in ranked.prefix(8) {
+            var score = match.score
+            if match.entry.keys.count > 2 {
+                Self.roundCorners(match.entry.keys, centers: centers, into: &curve)
+                if let rounded = Self.sample(curve) {
+                    var shape = 0.0
+                    for i in gesture.points.indices {
+                        shape += Self.distance(gesture.points[i], rounded.points[i])
+                    }
+                    let cost = shape / Double(gesture.points.count)
+                        + 0.26 * abs(log(gesture.length / rounded.length))
+                    score += min(0, cost - match.pathCost)
+                }
+            }
+            finalists.append(Candidate(word: match.entry.word, score: score))
+        }
+        finalists.sort {
             if $0.score == $1.score { return $0.word < $1.word }
             return $0.score < $1.score
         }
         var seen: Set<String> = []
         var unique: [Candidate] = []
-        for candidate in ranked where seen.insert(candidate.word.lowercased()).inserted {
+        for candidate in finalists where seen.insert(candidate.word.lowercased()).inserted {
             unique.append(candidate)
             if unique.count == 3 { break }
         }
         return unique
+    }
+
+    /// Cut each turn by at most 0.55 key spacings and follow a quadratic arc around it.
+    private static func roundCorners(_ keys: [UInt8], centers: [CGPoint], into path: inout [CGPoint]) {
+        func center(_ i: Int) -> CGPoint { centers[Int(keys[i])] }
+        func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+            CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        }
+        path.removeAll(keepingCapacity: true)
+        path.append(center(0))
+        for i in 1..<(keys.count - 1) {
+            let middle = center(i)
+            func toward(_ neighbor: CGPoint) -> CGPoint {
+                lerp(middle, neighbor, min(0.30, 0.55 / distance(middle, neighbor)))
+            }
+            let a = toward(center(i - 1))
+            let b = toward(center(i + 1))
+            path.append(a)
+            for step in 1...3 {
+                let t = CGFloat(step) / 4
+                path.append(lerp(lerp(a, middle, t), lerp(middle, b, t), t))
+            }
+            path.append(b)
+        }
+        path.append(center(keys.count - 1))
     }
 
     private static func distance(_ a: CGPoint, _ b: CGPoint) -> Double {

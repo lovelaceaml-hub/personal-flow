@@ -22,6 +22,16 @@ struct KeyboardDocumentTests {
         #expect(!original.matches(snapshot(selected: true)))
     }
 
+    @Test func liveSwipeAcceptsOnlyARefreshOfTheSameInsertionPoint() {
+        let original = snapshot()
+        #expect(original.sameInsertionPoint(as: snapshot(revision: 2)))
+        #expect(!original.sameInsertionPoint(as: snapshot(id: UUID(), revision: 2)))
+        #expect(!original.sameInsertionPoint(as: snapshot(revision: 2, before: "please")))
+        #expect(!original.sameInsertionPoint(as: snapshot(revision: 2, after: "!")))
+        #expect(!original.sameInsertionPoint(as: snapshot(revision: 2, selected: true)))
+        #expect(!snapshot(selected: true).sameInsertionPoint(as: snapshot()))
+    }
+
     @Test func deferredEditsRejectMovementToAnIdenticalContext() {
         let original = snapshot()
         #expect(!original.matches(snapshot(revision: 2)))

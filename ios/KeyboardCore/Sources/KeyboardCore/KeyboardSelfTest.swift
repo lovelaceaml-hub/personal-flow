@@ -155,6 +155,22 @@ public enum KeyboardSelfTest {
         checks["manualSwipe"] = await waitFor { target.field.text == expected + " help world" } && held
         input.testAction = .autoSwipe
         try? await Task.sleep(for: .milliseconds(120))
+        // Some hosts acknowledge the prior edit after the next touch begins.
+        // Reproduce a lagging proxy, then a revision-only host refresh.
+        let afterManual = expected + " help world"
+        target.laggingBefore = expected + " help"
+        let caughtUp = replaySwipe("thank", in: host.view, beforeLift: {
+            target.laggingBefore = nil
+            target.documentRevision += 1
+            input.hostFieldDidChange()
+        })
+        checks["delayedSwipeContext"] = caughtUp && target.field.text == afterManual + " thank"
+        try? await Task.sleep(for: .milliseconds(45))
+        let refreshed = replaySwipe("you", in: host.view, beforeLift: {
+            target.documentRevision += 1
+            input.hostFieldDidChange()
+        })
+        checks["refreshedSwipe"] = refreshed && target.field.text == afterManual + " thank you"
         let unchanged = target.field.text
         _ = replaySwipe("hello", in: host.view, beforeLift: { target.moveCursor(by: -1) })
         checks["staleSwipeRejected"] = target.field.text == unchanged
@@ -257,7 +273,10 @@ public enum KeyboardSelfTest {
         let returnKeyLabel = "return"
         var canInsert: Bool { field.window != nil }
         var hasSelection: Bool { field.selectedRange.length > 0 }
-        var textBeforeCursor: String? { (field.text as NSString).substring(to: field.selectedRange.location) }
+        var laggingBefore: String?
+        var textBeforeCursor: String? {
+            laggingBefore ?? (field.text as NSString).substring(to: field.selectedRange.location)
+        }
         var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
 
         func insertText(_ text: String) {

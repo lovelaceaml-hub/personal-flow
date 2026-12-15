@@ -162,6 +162,7 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "keyboardGrid", "digits", "selectionSpace", "literalPeriod", "suggestedHeart", "replacedWord", "spaceAfterEmoji", "swipeEmoji",
          "predictionInput", "predictionInsert", "autocorrectionOffSwipe", "letterHitTesting",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
+         "delayedSwipeContext", "refreshedSwipe",
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")
 passed = (
     all(report.get(flag) is True for flag in flags)

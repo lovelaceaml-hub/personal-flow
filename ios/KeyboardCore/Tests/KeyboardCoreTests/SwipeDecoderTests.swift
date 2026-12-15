@@ -94,6 +94,18 @@ struct SwipeDecoderTests {
         #expect(unrelated.first?.word == "hello")
     }
 
+    @Test func roundedTurnsDistinguishLeftFromLet() {
+        let trace: [CGPoint] = [
+            .init(x: 8.63, y: 0.99), .init(x: 2.58, y: 0.16), .init(x: 2.37, y: 0.15),
+            .init(x: 2.28, y: 0.17), .init(x: 2.30, y: 0.23), .init(x: 2.45, y: 0.33),
+            .init(x: 3.16, y: 0.75), .init(x: 3.35, y: 0.84), .init(x: 3.51, y: 0.87),
+            .init(x: 3.63, y: 0.84), .init(x: 3.72, y: 0.75), .init(x: 4.09, y: 0.11)
+        ]
+        let result = SwipeDecoder.english.candidates(for: trace, centers: centers)
+        #expect(result.first?.word == "left")
+        #expect(result.dropFirst().contains { $0.word == "let" })
+    }
+
     @Test func curvedSwipesWithThumbOffsetsStillOfferTheRightWord() {
         for word in ["hello", "love", "message", "keyboard", "thanks", "please", "tomorrow"] {
             let points = path(word, offset: 0.25)

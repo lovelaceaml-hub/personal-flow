@@ -19,8 +19,15 @@ struct KeyboardDocument: Equatable {
     }
 
     func matches(_ current: KeyboardDocument) -> Bool {
-        id == current.id && revision == current.revision && before == current.before
-            && after == current.after && !hasSelection && !current.hasSelection
+        revision == current.revision && sameInsertionPoint(as: current)
+    }
+
+    /// A live swipe, like a tap, only inserts. A host refresh can change the
+    /// revision between touch-down and lift without changing the cursor context.
+    /// Deferred actions and replacements must still use matches(_:).
+    func sameInsertionPoint(as current: KeyboardDocument) -> Bool {
+        id == current.id && before == current.before && after == current.after
+            && !hasSelection && !current.hasSelection
     }
 
     func afterInserting(_ text: String, revision: Int) -> KeyboardDocument {
