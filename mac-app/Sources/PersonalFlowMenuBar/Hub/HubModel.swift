@@ -33,6 +33,12 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var stats = DictationStats()
     var history: [HistoryItem] = []
     var notes: [QuickNote] = []
+    struct NoteDraft {
+        let original: QuickNote
+        var edited: QuickNote
+    }
+    // Unsaved edits survive switching Hub sections and filtering the note list.
+    var noteDrafts: [String: NoteDraft] = [:]
     var vocabulary: [VocabEntry] = []
     var snippets: [SnippetEntry] = []
     var tones: [ToneProfile] = []
@@ -302,19 +308,32 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     }
 
     @discardableResult
-    func saveNote(_ note: QuickNote) -> Bool {
-        var copy = note
-        copy.updatedAt = Date()
-        return persist { db in
-            try db.upsertNote(copy)
+    func createNote(_ note: QuickNote) -> Bool {
+        persist { db in
+            try db.upsertNote(note)
             notes = db.listNotes()
         }
     }
 
-    func deleteNote(_ note: QuickNote) {
-        var copy = note
-        copy.deletedAt = Date()
-        saveNote(copy)
+    enum NoteResult: Equatable { case saved, conflict, failed }
+
+    @discardableResult
+    func commitNote(_ draft: NoteDraft, delete: Bool = false) -> NoteResult {
+        let db = coordinator.database
+        var copy = delete ? draft.original : draft.edited
+        copy.updatedAt = Date()
+        if delete { copy.deletedAt = copy.updatedAt }
+        do {
+            let saved = try db.replaceNote(copy, ifUnchanged: draft.original)
+            notes = db.listNotes()
+            guard saved else { return .conflict }
+            noteDrafts[copy.id] = nil
+            coordinator.triggerBackgroundSync()
+            return .saved
+        } catch {
+            statusBanner = "Changes could not be saved. Check available storage and try again."
+            return .failed
+        }
     }
 
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {

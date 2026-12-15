@@ -360,6 +360,17 @@ public struct QuickNote: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
+extension QuickNote {
+    /// Search only the visible notes in memory, retaining the existing pin and date order.
+    public static func matching(_ query: String, in notes: [QuickNote]) -> [QuickNote] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty else { return notes }
+        return notes.filter { note in
+            terms.allSatisfy { note.title.localizedStandardContains($0) || note.body.localizedStandardContains($0) }
+        }
+    }
+}
+
 public struct DictationStats: Sendable, Equatable {
     public let totalDictations: Int
     public let totalWords: Int

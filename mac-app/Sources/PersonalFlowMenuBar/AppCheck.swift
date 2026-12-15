@@ -34,11 +34,17 @@ enum AppCheck: String {
         model.reloadHistory()
         guard model.history.isEmpty else { throw Failure.storage }
         var note = QuickNote(title: "Notebook", body: "First draft")
-        guard model.saveNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
+        guard model.createNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
               model.addSnippet(trigger: "insert test", expansion: "Sample"),
               !model.addVocabulary(wrong: " ", correct: "Empty") else { throw Failure.storage }
+        guard let original = model.notes.first else { throw Failure.storage }
         note.body = "Revised"
-        guard model.saveNote(note) else { throw Failure.storage }
+        let draft = HubModel.NoteDraft(original: original, edited: note)
+        guard model.commitNote(draft) == .saved, model.commitNote(draft) == .conflict,
+              let saved = model.notes.first,
+              QuickNote.matching("notebook revised", in: model.notes).first == saved else {
+            throw Failure.storage
+        }
         hub.show()
         defer { hub.window?.close() }
         guard model.history.count == 1, model.notes.first?.body == note.body, let term = model.vocabulary.first,
@@ -57,7 +63,9 @@ enum AppCheck: String {
         try db.upsertHistory(HistoryItem(source: .iPhoneKeyboard, state: .delivered, wordCount: 2))
         model.reloadHistory()
         guard !model.isPresented, model.history.count == 1 else { throw Failure.reopen }
-        model.deleteNote(note)
+        guard model.commitNote(.init(original: saved, edited: saved), delete: true) == .saved else {
+            throw Failure.storage
+        }
         model.deleteVocabulary(term)
         model.deleteSnippet(snippet)
         hub.show()

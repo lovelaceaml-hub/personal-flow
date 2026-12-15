@@ -775,6 +775,25 @@ public final class FlowDatabase: @unchecked Sendable {
         try upsertNote(note, onlyIfNewer: false)
     }
 
+    /// Compare and write in one SQLite statement. Another connection may have
+    /// synced a newer revision or a deletion since the editor loaded its draft.
+    public func replaceNote(_ note: QuickNote, ifUnchanged original: QuickNote) throws -> Bool {
+        guard original.id == note.id, original.deletedAt == nil else { return false }
+        return try lock.withLock {
+            try runLocked(
+                """
+                UPDATE quick_notes SET title = ?, body = ?, pinned = ?, updated_at = ?, deleted_at = ?
+                WHERE id = ? AND deleted_at IS NULL AND updated_at = ?
+                  AND title = ? AND body = ? AND pinned = ?
+                """,
+                params: [note.title, note.body, note.pinned ? 1 : 0, note.updatedAt.timeIntervalSince1970,
+                         note.deletedAt?.timeIntervalSince1970, original.id, original.updatedAt.timeIntervalSince1970,
+                         original.title, original.body, original.pinned ? 1 : 0]
+            )
+            return sqlite3_changes(db) == 1
+        }
+    }
+
     func upsertNote(_ note: QuickNote, onlyIfNewer: Bool) throws {
         try lock.withLock { try upsertNoteLocked(note, onlyIfNewer: onlyIfNewer) }
     }

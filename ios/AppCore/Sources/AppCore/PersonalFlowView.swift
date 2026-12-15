@@ -198,14 +198,18 @@ private struct StatusRow: View {
 
 private struct NotesIOSTab: View {
     @Bindable var host: SessionHost
+    @State private var query = ""
 
     var body: some View {
         NavigationStack {
             List {
+                let matches = QuickNote.matching(query, in: host.notes)
                 if host.notes.isEmpty {
                     ContentUnavailableView("No Quick Notes", systemImage: "note.text", description: Text("Tap Quick Note on Home or Action Button to capture a voice note."))
+                } else if matches.isEmpty {
+                    ContentUnavailableView.search(text: query)
                 } else {
-                    ForEach(host.notes) { note in
+                    ForEach(matches) { note in
                         VStack(alignment: .leading, spacing: 6) {
                             Text(note.title.isEmpty ? "Voice Note" : note.title)
                                 .font(.headline)
@@ -228,6 +232,7 @@ private struct NotesIOSTab: View {
                 }
             }
             .navigationTitle("Quick Notes")
+            .searchable(text: $query, prompt: "Search titles and notes")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

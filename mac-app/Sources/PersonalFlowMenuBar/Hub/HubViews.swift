@@ -393,12 +393,27 @@ private struct HistoryHubView: View {
 private struct NotesHubView: View {
     @Bindable var model: HubModel
     @State private var selectedNoteID: String?
+    @State private var query = ""
 
-    var selectedNote: QuickNote? {
-        model.notes.first { $0.id == selectedNoteID } ?? model.notes.first
+    private var visibleNotes: [QuickNote] {
+        var notes = model.notes
+        if !model.noteDrafts.isEmpty {
+            let ids = Set(notes.map(\.id))
+            // Keep an edited draft accessible even if another device deleted its source.
+            notes.append(contentsOf: model.noteDrafts.values.filter { !ids.contains($0.original.id) }.map(\.original))
+        }
+        return QuickNote.matching(query, in: notes)
+    }
+
+    private func create(_ note: QuickNote) {
+        if model.createNote(note) {
+            query = ""
+            selectedNoteID = note.id
+        }
     }
 
     var body: some View {
+        let notes = visibleNotes
         HSplitView {
             VStack {
                 HStack {
@@ -406,7 +421,7 @@ private struct NotesHubView: View {
                     Spacer()
                     Button {
                         let note = QuickNote(title: "Untitled Note", body: "")
-                        if model.saveNote(note) { selectedNoteID = note.id }
+                        create(note)
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -418,7 +433,10 @@ private struct NotesHubView: View {
                 }
                 .padding(12)
 
-                List(model.notes, selection: $selectedNoteID) { note in
+                TextField("Search titles and notes", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, 12)
+                List(notes, selection: $selectedNoteID) { note in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(note.title.isEmpty ? "Untitled" : note.title).font(.headline).lineLimit(1)
                         Text(note.body).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -428,8 +446,16 @@ private struct NotesHubView: View {
             }
             .frame(minWidth: 220, maxWidth: 280)
 
-            if let note = selectedNote {
-                NoteEditorDetail(note: note, onSave: { model.saveNote($0) }, onDelete: { model.deleteNote($0) })
+            if let note = notes.first(where: { $0.id == selectedNoteID }) ?? notes.first {
+                NoteEditorDetail(model: model, note: note) { copy in
+                    guard model.createNote(copy) else { return }
+                    model.noteDrafts[note.id] = nil
+                    query = ""
+                    selectedNoteID = copy.id
+                }
+                .id(note.id)
+            } else if !query.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
                 ContentUnavailableView("No Quick Notes", systemImage: "note.text", description: Text("Dictate when no text field is focused or click + to start a note."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -439,44 +465,67 @@ private struct NotesHubView: View {
 }
 
 private struct NoteEditorDetail: View {
+    @Bindable var model: HubModel
     let note: QuickNote
-    let onSave: (QuickNote) -> Void
-    let onDelete: (QuickNote) -> Void
+    let saveCopy: (QuickNote) -> Void
+    @State private var conflict = false
+    @State private var confirmDeletion = false
 
-    @State private var title: String = ""
-    @State private var bodyText: String = ""
+    private var draft: HubModel.NoteDraft {
+        model.noteDrafts[note.id] ?? .init(original: note, edited: note)
+    }
+
+    private func text(_ key: WritableKeyPath<QuickNote, String>) -> Binding<String> {
+        Binding(get: { draft.edited[keyPath: key] }, set: { value in
+            var change = draft
+            change.edited[keyPath: key] = value
+            model.noteDrafts[note.id] = change.edited == change.original ? nil : change
+        })
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                TextField("Title", text: $title)
+                TextField("Title", text: text(\.title))
                     .font(.title2.bold())
                     .textFieldStyle(.plain)
                 Spacer()
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(bodyText, forType: .string)
+                    NSPasteboard.general.setString(draft.edited.body, forType: .string)
                 }
-                Button(role: .destructive) { onDelete(note) } label: { Image(systemName: "trash") }
+                Button(role: .destructive) { confirmDeletion = true } label: { Image(systemName: "trash") }
+                    .accessibilityLabel("Delete note")
             }
-            TextEditor(text: $bodyText)
+            TextEditor(text: text(\.body))
                 .font(.body)
                 .scrollContentBackground(.hidden)
             HStack {
                 Text("Updated \(note.updatedAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Save Changes") {
-                    var updated = note
-                    updated.title = title
-                    updated.body = bodyText
-                    onSave(updated)
+                    conflict = model.commitNote(draft) == .conflict
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(model.noteDrafts[note.id] == nil)
+                .keyboardShortcut("s", modifiers: .command)
             }
         }
         .padding(20)
-        .onAppear { title = note.title; bodyText = note.body }
-        .onChange(of: note.id) { _, _ in title = note.title; bodyText = note.body }
+        .confirmationDialog("Delete this note and its draft?", isPresented: $confirmDeletion) {
+            Button("Delete", role: .destructive) {
+                conflict = model.commitNote(draft, delete: true) == .conflict
+            }
+        }
+        .alert("This note has changed", isPresented: $conflict) {
+            Button("Save as Copy") {
+                saveCopy(QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned))
+            }
+            Button("Discard Draft", role: .destructive) { model.noteDrafts[note.id] = nil }
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            Text("The saved note changed or was deleted. Save a separate copy to keep your edits.")
+        }
     }
 }
 
