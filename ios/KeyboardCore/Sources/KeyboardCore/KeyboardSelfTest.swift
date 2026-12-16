@@ -29,6 +29,13 @@ public enum KeyboardSelfTest {
             defaults.set(priorLearning, forKey: "learnSwipeCorrections")
             defaults.set(priorPairs, forKey: SwipeLearning.defaultsKey)
         }
+        let proxy = ProxyFixture()
+        let emptyID = KeyboardField.liveDocumentID(proxy)
+        let id = UUID()
+        proxy.documentIdentifier = id as NSUUID
+        let liveID = KeyboardField.liveDocumentID(proxy)
+        proxy.documentIdentifier = nil
+        checks["detachedProxy"] = emptyID == nil && liveID == id && KeyboardField.liveDocumentID(proxy) == nil
         let target = Field()
         let input = KeyboardDictation(testing: coordinator, target: target)
         let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target))
@@ -401,6 +408,15 @@ public enum KeyboardSelfTest {
         checks["hundredSwipes"] = contiguous
         let p95 = timings.sorted()[94]
         checks["warmSwipeUnder100ms"] = p95 < 100
+        let stable = target.field.text
+        _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
+        target.documentRevision += 1
+        input.hostFieldDidChange(textRevision: target.documentRevision)
+        try? await Task.sleep(for: .milliseconds(80))
+        input.testAction = .acceptFirstSwipe
+        try? await Task.sleep(for: .milliseconds(80))
+        checks["detachedField"] = target.field.text == stable
+        target.documentID = UUID()
         print("Mounted swipe p95 milliseconds", p95)
         return checks
     }
@@ -446,9 +462,14 @@ public enum KeyboardSelfTest {
     }
 
     @MainActor
+    private final class ProxyFixture: NSObject {
+        @objc dynamic var documentIdentifier: NSUUID?
+    }
+
+    @MainActor
     private final class Field: KeyboardTextTarget {
         let field = UITextView()
-        let documentID = UUID()
+        var documentID: UUID? = UUID()
         var documentRevision = 0
         let needsGlobeKey = false
         var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(field) }

@@ -12,7 +12,7 @@ public protocol KeyboardTextTarget: AnyObject {
     var needsGlobeKey: Bool { get }
     var textBeforeCursor: String? { get }
     var textAfterCursor: String? { get }
-    var documentID: UUID { get }
+    var documentID: UUID? { get }
     var documentRevision: Int { get }
     var hasSelection: Bool { get }
     var allowsSwipeTyping: Bool { get }
@@ -26,6 +26,16 @@ public protocol KeyboardTextTarget: AnyObject {
 /// Swiping is direct text entry. Host autocorrection preferences only govern
 /// spelling guesses, not whether the user can draw a word.
 public enum KeyboardField {
+    /// During host teardown UIKit sometimes returns nil for the nonnull
+    /// NSUUID property. Swift's direct UUID getter traps before it can be
+    /// wrapped in Optional. Read the same public getter as a nullable object.
+    @MainActor public static func liveDocumentID(_ proxy: any NSObjectProtocol) -> UUID? {
+        let getter = #selector(getter: UITextDocumentProxy.documentIdentifier)
+        guard proxy.responds(to: getter),
+              let identifier = proxy.perform(getter)?.takeUnretainedValue() as? NSUUID else { return nil }
+        return identifier as UUID
+    }
+
     @MainActor public static func allowsSwipe(_ traits: any UITextInputTraits) -> Bool {
         guard traits.isSecureTextEntry != true else { return false }
         switch traits.keyboardType ?? .default {
@@ -1143,6 +1153,7 @@ public struct KeyboardRootView: View {
     }
 
     private func reconcileEdits() {
+        guard correctionUndo != nil || tapped != nil || automaticSpace != nil else { return }
         guard let current = currentDocument, target?.allowsSwipeTyping == true else {
             dismissCorrection()
             forgetTap()
@@ -1435,11 +1446,12 @@ public struct KeyboardRootView: View {
         let before = target?.textBeforeCursor
         recomputeAutomaticShift(before: before)
         guard predictWords || suggestEmoji, let target,
-              target.allowsSwipeTyping, target.canInsert, !target.hasSelection else {
+              target.allowsSwipeTyping, target.canInsert, !target.hasSelection,
+              let id = target.documentID else {
             suggestions = nil
             return
         }
-        let document = KeyboardDocument(id: target.documentID, revision: target.documentRevision,
+        let document = KeyboardDocument(id: id, revision: target.documentRevision,
                                         before: before, after: target.textAfterCursor, hasSelection: false)
         guard let word = KeyboardPredictions.prefix(before: before, after: document.after) else {
             let atBoundary = document.before.isEmpty || document.before.last?.isWhitespace == true
@@ -1560,8 +1572,8 @@ public struct KeyboardRootView: View {
     }
 
     private var currentDocument: KeyboardDocument? {
-        guard let target, target.canInsert else { return nil }
-        return KeyboardDocument(id: target.documentID, revision: target.documentRevision,
+        guard let target, target.canInsert, let id = target.documentID else { return nil }
+        return KeyboardDocument(id: id, revision: target.documentRevision,
                                 before: target.textBeforeCursor, after: target.textAfterCursor,
                                 hasSelection: target.hasSelection)
     }

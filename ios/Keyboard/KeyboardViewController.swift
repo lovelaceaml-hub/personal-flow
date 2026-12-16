@@ -166,7 +166,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         textDocumentProxy.documentContextAfterInput
     }
 
-    var documentID: UUID { textDocumentProxy.documentIdentifier }
+    var documentID: UUID? {
+        guard canInsert else { return nil }
+        return KeyboardField.liveDocumentID(textDocumentProxy)
+    }
     var hasSelection: Bool { textDocumentProxy.selectedText?.isEmpty == false }
 
     var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(textDocumentProxy) }
