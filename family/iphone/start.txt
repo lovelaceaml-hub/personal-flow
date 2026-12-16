@@ -1,31 +1,58 @@
-PERSONAL FLOW FAMILY     |     iPhone 3.0 • Build 17
-Private household setup, December 16, 2026
+PERSONAL FLOW FAMILY    |    iPhone 3.0 • Build 18
+Private household setup    |    December 16, 2026
+
+ONE-TIME CLOUD SETUP ON THE OWNER'S MAC
+
+1. Open the Personal Flow menu bar app and its Hub. Under Settings & iPhone
+   find Family dictation. Click Set up Cloudflare.
+2. Sign in yourself to the Cloudflare Free account you want to use. Approve
+   Wrangler in the browser. Keep the Hub open until it verifies the service.
+   Use a login associated with one account. If asked, activate a free
+   workers.dev subdomain in Workers & Pages first. No domain purchase is
+   needed. Do not upgrade to a paid plan.
+3. Choose Show family code when her phone is ready. This is a single-use
+   code valid for five minutes. A successful pairing replaces the previous
+   phone. Never use the regular iPhone setup QR, which contains sync keys.
+   The separate Personal Flow Family Mac app is for the older home mode.
 
 ON HER IPHONE AFTER INSTALLATION
 
-1. Join the same home Wi-Fi as the family Mac. Open Personal Flow.
-2. Tap Scan family code. Allow the camera and Local Network when asked.
-3. On the family Mac, open Personal Flow Family in Applications. Click
-   Show pairing code. Scan it with the app on the iPhone within five minutes.
-   Use this code only. The regular Personal Flow Mac QR cannot pair this app.
-4. Tap Check connection. Open iPhone Settings > General > Keyboard >
-   Keyboards > Add New Keyboard and select Personal Flow. Tap it again
-   and enable Allow Full Access for dictation. Use the globe key to switch.
-5. Swipe a sentence in a blank note. Tap the keyboard microphone and allow
-   microphone access if prompted. Say a short test sentence and stop.
-   Wait for the text before switching apps.
+1. Open Personal Flow and tap Scan family code. Allow camera access and scan
+   the family code from the Hub. Look for Dictation anywhere, then tap Check
+   connection. If the label says Home Wi-Fi dictation, scan the cloud code.
+2. Tap Enable offline English dictation while on Wi-Fi. Wait for the model
+   to finish downloading. Apple speech availability varies by device. This
+   step can also be used before cloud pairing is complete.
+3. In Settings > General > Keyboard > Keyboards > Add New Keyboard, choose
+   Personal Flow. Tap the keyboard again and allow Full Access for keyboard
+   dictation. Use the globe to select it and grant microphone access when asked.
+4. In a blank note, tap the microphone, dictate a short sentence, stop, and
+   wait for the text. To verify remote access, turn Wi-Fi off on the phone,
+   make sure cellular data is allowed, and put the Mac to sleep. Tap Check
+   connection again and dictate once. Confirm the sentence appears once.
+   For a separate offline check, enable Airplane Mode with Wi-Fi off after
+   the English model is ready. Turn Airplane Mode off when done.
 
-No API keys or sync credentials need to be entered on her phone. Swipe typing,
-emoji and predictions work offline. Dictation requires the family Mac to be
-awake, signed in, online and on the same private Wi-Fi. Guest Wi-Fi can block
-connections. If Apple asks, allow the family service to accept local network
-connections. Use the Mac app's Disconnect button to revoke access.
+PRIVACY, USAGE AND RECOVERY
 
-Her saved history, notes, dictionary and personalization stay separate. Voice
-and text for speech and writing pass through the family Mac and its providers.
-Normal provider usage charges may apply. This setup does not copy the owner's
-API keys or give the phone access to the owner's sync vault. The person who
-controls the Mac operates the relay. Only pair with a Mac you trust.
+Cloud pairing works on cellular or Wi-Fi after activation. The Mac can be off
+during dictation. Audio and text can go through Cloudflare to the owner's
+speech and writing providers. The family service stores pairing state and
+aggregate usage counters. Your personal notes, history and learned words are
+kept separate. There are no provider keys or signing credentials in this folder.
+
+When a stream drops, the keyboard keeps the full recording. If available it
+tries the on-device English model, which skips cloud rewriting. Otherwise it
+can submit the complete recording again after a network change. If needed,
+retry from History. Avoid deleting the app.
+
+Family dictation in the Mac Hub shows cloud requests and estimated usage for
+this phone in the current UTC month. Speech requests include interrupted
+attempts and retries. The $5 default limit is an estimate for the family relay.
+Actual provider charges may differ. Change the limit or set it to zero to
+pause cloud use. Revoke disables the pairing. Neither control changes the
+owner's own device or provider billing. Apple offline recognition can still work.
+To refresh provider keys, use Update cloud service on the owner Mac.
 
 ONE-TIME INSTALLATION ON THE SIGNING MAC
 
@@ -58,7 +85,7 @@ Free provisioning lasts seven days. The optional renewal helper checks at
 72 hours left. Her signing Mac must be awake, logged in and able to reach her
 unlocked phone. Apple can ask her to sign in again. An unchanged expiration
 date does not count as a renewal. If it expires, reconnect and run the same
-project in Xcode again. Avoid deleting the app. A fresh role or phone requires
+project in Xcode again. Avoid deleting the app. A new Apple Account or phone requires
 a new setup. To stop renewal, open Disable Automatic Renewal.command in this
 folder under the same macOS login.
 

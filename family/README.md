@@ -1,19 +1,21 @@
-# Personal Flow Family
+# Personal Flow Family • cloud edition
 
-This isolated variant gives one household iPhone access to the existing dictation services. Use the family tag for this phone. Keep the owner's release and deployment scripts on main.
+The family tag contains Mac 2.1 build 10, iPhone family 3.0 build 18, and a Cloudflare Worker. The owner phone and its weekly renewal job use the original app from main. Do not use the family bundle ID to refresh the owner's phone.
 
-## Owner Mac
+## Setup
 
-The signed Personal Flow Family control in Applications shows the current state, creates a five-minute invitation and revokes access. The login job is app.personalflow.family.local. Without a paired phone or active invitation it uses only a permission-restricted local control socket. During service, port 48453 accepts authenticated requests from the local private network. Do not forward it to the internet.
+Open the Mac Hub and go to Settings & iPhone > Family dictation. Choose Set up Cloudflare and approve Wrangler for a single free account with an active workers.dev subdomain. Setup uses the bundled worker, the existing provider keys and a generated management credential in the owner's Keychain. It never sends the owner's sync vault credentials. The bundled Python launcher uses Node, npm and Wrangler on the Mac. If approval expires, click setup again. The deployment is ready when the Hub can read the authenticated status.
 
-The owner Mac needs Node 22 or newer, Python 3 with cryptography, an Apple Development signing identity and its existing Personal Flow Keychain configuration. The install script runs on that Mac only. Pairing codes are drawn with Core Image. A separate Keychain item stores the TLS identity and the paired token digest. A successful replacement pairing invalidates the previous phone. TLS identity changes require pairing again. Restart the family login service after changing provider credentials.
+Install the family iPhone project as described in [the iPhone guide](iphone/start.txt). The first install needs the family's second Apple Account and iPhone. Enable the Apple English speech asset in the containing app for offline fallback on supported devices. Pair using Show family code in the Hub. A cloud code uses the pf-cloud-v1 format. The older Personal Flow Family desktop helper remains available for home Wi-Fi operation. Its local code does not activate remote service.
 
-The relay accepts only the supported speech and writing operations. It reconstructs outbound requests against fixed provider URLs, never sends provider secrets to the phone and does not persist audio or text. Keep the Mac awake and signed in. Network isolation, a changed local hostname, expired certificate or firewall rules may interrupt access. Users of the service trust the Mac operator with the in-flight speech and writing data.
+## Operations
 
-## Testing
+Only the Mac management token can issue a new pairing, inspect family usage, change the monthly estimate limit or revoke a phone. A single SQLite Durable Object serializes invitations and usage for this household. A one-use invitation lasts five minutes. After a successful claim the prior credential is invalidated. Activity counts and estimated spend survive revocation. Requests use authenticated HTTPS and WSS, fixed provider URLs, no redirects, bounded payloads, a model allowlist and per-minute throttling. Runtime observability is disabled. The application stores invitation and credential digests plus aggregate counts, not audio, transcripts, full request URLs or raw credentials in SQLite.
 
-Run the Swift verifier in the private cloud environment. In family/mac run npm ci with lifecycle scripts disabled and run node --test test.mjs for the mock WebSocket, HTTPS, pairing, provider routing and revocation checks. The local Apple client test uses synthetic traffic. In family/iphone run python3 test_renewal.py to verify the service refuses ambiguous phones, other builds and the owner's phone. No test uses a billable speech request.
+The meter resets on the first request of each UTC month. It applies only to the paired phone. The default estimate limit is $5. Live audio reserves 15 seconds at a time at $0.006 per minute and refunds unused seconds when the socket closes. File and writing estimates reserve before submission. Compressed recordings count as 600 seconds and text estimates include a fixed margin and the allowed output size. A retry can count again. This is an admission control estimate, not an invoice or provider-wide spending cap. Use $0 to pause or Revoke to remove access.
 
-## iPhone
+## Tests and release notes
 
-See the family setup guide. The source archive omits the owner tools and test fixtures. The optional renewal launcher runs in the signing person's macOS login only after initial installation. It uses a separate status directory, bundle identifiers, Keychain group and launch job.
+The private [build check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49913361505) verifies Swift packages, app and extension linking and simulator checks. The cloud test harness uses Miniflare from Wrangler 4.175.0, a temporary SQLite object and synthetic upstream services. Run test-worker.mjs with its module resolution set to that Wrangler installation. Run test-deploy.py with Python 3 for isolated deployment handoff tests. The local Worker runtime also passed streaming, saved-file transcription and polishing using synthetic speech and real Deepgram and Groq endpoints.
+
+Before accepting live service, authenticate the permanent free account, verify the Hub sees the paired state, then confirm the phone passes Check connection over cellular with the Mac asleep. Dictate a new sentence and check it appears once. Disable networking and repeat after installing the offline English model. Verify the family usage counters on return. A temporary deployment or local fixture result is insufficient to certify those checks.
