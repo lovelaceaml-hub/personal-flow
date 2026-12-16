@@ -3,7 +3,8 @@
 
 import argparse
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Lock
 import json
 import os
 from pathlib import Path
@@ -130,11 +131,12 @@ class ReviewHandler(BaseHTTPRequestHandler):
                 raise ValueError()
         except (ValueError, UnicodeError):
             return self.respond(HTTPStatus.BAD_REQUEST)
-        current = load_record(self.server.feedback)
-        if body["revision"] != current["revision"]:
-            return self.respond(HTTPStatus.CONFLICT, json.dumps(current).encode())
-        body["revision"] += 1
-        save_record(self.server.feedback, body)
+        with self.server.feedback_lock:
+            current = load_record(self.server.feedback)
+            if body["revision"] != current["revision"]:
+                return self.respond(HTTPStatus.CONFLICT, json.dumps(current).encode())
+            body["revision"] += 1
+            save_record(self.server.feedback, body)
         return self.respond(HTTPStatus.OK, json.dumps(body).encode())
 
 
@@ -153,7 +155,8 @@ def main():
     if args.read:
         print(json.dumps(load_record(feedback), indent=2))
         return
-    with HTTPServer(("127.0.0.1", args.port), ReviewHandler) as server:
+    with ThreadingHTTPServer(("127.0.0.1", args.port), ReviewHandler) as server:
+        server.feedback_lock = Lock()
         server.feedback = feedback
         server.authority = f"127.0.0.1:{server.server_port}"
         print(f"http://{server.authority}/", flush=True)
