@@ -258,25 +258,18 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
 
     @discardableResult
     func addVocabulary(wrong: String, correct: String) -> Bool {
-        let w = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
-        let c = correct.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !w.isEmpty, !c.isEmpty else { return false }
-        return saveVocabulary(VocabEntry(wrong: w, correct: c))
-    }
-
-    @discardableResult
-    private func saveVocabulary(_ entry: VocabEntry) -> Bool {
-        persist { db in
-            try db.upsertVocabulary(entry)
+        guard !correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return persist { db in
+            try db.saveLibraryWord(correct, replacing: wrong)
             vocabulary = db.listVocabulary()
         }
     }
 
     func deleteVocabulary(_ entry: VocabEntry) {
-        var copy = entry
-        copy.deletedAt = Date()
-        copy.updatedAt = Date()
-        saveVocabulary(copy)
+        _ = persist { db in
+            try db.removeLibraryEntry(entry)
+            vocabulary = db.listVocabulary()
+        }
     }
 
     func importVocabularyCSV(_ csv: String) -> Int? {
@@ -286,7 +279,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             let parts = trimmed.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
                 .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
             guard let correct = parts.last, !correct.isEmpty else { return nil }
-            let wrong = parts.count == 2 && !parts[0].isEmpty ? parts[0] : correct.lowercased()
+            let wrong = parts.count == 2 ? parts[0] : ""
             return VocabEntry(wrong: wrong, correct: correct)
         }
         guard !entries.isEmpty else { return 0 }
