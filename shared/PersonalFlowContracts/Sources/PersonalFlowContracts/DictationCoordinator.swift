@@ -241,7 +241,9 @@ public final class DictationCoordinator: Sendable {
         var polished = false
         var usedFallbackProvider = false
 
-        if let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone) {
+        if asrResult.model == "apple-offline" {
+            item.polishSkippedReason = "offline"
+        } else if let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone) {
             item.polishSkippedReason = skipReason
         } else if config.hasPolishKey {
             do {
@@ -489,9 +491,30 @@ public final class DictationCoordinator: Sendable {
         contextHint: String
     ) async throws -> TranscriptionResult {
         try Task.checkCancellation()
+        #if os(iOS)
+        // Retry the complete file after a live connection drops. If the speech
+        // model is available, prefer it to a second upload over a poor link.
+        if config.offlineReady == true {
+            do {
+                return try await FamilyOffline.transcribe(audioURL)
+            } catch {
+                try Task.checkCancellation()
+                if config.family == nil {
+                    throw CloudError(code: "offline", message: "Local speech was unavailable. Check the offline model in Personal Flow.", retryable: true)
+                }
+            }
+        }
+        #endif
         let uploadURL = await compressIfLarge(url: audioURL)
         defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, contextHint: contextHint)
+        for attempt in 0...1 {
+            do {
+                return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, contextHint: contextHint)
+            } catch let error as CloudError where attempt == 0 && config.family?.isCloud == true && error.code == "network_unreachable" {
+                try await Task.sleep(for: .milliseconds(550))
+            }
+        }
+        throw CloudError(code: "network_unreachable", message: "Reconnect and retry from History.", retryable: true)
     }
 
     func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {

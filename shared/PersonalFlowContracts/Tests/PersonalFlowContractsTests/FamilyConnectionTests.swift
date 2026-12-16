@@ -23,6 +23,23 @@ struct FamilyConnectionTests {
         }
     }
 
+    @Test func cloudUsesPublicTLSAndRejectsUnrelatedDomains() throws {
+        let name = "pf-voice-0123456789ab.family.workers.dev"
+        let connection = try FamilyConnection.parse("pf-cloud-v1|\(name)|\(invite)")
+        #expect(connection.isCloud)
+        #expect(try connection.request("/listen").url?.absoluteString == "https://\(name)/listen")
+        for bad in ["other.workers.dev", name + ".invalid", name + ":4040", name + "\n", "user@" + name] {
+            #expect(throws: FamilyConnection.PairError.self) {
+                try FamilyConnection.parse("pf-cloud-v1|\(bad)|\(invite)")
+            }
+        }
+        var local = CloudConfig()
+        local.offlineReady = true
+        #expect(local.hasAnyTranscriptionKey)
+        #expect(!local.hasPolishKey)
+        #expect(!local.hasSyncConfig)
+    }
+
     @Test func relayOnlyRoutesKnownProviderOperations() throws {
         #expect(try FamilyConnection.route(URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")) == "/audio/groq")
         #expect(try FamilyConnection.route(URL(string: "https://api.anthropic.com/v1/messages")) == "/text/anthropic")

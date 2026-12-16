@@ -9,11 +9,19 @@ public struct FamilyConnection: Codable, Sendable, Equatable {
     let fingerprint: String
     let authorization: String
 
+    public var isCloud: Bool { fingerprint == "webpki" }
+
     public enum PairError: Error { case invalid, failed, unavailable }
 
     static func parse(_ input: String) throws -> FamilyConnection {
         let pieces = input.split(separator: "|", omittingEmptySubsequences: false)
-        guard input.utf8.count <= 256, pieces.count == 4, pieces[0] == "pf-family-v1",
+        guard input.utf8.count <= 256, !input.contains(where: { $0.isWhitespace }) else { throw PairError.invalid }
+        if pieces.count == 3, pieces[0] == "pf-cloud-v1",
+           pieces[1].range(of: #"^pf-voice-[a-f0-9]{12}\.[a-z0-9-]{1,63}\.workers\.dev$"#, options: .regularExpression) != nil,
+           validHex(pieces[2]) {
+            return FamilyConnection(host: String(pieces[1]), fingerprint: "webpki", authorization: String(pieces[2]))
+        }
+        guard pieces.count == 4, pieces[0] == "pf-family-v1",
               pieces[1].range(of: #"^[a-zA-Z0-9-]{1,63}\.local$"#, options: .regularExpression) != nil,
               !pieces[1].contains(where: { $0.isWhitespace }),
               validHex(pieces[2]), validHex(pieces[3]) else { throw PairError.invalid }
@@ -37,7 +45,8 @@ public struct FamilyConnection: Codable, Sendable, Equatable {
     }
 
     func request(_ path: String) throws -> URLRequest {
-        guard let url = URL(string: "https://\(host):48453\(path)") else { throw PairError.invalid }
+        let authority = isCloud ? host : "\(host):48453"
+        guard let url = URL(string: "https://\(authority)\(path)") else { throw PairError.invalid }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(authorization)", forHTTPHeaderField: "Authorization")
@@ -49,6 +58,8 @@ public struct FamilyConnection: Codable, Sendable, Equatable {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.urlCache = nil
+        config.allowsCellularAccess = true
+        config.waitsForConnectivity = false
         config.urlCredentialStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: config, delegate: FamilyTrust(host: host, pin: fingerprint), delegateQueue: nil)
@@ -90,6 +101,11 @@ private final class FamilyTrust: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         let space = challenge.protectionSpace
+        if pin == "webpki", space.host == host, space.port == 443,
+           space.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host.lowercased() == host.lowercased(), space.port == 48453,
               let trust = space.serverTrust, let cert = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first,
@@ -112,11 +128,15 @@ struct FamilyTransport: CloudHTTPTransport {
         }
         var request = try family.request(FamilyConnection.route(upstream.url))
         request.httpBody = upstream.httpBody
-        request.timeoutInterval = upstream.timeoutInterval
+        request.timeoutInterval = family.isCloud ? min(25, upstream.timeoutInterval) : upstream.timeoutInterval
         request.setValue(upstream.value(forHTTPHeaderField: "Content-Type"), forHTTPHeaderField: "Content-Type")
         let session = family.session()
         defer { session.finishTasksAndInvalidate() }
-        return try await URLSessionCloudTransport(session: session).send(request)
+        let result = try await URLSessionCloudTransport(session: session).send(request)
+        if result.statusCode == 402 {
+            throw CloudError(code: "budget", message: "Family limit reached. Enable offline dictation in Personal Flow.", retryable: false)
+        }
+        return result
     }
 }
 
@@ -126,7 +146,7 @@ struct FamilySocketFactory: RealtimeWebSocketFactory {
         var url = URLComponents()
         url.scheme = "wss"
         url.host = connection.host
-        url.port = 48453
+        url.port = connection.isCloud ? nil : 48453
         url.path = "/listen"
         url.queryItems = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?
             .filter { $0.name == "keyterm" }

@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     stub=home/'xcrun'
     stub.write_text('#!/bin/sh\ncase " $* " in *" --device owner "*) exit 99;; esac\nprintf "%s" "$APPS"\n')
     stub.chmod(0o700)
-    def check(ids,expected,previous=None,mode='--force',version='17'):
+    def check(ids,expected,previous=None,mode='--force',version="19"):
         devices=[dict(identifier=i,hardwareProperties=dict(marketingName='iPhone',reality='physical'),
                       connectionProperties=dict(pairingState='paired',tunnelState='available')) for i in ids]
         dev=home/'devices.json'
@@ -32,5 +32,5 @@ with tempfile.TemporaryDirectory() as tmp:
     check(['family'],None,mode='--auto')
     check(['other'],'',previous='family',mode='--auto')
     check(['family','other'],'family',previous='family',mode='--auto')
-    check(['family'],'',previous='family',mode='--auto',version='18')
+    check(['family'],'',previous='family',mode='--auto',version="19")
 print('Seven renewal selection cases passed.')

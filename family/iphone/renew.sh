@@ -96,7 +96,7 @@ for device in eligible:
                           "--timeout","12","--json-output","-"],capture_output=True)
     if check.returncode:continue
     apps=json.loads(check.stdout).get("result",{}).get("apps",[])
-    if any(v.get("bundleIdentifier")==bundle and str(v.get("bundleVersion"))=="17"
+    if any(v.get("bundleIdentifier")==bundle and str(v.get("bundleVersion"))=="18"
            and v.get("version")=="3.0" for v in apps):matches.append(identifier)
 if len(matches)>1: sys.exit("Connect only the family iPhone for first setup.")
 if matches:print(matches[0])
@@ -104,7 +104,7 @@ PY
 )"
 # Test only the selected phone. A disconnected phone can have a stale wired label.
 if [ -z "$DEVICE_ID" ]; then
-  echo "Connect the unlocked iPhone with Personal Flow Family build 17 already installed from Xcode." >&2
+  echo "Connect the unlocked iPhone with Personal Flow Family build 18 already installed from Xcode." >&2
   if [ "$MODE" = "--auto" ]; then
     if [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -lt 48 ]; then
       osascript -e 'display notification "Unlock your iPhone on Wi-Fi or plug it in to refresh Personal Flow." with title "Personal Flow Family Renewal"' >/dev/null 2>&1 || true
@@ -143,7 +143,7 @@ for bundle, config in (
     profile = bundle / "embedded.mobileprovision"
     granted = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", profile]))
     installed=plistlib.loads((bundle/"Info.plist").read_bytes())
-    if installed["CFBundleIdentifier"]!="app.personalflow.pff13dffad81c8"+{"App":"","Keyboard":".keyboard","Widgets":".widgets"}[config] or str(installed["CFBundleVersion"])!="17":
+    if installed["CFBundleIdentifier"]!="app.personalflow.pff13dffad81c8"+{"App":"","Keyboard":".keyboard","Widgets":".widgets"}[config] or str(installed["CFBundleVersion"])!="18":
         sys.exit("Unexpected product or build. Stopping.")
     requires = plistlib.loads((root / f"ios/Config/{config}.entitlements").read_bytes())
     signed = plistlib.loads(subprocess.check_output(

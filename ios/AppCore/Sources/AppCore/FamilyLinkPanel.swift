@@ -12,7 +12,7 @@ struct FamilyLinkPanel: View {
     var body: some View {
         Section {
             if let family = host.config.family {
-                Label("Family dictation paired", systemImage: "checkmark.circle.fill")
+                Label(family.isCloud ? "Dictation anywhere" : "Home Wi-Fi dictation", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                 Button("Check connection") {
                     busy = true
@@ -23,28 +23,53 @@ struct FamilyLinkPanel: View {
                             try await family.check()
                             notice = "Connected. Tap the keyboard microphone to dictate."
                         } catch {
-                            notice = "Wake the Mac and join the same Wi-Fi. Allow Local Network in Settings."
+                            notice = family.isCloud ? "Check cellular data or Wi-Fi. If access was reset, scan a fresh code." : "Wake the Mac and join the same Wi-Fi."
                         }
                     }
                 }
                 Button("Disconnect this phone", role: .destructive) { disconnecting = true }
                     .confirmationDialog("Disconnect family dictation?", isPresented: $disconnecting) {
                         Button("Disconnect", role: .destructive) {
-                            host.saveConfig(CloudConfig())
+                            var next = CloudConfig()
+                            next.offlineReady = host.config.offlineReady
+                            host.saveConfig(next)
                             notice = host.config.family == nil ? "Disconnected. Your notes are still here." : "Unable to disconnect."
                         }
                     }
-            } else {
+            }
+            if host.config.family?.isCloud != true {
                 Button { notice = nil; scanning = true } label: {
                     Label("Scan family code", systemImage: "qrcode.viewfinder")
                 }
             }
-            if busy { ProgressView("Connecting…") }
+            if host.config.offlineReady == true {
+                Label("English offline backup enabled", systemImage: "iphone")
+            } else {
+                Button("Enable offline English dictation") {
+                    busy = true
+                    notice = nil
+                    Task {
+                        defer { busy = false }
+                        do {
+                            try await FamilyOffline.prepare()
+                            var next = host.config
+                            next.offlineReady = true
+                            host.saveConfig(next)
+                            notice = host.config.offlineReady == true ? "Ready for dictation without a connection." : "Could not save the setting."
+                        } catch {
+                            notice = "Offline speech requires a supported iPhone and an English model. Try again on Wi-Fi."
+                        }
+                    }
+                }
+            }
+            if busy { ProgressView("Setting up…") }
             if let notice { Text(notice).font(.callout) }
         } header: {
             Text("Family dictation")
         } footer: {
-            Text("Your recordings and text go through the family Mac to its speech and writing services. Notes and keyboard learning stay on this phone. Typing works offline.")
+            Text(host.config.family?.isCloud == false
+                 ? "Home mode needs the Mac. Scan the cloud code to switch to cellular and Wi-Fi."
+                 : "Cloud dictation sends audio and text through Cloudflare to the family speech and writing services. Offline backup uses Apple speech on this phone. Notes and keyboard learning stay separate.")
         }
         .disabled(busy)
         .sheet(isPresented: $scanning) {
@@ -54,7 +79,8 @@ struct FamilyLinkPanel: View {
                 Task {
                     defer { busy = false }
                     do {
-                        let next = try await FamilyConnection.pair(code)
+                        var next = try await FamilyConnection.pair(code)
+                        next.offlineReady = host.config.offlineReady
                         host.saveConfig(next)
                         notice = host.config.family != nil
                             ? "Paired. Enable Personal Flow in Settings › General › Keyboard › Keyboards. Allow Full Access for dictation."
@@ -64,7 +90,7 @@ struct FamilyLinkPanel: View {
                     } catch FamilyConnection.PairError.failed {
                         notice = "The code expired or was used. Open Family Setup for a new code."
                     } catch {
-                        notice = "Join the Mac’s Wi-Fi and allow Local Network access, then scan again."
+                        notice = "Check your connection and scan a fresh family code."
                     }
                 }
             }, onCancel: { scanning = false })

@@ -58,7 +58,7 @@ final class OpenAITranscriber: Sendable {
             } catch {
                 try Task.checkCancellation()
                 guard config.hasASRKey, !(error is CancellationError),
-                      (error as? CloudError)?.code != "no_speech" else { throw error }
+                      (error as? CloudError)?.code != "no_speech", (error as? CloudError)?.code != "budget" else { throw error }
                 // Recover with the OpenAI file endpoint when Groq cannot finish.
             }
         }

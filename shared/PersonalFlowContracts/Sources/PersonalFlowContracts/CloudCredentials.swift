@@ -4,6 +4,7 @@ import Security
 /// Cloud API keys and encrypted Gist sync configuration stored strictly in Keychain.
 public struct CloudConfig: Codable, Sendable, Equatable {
     public var family: FamilyConnection? = nil
+    public var offlineReady: Bool? = nil
     public var openAIKey: String
     public var anthropicKey: String
     public var groqKey: String
@@ -53,6 +54,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        offlineReady = try c.decodeIfPresent(Bool.self, forKey: .offlineReady)
         family = try c.decodeIfPresent(FamilyConnection.self, forKey: .family)
         self.openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? ""
         self.anthropicKey = try c.decodeIfPresent(String.self, forKey: .anthropicKey) ?? ""
@@ -101,7 +103,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     }
 
     public var hasAnyTranscriptionKey: Bool {
-        (hasDeepgramKey && realtimeStreamingEnabled) || hasASRKey || (hasGroqKey && groqTurboEnabled)
+        offlineReady == true || (hasDeepgramKey && realtimeStreamingEnabled) || hasASRKey || (hasGroqKey && groqTurboEnabled)
     }
 
     public var hasPolishKey: Bool {
