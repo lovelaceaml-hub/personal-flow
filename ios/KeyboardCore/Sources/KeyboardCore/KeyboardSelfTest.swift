@@ -16,6 +16,11 @@ public enum KeyboardSelfTest {
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
                                                transport: OfflineTranscript())
         let defaults = UserDefaults.standard
+        let keys = [SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
+                    "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords"]
+        let saved = keys.map { defaults.object(forKey: $0) }
+        keys.forEach { defaults.removeObject(forKey: $0) }
+        defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }
         let priorLearning = defaults.object(forKey: "learnSwipeCorrections")
         let priorPairs = defaults.object(forKey: SwipeLearning.defaultsKey)
         defaults.set(false, forKey: "learnSwipeCorrections")
@@ -233,10 +238,20 @@ public enum KeyboardSelfTest {
         preview("previous")
         input.testAction = .correctLastSwipe
         checks["previousSwipe"] = await waitFor { target.field.text == "Help hello" } && repeated
+        input.testAction = .undoCorrection
+        checks["previousUndo"] = await waitFor {
+            target.field.text == "Hello hello" && SwipeLearning.loadLocal().corrections.isEmpty
+        }
+        input.testAction = .previousSwipe
+        try? await Task.sleep(for: .milliseconds(120))
+        input.testAction = .correctLastSwipe
+        _ = await waitFor { target.field.text == "Help hello" }
         input.testAction = .learnOff
         try? await Task.sleep(for: .milliseconds(100))
         input.testAction = .correctLastSwipe
         checks["twoCorrections"] = await waitFor { target.field.text == "Help help" }
+        input.testAction = .undoCorrection
+        checks["latestUndo"] = await waitFor { target.field.text == "Help hello" }
         let learned = SwipeLearning.loadLocal().corrections
         checks["learnCorrection"] = learned.count == 1 && learned.first?.mistaken == "hello"
             && learned.first?.intended == "help" && learned.first?.count == 1
@@ -340,6 +355,51 @@ public enum KeyboardSelfTest {
         }
         checks["emojiSwipeSpace"] = await checkPanel(.openEmoji, .closeEmoji)
         checks["settingsSwipeSpace"] = await checkPanel(.showSettings, .closeSettings)
+
+        func freshField() async {
+            target.field.text = ""
+            target.documentRevision += 1
+            input.testAction = .clearTest
+            try? await Task.sleep(for: .milliseconds(120))
+        }
+        await freshField()
+        input.testAction = .typeTypo
+        checks["typedCorrection"] = await waitFor { target.field.text == "the " }
+        preview("correction")
+        input.testAction = .undoCorrection
+        checks["typedUndo"] = await waitFor { target.field.text == "teh " }
+        await freshField()
+        input.testAction = .typeTypo
+        _ = await waitFor { target.field.text == "the " }
+        target.moveCursor(by: -1)
+        target.moveCursor(by: 1)
+        input.testAction = .undoCorrection
+        try? await Task.sleep(for: .milliseconds(120))
+        checks["undoCursorSafe"] = target.field.text == "the "
+        await freshField()
+        target.field.autocorrectionType = .no
+        input.testAction = .typeTypo
+        checks["fieldOptOut"] = await waitFor { target.field.text == "teh " }
+        target.field.autocorrectionType = .default
+
+        await freshField()
+        let cycle = ["hello", "world", "good", "morning"]
+        var timings: [Double] = []
+        var contiguous = true
+        var wanted = ""
+        for index in 0..<100 {
+            let word = cycle[index % cycle.count]
+            let start = ProcessInfo.processInfo.systemUptime
+            let routed = replaySwipe(word, in: host.view)
+            timings.append(1000 * (ProcessInfo.processInfo.systemUptime - start))
+            wanted += index == 0 ? "Hello" : " " + word
+            if !routed || target.field.text != wanted { contiguous = false }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        checks["hundredSwipes"] = contiguous
+        let p95 = timings.sorted()[94]
+        checks["warmSwipeUnder100ms"] = p95 < 100
+        print("Mounted swipe p95 milliseconds", p95)
         return checks
     }
 

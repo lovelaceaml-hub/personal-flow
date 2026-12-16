@@ -26,11 +26,13 @@ struct SwipeTouchSurface: UIViewRepresentable {
         private var touches: [UITouch: SwipeStroke] = [:]
         private let trail = CAShapeLayer()
         private let pressed = CAShapeLayer()
+        private var trailFadeGeneration = 0
+        private var pressFadeGeneration = 0
 
         override init(frame: CGRect) {
             super.init(frame: frame)
             isMultipleTouchEnabled = true
-            pressed.fillColor = UIColor.black.withAlphaComponent(0.14).cgColor
+            updateFeedbackColors()
             layer.addSublayer(pressed)
             trail.fillColor = nil
             trail.lineWidth = 5
@@ -45,7 +47,24 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         override func tintColorDidChange() {
             super.tintColorDidChange()
-            trail.strokeColor = tintColor.withAlphaComponent(0.68).cgColor
+            updateFeedbackColors()
+        }
+
+        override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+            super.traitCollectionDidChange(previousTraitCollection)
+            if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle
+                || previousTraitCollection?.accessibilityContrast != traitCollection.accessibilityContrast {
+                updateFeedbackColors()
+            }
+        }
+
+        private func updateFeedbackColors() {
+            let dark = traitCollection.userInterfaceStyle == .dark
+            let highContrast = traitCollection.accessibilityContrast == .high
+            let tint = tintColor.resolvedColor(with: traitCollection)
+            trail.strokeColor = tint.withAlphaComponent(highContrast ? 0.9 : 0.72).cgColor
+            let ink = UIColor.label.resolvedColor(with: traitCollection)
+            pressed.fillColor = ink.withAlphaComponent(dark ? 0.19 : (highContrast ? 0.16 : 0.105)).cgColor
         }
 
         override func layoutSubviews() {
@@ -101,7 +120,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         func finishStroke(_ tracking: SwipeStroke, at point: CGPoint) {
             if tracking.startedGliding {
-                drawTrail([])
+                fadeTrail()
                 if let surface, let path = tracking.pathForDecoding(in: surface.grid, lift: point) {
                     surface.onSwipe(path, tracking.document)
                 }
@@ -126,19 +145,54 @@ struct SwipeTouchSurface: UIViewRepresentable {
                     path.append(UIBezierPath(roundedRect: frame, cornerRadius: min(10, frame.height * 0.215)))
                 }
             }
+            pressFadeGeneration &+= 1
+            let generation = pressFadeGeneration
+            pressed.removeAnimation(forKey: "pressFade")
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            pressed.path = path.isEmpty ? nil : path.cgPath
+            if path.isEmpty {
+                CATransaction.commit()
+                guard pressed.path != nil else { return }
+                guard !UIAccessibility.isReduceMotionEnabled else {
+                    pressed.path = nil
+                    pressed.opacity = 1
+                    return
+                }
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = pressed.presentation()?.opacity ?? 1
+                fade.toValue = 0
+                fade.duration = 0.11
+                fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                pressed.add(fade, forKey: "pressFade")
+                DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration) { [weak self] in
+                    guard let self, self.pressFadeGeneration == generation else { return }
+                    self.pressed.removeAnimation(forKey: "pressFade")
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    self.pressed.path = nil
+                    self.pressed.opacity = 1
+                    CATransaction.commit()
+                }
+                return
+            }
+            pressed.opacity = 1
+            pressed.path = path.cgPath
             CATransaction.commit()
         }
 
         func resetTouches() {
             touches.removeAll()
-            highlightTouches()
+            pressFadeGeneration &+= 1
+            pressed.removeAnimation(forKey: "pressFade")
+            pressed.path = nil
+            pressed.opacity = 1
             drawTrail([])
         }
 
         private func drawTrail(_ points: [CGPoint]) {
+            trailFadeGeneration &+= 1
+            trail.removeAnimation(forKey: "trailFade")
+            trail.opacity = 1
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if points.isEmpty {
@@ -149,6 +203,27 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 trail.path = path
             }
             CATransaction.commit()
+        }
+
+        private func fadeTrail() {
+            guard trail.path != nil else { return }
+            trailFadeGeneration &+= 1
+            let generation = trailFadeGeneration
+            guard !UIAccessibility.isReduceMotionEnabled else {
+                drawTrail([])
+                return
+            }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = trail.presentation()?.opacity ?? 1
+            fade.toValue = 0
+            fade.duration = 0.18
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            trail.add(fade, forKey: "trailFade")
+            DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration) { [weak self] in
+                guard let self, self.trailFadeGeneration == generation else { return }
+                self.trail.removeAnimation(forKey: "trailFade")
+                self.drawTrail([])
+            }
         }
 
         private func letter(at point: CGPoint) -> String? {

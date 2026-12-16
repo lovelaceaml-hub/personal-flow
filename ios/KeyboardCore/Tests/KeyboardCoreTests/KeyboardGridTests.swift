@@ -5,7 +5,8 @@ import Testing
 
 @Suite("iPhone key geometry")
 struct KeyboardGridTests {
-    private let widths: [CGFloat] = [320, 375, 390, 430, 440, 852]
+    // 300–312pt covers a compact one-handed keyboard on common iPhone widths.
+    private let widths: [CGFloat] = [300, 312, 320, 375, 390, 430, 440, 852]
 
     @Test("Every row covers the available width and leaves gaps only between key faces")
     func coverage() throws {

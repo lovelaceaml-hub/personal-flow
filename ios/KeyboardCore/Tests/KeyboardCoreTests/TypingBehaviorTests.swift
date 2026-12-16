@@ -119,3 +119,16 @@ struct SuggestionWorkTests {
         #expect(reads == 1)
     }
 }
+
+@Suite("Tap correction token guards")
+struct CorrectionWordTests {
+    @Test func acceptsWordsAndContractionsButRejectsUnsafeTokens() {
+        #expect(TypingBehavior.isCorrectionWord("hello"))
+        #expect(TypingBehavior.isCorrectionWord("don't"))
+        #expect(TypingBehavior.isCorrectionWord("don’t"))
+        #expect(!TypingBehavior.isCorrectionWord("a"))
+        #expect(!TypingBehavior.isCorrectionWord("3.14"))
+        #expect(!TypingBehavior.isCorrectionWord("can't'"))
+        #expect(!TypingBehavior.isCorrectionWord("hello-world"))
+    }
+}

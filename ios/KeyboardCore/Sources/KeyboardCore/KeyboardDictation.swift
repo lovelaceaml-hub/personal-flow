@@ -86,16 +86,31 @@ public final class KeyboardDictation {
     private let documentID: @MainActor () -> UUID?
     private let documentRevision: @MainActor () -> Int
 
-    private var swipeWords: [String] = []
+    private(set) var swipeWords: [String] = []
+    private(set) var protectedWords: Set<String> = []
     private(set) var personalDecoder: SwipeDecoder?
 
     func refreshSwipeWords(enabled: Bool) {
-        let words = enabled && hasFullAccess
-            ? database?.preferredSpellings(limit: SwipeDecoder.personalWordLimit) ?? []
-            : []
-        guard words != swipeWords else { return }
+        let privateTyping = UserDefaults.standard.bool(forKey: "privateTyping")
+        var words: [String] = []
+        if !privateTyping {
+            words = KeyboardDictionary.loadLocal().words
+            if hasFullAccess {
+                words.append(contentsOf: database?.preferredSpellings(limit: SwipeDecoder.personalWordLimit) ?? [])
+            }
+        }
+        var seen = Set<String>()
+        words = words.filter { seen.insert($0.lowercased()).inserted }
+            .prefix(SwipeDecoder.personalWordLimit).map { $0 }
+        let protectedWords = Set(words.map { $0.lowercased() })
+        guard words != swipeWords || protectedWords != self.protectedWords else {
+            if !enabled { personalDecoder = nil }
+            else if personalDecoder == nil, !words.isEmpty { personalDecoder = SwipeDecoder(personalWords: words) }
+            return
+        }
         swipeWords = words
-        personalDecoder = words.isEmpty ? nil : SwipeDecoder(personalWords: words)
+        self.protectedWords = protectedWords
+        personalDecoder = enabled && !words.isEmpty ? SwipeDecoder(personalWords: words) : nil
     }
 
     public init(
@@ -126,7 +141,7 @@ public final class KeyboardDictation {
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
-        case previousSwipe, learnOn, learnOff, chooseGod
+        case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?

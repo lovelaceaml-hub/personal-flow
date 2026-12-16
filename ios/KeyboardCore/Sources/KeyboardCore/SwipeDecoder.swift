@@ -5,6 +5,23 @@ struct SwipeDecoder: Sendable {
     struct Candidate: Sendable, Equatable {
         let word: String
         let score: Double
+        let usedRecovery: Bool
+        let usedWordBoost: Bool
+
+        var isCalibrationEligible: Bool { !usedRecovery && !usedWordBoost }
+
+        /// Zero margin remains eligible so an explicit user correction can
+        /// teach an ambiguous first-pass match.
+        func isCalibrationEligible(scoreMargin: Double) -> Bool {
+            isCalibrationEligible && score.isFinite && scoreMargin.isFinite && scoreMargin >= 0
+        }
+
+        init(word: String, score: Double, usedRecovery: Bool = false, usedWordBoost: Bool = false) {
+            self.word = word
+            self.score = score
+            self.usedRecovery = usedRecovery
+            self.usedWordBoost = usedWordBoost
+        }
     }
 
     static let minimumLength = 0.7
@@ -82,7 +99,10 @@ struct SwipeDecoder: Sendable {
         for recovery in [false, true] {
             let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= (recovery ? 2.1 : 1.1) }
             let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= (recovery ? 2.25 : 1.2) }
-            guard !starts.isEmpty, !ends.isEmpty else { return [] }
+            guard !starts.isEmpty, !ends.isEmpty else {
+                if recovery { return initial }
+                continue
+            }
             let result = rank(samples: samples, gestureLength: gestureLength, centers: centers,
                               starts: starts, ends: ends, personal: personal, likely: likely,
                               recovery: recovery, offsets: &offsets)
@@ -107,7 +127,18 @@ struct SwipeDecoder: Sendable {
         return initial
     }
 
-    private typealias Match = (entry: Entry, pathCost: Double, peak: Double, score: Double)
+    /// Returns 21 distance-evenly-spaced points in the coordinate system of
+    /// `path`. Callers may keep these only in transient swipe state.
+    static func sampledPath(_ path: [CGPoint]) -> [CGPoint]? {
+        var points: [CGPoint] = []
+        var offsets: [Double] = []
+        guard let length = sample(path, into: &points, offsets: &offsets),
+              length.isFinite, points.count == steps + 1,
+              points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return nil }
+        return points
+    }
+
+    private typealias Match = (entry: Entry, pathCost: Double, peak: Double, score: Double, usedWordBoost: Bool)
 
     private static func precedes(_ a: Match, _ b: Match) -> Bool {
         if a.score == b.score { return a.entry.word < b.entry.word }
@@ -172,7 +203,7 @@ struct SwipeDecoder: Sendable {
                         let boost = predicted ? (recovery ? 0.40 : 0.12) : 0.0
                         let score = cost + (recovery ? 0.10 : 0.20) * endpointDistance
                             - 0.08 * (entry.frequency - 4) - boost
-                        ranked.append((entry, pathCost, peak, score))
+                        ranked.append((entry, pathCost, peak, score, predicted))
                         if recovery && ranked.count == 16 {
                             ranked.sort(by: Self.precedes)
                             ranked.removeLast(8)
@@ -211,7 +242,8 @@ struct SwipeDecoder: Sendable {
                 }
             }
             let score = match.score + (pathCost - match.pathCost)
-            finalists.append(Candidate(word: match.entry.word, score: score))
+            finalists.append(Candidate(word: match.entry.word, score: score,
+                                       usedRecovery: recovery, usedWordBoost: match.usedWordBoost))
         }
         finalists.sort {
             if $0.score == $1.score { return $0.word < $1.word }

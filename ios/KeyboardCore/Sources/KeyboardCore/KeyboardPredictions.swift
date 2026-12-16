@@ -67,7 +67,10 @@ enum KeyboardPredictions {
         "get back to": ["you", "me", "work"], "on my way": ["home", "to", "now"]
     ]
 
-    static func nextWords(before text: String, capitalized: Bool, locked: Bool) -> [String] {
+    static func nextWords(before text: String, capitalized: Bool, locked: Bool,
+                          vocabulary: [String] = [], learnedNextWords: [String] = [],
+                          enabled: Bool = true) -> [String] {
+        guard enabled else { return [] }
         guard text.isEmpty || text.last?.isWhitespace == true else { return [] }
         let tail = text.suffix(48)
         let line = tail.lastIndex(where: { $0.isNewline }).map { tail[tail.index(after: $0)...] } ?? tail
@@ -77,7 +80,12 @@ enum KeyboardPredictions {
         let start = last.isEmpty || text.last?.isNewline == true || last.last.map { ".?!".contains($0) } == true
         let phrase = words.suffix(2).joined(separator: " ")
         let longer = words.count >= 3 ? next[words.suffix(3).joined(separator: " ")] : nil
-        let choices = start ? ["I", "the", "hi"] : longer ?? next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        let curated = start ? ["I", "the", "hi"] : longer ?? next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        var seen = Set<String>()
+        let choices = (learnedNextWords + curated + vocabulary).filter { word in
+            let normalized = word.lowercased()
+            return !word.isEmpty && seen.insert(normalized).inserted
+        }.prefix(3)
         return choices.map { word in
             if locked { return word.uppercased() }
             if capitalized { return word.prefix(1).uppercased() + word.dropFirst() }
@@ -95,10 +103,22 @@ enum KeyboardPredictions {
         return String(last)
     }
 
-    static func matching(_ prefix: String, before: String, capitalized: Bool) -> [String] {
+    static func matching(_ prefix: String, before: String, capitalized: Bool,
+                         vocabulary: [String] = [], learnedNextWords: [String] = [],
+                         enabled: Bool = true) -> [String] {
+        guard enabled else { return [] }
         let prior = String(before.dropLast(prefix.count))
         let lower = prefix.lowercased()
-        let choices = nextWords(before: prior, capitalized: capitalized, locked: false)
-        return choices.filter { $0.lowercased().hasPrefix(lower) && $0.lowercased() != lower }
+        let choices = nextWords(before: prior, capitalized: capitalized, locked: false,
+                                learnedNextWords: learnedNextWords)
+            + vocabulary.prefix(64).map { word in
+                guard capitalized else { return word }
+                return word.prefix(1).uppercased() + word.dropFirst()
+            }
+        var seen = Set<String>()
+        return choices.filter {
+            let candidate = $0.lowercased()
+            return candidate.hasPrefix(lower) && candidate != lower && seen.insert(candidate).inserted
+        }
     }
 }

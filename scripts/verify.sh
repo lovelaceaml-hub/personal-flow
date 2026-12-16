@@ -164,6 +164,8 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "allEightSwipes", "lastMorning", "lateTapChoice",
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
+         "previousUndo", "latestUndo", "typedCorrection", "typedUndo", "fieldOptOut", "undoCursorSafe",
+         "hundredSwipes", "warmSwipeUnder100ms",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio")

@@ -90,6 +90,25 @@ public enum TypingBehavior {
         return word
     }
 
+    /// ASCII word shape used by the conservative tap-correction engine. Keep
+    /// this separate from prediction prefixes, which intentionally allow one
+    /// letter and Unicode input.
+    static func isCorrectionWord(_ word: String, minimumLength: Int = 3) -> Bool {
+        guard (minimumLength...24).contains(word.count), word.first?.isLetter == true,
+              word.last?.isLetter == true else { return false }
+        var previousWasApostrophe = false
+        for scalar in word.unicodeScalars {
+            if (65...90).contains(scalar.value) || (97...122).contains(scalar.value) {
+                previousWasApostrophe = false
+            } else if (scalar.value == 39 || scalar.value == 0x2019), !previousWasApostrophe {
+                previousWasApostrophe = true
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+
     /// The bar has room for two words. Ask the system for completions only
     /// when spelling guesses alone did not fill both positions.
     static func suggestionWords(for typed: String, guesses: [String],

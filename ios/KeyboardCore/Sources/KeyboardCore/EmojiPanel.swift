@@ -6,6 +6,7 @@ import UIKit
 struct EmojiPanel: View {
     @Environment(\.colorScheme) private var scheme
     let dictation: KeyboardDictation
+    let privateTyping: Bool
     let needsGlobe: Bool
     weak var inputController: UIInputViewController?
     let nextKeyboard: () -> Void
@@ -46,9 +47,11 @@ struct EmojiPanel: View {
             let loaded = await Task.detached(priority: .userInitiated) { EmojiCatalog.bundled }.value
             guard !Task.isCancelled else { return }
             catalog = loaded
-            let saved = UserDefaults.standard.stringArray(forKey: EmojiRecents.key) ?? []
-            recent = loaded.recentEntries(Array(saved.prefix(EmojiRecents.limit))).map(\.id)
-            if !recent.isEmpty { group = .recent }
+            if !privateTyping {
+                let saved = UserDefaults.standard.stringArray(forKey: EmojiRecents.key) ?? []
+                recent = loaded.recentEntries(Array(saved.prefix(EmojiRecents.limit))).map(\.id)
+                if !recent.isEmpty { group = .recent }
+            }
             if let query { matches = loaded.search(query) }
             #if DEBUG
             dictation.emojiPanelReady = true
@@ -59,6 +62,16 @@ struct EmojiPanel: View {
             #if DEBUG
             dictation.emojiMatchReady = matches.contains { $0.id == "👍" }
             #endif
+        }
+        .onChange(of: privateTyping) { _, isPrivate in
+            if isPrivate {
+                recent = []
+                if group == .recent { group = .faces }
+            } else if let catalog {
+                let saved = UserDefaults.standard.stringArray(forKey: EmojiRecents.key) ?? []
+                recent = catalog.recentEntries(Array(saved.prefix(EmojiRecents.limit))).map(\.id)
+                if !recent.isEmpty { group = .recent }
+            }
         }
         #if DEBUG
         .onChange(of: dictation.testAction) { _, action in
@@ -144,7 +157,7 @@ struct EmojiPanel: View {
             let width = max(36, proxy.size.width / CGFloat(EmojiGroup.allCases.count))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
-                    ForEach(EmojiGroup.allCases, id: \.self) { item in
+                    ForEach(EmojiGroup.allCases.filter { !privateTyping || $0 != .recent }, id: \.self) { item in
                         Button { group = item } label: {
                             Image(systemName: item.icon)
                                 .font(.system(size: 17, weight: .medium))
@@ -264,7 +277,7 @@ struct EmojiPanel: View {
 
     private func select(_ glyph: String) {
         guard onSelect(glyph) else { return }
-        recent = EmojiRecents.record(glyph)
+        if !privateTyping { recent = EmojiRecents.record(glyph) }
         query = nil
     }
 }

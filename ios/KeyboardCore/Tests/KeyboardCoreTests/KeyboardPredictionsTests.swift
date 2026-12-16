@@ -55,4 +55,17 @@ struct KeyboardPredictionsTests {
         let caps = KeyboardPredictions.nextWords(before: "good ", capitalized: true, locked: true)
         #expect(caps.first == "MORNING")
     }
+
+    @Test func learnedWordsAndLocalVocabularyRankOnlyWhenEnabled() {
+        let learned = KeyboardPredictions.nextWords(before: "Thank ", capitalized: false, locked: false,
+                                                     vocabulary: ["younger"], learnedNextWords: ["yourself"])
+        #expect(learned == ["yourself", "you", "everyone"])
+        #expect(KeyboardPredictions.nextWords(before: "Thank ", capitalized: false, locked: false,
+                                              enabled: false).isEmpty)
+        #expect(KeyboardPredictions.matching("y", before: "thank y", capitalized: false,
+                                              vocabulary: ["yesterday", "you"]) == ["you", "yesterday"])
+        #expect(KeyboardPredictions.matching("y", before: "thank y", capitalized: false,
+                                              enabled: false).isEmpty)
+        #expect(KeyboardPredictions.matching("x", before: "thank x", capitalized: false).isEmpty)
+    }
 }

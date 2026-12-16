@@ -8,6 +8,7 @@ struct SwipeResult {
         let alternatives: [String]
         var word: String?
         var insertion = ""
+        var evidence: SwipeEvidence?
 
         var choices: [String] { alternatives.filter { $0 != word } }
 
@@ -36,6 +37,17 @@ struct SwipeResult {
     var original: KeyboardDocument { latest.original }
     var insertion: String { latest.insertion }
     var expectsSpace: Bool { insertion.last?.isLetter == true }
+    var selectedEvidence: SwipeEvidence? { reviewingPrevious ? previous?.evidence : latest.evidence }
+    var latestEvidence: SwipeEvidence? {
+        get { latest.evidence }
+        set { latest.evidence = newValue }
+    }
+    var previousEvidence: SwipeEvidence? { previous?.evidence }
+    mutating func dropEvidence() {
+        previous?.evidence = nil
+        latest.evidence = nil
+    }
+
     var previousWord: String? { previous?.word }
     var choices: [String] { reviewingPrevious ? previous?.choices ?? [] : latest.choices }
     var showsChoices: Bool { !dismissed && (!choices.isEmpty || previousWord != nil) }
@@ -74,6 +86,7 @@ struct SwipeResult {
             suffix = older.insertion + latest.insertion
             guard beforeCursor?.hasSuffix(suffix) == true else { return nil }
             priorChoice = older.word
+            older.evidence = nil
             older.select(word)
             previous = older
             latest.original = older.original.afterInserting(older.insertion, revision: current.revision)
@@ -82,6 +95,7 @@ struct SwipeResult {
             suffix = latest.insertion
             guard suffix.isEmpty || beforeCursor?.hasSuffix(suffix) == true else { return nil }
             priorChoice = latest.word
+            latest.evidence = nil
             latest.select(word)
             replacement = latest.insertion
         }

@@ -1,0 +1,55 @@
+import Foundation
+import Testing
+@testable import KeyboardCore
+
+@Suite("Conservative tap correction")
+struct TapCorrectionTests {
+    private let known: Set<String> = ["the", "don't", "good", "hello", "world", "morning", "address"]
+    private func isKnown(_ word: String) -> Bool { known.contains(word) }
+
+    private func decide(_ typed: String, before: String? = nil, after: String? = nil,
+                        candidates: [String], personal: Set<String> = []) -> TapCorrection.Decision? {
+        TapCorrection.decision(for: typed, before: before ?? typed, after: after,
+                               candidates: candidates, personalWords: personal, isKnownWord: isKnown)
+    }
+
+    @Test func certainCommonTyposWinEvenWhenSourceIsInVocabulary() {
+        #expect(decide("teh", candidates: ["the"]) == .init(typed: "teh", replacement: "the"))
+        #expect(decide("dont", candidates: ["don't"]) == .init(typed: "dont", replacement: "don't"))
+        #expect(decide("don’t", candidates: ["don't"]) == .init(typed: "don’t", replacement: "don’t"))
+        #expect(TapCorrection.decision(for: "teh", before: "teh", after: nil,
+                                       personalWords: [], isKnownWord: isKnown)
+            == .init(typed: "teh", replacement: "the"))
+        #expect(decide("Teh", before: "Teh", candidates: ["the"]) == .init(typed: "Teh", replacement: "The"))
+        #expect(decide("Teh", before: "Well Teh", candidates: ["the"]) == nil)
+    }
+
+    @Test func acceptsOnlyUnambiguousKnownNearbyOrRepeatedKeyTypos() {
+        #expect(decide("wrold", candidates: ["world"])?.replacement == "world")
+        #expect(decide("helllo", candidates: ["hello"])?.replacement == "hello")
+        #expect(decide("gppd", candidates: ["good"])?.replacement == "good")
+        #expect(decide("wrold", candidates: ["world", "would"]) == nil)
+        #expect(decide("wrold", candidates: ["wrold", "world"]) == nil)
+        #expect(decide("something", candidates: ["morning"]) == nil)
+    }
+
+    @Test func protectsPersonalWordsNamesURLsEmailsAndNumbers() {
+        #expect(decide("wrold", candidates: ["world"], personal: ["wrold"]) == nil)
+        #expect(decide("Wrold", candidates: ["world"]) == nil)
+        #expect(decide("WROLD", candidates: ["world"]) == nil)
+        #expect(decide("teh", before: "https://teh", candidates: ["the"]) == nil)
+        #expect(decide("teh", before: "me@teh", candidates: ["the"]) == nil)
+        #expect(decide("1234", candidates: ["12345"]) == nil)
+        #expect(decide("teh", before: "teh", after: ".com", candidates: ["the"]) == nil)
+        #expect(decide("teh", before: "the", candidates: ["the"]) == nil)
+    }
+
+    @Test func onlyAllowsBoundaryContextAndPhraseExpansionWhenEnabled() {
+        #expect(TapCorrection.phraseCompletion(before: "As soon ") == nil)
+        #expect(TapCorrection.phraseCompletion(before: "As soon ", enabled: true)
+            == .init(typed: "As soon", replacement: "As soon as possible"))
+        #expect(TapCorrection.phraseCompletion(before: "as soon as ", enabled: true) == nil)
+        #expect(TapCorrection.phraseCompletion(before: "Hi.\nLooking forward ", enabled: true)
+            == .init(typed: "Looking forward", replacement: "Looking forward to seeing"))
+    }
+}

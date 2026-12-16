@@ -34,7 +34,7 @@ struct SwipeStrokeTests {
 
     @Test("Sliding to any inside corner of the same letter does not lose it")
     func outerKeys() throws {
-        for width: CGFloat in [320, 390, 440, 852] {
+        for width: CGFloat in [300, 312, 320, 390, 440, 852] {
             let grid = grid(width)
             for (letter, hit) in grid.hitAreas {
                 for x in [hit.minX + 0.1, hit.maxX - 0.1] {
@@ -51,7 +51,7 @@ struct SwipeStrokeTests {
 
     @Test("Adjacent letters and a return to the first key stay a swipe")
     func shortSwipe() throws {
-        for width: CGFloat in [320, 390, 440, 852] {
+        for width: CGFloat in [300, 312, 320, 390, 440, 852] {
             let grid = grid(width)
             var touch = try stroke("i", in: grid)
             let next = try #require(grid.letters["o"])

@@ -72,6 +72,17 @@ struct SwipeDecoderTests {
         var offGrid = path("morning")
         offGrid[offGrid.count - 1].x += 10
         #expect(model.candidates(for: offGrid, centers: centers).isEmpty)
+
+        // A start just beyond the narrow endpoint radius must still reach the
+        // wider recovery pass rather than returning before it runs.
+        var looseStart = path("morning")
+        looseStart[0].x += 1.3
+        #expect(model.candidates(for: looseStart, centers: centers).first?.word == "morning")
+
+        // Recovery must still reject a path whose start is outside its radius.
+        var offGridStart = path("morning")
+        offGridStart[0].x += 10
+        #expect(model.candidates(for: offGridStart, centers: centers).isEmpty)
     }
 
     @Test func noisyLetterGridGlidesAlwaysOfferAChoiceAndKeepTheListBounded() {
