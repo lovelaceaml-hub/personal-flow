@@ -198,7 +198,7 @@ def shared_layout(owner: str) -> str:
     return once(layout, "liveStreaming && provider != nil", "liveStreaming && route.isConfigured")
 
 
-def apply(family_root: Path, owner_settings: Path) -> None:
+def apply(family_root: Path, owner_settings: Path, with_library: bool) -> None:
     root = family_root.resolve(strict=True)
     if any((parent / ".git").exists() for parent in (root, *root.parents)):
         raise ValueError("Use a standalone git archive export outside a working tree")
@@ -215,6 +215,48 @@ def apply(family_root: Path, owner_settings: Path) -> None:
         raise ValueError("Could not find the archived Settings section")
     layout = shared_layout(owner_settings.read_text(encoding="utf-8"))
     replacement = prefix + marker + FAMILY_SETTINGS + "\n" + layout + FAMILY_FIXTURE + "#endif\n"
+    if with_library:
+        replacement, family_host, updated_host = overlay_library(root, owner_settings.parent, replacement)
+        write_source(family_host, updated_host)
+    write_source(target, replacement)
+
+
+def overlay_library(root: Path, owner_core: Path, family_view: str) -> tuple[str, Path, str]:
+    storage = root / "shared/PersonalFlowContracts/Sources/PersonalFlowContracts"
+    database_sources = "\n".join(path.read_text(encoding="utf-8") for path in storage.glob("FlowDatabase*.swift"))
+    if any(f"func {name}(" not in database_sources for name in ("saveLibraryWord", "removeLibraryEntry")):
+        raise ValueError("Apply the shared library storage patch to the family export before --with-library")
+
+    marker = "// MARK: - Library\n"
+    settings_marker = "// MARK: - Settings\n"
+    owner_view = (owner_core / "PersonalFlowView.swift").read_text(encoding="utf-8")
+    _, _, library = owner_view.partition(marker)
+    if not library.endswith("#endif\n"):
+        raise ValueError("Cannot locate the owner Library view")
+    family_start, _, old_library = family_view.partition(marker)
+    _, _, family_settings = old_library.partition(settings_marker)
+    if not family_settings:
+        raise ValueError("Cannot locate the family Library view")
+
+    host_path = root / APP_CORE / "SessionHost.swift"
+    if host_path.resolve(strict=True) != host_path:
+        raise ValueError("The family host path must stay inside the export without symlinks")
+    owner_host = (owner_core / host_path.name).read_text(encoding="utf-8")
+    family_host = host_path.read_text(encoding="utf-8")
+    owner_start = owner_host.index("    func reloadVocabulary()")
+    owner_end = owner_host.index("    func addSnippet(", owner_start)
+    family_start_methods = family_host.index("    func addVocabulary(")
+    family_end_methods = family_host.index("    func addSnippet(", family_start_methods)
+    updated_host = (
+        family_host[:family_start_methods]
+        + owner_host[owner_start:owner_end]
+        + family_host[family_end_methods:]
+    )
+    updated_view = family_start + marker + library.removesuffix("#endif\n") + settings_marker + family_settings
+    return updated_view, host_path, updated_host
+
+
+def write_source(target: Path, replacement: str) -> None:
     with tempfile.NamedTemporaryFile(
         mode="w", encoding="utf-8", dir=target.parent, delete=False
     ) as staged:
@@ -236,9 +278,14 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parents[3] / APP_CORE / "SettingsIOSTab.swift",
     )
+    parser.add_argument(
+        "--with-library",
+        action="store_true",
+        help="also port Library and its host methods after applying the shared storage APIs to the export",
+    )
     args = parser.parse_args()
     try:
-        apply(args.family_root, args.owner_settings)
+        apply(args.family_root, args.owner_settings, args.with_library)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
