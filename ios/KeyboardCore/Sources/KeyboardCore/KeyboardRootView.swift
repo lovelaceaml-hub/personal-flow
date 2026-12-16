@@ -97,7 +97,7 @@ public struct KeyboardRootView: View {
     @AppStorage("phraseSuggestions") private var phraseSuggestions = false
     @AppStorage("keyboardAlignment") private var keyboardAlignment = 0
     @Environment(\.verticalSizeClass) private var sizeClass
-    @State private var dictionary = KeyboardDictionary.loadLocal()
+    @State private var dictionaryChangeFailed = false
     @State private var calibration = SwipeCalibration.loadLocal()
     @State private var resettingCalibration = false
     @State private var correctionUndo: CorrectionUndo?
@@ -246,6 +246,14 @@ public struct KeyboardRootView: View {
                     SwipeContext.prepare()
                 }
             }
+        }
+        .onChange(of: dictation.swipeWords) { _, _ in
+            cancelPendingLift()
+            swipeResult?.dropEvidence()
+            swipeResult?.dismissChoices()
+            suggestions = nil
+            forgetTap()
+            if !showingSettings && !showingEmoji && !isTrackpadActive { refreshAfterEdit() }
         }
         .onChange(of: dictation.phase) { _, phase in
             cancelPendingLift()
@@ -610,11 +618,12 @@ public struct KeyboardRootView: View {
     }
 
     private var dictionaryWord: String? {
-        guard !privateTyping, let target, target.allowsSwipeTyping, !target.hasSelection,
+        guard !privateTyping, dictation.canEditDictionary,
+              let target, target.allowsSwipeTyping, !target.hasSelection,
               let word = TypingBehavior.suggestionWord(before: target.textBeforeCursor,
                                                        after: target.textAfterCursor),
               KeyboardDictionary.canAdd(word),
-              !dictionary.words.contains(where: { $0.lowercased() == word.lowercased() }) else { return nil }
+              !dictation.dictionaryEntries.contains(where: { $0.word.caseInsensitiveCompare(word) == .orderedSame }) else { return nil }
         return word
     }
 
@@ -965,6 +974,7 @@ public struct KeyboardRootView: View {
                         suggestions = nil
                         forgetTap()
                         dictation.refreshSwipeWords(enabled: swipeTypingEnabled)
+                        dictation.refreshDictionary()
                     }
                 if privateTyping {
                     Text("Learning, saved words and emoji recents are paused. Dictation still uses your chosen provider.")
@@ -1057,11 +1067,17 @@ public struct KeyboardRootView: View {
 
     private var dictionarySettings: some View {
         DisclosureGroup {
-            if let word = dictionaryWord {
+            if !dictation.canEditDictionary {
+                Text("Personal dictionary is temporarily unavailable.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+            } else if let word = dictionaryWord {
                 settingsAction("Add “\(word)”") {
                     guard dictionaryWord == word else { return }
-                    dictionary.add(word)
-                    dictionary.saveLocal()
+                    changeDictionary {
+                        try dictation.addDictionaryWord(word, swipeEnabled: swipeTypingEnabled)
+                    }
                 }
             } else {
                 Text("Type a new word, then open settings before you add a space.")
@@ -1069,25 +1085,50 @@ public struct KeyboardRootView: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 10)
             }
-            ForEach(dictionary.words, id: \.self) { entry in
+            if dictation.dictionaryMigrationPending {
+                Text("Some words are still saved on this iPhone. The keyboard will try moving them to your personal library again.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+            }
+            if dictionaryChangeFailed {
+                Text("Couldn’t update the dictionary. Try again.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+            }
+            ForEach(dictation.dictionaryEntries) { entry in
                 Divider()
                 HStack {
-                    Text(entry)
+                    Text(entry.word)
                     Spacer(minLength: 4)
-                    Button(role: .destructive) {
-                        dictionary.remove(entry)
-                        dictionary.saveLocal()
-                    } label: {
-                        Image(systemName: "trash")
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
+                    if entry.canRemove {
+                        Button(role: .destructive) {
+                            changeDictionary {
+                                try dictation.removeDictionaryEntry(entry, swipeEnabled: swipeTypingEnabled)
+                            }
+                        } label: {
+                            Image(systemName: "trash")
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Remove \(entry.word)")
                     }
-                    .accessibilityLabel("Remove \(entry)")
                 }
+                .frame(minHeight: 44)
             }
         } label: {
-            Text("Personal dictionary (\(dictionary.words.count))")
+            Text("Personal dictionary (\(dictation.dictionaryEntries.count))")
                 .frame(minHeight: 44)
+        }
+    }
+
+    private func changeDictionary(_ change: () throws -> Void) {
+        do {
+            try change()
+            dictionaryChangeFailed = false
+        } catch {
+            dictionaryChangeFailed = true
         }
     }
 
@@ -1095,6 +1136,7 @@ public struct KeyboardRootView: View {
         reviewingLearning = false
         confirmClearing = false
         resettingCalibration = false
+        dictionaryChangeFailed = false
     }
 
     // MARK: - Keyboard Rows
@@ -1335,7 +1377,8 @@ public struct KeyboardRootView: View {
         settingsPage = nil
         clearSettingsReview()
         dismissCorrection()
-        if !visible { dictation.refreshSwipeWords(enabled: swipeTypingEnabled) }
+        dictation.refreshSwipeWords(enabled: swipeTypingEnabled)
+        if visible { dictation.refreshDictionary() }
         stopBackspaceRepeat()
         lastSpace = nil
         showingSettings = visible
@@ -1476,7 +1519,7 @@ public struct KeyboardRootView: View {
               tappedText == word, word.count >= 3, current.after.first != boundary.first,
               let decision = TapCorrection.decision(
                 for: word, before: before, after: current.after, candidates: spellingCandidates(for: word),
-                personalWords: dictation.protectedWords,
+                personalWords: privateTyping ? [] : dictation.protectedWords,
                 isKnownWord: { candidate in
                     if SwipeDecoder.english.containsWord(candidate) { return true }
                     let range = NSRange(candidate.startIndex..<candidate.endIndex, in: candidate)
@@ -1916,7 +1959,7 @@ public struct KeyboardRootView: View {
             context: context
         )
         let ranked = predictWords ? SwipeContext.ranked(rawCandidates, before: current.before, after: current.after,
-                                                       protected: dictation.protectedWords) : rawCandidates
+                                                       protected: privateTyping ? [] : dictation.protectedWords) : rawCandidates
         let candidates = swipeLearning.rerank(ranked, enabled: learnSwipeCorrections && !privateTyping)
         guard !candidates.isEmpty else {
             // Clear stale alternatives, but retain the last inserted word for
@@ -1956,7 +1999,7 @@ public struct KeyboardRootView: View {
             }
             if contextual, candidates.first?.usedRecovery == false,
                let change = result.contextualEdit(at: current, beforeCursor: target.textBeforeCursor,
-                                                  protected: dictation.protectedWords) {
+                                                  protected: privateTyping ? [] : dictation.protectedWords) {
                 applySwipe(change.edit, to: &result)
                 var undo = change.undo
                 undo.receipt = KeyboardEditReceipt(result.document)
