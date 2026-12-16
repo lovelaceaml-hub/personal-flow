@@ -41,7 +41,7 @@ public enum FlowLog {
         """)
     }
 
-    /// First 8 characters — enough to correlate with the daemon's log, short enough to read.
+    /// Short identifier for matching events within one request.
     private static func shortID(_ requestID: UUID?) -> String {
         guard let requestID else { return "-" }
         return String(requestID.uuidString.prefix(8))

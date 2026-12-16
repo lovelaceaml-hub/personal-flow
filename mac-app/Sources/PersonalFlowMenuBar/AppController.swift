@@ -486,13 +486,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let error = DictationError(code: .cancelled, message: "Dictation was cancelled.",
                                            requestID: requestID, retryable: false, userAction: "")
                 self.send(.requestFailed(requestID: requestID, error: error, at: self.now()))
-            } catch let err as CloudError {
-                guard !Task.isCancelled else { return }
-                self.hubModel.reloadHistory()
-                self.send(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: err.message, requestID: requestID, retryable: err.retryable, userAction: ""), at: self.now()))
             } catch {
                 guard !Task.isCancelled else { return }
-                self.send(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: requestID, retryable: true, userAction: ""), at: self.now()))
+                self.hubModel.reloadHistory()
+                let failure = DictationError.processingFailure(error, requestID: requestID)
+                self.send(.requestFailed(requestID: requestID, error: failure, at: self.now()))
             }
         }
     }
@@ -694,7 +692,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.sendCommand(.requestFailed(requestID: requestID, error: error, at: self.now()))
             } catch {
                 guard !Task.isCancelled else { return }
-                self.sendCommand(.requestFailed(requestID: requestID, error: DictationError(code: .daemonUnreachable, message: error.localizedDescription, requestID: requestID, retryable: true, userAction: ""), at: self.now()))
+                let failure = DictationError.processingFailure(error, requestID: requestID)
+                self.sendCommand(.requestFailed(requestID: requestID, error: failure, at: self.now()))
             }
         }
     }

@@ -2,11 +2,8 @@ import Foundation
 
 /// Where dictation audio lives on disk.
 ///
-/// NOTHING is ever written into the git-tracked tree at runtime: the default root is
-/// `~/.personal-flow`, overridable with `PF_DATA_DIR` (the same machine-concern env var the
-/// daemon uses). The wav for a dictation is written and CLOSED here before the POST is
-/// issued, which is the single reason a crashed daemon, a hung request, or a timeout can
-/// never lose something Anthony said.
+/// Store the closed WAV outside the checkout before starting transcription.
+/// Keep the capture available for retry until its stored copy is verified.
 public struct RecordingStore: Sendable {
     public let root: URL
 

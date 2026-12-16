@@ -5,9 +5,7 @@ import PersonalFlowCore
 /// 16 kHz mono PCM16 capture straight to disk, using the AVAudioEngine + AVAudioConverter
 /// loop proven on this Mac in Phase 0A (`spikes/macspike/Sources/FlowSpike/main.swift`).
 ///
-/// The contract this class exists to keep: **the wav is fully written and CLOSED before the
-/// POST is issued.** That single ordering is why a hung daemon, a crash, or a timeout can
-/// never lose something Anthony said — the audio is already on disk and Retry can re-send it.
+/// Finish the WAV before handing it to transcription so retry can reuse it.
 ///
 /// NOT a `@MainActor` type, and the tap closure is explicitly `@Sendable`. Phase 0B bug #1
 /// (docs/HANDOFF.md): Swift silently infers `@MainActor` isolation for a closure written

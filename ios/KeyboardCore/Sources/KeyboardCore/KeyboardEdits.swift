@@ -44,9 +44,9 @@ struct SwipeEvidence {
 
     init?(path: [CGPoint], centers: [CGPoint], layout: SwipeCalibration.Layout,
           candidates: [SwipeDecoder.Candidate], inserted: String?, passive: Bool) {
-        guard let best = candidates.first, best.isCalibrationEligible(scoreMargin: 0) else { return nil }
+        guard let best = candidates.first, best.isCalibrationEligible else { return nil }
         var offsets = [String: [Anchor]]()
-        for item in candidates where item.isCalibrationEligible(scoreMargin: 0) {
+        for item in candidates where item.isCalibrationEligible {
             let word = item.word.lowercased()
             offsets[word] = SwipeCalibration.anchors(path: path, word: word, centers: centers)
         }
@@ -55,7 +55,7 @@ struct SwipeEvidence {
         self.offsets = offsets
         let gap = candidates.dropFirst().first.map { $0.score - best.score } ?? 1
         accepted = passive && inserted?.lowercased() == best.word.lowercased()
-            && best.score <= 0.45 && gap >= 0.20 && best.isCalibrationEligible(scoreMargin: gap)
+            && best.score <= 0.45 && gap.isFinite && gap >= 0.20
             ? best.word.lowercased() : nil
     }
 

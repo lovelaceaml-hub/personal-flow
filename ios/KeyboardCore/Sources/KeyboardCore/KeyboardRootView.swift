@@ -188,9 +188,11 @@ public struct KeyboardRootView: View {
             tryDeliverReadyResult()
         }
         .onChange(of: dictation.hostRevision) { _, _ in
-            reconcileEdits()
+            let needsDocument = correctionUndo != nil || tapped != nil || automaticSpace != nil || swipeResult != nil
+            let snapshot = needsDocument ? currentDocument : nil
+            reconcileEdits(at: snapshot)
             guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
-            if var result = swipeResult, let currentDocument {
+            if var result = swipeResult, let currentDocument = snapshot {
                 // SwiftUI may deliver a host refresh from the prior gesture
                 // while the proxy still exposes its pre-insertion text.
                 if result.document.matches(currentDocument)
@@ -1152,9 +1154,9 @@ public struct KeyboardRootView: View {
         spellingGuesses = []
     }
 
-    private func reconcileEdits() {
+    private func reconcileEdits(at current: KeyboardDocument?) {
         guard correctionUndo != nil || tapped != nil || automaticSpace != nil else { return }
-        guard let current = currentDocument, target?.allowsSwipeTyping == true else {
+        guard let current, target?.allowsSwipeTyping == true else {
             dismissCorrection()
             forgetTap()
             automaticSpace = nil
@@ -1414,39 +1416,28 @@ public struct KeyboardRootView: View {
         let words: [String]
     }
 
+    private var predictionCorrections: [SwipeLearning.Record] {
+        learnSwipeCorrections && !privateTyping ? swipeLearning.corrections : []
+    }
+
     private func nextPredictions(_ before: String, forDecoder: Bool = false) -> [String] {
-        guard predictWords else { return [] }
-        var results = KeyboardPredictions.nextWords(
+        KeyboardPredictions.nextWords(
             before: before, capitalized: !forDecoder && shift != .off,
-            locked: !forDecoder && shift == .locked
+            locked: !forDecoder && shift == .locked, corrections: predictionCorrections,
+            phrases: !forDecoder && phraseSuggestions, enabled: predictWords
         )
-        if learnSwipeCorrections && !privateTyping {
-            for pair in swipeLearning.corrections.reversed() where pair.count >= 2 {
-                if let index = results.firstIndex(where: { $0.lowercased() == pair.intended }) {
-                    let preferred = results.remove(at: index)
-                    results.insert(preferred, at: 0)
-                    break
-                }
-            }
-        }
-        if !forDecoder, let phrase = TapCorrection.phraseCompletion(before: before, enabled: phraseSuggestions) {
-            let suffix = String(phrase.replacement.dropFirst(phrase.typed.count + 1))
-            let choice = shift == .locked ? suffix.uppercased() : suffix
-            if !choice.isEmpty {
-                results.removeAll { $0.lowercased() == choice.lowercased() }
-                results.insert(choice, at: 0)
-            }
-        }
-        return Array(results.prefix(3))
     }
 
     /// Share one proxy read across shift, word boundaries and the suggestion
     /// snapshot. Keep the full context local to this call.
     private func refreshAfterEdit() {
-        let before = target?.textBeforeCursor
+        guard let target, target.canInsert else {
+            suggestions = nil
+            return
+        }
+        let before = target.textBeforeCursor
         recomputeAutomaticShift(before: before)
-        guard predictWords || suggestEmoji, let target,
-              target.allowsSwipeTyping, target.canInsert, !target.hasSelection,
+        guard predictWords || suggestEmoji, target.allowsSwipeTyping, !target.hasSelection,
               let id = target.documentID else {
             suggestions = nil
             return
@@ -1470,7 +1461,8 @@ public struct KeyboardRootView: View {
         let range = NSRange(word.startIndex..<word.endIndex, in: word)
         let context = KeyboardPredictions.matching(word, before: document.before,
                                                    capitalized: word.first?.isUppercase == true,
-                                                   vocabulary: privateTyping ? [] : dictation.swipeWords)
+                                                   vocabulary: privateTyping ? [] : dictation.swipeWords,
+                                                   corrections: predictionCorrections)
         let guesses = target.allowsSpellingCorrections && word.count > 1
             ? spellingCandidates(for: word) : []
         let words = TypingBehavior.suggestionWords(for: word, guesses: context + guesses) {

@@ -28,9 +28,9 @@ struct SwipeCalibrationTests {
     private func learn(_ calibration: inout SwipeCalibration, word: String = "hello",
                        dx: CGFloat = 0.08, dy: CGFloat = -0.04,
                        layout: SwipeCalibration.Layout = .portrait, weight: Int = 4) -> Bool {
-        calibration.observe(path: path(word, dx: dx, dy: dy), word: word, centers: centers,
-                            layout: layout, weight: weight, scoreMargin: 0,
-                            usedRecovery: false, usedWordBoost: false)
+        let evidence = SwipeEvidence(path: path(word, dx: dx, dy: dy), centers: centers, layout: layout,
+                                     candidates: [.init(word: word, score: 0.2)], inserted: word, passive: true)
+        return evidence?.apply(to: &calibration, correction: weight == 4 ? word : nil) == true
     }
 
     @Test func anchorsAreOrderedNumericAndRejectInvalidInputs() throws {
@@ -41,19 +41,18 @@ struct SwipeCalibrationTests {
         #expect(SwipeCalibration.anchors(path: [], word: "hello", centers: centers) == nil)
         #expect(SwipeCalibration.anchors(path: path("hello"), word: "héllo", centers: centers) == nil)
         #expect(SwipeCalibration.anchors(path: path("hello"), word: "hello", centers: []) == nil)
-        #expect(SwipeCalibration.sampledPath(path("hello"))?.count == 21)
     }
 
     @Test func offsetsRequireRepeatedEvidenceAndStaySeparateByOrientation() {
         var calibration = SwipeCalibration()
         let initial = calibration.adjustedCenters(centers, layout: .portrait)
-        let accepted1 = learn(&calibration)
-        #expect(accepted1)
-        let accepted2 = learn(&calibration)
-        #expect(accepted2)
+        for _ in 0..<2 {
+            let accepted = learn(&calibration)
+            #expect(accepted)
+        }
         #expect(calibration.adjustedCenters(centers, layout: .portrait) == initial)
-        let accepted3 = learn(&calibration)
-        #expect(accepted3)
+        let learned = learn(&calibration)
+        #expect(learned)
         let adjusted = calibration.adjustedCenters(centers, layout: .portrait)
         #expect(abs(adjusted[7].x - centers[7].x - 0.08) < 0.01) // h
         #expect(abs(adjusted[7].y - centers[7].y + 0.04) < 0.01)
@@ -63,12 +62,12 @@ struct SwipeCalibrationTests {
     @Test func weightsOutliersAndMaximumShiftAreBounded() {
         var calibration = SwipeCalibration()
         for _ in 0..<3 {
-            let accepted4 = learn(&calibration, dx: 0.35, dy: 0, weight: 4)
-            #expect(accepted4)
+            let accepted = learn(&calibration, dx: 0.35, dy: 0, weight: 4)
+            #expect(accepted)
         }
         let before = calibration.adjustedCenters(centers, layout: .portrait)
-        let accepted5 = !learn(&calibration, dx: -0.35, dy: 0, weight: 1)
-        #expect(accepted5)
+        let acceptedOutlier = learn(&calibration, dx: -0.35, dy: 0, weight: 1)
+        #expect(!acceptedOutlier)
         let shifted = calibration.adjustedCenters(centers, layout: .portrait)
         #expect(hypot(shifted[7].x - centers[7].x, shifted[7].y - centers[7].y) <= 0.2001)
         #expect(shifted == before)
@@ -80,35 +79,29 @@ struct SwipeCalibrationTests {
         #expect(abs(value - 0.06) < 0.01)
     }
 
-    @Test func recoveryBoostAndBadConfidenceCannotTeachButAmbiguousFirstPassCan() {
+    @Test func recoveryBoostAndBadConfidenceCannotTeachButAmbiguousFirstPassCan() throws {
+        typealias Candidate = SwipeDecoder.Candidate
+        func evidence(_ candidates: [Candidate]) -> SwipeEvidence? {
+            SwipeEvidence(path: path("hello", dx: 0.06), centers: centers, layout: .portrait,
+                          candidates: candidates, inserted: "hello", passive: true)
+        }
+        #expect(evidence([.init(word: "hello", score: 0.2, usedRecovery: true)]) == nil)
+        #expect(evidence([.init(word: "hello", score: 0.2, usedWordBoost: true)]) == nil)
+        #expect(evidence([.init(word: "hello", score: .nan)]) == nil)
         var calibration = SwipeCalibration()
-        let accepted6 = !calibration.observe(path: path("hello"), word: "hello", centers: centers,
-                                      layout: .portrait, weight: 4, scoreMargin: 0,
-                                      usedRecovery: true, usedWordBoost: false)
-        #expect(accepted6)
-        let accepted7 = !calibration.observe(path: path("hello"), word: "hello", centers: centers,
-                                      layout: .portrait, weight: 4, scoreMargin: 0,
-                                      usedRecovery: false, usedWordBoost: true)
-        #expect(accepted7)
-        let accepted8 = !calibration.observe(path: path("hello"), word: "hello", centers: centers,
-                                      layout: .portrait, weight: 4, scoreMargin: .infinity,
-                                      usedRecovery: false, usedWordBoost: false)
-        #expect(accepted8)
+        let best = Candidate(word: "hello", score: 0.2)
+        for score in [0.2, Double.infinity, Double.nan] {
+            let pending = try #require(evidence([best, .init(word: "help", score: score)]))
+            let learned = pending.apply(to: &calibration)
+            #expect(!learned)
+        }
+        #expect(calibration == SwipeCalibration())
+        let tied = try #require(evidence([best, .init(word: "help", score: 0.2)]))
         for _ in 0..<3 {
-            let accepted9 = calibration.observe(path: path("hello", dx: 0.06), word: "hello", centers: centers,
-                                        layout: .portrait, weight: 4, scoreMargin: 0,
-                                        usedRecovery: false, usedWordBoost: false)
-            #expect(accepted9)
+            let accepted = tied.apply(to: &calibration, correction: "hello")
+            #expect(accepted)
         }
         #expect(calibration.adjustedCenters(centers, layout: .portrait) != centers)
-
-        let plain = SwipeDecoder.Candidate(word: "hello", score: 0.2)
-        let recovery = SwipeDecoder.Candidate(word: "hello", score: 0.2, usedRecovery: true)
-        let boosted = SwipeDecoder.Candidate(word: "hello", score: 0.2, usedWordBoost: true)
-        #expect(plain.isCalibrationEligible(scoreMargin: 0))
-        #expect(!recovery.isCalibrationEligible(scoreMargin: 1))
-        #expect(!boosted.isCalibrationEligible(scoreMargin: 1))
-        #expect(!plain.isCalibrationEligible(scoreMargin: .nan))
     }
 
     @Test func localPersistenceIsBoundedValidatedAndClearResetsBothLayouts() {

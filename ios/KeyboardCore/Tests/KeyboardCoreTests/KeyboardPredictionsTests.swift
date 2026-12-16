@@ -56,16 +56,25 @@ struct KeyboardPredictionsTests {
         #expect(caps.first == "MORNING")
     }
 
+    @Test func phraseCompletionIsOptInAndRespectsCapsLock() {
+        #expect(KeyboardPredictions.nextWords(before: "as soon ", capitalized: false, locked: false) == ["as"])
+        #expect(KeyboardPredictions.nextWords(before: "as soon ", capitalized: true, locked: true,
+                                              phrases: true) == ["AS POSSIBLE", "AS"])
+    }
+
     @Test func learnedWordsAndLocalVocabularyRankOnlyWhenEnabled() {
+        let corrections: [SwipeLearning.Record] = [
+            .init(intended: "everyone", mistaken: "you", count: 2),
+            .init(intended: "them", mistaken: "you", count: 1),
+            .init(intended: "yourself", mistaken: "you", count: 3)
+        ]
         let learned = KeyboardPredictions.nextWords(before: "Thank ", capitalized: false, locked: false,
-                                                     vocabulary: ["younger"], learnedNextWords: ["yourself"])
-        #expect(learned == ["yourself", "you", "everyone"])
+                                                     corrections: corrections)
+        #expect(learned == ["everyone", "you", "them"])
         #expect(KeyboardPredictions.nextWords(before: "Thank ", capitalized: false, locked: false,
-                                              enabled: false).isEmpty)
+                                              corrections: corrections, enabled: false).isEmpty)
         #expect(KeyboardPredictions.matching("y", before: "thank y", capitalized: false,
                                               vocabulary: ["yesterday", "you"]) == ["you", "yesterday"])
-        #expect(KeyboardPredictions.matching("y", before: "thank y", capitalized: false,
-                                              enabled: false).isEmpty)
         #expect(KeyboardPredictions.matching("x", before: "thank x", capitalized: false).isEmpty)
     }
 }

@@ -68,8 +68,8 @@ enum KeyboardPredictions {
     ]
 
     static func nextWords(before text: String, capitalized: Bool, locked: Bool,
-                          vocabulary: [String] = [], learnedNextWords: [String] = [],
-                          enabled: Bool = true) -> [String] {
+                          corrections: [SwipeLearning.Record] = [],
+                          phrases: Bool = false, enabled: Bool = true) -> [String] {
         guard enabled else { return [] }
         guard text.isEmpty || text.last?.isWhitespace == true else { return [] }
         let tail = text.suffix(48)
@@ -81,12 +81,21 @@ enum KeyboardPredictions {
         let phrase = words.suffix(2).joined(separator: " ")
         let longer = words.count >= 3 ? next[words.suffix(3).joined(separator: " ")] : nil
         let curated = start ? ["I", "the", "hi"] : longer ?? next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        var choices = curated
+        // Promote only an existing contextual choice. Do not inject unrelated
+        // words from past corrections into this sentence.
+        for pair in corrections.reversed() where pair.count >= 2 {
+            guard let index = choices.firstIndex(where: { $0.lowercased() == pair.intended }) else { continue }
+            let preferred = choices.remove(at: index)
+            choices.insert(preferred, at: 0)
+            break
+        }
+        if let phrase = TapCorrection.phraseCompletion(before: text, enabled: phrases) {
+            let suffix = String(phrase.replacement.dropFirst(phrase.typed.count + 1))
+            if !suffix.isEmpty { choices.insert(suffix, at: 0) }
+        }
         var seen = Set<String>()
-        let choices = (learnedNextWords + curated + vocabulary).filter { word in
-            let normalized = word.lowercased()
-            return !word.isEmpty && seen.insert(normalized).inserted
-        }.prefix(3)
-        return choices.map { word in
+        return choices.filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { word in
             if locked { return word.uppercased() }
             if capitalized { return word.prefix(1).uppercased() + word.dropFirst() }
             return word
@@ -104,13 +113,11 @@ enum KeyboardPredictions {
     }
 
     static func matching(_ prefix: String, before: String, capitalized: Bool,
-                         vocabulary: [String] = [], learnedNextWords: [String] = [],
-                         enabled: Bool = true) -> [String] {
-        guard enabled else { return [] }
+                         vocabulary: [String] = [], corrections: [SwipeLearning.Record] = []) -> [String] {
         let prior = String(before.dropLast(prefix.count))
         let lower = prefix.lowercased()
         let choices = nextWords(before: prior, capitalized: capitalized, locked: false,
-                                learnedNextWords: learnedNextWords)
+                                corrections: corrections)
             + vocabulary.prefix(64).map { word in
                 guard capitalized else { return word }
                 return word.prefix(1).uppercased() + word.dropFirst()

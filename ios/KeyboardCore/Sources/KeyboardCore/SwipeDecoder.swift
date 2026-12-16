@@ -8,13 +8,8 @@ struct SwipeDecoder: Sendable {
         let usedRecovery: Bool
         let usedWordBoost: Bool
 
-        var isCalibrationEligible: Bool { !usedRecovery && !usedWordBoost }
-
-        /// Zero margin remains eligible so an explicit user correction can
-        /// teach an ambiguous first-pass match.
-        func isCalibrationEligible(scoreMargin: Double) -> Bool {
-            isCalibrationEligible && score.isFinite && scoreMargin.isFinite && scoreMargin >= 0
-        }
+        /// Explicit corrections can teach even a close match, but never a fallback.
+        var isCalibrationEligible: Bool { score.isFinite && !usedRecovery && !usedWordBoost }
 
         init(word: String, score: Double, usedRecovery: Bool = false, usedWordBoost: Bool = false) {
             self.word = word
@@ -125,17 +120,6 @@ struct SwipeDecoder: Sendable {
             initial = result
         }
         return initial
-    }
-
-    /// Returns 21 distance-evenly-spaced points in the coordinate system of
-    /// `path`. Callers may keep these only in transient swipe state.
-    static func sampledPath(_ path: [CGPoint]) -> [CGPoint]? {
-        var points: [CGPoint] = []
-        var offsets: [Double] = []
-        guard let length = sample(path, into: &points, offsets: &offsets),
-              length.isFinite, points.count == steps + 1,
-              points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return nil }
-        return points
     }
 
     private typealias Match = (entry: Entry, pathCost: Double, peak: Double, score: Double, usedWordBoost: Bool)

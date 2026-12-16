@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Small, opt-in per-key adjustments learned from explicit swipe choices.
+/// Per-key adjustments from deliberate choices and confident accepted swipes.
 /// Only bounded numeric aggregates are persisted; input paths are never stored.
 struct SwipeCalibration: Codable, Equatable, Sendable {
     enum Layout: String, Codable, CaseIterable, Sendable {
@@ -86,12 +86,6 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
     private var portrait = LayoutProfile()
     private var landscape = LayoutProfile()
 
-    /// Resample a normalized route to the decoder's fixed 21 ordered anchors.
-    /// Returned points are transient caller-owned data, never calibration state.
-    static func sampledPath(_ path: [CGPoint]) -> [CGPoint]? {
-        SwipeDecoder.sampledPath(path)
-    }
-
     /// Extract ordered key residuals and collapse repeated letters to one
     /// observation per key for this gesture.
     static func anchors(path: [CGPoint], word: String, centers: [CGPoint]) -> [Anchor]? {
@@ -147,21 +141,7 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
         }
     }
 
-    /// Add explicitly confirmed evidence. Weight 4 is for a deliberate
-    /// correction; weight 1 is for a separately confirmed passive acceptance.
-    /// Recovery matches and word-boosted or low-margin matches are never learned.
-    @discardableResult
-    mutating func observe(path: [CGPoint], word: String, centers: [CGPoint], layout: Layout,
-                          weight: Int, scoreMargin: Double, usedRecovery: Bool,
-                          usedWordBoost: Bool) -> Bool {
-        guard !usedRecovery, !usedWordBoost, scoreMargin.isFinite, scoreMargin >= 0,
-              let samples = Self.anchors(path: path, word: word, centers: centers),
-              !samples.isEmpty else { return false }
-        return observe(anchors: samples, layout: layout, weight: weight)
-    }
-
-    /// Record already extracted numeric anchors so the caller can discard its
-    /// transient 21-point route immediately after matching.
+    /// Record bounded residuals. SwipeEvidence owns eligibility and weighting.
     @discardableResult
     mutating func observe(anchors: [Anchor], layout: Layout, weight: Int) -> Bool {
         guard (1...4).contains(weight), !anchors.isEmpty,

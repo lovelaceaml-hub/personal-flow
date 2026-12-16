@@ -24,8 +24,7 @@ final class Notifier {
         guard canUseSystemNotifications else { return }
         let content = UNMutableNotificationContent()
         content.title = title
-        // Message text is written by us or by the daemon's error taxonomy — never the
-        // transcript, which must not leave the paste path.
+        // Notifications must never include the transcript.
         content.body = message
         let request = UNNotificationRequest(
             identifier: UUID().uuidString, content: content, trigger: nil

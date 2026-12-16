@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import struct PersonalFlowContracts.CloudError
 @testable import PersonalFlowCore
 
 /// PLAN.md guardrail: "every module's first test commit includes timeout/crash/stale/cancel/
@@ -278,7 +279,8 @@ struct CancelAndErrorTests {
         machine.handle(.hotkeyUp(at: 1))
         machine.handle(.audioReady(requestID: fixedID, at: 1.1))
 
-        let timeout = DictationError.hardTimeout(requestID: fixedID, seconds: 30)
+        let cause = CloudError(code: "busy_timeout", message: "Request timed out", retryable: true)
+        let timeout = DictationError.processingFailure(cause, requestID: fixedID)
         let effects = machine.handle(.requestFailed(requestID: fixedID, error: timeout, at: 31.0))
         #expect(effects == [.presentError(timeout)])
         #expect(effects.contains { if case .paste = $0 { return true } else { return false } } == false)
@@ -292,10 +294,27 @@ struct CancelAndErrorTests {
         machine.handle(.hotkeyUp(at: 1))
         machine.handle(.audioReady(requestID: fixedID, at: 1.1))
 
-        let malformed = DictationError.malformedResponse(requestID: fixedID)
+        let cause = CloudError(code: "invalid_response", message: "Invalid response", retryable: true)
+        let malformed = DictationError.processingFailure(cause, requestID: fixedID)
         machine.handle(.requestFailed(requestID: fixedID, error: malformed, at: 2.0))
         #expect(machine.state == .error(malformed))
         #expect(machine.retryableRequestID == fixedID)
+    }
+
+    @Test func providerRejectionKeepsItsIdentityAndDoesNotOfferRetry() {
+        let cause = CloudError(code: "unauthorized", message: "Check credentials", retryable: false)
+        let failure = DictationError.processingFailure(cause, requestID: fixedID)
+        #expect(failure.code.rawValue == cause.code)
+        #expect(failure.message == cause.message)
+        #expect(failure.requestID == fixedID)
+        #expect(!failure.retryable)
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        machine.handle(.hotkeyUp(at: 1))
+        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
+        machine.handle(.requestFailed(requestID: fixedID, error: failure, at: 2))
+        #expect(machine.retryableRequestID == nil)
+        #expect(machine.menuStatus == .error(failure.code))
     }
 
     @Test("an error only clears on an explicit action")

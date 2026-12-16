@@ -8,7 +8,7 @@ enum TapCorrection {
         let replacement: String
     }
 
-    private static let phrases: [(String, String)] = [
+    private static let phrases: [(words: [String], replacement: String)] = [
         ("as soon", "as soon as possible"),
         ("looking forward", "looking forward to seeing"),
         ("thank you for", "thank you for your"),
@@ -16,7 +16,9 @@ enum TapCorrection {
         ("let me know", "let me know if"),
         ("on my way", "on my way home"),
         ("have a great", "have a great day")
-    ]
+    ].map { (words: $0.0.split(separator: " ").map(String.init), replacement: $0.1) }
+        .sorted { $0.words.count > $1.words.count }
+
     private static let certainTypos: [String: String] = [
         "teh": "the", "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't",
         "wasnt": "wasn't", "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't",
@@ -45,7 +47,7 @@ enum TapCorrection {
             && isSentenceStart(before: contextBefore, typed: typed)
         guard isLowercase || isSentenceCapitalized else { return nil }
 
-        if let certain = certainTypos[source], !personalWords.contains(source) {
+        if let certain = certainTypos[source] {
             let replacement = isSentenceCapitalized
                 ? certain.prefix(1).uppercased() + certain.dropFirst()
                 : certain
@@ -74,17 +76,13 @@ enum TapCorrection {
     /// relevant phrase-completion preference is enabled.
     static func phraseCompletion(before: String?, enabled: Bool = false) -> Decision? {
         guard enabled, let before, before.last?.isWhitespace == true else { return nil }
-        let normalized = before.replacingOccurrences(of: "’", with: "'")
-        let line = normalized.split(whereSeparator: \.isNewline).last.map(String.init) ?? normalized
-        let words = line.split(whereSeparator: \.isWhitespace).map(String.init)
-        for (phrase, replacement) in phrases.sorted(by: { $0.0.count > $1.0.count }) {
-            let components = phrase.split(separator: " ").map(String.init)
-            guard words.count >= components.count,
-                  zip(words.suffix(components.count), components).allSatisfy({ pair in
-                      pair.0.lowercased() == pair.1
-                  }),
-                  words.suffix(components.count).joined(separator: " ").lowercased() == phrase else { continue }
-            let typedPhrase = words.suffix(components.count).joined(separator: " ")
+        let tail = before.suffix(96)
+        let line = tail.lastIndex(where: \.isNewline).map { tail[tail.index(after: $0)...] } ?? tail
+        let words = line.split(whereSeparator: \.isWhitespace)
+        for (phrase, replacement) in phrases where words.count >= phrase.count {
+            let suffix = words.suffix(phrase.count)
+            guard zip(suffix, phrase).allSatisfy({ $0.0.lowercased() == $0.1 }) else { continue }
+            let typedPhrase = suffix.joined(separator: " ")
             return Decision(typed: typedPhrase, replacement: preservingCase(of: typedPhrase, in: replacement))
         }
         return nil
@@ -142,7 +140,7 @@ enum TapCorrection {
             let differences = a.indices.filter { a[$0] != b[$0] }
             if differences.count == 1 {
                 let i = differences[0]
-                return areKeyboardNeighbors(a[i], b[i]) || (i > 0 && a[i] == a[i - 1] && b[i] == a[i - 1])
+                return areKeyboardNeighbors(a[i], b[i])
             }
             if differences.count == 2 {
                 let first = differences[0], second = differences[1]
@@ -155,18 +153,11 @@ enum TapCorrection {
 
         let longer = a.count > b.count ? a : b
         let shorter = a.count > b.count ? b : a
-        var i = 0, j = 0, skipped = false
-        while i < longer.count, j < shorter.count {
-            if longer[i] == shorter[j] { i += 1; j += 1 }
-            else if !skipped { skipped = true; i += 1 }
-            else { return false }
-        }
-        if i < longer.count { i += 1; skipped = true }
-        guard i == longer.count, skipped else { return false }
-        // An added or omitted repeated key is especially common and low ambiguity.
-        return longer.count > shorter.count && longer.enumerated().contains { index, char in
-            index > 0 && longer[index - 1] == char
-        }
+        // The extra key itself must repeat. A double letter elsewhere in
+        // the word is no evidence that this edit was accidental.
+        let index = shorter.indices.first { longer[$0] != shorter[$0] } ?? shorter.count
+        guard index > 0, longer[index] == longer[index - 1] else { return false }
+        return longer.dropFirst(index + 1).elementsEqual(shorter.dropFirst(index))
     }
 
     private static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {

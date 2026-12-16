@@ -237,7 +237,7 @@ struct CommandCancelTests {
         machine.handle(.keyUp(at: 3.0))
         machine.handle(.audioReady(requestID: fixedID, at: 3.1))
         machine.handle(.requestFailed(
-            requestID: fixedID, error: .daemonUnreachable(requestID: fixedID), at: 3.2
+            requestID: fixedID, error: .processingFailure(URLError(.notConnectedToInternet), requestID: fixedID), at: 3.2
         ))
         #expect(machine.handle(.escPressed(at: 4.0)).isEmpty)
         if case .error = machine.state {} else { Issue.record("error state was cleared") }

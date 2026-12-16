@@ -1,11 +1,7 @@
 import Foundation
+import struct PersonalFlowContracts.CloudError
 
-/// The error taxonomy, first written for the retired daemon contract (docs/CONTRACTS.md,
-/// now a historical record).
-///
-/// A `RawRepresentable` struct rather than a closed enum, on purpose: an unknown code still
-/// decodes, displays honestly, and is simply not retryable-by-name. No test pins the list
-/// against the contract any more (`ContractDecodingTests` was removed with the daemon).
+/// Stable local failure identifiers, with raw-value decoding for older records.
 public struct ErrorCode: RawRepresentable, Codable, Sendable, Equatable, Hashable, CustomStringConvertible {
     public let rawValue: String
 
@@ -19,60 +15,17 @@ public struct ErrorCode: RawRepresentable, Codable, Sendable, Equatable, Hashabl
 
     public var description: String { rawValue }
 
-    // input/audio
-    public static let invalidRequest = ErrorCode("invalid_request")
-    public static let requestConflict = ErrorCode("request_conflict")
-    public static let unsupportedAudio = ErrorCode("unsupported_audio")
     public static let audioCorrupt = ErrorCode("audio_corrupt")
-    public static let audioTooLong = ErrorCode("audio_too_long")
-
-    // permission
     public static let microphoneDenied = ErrorCode("microphone_denied")
     public static let accessibilityDenied = ErrorCode("accessibility_denied")
-    public static let keyboardFullAccessOff = ErrorCode("keyboard_full_access_off")
-    public static let appGroupUnavailable = ErrorCode("app_group_unavailable")
-
-    // service
-    public static let daemonUnreachable = ErrorCode("daemon_unreachable")
-    public static let modelMissing = ErrorCode("model_missing")
-    public static let ffmpegMissing = ErrorCode("ffmpeg_missing")
     public static let asrFailure = ErrorCode("asr_failure")
-    public static let polishFailed = ErrorCode("polish_failed")
-    public static let polishTimeout = ErrorCode("polish_timeout")
-    public static let workerCrashed = ErrorCode("worker_crashed")
-    public static let outOfMemory = ErrorCode("out_of_memory")
     public static let busyTimeout = ErrorCode("busy_timeout")
-
-    // lifecycle
     public static let cancelled = ErrorCode("cancelled")
     public static let staleRequest = ErrorCode("stale_request")
-    public static let queueExpired = ErrorCode("queue_expired")
-    public static let sessionDead = ErrorCode("session_dead")
-    public static let networkUnreachable = ErrorCode("network_unreachable")
     public static let secureInputActive = ErrorCode("secure_input_active")
     public static let pasteboardChanged = ErrorCode("pasteboard_changed")
-    /// Phase 4. The guards refused the rewrite, so nothing was pasted and the selection is
-    /// exactly as he left it. Retryable: rewording the instruction usually fixes it.
     public static let commandRejected = ErrorCode("command_rejected")
-    /// Phase 4. He held the Command key with nothing selected.
-    public static let noSelection = ErrorCode("no_selection")
-
-    // auth/signing
-    public static let unauthorized = ErrorCode("unauthorized")
-    public static let pairingExpired = ErrorCode("pairing_expired")
-    public static let profileExpiring = ErrorCode("profile_expiring")
-    public static let profileExpired = ErrorCode("profile_expired")
     public static let installFailed = ErrorCode("install_failed")
-
-    /// CLIENT-LOCAL, never sent over the wire and NOT part of contracts v1.
-    ///
-    /// The taxonomy has no code for "the daemon answered 200 with a body this client
-    /// cannot parse", which is a real failure the contract's own rule ("malformed body →
-    /// never paste") requires us to name. Rather than mislabel it as someone else's
-    /// failure, the Mac app names it locally. Reported to the main session as a genuine
-    /// gap between the plan and the frozen contract — NOT silently resolved.
-    public static let invalidResponse = ErrorCode("invalid_response")
-
 }
 
 /// A failure the Mac app can display and act on.
@@ -95,33 +48,16 @@ public struct DictationError: Error, Equatable, Sendable {
 
     // MARK: Locally generated failures
 
-    public static func daemonUnreachable(requestID: UUID?) -> DictationError {
-        DictationError(
-            code: .daemonUnreachable,
-            message: "Personal Flow could not reach the dictation service on this Mac.",
+    /// Dictation and voice edits must both respect the provider's retry policy.
+    /// Provider error codes are local identifiers. Keep the message out of logs.
+    public static func processingFailure(_ error: Error, requestID: UUID) -> DictationError {
+        let cloud = error as? CloudError
+        return DictationError(
+            code: cloud.map { ErrorCode($0.code) } ?? .asrFailure,
+            message: cloud?.message ?? error.localizedDescription,
             requestID: requestID,
-            retryable: true,
-            userAction: "Your recording was saved. Try Retry from the menu in a moment."
-        )
-    }
-
-    public static func hardTimeout(requestID: UUID?, seconds: Int) -> DictationError {
-        DictationError(
-            code: .busyTimeout,
-            message: "The dictation service did not answer within \(seconds) seconds.",
-            requestID: requestID,
-            retryable: true,
-            userAction: "Your recording was saved. Use Retry from the menu."
-        )
-    }
-
-    public static func malformedResponse(requestID: UUID?) -> DictationError {
-        DictationError(
-            code: .invalidResponse,
-            message: "The dictation service sent an answer Personal Flow could not read.",
-            requestID: requestID,
-            retryable: true,
-            userAction: "Your recording was saved. Use Retry from the menu."
+            retryable: cloud?.retryable ?? true,
+            userAction: ""
         )
     }
 

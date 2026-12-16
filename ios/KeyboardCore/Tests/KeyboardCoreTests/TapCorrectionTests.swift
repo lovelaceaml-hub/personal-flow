@@ -33,6 +33,19 @@ struct TapCorrectionTests {
         #expect(decide("something", candidates: ["morning"]) == nil)
     }
 
+    @Test func onlyTheEditedKeyMayJustifyARepeatCorrection() {
+        #expect(decide("hellox", candidates: ["hello"]) == nil)
+        #expect(decide("hell", candidates: ["hello"]) == nil)
+        #expect(decide("helo", candidates: ["hello"])?.replacement == "hello")
+        #expect(decide("helloo", candidates: ["hello"])?.replacement == "hello")
+    }
+
+    @Test func phraseSuggestionsStopAtLineBoundaries() {
+        for end in ["\n", "\r\n", "\n\n", "\n  "] {
+            #expect(TapCorrection.phraseCompletion(before: "As soon" + end, enabled: true) == nil)
+        }
+    }
+
     @Test func protectsPersonalWordsNamesURLsEmailsAndNumbers() {
         #expect(decide("wrold", candidates: ["world"], personal: ["wrold"]) == nil)
         #expect(decide("Wrold", candidates: ["world"]) == nil)

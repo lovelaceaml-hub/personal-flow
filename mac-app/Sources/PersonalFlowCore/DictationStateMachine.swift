@@ -320,7 +320,7 @@ public struct DictationStateMachine: Sendable {
             return [] // A timer from a gesture that has already been resolved.
         }
         // One stray tap. Silent discard: no error, no paste, no half-second of noise sent
-        // to the daemon. Nothing was ever shown, so nothing needs to be explained.
+        // for transcription. Nothing was ever shown, so nothing needs to be explained.
         state = .idle
         keyDownAt = nil
         return [.deleteRecording(requestID: requestID)]
@@ -397,7 +397,7 @@ public struct DictationStateMachine: Sendable {
             return []
         }
         guard response.requestID == requestID else {
-            // The daemon echoed a different id than we sent. Treat as a failure, not a paste.
+            // Never paste a response from a different request.
             let error = DictationError.staleResponse(requestID: requestID)
             state = .error(error)
             retryableRequestID = requestID
