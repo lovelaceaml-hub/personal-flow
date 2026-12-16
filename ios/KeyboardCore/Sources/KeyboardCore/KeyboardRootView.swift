@@ -134,7 +134,8 @@ public struct KeyboardRootView: View {
                 KeyboardDictationPanel(
                     content: .recording(ready: dictation.isMicrophoneReady,
                                         seconds: dictation.recordedSeconds, levels: levels,
-                                        caption: dictation.partialTranscript),
+                                        caption: dictation.partialTranscript,
+                                        afterStop: dictation.showsWordsAfterRecording),
                     cancel: {
                         if keyboardHaptics { impactLight.impactOccurred() }
                         dictation.cancelDictation()
