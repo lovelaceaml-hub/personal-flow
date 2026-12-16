@@ -61,6 +61,9 @@ for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
     ok "swift test: $pkg ($total passed)"
   else
     bad "swift test: $pkg"
+    # The final build lines can contain only warnings. Preserve the first
+    # compiler diagnostic and test names as well as the test runner summary.
+    grep -E 'error:|recorded an issue|Expectation failed|failed after' "$LOG_DIR/$name.log" | head -35 || true
     tail -25 "$LOG_DIR/$name.log"
   fi
 done
@@ -147,7 +150,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters numbers symbols dark emoji search suggestions settings predictions previous; do
+    for view in letters numbers symbols dark emoji search suggestions settings predictions previous correction; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done

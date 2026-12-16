@@ -47,10 +47,13 @@ struct SwipeCalibrationTests {
     @Test func offsetsRequireRepeatedEvidenceAndStaySeparateByOrientation() {
         var calibration = SwipeCalibration()
         let initial = calibration.adjustedCenters(centers, layout: .portrait)
-        #expect(learn(&calibration))
-        #expect(learn(&calibration))
+        let accepted1 = learn(&calibration)
+        #expect(accepted1)
+        let accepted2 = learn(&calibration)
+        #expect(accepted2)
         #expect(calibration.adjustedCenters(centers, layout: .portrait) == initial)
-        #expect(learn(&calibration))
+        let accepted3 = learn(&calibration)
+        #expect(accepted3)
         let adjusted = calibration.adjustedCenters(centers, layout: .portrait)
         #expect(abs(adjusted[7].x - centers[7].x - 0.08) < 0.01) // h
         #expect(abs(adjusted[7].y - centers[7].y + 0.04) < 0.01)
@@ -59,9 +62,13 @@ struct SwipeCalibrationTests {
 
     @Test func weightsOutliersAndMaximumShiftAreBounded() {
         var calibration = SwipeCalibration()
-        for _ in 0..<3 { #expect(learn(&calibration, dx: 0.35, dy: 0, weight: 4)) }
+        for _ in 0..<3 {
+            let accepted4 = learn(&calibration, dx: 0.35, dy: 0, weight: 4)
+            #expect(accepted4)
+        }
         let before = calibration.adjustedCenters(centers, layout: .portrait)
-        #expect(!learn(&calibration, dx: -0.35, dy: 0, weight: 1))
+        let accepted5 = !learn(&calibration, dx: -0.35, dy: 0, weight: 1)
+        #expect(accepted5)
         let shifted = calibration.adjustedCenters(centers, layout: .portrait)
         #expect(hypot(shifted[7].x - centers[7].x, shifted[7].y - centers[7].y) <= 0.2001)
         #expect(shifted == before)
@@ -75,19 +82,23 @@ struct SwipeCalibrationTests {
 
     @Test func recoveryBoostAndBadConfidenceCannotTeachButAmbiguousFirstPassCan() {
         var calibration = SwipeCalibration()
-        #expect(!calibration.observe(path: path("hello"), word: "hello", centers: centers,
+        let accepted6 = !calibration.observe(path: path("hello"), word: "hello", centers: centers,
                                       layout: .portrait, weight: 4, scoreMargin: 0,
-                                      usedRecovery: true, usedWordBoost: false))
-        #expect(!calibration.observe(path: path("hello"), word: "hello", centers: centers,
+                                      usedRecovery: true, usedWordBoost: false)
+        #expect(accepted6)
+        let accepted7 = !calibration.observe(path: path("hello"), word: "hello", centers: centers,
                                       layout: .portrait, weight: 4, scoreMargin: 0,
-                                      usedRecovery: false, usedWordBoost: true))
-        #expect(!calibration.observe(path: path("hello"), word: "hello", centers: centers,
+                                      usedRecovery: false, usedWordBoost: true)
+        #expect(accepted7)
+        let accepted8 = !calibration.observe(path: path("hello"), word: "hello", centers: centers,
                                       layout: .portrait, weight: 4, scoreMargin: .infinity,
-                                      usedRecovery: false, usedWordBoost: false))
+                                      usedRecovery: false, usedWordBoost: false)
+        #expect(accepted8)
         for _ in 0..<3 {
-            #expect(calibration.observe(path: path("hello", dx: 0.06), word: "hello", centers: centers,
+            let accepted9 = calibration.observe(path: path("hello", dx: 0.06), word: "hello", centers: centers,
                                         layout: .portrait, weight: 4, scoreMargin: 0,
-                                        usedRecovery: false, usedWordBoost: false))
+                                        usedRecovery: false, usedWordBoost: false)
+            #expect(accepted9)
         }
         #expect(calibration.adjustedCenters(centers, layout: .portrait) != centers)
 

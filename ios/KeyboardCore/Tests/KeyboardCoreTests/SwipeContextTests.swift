@@ -21,6 +21,7 @@ struct SwipeContextTests {
         }
         #expect(resolve(close) == "good")
         #expect(resolve(close, "bless") == nil)
+        #expect(resolve([close[0], .init(word: "good", score: 0.2, usedWordBoost: true)]) == nil)
         #expect(resolve(close, protected: ["god"]) == nil)
         #expect(resolve([close[0], .init(word: "good", score: 1.4)]) == nil)
         #expect(resolve([.init(word: "god", score: 0, usedRecovery: true), close[1]]) == nil)
@@ -30,15 +31,19 @@ struct SwipeContextTests {
     @Test func lookBackUsesOneExactSuffixAndUndoKeepsTheNewWord() throws {
         let field = KeyboardDocument(id: UUID(), revision: 2, before: "Hi. ", after: nil, hasSelection: false)
         var prior = SwipeResult(document: field, choices: ["God", "Good"])
-        _ = try #require(prior.select("God", at: field, beforeCursor: field.before))
+        let insertion0 = prior.select("God", at: field, beforeCursor: field.before)
+        #expect(insertion0 != nil)
         prior.allowContextReview(close)
         prior.didInsert(revision: 3)
         let live = prior.document
         var next = SwipeResult(document: live, choices: ["morning", "mourning"],
                                preceding: prior, beforeCursor: live.before)
-        _ = try #require(next.select("morning", at: live, beforeCursor: live.before))
-        #expect(next.contextualEdit(at: live, beforeCursor: "Hi. Bad", protected: []) == nil)
-        let change = try #require(next.contextualEdit(at: live, beforeCursor: live.before, protected: []))
+        let insertion1 = next.select("morning", at: live, beforeCursor: live.before)
+        #expect(insertion1 != nil)
+        let accepted1 = next.contextualEdit(at: live, beforeCursor: "Hi. Bad", protected: []) == nil
+        #expect(accepted1)
+        let correction = next.contextualEdit(at: live, beforeCursor: live.before, protected: [])
+        let change = try #require(correction)
         #expect(change.edit.remove == "God")
         #expect(change.edit.insert == "Good morning")
         #expect(change.undo.restore == "God morning")
@@ -50,7 +55,9 @@ struct SwipeContextTests {
         #expect(change.undo.previous?.choices == ["mourning"])
         prior.lockChoices()
         var locked = SwipeResult(document: live, choices: ["morning"], preceding: prior, beforeCursor: live.before)
-        _ = try #require(locked.select("morning", at: live, beforeCursor: live.before))
-        #expect(locked.contextualEdit(at: live, beforeCursor: live.before, protected: []) == nil)
+        let insertion2 = locked.select("morning", at: live, beforeCursor: live.before)
+        #expect(insertion2 != nil)
+        let accepted2 = locked.contextualEdit(at: live, beforeCursor: live.before, protected: []) == nil
+        #expect(accepted2)
     }
 }

@@ -18,10 +18,13 @@ struct KeyboardEditsTests {
         #expect(!undo.isValid(at: field(selected: true), beforeCursor: "The ", now: 9))
         let other = KeyboardDocument(id: UUID(), revision: 1, before: "The ", after: "next", hasSelection: false)
         #expect(!undo.isValid(at: other, beforeCursor: "The ", now: 9))
-        #expect(!undo.receipt.reconcile(field(2), textRevision: nil))
-        #expect(undo.receipt.reconcile(field(2), textRevision: 2))
+        let accepted1 = !undo.receipt.reconcile(field(2), textRevision: nil)
+        #expect(accepted1)
+        let accepted2 = undo.receipt.reconcile(field(2), textRevision: 2)
+        #expect(accepted2)
         #expect(undo.isValid(at: field(2), beforeCursor: "The ", now: 9))
-        #expect(!undo.receipt.reconcile(field(3), textRevision: 3))
+        let accepted3 = !undo.receipt.reconcile(field(3), textRevision: 3)
+        #expect(accepted3)
     }
 
     @Test func evidenceRejectsWeakAutomaticInsertionAndBoosts() throws {
@@ -37,11 +40,15 @@ struct KeyboardEditsTests {
         #expect(evidence(0.05, 0.8, true) == nil)
         #expect(evidence(0.05, 0.8, false, true) == nil)
         let ambiguous = try #require(evidence(0.1, 0.15))
-        #expect(!ambiguous.apply(to: &profile))
-        #expect(ambiguous.apply(to: &profile, correction: "Abb"))
+        let accepted4 = !ambiguous.apply(to: &profile)
+        #expect(accepted4)
+        let accepted5 = ambiguous.apply(to: &profile, correction: "Abb")
+        #expect(accepted5)
         let poor = try #require(evidence(0.7, 1.4))
-        #expect(!poor.apply(to: &profile))
+        let accepted6 = !poor.apply(to: &profile)
+        #expect(accepted6)
         let strong = try #require(evidence(0.05, 0.8))
-        #expect(strong.apply(to: &profile))
+        let accepted7 = strong.apply(to: &profile)
+        #expect(accepted7)
     }
 }

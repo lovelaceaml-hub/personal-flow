@@ -232,7 +232,9 @@ struct SwipePracticeView: View {
 
     private var currentPrompt: String? {
         guard let run else { return nil }
-        return SwipePractice.prompt(for: run.summary.size, completedPromptCount: run.summary.promptCount)
+        // Scoring increments the count. Keep the scored prompt visible until Next.
+        let index = run.summary.promptCount - (run.currentResult == nil ? 0 : 1)
+        return SwipePractice.prompt(for: run.summary.size, completedPromptCount: max(0, index))
     }
 
     var body: some View {
@@ -325,7 +327,7 @@ struct SwipePracticeView: View {
                     Button("Score this sentence") { scoreCurrentPrompt() }
                         .buttonStyle(.borderedProminent)
                 } else {
-                    Text("The score above is locked. You can now make and count corrections if you enabled correction tracking.")
+                    Text("Your score is saved for this sentence. You can now make and count corrections if you enabled correction tracking.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if activeRun.summary.manualCorrections != nil {
                         Stepper("Corrections after scoring: \(correctionCount)", value: $correctionCount, in: 0...32)
@@ -343,7 +345,7 @@ struct SwipePracticeView: View {
         } header: {
             Text("\(activeRun.summary.keyboard.title) · \(activeRun.summary.size.title)")
         } footer: {
-            Text("Each sentence is timed from when it appears until you score it. This includes pauses, but iOS does not expose per-lift insertion timing. Select the keyboard above before starting; no typing text is retained.")
+            Text("Each sentence is timed from when it appears until you score it. This includes pauses, but iOS does not expose per-lift insertion timing. The keyboard label is your selection. The dashboard saves only totals.")
         }
     }
 

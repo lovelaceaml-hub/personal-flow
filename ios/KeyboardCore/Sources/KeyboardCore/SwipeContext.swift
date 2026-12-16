@@ -87,7 +87,7 @@ enum SwipeContext {
     /// improvement over the existing phrase and a clear lead over the runner-up.
     static func previousChoice(_ choices: [Candidate], before: String, next: String,
                                protected: Set<String>) -> String? {
-        guard choices.count > 1, let first = choices.first, !first.usedRecovery,
+        guard choices.count > 1, let first = choices.first, !first.usedRecovery, !first.usedWordBoost,
               !protected.contains(first.word.lowercased()), first.score.isFinite,
               !before.contains(where: { $0 == "@" || $0 == "/" }) else { return nil }
         let left = Array(tokens(String(before.suffix(48))).suffix(2))
@@ -101,7 +101,7 @@ enum SwipeContext {
         for candidate in choices.dropFirst() {
             let word = candidate.word.lowercased()
             let gap = max(0, candidate.score - first.score)
-            guard !candidate.usedRecovery, gap <= 0.32, !protected.contains(word),
+            guard !candidate.usedRecovery, !candidate.usedWordBoost, gap <= 0.32, !protected.contains(word),
                   word.count >= 2, word != original else { continue }
             let support = score(left + [word], right)
             let benefit = support - existing + 0.5 * (score(left, word) - prior) - gap * 0.7
