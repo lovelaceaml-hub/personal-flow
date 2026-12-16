@@ -150,7 +150,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters numbers symbols dark emoji search suggestions settings predictions previous correction; do
+    for view in letters single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -163,6 +163,7 @@ from pathlib import Path
 report = json.loads(Path(sys.argv[1]).read_text())
 flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
          "keyboardGrid", "digits", "selectionSpace", "literalPeriod", "suggestedHeart", "replacedWord", "spaceAfterEmoji", "swipeEmoji",
+         "ordinarySingleLetter", "specificPersonalPrefix", "removedPersonalWord",
          "predictionInput", "predictionInsert", "autocorrectionOffSwipe", "letterHitTesting",
          "allEightSwipes", "lastMorning", "lateTapChoice",
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",

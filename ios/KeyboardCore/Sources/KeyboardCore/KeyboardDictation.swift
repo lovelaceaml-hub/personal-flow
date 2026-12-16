@@ -62,6 +62,8 @@ public final class KeyboardDictation {
     private(set) var inputLevel: Float = 0
     private(set) var isMicrophoneReady = false
     private(set) var partialTranscript: String = ""
+    /// Available after capture starts. This reflects route selection, not connection health.
+    var showsWordsAfterRecording: Bool { isMicrophoneReady && activeStreamer == nil }
     private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
     private var hasFullAccess: Bool
@@ -80,6 +82,7 @@ public final class KeyboardDictation {
     /// Text around the cursor when dictation started, for recognition and polish.
     private var activeContext: FieldContext?
     private var captureTask: Task<Void, Never>?
+    private var captionTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
     private var processingWatchdog: Task<Void, Never>?
     private var documentAtStart: (id: UUID?, revision: Int)?
@@ -90,15 +93,117 @@ public final class KeyboardDictation {
     private(set) var protectedWords: Set<String> = []
     private(set) var personalDecoder: SwipeDecoder?
 
-    func refreshSwipeWords(enabled: Bool) {
-        let privateTyping = UserDefaults.standard.bool(forKey: "privateTyping")
-        var words: [String] = []
-        if !privateTyping {
-            words = KeyboardDictionary.loadLocal().words
-            if hasFullAccess {
-                words.append(contentsOf: database?.preferredSpellings(limit: SwipeDecoder.personalWordLimit) ?? [])
+    enum DictionaryEntry: Equatable, Identifiable {
+        case local(String)
+        case profile(VocabEntry)
+
+        var id: String {
+            switch self {
+            case .local(let word): "local:" + word
+            case .profile(let entry): "profile:" + entry.id
             }
         }
+
+        var word: String {
+            switch self {
+            case .local(let word): word
+            case .profile(let entry): entry.correct
+            }
+        }
+
+        var canRemove: Bool {
+            switch self {
+            case .local: true
+            case .profile(let entry):
+                entry.wrong.isEmpty && entry.phoneticHint.isEmpty
+            }
+        }
+    }
+
+    private enum DictionaryError: Error {
+        case unavailable
+        case staleEntry
+    }
+
+    private var privateTypingEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "privateTyping")
+    }
+
+    var canEditDictionary: Bool {
+        !privateTypingEnabled && (!hasFullAccess || database != nil)
+    }
+
+    private(set) var dictionaryEntries: [DictionaryEntry] = []
+    private(set) var dictionaryMigrationPending = false
+
+    func refreshDictionary() {
+        if privateTypingEnabled {
+            dictionaryEntries = []
+        } else if hasFullAccess {
+            dictionaryEntries = database?.listVocabulary().map(DictionaryEntry.profile) ?? []
+        } else {
+            dictionaryEntries = KeyboardDictionary.loadLocal().words.map(DictionaryEntry.local)
+        }
+    }
+
+    func addDictionaryWord(_ word: String, swipeEnabled: Bool) throws {
+        guard canEditDictionary, KeyboardDictionary.canAdd(word) else { throw DictionaryError.unavailable }
+        if hasFullAccess {
+            guard let database else { throw DictionaryError.unavailable }
+            try database.saveLibraryWord(word)
+            coordinator?.triggerBackgroundSync()
+        } else {
+            var local = KeyboardDictionary.loadLocal()
+            local.add(word)
+            local.saveLocal()
+        }
+        refreshSwipeWords(enabled: swipeEnabled)
+        refreshDictionary()
+    }
+
+    func removeDictionaryEntry(_ entry: DictionaryEntry, swipeEnabled: Bool) throws {
+        guard canEditDictionary, entry.canRemove else { throw DictionaryError.unavailable }
+        defer {
+            refreshSwipeWords(enabled: swipeEnabled)
+            refreshDictionary()
+        }
+        switch entry {
+        case .local(let word):
+            guard !hasFullAccess else { throw DictionaryError.staleEntry }
+            var local = KeyboardDictionary.loadLocal()
+            local.remove(word)
+            local.saveLocal()
+        case .profile(let saved):
+            guard hasFullAccess, let database else { throw DictionaryError.staleEntry }
+            try database.removeLibraryEntry(saved)
+            coordinator?.triggerBackgroundSync()
+        }
+    }
+
+    func refreshSwipeWords(enabled: Bool) {
+        var words: [String] = []
+        var migrationPending = false
+        if !privateTypingEnabled {
+            if hasFullAccess {
+                if let database {
+                    var migrated = false
+                    do {
+                        try KeyboardDictionary.migrateLocal { word in
+                            if try database.migrateLibraryWord(word) { migrated = true }
+                        }
+                    } catch {
+                        migrationPending = true
+                    }
+                    if migrated { coordinator?.triggerBackgroundSync() }
+                    words = database.personalWords(limit: SwipeDecoder.personalWordLimit)
+                }
+            } else {
+                words = KeyboardDictionary.loadLocal().words
+            }
+        } else {
+            dictionaryEntries = []
+        }
+        dictionaryMigrationPending = migrationPending
         var seen = Set<String>()
         words = words.filter { seen.insert($0.lowercased()).inserted }
             .prefix(SwipeDecoder.personalWordLimit).map { $0 }
@@ -180,6 +285,7 @@ public final class KeyboardDictation {
     public func refreshFromHost(hasFullAccess access: Bool? = nil) {
         if let access, access != hasFullAccess {
             hasFullAccess = access
+            dictionaryEntries = []
             if !access {
                 cancelDictation()
                 coordinator = nil
@@ -239,13 +345,22 @@ public final class KeyboardDictation {
         captureTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
 
-            let streamer = coordinator.startStreamingSession(context: context) { [weak self] partial in
-                Task { @MainActor in
-                    guard let self, self.activeRequestID == reqID, self.phase == .recording else { return }
-                    self.partialTranscript = partial
-                }
+            // The stream carries complete preview snapshots. Keep the newest pending
+            // snapshot and use one MainActor consumer to preserve delivery order.
+            let (previews, continuation) = AsyncStream.makeStream(of: String.self, bufferingPolicy: .bufferingNewest(1))
+            let streamer = coordinator.startStreamingSession(context: context) { partial in
+                continuation.yield(partial)
             }
             self.activeStreamer = streamer
+            if streamer != nil {
+                self.captionTask = Task { @MainActor [weak self] in
+                    for await partial in previews {
+                        guard !Task.isCancelled, let self, self.activeRequestID == reqID,
+                              self.phase == .recording else { return }
+                        self.partialTranscript = partial
+                    }
+                }
+            }
 
             do {
                 try await self.recorder.start(to: audioURL) { pcmChunk in
@@ -296,6 +411,8 @@ public final class KeyboardDictation {
         guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
         captureTask?.cancel()
         captureTask = nil
+        captionTask?.cancel()
+        captionTask = nil
 
         let streamer = activeStreamer
         let context = activeContext
@@ -390,6 +507,8 @@ public final class KeyboardDictation {
     private func cancelDictation(recordStats: Bool) {
         captureTask?.cancel()
         captureTask = nil
+        captionTask?.cancel()
+        captionTask = nil
         processingTask?.cancel()
         processingTask = nil
         processingWatchdog?.cancel()

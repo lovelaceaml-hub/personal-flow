@@ -1,6 +1,7 @@
 #include "Shared.xcconfig"
 
 PRODUCT_NAME = Personal Flow
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 PRODUCT_BUNDLE_IDENTIFIER = $(PF_BUNDLE_ID_PREFIX)
 INFOPLIST_FILE = Config/App-Info.plist
 CODE_SIGN_ENTITLEMENTS = Config/App.entitlements

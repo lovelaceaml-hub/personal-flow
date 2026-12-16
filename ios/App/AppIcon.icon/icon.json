@@ -1,0 +1,34 @@
+{
+  "fill": {
+    "solid": "srgb:0.00784,0.04706,0.06275,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Personal Flow waveform",
+          "image-name-specializations": [
+            { "value": "Default.png" },
+            { "appearance": "dark", "value": "Midnight.png" },
+            { "appearance": "tinted", "value": "Waveform.svg" }
+          ],
+          "glass-specializations": [
+            { "value": false },
+            { "appearance": "tinted", "value": true }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["iOS"]
+  }
+}

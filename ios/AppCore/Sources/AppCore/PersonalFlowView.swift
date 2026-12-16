@@ -411,81 +411,231 @@ private extension View {
 private struct LibraryIOSTab: View {
     @Bindable var host: SessionHost
     @State private var tab = 0
-    @State private var wrong = ""
-    @State private var correct = ""
+    @State private var search = ""
+    @State private var addingWord = false
     @State private var trigger = ""
     @State private var expansion = ""
     @State private var saveFailed = false
 
+    private var matchingWords: [VocabEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return host.vocabulary }
+        return host.vocabulary.filter {
+            $0.correct.localizedStandardContains(query) || $0.wrong.localizedStandardContains(query)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Picker("", selection: $tab) {
-                    Text("Dictionary").tag(0)
+                Picker("Library section", selection: $tab) {
+                    Text("Words").tag(0)
                     Text("Snippets").tag(1)
                     Text("Tones").tag(2)
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
 
                 if tab == 0 {
-                    Section("Add Term") {
-                        TextField("Misheard", text: $wrong)
-                        TextField("Correct spelling", text: $correct)
-                        Button("Add to Dictionary") {
-                            if host.addVocabulary(wrong: wrong, correct: correct) {
-                                wrong = ""
-                                correct = ""
-                            } else {
-                                saveFailed = true
-                            }
-                        }
-                        .disabled(wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    Section("Terms (\(host.vocabulary.count))") {
-                        ForEach(host.vocabulary) { v in
-                            HStack {
-                                Text(v.wrong).foregroundStyle(.secondary)
-                                Spacer()
-                                Text(v.correct).bold()
-                            }
-                        }
-                    }
+                    words
                 } else if tab == 1 {
-                    Section("Add Snippet") {
-                        TextField("Spoken trigger", text: $trigger)
-                        TextField("Exact expansion", text: $expansion)
-                        Button("Add Snippet") {
-                            if host.addSnippet(trigger: trigger, expansion: expansion) {
-                                trigger = ""
-                                expansion = ""
-                            } else {
-                                saveFailed = true
-                            }
-                        }
-                        .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
-                    }
-                    Section("Snippets (\(host.snippets.count))") {
-                        ForEach(host.snippets) { s in
-                            VStack(alignment: .leading) {
-                                Text(s.trigger).font(.headline)
-                                Text(s.expansion).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    snippets
                 } else {
                     Section("Tones") {
-                        ForEach(host.tones) { t in
+                        ForEach(host.tones) { tone in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(t.name).font(.headline)
-                                Text(t.instructions).font(.caption).foregroundStyle(.secondary)
+                                Text(tone.name).font(.headline)
+                                Text(tone.instructions).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
             .navigationTitle("Library")
+            .onAppear(perform: host.reloadVocabulary)
+            .toolbar {
+                if tab == 0 {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Add Word") { addingWord = true }
+                    }
+                }
+            }
+            .sheet(isPresented: $addingWord) {
+                AddLibraryWordSheet { word, correction in
+                    try host.saveLibraryWord(word, replacing: correction)
+                    search = ""
+                }
+            }
             .librarySaveAlert($saveFailed)
+            .refreshable {
+                host.reloadVocabulary()
+                await host.syncNow()
+            }
+        }
+    }
+
+    @ViewBuilder private var words: some View {
+        if !host.vocabulary.isEmpty {
+            Section {
+                TextField("Find a word", text: $search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+            }
+        }
+
+        Section {
+            if host.vocabulary.isEmpty {
+                Text("Add a preferred spelling to start your word library.")
+                    .foregroundStyle(.secondary)
+            } else if matchingWords.isEmpty {
+                Text("No matching words")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(matchingWords) { entry in
+                    NavigationLink {
+                        LibraryWordDetails(entry: entry, remove: host.removeLibraryEntry)
+                    } label: {
+                        LibraryWordLabel(entry: entry)
+                    }
+                }
+            }
+        } header: {
+            Text("Your Words")
+        } footer: {
+            Text(host.config.hasSyncConfig
+                 ? "Words sync with your other devices using this encrypted library."
+                 : "Words are saved on this iPhone.")
+        }
+    }
+
+    private var snippets: some View {
+        Group {
+            Section("Add Snippet") {
+                TextField("Spoken trigger", text: $trigger)
+                TextField("Exact expansion", text: $expansion)
+                Button("Add Snippet") {
+                    if host.addSnippet(trigger: trigger, expansion: expansion) {
+                        trigger = ""
+                        expansion = ""
+                    } else {
+                        saveFailed = true
+                    }
+                }
+                .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
+            }
+            Section("Snippets (\(host.snippets.count))") {
+                ForEach(host.snippets) { snippet in
+                    VStack(alignment: .leading) {
+                        Text(snippet.trigger).font(.headline)
+                        Text(snippet.expansion).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct LibraryWordLabel: View {
+    let entry: VocabEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(entry.correct)
+            if !entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Replaces “\(entry.wrong)”")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AddLibraryWordSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var word = ""
+    @State private var correction = ""
+    @State private var showCorrection = false
+    @State private var saveFailed = false
+    var save: (String, String) throws -> Void
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Preferred Spelling") {
+                    TextField("Word or name", text: $word)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
+                Section {
+                    DisclosureGroup("Correction (optional)", isExpanded: $showCorrection) {
+                        TextField("Usually heard as", text: $correction)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                } footer: {
+                    if showCorrection {
+                        Text("Add a correction if dictation repeatedly hears this word as something else.")
+                    }
+                }
+            }
+            .navigationTitle("Add Word")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        do {
+                            try save(word, correction)
+                            dismiss()
+                        } catch {
+                            saveFailed = true
+                        }
+                    }
+                    .disabled(word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .librarySaveAlert($saveFailed)
+        }
+    }
+}
+
+private struct LibraryWordDetails: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemoval = false
+    @State private var removalFailed = false
+    let entry: VocabEntry
+    var remove: (VocabEntry) throws -> Void
+
+    var body: some View {
+        Form {
+            Section("Preferred Spelling") {
+                LibraryWordLabel(entry: entry)
+            }
+            Section {
+                Button("Remove Word", role: .destructive) { confirmRemoval = true }
+            }
+        }
+        .navigationTitle("Word Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove “\(entry.correct)”?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+            Button("Remove Word", role: .destructive) {
+                do {
+                    try remove(entry)
+                    dismiss()
+                } catch {
+                    removalFailed = true
+                }
+            }
+        }
+        .alert("Couldn’t remove the word", isPresented: $removalFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try again.")
         }
     }
 }
@@ -494,54 +644,286 @@ private struct LibraryIOSTab: View {
 
 private struct SettingsIOSTab: View {
     @Bindable var host: SessionHost
-    @State private var keyboardPractice = ""
+    @State private var saveFailed = false
+
+    private var route: FamilyStreamingRoute {
+        guard let family = host.config.family else { return .unpaired }
+        guard host.config.hasDeepgramKey else { return .unavailable }
+        return family.isCloud ? .cloud : .home
+    }
+
+    var body: some View {
+        FamilySettingsScreen(
+            liveStreaming: Binding(
+                get: { host.config.realtimeStreamingEnabled },
+                set: { enabled in
+                    guard route.isConfigured else { return }
+                    var next = host.config
+                    next.realtimeStreamingEnabled = enabled
+                    host.saveConfig(next)
+                    saveFailed = host.lastError != nil
+                }
+            ),
+            route: route,
+            idleTimeout: $host.idleTimeoutMinutes
+        ) {
+            KeyboardSetupView(sharedStorageAvailable: host.appGroup.isUsable)
+        } microphone: {
+            ScrollView {
+                MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck)
+            }
+            .navigationTitle("Microphone Check")
+            .navigationBarTitleDisplayMode(.inline)
+        } familyPanel: {
+            FamilyLinkPanel(host: host)
+        }
+        .alert("Live transcription preference couldn’t be saved", isPresented: $saveFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try again.")
+        }
+    }
+}
+
+private enum FamilyStreamingRoute: Equatable {
+    case unpaired, unavailable, cloud, home
+
+    var isConfigured: Bool { self == .cloud || self == .home }
+}
+
+private struct FamilySettingsScreen<Keyboard: View, Microphone: View, FamilyPanel: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .title3) private var iconSize = 44.0
+
+    @Binding var liveStreaming: Bool
+    var route: FamilyStreamingRoute
+    @Binding var idleTimeout: Int
+    @ViewBuilder var keyboard: () -> Keyboard
+    @ViewBuilder var microphone: () -> Microphone
+    @ViewBuilder var familyPanel: () -> FamilyPanel
+
+    private var accent: Color {
+        colorScheme == .dark
+            ? Color(red: 98/255, green: 216/255, blue: 208/255)
+            : Color(red: 0, green: 109/255, blue: 112/255)
+    }
+
+    private var liveStatus: String {
+        switch route {
+        case .unpaired: "Family setup needed"
+        case .unavailable: "Family streaming unavailable"
+        case .cloud: liveStreaming ? "Configured for family cloud" : "Off"
+        case .home: liveStreaming ? "Configured for home Wi-Fi" : "Off"
+        }
+    }
+
+    private var liveDescription: String {
+        switch route {
+        case .unpaired: return "Scan a family code below to set up live transcription."
+        case .unavailable: return "Check your family connection below."
+        case .cloud, .home:
+            return liveStreaming
+                ? "Preview words while you speak when your family connection is available."
+                : "Dictate as usual. Words appear after you stop recording."
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    NavigationLink {
-                        SwipePracticeView()
-                    } label: {
-                        Label("Swipe check", systemImage: "keyboard")
-                    }
-                    TextField("Practice typing", text: $keyboardPractice, axis: .vertical)
-                        .lineLimit(2...3)
-                        .accessibilityLabel("Keyboard practice")
-                    if !keyboardPractice.isEmpty {
-                        Button("Clear Practice Text") { keyboardPractice = "" }
-                    }
-                } header: {
-                    Text("Keyboard")
-                } footer: {
-                    Text("Switch to Personal Flow with the globe key. Slide across the letters of a word and lift to try Swipe to Type.")
-                }
-
-                Section("Audio") {
-                    NavigationLink {
-                        ScrollView {
-                            MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top, spacing: 12) {
+                            waveform
+                            statusText.fixedSize(horizontal: true, vertical: false)
                         }
-                        .navigationTitle("Audio")
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        Label("Microphone check", systemImage: "waveform")
+                        VStack(alignment: .leading, spacing: 12) {
+                            waveform
+                            statusText
+                        }
                     }
+                    .padding(.vertical, 10)
+
+                    Toggle("Stream while recording", isOn: $liveStreaming)
+                        .disabled(!route.isConfigured)
+                    Text(liveDescription)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
-                FamilyLinkPanel(host: host)
-
-                Section("Flow Session") {
-                    Picker("Idle Timeout", selection: $host.idleTimeoutMinutes) {
+                Section("Keyboard & Audio") {
+                    NavigationLink(destination: keyboard) {
+                        Label("Keyboard Setup & Practice", systemImage: "keyboard")
+                    }
+                    NavigationLink(destination: microphone) {
+                        Label("Microphone Check", systemImage: "waveform")
+                    }
+                    Picker(selection: $idleTimeout) {
                         Text("15 minutes").tag(15)
                         Text("30 minutes").tag(30)
                         Text("1 hour").tag(60)
                         Text("2 hours").tag(120)
+                    } label: {
+                        Label("Idle Timeout", systemImage: "timer")
+                    }
+                }
+
+                familyPanel()
+            }
+            .navigationTitle("Settings")
+            .tint(accent)
+        }
+    }
+
+    private var waveform: some View {
+        RoundedRectangle(cornerRadius: 14)
+            .fill(accent)
+            .overlay {
+                let heights = [0.24, 0.42, 0.58, 0.42, 0.24]
+                HStack(spacing: 3) {
+                    ForEach(heights.indices, id: \.self) { index in
+                        Capsule().frame(width: iconSize * 0.07, height: iconSize * heights[index])
+                    }
+                }
+                .foregroundStyle(colorScheme == .dark ? .black : .white)
+            }
+            .frame(width: iconSize, height: iconSize)
+            .accessibilityHidden(true)
+    }
+
+    private var statusText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Live Transcription")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(liveStatus)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(liveStreaming && route.isConfigured ? accent : Color.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct KeyboardSetupView: View {
+    @Environment(\.openURL) private var openURL
+    @State private var keyboardPractice = ""
+    var sharedStorageAvailable: Bool
+
+    var body: some View {
+        Form {
+            Section("Add Personal Flow") {
+                Text("1. Open iPhone Settings → General → Keyboard → Keyboards.")
+                Text("2. Tap Add New Keyboard and choose Personal Flow.")
+                Text("3. Tap Personal Flow and turn on Allow Full Access for cloud dictation.")
+                Text("4. In a text field, hold the globe key and choose Personal Flow.")
+            }
+
+            Section {
+                TextField("Type here", text: $keyboardPractice, axis: .vertical)
+                    .lineLimit(2...3)
+                    .accessibilityLabel("Keyboard practice")
+                if !keyboardPractice.isEmpty {
+                    Button("Clear Practice Text") { keyboardPractice = "" }
+                }
+                NavigationLink {
+                    SwipePracticeView()
+                } label: {
+                    Label("Swipe Check", systemImage: "hand.draw")
+                }
+            } header: {
+                Text("Practice")
+            } footer: {
+                Text("Switch keyboards here and try typing or swipe across a word’s letters. Tap the Personal Flow waveform to test dictation.")
+            }
+
+            Section {
+                LabeledContent("App Shared Storage", value: sharedStorageAvailable ? "Available" : "Unavailable")
+                Button("Open Personal Flow in iPhone Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            } header: {
+                Text("Diagnostics")
+            } footer: {
+                Text("Confirm Allow Full Access under Keyboards in iPhone Settings. Use Microphone Check for the app’s audio input.")
+            }
+        }
+        .navigationTitle("Keyboard Setup")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+#if DEBUG && targetEnvironment(simulator)
+/// In-memory review of the shared layout. The family panel below uses fictional state.
+@MainActor
+public enum SettingsDesignFixture {
+    public static func makeViewController(
+        liveStreaming: Bool = true,
+        providerConfigured: Bool = true,
+        colorScheme: ColorScheme = .light,
+        dynamicTypeSize: DynamicTypeSize = .large,
+        isCloud: Bool = true,
+        offlineReady: Bool = true
+    ) -> UIViewController {
+        let route: FamilyStreamingRoute = providerConfigured ? (isCloud ? .cloud : .home) : .unpaired
+        let controller = UIHostingController(rootView: FamilySettingsFixture(
+            liveStreaming: liveStreaming,
+            route: route,
+            offlineReady: offlineReady
+        )
+        .environment(\.colorScheme, colorScheme)
+        .environment(\.dynamicTypeSize, dynamicTypeSize))
+        controller.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        controller.preferredContentSize = CGSize(width: 375, height: 812)
+        return controller
+    }
+}
+
+private struct FamilySettingsFixture: View {
+    @State var liveStreaming: Bool
+    var route: FamilyStreamingRoute
+    var offlineReady: Bool
+    @State private var idleTimeout = 60
+
+    var body: some View {
+        TabView(selection: .constant("Settings")) {
+            Color.clear.tabItem { Label("Home", systemImage: "waveform.circle.fill") }.tag("Home")
+            Color.clear.tabItem { Label("Notes", systemImage: "note.text") }.tag("Notes")
+            Color.clear.tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag("History")
+            Color.clear.tabItem { Label("Library", systemImage: "character.book.closed.fill") }.tag("Library")
+            FamilySettingsScreen(
+                liveStreaming: $liveStreaming,
+                route: route,
+                idleTimeout: $idleTimeout
+            ) {
+                KeyboardSetupView(sharedStorageAvailable: true)
+            } microphone: {
+                ContentUnavailableView("Microphone Check", systemImage: "waveform")
+                    .navigationTitle("Microphone Check")
+            } familyPanel: {
+                Section("Family dictation") {
+                    if route.isConfigured {
+                        Label(route == .cloud ? "Dictation anywhere" : "Home Wi-Fi dictation",
+                              systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                        Button("Check connection") {}.disabled(true)
+                        Button("Disconnect this phone", role: .destructive) {}.disabled(true)
+                    }
+                    if route != .cloud {
+                        Button("Scan family code", systemImage: "qrcode.viewfinder") {}.disabled(true)
+                    }
+                    if offlineReady {
+                        Label("English offline backup enabled", systemImage: "iphone")
+                    } else {
+                        Button("Enable offline English dictation") {}.disabled(true)
                     }
                 }
             }
-            .navigationTitle("Settings")
+            .tabItem { Label("Settings", systemImage: "gearshape.fill") }
+            .tag("Settings")
         }
     }
 }
+#endif
 #endif

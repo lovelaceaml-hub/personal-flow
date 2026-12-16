@@ -1,7 +1,7 @@
 import Foundation
 
-/// A small on-device vocabulary for words the user types often.
-/// It uses the keyboard extension's own defaults domain and never needs Full Access.
+/// Deliberately added words in the keyboard extension's own defaults domain.
+/// This is the fallback library while Full Access is off.
 public struct KeyboardDictionary: Equatable, Sendable {
     public static let maximumWordCount = 128
     public static let defaultsKey = "personalFlowKeyboardDictionary_v1"
@@ -50,6 +50,18 @@ public struct KeyboardDictionary: Equatable, Sendable {
             return KeyboardDictionary()
         }
         return KeyboardDictionary(words: saved)
+    }
+
+    /// The profile store must treat duplicate and previously deleted words as resolved.
+    /// A failed write leaves that word and the rest of the local queue available for retry.
+    static func migrateLocal(defaults: UserDefaults = .standard, resolve: (String) throws -> Void) throws {
+        var pending = loadLocal(defaults: defaults)
+        guard !pending.words.isEmpty else { return }
+        defer { pending.saveLocal(defaults: defaults) }
+        for word in pending.words {
+            try resolve(word)
+            pending.remove(word)
+        }
     }
 
     private static func normalized(_ words: [String]) -> [String] {

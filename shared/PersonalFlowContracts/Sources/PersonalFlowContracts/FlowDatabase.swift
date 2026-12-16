@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -496,37 +497,114 @@ public final class FlowDatabase: @unchecked Sendable {
 
     // MARK: - Vocabulary & Snippets
 
-    /// The keyboard needs only the ranked spelling strings it can use this session.
-    public func preferredSpellings(limit: Int) -> [String] {
-        guard limit > 0 else { return [] }
-        return lock.withLock {
-            let rows = (try? queryRowsLocked(
-                """
-                SELECT correct FROM vocabulary_items WHERE deleted_at IS NULL
-                ORDER BY starred DESC, correct COLLATE NOCASE ASC LIMIT ?
-                """, params: [limit]
-            )) ?? []
-            return rows.compactMap { $0.first as? String }
+    // A correction belongs to its heard form. Different aliases can point to one spelling.
+    private static func libraryKey(wrong: String, correct: String) -> String {
+        let heard = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = heard.isEmpty ? "word:" + correct.trimmingCharacters(in: .whitespacesAndNewlines) : "alias:" + heard
+        return value.lowercased().precomposedStringWithCanonicalMapping
+    }
+
+    public func saveLibraryWord(_ word: String, replacing wrong: String = "") throws {
+        _ = try writeLibraryWord(word, replacing: wrong, migrating: false)
+    }
+
+    /// Import the keyboard's old local list without treating it as a new user edit.
+    /// Returns true only if this device wrote a new entry that needs to sync.
+    @discardableResult
+    public func migrateLibraryWord(_ word: String) throws -> Bool {
+        try writeLibraryWord(word, replacing: "", migrating: true)
+    }
+
+    private func writeLibraryWord(_ word: String, replacing wrong: String, migrating: Bool) throws -> Bool {
+        let spelling = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        let heard = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spelling.isEmpty else { throw FlowDatabaseError.stepFailed("Enter a spelling.") }
+        let key = Self.libraryKey(wrong: heard, correct: spelling)
+        return try vocabularyTransaction {
+            let entries = try vocabularyLocked()
+            if migrating && entries.contains(where: {
+                $0.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == spelling.lowercased()
+            }) { return false }
+            let existing = entries.filter {
+                Self.libraryKey(wrong: $0.wrong, correct: $0.correct) == key
+            }.max { $0.updatedAt < $1.updatedAt }
+            // Independently added words merge by ID in the existing encrypted vault.
+            let id = "library-" + Data(SHA256.hash(data: Data(key.utf8))).base64EncodedString()
+            var entry = existing ?? VocabEntry(id: id, wrong: heard, correct: spelling)
+            entry.wrong = heard
+            entry.correct = spelling
+            entry.deletedAt = nil
+            // An unseen remote deletion or spelling edit must outrank a legacy import.
+            if migrating { entry.updatedAt = Date(timeIntervalSince1970: 0) }
+            else if let existing { entry.updatedAt = max(Date(), existing.updatedAt.addingTimeInterval(0.001)) }
+            try upsertVocabularyLocked(entry, onlyIfNewer: true)
+            return true
         }
     }
 
-    public func listVocabulary(includeDeleted: Bool = false) -> [VocabEntry] {
-        lock.withLock {
-            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
-            let rows = (try? queryRowsLocked(
-                "SELECT id, wrong, correct, phonetic_hint, starred, updated_at, deleted_at FROM vocabulary_items \(whereClause) ORDER BY starred DESC, correct COLLATE NOCASE ASC"
-            )) ?? []
-            return rows.map { r in
-                VocabEntry(
-                    id: r[0] as? String ?? "",
-                    wrong: r[1] as? String ?? "",
-                    correct: r[2] as? String ?? "",
-                    phoneticHint: r[3] as? String ?? "",
-                    starred: (r[4] as? Int64 ?? 0) != 0,
-                    updatedAt: Date(timeIntervalSince1970: r[5] as? Double ?? 0),
-                    deletedAt: (r[6] as? Double).map { Date(timeIntervalSince1970: $0) }
-                )
+    public func removeLibraryEntry(_ entry: VocabEntry) throws {
+        try vocabularyTransaction {
+            guard var current = Self.activeVocabulary(try vocabularyLocked()).first(where: { $0.id == entry.id }),
+                  current == entry else {
+                throw FlowDatabaseError.stepFailed("This word changed. Refresh the library and try again.")
             }
+            // Advance at least one vault timestamp tick even for immediate add/delete.
+            current.updatedAt = max(Date(), current.updatedAt.addingTimeInterval(0.001))
+            current.deletedAt = current.updatedAt
+            try upsertVocabularyLocked(current, onlyIfNewer: true)
+        }
+    }
+
+    public func personalWords(limit: Int) -> [String] {
+        guard limit > 0 else { return [] }
+        var seen = Set<String>()
+        var words: [String] = []
+        for entry in listVocabulary() {
+            let word = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !word.isEmpty, seen.insert(word.lowercased()).inserted else { continue }
+            words.append(word)
+            if words.count == limit { break }
+        }
+        return words
+    }
+
+    public func preferredSpellings(limit: Int) -> [String] {
+        personalWords(limit: limit)
+    }
+
+    public func listVocabulary(includeDeleted: Bool = false) -> [VocabEntry] {
+        let entries = lock.withLock { (try? vocabularyLocked()) ?? [] }
+        // Preserve legacy IDs in snapshots. A newer deletion also hides older copies
+        // imported with random IDs, even if they arrive on a later sync.
+        return includeDeleted ? entries : Self.activeVocabulary(entries)
+    }
+
+    private static func activeVocabulary(_ entries: [VocabEntry]) -> [VocabEntry] {
+        var latest: [String: VocabEntry] = [:]
+        for entry in entries {
+            let key = Self.libraryKey(wrong: entry.wrong, correct: entry.correct)
+            if let previous = latest[key], previous.updatedAt > entry.updatedAt ||
+                (previous.updatedAt == entry.updatedAt && previous.deletedAt != nil) { continue }
+            latest[key] = entry
+        }
+        let active = Set(latest.values.filter { $0.deletedAt == nil }.map(\.id))
+        return entries.filter { active.contains($0.id) }
+    }
+
+    private func vocabularyLocked() throws -> [VocabEntry] {
+        let rows = try queryRowsLocked(
+            "SELECT id, wrong, correct, phonetic_hint, starred, updated_at, deleted_at FROM vocabulary_items ORDER BY starred DESC, correct COLLATE NOCASE ASC, id"
+        )
+        return rows.map { r in
+            VocabEntry(
+                id: r[0] as? String ?? "",
+                wrong: r[1] as? String ?? "",
+                correct: r[2] as? String ?? "",
+                phoneticHint: r[3] as? String ?? "",
+                starred: (r[4] as? Int64 ?? 0) != 0,
+                updatedAt: Date(timeIntervalSince1970: r[5] as? Double ?? 0),
+                deletedAt: (r[6] as? Double).map { Date(timeIntervalSince1970: $0) }
+            )
         }
     }
 
@@ -541,11 +619,18 @@ public final class FlowDatabase: @unchecked Sendable {
     /// One disk commit per import. A failed batch leaves no partial rows to duplicate on retry.
     public func importVocabulary(_ entries: [VocabEntry]) throws {
         guard !entries.isEmpty else { return }
+        try vocabularyTransaction {
+            for entry in entries { try upsertVocabularyLocked(entry, onlyIfNewer: false) }
+        }
+    }
+
+    private func vocabularyTransaction<Value>(_ body: () throws -> Value) throws -> Value {
         try lock.withLock {
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
-                for entry in entries { try upsertVocabularyLocked(entry, onlyIfNewer: false) }
+                let result = try body()
                 try exec("COMMIT;")
+                return result
             } catch {
                 try? exec("ROLLBACK;")
                 throw error
@@ -562,6 +647,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
                 starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
             WHERE ? = 0 OR excluded.updated_at > vocabulary_items.updated_at
+               OR (excluded.updated_at = vocabulary_items.updated_at AND excluded.deleted_at IS NOT NULL
+                   AND vocabulary_items.deleted_at IS NULL)
             """,
             params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
         )

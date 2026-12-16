@@ -485,18 +485,30 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         if !failed.isEmpty { reloadHistory() }
     }
 
+    func reloadVocabulary() {
+        vocabulary = database.listVocabulary()
+    }
+
     func addVocabulary(wrong: String, correct: String) -> Bool {
-        let wrong = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
-        let correct = correct.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !wrong.isEmpty, !correct.isEmpty else { return false }
+        guard !wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         do {
-            try database.upsertVocabulary(VocabEntry(wrong: wrong, correct: correct))
-            vocabulary = database.listVocabulary()
+            try saveLibraryWord(correct, replacing: wrong)
+            return true
         } catch {
             return false
         }
+    }
+
+    func saveLibraryWord(_ word: String, replacing wrong: String) throws {
+        try database.saveLibraryWord(word, replacing: wrong)
+        reloadVocabulary()
         coordinator.triggerBackgroundSync()
-        return true
+    }
+
+    func removeLibraryEntry(_ entry: VocabEntry) throws {
+        try database.removeLibraryEntry(entry)
+        reloadVocabulary()
+        coordinator.triggerBackgroundSync()
     }
 
     func addSnippet(trigger: String, expansion: String) -> Bool {

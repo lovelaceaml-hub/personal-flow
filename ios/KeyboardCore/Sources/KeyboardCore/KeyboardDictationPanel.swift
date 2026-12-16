@@ -4,7 +4,7 @@ import SwiftUI
 /// The recording and review surfaces occupy the same space as the typing keyboard.
 struct KeyboardDictationPanel: View {
     enum Content {
-        case recording(ready: Bool, seconds: TimeInterval, levels: [Float], caption: String)
+        case recording(ready: Bool, seconds: TimeInterval, levels: [Float], caption: String, afterStop: Bool)
         case review(text: String)
     }
 
@@ -28,7 +28,7 @@ struct KeyboardDictationPanel: View {
                 Spacer(minLength: 0)
 
                 switch content {
-                case .recording(let ready, let seconds, _, _):
+                case .recording(let ready, let seconds, _, _, _):
                     recordingTime(seconds, ready: ready)
                     actionButton("Done", icon: "checkmark", enabled: ready)
                 case .review:
@@ -38,7 +38,7 @@ struct KeyboardDictationPanel: View {
             .padding(.horizontal, 10)
 
             switch content {
-            case .recording(let ready, _, let levels, let caption):
+            case .recording(let ready, _, let levels, let caption, let afterStop):
                 VStack(spacing: 8) {
                     if ready {
                         Text("Listening")
@@ -47,13 +47,20 @@ struct KeyboardDictationPanel: View {
                     } else {
                         Text("Starting microphone")
                             .font(.headline)
-                        Image(systemName: "mic")
+                        Image(systemName: "waveform")
                             .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Color.accentColor)
                             .frame(height: 30)
                             .accessibilityHidden(true)
                     }
-                    recordingCaption(caption)
+                    if afterStop && caption.isEmpty {
+                        Text("Words appear after you tap Done")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    } else {
+                        recordingCaption(caption)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
