@@ -112,6 +112,7 @@ public final class FlowDatabase: @unchecked Sendable {
             try exec("""
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=NORMAL;
+            PRAGMA wal_autocheckpoint=100;
             PRAGMA foreign_keys=ON;
 
             CREATE TABLE IF NOT EXISTS history_items (
@@ -916,37 +917,102 @@ public final class FlowDatabase: @unchecked Sendable {
         for rel in pathsToDelete {
             try? FileManager.default.removeItem(at: recordingsDirectory.appendingPathComponent(rel))
         }
-        sweepOrphanRecordings(olderThan: now.addingTimeInterval(-Self.orphanRecordingGrace))
+        adoptOrphanRecordings(olderThan: now.addingTimeInterval(-Self.orphanRecordingGrace))
+        sweepOrphanRecordings(olderThan: now.addingTimeInterval(-Self.orphanRecordingKeep))
+        checkpointWAL()
     }
 
-    /// A recording older than this with no history row is an orphan (the keyboard was killed mid-capture).
+    /// A recording older than this with no history row is an orphan (the app or keyboard stopped mid-capture).
     /// The grace period is well past the 234 s keyboard cap plus processing, so an active capture is never eligible.
     static let orphanRecordingGrace: TimeInterval = 15 * 60
+    /// An orphan that could not be added to History (no usable audio) is deleted only after this long,
+    /// so a crash never costs speech that could still be recovered by hand.
+    static let orphanRecordingKeep: TimeInterval = 7 * 86400
+    /// Shorter than this is a stray tap, not speech worth showing in History.
+    static let orphanMinimumAudioMS = 500
 
-    /// Deletes WAV files in the recordings folder that no history row references and that are older than `cutoff`.
-    /// Names are compared case-insensitively, so a case mismatch on APFS can never delete a referenced file.
-    func sweepOrphanRecordings(olderThan cutoff: Date) {
-        // Fail closed: if history cannot be read, delete nothing (an empty set would make every
-        // recording look orphaned, including audio waiting for retry).
-        let referenced: Set<String>? = lock.withLock {
+    /// Copies everything in the WAL into the main database file. The app keeps one connection open
+    /// for its whole life and dictation writes only a few pages at a time, so without this the main
+    /// file could lag by weeks and a plain copy of `personal-flow.db` alone would miss that history.
+    /// PASSIVE never waits for a reader (the iPhone keyboard shares this file); `truncate` also
+    /// empties the WAL and may wait up to the busy timeout, so it is used only when the Mac app quits.
+    @discardableResult
+    public func checkpointWAL(truncate: Bool = false) -> Bool {
+        lock.withLock {
+            sqlite3_wal_checkpoint_v2(db, nil, truncate ? SQLITE_CHECKPOINT_TRUNCATE : SQLITE_CHECKPOINT_PASSIVE, nil, nil) == SQLITE_OK
+        }
+    }
+
+    /// Names (lowercased) of every recording a history row points at, or nil if history cannot be read.
+    private func referencedRecordingNames() -> Set<String>? {
+        lock.withLock {
             guard let rows = try? queryRowsLocked(
                 "SELECT audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL",
                 params: []
             ) else { return nil }
             return Set(rows.compactMap { ($0.first as? String).map { ($0 as NSString).lastPathComponent.lowercased() } })
         }
-        guard let referenced else { return }
-        let fm = FileManager.default
-        let files = (try? fm.contentsOfDirectory(
+    }
+
+    /// WAV files with no history row, last modified before `cutoff`, with their modification dates.
+    /// Fails closed: if history cannot be read this returns nothing (an empty set would make every
+    /// recording look orphaned, including audio waiting for retry). Names are compared
+    /// case-insensitively, so a case mismatch on APFS can never treat a referenced file as orphaned.
+    private func orphanRecordings(olderThan cutoff: Date) -> [(url: URL, modified: Date)] {
+        guard let referenced = referencedRecordingNames() else { return [] }
+        let files = (try? FileManager.default.contentsOfDirectory(
             at: recordingsDirectory,
             includingPropertiesForKeys: [.contentModificationDateKey],
             options: [.skipsHiddenFiles]
         )) ?? []
-        for url in files where url.pathExtension.lowercased() == "wav" {
-            guard !referenced.contains(url.lastPathComponent.lowercased()) else { continue }
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            guard let modified, modified < cutoff else { continue }
-            try? fm.removeItem(at: url)
+        return files.compactMap { url in
+            guard url.pathExtension.lowercased() == "wav",
+                  !referenced.contains(url.lastPathComponent.lowercased()),
+                  let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+                  modified < cutoff else { return nil }
+            return (url, modified)
+        }
+    }
+
+    /// A recording with no history row is almost always speech whose app crashed or was killed
+    /// before the row was written (the Mac writes the row only after recording stops, and an
+    /// unfinished WAV header says it holds no audio). Each one with real audio has its header
+    /// repaired and is added to History as a failed "interrupted" dictation, so Retry can
+    /// transcribe it. Returns how many were added.
+    @discardableResult
+    func adoptOrphanRecordings(olderThan cutoff: Date) -> Int {
+        var adopted = 0
+        for orphan in orphanRecordings(olderThan: cutoff) {
+            guard let info = WAVRepair.repairIfUnfinished(orphan.url),
+                  info.durationMS >= Self.orphanMinimumAudioMS else { continue }
+            #if os(iOS)
+            let source: AudioSourceKind = .iPhoneKeyboard
+            #else
+            let source: AudioSourceKind = .macDictation
+            #endif
+            let item = HistoryItem(
+                id: (orphan.url.deletingPathExtension().lastPathComponent).lowercased(),
+                source: source,
+                state: .failedRetryable,
+                audioRelPath: orphan.url.lastPathComponent,
+                errorCode: "interrupted",
+                errorMessage: "Personal Flow stopped before this dictation was finished. Retry to transcribe the saved audio.",
+                durationMS: info.durationMS,
+                createdAt: orphan.modified,
+                updatedAt: Date()
+            )
+            // A row with this id may exist without pointing at the file (for example after
+            // retention cleared its audio): never overwrite it.
+            guard historyItem(id: item.id) == nil else { continue }
+            if (try? upsertHistory(item)) != nil { adopted += 1 }
+        }
+        return adopted
+    }
+
+    /// Deletes WAV files in the recordings folder that no history row references and that are older than `cutoff`.
+    func sweepOrphanRecordings(olderThan cutoff: Date) {
+        for orphan in orphanRecordings(olderThan: cutoff) {
+            try? FileManager.default.removeItem(at: orphan.url)
         }
     }
 

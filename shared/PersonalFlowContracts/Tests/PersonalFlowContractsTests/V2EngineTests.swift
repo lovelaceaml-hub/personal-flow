@@ -196,6 +196,28 @@ struct V2EngineTests {
         #expect(output.model == "gpt-6-luna")
     }
 
+    @Test("OpenAI chat calls ask OpenAI not to store them; Groq never gets the field")
+    func openAIStoreFalseOnlyForOpenAI() async throws {
+        let stores = OSAllocatedUnfairLock(initialState: [String: String]())
+        let transport = MockCloudHTTPTransport { request in
+            let body = try #require(request.httpBody)
+            let fields = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let store = fields["store"] == nil ? "absent" : ((fields["store"] as? Bool).map { $0 ? "true" : "false" } ?? "other")
+            stores.withLock { $0[request.url?.host ?? "?"] = store }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Done."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        _ = try await AnthropicPolisher(transport: transport).rewriteSelection(
+            instruction: "Make this shorter", selection: "A longer version.", vocabularyHint: "", config: CloudConfig(openAIKey: "test")
+        )
+        _ = try await AnthropicPolisher(transport: transport).polishDictation(
+            text: "um hello", tone: nil, vocabularyHint: "", context: nil,
+            config: CloudConfig(groqKey: "gsk-test", groqTurboEnabled: true)
+        )
+        let result = stores.withLock { $0 }
+        #expect(result["api.openai.com"] == "false")
+        #expect(result["api.groq.com"] == "absent")
+    }
+
     @Test("Vocabulary respects boundaries, possessives, and deliberate casing")
     func vocabularyBoundariesAndCasing() {
         let pairs = [

@@ -76,7 +76,10 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             URLQueryItem(name: "interim_results", value: "true"),
             URLQueryItem(name: "smart_format", value: "true"),
             URLQueryItem(name: "punctuate", value: "true"),
-            URLQueryItem(name: "endpointing", value: "300")
+            URLQueryItem(name: "endpointing", value: "300"),
+            // Deepgram keeps audio and transcripts for model training unless this is sent.
+            // With it, Deepgram retains nothing (no price change on PAYG/Growth since 2026-03-05).
+            URLQueryItem(name: "mip_opt_out", value: "true")
         ]
         for term in Self.keyterms(from: vocabularyHint) {
             items.append(URLQueryItem(name: "keyterm", value: term))

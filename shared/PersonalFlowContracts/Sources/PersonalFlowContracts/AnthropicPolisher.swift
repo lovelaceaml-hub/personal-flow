@@ -411,6 +411,9 @@ final class AnthropicPolisher: @unchecked Sendable {
             let temperature: Double
             let messages: [Msg]
             let reasoning_effort: String?
+            /// OpenAI only: never keep this completion in the project's stored logs.
+            /// nil is omitted from the JSON, so Groq never sees the field.
+            let store: Bool?
         }
         var chatMessages: [Payload.Msg] = [.init(role: "system", content: system)]
         chatMessages.append(contentsOf: messages.map { .init(role: $0.role, content: $0.content) })
@@ -421,7 +424,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(
-            Payload(model: model, max_tokens: maxTokens, temperature: 0.0, messages: chatMessages, reasoning_effort: reasoningEffort)
+            Payload(model: model, max_tokens: maxTokens, temperature: 0.0, messages: chatMessages, reasoning_effort: reasoningEffort,
+                    store: endpoint == openAIChatURL ? false : nil)
         )
 
         let started = Date()
