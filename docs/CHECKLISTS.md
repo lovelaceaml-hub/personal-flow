@@ -51,6 +51,15 @@ For the hardware and host app checks, use disposable text.
 12. Swipe `hello`, open the emoji picker, return to letters without choosing anything and type `world`. Expect `Hello world`. Repeat with the gear. Move the cursor while a panel is open and confirm the old correction cannot change the text.
 13. Open Settings → Swipe check in the app. Skip a word in the middle of a sentence, then try a substitution and a duplicate. Verify that later correct words still count. Leave the screen and verify the attempt clears. Search Quick Notes using text in the body and title.
 
+14. Swipe two words with alternatives, including identical adjacent words. Allow a host text callback after each. Use the previous-word arrow and change the older word. Check that the second word, spaces and capitalization survive, then change the latest word. Repeat with a delayed proxy, a cursor move, and a different field.
+15. In a test keyboard profile, enable **Learn swipe corrections**. Change a close match, swipe the same path again, then disable learning and compare. Forget the pair and check after restarting. Check that the switch is off on a clean install. Verify that **Let me know** suggests **if** and a line break resets the phrase.
+16. Pin and unpin a test note on each device. Verify pin order after sync and that the iPhone **Pin** button leaves the clipboard unchanged. On the Mac, pin while editing, save the draft, then reopen the Hub. Test a stale edit as well.
+
+## Microphone check on both devices
+
+- In Settings → Audio, deny access in a test profile, then allow and start a check. Watch the level, cancel midway and start again. Close the panel and test a normal dictation. Confirm no diagnostic recording or text appears in History.
+- Verify that a busy recorder or player blocks the check. Test normal voice, quiet input, clipping and a route change. Check that ordinary pauses are distinct from capture gaps. On iPhone, check warm-session expiry and recovery, and send the app to the background during a check.
+
 ## Keep the repository lean
 
 - On each change, remove superseded code and generated outputs, search production and test callers, and verify dynamic entry points, resources, and compatibility readers.
