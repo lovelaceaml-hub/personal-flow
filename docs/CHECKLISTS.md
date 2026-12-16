@@ -11,6 +11,8 @@ For recording changes, run `bash scripts/verify.sh --simulator UDID` against a d
 - Test calibration with a fresh profile and held-out words. Verify the three-observation threshold, orientation separation, movement limit and four-to-one weights. Check the privacy switch, dictionary removal, reset, and independent pair-learning switch. Keep numeric calibration data separate from saved words.
 - Compare wired activity traces with a separate unplugged run. Verify the process is the extension and that sample timestamps span the intended interval. A dropped device connection, charging power reading or companion-only trace cannot establish keyboard battery drain.
 - The mounted simulator test replays 100 consecutive words, checks the entire field after each lift and requires a warm p95 below 100 ms. Also compare the generated mixed traces and difficult endings against the build 13 baseline. Keep simulations separate from physical typing results.
+- Type `helllo ` and confirm the correction can be undone. In the automated tests, check that a repeated letter elsewhere cannot justify dropping a different key. Enable phrase suggestions, type `as soon `, and check the suggestion clears on Return.
+- Verify the Mac failure path with synthetic provider errors. A timeout should allow retry. Rejected credentials should leave retry unavailable. Neither case should paste text.
 
 ## Cloud release check
 
@@ -75,3 +77,12 @@ For the hardware and host app checks, use disposable text.
 - On each change, remove superseded code and generated outputs, search production and test callers, and verify dynamic entry points, resources, and compatibility readers.
 - Keep small commits by behavior. Include a regression check when fixing a bug. Preserve historical benchmark results and generate test inputs when needed.
 - Monthly, check provider retirement dates, stable Xcode availability, and CI dependency updates. Compare latency, text accuracy, and cost before changing a provider default.
+
+## Deployment and cleanup
+
+Personal Flow runs as two private, signed native installations. Simulator previews are screenshots in GitHub Actions. There is no hosted preview channel to promote.
+
+1. Match the release source to the successful run. Use the same signing identities, bundle IDs, and entitlements. Keep the previous signed versions for recovery.
+2. Stage the Mac app with `--build-only`, run its Hub check, and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately.
+3. Compare the new keyboard screenshots with the previous set. Retire only superseded `keyboard-previews` artifacts. Keep release packages, test logs and recovery bundles separate.
+4. Verify `main` matches the tested sources. Check for open pull requests and linked worktrees before removing branches. Preserve any unique history under a verified archive tag. Use the expected remote commit when deleting a branch.

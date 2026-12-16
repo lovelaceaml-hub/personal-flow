@@ -8,6 +8,10 @@ Personal Flow is a private Swift dictation and text rewriting app for Anthony's 
 - [Handoff and provider status](docs/HANDOFF.md)
 - [Project maintenance](AGENTS.md)
 
+## Current personal release
+
+The iPhone runs 3.0 build 16 and the Mac runs 2.1 build 9. See the [release record](docs/HANDOFF.md) for the tested revisions and device checks. Both apps are installed directly on the paired devices. The [release checklist](docs/CHECKLISTS.md) covers signing, recovery and cleanup.
+
 ## Code
 
 | Area | Source |

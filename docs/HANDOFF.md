@@ -2,6 +2,34 @@
 
 Updated December 15, 2026.
 
+## Mac 2.1 build 9 and iPhone 3.0 build 16
+
+Both private, signed updates were installed and launched on December 15. The [release workflow](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49700347047) verified [the application sources](https://github.com/lovelaceaml-hub/personal-flow/commit/c20583daba7668086ef404eab69f76aad6876bd0) on macOS 26 with Xcode 26.6. The follow-up commit changes documentation only.
+
+### Changes
+
+- On iPhone, the repeated-key rule checks the changed key itself. Phrase suggestions stop at line breaks. Prefix suggestions and next-word predictions use the same ranking for learned corrections. A preferred word must already fit the context.
+- Keyboard host callbacks now share the document snapshot for edit receipts and swipe results. Calibration tests use the real evidence path. Removed the duplicate sampling and training wrappers, and kept confidence checks for passive learning.
+- Mac dictation and voice edits now share the provider error mapping and retry policy. Removed obsolete service errors and test-only factories. Raw error identifiers still decode.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| Automated suite | 376 passed. Shared 125, Mac 128, keyboard 112, companion 11. |
+| Mounted keyboard in Simulator | 100 consecutive swipes with exact field checks. Warm 95th percentile below 100 ms. Previous-word, latest-word and typed Undo, cursor safety, delayed text, detached fields, predictions and emoji passed. |
+| Appearance | All 11 simulator screenshots matched build 15 byte for byte. |
+| iPhone | USB installation and launch verified. App, keyboard and widget signatures, profiles, entitlements, resource checks and release-only binary checks passed. |
+| Installed Mac | All six Hub sections, Quick Notes editing, pin persistence, drafts, deletion, reopen, test-field insertion and clipboard restoration passed. Event tap enabled and database quick check passed. |
+
+The installed Mac Hub check took 2.64 seconds and sampled a 54.30 MiB peak footprint. Two 45-second idle checks measured 28.29 MiB average and 13.06 mJ for build 8, then 17.16 MiB and 4.95 mJ for build 9. Build 9 had just restarted. The different process ages and short samples preclude an efficiency or battery-life conclusion.
+
+Build 16 has no new physical swipe score or keyboard energy trace. The earlier 8/8 comparison was on build 14. This maintenance run used the synthetic recorder and did not repeat live speech. The previous signed Mac build 8 and iPhone build 15 were retained locally. Recovery archives were checked without rolling back either live installation.
+
+### Repository maintenance
+
+Retired 20 prior remote branches and 14 local branches, plus one inactive, clean worktree. Sixteen remote tips were already ancestors of main. Four others have verified archive tags, including the patch from merged PR #9 and the unmerged quality-parity work. Removed 19 older simulator preview artifacts and 18 downloaded copies. The current screenshots remain available with the release run during its retention window. There are no hosted preview environments.
+
 ## Personal Flow 3.0 for iPhone
 
 The [release check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49696758594) ran on the macOS 26 compatibility runner. All 372 tests passed. The Mac app stays on 2.1 build 8. The iPhone app, keyboard and widget share marketing version 3.0 and build 15. See [the iPhone controls](USER-MANUAL.md#iphone-controls) for the two-swipe review window, optional private mode, dictionary, feedback and practice scores.
