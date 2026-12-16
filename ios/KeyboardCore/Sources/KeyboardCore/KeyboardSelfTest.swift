@@ -188,8 +188,21 @@ public enum KeyboardSelfTest {
         target.laggingBefore = nil
         checks["postLiftContext"] = await waitFor { target.field.text == afterManual + " thank you world" }
             && trailing && heldForHost
-        let unchanged = target.field.text
+        // A slow host keeps the word as tappable alternatives. No late
+        // automatic insertion or false "No match" should occur on timeout.
         target.laggingBefore = afterManual + " thank you"
+        _ = replaySwipe("good", in: host.view)
+        try? await Task.sleep(for: .milliseconds(260))
+        let heldAfterTimeout = target.field.text == afterManual + " thank you world"
+        target.laggingBefore = nil
+        target.documentRevision += 1
+        input.hostFieldDidChange(textRevision: target.documentRevision)
+        try? await Task.sleep(for: .milliseconds(80))
+        input.testAction = .acceptFirstSwipe
+        checks["lateTapChoice"] = await waitFor { target.field.text == afterManual + " thank you world good" }
+            && heldAfterTimeout
+        let unchanged = target.field.text
+        target.laggingBefore = afterManual + " thank you world"
         _ = replaySwipe("hello", in: host.view)
         target.laggingBefore = nil
         target.moveCursor(by: -1)
@@ -246,6 +259,26 @@ public enum KeyboardSelfTest {
         target.documentRevision += 1
         input.testAction = .clearTest
         try? await Task.sleep(for: .milliseconds(150))
+        // Phone report: the eighth lift of this sequence gave "No match".
+        let repeatedPrompt = "hello world good morning hello world good morning".split(separator: " ")
+        var insertedEach = true
+        for (index, token) in repeatedPrompt.enumerated() {
+            let offset = index == 7 ? CGPoint(x: -1.5, y: 0) : .zero
+            let routed = replaySwipe(String(token), in: host.view, liftOffset: offset)
+            let words = target.field.text.split(separator: " ")
+            if !routed || words.count != index + 1 || (index < 7 && words.last?.lowercased() != String(token)) {
+                insertedEach = false
+            }
+            try? await Task.sleep(for: .milliseconds(45))
+        }
+        checks["allEightSwipes"] = insertedEach
+        checks["lastMorning"] = target.field.text.lowercased().hasSuffix(" morning")
+        target.field.text = ""
+        target.documentRevision += 1
+        input.testAction = .autoSwipe
+        try? await Task.sleep(for: .milliseconds(90))
+        input.testAction = .clearTest
+        try? await Task.sleep(for: .milliseconds(120))
         checks["letterHitTesting"] = replaySwipe("hello", in: host.view)
         checks["swipe"] = await waitFor { target.field.text == "Hello" }
         checks["swipeEmoji"] = await waitFor { input.firstEmojiSuggestion == "👋" }
@@ -313,7 +346,7 @@ public enum KeyboardSelfTest {
     /// Replay through the mounted UIKit surface and its production callbacks.
     /// Hit testing checks that SwiftUI actually routes the letter keys to this view.
     private static func replaySwipe(_ word: String, in host: UIView, offset: CGPoint = .zero,
-                                    beforeLift: () -> Void = {}) -> Bool {
+                                    liftOffset: CGPoint = .zero, beforeLift: () -> Void = {}) -> Bool {
         func findSurface(_ view: UIView) -> SwipeTouchSurface.TouchView? {
             if let touch = view as? SwipeTouchSurface.TouchView { return touch }
             for child in view.subviews {
@@ -326,8 +359,12 @@ public enum KeyboardSelfTest {
         let routed = centers.count == 26 && centers.values.allSatisfy { point in
             host.hitTest(surface.convert(point, to: host), with: nil) === surface
         }
-        let points = word.compactMap { centers[String($0)] }.map {
+        var points = word.compactMap { centers[String($0)] }.map {
             CGPoint(x: $0.x + grid.pitch.width * offset.x, y: $0.y + grid.pitch.height * offset.y)
+        }
+        if let end = points.last {
+            points[points.count - 1] = CGPoint(x: end.x + grid.pitch.width * liftOffset.x,
+                                               y: end.y + grid.pitch.height * liftOffset.y)
         }
         guard let start = points.first, let end = points.last,
               var stroke = surface.beginStroke(at: start) else { return false }

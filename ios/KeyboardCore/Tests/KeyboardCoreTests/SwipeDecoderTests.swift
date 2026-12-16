@@ -62,6 +62,27 @@ struct SwipeDecoderTests {
         }
     }
 
+    @Test func widerSearchRecoversLooseEndpointsAndRoundedWords() {
+        let model = SwipeDecoder(words: [("morning", 5)])
+        for dx in [-1.7, -1.3, 1.3, 1.7] {
+            var loose = path("morning")
+            loose[loose.count - 1].x += dx
+            #expect(model.candidates(for: loose, centers: centers).first?.word == "morning")
+        }
+        var offGrid = path("morning")
+        offGrid[offGrid.count - 1].x += 10
+        #expect(model.candidates(for: offGrid, centers: centers).isEmpty)
+    }
+
+    @Test func noisyLetterGridGlidesAlwaysOfferAChoiceAndKeepTheListBounded() {
+        let model = SwipeDecoder.english
+        for spelling in ["qxobza", "zplkhb", "mnbczp", "azplmokn", "goplkg", "oplqa", "pmlqaz"] {
+            let options = model.candidates(for: path(spelling), centers: centers)
+            #expect((1...3).contains(options.count))
+            #expect(options.allSatisfy { $0.score.isFinite })
+        }
+    }
+
     @Test func rejectsTapAndUnrelatedGeometry() {
         let decoder = SwipeDecoder(words: [("hello", 6), ("help", 6)])
         #expect(decoder.candidates(for: path("hh"), centers: centers).isEmpty)

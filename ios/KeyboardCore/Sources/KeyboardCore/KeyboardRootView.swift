@@ -1247,10 +1247,19 @@ public struct KeyboardRootView: View {
                     }
                     guard result.waitingForInsertion(document, at: live) else { return }
                 }
-                if swipeResult?.document == document { swipeResult?.missed = true }
+                // A slow field is not a failed gesture. Keep real candidates
+                // available for a tap, without inserting at an unverified cursor.
+                guard let live = currentDocument, target?.allowsSwipeTyping == true,
+                      swipeResult?.waitingForInsertion(document, at: live) == true else { return }
+                decodeSwipe(points, grid: grid, at: document, awaitingHost: true)
             }
             return
         }
+        decodeSwipe(points, grid: grid, at: current, awaitingHost: false)
+    }
+
+    private func decodeSwipe(_ points: [CGPoint], grid: KeyboardGrid, at current: KeyboardDocument,
+                             awaitingHost: Bool) {
         func normalize(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x / grid.pitch.width, y: point.y / grid.pitch.height)
         }
@@ -1288,7 +1297,9 @@ public struct KeyboardRootView: View {
         suggestions = nil
         var result = SwipeResult(document: current, choices: words, preceding: swipeResult,
                                  beforeCursor: current.before)
-        if autoInsertSwipe, let first = words.first,
+        if awaitingHost {
+            result.holdForHost()
+        } else if autoInsertSwipe, let first = words.first,
            let edit = result.select(first, at: current, beforeCursor: current.before) {
             applySwipe(edit, to: &result)
         }
@@ -1297,8 +1308,15 @@ public struct KeyboardRootView: View {
 
     private func chooseSwipeWord(_ word: String) {
         guard canUseSwipeResults, swipeTypingEnabled, let target, target.allowsSwipeTyping,
-              var result = swipeResult, let current = currentDocument,
-              let edit = result.select(word, at: current, beforeCursor: target.textBeforeCursor) else {
+              var result = swipeResult, let current = currentDocument else {
+            swipeResult = nil
+            return
+        }
+        if result.awaitingHost && !result.document.matches(current) {
+            // A premature tap cannot discard the alternatives or mutate stale text.
+            guard result.acknowledgeInsertion(at: current, textRevision: dictation.hostTextRevision) else { return }
+        }
+        guard let edit = result.select(word, at: current, beforeCursor: target.textBeforeCursor) else {
             swipeResult = nil
             return
         }

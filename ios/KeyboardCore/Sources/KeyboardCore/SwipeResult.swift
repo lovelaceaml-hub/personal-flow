@@ -30,6 +30,7 @@ struct SwipeResult {
     private(set) var reviewingPrevious = false
     private var dismissed = false
     private var awaitingAcknowledgement = false
+    private(set) var awaitingHost = false
     var missed = false
 
     var original: KeyboardDocument { latest.original }
@@ -89,7 +90,14 @@ struct SwipeResult {
         return Edit(remove: suffix, insert: replacement, replacing: priorChoice)
     }
 
+    mutating func holdForHost() {
+        guard insertion.isEmpty else { return }
+        awaitingHost = true
+        awaitingAcknowledgement = true
+    }
+
     mutating func didInsert(revision: Int) {
+        awaitingHost = false
         document = latest.original.afterInserting(latest.insertion, revision: revision)
         awaitingAcknowledgement = true
     }
@@ -97,10 +105,12 @@ struct SwipeResult {
     /// UIKit can report our own insertion on the following run loop. Admit one
     /// text callback only, never a selection change or a series of host edits.
     mutating func acknowledgeInsertion(at current: KeyboardDocument, textRevision: Int?) -> Bool {
-        guard awaitingAcknowledgement, !insertion.isEmpty,
+        guard awaitingAcknowledgement, awaitingHost || !insertion.isEmpty,
               textRevision == current.revision, current.revision == document.revision &+ 1,
-              document.sameInsertionPoint(as: current), current.before.hasSuffix(insertion) else { return false }
+              document.sameInsertionPoint(as: current),
+              awaitingHost || current.before.hasSuffix(insertion) else { return false }
         awaitingAcknowledgement = false
+        awaitingHost = false
         document = current
         return true
     }

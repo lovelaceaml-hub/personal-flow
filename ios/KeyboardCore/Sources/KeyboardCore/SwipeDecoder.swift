@@ -73,19 +73,63 @@ struct SwipeDecoder: Sendable {
         var offsets: [Double] = []
         guard centers.count == 26, let start = path.first, let end = path.last,
               let gestureLength = Self.sample(path, into: &samples, offsets: &offsets),
-              gestureLength >= Self.minimumLength else { return [] }
+              gestureLength.isFinite, gestureLength >= Self.minimumLength else { return [] }
 
         let likely = context.map { $0.lowercased() }
-        let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= 1.1 }
-        let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= 1.2 }
-        var ranked: [(entry: Entry, pathCost: Double, peak: Double, score: Double)] = []
+        // Keep the usual fast path. A weak, unexpected match may also be
+        // a predicted word that narrowly missed the last key.
+        var initial: [Candidate] = []
+        for recovery in [false, true] {
+            let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= (recovery ? 2.1 : 1.1) }
+            let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= (recovery ? 2.25 : 1.2) }
+            guard !starts.isEmpty, !ends.isEmpty else { return [] }
+            let result = rank(samples: samples, gestureLength: gestureLength, centers: centers,
+                              starts: starts, ends: ends, personal: personal, likely: likely,
+                              recovery: recovery, offsets: &offsets)
+            guard let first = result.first else { continue }
+            if recovery {
+                if initial.isEmpty { return result }
+                // Never replace a plausible first pass with unrelated guesses.
+                guard likely.contains(first.word.lowercased()) else { return initial }
+                let other = initial.filter { $0.word.lowercased() != first.word.lowercased() }
+                return [first] + Array(other.prefix(2))
+            }
+            guard first.score > 0.95, !likely.contains(first.word.lowercased()),
+                  likely.contains(where: { word in
+                      guard word.count >= 5, let entry = Entry(word: word, frequency: 0),
+                            let firstKey = entry.keys.first, let lastKey = entry.keys.last else { return false }
+                      let endDistance = Self.distance(end, centers[Int(lastKey)])
+                      return Self.distance(start, centers[Int(firstKey)]) <= 0.8
+                          && endDistance > 1.2 && endDistance <= 2.25
+                  }) else { return result }
+            initial = result
+        }
+        return initial
+    }
+
+    private typealias Match = (entry: Entry, pathCost: Double, peak: Double, score: Double)
+
+    private static func precedes(_ a: Match, _ b: Match) -> Bool {
+        if a.score == b.score { return a.entry.word < b.entry.word }
+        return a.score < b.score
+    }
+
+    /// On a miss, rank a wider set of endpoint buckets by shape instead of
+    /// treating the normal distance or length cutoff as a reason to drop a word.
+    /// Keep only a small pool for the more expensive curved-path comparison.
+    private func rank(samples: [CGPoint], gestureLength: Double, centers: [CGPoint],
+                      starts: [Int], ends: [Int], personal: SwipeDecoder?, likely: [String],
+                      recovery: Bool, offsets: inout [Double]) -> [Candidate] {
+        let start = samples[0], end = samples[Self.steps]
+        var ranked: [Match] = []
+        var cutoff = recovery ? Double.infinity : 1.12
         // One scratch buffer per gesture, not a route, distance table and 21 points per word.
         var distances = Array(repeating: 0.0, count: Self.maxKeys)
         for first in starts {
             for last in ends {
                 let bucket = first * 26 + last
                 let endpointDistance = Self.distance(start, centers[first]) + Self.distance(end, centers[last])
-                let endpointCost = 0.30 * endpointDistance
+                let endpointCost = (recovery ? 0.17 : 0.30) * endpointDistance
                 for group in [personal?.entries[bucket], entries[bucket]] {
                     guard let group else { continue }
                     for entry in group {
@@ -98,10 +142,10 @@ struct SwipeDecoder: Sendable {
                         let length = distances[keys.count - 1]
                         guard length > 0 else { continue }
                         let lengthRatio = abs(log(gestureLength / length))
-                        guard lengthRatio < 0.9 else { continue }
+                        guard recovery || lengthRatio < 0.9 else { continue }
 
                         // Stop when even a perfect match on every remaining point would fail.
-                        let limit = (1.12 - endpointCost - 0.26 * lengthRatio) * Double(samples.count)
+                        let limit = (cutoff - endpointCost - 0.26 * lengthRatio) * Double(samples.count)
                         var shape = Self.distance(samples[0], centers[first])
                         var peak = shape
                         var segment = 1
@@ -123,14 +167,18 @@ struct SwipeDecoder: Sendable {
                         peak = max(peak, endDeviation)
                         let pathCost = shape / Double(samples.count) + 0.26 * lengthRatio
                         let cost = pathCost + endpointCost
-                        // This is the acceptance boundary. Once a path matches, a close
-                        // runner-up should be a correction option, not a dropped word.
-                        guard cost < 1.12 else { continue }
-                        // Context only breaks close calls. A predicted word must
-                        // still pass the same geometric filters as any other word.
-                        let boost = !likely.isEmpty && likely.contains(entry.word.lowercased()) ? 0.12 : 0.0
-                        let score = cost + 0.20 * endpointDistance - 0.08 * (entry.frequency - 4) - boost
+                        guard cost < cutoff else { continue }
+                        let predicted = !likely.isEmpty && likely.contains(entry.word.lowercased())
+                        let boost = predicted ? (recovery ? 0.40 : 0.12) : 0.0
+                        let score = cost + (recovery ? 0.10 : 0.20) * endpointDistance
+                            - 0.08 * (entry.frequency - 4) - boost
                         ranked.append((entry, pathCost, peak, score))
+                        if recovery && ranked.count == 16 {
+                            ranked.sort(by: Self.precedes)
+                            ranked.removeLast(8)
+                            // Allow headroom for word frequency and phrase boosts.
+                            cutoff = ranked[7].score + 1.0
+                        }
                     }
                 }
             }
@@ -138,10 +186,7 @@ struct SwipeDecoder: Sendable {
 
         // A thumb often rounds corners. Compare both paths for the strongest
         // matches only, keeping the geometric filter and the work per lift bounded.
-        ranked.sort {
-            if $0.score == $1.score { return $0.entry.word < $1.entry.word }
-            return $0.score < $1.score
-        }
+        ranked.sort(by: Self.precedes)
         var curve: [CGPoint] = []
         var rounded: [CGPoint] = []
         var finalists: [Candidate] = []
