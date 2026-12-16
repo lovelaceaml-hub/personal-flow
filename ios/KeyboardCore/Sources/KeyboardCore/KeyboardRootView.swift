@@ -78,6 +78,7 @@ public struct KeyboardRootView: View {
     @AppStorage("privateTyping") private var privateTyping = false
     @AppStorage("adaptiveSwipe") private var adaptiveSwipe = true
     @AppStorage("learnAccepted") private var learnAccepted = true
+    @AppStorage("correctPreviousSwipe") private var correctPreviousSwipe = true
     @AppStorage("automaticCorrection") private var automaticCorrection = true
     @AppStorage("correctionUndoEnabled") private var correctionUndoEnabled = true
     @AppStorage("keyboardHaptics") private var keyboardHaptics = false
@@ -168,7 +169,10 @@ public struct KeyboardRootView: View {
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 27, topTrailingRadius: 27, style: .continuous))
         .onAppear {
             if swipeTypingEnabled {
-                Task.detached(priority: .utility) { _ = SwipeDecoder.english }
+                Task.detached(priority: .userInitiated) {
+                    _ = SwipeDecoder.english
+                    SwipeContext.prepare()
+                }
             }
             refreshAfterEdit()
             tryDeliverReadyResult()
@@ -220,7 +224,10 @@ public struct KeyboardRootView: View {
             swipeResult?.dismissChoices()
             dictation.refreshSwipeWords(enabled: enabled)
             if enabled {
-                Task.detached(priority: .utility) { _ = SwipeDecoder.english }
+                Task.detached(priority: .userInitiated) {
+                    _ = SwipeDecoder.english
+                    SwipeContext.prepare()
+                }
             }
         }
         .onChange(of: dictation.phase) { _, phase in
@@ -761,6 +768,11 @@ public struct KeyboardRootView: View {
                             Toggle("Auto-insert swipes", isOn: $autoInsertSwipe).frame(minHeight: 44)
                                 .accessibilityHint("Inserts the best match on lift. Turn off to choose each word.")
                             Divider()
+                            if autoInsertSwipe && predictWords {
+                                Toggle("Correct previous swipe", isOn: $correctPreviousSwipe)
+                                    .frame(minHeight: 44)
+                                    .accessibilityHint("Uses the next swipe to resolve a close match. Never changes a manual choice.")
+                            }
                             Toggle("Delete swipe by word", isOn: $deleteSwipeWord).frame(minHeight: 44)
                         }
                         Divider()
@@ -1181,6 +1193,7 @@ public struct KeyboardRootView: View {
             calibration.saveLocal()
         }
         if var previous = undo.previous {
+            previous.lockChoices()
             if previous.reviewingPrevious { previous.switchWord() }
             previous.didInsert(revision: target.documentRevision)
             swipeResult = previous
@@ -1209,11 +1222,16 @@ public struct KeyboardRootView: View {
               target.allowsSwipeTyping, let current = currentDocument,
               tapped?.document.matches(current) == true, let before = target.textBeforeCursor,
               let word = TypingBehavior.suggestionWord(before: before, after: current.after),
-              tappedText == word, word.count >= 3,
+              tappedText == word, word.count >= 3, current.after.first != boundary.first,
               let decision = TapCorrection.decision(
                 for: word, before: before, after: current.after, candidates: spellingCandidates(for: word),
                 personalWords: dictation.protectedWords,
-                isKnownWord: SwipeDecoder.english.containsWord
+                isKnownWord: { candidate in
+                    if SwipeDecoder.english.containsWord(candidate) { return true }
+                    let range = NSRange(candidate.startIndex..<candidate.endIndex, in: candidate)
+                    return checker.rangeOfMisspelledWord(in: candidate, range: range, startingAt: 0,
+                                                         wrap: false, language: "en_US").location == NSNotFound
+                }
               ), currentDocument?.matches(current) == true else { return false }
         let replacement = decision.replacement + boundary
         for _ in word { target.deleteBackward() }
@@ -1655,7 +1673,9 @@ public struct KeyboardRootView: View {
             for: path, centers: grid.adjusted, personal: privateTyping ? nil : dictation.personalDecoder,
             context: context
         )
-        let candidates = swipeLearning.rerank(rawCandidates, enabled: learnSwipeCorrections && !privateTyping)
+        let ranked = predictWords ? SwipeContext.ranked(rawCandidates, before: current.before, after: current.after,
+                                                       protected: dictation.protectedWords) : rawCandidates
+        let candidates = swipeLearning.rerank(ranked, enabled: learnSwipeCorrections && !privateTyping)
         guard !candidates.isEmpty else {
             // Clear stale alternatives, but retain the last inserted word for
             // spacing and correction if the user retries the unrecognized path.
@@ -1682,12 +1702,29 @@ public struct KeyboardRootView: View {
             result.holdForHost()
         } else if autoInsertSwipe, let first = words.first,
            let edit = result.select(first, at: current, beforeCursor: current.before) {
+            guard let target, target.allowsSwipeTyping, currentDocument?.matches(current) == true else { return }
             acceptPending(keepingLatest: result.previousWord != nil)
             if calibrating {
                 result.latestEvidence = SwipeEvidence(path: path, centers: grid.centers, layout: grid.layout,
                                                       candidates: rawCandidates, inserted: first, passive: learnAccepted)
             }
-            applySwipe(edit, to: &result)
+            let contextual = predictWords && correctPreviousSwipe && target.allowsSpellingCorrections
+            if contextual, candidates.first?.word == ranked.first?.word, shift != .locked {
+                result.allowContextReview(candidates)
+            }
+            if contextual, candidates.first?.usedRecovery == false,
+               let change = result.contextualEdit(at: current, beforeCursor: target.textBeforeCursor,
+                                                  protected: dictation.protectedWords) {
+                applySwipe(change.edit, to: &result)
+                var undo = change.undo
+                undo.receipt = KeyboardEditReceipt(result.document)
+                offerUndo(undo)
+            } else {
+                applySwipe(edit, to: &result)
+            }
+        } else if calibrating {
+            result.latestEvidence = SwipeEvidence(path: path, centers: grid.centers, layout: grid.layout,
+                                                  candidates: rawCandidates, inserted: nil, passive: false)
         }
         swipeResult = result
     }
@@ -1709,7 +1746,11 @@ public struct KeyboardRootView: View {
         }
         applySwipe(edit, to: &result)
         swipeResult = result
-        guard let prior = edit.replacing else { return }
+        guard let prior = edit.replacing else {
+            if calibrating && learnAccepted, let evidence = beforeChoice.selectedEvidence,
+               evidence.apply(to: &calibration, correction: word, weight: 1) { calibration.saveLocal() }
+            return
+        }
         var undo = CorrectionUndo(receipt: KeyboardEditReceipt(result.document),
                                   remove: edit.insert, restore: edit.remove, previous: beforeChoice)
         if learnSwipeCorrections && !privateTyping {

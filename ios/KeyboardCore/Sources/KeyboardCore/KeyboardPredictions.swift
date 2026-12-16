@@ -30,7 +30,7 @@ enum KeyboardPredictions {
         "like": ["to", "a", "the"], "going": ["to", "on", "back"],
         "see": ["you", "the", "if"], "love": ["you", "it", "this"],
         "call": ["me", "you", "back"], "send": ["me", "you", "the"],
-        "check": ["the", "in", "on"], "hello": ["there", "everyone", "how"],
+        "check": ["the", "in", "on"], "hello": ["world", "there", "everyone"],
         "hi": ["there", "everyone", "how"], "good": ["morning", "night", "afternoon"],
         "happy": ["birthday", "to", "new"], "happy new": ["year", "beginning", "chapter"],
         "on": ["the", "my", "a"], "in": ["the", "a", "my"],

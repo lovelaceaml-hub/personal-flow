@@ -55,7 +55,7 @@ struct SwipePracticeTests {
     }
 
     @Test func summaryAggregatesAccuracyTimeAndOptionalCorrectionsWithoutText() throws {
-        let result = try #require(SwipePractice.compare("The blue notebook on the table", with: SwipePractice.quickPrompt))
+        let result = try #require(SwipePractice.compare("Hello world good morning hello world good", with: SwipePractice.quickPrompt))
         var summary = SwipePracticeSummary(keyboard: .personalFlow, size: .eightWords, manualCorrections: 0)
         summary.record(result, elapsedMilliseconds: 1_250)
         summary.recordManualCorrections(2)
@@ -72,7 +72,7 @@ struct SwipePracticeTests {
         #expect(fairPass.manualCorrections == nil)
 
         let encoded = try String(decoding: JSONEncoder().encode(summary), as: UTF8.self)
-        #expect(!encoded.contains("notebook"))
+        #expect(!encoded.lowercased().contains("hello"))
         #expect(!encoded.contains("attempt"))
     }
 

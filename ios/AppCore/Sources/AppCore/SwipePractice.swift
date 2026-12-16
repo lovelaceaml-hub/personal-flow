@@ -10,7 +10,7 @@ struct SwipePractice: Equatable {
         "The blue notebook is on the table",
         "What time are we meeting tomorrow"
     ]
-    static let quickPrompt = "The blue notebook is right on the table"
+    static let quickPrompt = "Hello world good morning hello world good morning"
 
     static func prompt(for size: SwipePracticeSize, completedPromptCount: Int) -> String {
         switch size {
@@ -304,7 +304,7 @@ struct SwipePracticeView: View {
     }
 
     private func activeRunSection(_ activeRun: ActiveRun) -> some View {
-        Section("\(activeRun.summary.keyboard.title) · \(activeRun.summary.size.title)") {
+        Section {
             if let prompt = currentPrompt {
                 Text("\(activeRun.summary.expectedWords) / \(activeRun.summary.size.targetWords) expected words scored")
                     .font(.caption).foregroundStyle(.secondary)
@@ -312,7 +312,6 @@ struct SwipePracticeView: View {
                 Text(prompt).font(.title3.weight(.semibold)).textSelection(.disabled)
                 TextField("Swipe the words above", text: $attempt, axis: .vertical)
                     .lineLimit(2...4)
-                    .autocorrectionDisabled()
                     .focused($editing)
                     .onChange(of: attempt) { _, _ in
                         invalidAttempt = false
@@ -341,6 +340,8 @@ struct SwipePracticeView: View {
                 }
             }
             Button("Restart run", role: .destructive) { confirmRestart = true }
+        } header: {
+            Text("\(activeRun.summary.keyboard.title) · \(activeRun.summary.size.title)")
         } footer: {
             Text("Each sentence is timed from when it appears until you score it. This includes pauses, but iOS does not expose per-lift insertion timing. Select the keyboard above before starting; no typing text is retained.")
         }
@@ -376,7 +377,7 @@ struct SwipePracticeView: View {
     }
 
     private var dashboardSection: some View {
-        Section("Saved comparison dashboard") {
+        Section {
             Picker("Run length", selection: $dashboardSize) {
                 ForEach(SwipePracticeSize.allCases) { size in Text(size.title).tag(size) }
             }
@@ -414,6 +415,8 @@ struct SwipePracticeView: View {
                 }
                 Button("Clear saved results", role: .destructive) { confirmClear = true }
             }
+        } header: {
+            Text("Saved comparison dashboard")
         } footer: {
             Text("Results stay on this iPhone and contain only totals, the keyboard label you chose, run size, and elapsed time. Compare the same prompts and run length. No result can verify the selected keyboard or attribute raw insertion latency to individual swipes.")
         }

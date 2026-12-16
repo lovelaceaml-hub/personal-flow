@@ -252,6 +252,8 @@ public enum KeyboardSelfTest {
         checks["twoCorrections"] = await waitFor { target.field.text == "Help help" }
         input.testAction = .undoCorrection
         checks["latestUndo"] = await waitFor { target.field.text == "Help hello" }
+        input.testAction = .correctLastSwipe
+        _ = await waitFor { target.field.text == "Help help" }
         let learned = SwipeLearning.loadLocal().corrections
         checks["learnCorrection"] = learned.count == 1 && learned.first?.mistaken == "hello"
             && learned.first?.intended == "help" && learned.first?.count == 1

@@ -9,6 +9,7 @@ struct SwipeResult {
         var word: String?
         var insertion = ""
         var evidence: SwipeEvidence?
+        var automaticCandidates = [SwipeDecoder.Candidate]()
 
         var choices: [String] { alternatives.filter { $0 != word } }
 
@@ -37,6 +38,41 @@ struct SwipeResult {
     var original: KeyboardDocument { latest.original }
     var insertion: String { latest.insertion }
     var expectsSpace: Bool { insertion.last?.isLetter == true }
+    /// Only automatic, untouched words are eligible for look-back. The two
+    /// visible alternatives are still available after either kind of edit.
+    mutating func allowContextReview(_ candidates: [SwipeDecoder.Candidate]) {
+        latest.automaticCandidates = candidates
+    }
+
+    mutating func lockChoices() {
+        latest.automaticCandidates = []
+        previous?.automaticCandidates = []
+    }
+
+    /// Plan the previous-word fix and the new insertion as one suffix edit.
+    /// The Undo target is the original word *followed by* the new swipe.
+    mutating func contextualEdit(at current: KeyboardDocument, beforeCursor: String?,
+                                 protected: Set<String>) -> (edit: Edit, undo: CorrectionUndo)? {
+        guard let previous, !previous.insertion.isEmpty, let next = latest.word,
+              current.matches(latest.original), current.after.first?.isWhitespace ?? true,
+              let beforeCursor, beforeCursor.hasSuffix(previous.insertion),
+              let alternative = SwipeContext.previousChoice(previous.automaticCandidates,
+                   before: previous.original.before, next: next, protected: protected),
+              let chosen = previous.choices.first(where: { $0.lowercased() == alternative }) else { return nil }
+        var projected = self
+        projected.didInsert(revision: current.revision)
+        var corrected = projected
+        corrected.switchWord()
+        guard let edit = corrected.select(chosen, at: projected.document,
+                                          beforeCursor: beforeCursor + latest.insertion) else { return nil }
+        projected.previous?.evidence = nil
+        projected.previous?.automaticCandidates = []
+        self = corrected
+        let undo = CorrectionUndo(receipt: KeyboardEditReceipt(current), remove: edit.insert,
+                                  restore: edit.remove, previous: projected)
+        return (Edit(remove: previous.insertion, insert: edit.insert, replacing: previous.word), undo)
+    }
+
     var selectedEvidence: SwipeEvidence? { reviewingPrevious ? previous?.evidence : latest.evidence }
     var latestEvidence: SwipeEvidence? {
         get { latest.evidence }
@@ -71,6 +107,7 @@ struct SwipeResult {
     mutating func dismissChoices() {
         reviewingPrevious = false
         dismissed = true
+        lockChoices()
         missed = false
     }
 
@@ -87,6 +124,7 @@ struct SwipeResult {
             guard beforeCursor?.hasSuffix(suffix) == true else { return nil }
             priorChoice = older.word
             older.evidence = nil
+            older.automaticCandidates = []
             older.select(word)
             previous = older
             latest.original = older.original.afterInserting(older.insertion, revision: current.revision)
@@ -96,6 +134,7 @@ struct SwipeResult {
             guard suffix.isEmpty || beforeCursor?.hasSuffix(suffix) == true else { return nil }
             priorChoice = latest.word
             latest.evidence = nil
+            latest.automaticCandidates = []
             latest.select(word)
             replacement = latest.insertion
         }

@@ -17,7 +17,11 @@ enum TapCorrection {
         ("on my way", "on my way home"),
         ("have a great", "have a great day")
     ]
-    private static let certainTypos: [String: String] = ["teh": "the", "dont": "don't"]
+    private static let certainTypos: [String: String] = [
+        "teh": "the", "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't",
+        "wasnt": "wasn't", "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't",
+        "youre": "you're", "theyre": "they're", "havent": "haven't", "hasnt": "hasn't"
+    ]
 
     /// Returns a correction only when one unambiguous, known candidate is a
     /// single plausible keyboard typo away. `before` includes the typed token.
@@ -47,7 +51,7 @@ enum TapCorrection {
                 : certain
             return Decision(typed: typed, replacement: typed.contains("’") ? replacement.replacingOccurrences(of: "'", with: "’") : replacement)
         }
-        guard !isKnownWord(source) else { return nil }
+        guard !isKnownWord(source), !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
 
         var eligible: [String] = []
         var seen = Set<String>()
@@ -59,7 +63,8 @@ enum TapCorrection {
             eligible.append(candidate)
         }
         guard eligible.count == 1, let replacement = eligible.first else { return nil }
-        let styled = typed.contains("’") ? replacement.replacingOccurrences(of: "'", with: "’") : replacement
+        let corrected = isSentenceCapitalized ? preservingCase(of: typed, in: replacement) : replacement
+        let styled = typed.contains("’") ? corrected.replacingOccurrences(of: "'", with: "’") : corrected
         return Decision(typed: typed, replacement: styled)
     }
 

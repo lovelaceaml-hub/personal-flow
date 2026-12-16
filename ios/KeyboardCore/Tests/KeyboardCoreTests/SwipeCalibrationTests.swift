@@ -39,7 +39,7 @@ struct SwipeCalibrationTests {
         #expect(anchors.map(\.key) == Array(Set("hello".utf8.map { Int($0 - 97) })).sorted())
         #expect(anchors.allSatisfy { abs($0.dx - 0.1) < 0.01 && abs($0.dy + 0.05) < 0.01 })
         #expect(SwipeCalibration.anchors(path: [], word: "hello", centers: centers) == nil)
-        #expect(SwipeCalibration.anchors(path: path("héllo"), word: "héllo", centers: centers) == nil)
+        #expect(SwipeCalibration.anchors(path: path("hello"), word: "héllo", centers: centers) == nil)
         #expect(SwipeCalibration.anchors(path: path("hello"), word: "hello", centers: []) == nil)
         #expect(SwipeCalibration.sampledPath(path("hello"))?.count == 21)
     }

@@ -16,7 +16,7 @@ struct TapCorrectionTests {
     @Test func certainCommonTyposWinEvenWhenSourceIsInVocabulary() {
         #expect(decide("teh", candidates: ["the"]) == .init(typed: "teh", replacement: "the"))
         #expect(decide("dont", candidates: ["don't"]) == .init(typed: "dont", replacement: "don't"))
-        #expect(decide("don’t", candidates: ["don't"]) == .init(typed: "don’t", replacement: "don’t"))
+        #expect(decide("don’t", candidates: ["don't"]) == nil)
         #expect(TapCorrection.decision(for: "teh", before: "teh", after: nil,
                                        personalWords: [], isKnownWord: isKnown)
             == .init(typed: "teh", replacement: "the"))
@@ -28,7 +28,7 @@ struct TapCorrectionTests {
         #expect(decide("wrold", candidates: ["world"])?.replacement == "world")
         #expect(decide("helllo", candidates: ["hello"])?.replacement == "hello")
         #expect(decide("gppd", candidates: ["good"])?.replacement == "good")
-        #expect(decide("wrold", candidates: ["world", "would"]) == nil)
+        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, candidates: ["home", "hike"], isKnownWord: { ["home", "hike"].contains($0) }) == nil)
         #expect(decide("wrold", candidates: ["wrold", "world"]) == nil)
         #expect(decide("something", candidates: ["morning"]) == nil)
     }

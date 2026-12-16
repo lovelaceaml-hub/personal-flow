@@ -60,8 +60,8 @@ struct SwipeEvidence {
     }
 
     @discardableResult
-    func apply(to profile: inout SwipeCalibration, correction: String? = nil) -> Bool {
+    func apply(to profile: inout SwipeCalibration, correction: String? = nil, weight: Int? = nil) -> Bool {
         guard let word = correction?.lowercased() ?? accepted, let anchors = offsets[word] else { return false }
-        return profile.observe(anchors: anchors, layout: layout, weight: correction == nil ? 1 : 4)
+        return profile.observe(anchors: anchors, layout: layout, weight: weight ?? (correction == nil ? 1 : 4))
     }
 }

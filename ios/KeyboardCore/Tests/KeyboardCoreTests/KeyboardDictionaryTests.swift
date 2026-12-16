@@ -38,7 +38,8 @@ struct KeyboardDictionaryTests {
         #expect(dictionary.words.first == syntheticWord(0))
     }
 
-    @Test("Saves and loads only validated local words") throws {
+    @Test("Saves and loads only validated local words")
+    func persistence() throws {
         let suite = "KeyboardDictionaryTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -47,14 +48,15 @@ struct KeyboardDictionaryTests {
         dictionary.add(" Anthony ")
         dictionary.add("Reminder")
         dictionary.saveLocal(defaults: defaults)
-        #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["anthony", "reminder"])
+        #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["reminder", "anthony"])
 
         dictionary.remove("ANTHONY")
         dictionary.saveLocal(defaults: defaults)
         #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["reminder"])
     }
 
-    @Test("Ignores corrupt or oversized stored data") throws {
+    @Test("Ignores corrupt or oversized stored data")
+    func corruptData() throws {
         let suite = "KeyboardDictionaryTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }

@@ -98,9 +98,17 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
         guard centers.count == 26,
               centers.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
               let keys = keySequence(for: word),
-              let samples = sampledPath(path),
+              path.count >= 2, path.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
               let total = pathLength(keys: keys, centers: centers), total.isFinite, total > 0 else { return nil }
 
+        // Interpolate against the original segments. Sampling the nearest point
+        // on the decoder's coarse grid biases short turns and repeated keys.
+        var offsets = [0.0]
+        for index in 1..<path.count {
+            offsets.append(offsets[index - 1] + distance(path[index - 1], path[index]))
+        }
+        guard let length = offsets.last, length.isFinite, length > 0 else { return nil }
+        var segment = 1
         var cumulative = 0.0
         var byKey: [Int: (x: Double, y: Double, count: Int)] = [:]
         for index in keys.indices {
@@ -108,14 +116,12 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
                 cumulative += distance(centers[Int(keys[index - 1])], centers[Int(keys[index])])
             }
             let fraction = cumulative / total
-            let samplePosition = min(Double(samples.count - 1), max(0, fraction * Double(samples.count - 1)))
-            let lower = Int(samplePosition)
-            let upper = min(samples.count - 1, lower + 1)
-            let blend = CGFloat(samplePosition - Double(lower))
-            let observed = CGPoint(
-                x: samples[lower].x + (samples[upper].x - samples[lower].x) * blend,
-                y: samples[lower].y + (samples[upper].y - samples[lower].y) * blend
-            )
+            let position = min(length, max(0, fraction * length))
+            while segment < path.count - 1 && offsets[segment] <= position { segment += 1 }
+            let a = path[segment - 1], b = path[segment]
+            let span = offsets[segment] - offsets[segment - 1]
+            let blend = span > 0 ? CGFloat((position - offsets[segment - 1]) / span) : 1
+            let observed = CGPoint(x: a.x + (b.x - a.x) * blend, y: a.y + (b.y - a.y) * blend)
             let key = Int(keys[index])
             let center = centers[key]
             let dx = Double(observed.x - center.x)
