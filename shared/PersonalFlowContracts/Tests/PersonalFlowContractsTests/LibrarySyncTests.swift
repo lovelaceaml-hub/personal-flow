@@ -47,18 +47,18 @@ struct LibrarySyncTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         let peer = try FlowDatabase(rootDirectory: root)
-        try db.migrateLibraryWord("Snowmint")
+        #expect(try db.migrateLibraryWord("Snowmint"))
         let old = try #require(db.listVocabulary().first)
         try peer.saveLibraryWord("SnowMint")
-        try db.migrateLibraryWord("snowmint")
+        #expect(try db.migrateLibraryWord("snowmint") == false)
         #expect(throws: FlowDatabaseError.self) { try db.removeLibraryEntry(old) }
         #expect(db.personalWords(limit: 10) == ["SnowMint"])
         try db.removeLibraryEntry(try #require(db.listVocabulary().first))
-        try db.migrateLibraryWord("snowmint")
+        #expect(try db.migrateLibraryWord("snowmint") == false)
         #expect(db.listVocabulary().isEmpty)
         try db.saveLibraryWord("Pearlwood", replacing: "pearl wood")
         let before = db.listVocabulary(includeDeleted: true)
-        try db.migrateLibraryWord("pearlwood")
+        #expect(try db.migrateLibraryWord("pearlwood") == false)
         #expect(db.listVocabulary(includeDeleted: true) == before)
     }
 

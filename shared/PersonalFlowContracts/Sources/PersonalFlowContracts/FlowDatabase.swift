@@ -505,24 +505,26 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func saveLibraryWord(_ word: String, replacing wrong: String = "") throws {
-        try writeLibraryWord(word, replacing: wrong, migrating: false)
+        _ = try writeLibraryWord(word, replacing: wrong, migrating: false)
     }
 
     /// Import the keyboard's old local list without treating it as a new user edit.
-    public func migrateLibraryWord(_ word: String) throws {
+    /// Returns true only if this device wrote a new entry that needs to sync.
+    @discardableResult
+    public func migrateLibraryWord(_ word: String) throws -> Bool {
         try writeLibraryWord(word, replacing: "", migrating: true)
     }
 
-    private func writeLibraryWord(_ word: String, replacing wrong: String, migrating: Bool) throws {
+    private func writeLibraryWord(_ word: String, replacing wrong: String, migrating: Bool) throws -> Bool {
         let spelling = word.trimmingCharacters(in: .whitespacesAndNewlines)
         let heard = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spelling.isEmpty else { throw FlowDatabaseError.stepFailed("Enter a spelling.") }
         let key = Self.libraryKey(wrong: heard, correct: spelling)
-        try vocabularyTransaction {
+        return try vocabularyTransaction {
             let entries = try vocabularyLocked()
             if migrating && entries.contains(where: {
                 $0.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == spelling.lowercased()
-            }) { return }
+            }) { return false }
             let existing = entries.filter {
                 Self.libraryKey(wrong: $0.wrong, correct: $0.correct) == key
             }.max { $0.updatedAt < $1.updatedAt }
@@ -536,6 +538,7 @@ public final class FlowDatabase: @unchecked Sendable {
             if migrating { entry.updatedAt = Date(timeIntervalSince1970: 0) }
             else if let existing { entry.updatedAt = max(Date(), existing.updatedAt.addingTimeInterval(0.001)) }
             try upsertVocabularyLocked(entry, onlyIfNewer: true)
+            return true
         }
     }
 
@@ -621,12 +624,13 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    private func vocabularyTransaction(_ body: () throws -> Void) throws {
+    private func vocabularyTransaction<Value>(_ body: () throws -> Value) throws -> Value {
         try lock.withLock {
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
-                try body()
+                let result = try body()
                 try exec("COMMIT;")
+                return result
             } catch {
                 try? exec("ROLLBACK;")
                 throw error

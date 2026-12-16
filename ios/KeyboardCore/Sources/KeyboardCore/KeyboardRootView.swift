@@ -274,6 +274,9 @@ public struct KeyboardRootView: View {
             tryDeliverReadyResult()
         }
         #if DEBUG
+        .onChange(of: suggestions?.words) { _, words in
+            KeyboardSelfTest.inspectWords?(words ?? [])
+        }
         .onChange(of: suggestedEmoji.first?.id) { _, glyph in
             dictation.firstEmojiSuggestion = glyph
         }
@@ -1740,15 +1743,15 @@ public struct KeyboardRootView: View {
             return
         }
         let range = NSRange(word.startIndex..<word.endIndex, in: word)
-        let context = KeyboardPredictions.matching(word, before: document.before,
-                                                   capitalized: word.first?.isUppercase == true,
-                                                   vocabulary: privateTyping ? [] : dictation.swipeWords,
-                                                   corrections: predictionCorrections)
-        let guesses = target.allowsSpellingCorrections && word.count > 1
-            ? spellingCandidates(for: word) : []
-        let words = TypingBehavior.suggestionWords(for: word, guesses: context + guesses) {
-            checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
-        }
+        let words = KeyboardPredictions.suggestionWords(
+            for: word,
+            before: document.before,
+            capitalized: word.first?.isUppercase == true,
+            vocabulary: privateTyping ? [] : dictation.swipeWords,
+            corrections: predictionCorrections,
+            guesses: { target.allowsSpellingCorrections ? spellingCandidates(for: word) : [] },
+            completions: { checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? [] }
+        )
         suggestions = WordSuggestions(document: document, originalWord: word, words: words)
     }
 
