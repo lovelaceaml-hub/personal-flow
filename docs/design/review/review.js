@@ -7,10 +7,10 @@ const directions = [
   {
     id: "wave", name: "Flow Wave", sub: "Voice beside the words",
     mark: wave,
-    keyboard: ["Writing tone", "Predictive text", "Swipe to Type", "More settings ›"],
-    app: ["Keyboard", "Dictation", "Setup & sync"],
-    detail: "The teal waveform sits to the right of suggestions. During capture, the caption fills the key area. Everyday controls sit one tap from the gear; setup and provider keys sit one level down in the app.",
-    trade: "The fastest route to typing controls. Some less-used options take a second tap.",
+    keyboard: ["Writing tone", "Typing · Swipe", "Privacy · Layout"],
+    app: ["Live Transcription", "Keyboard & Audio", "Connections"],
+    detail: "The teal waveform sits to the right of suggestions. During capture, the caption fills the key area. The gear opens four settings categories and links directly to the companion app.",
+    trade: "Common keyboard options are grouped by task. The writing tone stays visible when settings open.",
   },
   {
     id: "deck", name: "Voice Deck", sub: "A separate voice control",
@@ -154,25 +154,43 @@ function keyboardSettings() {
     toggle("Correction Undo", "correctionUndo"), toggle("Auto-capitalization", "capitalize"),
     toggle("Double-space period", "period"),
   ].join("");
-  const swipeSettings = [
-    toggle("Swipe to Type", "swipe"),
-    settings.swipe ? toggle("Auto-insert swipes", "auto") + (settings.auto && settings.predict ? toggle("Correct previous swipe", "previous") : "") + toggle("Delete swipe by word", "wordDelete") : "",
-    settings.privateTyping ? "<p>Private typing pauses learning and saved words. Dictation still uses your chosen provider.</p>" :
+  const swipeSettings = toggle("Swipe to Type", "swipe")
+    + (settings.swipe ? toggle("Auto-insert swipes", "auto")
+      + (settings.auto && settings.predict ? toggle("Correct previous swipe", "previous") : "")
+      + toggle("Delete swipe by word", "wordDelete") : "");
+  const privacy = toggle("Private typing", "privateTyping")
+    + (settings.privateTyping ? "<p>Learning, saved words and emoji recents are paused. Dictation still uses your chosen provider.</p>" :
       toggle("Adaptive swipe calibration", "adaptive")
       + (settings.adaptive ? toggle("Learn from accepted swipes", "accepted") : "")
       + toggle("Learn swipe corrections", "learn")
       + goto("Review learned preferences", "learned")
-      + button("Reset swipe calibration", "reset-calibration"),
-  ].join("");
+      + button("Reset swipe calibration", "reset-calibration"));
   const layout = select("One-handed layout", "layout", ["Left", "Full width", "Right"])
     + toggle("Keyboard haptics", "haptics");
+  const categories = [
+    ["Typing", "typing", "Aa", "Typing"],
+    ["Swipe", "swipe", "◇", "Swipe to Type"],
+    ["Privacy", "privacy", "◈", "Privacy & Learning"],
+    ["Layout", "layout", "⌨", "Layout & Feedback"],
+  ].map(([label, action, icon, full]) => button(
+    `<span class="category-icon" aria-hidden="true">${icon}</span>
+    <span class="category-short">${label}</span><span class="category-full">${full}</span><span aria-hidden="true">›</span>`,
+    action, "category-tile", full)).join("");
   const content = {
-    gear: writing + toggle("Predictive text", "predict") + toggle("Swipe to Type", "swipe") + toggle("Private typing", "privateTyping")
-      + goto("Typing & suggestions", "typing") + goto("Swipe & learning", "swipe") + goto("Layout & feedback", "layout") + goto("Open App Settings", "app"),
-    typing: typography, swipe: swipeSettings, learned: "<p>No learned preferences in this sample.</p>", layout,
-    "reset-calibration": '<p>Reset the sample swipe adjustment?</p>' + button("Reset calibration", "confirm-calibration") + button("Cancel", "swipe"),
+    gear: `<div class="settings-group">${writing}</div><div class="category-grid">${categories}</div>`,
+    typing: typography, swipe: swipeSettings, privacy, learned: "<p>No learned preferences in this sample.</p>", layout,
+    "reset-calibration": '<p>Reset the sample swipe adjustment?</p>' + button("Reset calibration", "confirm-calibration") + button("Cancel", "privacy"),
   };
-  return `<div class="key-settings"><div class="phone-head">${page !== "gear" ? button("Back", "gear") : ""}<h3>${({ gear: "Keyboard settings", typing: "Typing & suggestions", swipe: "Swipe & learning", learned: "Learned preferences", layout: "Layout & feedback", "reset-calibration": "Reset swipe calibration" })[page]}</h3>${button("Done", "done")}</div><div class="settings-list" tabindex="0" aria-label="Keyboard settings options">${content[page]}</div></div>`;
+  const titles = { typing: "Typing", swipe: "Swipe to Type", privacy: "Privacy & Learning", learned: "Learned preferences", layout: "Layout & Feedback", "reset-calibration": "Reset swipe calibration" };
+  const landing = page === "gear";
+  const back = ["learned", "reset-calibration"].includes(page) ? "privacy" : "gear";
+  return `<div class="key-settings"><div class="phone-head key-settings-head">
+    ${landing ? '<h3 class="gear-header-title">Keyboard settings</h3><a class="icon-key app-link" href="#prototype" data-action="app" aria-label="Open App Settings" title="Open App Settings"><span aria-hidden="true">↗</span></a>'
+      : button("‹", back, "icon-key", back === "gear" ? "Back to keyboard settings" : "Back to Privacy & Learning")}
+    ${button("Done", "done")}
+    </div><div class="settings-list" tabindex="0" aria-label="Keyboard settings options">
+    ${landing ? '<h3 class="gear-body-title">Keyboard settings</h3>' : `<h3>${titles[page]}</h3>`}
+    ${content[page]}</div></div>`;
 }
 function alphabetRows() {
   const rows = symbols ? ["1234567890", "@#$&-+()", "%*!=?"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
@@ -193,7 +211,6 @@ function keybed() {
     ${suggestions}${button(wave, "start", "icon-key mic", "Start dictation")}</div>
     ${emojiPanel ? `<div class="keyrow">${["🙂", "👍", "🎉", "✨"].map((emoji) => button(emoji, "type-" + emoji, "key")).join("")}</div>` : alphabetRows()}
     <div class="keyrow">${button(symbols ? "ABC" : "123", "symbols", "key special", "Switch letters and numbers")}
-      ${button("◎", "globe", "key special", "Switch keyboard")}
       ${button("☺", "emoji", "key special", "Emoji keyboard")}
       ${button("space", "type- ", "key space")}
       ${button("return", "return", "key special")}</div>`;
@@ -201,10 +218,13 @@ function keybed() {
 function capturePanel() {
   const variant = $("scenario").value;
   if (phase === "starting" || phase === "recording") {
-    const captions = phase === "recording" && variant === "live" && settings.realtime;
+    const batch = variant === "batch" || !settings.realtime;
+    const caption = phase === "starting" ? "Getting ready…" :
+      batch ? "Words appear after you tap Done." :
+      variant === "live" ? "Please send the revised schedule…" : "Waiting for words…";
     return `<div class="capture"><h3>${phase === "starting" ? "Starting microphone…" : "Listening"}</h3>
-      <p class="caption" role="status">${captions ? "Please send the revised schedule…" : "Waiting for words…"}</p>
-      <div class="actions">${button("Cancel", "cancel")}${button("Stop", "stop", "primary")}</div></div>`;
+      <p class="caption" role="status">${caption}</p>
+      <div class="actions">${button("Cancel", "cancel")}${button("Done", "stop", "primary")}</div></div>`;
   }
   if (phase === "processing") return '<div class="capture"><h3 role="status">Finishing dictation…</h3></div>';
   if (phase === "error" || phase === "empty") {
@@ -214,23 +234,44 @@ function capturePanel() {
   return keybed();
 }
 function appSettings() {
-  const apis = ["OpenAI API Key", "Anthropic API Key", "Groq API Key", "Deepgram API Key"];
+  const apis = [
+    ["openai", "OpenAI", "Transcription and text cleanup"],
+    ["anthropic", "Anthropic", "Text cleanup"],
+    ["groq", "Groq", "Optional Turbo provider"],
+    ["deepgram", "Deepgram", "Live transcription when streaming is enabled"],
+  ];
   const tabs = ["Home", "Notes", "History", "Library", "Settings"];
+  const status = settings.realtime ? "Configured with Deepgram" : "Off";
+  const description = settings.realtime
+    ? "Preview words on the keyboard while you speak. The preview can change before insertion."
+    : "Transcription starts after you stop recording.";
   const pages = {
-    "": `<div class="settings-group">${goto("Keyboard practice", "practice")}${goto("Microphone check", "audio")}</div>
-      <h3>Dictation</h3><div class="settings-group">${toggle("Live captions", "realtime")}
-      ${select("Idle timeout", "timeout", ["15 minutes", "30 minutes", "1 hour", "2 hours"])}</div>
-      <h3>Setup &amp; sync</h3><div class="settings-group">${goto("Scan Mac setup QR", "qr")}${goto("Provider keys", "providers")}${goto("Encrypted sync", "sync")}</div>`,
-    practice: `<label for="practice-text">Practice typing</label><textarea id="practice-text" class="setting-input" rows="3"></textarea>${button("Clear practice text", "clear-practice")}${goto("Swipe check", "swipe-check")}`,
+    "": `<div class="settings-group"><div class="live-settings-summary">${wave}<div><h3>Live Transcription</h3>
+      <p role="status">${status}</p></div></div>
+      ${toggle("Stream while recording", "realtime")}<p class="settings-help">${description}</p></div>
+      <h3>Keyboard &amp; Audio</h3><div class="settings-group">${goto("Keyboard Setup & Practice", "practice")}${goto("Microphone Check", "audio")}
+      ${select("Idle Timeout", "timeout", ["15 minutes", "30 minutes", "1 hour", "2 hours"])}</div>
+      <h3>Connections</h3><div class="settings-group">${goto("Set Up from Mac", "qr")}${goto("Provider Keys", "providers")}${goto("Encrypted Sync", "sync")}</div>`,
+    practice: `<h3>Add Personal Flow</h3><ol><li>Open iPhone Settings → General → Keyboard → Keyboards.</li>
+      <li>Add Personal Flow and allow Full Access for cloud dictation.</li><li>Hold the globe in a text field and choose Personal Flow.</li></ol>
+      <label for="practice-text">Keyboard practice</label><textarea id="practice-text" class="setting-input" rows="3" placeholder="Type here"></textarea>
+      ${button("Clear Practice Text", "clear-practice")}${goto("Swipe Check", "swipe-check")}`,
     "swipe-check": "<p>Try the phrase “Hello world good morning” in Keyboard.</p>" + goto("Open sample keyboard", "keyboard"),
     audio: "<p>The review uses a simulated microphone check.</p>" + button("Run sample check", "check-mic", "primary"),
     qr: "<p>Scan your Mac’s setup code in Personal Flow. Camera access is disabled in the review.</p>",
-    providers: "<p>Provider keys are kept in the shared Keychain in Personal Flow. Use this screen to review the field layout.</p>"
-      + apis.map((name) => `<label>${name}<input class="setting-input" type="password" placeholder="Example only" disabled></label>`).join(""),
-    sync: '<p>Last synced · Never</p><button disabled>Sync Now</button><p>Set up sync from your Mac first.</p>',
+    providers: `<div class="settings-group">${apis.map(([id, name]) =>
+      goto(`<span>${name}<small>${id === "deepgram" ? "Key saved (sample)" : "Add a key"}</small></span>`, id)).join("")}</div>
+      <p class="settings-help">Provider keys are stored in Keychain and shared with the Personal Flow keyboard.</p>`,
+    sync: "<p>Scan a setup code from your Mac to connect encrypted sync.</p>",
   };
-  const title = ({ practice: "Keyboard practice", "swipe-check": "Swipe check", audio: "Microphone check", qr: "Mac setup", providers: "Provider keys", sync: "Encrypted sync" })[page] || "Settings";
-  return `<div class="phone-head">${page ? button("‹ Settings", "root") : ""}<h3>${title}</h3></div>
+  for (const [id, name, purpose] of apis) {
+    const label = id === "deepgram" ? "Replacement API key" : "API key";
+    pages[id] = `<label>${label}<input class="setting-input" type="password" placeholder="Example only" disabled></label>
+      <button disabled>Save Key</button><p class="settings-help">${purpose} · ${name}</p>`;
+  }
+  const provider = apis.find(([id]) => id === page);
+  const title = provider?.[1] || ({ practice: "Keyboard Setup", "swipe-check": "Swipe Check", audio: "Microphone Check", qr: "Set Up from Mac", providers: "Provider Keys", sync: "Encrypted Sync" })[page] || "Settings";
+  return `<div class="phone-head">${page ? button(provider ? "‹ Provider Keys" : "‹ Settings", provider ? "providers" : "root") : ""}<h3>${title}</h3></div>
     <div class="app-settings"><div class="settings-list" tabindex="0" aria-label="App settings options">${pages[page]}</div><p role="status" id="demo-status"></p></div>
     <div class="app-tabs" aria-label="App tabs">${tabs.map((tab) => `<button type="button" data-action="${tab === "Settings" ? "root" : "app-tab"}" ${tab === "Settings" ? 'aria-current="page"' : ""}>${tab}</button>`).join("")}</div>`;
 }
@@ -298,6 +339,7 @@ $("phone").onchange = ({ target }) => {
 $("phone").onclick = (event) => {
   const control = event.target.closest("[data-action]");
   if (!control) return;
+  event.preventDefault();
   const action = control.dataset.action;
   if (action.startsWith("type-") || action.startsWith("suggest-") || ["return", "delete"].includes(action)) {
     if (action === "delete") text = Array.from(text).slice(0, -1).join("");
@@ -322,16 +364,19 @@ $("phone").onclick = (event) => {
     case "shift": caps = !caps; break;
     case "symbols": symbols = !symbols; emojiPanel = false; break;
     case "emoji": emojiPanel = !emojiPanel; break;
-    case "globe": note = "The globe switches keyboards on iPhone."; break;
     case "app-tab": note = "This prototype covers Settings."; break;
     case "check-mic": note = "Simulated microphone check complete."; break;
     case "clear-practice": practice = ""; break;
-    case "confirm-calibration": note = "Sample calibration reset."; page = "swipe"; renderPhone("reset-calibration"); return;
+    case "confirm-calibration": note = "Sample calibration reset."; page = "privacy"; renderPhone("reset-calibration"); return;
     case "app":
     case "keyboard": pickScreen(action); return;
     case "done":
     case "root": page = ""; renderPhone(screen === "keyboard" ? "gear" : "practice"); return;
-    default: note = ""; page = action; renderPhone(screen === "app" ? "root" : "done"); return;
+    default:
+      note = "";
+      page = action;
+      renderPhone(screen === "app" ? (["openai", "anthropic", "groq", "deepgram"].includes(page) ? "providers" : "root") : "done");
+      return;
   }
   renderPhone(action);
 };
