@@ -93,15 +93,117 @@ public final class KeyboardDictation {
     private(set) var protectedWords: Set<String> = []
     private(set) var personalDecoder: SwipeDecoder?
 
-    func refreshSwipeWords(enabled: Bool) {
-        let privateTyping = UserDefaults.standard.bool(forKey: "privateTyping")
-        var words: [String] = []
-        if !privateTyping {
-            words = KeyboardDictionary.loadLocal().words
-            if hasFullAccess {
-                words.append(contentsOf: database?.preferredSpellings(limit: SwipeDecoder.personalWordLimit) ?? [])
+    enum DictionaryEntry: Equatable, Identifiable {
+        case local(String)
+        case profile(VocabEntry)
+
+        var id: String {
+            switch self {
+            case .local(let word): "local:" + word
+            case .profile(let entry): "profile:" + entry.id
             }
         }
+
+        var word: String {
+            switch self {
+            case .local(let word): word
+            case .profile(let entry): entry.correct
+            }
+        }
+
+        var canRemove: Bool {
+            switch self {
+            case .local: true
+            case .profile(let entry):
+                entry.wrong.isEmpty && entry.phoneticHint.isEmpty
+            }
+        }
+    }
+
+    private enum DictionaryError: Error {
+        case unavailable
+        case staleEntry
+    }
+
+    private var privateTypingEnabled: Bool {
+        UserDefaults.standard.bool(forKey: "privateTyping")
+    }
+
+    var canEditDictionary: Bool {
+        !privateTypingEnabled && (!hasFullAccess || database != nil)
+    }
+
+    private(set) var dictionaryEntries: [DictionaryEntry] = []
+    private(set) var dictionaryMigrationPending = false
+
+    func refreshDictionary() {
+        if privateTypingEnabled {
+            dictionaryEntries = []
+        } else if hasFullAccess {
+            dictionaryEntries = database?.listVocabulary().map(DictionaryEntry.profile) ?? []
+        } else {
+            dictionaryEntries = KeyboardDictionary.loadLocal().words.map(DictionaryEntry.local)
+        }
+    }
+
+    func addDictionaryWord(_ word: String, swipeEnabled: Bool) throws {
+        guard canEditDictionary, KeyboardDictionary.canAdd(word) else { throw DictionaryError.unavailable }
+        if hasFullAccess {
+            guard let database else { throw DictionaryError.unavailable }
+            try database.saveLibraryWord(word)
+            coordinator?.triggerBackgroundSync()
+        } else {
+            var local = KeyboardDictionary.loadLocal()
+            local.add(word)
+            local.saveLocal()
+        }
+        refreshSwipeWords(enabled: swipeEnabled)
+        refreshDictionary()
+    }
+
+    func removeDictionaryEntry(_ entry: DictionaryEntry, swipeEnabled: Bool) throws {
+        guard canEditDictionary, entry.canRemove else { throw DictionaryError.unavailable }
+        defer {
+            refreshSwipeWords(enabled: swipeEnabled)
+            refreshDictionary()
+        }
+        switch entry {
+        case .local(let word):
+            guard !hasFullAccess else { throw DictionaryError.staleEntry }
+            var local = KeyboardDictionary.loadLocal()
+            local.remove(word)
+            local.saveLocal()
+        case .profile(let saved):
+            guard hasFullAccess, let database else { throw DictionaryError.staleEntry }
+            try database.removeLibraryEntry(saved)
+            coordinator?.triggerBackgroundSync()
+        }
+    }
+
+    func refreshSwipeWords(enabled: Bool) {
+        var words: [String] = []
+        var migrationPending = false
+        if !privateTypingEnabled {
+            if hasFullAccess {
+                if let database {
+                    var migrated = false
+                    do {
+                        try KeyboardDictionary.migrateLocal { word in
+                            if try database.migrateLibraryWord(word) { migrated = true }
+                        }
+                    } catch {
+                        migrationPending = true
+                    }
+                    if migrated { coordinator?.triggerBackgroundSync() }
+                    words = database.personalWords(limit: SwipeDecoder.personalWordLimit)
+                }
+            } else {
+                words = KeyboardDictionary.loadLocal().words
+            }
+        } else {
+            dictionaryEntries = []
+        }
+        dictionaryMigrationPending = migrationPending
         var seen = Set<String>()
         words = words.filter { seen.insert($0.lowercased()).inserted }
             .prefix(SwipeDecoder.personalWordLimit).map { $0 }
@@ -183,6 +285,7 @@ public final class KeyboardDictation {
     public func refreshFromHost(hasFullAccess access: Bool? = nil) {
         if let access, access != hasFullAccess {
             hasFullAccess = access
+            dictionaryEntries = []
             if !access {
                 cancelDictation()
                 coordinator = nil
