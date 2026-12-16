@@ -64,6 +64,8 @@ public struct KeyboardRootView: View {
     @State private var dictation: KeyboardDictation
     @State private var showingEmoji = false
     @State private var showingSettings = false
+    @State private var settingsPage: SettingsPage?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var plane: KeyboardPlane = .letters
     @State private var shift: ShiftState = .oneShot
     @State private var shiftIsAutomatic = true
@@ -556,13 +558,27 @@ public struct KeyboardRootView: View {
                 )
             ))
         } label: {
-            Image(systemName: "mic")
-                .font(.system(size: 23, weight: .medium))
-                .frame(width: 44, height: 44)
-                .foregroundStyle(Color.primary)
-                .contentShape(Rectangle())
+            HStack(spacing: 2.5) {
+                Capsule().frame(width: 2.5, height: 7)
+                Capsule().frame(width: 2.5, height: 13)
+                Capsule().frame(width: 2.5, height: 19)
+                Capsule().frame(width: 2.5, height: 13)
+                Capsule().frame(width: 2.5, height: 7)
+            }
+            .foregroundStyle(.white)
+            .frame(width: 36, height: 34)
+            .background(dictationTeal, in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if scheme == .dark {
+                    RoundedRectangle(cornerRadius: 10).strokeBorder(settingsAccent, lineWidth: 1)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("Dictate")
+        .accessibilityHint("Starts recording")
     }
 
     private var correctionButton: some View {
@@ -590,67 +606,6 @@ public struct KeyboardRootView: View {
         .accessibilityLabel(privateTyping ? "Keyboard settings, private typing on" : "Keyboard settings")
     }
 
-    private var learningSettings: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Toggle("Learn swipe corrections", isOn: $learnSwipeCorrections)
-                .frame(minHeight: 44)
-            Text("Saves up to 64 word pairs you correct on this iPhone. Turn off to pause learning and stop using saved pairs.")
-                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
-            if !swipeLearning.corrections.isEmpty {
-                Divider()
-                Button {
-                    reviewingLearning.toggle()
-                    confirmClearing = false
-                } label: {
-                    HStack {
-                        Text("Review corrections (\(swipeLearning.corrections.count))")
-                        Spacer()
-                        Image(systemName: reviewingLearning ? "chevron.up" : "chevron.down")
-                    }
-                    .frame(minHeight: 44).contentShape(Rectangle())
-                }
-                if reviewingLearning {
-                    LazyVStack(spacing: 0) {
-                        ForEach(swipeLearning.corrections.reversed()) { record in
-                            Divider()
-                            HStack {
-                                Text(record.mistaken).foregroundStyle(.secondary)
-                                Image(systemName: "arrow.right").font(.caption)
-                                Text(record.intended).fontWeight(.medium)
-                                Spacer()
-                                Button {
-                                    swipeLearning.forget(record.intended, replacing: record.mistaken)
-                                    swipeLearning.saveLocal()
-                                    confirmClearing = false
-                                    if swipeLearning.corrections.isEmpty { reviewingLearning = false }
-                                } label: {
-                                    Image(systemName: "trash").frame(width: 44, height: 44)
-                                }
-                                .accessibilityLabel("Forget \(record.mistaken) to \(record.intended)")
-                            }
-                            .font(.subheadline)
-                        }
-                    }
-                    Divider()
-                    HStack {
-                        if confirmClearing {
-                            Button("Cancel") { confirmClearing = false }
-                            Spacer()
-                            Button("Confirm clear", role: .destructive) {
-                                swipeLearning.clear()
-                                reviewingLearning = false
-                                confirmClearing = false
-                            }
-                        } else {
-                            Button("Clear all corrections", role: .destructive) { confirmClearing = true }
-                        }
-                    }
-                    .frame(minHeight: 44)
-                }
-            }
-        }
-    }
-
     private var dictionaryWord: String? {
         guard !privateTyping, let target, target.allowsSwipeTyping, !target.hasSelection,
               let word = TypingBehavior.suggestionWord(before: target.textBeforeCursor,
@@ -658,169 +613,6 @@ public struct KeyboardRootView: View {
               KeyboardDictionary.canAdd(word),
               !dictionary.words.contains(where: { $0.lowercased() == word.lowercased() }) else { return nil }
         return word
-    }
-
-    private var personalizationPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Toggle("Private typing", isOn: $privateTyping).frame(minHeight: 44)
-                .onChange(of: privateTyping) { _, _ in
-                    swipeResult?.dropEvidence()
-                    swipeResult?.dismissChoices()
-                    suggestions = nil
-                    forgetTap()
-                    dictation.refreshSwipeWords(enabled: swipeTypingEnabled)
-                }
-            if privateTyping {
-                Text("Learning, saved words and emoji recents are paused. Dictation still uses your chosen provider.")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
-            } else {
-                Divider()
-                Toggle("Adaptive swipe calibration", isOn: $adaptiveSwipe).frame(minHeight: 44)
-                    .onChange(of: adaptiveSwipe) { _, _ in swipeResult?.dropEvidence() }
-                if adaptiveSwipe {
-                    Toggle("Learn from accepted swipes", isOn: $learnAccepted).frame(minHeight: 44)
-                        .onChange(of: learnAccepted) { _, _ in swipeResult?.dropEvidence() }
-                }
-                if resettingCalibration {
-                    HStack {
-                        Button("Reset both orientations", role: .destructive) {
-                            swipeResult?.dropEvidence()
-                            calibration.clear()
-                            resettingCalibration = false
-                        }
-                        Spacer()
-                        Button("Cancel") { resettingCalibration = false }
-                    }.frame(minHeight: 44)
-                } else {
-                    Button("Reset calibration") { resettingCalibration = true }.frame(minHeight: 44)
-                }
-                Divider()
-                learningSettings
-                Divider()
-                DisclosureGroup("Personal dictionary (\(dictionary.words.count))") {
-                    if let word = dictionaryWord {
-                        Button("Add “\(word)”") {
-                            guard dictionaryWord == word else { return }
-                            dictionary.add(word)
-                            dictionary.saveLocal()
-                        }.frame(minHeight: 44)
-                    } else {
-                        Text("Type a new word, then open settings before you add a space.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    ForEach(dictionary.words, id: \.self) { entry in
-                        HStack {
-                            Text(entry).lineLimit(1)
-                            Spacer()
-                            Button("Remove", role: .destructive) {
-                                dictionary.remove(entry)
-                                dictionary.saveLocal()
-                            }
-                            .accessibilityLabel("Remove \(entry)")
-                            .frame(minHeight: 44)
-                        }
-                    }
-                }.padding(.vertical, 12)
-            }
-        }
-        .padding(.horizontal, 14)
-        .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
-    }
-
-    private var settingsPanel: some View {
-        VStack(spacing: 0) {
-            HStack {
-                if target?.needsGlobeKey == true {
-                    KeyboardGlobe(controller: target as? UIInputViewController,
-                                  fallback: { target?.advanceToNextInputMode() })
-                        .frame(width: 44, height: 44)
-                }
-                Text("Keyboard settings").font(.headline)
-                Spacer()
-                Button("Done") {
-                    setSettingsPanel(false)
-                }
-                .font(.body.weight(.semibold))
-                .frame(minHeight: 44)
-            }
-            .padding(.horizontal, 18)
-            ScrollView {
-                VStack(spacing: 12) {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Text("Writing tone")
-                            Spacer()
-                            Picker("Writing tone", selection: Binding(
-                                get: { dictation.activeToneID },
-                                set: { dictation.setTone($0) }
-                            )) {
-                                ForEach(ToneProfile.builtInDefaults) { tone in
-                                    Text(tone.name).tag(tone.id)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                        }
-                        .frame(minHeight: 44)
-                        Divider()
-                        Toggle("Predictive text", isOn: $predictWords).frame(minHeight: 44)
-                        Divider()
-                        if predictWords {
-                            Toggle("Phrase suggestions", isOn: $phraseSuggestions).frame(minHeight: 44)
-                            Divider()
-                        }
-                        Toggle("Emoji suggestions", isOn: $suggestEmoji).frame(minHeight: 44)
-                    }
-                    .padding(.horizontal, 14)
-                    .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
-                    VStack(spacing: 0) {
-                        Toggle("Swipe to Type", isOn: $swipeTypingEnabled).frame(minHeight: 44)
-                        if swipeTypingEnabled {
-                            Divider()
-                            Toggle("Auto-insert swipes", isOn: $autoInsertSwipe).frame(minHeight: 44)
-                                .accessibilityHint("Inserts the best match on lift. Turn off to choose each word.")
-                            Divider()
-                            if autoInsertSwipe && predictWords {
-                                Toggle("Correct previous swipe", isOn: $correctPreviousSwipe)
-                                    .frame(minHeight: 44)
-                                    .accessibilityHint("Uses the next swipe to resolve a close match. Never changes a manual choice.")
-                            }
-                            Toggle("Delete swipe by word", isOn: $deleteSwipeWord).frame(minHeight: 44)
-                        }
-                        Divider()
-                        Toggle("Automatic typo correction", isOn: $automaticCorrection).frame(minHeight: 44)
-                        Divider()
-                        Toggle("Correction Undo", isOn: $correctionUndoEnabled).frame(minHeight: 44)
-                    }
-                    .padding(.horizontal, 14)
-                    .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
-                    personalizationPanel
-                    VStack(spacing: 0) {
-                        Picker("One-handed layout", selection: $keyboardAlignment) {
-                            Text("Left").tag(-1)
-                            Text("Full width").tag(0)
-                            Text("Right").tag(1)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(minHeight: 48)
-                        Divider()
-                        Toggle("Keyboard haptics", isOn: $keyboardHaptics).frame(minHeight: 44)
-                        Divider()
-                        Toggle("Auto-capitalization", isOn: $autoCapitalize).frame(minHeight: 44)
-                        Divider()
-                        Toggle("Double-space period", isOn: $doubleSpacePeriod).frame(minHeight: 44)
-                        Divider()
-                        Link("Open App Settings", destination: URL(string: "personalflow://settings")!)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    .padding(.horizontal, 14)
-                    .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
-                }
-                .font(.system(size: 16))
-                .padding(.horizontal, 10)
-                .padding(.bottom, 12)
-            }
-        }
     }
 
     private var suggestionDivider: some View {
@@ -856,6 +648,392 @@ public struct KeyboardRootView: View {
     private var panelKeyboardSwitch: (() -> Void)? {
         guard let target, target.needsGlobeKey else { return nil }
         return { [weak target] in target?.advanceToNextInputMode() }
+    }
+
+    // MARK: - Keyboard Settings
+
+    private enum SettingsPage: String, CaseIterable {
+        case typing = "Typing"
+        case swipe = "Swipe to Type"
+        case privacy = "Privacy & Learning"
+        case layout = "Layout & Feedback"
+
+        var icon: String {
+            switch self {
+            case .typing: "textformat"
+            case .swipe: "hand.draw"
+            case .privacy: "lock.shield"
+            case .layout: "keyboard"
+            }
+        }
+    }
+
+    private var dictationTeal: Color {
+        Color(red: 0, green: 109.0 / 255, blue: 112.0 / 255)
+    }
+
+    private var settingsAccent: Color {
+        scheme == .dark ? Color(red: 98.0 / 255, green: 216.0 / 255, blue: 208.0 / 255) : dictationTeal
+    }
+
+    private var settingsPanel: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if target?.needsGlobeKey == true {
+                    KeyboardGlobe(controller: target as? UIInputViewController,
+                                  fallback: { target?.advanceToNextInputMode() })
+                        .frame(width: 44, height: 44)
+                }
+                if settingsPage != nil {
+                    Button {
+                        clearSettingsReview()
+                        settingsPage = nil
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                            .font(.body.weight(.semibold))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(settingsAccent)
+                    .accessibilityLabel("Back to keyboard settings")
+                } else {
+                    Text("Keyboard settings")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.leading, 4)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    setSettingsPanel(false)
+                } label: {
+                    Text("Done")
+                        .font(.body.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(settingsAccent)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .padding(.horizontal, 10)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let page = settingsPage {
+                        Text(page.rawValue)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 4)
+                    }
+                    settingsContents
+                }
+                .font(.subheadline)
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+            }
+            .id(settingsPage)
+        }
+        .tint(settingsAccent)
+    }
+
+    @ViewBuilder
+    private var settingsContents: some View {
+        switch settingsPage {
+        case nil:
+            settingsCard {
+                let tone = ToneProfile.builtInDefaults.first { $0.id == dictation.activeToneID }
+                settingsPickerRow("Writing tone", value: tone?.name ?? "Custom") {
+                    Picker("Writing tone", selection: Binding(
+                        get: { dictation.activeToneID },
+                        set: { dictation.setTone($0) }
+                    )) {
+                        ForEach(ToneProfile.builtInDefaults) { tone in
+                            Text(tone.name).tag(tone.id)
+                        }
+                    }
+                }
+            }
+            settingsCard {
+                ForEach(SettingsPage.allCases, id: \.self) { page in
+                    if page != .typing { Divider() }
+                    Button {
+                        settingsPage = page
+                    } label: {
+                        HStack {
+                            Label(page.rawValue, systemImage: page.icon)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .padding(.vertical, 4)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Link(destination: URL(string: "personalflow://settings")!) {
+                Label("Open App Settings", systemImage: "arrow.up.right.square")
+                    .frame(minHeight: 44)
+                    .padding(.horizontal, 12)
+                    .contentShape(Rectangle())
+            }
+        case .typing:
+            settingsCard {
+                settingsToggle("Predictive text", isOn: $predictWords)
+                if predictWords {
+                    Divider()
+                    settingsToggle("Phrase suggestions", isOn: $phraseSuggestions)
+                }
+                Divider()
+                settingsToggle("Emoji suggestions", isOn: $suggestEmoji)
+            }
+            settingsCard {
+                settingsToggle("Automatic typo correction", isOn: $automaticCorrection)
+                Divider()
+                settingsToggle("Correction Undo", isOn: $correctionUndoEnabled)
+                Divider()
+                settingsToggle("Auto-capitalization", isOn: $autoCapitalize)
+                Divider()
+                settingsToggle("Double-space period", isOn: $doubleSpacePeriod)
+            }
+        case .swipe:
+            settingsCard {
+                settingsToggle("Swipe to Type", isOn: $swipeTypingEnabled)
+                if swipeTypingEnabled {
+                    Divider()
+                    settingsToggle("Auto-insert swipes", isOn: $autoInsertSwipe)
+                        .accessibilityHint("Inserts the best match on lift. Turn off to choose each word.")
+                    if autoInsertSwipe && predictWords {
+                        Divider()
+                        settingsToggle("Correct previous swipe", isOn: $correctPreviousSwipe)
+                            .accessibilityHint("Uses the next swipe to resolve a close match. Keeps manual choices.")
+                    }
+                    Divider()
+                    settingsToggle("Delete swipe by word", isOn: $deleteSwipeWord)
+                }
+            }
+        case .privacy:
+            personalizationPanel
+        case .layout:
+            settingsCard {
+                let alignment = keyboardAlignment < 0 ? "Left" : (keyboardAlignment > 0 ? "Right" : "Full width")
+                settingsPickerRow("One-handed layout", value: alignment) {
+                    Picker("One-handed layout", selection: $keyboardAlignment) {
+                        Text("Left").tag(-1)
+                        Text("Full width").tag(0)
+                        Text("Right").tag(1)
+                    }
+                }
+                Divider()
+                settingsToggle("Keyboard haptics", isOn: $keyboardHaptics)
+            }
+        }
+    }
+
+    private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func settingsToggle(_ title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+        }
+        .tint(dictationTeal)
+        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+    }
+
+    private func settingsPickerRow<Content: View>(
+        _ title: LocalizedStringKey, value: String, @ViewBuilder picker: () -> Content
+    ) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return Menu(content: picker) {
+            layout {
+                Text(title)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    Text(value)
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(settingsAccent)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 4)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(Text(value))
+    }
+
+    private func settingsAction(_ title: LocalizedStringKey, role: ButtonRole? = nil,
+                                action: @escaping () -> Void) -> some View {
+        Button(role: role, action: action) {
+            Text(title)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+    }
+
+    private var personalizationPanel: some View {
+        Group {
+            settingsCard {
+                settingsToggle("Private typing", isOn: $privateTyping)
+                    .onChange(of: privateTyping) { _, _ in
+                        clearSettingsReview()
+                        swipeResult?.dropEvidence()
+                        swipeResult?.dismissChoices()
+                        suggestions = nil
+                        forgetTap()
+                        dictation.refreshSwipeWords(enabled: swipeTypingEnabled)
+                    }
+                if privateTyping {
+                    Text("Learning, saved words and emoji recents are paused. Dictation still uses your chosen provider.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 10)
+                }
+            }
+            if !privateTyping {
+                settingsCard {
+                    settingsToggle("Adaptive swipe calibration", isOn: $adaptiveSwipe)
+                        .onChange(of: adaptiveSwipe) { _, _ in swipeResult?.dropEvidence() }
+                    if adaptiveSwipe {
+                        Divider()
+                        settingsToggle("Learn from accepted swipes", isOn: $learnAccepted)
+                            .onChange(of: learnAccepted) { _, _ in swipeResult?.dropEvidence() }
+                    }
+                    Divider()
+                    if resettingCalibration {
+                        settingsAction("Reset both orientations", role: .destructive) {
+                            swipeResult?.dropEvidence()
+                            calibration.clear()
+                            resettingCalibration = false
+                        }
+                        Divider()
+                        settingsAction("Cancel") { resettingCalibration = false }
+                    } else {
+                        settingsAction("Reset calibration") { resettingCalibration = true }
+                    }
+                }
+                settingsCard { learningSettings }
+                settingsCard { dictionarySettings }
+            }
+        }
+    }
+
+    private var learningSettings: some View {
+        Group {
+            settingsToggle("Learn swipe corrections", isOn: $learnSwipeCorrections)
+            Text("Saves up to 64 word pairs you correct on this iPhone. Turn off to pause learning and stop using saved pairs.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 10)
+            if !swipeLearning.corrections.isEmpty {
+                Divider()
+                DisclosureGroup(isExpanded: $reviewingLearning) {
+                    ForEach(swipeLearning.corrections.reversed()) { record in
+                        Divider()
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(record.mistaken).foregroundStyle(.secondary)
+                                Text(record.intended).fontWeight(.medium)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(record.mistaken) to \(record.intended)")
+                            Spacer(minLength: 4)
+                            Button(role: .destructive) {
+                                swipeLearning.forget(record.intended, replacing: record.mistaken)
+                                swipeLearning.saveLocal()
+                                confirmClearing = false
+                                if swipeLearning.corrections.isEmpty { reviewingLearning = false }
+                            } label: {
+                                Image(systemName: "trash")
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel("Forget \(record.mistaken) to \(record.intended)")
+                        }
+                    }
+                    Divider()
+                    if confirmClearing {
+                        settingsAction("Confirm clear", role: .destructive) {
+                            swipeLearning.clear()
+                            reviewingLearning = false
+                            confirmClearing = false
+                        }
+                        Divider()
+                        settingsAction("Cancel") { confirmClearing = false }
+                    } else {
+                        settingsAction("Clear all corrections", role: .destructive) { confirmClearing = true }
+                    }
+                } label: {
+                    Text("Review corrections (\(swipeLearning.corrections.count))")
+                        .frame(minHeight: 44)
+                }
+                .onChange(of: reviewingLearning) { _, _ in confirmClearing = false }
+            }
+        }
+    }
+
+    private var dictionarySettings: some View {
+        DisclosureGroup {
+            if let word = dictionaryWord {
+                settingsAction("Add “\(word)”") {
+                    guard dictionaryWord == word else { return }
+                    dictionary.add(word)
+                    dictionary.saveLocal()
+                }
+            } else {
+                Text("Type a new word, then open settings before you add a space.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.bottom, 10)
+            }
+            ForEach(dictionary.words, id: \.self) { entry in
+                Divider()
+                HStack {
+                    Text(entry)
+                    Spacer(minLength: 4)
+                    Button(role: .destructive) {
+                        dictionary.remove(entry)
+                        dictionary.saveLocal()
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Remove \(entry)")
+                }
+            }
+        } label: {
+            Text("Personal dictionary (\(dictionary.words.count))")
+                .frame(minHeight: 44)
+        }
+    }
+
+    private func clearSettingsReview() {
+        reviewingLearning = false
+        confirmClearing = false
+        resettingCalibration = false
     }
 
     // MARK: - Keyboard Rows
@@ -1093,9 +1271,8 @@ public struct KeyboardRootView: View {
 
     private func setSettingsPanel(_ visible: Bool) {
         cancelPendingLift()
-        reviewingLearning = false
-        confirmClearing = false
-        resettingCalibration = false
+        settingsPage = nil
+        clearSettingsReview()
         dismissCorrection()
         if !visible { dictation.refreshSwipeWords(enabled: swipeTypingEnabled) }
         stopBackspaceRepeat()
