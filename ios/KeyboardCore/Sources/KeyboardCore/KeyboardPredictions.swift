@@ -53,7 +53,18 @@ enum KeyboardPredictions {
         "call me": ["when", "back", "at"], "let you": ["know", "go", "see"],
         "as soon": ["as"], "looking forward": ["to"],
         "sounds": ["good", "great", "like"], "no": ["problem", "worries", "thanks"],
-        "running": ["late", "out", "a"], "right": ["now", "away", "there"]
+        "running": ["late", "out", "a"], "right": ["now", "away", "there"],
+        "let me know": ["if", "when", "what"], "let you know": ["when", "if", "as"],
+        "as soon as": ["possible", "I", "you"], "looking forward to": ["seeing", "it", "hearing"],
+        "thank you for": ["your", "the", "everything"], "thanks for the": ["update", "help", "reminder"],
+        "i will be": ["there", "home", "back"], "i'll be there": ["in", "at", "soon"],
+        "i am going": ["to", "home", "out"], "i'm on my": ["way", "phone", "own"],
+        "i'm running": ["late", "behind", "out"], "running late": ["today", "for", "again"],
+        "can you please": ["send", "check", "call"], "do you want": ["to", "me", "a"],
+        "do you have": ["a", "any", "time"], "when you get": ["home", "a", "there"],
+        "how are you": ["doing", "feeling", "today"], "hope you are": ["doing", "well", "having"],
+        "see you in": ["a", "the", "ten"], "have a great": ["day", "weekend", "time"],
+        "get back to": ["you", "me", "work"], "on my way": ["home", "to", "now"]
     ]
 
     static func nextWords(before text: String, capitalized: Bool, locked: Bool) -> [String] {
@@ -65,7 +76,8 @@ enum KeyboardPredictions {
         let last = words.last.map(String.init) ?? ""
         let start = last.isEmpty || text.last?.isNewline == true || last.last.map { ".?!".contains($0) } == true
         let phrase = words.suffix(2).joined(separator: " ")
-        let choices = start ? ["I", "the", "hi"] : next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        let longer = words.count >= 3 ? next[words.suffix(3).joined(separator: " ")] : nil
+        let choices = start ? ["I", "the", "hi"] : longer ?? next[phrase] ?? next[last] ?? ["the", "to", "and"]
         return choices.map { word in
             if locked { return word.uppercased() }
             if capitalized { return word.prefix(1).uppercased() + word.dropFirst() }

@@ -36,6 +36,19 @@ struct KeyboardPredictionsTests {
         #expect(first("hello\n  ") == "I")
     }
 
+    @Test func longerPhrasesWinWithoutCrossingLinesOrSentences() {
+        func predict(_ before: String) -> String? {
+            KeyboardPredictions.nextWords(before: before, capitalized: false, locked: false).first
+        }
+        #expect(predict("Please let me know ") == "if")
+        #expect(predict("I’ll be there ") == "in")
+        #expect(predict("How are you ") == "doing")
+        #expect(predict("How\nare you ") == "going")
+        #expect(predict("How. are you ") == "going")
+        #expect(predict("How are you? ") == "I")
+        #expect(KeyboardPredictions.matching("we", before: "Have a great we", capitalized: false) == ["weekend"])
+    }
+
     @Test func wordsRespectCase() {
         let words = KeyboardPredictions.nextWords(before: "good ", capitalized: true, locked: false)
         #expect(words.first == "Morning")

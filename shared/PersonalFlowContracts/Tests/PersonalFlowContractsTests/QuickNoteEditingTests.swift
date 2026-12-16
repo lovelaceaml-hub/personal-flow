@@ -14,7 +14,28 @@ struct QuickNoteEditingTests {
         #expect(QuickNote.matching("missing", in: notes).isEmpty)
     }
 
-    @Test func pinsPersistSortAndSurviveEditsAndSync() throws {
+    @Test func newerPinAndUnpinWinAfterEncryptedRoundTrips() throws {
+        let key = EncryptedGistSync.generateAESKeyBase64()
+        func roundTrip(_ note: QuickNote) throws -> SyncSnapshot {
+            let bytes = try EncryptedGistSync.encrypt(SyncSnapshot(notes: [note]), keyBase64: key)
+            return try EncryptedGistSync.decrypt(bytes, keyBase64: key)
+        }
+        let old = QuickNote(title: "Note", body: "Keep this", updatedAt: Date(timeIntervalSince1970: 1000))
+        var pinned = old
+        pinned.pinned = true
+        pinned.updatedAt = old.updatedAt.addingTimeInterval(1)
+        let phone = EncryptedGistSync.merge(local: SyncSnapshot(notes: [old]), remote: try roundTrip(pinned))
+        #expect(phone.notes.first?.pinned == true)
+        var unpinned = try #require(phone.notes.first)
+        unpinned.pinned = false
+        unpinned.updatedAt.addTimeInterval(1)
+        let mac = EncryptedGistSync.merge(local: SyncSnapshot(notes: [pinned]), remote: try roundTrip(unpinned))
+        #expect(mac.notes.count == 1)
+        #expect(mac.notes.first?.pinned == false)
+        #expect(mac.notes.first?.body == old.body)
+    }
+
+    @Test func pinsPersistSortAndSurviveEditsAcrossConnections() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let device = try FlowDatabase(rootDirectory: root)

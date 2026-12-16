@@ -120,6 +120,26 @@ struct SwipeResultTests {
         #expect(withoutForeignHistory.previousWord == nil)
     }
 
+    @Test func onlyOneMatchingTextAcknowledgementKeepsAlternatives() {
+        let start = document(before: "We")
+        var result = inserted("hello", in: start, revision: 2)
+        let confirmation = document(revision: 3, before: "We hello")
+        let lagging = document(revision: 2, before: "We")
+        #expect(result.waitingForInsertion(result.document, at: lagging))
+        #expect(!result.waitingForInsertion(result.document, at: document(revision: 2, before: "You")))
+        #expect(!result.waitingForInsertion(result.document, at: result.document))
+        let selection = result.acknowledgeInsertion(at: confirmation, textRevision: nil)
+        let changed = result.acknowledgeInsertion(at: document(revision: 3, before: "My hello"), textRevision: 3)
+        let skipped = result.acknowledgeInsertion(at: document(revision: 4, before: "We hello"), textRevision: 4)
+        #expect(!selection && !changed && !skipped)
+        let accepted = result.acknowledgeInsertion(at: confirmation, textRevision: 3)
+        #expect(accepted)
+        #expect(result.document == confirmation)
+        let second = result.acknowledgeInsertion(at: document(revision: 4, before: "We hello"), textRevision: 4)
+        #expect(!second)
+        #expect(result.select("alternate", at: confirmation, beforeCursor: confirmation.before)?.insert == " alternate")
+    }
+
     @Test func consecutiveSwipesKeepOnlyTheImmediatePredecessor() {
         let firstOriginal = document(before: "We", after: " ")
         let first = inserted("hello", in: firstOriginal, revision: 2)

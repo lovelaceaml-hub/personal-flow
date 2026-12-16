@@ -180,7 +180,22 @@ public enum KeyboardSelfTest {
             input.hostFieldDidChange()
         })
         checks["refreshedSwipe"] = refreshed && target.field.text == afterManual + " thank you"
+        // The host can still expose the pre-insertion context even on lift.
+        target.laggingBefore = afterManual + " thank"
+        let trailing = replaySwipe("world", in: host.view)
+        let heldForHost = target.field.text == afterManual + " thank you"
+        try? await Task.sleep(for: .milliseconds(22))
+        target.laggingBefore = nil
+        checks["postLiftContext"] = await waitFor { target.field.text == afterManual + " thank you world" }
+            && trailing && heldForHost
         let unchanged = target.field.text
+        target.laggingBefore = afterManual + " thank you"
+        _ = replaySwipe("hello", in: host.view)
+        target.laggingBefore = nil
+        target.moveCursor(by: -1)
+        try? await Task.sleep(for: .milliseconds(150))
+        checks["postLiftCursorSafe"] = target.field.text == unchanged
+        target.moveCursor(by: 1)
         _ = replaySwipe("hello", in: host.view, beforeLift: { target.moveCursor(by: -1) })
         checks["staleSwipeRejected"] = target.field.text == unchanged
         checks["noImplicitLearning"] = defaults.object(forKey: SwipeLearning.defaultsKey) == nil
@@ -195,6 +210,8 @@ public enum KeyboardSelfTest {
         try? await Task.sleep(for: .milliseconds(100))
         for _ in 0..<2 {
             _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
+            target.documentRevision += 1
+            input.hostFieldDidChange(textRevision: target.documentRevision)
             try? await Task.sleep(for: .milliseconds(75))
         }
         let repeated = target.field.text == "Hello hello"
@@ -210,6 +227,21 @@ public enum KeyboardSelfTest {
         let learned = SwipeLearning.loadLocal().corrections
         checks["learnCorrection"] = learned.count == 1 && learned.first?.mistaken == "hello"
             && learned.first?.intended == "help" && learned.first?.count == 1
+
+        // The two words have identical key paths. Check the actual decoder,
+        // correction, next insertion and paused ranking through the mounted UI.
+        input.testAction = .learnOn
+        try? await Task.sleep(for: .milliseconds(120))
+        _ = replaySwipe("good", in: host.view)
+        let baseline = target.field.text == "Help help good"
+        input.testAction = .chooseGod
+        let chosePair = await waitFor { target.field.text == "Help help god" }
+        _ = replaySwipe("good", in: host.view)
+        checks["learnedPrediction"] = baseline && chosePair && target.field.text == "Help help god god"
+        input.testAction = .learnOff
+        try? await Task.sleep(for: .milliseconds(120))
+        _ = replaySwipe("good", in: host.view)
+        checks["pausedPrediction"] = target.field.text == "Help help god god good"
         target.field.text = ""
         target.documentRevision += 1
         input.testAction = .clearTest

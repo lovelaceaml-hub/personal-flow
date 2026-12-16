@@ -49,7 +49,11 @@ public final class KeyboardDictation {
     }
 
     private(set) var hostRevision = 0
-    public func hostFieldDidChange() { hostRevision &+= 1 }
+    private(set) var hostTextRevision: Int?
+    public func hostFieldDidChange(textRevision: Int? = nil) {
+        hostTextRevision = textRevision
+        hostRevision &+= 1
+    }
 
     private(set) var phase: Phase = .warmIdle
     private(set) var blocker: Blocker?
@@ -122,7 +126,7 @@ public final class KeyboardDictation {
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
-        case previousSwipe, learnOn, learnOff
+        case previousSwipe, learnOn, learnOff, chooseGod
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?

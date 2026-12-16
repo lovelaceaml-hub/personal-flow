@@ -78,6 +78,7 @@ public struct KeyboardRootView: View {
     @AppStorage("autoCapitalize") private var autoCapitalize = true
     @AppStorage("doubleSpacePeriod") private var doubleSpacePeriod = true
     @State private var swipeResult: SwipeResult?
+    @State private var pendingLift: Task<Void, Never>?
     @AppStorage("learnSwipeCorrections") private var learnSwipeCorrections = false
     @State private var swipeLearning = SwipeLearning.loadLocal()
     @State private var reviewingLearning = false
@@ -155,7 +156,14 @@ public struct KeyboardRootView: View {
         }
         .onChange(of: dictation.hostRevision) { _, _ in
             guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
-            if let swipeResult, let currentDocument, swipeResult.document.matches(currentDocument) { return }
+            if var result = swipeResult, let currentDocument {
+                if result.document.matches(currentDocument) { return }
+                if result.acknowledgeInsertion(at: currentDocument, textRevision: dictation.hostTextRevision) {
+                    swipeResult = result
+                    return
+                }
+            }
+            cancelPendingLift()
             swipeResult = nil
             refreshAfterEdit()
         }
@@ -165,6 +173,7 @@ public struct KeyboardRootView: View {
             if !Task.isCancelled { emojiIndex = loaded }
         }
         .onDisappear {
+            cancelPendingLift()
             stopBackspaceRepeat()
             showingSettings = false
             showingEmoji = false
@@ -181,6 +190,7 @@ public struct KeyboardRootView: View {
             if !held { endTrackpad() }
         }
         .onChange(of: swipeTypingEnabled) { _, enabled in
+            cancelPendingLift()
             if swipeResult?.insertion.isEmpty == true { swipeResult = nil }
             swipeResult?.dismissChoices()
             dictation.refreshSwipeWords(enabled: enabled)
@@ -189,6 +199,7 @@ public struct KeyboardRootView: View {
             }
         }
         .onChange(of: dictation.phase) { _, phase in
+            cancelPendingLift()
             if phase.isBusy {
                 showingSettings = false
                 showingEmoji = false
@@ -243,6 +254,10 @@ public struct KeyboardRootView: View {
             case .previousSwipe: swipeResult?.switchWord()
             case .learnOn: learnSwipeCorrections = true
             case .learnOff: learnSwipeCorrections = false
+            case .chooseGod:
+                if let choice = swipeResult?.choices.first(where: { $0.lowercased() == "god" }) {
+                    chooseSwipeWord(choice)
+                }
             case .correctLastSwipe:
                 if let choice = swipeResult?.choices.first(where: { $0.lowercased() == "help" }) {
                     chooseSwipeWord(choice)
@@ -695,7 +710,10 @@ public struct KeyboardRootView: View {
                     SwipeTouchSurface(grid: grid, canTrack: {
                         canUseSwipeResults && target?.canInsert == true
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
-                    }, onStart: { swipeStartDocument }, onTap: { letter in
+                    }, onStart: {
+                        cancelPendingLift()
+                        return swipeStartDocument
+                    }, onTap: { letter in
                         tapCharacter(shift == .off ? letter : letter.uppercased())
                     }, onSwipe: { points, document in
                         finishSwipe(points, grid: grid, document: document)
@@ -865,12 +883,14 @@ public struct KeyboardRootView: View {
     // MARK: - Typing Actions
 
     private func switchPlane(to nextPlane: KeyboardPlane) {
+        cancelPendingLift()
         swipeResult?.dismissChoices()
         plane = nextPlane
         if nextPlane == .letters, swipeResult == nil { refreshAfterEdit() }
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        cancelPendingLift()
         reviewingLearning = false
         confirmClearing = false
         stopBackspaceRepeat()
@@ -893,6 +913,7 @@ public struct KeyboardRootView: View {
     }
 
     private func setEmojiPanel(_ visible: Bool) {
+        cancelPendingLift()
         guard !visible || canUseSwipeResults else { return }
         stopBackspaceRepeat()
         endTrackpad()
@@ -1187,9 +1208,39 @@ public struct KeyboardRootView: View {
         return current
     }
 
+    private func cancelPendingLift() {
+        pendingLift?.cancel()
+        pendingLift = nil
+    }
+
     private func finishSwipe(_ points: [CGPoint], grid: KeyboardGrid, document: KeyboardDocument) {
         guard canUseSwipeResults, swipeTypingEnabled, target?.allowsSwipeTyping == true,
-              let current = currentDocument, document.sameInsertionPoint(as: current) else { return }
+              let current = currentDocument else { return }
+        guard document.sameInsertionPoint(as: current) else {
+            // Wait only for our own immediately preceding insertion. Never queue
+            // across gestures, a moved cursor, a new field or a different edit.
+            guard swipeResult?.waitingForInsertion(document, at: current) == true else { return }
+            cancelPendingLift()
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(120))
+            pendingLift = Task { @MainActor in
+                defer { if !Task.isCancelled { pendingLift = nil } }
+                for _ in 0..<6 {
+                    do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                    guard !Task.isCancelled, !showingSettings, !showingEmoji, !isTrackpadActive,
+                          canUseSwipeResults, swipeTypingEnabled, plane == .letters,
+                          let live = currentDocument, let result = swipeResult else { return }
+                    if ContinuousClock.now > deadline { break }
+                    if document.sameInsertionPoint(as: live), result.document.matches(live),
+                       result.document.sameInsertionPoint(as: document) {
+                        finishSwipe(points, grid: grid, document: live)
+                        return
+                    }
+                    guard result.waitingForInsertion(document, at: live) else { return }
+                }
+                if swipeResult?.document == document { swipeResult?.missed = true }
+            }
+            return
+        }
         func normalize(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x / grid.pitch.width, y: point.y / grid.pitch.height)
         }
