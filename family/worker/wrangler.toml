@@ -1,0 +1,13 @@
+name = "pf-voice-917a79bbe042"
+main = "worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+keep_vars = true
+[observability]
+enabled = false
+[durable_objects]
+bindings = [{ name = "FAMILY", class_name = "Household" }]
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Household"]
