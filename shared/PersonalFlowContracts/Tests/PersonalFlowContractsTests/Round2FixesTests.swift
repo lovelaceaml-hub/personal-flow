@@ -355,9 +355,18 @@ struct OrphanRecordingTests {
         let dataBytes = Int(seconds * 16_000) * 2
         func le32(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(v).littleEndian, Array.init) }
         func le16(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt16(v).littleEndian, Array.init) }
-        var d = Data("RIFF".utf8) + le32(finished ? 36 + dataBytes : 0) + Data("WAVE".utf8)
-        d += Data("fmt ".utf8) + le32(16) + le16(1) + le16(1) + le32(16_000) + le32(32_000) + le16(2) + le16(16)
-        d += Data("data".utf8) + le32(finished ? dataBytes : 0)
+        var d = Data("RIFF".utf8)
+        d.append(contentsOf: le32(finished ? 36 + dataBytes : 0))
+        d.append(contentsOf: "WAVEfmt ".utf8)
+        d.append(contentsOf: le32(16))
+        d.append(contentsOf: le16(1))
+        d.append(contentsOf: le16(1))
+        d.append(contentsOf: le32(16_000))
+        d.append(contentsOf: le32(32_000))
+        d.append(contentsOf: le16(2))
+        d.append(contentsOf: le16(16))
+        d.append(contentsOf: "data".utf8)
+        d.append(contentsOf: le32(finished ? dataBytes : 0))
         d += Data(repeating: 0x11, count: dataBytes)
         return d
     }
