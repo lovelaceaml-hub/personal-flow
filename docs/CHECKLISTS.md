@@ -55,6 +55,8 @@ For the hardware and host app checks, use disposable text.
 15. In a test keyboard profile, enable **Learn swipe corrections**. Change a close match, swipe the same path again, then disable learning and compare. Forget the pair and check after restarting. Check that the switch is off on a clean install. Verify that **Let me know** suggests **if** and a line break resets the phrase.
 16. Pin and unpin a test note on each device. Verify pin order after sync and that the iPhone **Pin** button leaves the clipboard unchanged. On the Mac, pin while editing, save the draft, then reopen the Hub. Test a stale edit as well.
 
+17. Swipe **Hello world good morning** twice without tapping Space. On the final word, lift roughly one and a half keys to the left of G. Confirm eight words were inserted. Try a short lift to the right, a deliberate drag off the letter rows, and manual choice mode. Hold the host field one insertion behind beyond the retry window. Confirm the keyboard offers choices, waits for a valid tap and never inserts after a cursor move.
+
 ## Microphone check on both devices
 
 - In Settings → Audio, deny access in a test profile, then allow and start a check. Watch the level, cancel midway and start again. Close the panel and test a normal dictation. Confirm no diagnostic recording or text appears in History.
