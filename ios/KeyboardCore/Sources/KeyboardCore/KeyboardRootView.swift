@@ -659,6 +659,15 @@ public struct KeyboardRootView: View {
         case privacy = "Privacy & Learning"
         case layout = "Layout & Feedback"
 
+        var compactTitle: LocalizedStringKey {
+            switch self {
+            case .typing: "Typing"
+            case .swipe: "Swipe"
+            case .privacy: "Privacy"
+            case .layout: "Layout"
+            }
+        }
+
         var icon: String {
             switch self {
             case .typing: "textformat"
@@ -759,28 +768,7 @@ public struct KeyboardRootView: View {
                     }
                 }
             }
-            settingsCard {
-                ForEach(SettingsPage.allCases, id: \.self) { page in
-                    if page != .typing { Divider() }
-                    Button {
-                        settingsPage = page
-                    } label: {
-                        HStack {
-                            Label(page.rawValue, systemImage: page.icon)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.forward")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.vertical, 4)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+            settingsCategories
             Link(destination: URL(string: "personalflow://settings")!) {
                 Label("Open App Settings", systemImage: "arrow.up.right.square")
                     .frame(minHeight: 44)
@@ -838,6 +826,63 @@ public struct KeyboardRootView: View {
                 settingsToggle("Keyboard haptics", isOn: $keyboardHaptics)
             }
         }
+    }
+
+    @ViewBuilder
+    private var settingsCategories: some View {
+        if dynamicTypeSize >= .xxLarge {
+            settingsCard {
+                ForEach(SettingsPage.allCases, id: \.self) { page in
+                    if page != .typing { Divider() }
+                    settingsCategoryButton(page, compact: false)
+                }
+            }
+        } else {
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                GridRow {
+                    settingsCategoryTile(.typing)
+                    settingsCategoryTile(.swipe)
+                }
+                GridRow {
+                    settingsCategoryTile(.privacy)
+                    settingsCategoryTile(.layout)
+                }
+            }
+        }
+    }
+
+    private func settingsCategoryTile(_ page: SettingsPage) -> some View {
+        settingsCategoryButton(page, compact: true)
+            .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 13))
+    }
+
+    private func settingsCategoryButton(_ page: SettingsPage, compact: Bool) -> some View {
+        Button {
+            settingsPage = page
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: page.icon)
+                    .foregroundStyle(compact ? settingsAccent : Color.primary)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
+                if compact {
+                    Text(page.compactTitle).fontWeight(.medium)
+                } else {
+                    Text(page.rawValue).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, compact ? 10 : 0)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(page.rawValue))
     }
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
