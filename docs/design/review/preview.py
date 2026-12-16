@@ -15,8 +15,26 @@ API = f"/feedback/{VERSION}"
 ITEMS = {"direction", "mic", "keyboard", "app", "icon"}
 STATUSES = {"approved", "adjust", "skipped", "reopened"}
 EVIDENCE = (
-    "before-letters.png", "after-letters.png", "before-settings.png", "after-settings.png",
-    "before-app.png", "after-app.png", "after-icon.png", "after-dark.png",
+    "after-app.png",
+    "after-compact.png",
+    "after-dark.png",
+    "after-family.png",
+    "after-geardark.png",
+    "after-icon.png",
+    "after-letters.png",
+    "after-live.png",
+    "after-on-stop.png",
+    "after-settings.png",
+    "after-themes.png",
+    "after-wide.png",
+    "before-app.png",
+    "before-compact.png",
+    "before-dark.png",
+    "before-geardark.png",
+    "before-letters.png",
+    "before-live.png",
+    "before-settings.png",
+    "duo-baseline.png",
 )
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),

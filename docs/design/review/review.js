@@ -387,7 +387,15 @@ const evidence = {
   settings: ["Keyboard settings", "before-settings.png", "after-settings.png"],
   app: ["App settings", "before-app.png", "after-app.png"],
   icon: ["App icon", null, "after-icon.png"],
-  dark: ["Dark mode", null, "after-dark.png"],
+  dark: ["Dark mode", "before-dark.png", "after-dark.png"],
+  live: ["Spoken words", "before-live.png", "after-live.png"],
+  compact: ["Gear at 320 pt", "before-compact.png", "after-compact.png"],
+  wide: ["Wide typing area", null, "after-wide.png"],
+  afterstop: ["Text after Done", null, "after-on-stop.png"],
+  family: ["Family Settings", null, "after-family.png"],
+  themes: ["Six icon appearances", null, "after-themes.png"],
+  duo: ["Duo simulator • owner baseline", null, "duo-baseline.png"],
+  geardark: ["Dark settings", "before-geardark.png", "after-geardark.png"],
 };
 const embedded = JSON.parse($("embedded-evidence").textContent);
 const offline = document.documentElement.hasAttribute("data-offline");
@@ -396,13 +404,18 @@ $("evidence-item").innerHTML = Object.entries(evidence).map(([key, [label]]) => 
 function renderEvidence() {
   const [label, before, after] = evidence[$("evidence-item").value];
   const output = $("comparison");
-  output.dataset.mode = compareMode;
+  const mode = before ? compareMode : "after";
+  document.querySelectorAll("[data-compare]").forEach(node => {
+    node.disabled = !before && node.dataset.compare !== "after";
+    node.setAttribute("aria-pressed",String(node.dataset.compare === mode));
+  });
+  output.dataset.mode = mode;
   output.replaceChildren();
   for (const [stage, file] of [["before", before], ["after", after]]) {
-    if (compareMode !== "compare" && compareMode !== stage) continue;
+    if (mode !== "compare" && mode !== stage) continue;
     const figure = document.createElement("figure");
     const caption = document.createElement("figcaption");
-    caption.textContent = `${stage === "before" ? "Before" : "After"} · ${label}`;
+    caption.textContent = before ? (stage === "before" ? "Before" : "After") + " · " + label : label;
     const fallback = document.createElement("p");
     fallback.textContent = file ? "Capture pending." : "This item has one capture.";
     if (file && (embedded[file] || !offline)) {

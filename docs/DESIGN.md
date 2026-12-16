@@ -1,5 +1,7 @@
 # Design Direction
 
+The [December iPhone review](DESIGN-LOCK.md) records the current proposal and decisions. The earlier relaunch plan below remains a separate historical baseline.
+
 ## Product-specific foundation
 
 - **Audience truth:** One known user depends on this to type less; clarity, focus safety, recovery, and trust matter more than visual novelty.
