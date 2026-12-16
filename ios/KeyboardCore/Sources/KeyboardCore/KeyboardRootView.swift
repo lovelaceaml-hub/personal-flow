@@ -157,7 +157,10 @@ public struct KeyboardRootView: View {
         .onChange(of: dictation.hostRevision) { _, _ in
             guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
             if var result = swipeResult, let currentDocument {
-                if result.document.matches(currentDocument) { return }
+                // SwiftUI may deliver a host refresh from the prior gesture
+                // while the proxy still exposes its pre-insertion text.
+                if result.document.matches(currentDocument)
+                    || result.waitingForInsertion(result.document, at: currentDocument) { return }
                 if result.acknowledgeInsertion(at: currentDocument, textRevision: dictation.hostTextRevision) {
                     swipeResult = result
                     return
@@ -1200,9 +1203,7 @@ public struct KeyboardRootView: View {
         guard let current = currentDocument, !current.hasSelection else { return nil }
         // The proxy can still show the text from before our last insertion
         // when the next swipe starts. Require its exact projected result at lift.
-        if let previous = swipeResult, !previous.insertion.isEmpty,
-           previous.document.revision == current.revision,
-           previous.original.sameInsertionPoint(as: current) {
+        if let previous = swipeResult, previous.waitingForInsertion(previous.document, at: current) {
             return previous.document
         }
         return current
@@ -1232,6 +1233,15 @@ public struct KeyboardRootView: View {
                     if ContinuousClock.now > deadline { break }
                     if document.sameInsertionPoint(as: live), result.document.matches(live),
                        result.document.sameInsertionPoint(as: document) {
+                        finishSwipe(points, grid: grid, document: live)
+                        return
+                    }
+                    // The text callback can reach the controller one render
+                    // before the view observes hostRevision. Validate it here too.
+                    var acknowledged = result
+                    if document.sameInsertionPoint(as: live),
+                       acknowledged.acknowledgeInsertion(at: live, textRevision: dictation.hostTextRevision) {
+                        swipeResult = acknowledged
                         finishSwipe(points, grid: grid, document: live)
                         return
                     }
