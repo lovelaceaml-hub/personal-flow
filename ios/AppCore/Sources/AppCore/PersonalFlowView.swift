@@ -158,14 +158,12 @@ private struct HomeIOSTab: View {
                 }
 
                 Section("Setup Checklist") {
-                    StatusRow(title: "Cloud Keys Provisioned", ok: host.config.hasASRKey)
-                    StatusRow(title: "Encrypted Gist Sync", ok: host.config.hasSyncConfig)
+                    StatusRow(title: "Optional dictation keys", ok: host.config.hasASRKey)
                     StatusRow(title: "Microphone Access", ok: host.microphone == .granted)
                     StatusRow(title: "Shared App Group", ok: host.appGroup.isUsable)
                 }
             }
             .navigationTitle("Personal Flow")
-            .refreshable { await host.syncNow() }
         }
     }
 }
@@ -262,7 +260,6 @@ private struct NotesIOSTab: View {
                     }
                 }
             }
-            .refreshable { await host.syncNow() }
         }
     }
 }
@@ -334,7 +331,6 @@ private struct HistoryIOSTab: View {
             }
             .searchable(text: $query)
             .navigationTitle("History")
-            .refreshable { await host.syncNow() }
             .sheet(item: $teachTarget) { item in
                 NavigationStack {
                     Form {
@@ -490,7 +486,6 @@ private struct LibraryIOSTab: View {
             }
             .navigationTitle("Library")
             .librarySaveAlert($saveFailed)
-            .refreshable { await host.syncNow() }
         }
     }
 }
@@ -499,7 +494,6 @@ private struct LibraryIOSTab: View {
 
 private struct SettingsIOSTab: View {
     @Bindable var host: SessionHost
-    @State private var showScanner = false
     @State private var openAIKey = ""
     @State private var anthropicKey = ""
     @State private var groqKey = ""
@@ -539,15 +533,12 @@ private struct SettingsIOSTab: View {
                     }
                 }
 
-                Section("Quick Setup from Mac") {
-                    Button {
-                        showScanner = true
-                    } label: {
-                        Label("Scan Mac Setup QR Code", systemImage: "qrcode.viewfinder")
-                    }
+                Section("Personal setup") {
+                    Text("Swipe typing and emoji work offline. You can leave all keys blank.")
+                    Text("For dictation, enter only your own provider key. Your provider may charge for audio or text processing.")
                 }
 
-                Section("API Keys (Shared Keychain)") {
+                Section("Optional dictation keys") {
                     SecureField("OpenAI API Key", text: $openAIKey)
                     SecureField("Anthropic API Key (Haiku 5.5)", text: $anthropicKey)
                     SecureField("Groq API Key (Optional Turbo)", text: $groqKey)
@@ -570,18 +561,6 @@ private struct SettingsIOSTab: View {
                     ))
                 }
 
-                Section("Encrypted Gist Sync") {
-                    HStack {
-                        Text("Last synced")
-                        Spacer()
-                        Text(host.lastSyncAt).foregroundStyle(.secondary)
-                    }
-                    Button(host.isSyncing ? "Syncing…" : "Sync Now") {
-                        Task { await host.syncNow() }
-                    }
-                    .disabled(!host.config.hasSyncConfig || host.isSyncing)
-                }
-
                 Section("Flow Session") {
                     Picker("Idle Timeout", selection: $host.idleTimeoutMinutes) {
                         Text("15 minutes").tag(15)
@@ -597,23 +576,6 @@ private struct SettingsIOSTab: View {
                 anthropicKey = host.config.anthropicKey
                 groqKey = host.config.groqKey
                 deepgramKey = host.config.deepgramKey
-            }
-            .sheet(isPresented: $showScanner) {
-                QRScannerView(
-                    onScanned: { code in
-                        showScanner = false
-                        do {
-                            try host.applyQRCode(code)
-                            openAIKey = host.config.openAIKey
-                            anthropicKey = host.config.anthropicKey
-                            groqKey = host.config.groqKey
-                            deepgramKey = host.config.deepgramKey
-                        } catch {
-                            // Handled gracefully
-                        }
-                    },
-                    onCancel: { showScanner = false }
-                )
             }
         }
     }

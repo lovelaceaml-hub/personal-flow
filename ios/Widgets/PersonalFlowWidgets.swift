@@ -32,7 +32,7 @@ struct FlowLiveActivityWidget: Widget {
 
                 Spacer()
 
-                Link(destination: URL(string: "personalflow://quick-note")!) {
+                Link(destination: URL(string: "pff13dffad81c8://quick-note")!) {
                     Image(systemName: "note.text.badge.plus")
                         .font(.callout.weight(.semibold))
                         .padding(8)
@@ -40,7 +40,7 @@ struct FlowLiveActivityWidget: Widget {
                         .foregroundStyle(.white)
                 }
 
-                Link(destination: URL(string: "personalflow://stop-flow")!) {
+                Link(destination: URL(string: "pff13dffad81c8://stop-flow")!) {
                     Text("Stop")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 12)
@@ -75,9 +75,9 @@ struct FlowLiveActivityWidget: Widget {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Link("Quick Note", destination: URL(string: "personalflow://quick-note")!)
+                        Link("Quick Note", destination: URL(string: "pff13dffad81c8://quick-note")!)
                             .font(.caption.weight(.semibold))
-                        Link("Stop Flow", destination: URL(string: "personalflow://stop-flow")!)
+                        Link("Stop Flow", destination: URL(string: "pff13dffad81c8://stop-flow")!)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.red)
                     }
@@ -114,7 +114,7 @@ struct StartFlowControlIntent: AppIntent {
 
 struct StartFlowControlWidget: ControlWidget {
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "com.anthony.personalflow.control.start") {
+        StaticControlConfiguration(kind: "app.personalflow.pff13dffad81c8.control.start") {
             ControlWidgetButton(action: StartFlowControlIntent()) {
                 Label("Personal Flow", systemImage: "waveform")
             }

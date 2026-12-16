@@ -114,9 +114,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// Opens Personal Flow from the keyboard. The shared application object is off limits
     /// (unavailable in extensions) and `extensionContext.open` returns false for them, so
     /// this walks the responder chain to the host application object, the route iOS
-    /// keyboards use to open their own app. Only our own `personalflow://` URLs go out.
+    /// keyboards use to open their own app. Only our own `pff13dffad81c8://` URLs go out.
     private func openContainingApp(_ url: URL) {
-        guard url.scheme == "personalflow" else { return }
+        guard url.scheme == "pff13dffad81c8" else { return }
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
         while let current = responder {

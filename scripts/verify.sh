@@ -140,9 +140,9 @@ verify_simulator() {
   fi
   touch "$LOG_DIR/sim-start" || return
   perl -e 'alarm 40; exec @ARGV' xcrun simctl launch --terminate-running-process "$SIMULATOR" \
-    com.anthony.personalflow -pfWebMicSelfTest ||
+    app.personalflow.pff13dffad81c8 -pfWebMicSelfTest ||
     { echo "Simulator app launch failed."; return 1; }
-  data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
+  data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" app.personalflow.pff13dffad81c8 data)" || return
   report="$data/Documents/webmic-selftest.json"
 
   local deadline=$((SECONDS + 80))

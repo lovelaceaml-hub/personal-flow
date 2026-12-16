@@ -3,8 +3,8 @@ import AppIntents
 import Foundation
 
 public extension Notification.Name {
-    static let personalFlowStartSession = Notification.Name("com.anthony.personalflow.intent.startSession")
-    static let personalFlowStartQuickNote = Notification.Name("com.anthony.personalflow.intent.startQuickNote")
+    static let personalFlowStartSession = Notification.Name("app.personalflow.pff13dffad81c8.intent.startSession")
+    static let personalFlowStartQuickNote = Notification.Name("app.personalflow.pff13dffad81c8.intent.startQuickNote")
 }
 
 public struct StartFlowSessionIntent: AppIntent {

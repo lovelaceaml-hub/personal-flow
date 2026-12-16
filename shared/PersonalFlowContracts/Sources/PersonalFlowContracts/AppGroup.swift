@@ -2,7 +2,7 @@ import Foundation
 
 /// Shared storage for the iPhone app and keyboard extension.
 public enum AppGroup {
-    public static let identifier = "group.com.anthony.personalflow"
+    public static let identifier = "group.app.personalflow.pff13dffad81c8"
 
     /// `nil` when the App Group is unavailable — which on a free Apple Developer team is
     /// a real, expected possibility (Phase 0B hard gate). Callers must surface

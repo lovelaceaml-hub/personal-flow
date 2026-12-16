@@ -20,9 +20,6 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<!-- Phase 3B: the keyboard records on its own now, so the purpose string has to be in
-	     the EXTENSION's Info.plist. The container app's copy does not cover it — a binary
-	     that asks for the microphone without one of these is terminated, not denied. -->
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Personal Flow records your voice while you dictate. The audio is sent to the speech service that transcribes it (Deepgram, or OpenAI or Groq as fallbacks).</string>
 	<key>NSExtension</key>
@@ -35,9 +32,6 @@
 			<false/>
 			<key>PrimaryLanguage</key>
 			<string>en-US</string>
-			<!-- Full Access. Required for the App Group: without it the keyboard cannot
-			     reach the shared container at all, so dictation is impossible. The UI says
-			     so plainly rather than failing silently. -->
 			<key>RequestsOpenAccess</key>
 			<true/>
 		</dict>
@@ -46,5 +40,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
 	</dict>
+	<key>AppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 </dict>
 </plist>

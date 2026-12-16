@@ -24,18 +24,16 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Personal Flow records your voice so it can be transcribed and cleaned up for you.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Personal Flow uses the camera once to scan the setup QR code from your Mac.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.anthony.personalflow.url</string>
+			<string>app.personalflow.pff13dffad81c8.url</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>personalflow</string>
+				<string>pff13dffad81c8</string>
 			</array>
 		</dict>
 	</array>
@@ -56,5 +54,7 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>AppIdentifierPrefix</key>
+	<string>$(AppIdentifierPrefix)</string>
 </dict>
 </plist>

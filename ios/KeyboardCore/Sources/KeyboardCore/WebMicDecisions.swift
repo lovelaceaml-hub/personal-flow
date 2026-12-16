@@ -16,7 +16,7 @@ enum WebMicDecisions {
     }
 
     /// Seconds of speech in a recording, from the RMS of each 100 ms chunk, judged against the
-    /// room's own noise floor rather than one fixed level. On Anthony's iPhone the mic runs quiet
+    /// room's own noise floor rather than one fixed level. On some iPhones the mic runs quiet
     /// (speech peaks near 0.05), so the old fixed 0.01 floor counted 2.5 s of a 72 s reading as
     /// speech and could throw a short, quiet sentence away as silence.
     ///

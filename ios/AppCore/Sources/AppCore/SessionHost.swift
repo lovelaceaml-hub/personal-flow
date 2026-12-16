@@ -35,7 +35,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private(set) var isSyncing = false
     private(set) var profileExpiresAt: Date?
     private(set) var playingHistoryID: String?
-    /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
+    /// The app's visible tab. `pff13dffad81c8://settings` (the keyboard's gear key) sets it.
     var selectedTab: AppTab = .home
     var idleTimeoutMinutes: Int = 60 {
         didSet { try? database.setSettings(["ios_idle_timeout_minutes": "\(idleTimeoutMinutes)"]) }
@@ -174,7 +174,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     public func handleIncomingURL(_ url: URL) {
-        guard url.scheme == "personalflow" else { return }
+        guard url.scheme == "pff13dffad81c8" else { return }
         switch url.host {
         case "start-flow":
             Task { await startFlowSession() }
@@ -441,16 +441,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     // MARK: - Sync & Keychain Actions
-
-    func applyQRCode(_ qrString: String) throws {
-        let payload = try QRProvisioningPayload.decode(from: qrString)
-        let current = try vault.loadConfigOrThrow()
-        let next = payload.applying(to: current)
-        try vault.saveConfig(next)
-        reloadAll()
-        statusMessage = "Provisioned from Mac! Syncing your library…"
-        Task { await syncNow() }
-    }
 
     func saveConfig(_ newConfig: CloudConfig) {
         do {

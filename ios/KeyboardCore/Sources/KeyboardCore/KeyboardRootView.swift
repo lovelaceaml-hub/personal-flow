@@ -467,7 +467,7 @@ public struct KeyboardRootView: View {
                     .lineLimit(2)
                 Spacer()
                 if blocker == .notProvisioned {
-                    Link("Open App", destination: URL(string: "personalflow://setup")!)
+                    Link("Open App", destination: URL(string: "pff13dffad81c8://setup")!)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
@@ -810,7 +810,7 @@ public struct KeyboardRootView: View {
                         Divider()
                         Toggle("Double-space period", isOn: $doubleSpacePeriod).frame(minHeight: 44)
                         Divider()
-                        Link("Open App Settings", destination: URL(string: "personalflow://settings")!)
+                        Link("Open App Settings", destination: URL(string: "pff13dffad81c8://settings")!)
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     }
                     .padding(.horizontal, 14)

@@ -301,9 +301,9 @@ public struct SystemKeychainBackend: KeychainBackend {
 
 /// Thread-safe Keychain vault for Personal Flow cloud keys and sync secrets.
 public final class KeychainVault: @unchecked Sendable {
-    public static let defaultService = "com.anthony.personalflow.cloud"
+    public static let defaultService = "app.personalflow.pff13dffad81c8.cloud"
     public static let defaultAccount = "cloud-config-v1"
-    public static let iOSSharedGroupSuffix = "com.anthony.personalflow.shared"
+    public static let iOSSharedGroupSuffix = "app.personalflow.pff13dffad81c8.shared"
 
     private let backend: KeychainBackend
     private let service: String
@@ -331,13 +331,13 @@ public final class KeychainVault: @unchecked Sendable {
 
     public static func resolveDefaultAccessGroup() -> String? {
         #if os(iOS)
-        if let prefix = Bundle.main.infoDictionary?["AppIdentifierPrefix"] as? String, !prefix.isEmpty {
+        if let prefix = Bundle.main.infoDictionary?["AppIdentifierPrefix"] as? String, prefix.hasSuffix("."), !prefix.contains("$") {
             return "\(prefix)\(iOSSharedGroupSuffix)"
         }
-        if let seed = Bundle.main.infoDictionary?["TeamIdentifierPrefix"] as? String, !seed.isEmpty {
+        if let seed = Bundle.main.infoDictionary?["TeamIdentifierPrefix"] as? String, seed.hasSuffix("."), !seed.contains("$") {
             return "\(seed)\(iOSSharedGroupSuffix)"
         }
-        return "U68DJQ225F.\(iOSSharedGroupSuffix)"
+        return nil
         #else
         return nil
         #endif

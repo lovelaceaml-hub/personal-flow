@@ -236,16 +236,16 @@ struct V2EngineTests {
     @Test("Snippets shield from LLM, expand verbatim, and do not cascade")
     func snippetsShieldingAndSafety() {
         let snippets = [
-            SnippetEntry(trigger: "insert my email", expansion: "alovelace144@gmail.com"),
+            SnippetEntry(trigger: "insert my email", expansion: "private@example.org"),
             SnippetEntry(trigger: "price line", expansion: #"Total: $5 \ per unit"#),
             SnippetEntry(trigger: "alpha", expansion: "beta"),
             SnippetEntry(trigger: "beta", expansion: "gamma"),
         ]
         let shielded = TextPipeline.shieldSnippets("Send to INSERT MY EMAIL and price line.", snippets: snippets)
         #expect(shielded.text.contains("[[PF_SNIP_0]]"))
-        #expect(!shielded.text.contains("alovelace144@gmail.com"))
+        #expect(!shielded.text.contains("private@example.org"))
         let restored = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
-        #expect(restored == #"Send to alovelace144@gmail.com and Total: $5 \ per unit."#)
+        #expect(restored == #"Send to private@example.org and Total: $5 \ per unit."#)
         #expect(TextPipeline.applySnippets("alpha", snippets: snippets) == "beta")
     }
 

@@ -4,12 +4,12 @@
 <dict>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.com.anthony.personalflow</string>
+		<string>group.app.personalflow.pff13dffad81c8</string>
 	</array>
 	<!-- The app and keyboard share provider credentials through this access group. -->
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)com.anthony.personalflow.shared</string>
+		<string>$(AppIdentifierPrefix)app.personalflow.pff13dffad81c8.shared</string>
 	</array>
 </dict>
 </plist>
