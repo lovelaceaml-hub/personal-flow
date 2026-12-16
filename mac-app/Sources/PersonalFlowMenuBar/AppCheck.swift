@@ -45,9 +45,22 @@ enum AppCheck: String {
               QuickNote.matching("notebook revised", in: model.notes).first == saved else {
             throw Failure.storage
         }
+        var inProgress = saved
+        inProgress.body = "Unsaved text stays in the editor"
+        model.noteDrafts[saved.id] = .init(original: saved, edited: inProgress)
+        guard model.toggleNotePin(saved) == .saved,
+              let rebased = model.noteDrafts[saved.id], rebased.edited.pinned,
+              rebased.edited.body == inProgress.body,
+              model.commitNote(rebased) == .saved,
+              model.notes.first?.pinned == true,
+              model.notes.first?.body == inProgress.body else { throw Failure.storage }
+        guard let pinned = model.notes.first, model.toggleNotePin(pinned) == .saved,
+              let unpinned = model.notes.first, !unpinned.pinned else {
+            throw Failure.storage
+        }
         hub.show()
         defer { hub.window?.close() }
-        guard model.history.count == 1, model.notes.first?.body == note.body, let term = model.vocabulary.first,
+        guard model.history.count == 1, model.notes.first?.body == inProgress.body, let term = model.vocabulary.first,
               let snippet = model.snippets.first else { throw Failure.storage }
 
         for section in HubModel.Section.allCases {
@@ -63,7 +76,7 @@ enum AppCheck: String {
         try db.upsertHistory(HistoryItem(source: .iPhoneKeyboard, state: .delivered, wordCount: 2))
         model.reloadHistory()
         guard !model.isPresented, model.history.count == 1 else { throw Failure.reopen }
-        guard model.commitNote(.init(original: saved, edited: saved), delete: true) == .saved else {
+        guard model.commitNote(.init(original: unpinned, edited: unpinned), delete: true) == .saved else {
             throw Failure.storage
         }
         model.deleteVocabulary(term)
@@ -71,7 +84,7 @@ enum AppCheck: String {
         hub.show()
         guard hub.window?.isVisible == true, model.history.count == 2, model.notes.isEmpty, model.vocabulary.isEmpty,
               model.snippets.isEmpty else { throw Failure.reopen }
-        print("Hub passed editing, persistence, deletion and reopen.")
+        print("Hub passed editing, pin persistence, draft retention, deletion and reopen.")
         try checkPasteboard()
     }
 

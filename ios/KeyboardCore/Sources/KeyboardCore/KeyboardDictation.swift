@@ -122,6 +122,7 @@ public final class KeyboardDictation {
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
+        case previousSwipe, learnOn, learnOff
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?

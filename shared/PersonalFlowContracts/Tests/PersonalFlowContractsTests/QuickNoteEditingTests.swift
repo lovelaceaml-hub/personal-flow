@@ -14,6 +14,40 @@ struct QuickNoteEditingTests {
         #expect(QuickNote.matching("missing", in: notes).isEmpty)
     }
 
+    @Test func pinsPersistSortAndSurviveEditsAndSync() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let device = try FlowDatabase(rootDirectory: root)
+        let syncedDevice = try FlowDatabase(rootDirectory: root)
+        let baseline = Date(timeIntervalSince1970: 1_700_000_000)
+        var recent = QuickNote(title: "Recent", body: "newer", pinned: false)
+        recent.updatedAt = baseline.addingTimeInterval(20)
+        var pinned = QuickNote(title: "Pinned", body: "keep visible", pinned: true)
+        pinned.updatedAt = baseline
+        try device.upsertNote(recent)
+        try device.upsertNote(pinned)
+
+        #expect(device.listNotes().map(\.title) == ["Pinned", "Recent"])
+        var editedPinned = try #require(device.listNotes().first)
+        editedPinned.body = "edited text"
+        editedPinned.updatedAt = baseline.addingTimeInterval(30)
+        #expect(try device.replaceNote(editedPinned, ifUnchanged: pinned))
+        #expect(device.listNotes().first?.pinned == true)
+
+        let synchronized = try #require(syncedDevice.listNotes().first)
+        #expect(synchronized.title == "Pinned")
+        #expect(synchronized.body == "edited text")
+        #expect(synchronized.pinned)
+        #expect(syncedDevice.listNotes().map(\.title) == ["Pinned", "Recent"])
+
+        var unpinned = synchronized
+        unpinned.pinned = false
+        unpinned.updatedAt = baseline.addingTimeInterval(40)
+        try syncedDevice.upsertNote(unpinned)
+        #expect(try !device.replaceNote(pinned, ifUnchanged: editedPinned))
+        #expect(device.listNotes().first?.pinned == false)
+    }
+
     @Test func staleEditorsCannotOverwriteOrResurrectNotes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

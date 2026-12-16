@@ -69,6 +69,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var onBindingsChanged: ((HotkeyBindings) -> Void)?
     var onTogglePause: ((Bool) -> Void)?
     var onRecordQuickNote: (() -> Void)?
+    var canCheckMicrophone: (() -> Bool)?
+    private(set) var checkingMicrophone = false
+
+    func beginMicrophoneCheck() -> Bool {
+        guard canCheckMicrophone?() == true, !checkingMicrophone, audioPlayer?.isPlaying != true else { return false }
+        checkingMicrophone = true
+        return true
+    }
+
+    func endMicrophoneCheck() { checkingMicrophone = false }
 
     init(coordinator: DictationCoordinator) {
         self.coordinator = coordinator
@@ -338,6 +348,38 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    @discardableResult
+    func toggleNotePin(_ note: QuickNote) -> NoteResult {
+        let db = coordinator.database
+        guard let current = db.listNotes().first(where: { $0.id == note.id }) else { return .conflict }
+        guard current == note, noteDrafts[note.id].map({ $0.original == current }) ?? true else {
+            notes = db.listNotes()
+            return .conflict
+        }
+        var pinnedVersion = current
+        pinnedVersion.pinned.toggle()
+        pinnedVersion.updatedAt = Date()
+        do {
+            guard try db.replaceNote(pinnedVersion, ifUnchanged: current) else {
+                notes = db.listNotes()
+                return .conflict
+            }
+            notes = db.listNotes()
+            if let draft = noteDrafts[note.id], let persisted = notes.first(where: { $0.id == note.id }) {
+                var edited = draft.edited
+                edited.pinned = persisted.pinned
+                edited.updatedAt = persisted.updatedAt
+                let rebased = NoteDraft(original: persisted, edited: edited)
+                noteDrafts[note.id] = rebased.edited == rebased.original ? nil : rebased
+            }
+            coordinator.triggerBackgroundSync()
+            return .saved
+        } catch {
+            statusBanner = "Changes could not be saved. Check available storage and try again."
+            return .failed
+        }
+    }
+
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {
         guard !bundleID.isEmpty else { return }
         persist { db in
@@ -358,6 +400,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     // MARK: - Audio Playback
 
     func toggleAudioPlayback(for item: HistoryItem) {
+        guard !checkingMicrophone else { return }
         if playingHistoryID == item.id {
             audioPlayer?.stop()
             playingHistoryID = nil

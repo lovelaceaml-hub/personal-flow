@@ -9,6 +9,7 @@ let package = Package(
         .executable(name: "PersonalFlowMenuBar", targets: ["PersonalFlowMenuBar"])
     ],
     dependencies: [
+        .package(path: "../shared/MicrophoneDiagnostics"),
         .package(path: "../shared/PersonalFlowContracts")
     ],
     targets: [
@@ -19,6 +20,7 @@ let package = Package(
         .executableTarget(
             name: "PersonalFlowMenuBar",
             dependencies: [
+                .product(name: "MicrophoneDiagnostics", package: "MicrophoneDiagnostics"),
                 "PersonalFlowCore",
                 .product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")
             ]

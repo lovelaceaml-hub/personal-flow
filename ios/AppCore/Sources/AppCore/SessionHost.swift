@@ -64,6 +64,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private var releaseMicAfterRecording = false
     private var startingRecording = false
+    private var checkingMicrophone = false
     private var retryingOffline = false
 
     static let maxRecordingSeconds: Double = 1200 // 20 minutes
@@ -102,7 +103,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.isSessionWarm, self.activity == .idle else { return }
+                guard let self, !self.checkingMicrophone, self.isSessionWarm, self.activity == .idle else { return }
                 self.recorder.refreshTapIfRouteChanged()
             }
         }
@@ -130,6 +131,26 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         stats = database.computeStats()
         history = database.listHistory(limit: 250)
         if includeNotes { notes = database.listNotes() }
+    }
+
+    @discardableResult
+    func toggleNotePin(_ current: QuickNote) -> Bool {
+        var note = current
+        note.pinned.toggle()
+        note.updatedAt = Date()
+        do {
+            guard try database.replaceNote(note, ifUnchanged: current) else {
+                notes = database.listNotes()
+                lastError = "This note changed elsewhere. Refresh and try again."
+                return false
+            }
+            notes = database.listNotes()
+            coordinator.triggerBackgroundSync()
+            return true
+        } catch {
+            lastError = "The note could not be updated. Try again."
+            return false
+        }
     }
 
     func reloadAll() {
@@ -170,12 +191,32 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     // MARK: - 1-Hour Warm Flow Session + Live Activity
 
+    func beginMicrophoneCheck() -> Bool {
+        guard !checkingMicrophone, !startingRecording, activity == .idle,
+              activeRequestID == nil, audioPlayer?.isPlaying != true else { return false }
+        checkingMicrophone = true
+        if isSessionWarm { recorder.stopEngine() }
+        return true
+    }
+
+    func endMicrophoneCheck() {
+        guard checkingMicrophone else { return }
+        checkingMicrophone = false
+        microphone = DictationRecorder.microphoneStatus()
+        // Preserve the existing expiry. A six-second test must not start a warm session.
+        if isSessionWarm {
+            if let expiry = sessionExpiresAt, expiry <= Date() { stopFlowSession() }
+            else { recoverWarmEngine() }
+        }
+    }
+
     func startFlowSession() async {
-        guard activity == .idle else { return }
+        guard !checkingMicrophone, activity == .idle else { return }
         lastError = nil
         if microphone != .granted {
             await requestMicrophone()
         }
+        guard !checkingMicrophone, activity == .idle else { return }
         guard microphone == .granted else {
             lastError = "Microphone permission is required."
             return
@@ -202,13 +243,13 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         idleTimer = nil
         isSessionWarm = false
         sessionExpiresAt = nil
-        recorder.stopEngine()
+        if !checkingMicrophone { recorder.stopEngine() }
         Task { await endLiveActivity() }
         statusMessage = nil
     }
 
     private func recoverWarmEngine() {
-        guard isSessionWarm, activity == .idle else { return }
+        guard !checkingMicrophone, isSessionWarm, activity == .idle else { return }
         do {
             try recorder.restartEngineIfNeeded()
         } catch {
@@ -241,7 +282,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     func startInAppRecording(saveToNotes: Bool) async {
         // A second URL or widget action may arrive while permissions or Live Activity start.
-        guard activity == .idle, !startingRecording else { return }
+        guard !checkingMicrophone, activity == .idle, !startingRecording else { return }
         startingRecording = true
         defer { startingRecording = false }
         if !isSessionWarm {
@@ -482,6 +523,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     func toggleAudioPlayback(for item: HistoryItem) {
+        guard !checkingMicrophone else { return }
         if playingHistoryID == item.id {
             audioPlayer?.stop()
             playingHistoryID = nil

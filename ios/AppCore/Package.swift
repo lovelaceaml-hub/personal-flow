@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.iOS(.v26), .macOS(.v14)],
     products: [.library(name: "AppCore", targets: ["AppCore"])],
     dependencies: [
+        .package(path: "../../shared/MicrophoneDiagnostics"),
         .package(path: "../../shared/PersonalFlowContracts"),
         .package(path: "../KeyboardCore")
     ],
@@ -13,6 +14,7 @@ let package = Package(
         .target(
             name: "AppCore",
             dependencies: [
+                .product(name: "MicrophoneDiagnostics", package: "MicrophoneDiagnostics"),
                 .product(name: "PersonalFlowContracts", package: "PersonalFlowContracts"),
                 .product(name: "KeyboardCore", package: "KeyboardCore")
             ]

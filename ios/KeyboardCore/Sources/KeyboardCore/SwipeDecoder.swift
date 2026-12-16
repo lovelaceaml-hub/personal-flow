@@ -2,7 +2,7 @@ import Foundation
 
 /// On-device English swipe matching. Coordinates are measured in key widths and row heights.
 struct SwipeDecoder: Sendable {
-    struct Candidate: Sendable {
+    struct Candidate: Sendable, Equatable {
         let word: String
         let score: Double
     }
@@ -54,6 +54,12 @@ struct SwipeDecoder: Sendable {
 
     init(words: [(String, Double)]) {
         entries = Dictionary(grouping: words.compactMap { Entry(word: $0.0, frequency: $0.1) }, by: \.bucket)
+    }
+
+    /// Limit explicit learning to existing dictionary words without a second index.
+    func containsWord(_ word: String) -> Bool {
+        guard let lookup = Entry(word: word, frequency: 0) else { return false }
+        return entries[lookup.bucket]?.contains { $0.word.lowercased() == word } == true
     }
 
     /// Rebuild when shared vocabulary changes, never in the gesture handler.

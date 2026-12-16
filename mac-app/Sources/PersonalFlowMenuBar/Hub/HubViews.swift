@@ -1,4 +1,5 @@
 import AppKit
+import MicrophoneDiagnostics
 import PersonalFlowContracts
 import PersonalFlowCore
 import SwiftUI
@@ -438,7 +439,15 @@ private struct NotesHubView: View {
                     .padding(.horizontal, 12)
                 List(notes, selection: $selectedNoteID) { note in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(note.title.isEmpty ? "Untitled" : note.title).font(.headline).lineLimit(1)
+                        HStack(spacing: 5) {
+                            if note.pinned {
+                                Image(systemName: "pin.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tint)
+                                    .accessibilityLabel("Pinned")
+                            }
+                            Text(note.title.isEmpty ? "Untitled" : note.title).font(.headline).lineLimit(1)
+                        }
                         Text(note.body).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .tag(note.id)
@@ -503,6 +512,12 @@ private struct NoteEditorDetail: View {
             HStack {
                 Text("Updated \(note.updatedAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                Button {
+                    conflict = model.toggleNotePin(draft.original) == .conflict
+                } label: {
+                    Label(draft.edited.pinned ? "Unpin" : "Pin", systemImage: draft.edited.pinned ? "pin.slash" : "pin")
+                }
+                .accessibilityHint(draft.edited.pinned ? "Moves this note below pinned notes" : "Keeps this note at the top of Quick Notes")
                 Button("Save Changes") {
                     conflict = model.commitNote(draft) == .conflict
                 }
@@ -728,9 +743,16 @@ private struct SettingsHubView: View {
     @State private var githubToken = ""
     @State private var gistID = ""
     @State private var showQRSheet = false
+    @State private var showMicrophoneCheck = false
 
     var body: some View {
         Form {
+            Section("Audio") {
+                Button { showMicrophoneCheck = true } label: {
+                    Label("Microphone check", systemImage: "waveform")
+                }
+            }
+
             Section("Cloud AI Keys (Keychain)") {
                 SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)
                 SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $anthropicKey)
@@ -885,6 +907,15 @@ private struct SettingsHubView: View {
             deepgramKey = model.config.deepgramKey
             githubToken = model.config.githubToken
             gistID = model.config.gistID
+        }
+        .sheet(isPresented: $showMicrophoneCheck) {
+            VStack(alignment: .trailing) {
+                MicrophoneCheckView(begin: model.beginMicrophoneCheck, end: model.endMicrophoneCheck)
+                Button("Done") { showMicrophoneCheck = false }
+                    .keyboardShortcut(.cancelAction)
+                    .padding([.bottom, .trailing], 16)
+            }
+            .frame(width: 420)
         }
         .sheet(isPresented: $showQRSheet) {
             VStack(spacing: 14) {

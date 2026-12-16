@@ -15,6 +15,15 @@ public enum KeyboardSelfTest {
         let config = CloudConfig(openAIKey: "fixture", realtimeStreamingEnabled: false)
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
                                                transport: OfflineTranscript())
+        let defaults = UserDefaults.standard
+        let priorLearning = defaults.object(forKey: "learnSwipeCorrections")
+        let priorPairs = defaults.object(forKey: SwipeLearning.defaultsKey)
+        defaults.set(false, forKey: "learnSwipeCorrections")
+        defaults.removeObject(forKey: SwipeLearning.defaultsKey)
+        defer {
+            defaults.set(priorLearning, forKey: "learnSwipeCorrections")
+            defaults.set(priorPairs, forKey: SwipeLearning.defaultsKey)
+        }
         let target = Field()
         let input = KeyboardDictation(testing: coordinator, target: target)
         let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target))
@@ -174,6 +183,33 @@ public enum KeyboardSelfTest {
         let unchanged = target.field.text
         _ = replaySwipe("hello", in: host.view, beforeLift: { target.moveCursor(by: -1) })
         checks["staleSwipeRejected"] = target.field.text == unchanged
+        checks["noImplicitLearning"] = defaults.object(forKey: SwipeLearning.defaultsKey) == nil
+
+        // Repeat the same word. The previous arrow must correct the first occurrence
+        // while retaining the latest alternatives, including sentence capitalization.
+        target.field.text = ""
+        target.documentRevision += 1
+        input.testAction = .clearTest
+        try? await Task.sleep(for: .milliseconds(150))
+        input.testAction = .learnOn
+        try? await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<2 {
+            _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
+            try? await Task.sleep(for: .milliseconds(75))
+        }
+        let repeated = target.field.text == "Hello hello"
+        input.testAction = .previousSwipe
+        try? await Task.sleep(for: .milliseconds(150))
+        preview("previous")
+        input.testAction = .correctLastSwipe
+        checks["previousSwipe"] = await waitFor { target.field.text == "Help hello" } && repeated
+        input.testAction = .learnOff
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .correctLastSwipe
+        checks["twoCorrections"] = await waitFor { target.field.text == "Help help" }
+        let learned = SwipeLearning.loadLocal().corrections
+        checks["learnCorrection"] = learned.count == 1 && learned.first?.mistaken == "hello"
+            && learned.first?.intended == "help" && learned.first?.count == 1
         target.field.text = ""
         target.documentRevision += 1
         input.testAction = .clearTest

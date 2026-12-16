@@ -99,6 +99,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.hotkeys.isPaused = paused
             self?.refreshStatusIcon()
         }
+        hubModel.canCheckMicrophone = { [weak self] in
+            guard let self else { return false }
+            return !self.machine.isBusy && !self.commandMachine.isBusy && !self.recorder.isRecording
+        }
         hubModel.onRecordQuickNote = { [weak self] in
             self?.startQuickNoteDictation()
         }
@@ -164,6 +168,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Input
 
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
+        guard !hubModel.checkingMicrophone else { return }
         switch action {
         case .dictateDown:
             soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
@@ -249,7 +254,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startQuickNoteDictation() {
-        guard !machine.isBusy, !commandMachine.isBusy else { return }
+        guard !hubModel.checkingMicrophone, !machine.isBusy, !commandMachine.isBusy else { return }
         captureSaveToNotes = true
         send(.quickNoteRequested(at: now()))
     }

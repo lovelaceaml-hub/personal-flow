@@ -78,6 +78,10 @@ public struct KeyboardRootView: View {
     @AppStorage("autoCapitalize") private var autoCapitalize = true
     @AppStorage("doubleSpacePeriod") private var doubleSpacePeriod = true
     @State private var swipeResult: SwipeResult?
+    @AppStorage("learnSwipeCorrections") private var learnSwipeCorrections = false
+    @State private var swipeLearning = SwipeLearning.loadLocal()
+    @State private var reviewingLearning = false
+    @State private var confirmClearing = false
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
     private weak var target: (any KeyboardTextTarget)?
@@ -178,8 +182,7 @@ public struct KeyboardRootView: View {
         }
         .onChange(of: swipeTypingEnabled) { _, enabled in
             if swipeResult?.insertion.isEmpty == true { swipeResult = nil }
-            swipeResult?.choices = []
-            swipeResult?.missed = false
+            swipeResult?.dismissChoices()
             dictation.refreshSwipeWords(enabled: enabled)
             if enabled {
                 Task.detached(priority: .utility) { _ = SwipeDecoder.english }
@@ -237,6 +240,9 @@ public struct KeyboardRootView: View {
             case .autoSwipe: autoInsertSwipe = true
             case .acceptFirstSwipe:
                 if let first = swipeResult?.choices.first { chooseSwipeWord(first) }
+            case .previousSwipe: swipeResult?.switchWord()
+            case .learnOn: learnSwipeCorrections = true
+            case .learnOff: learnSwipeCorrections = false
             case .correctLastSwipe:
                 if let choice = swipeResult?.choices.first(where: { $0.lowercased() == "help" }) {
                     chooseSwipeWord(choice)
@@ -284,12 +290,36 @@ public struct KeyboardRootView: View {
                 if dictation.blocker == nil { dictationButton }
             }
             .padding(.horizontal, 4)
-        } else if let result = swipeResult, !result.choices.isEmpty, canUseSwipeResults {
+        } else if let result = swipeResult, result.showsChoices, canUseSwipeResults {
             HStack(spacing: 0) {
                 keyboardSettings
+                if let earlier = result.previousWord, !result.insertion.isEmpty {
+                    Button {
+                        guard result.document == swipeResult?.document else { return }
+                        swipeResult?.switchWord()
+                    } label: {
+                        if result.reviewingPrevious {
+                            HStack(spacing: 3) {
+                                Text(earlier).lineLimit(1).truncationMode(.tail)
+                                Image(systemName: "chevron.right").font(.caption.bold())
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minWidth: 44, maxWidth: 84, minHeight: 44)
+                        } else {
+                            Image(systemName: "chevron.left")
+                                .font(.subheadline.bold()).frame(width: 44, height: 44)
+                        }
+                    }
+                    .accessibilityLabel(result.reviewingPrevious ? "Return to latest word" : "Correct previous word, \(earlier)")
+                    .accessibilityHint(result.reviewingPrevious ? "Shows the latest swipe choices" : "Shows alternatives for \(earlier)")
+                    suggestionDivider
+                }
+                if result.choices.isEmpty { suggestionChips(limit: 2) }
                 ForEach(result.choices, id: \.self) { word in
                     if word != result.choices.first { suggestionDivider }
                     Button {
+                        guard result.document == swipeResult?.document,
+                              result.reviewingPrevious == swipeResult?.reviewingPrevious else { return }
                         chooseSwipeWord(word)
                     } label: {
                         Text(word)
@@ -300,14 +330,15 @@ public struct KeyboardRootView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(result.insertion.isEmpty ? "Inserts this word" : "Replaces the last swipe word")
+                    .accessibilityHint(result.reviewingPrevious ? "Replaces the previous word" :
+                        (result.insertion.isEmpty ? "Inserts this word" : "Replaces the last swipe word"))
                 }
-                if let first = matches.first {
+                if let first = matches.first, !result.reviewingPrevious {
                     suggestionDivider
                     emojiChip(first, document: result.document)
                 }
                 Button {
-                    swipeResult?.choices = []
+                    swipeResult?.dismissChoices()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.semibold))
@@ -466,6 +497,67 @@ public struct KeyboardRootView: View {
         .accessibilityLabel("Keyboard settings")
     }
 
+    private var learningSettings: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Toggle("Learn swipe corrections", isOn: $learnSwipeCorrections)
+                .frame(minHeight: 44)
+            Text("Saves up to 64 word pairs you correct on this iPhone. Turn off to pause learning and stop using saved pairs.")
+                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
+            if !swipeLearning.corrections.isEmpty {
+                Divider()
+                Button {
+                    reviewingLearning.toggle()
+                    confirmClearing = false
+                } label: {
+                    HStack {
+                        Text("Review corrections (\(swipeLearning.corrections.count))")
+                        Spacer()
+                        Image(systemName: reviewingLearning ? "chevron.up" : "chevron.down")
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                if reviewingLearning {
+                    LazyVStack(spacing: 0) {
+                        ForEach(swipeLearning.corrections.reversed()) { record in
+                            Divider()
+                            HStack {
+                                Text(record.mistaken).foregroundStyle(.secondary)
+                                Image(systemName: "arrow.right").font(.caption)
+                                Text(record.intended).fontWeight(.medium)
+                                Spacer()
+                                Button {
+                                    swipeLearning.forget(record.intended, replacing: record.mistaken)
+                                    swipeLearning.saveLocal()
+                                    confirmClearing = false
+                                    if swipeLearning.corrections.isEmpty { reviewingLearning = false }
+                                } label: {
+                                    Image(systemName: "trash").frame(width: 44, height: 44)
+                                }
+                                .accessibilityLabel("Forget \(record.mistaken) to \(record.intended)")
+                            }
+                            .font(.subheadline)
+                        }
+                    }
+                    Divider()
+                    HStack {
+                        if confirmClearing {
+                            Button("Cancel") { confirmClearing = false }
+                            Spacer()
+                            Button("Confirm clear", role: .destructive) {
+                                swipeLearning.clear()
+                                reviewingLearning = false
+                                confirmClearing = false
+                            }
+                        } else {
+                            Button("Clear all corrections", role: .destructive) { confirmClearing = true }
+                        }
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+        }
+    }
+
     private var settingsPanel: some View {
         VStack(spacing: 0) {
             HStack {
@@ -517,6 +609,8 @@ public struct KeyboardRootView: View {
                             Divider()
                             Toggle("Delete swipe by word", isOn: $deleteSwipeWord).frame(minHeight: 44)
                         }
+                        Divider()
+                        learningSettings
                     }
                     .padding(.horizontal, 14)
                     .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 15))
@@ -771,13 +865,14 @@ public struct KeyboardRootView: View {
     // MARK: - Typing Actions
 
     private func switchPlane(to nextPlane: KeyboardPlane) {
-        swipeResult?.choices = []
-        swipeResult?.missed = false
+        swipeResult?.dismissChoices()
         plane = nextPlane
         if nextPlane == .letters, swipeResult == nil { refreshAfterEdit() }
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        reviewingLearning = false
+        confirmClearing = false
         stopBackspaceRepeat()
         lastSpace = nil
         showingSettings = visible
@@ -1066,16 +1161,6 @@ public struct KeyboardRootView: View {
 
     // MARK: - Swipe Typing
 
-    private struct SwipeResult {
-        var document: KeyboardDocument
-        let original: KeyboardDocument
-        var choices: [String]
-        var insertion: String
-        var missed = false
-
-        var expectsSpace: Bool { insertion.last?.isLetter == true }
-    }
-
     private var canUseSwipeResults: Bool {
         switch dictation.phase {
         case .warmIdle, .failed: return true
@@ -1103,7 +1188,7 @@ public struct KeyboardRootView: View {
     }
 
     private func finishSwipe(_ points: [CGPoint], grid: KeyboardGrid, document: KeyboardDocument) {
-        guard canUseSwipeResults, target?.allowsSwipeTyping == true,
+        guard canUseSwipeResults, swipeTypingEnabled, target?.allowsSwipeTyping == true,
               let current = currentDocument, document.sameInsertionPoint(as: current) else { return }
         func normalize(_ point: CGPoint) -> CGPoint {
             CGPoint(x: point.x / grid.pitch.width, y: point.y / grid.pitch.height)
@@ -1115,10 +1200,11 @@ public struct KeyboardRootView: View {
         let context = predictWords ? KeyboardPredictions.nextWords(
             before: current.before + (followsSwipe ? " " : ""), capitalized: false, locked: false
         ) : []
-        let candidates = SwipeDecoder.english.candidates(
+        let rawCandidates = SwipeDecoder.english.candidates(
             for: points.map(normalize), centers: centers, personal: dictation.personalDecoder,
             context: context
         )
+        let candidates = swipeLearning.rerank(rawCandidates, enabled: learnSwipeCorrections)
         guard !candidates.isEmpty else {
             // Clear stale alternatives, but retain the last inserted word for
             // spacing and correction if the user retries the unrecognized path.
@@ -1126,8 +1212,7 @@ public struct KeyboardRootView: View {
                 previous.missed = true
                 swipeResult = previous
             } else {
-                swipeResult = SwipeResult(document: current, original: current,
-                                          choices: [], insertion: "", missed: true)
+                swipeResult = SwipeResult(document: current, choices: [], missed: true)
             }
             return
         }
@@ -1140,38 +1225,41 @@ public struct KeyboardRootView: View {
             return item.word
         }
         suggestions = nil
-        var result = SwipeResult(document: current, original: current, choices: words, insertion: "")
-        if autoInsertSwipe, let first = words.first {
-            result.choices.removeFirst()
-            insertSwipeWord(first, result: &result)
+        var result = SwipeResult(document: current, choices: words, preceding: swipeResult,
+                                 beforeCursor: current.before)
+        if autoInsertSwipe, let first = words.first,
+           let edit = result.select(first, at: current, beforeCursor: current.before) {
+            applySwipe(edit, to: &result)
         }
         swipeResult = result
     }
 
     private func chooseSwipeWord(_ word: String) {
-        guard var result = swipeResult, let current = currentDocument,
-              result.document.matches(current), result.choices.contains(word),
-              result.insertion.isEmpty || target?.textBeforeCursor?.hasSuffix(result.insertion) == true else {
+        guard canUseSwipeResults, swipeTypingEnabled, let target, target.allowsSwipeTyping,
+              var result = swipeResult, let current = currentDocument,
+              let edit = result.select(word, at: current, beforeCursor: target.textBeforeCursor) else {
             swipeResult = nil
             return
         }
-        for _ in result.insertion { target?.deleteBackward() }
-        result.choices = []
-        insertSwipeWord(word, result: &result)
+        applySwipe(edit, to: &result)
         swipeResult = result
+        if learnSwipeCorrections, let prior = edit.replacing {
+            swipeLearning.rememberCorrection(word, replacing: prior,
+                                             isEnglishWord: SwipeDecoder.english.containsWord)
+            swipeLearning.saveLocal()
+        }
     }
 
-    private func insertSwipeWord(_ word: String, result: inout SwipeResult) {
+    private func applySwipe(_ edit: SwipeResult.Edit, to result: inout SwipeResult) {
         guard let target else { return }
-        let insertion = TypingBehavior.smartInsertionText(word, before: result.original.before,
-                                                          after: result.original.after)
         clearUndo()
+        spaceAfterEmoji = nil
         target.playClick()
-        target.insertText(insertion)
-        result.insertion = insertion
-        result.document = result.original.afterInserting(insertion, revision: target.documentRevision)
+        for _ in edit.remove { target.deleteBackward() }
+        target.insertText(edit.insert)
+        result.didInsert(revision: target.documentRevision)
         shift.consumedByCharacter()
-        recomputeAutomaticShift()
+        recomputeAutomaticShift(before: result.document.before)
         offerNextWord(after: result)
     }
 

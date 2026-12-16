@@ -1,5 +1,6 @@
 #if os(iOS)
 import PersonalFlowContracts
+import MicrophoneDiagnostics
 import SwiftUI
 import UIKit
 
@@ -211,8 +212,16 @@ private struct NotesIOSTab: View {
                 } else {
                     ForEach(matches) { note in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(note.title.isEmpty ? "Voice Note" : note.title)
-                                .font(.headline)
+                            HStack(spacing: 6) {
+                                if note.pinned {
+                                    Image(systemName: "pin.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.tint)
+                                        .accessibilityLabel("Pinned")
+                                }
+                                Text(note.title.isEmpty ? "Voice Note" : note.title)
+                                    .font(.headline)
+                            }
                             Text(note.body)
                                 .font(.body)
                                 .foregroundStyle(.secondary)
@@ -221,11 +230,22 @@ private struct NotesIOSTab: View {
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                                 Spacer()
-                                Button("Copy") {
+                                Button {
                                     UIPasteboard.general.string = note.body
+                                } label: {
+                                    Text("Copy").frame(minWidth: 44, minHeight: 44)
                                 }
-                                .font(.caption)
+                                .font(.subheadline)
+                                Button {
+                                    host.toggleNotePin(note)
+                                } label: {
+                                    Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin")
+                                        .frame(minWidth: 44, minHeight: 44)
+                                }
+                                .font(.subheadline)
+                                .accessibilityHint(note.pinned ? "Moves this note below pinned notes" : "Keeps this note at the top of Quick Notes")
                             }
+                            .buttonStyle(.borderless)
                         }
                         .padding(.vertical, 4)
                     }
@@ -505,6 +525,18 @@ private struct SettingsIOSTab: View {
                     Text("Keyboard")
                 } footer: {
                     Text("Switch to Personal Flow with the globe key. Slide across the letters of a word and lift to try Swipe to Type.")
+                }
+
+                Section("Audio") {
+                    NavigationLink {
+                        ScrollView {
+                            MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck)
+                        }
+                        .navigationTitle("Audio")
+                        .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        Label("Microphone check", systemImage: "waveform")
+                    }
                 }
 
                 Section("Quick Setup from Mac") {
