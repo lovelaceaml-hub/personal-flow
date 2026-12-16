@@ -10,7 +10,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var commandMachine = CommandStateMachine()
     private let store = RecordingStore.default()
     private let database: FlowDatabase
-    private let vault = KeychainVault()
+    private let vault = KeychainVault(service: "com.anthony.personalflow.cloud")
     private let coordinator: DictationCoordinator
     private let recorder = AudioRecorder()
     private let hotkeys: HotkeyManager

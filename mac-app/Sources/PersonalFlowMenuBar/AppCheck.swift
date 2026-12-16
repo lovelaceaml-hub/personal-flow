@@ -112,7 +112,7 @@ enum AppCheck: String {
 
     // Only this explicit mode sends synthetic audio to the user's configured providers.
     private func checkDictation(_ db: FlowDatabase) async throws {
-        var config = try KeychainVault().loadConfigOrThrow()
+        var config = try KeychainVault(service: "com.anthony.personalflow.cloud").loadConfigOrThrow()
         config.githubToken = ""
         config.gistID = ""
         config.gistAESKeyBase64 = ""

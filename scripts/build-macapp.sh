@@ -39,6 +39,11 @@ fi
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 install -m 755 "$BINARY" "$STAGE/Contents/MacOS/$APP_NAME"
 
+mkdir -p "$STAGE/Contents/Resources/FamilyCloud"
+for file in deploy.py worker.mjs wrangler.toml; do
+  install -m 644 "$ROOT/family/worker/$file" "$STAGE/Contents/Resources/FamilyCloud/$file"
+done
+
 cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -50,7 +55,7 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>2.1</string>
-  <key>CFBundleVersion</key><string>9</string>
+  <key>CFBundleVersion</key><string>10</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Personal Flow records your voice while you hold the dictation key so it can be transcribed and cleaned up for you.</string>

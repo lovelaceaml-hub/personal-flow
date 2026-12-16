@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     stub=home/'xcrun'
     stub.write_text('#!/bin/sh\ncase " $* " in *" --device owner "*) exit 99;; esac\nprintf "%s" "$APPS"\n')
     stub.chmod(0o700)
-    def check(ids,expected,previous=None,mode='--force',version="19"):
+    def check(ids,expected,previous=None,mode='--force',version="18"):
         devices=[dict(identifier=i,hardwareProperties=dict(marketingName='iPhone',reality='physical'),
                       connectionProperties=dict(pairingState='paired',tunnelState='available')) for i in ids]
         dev=home/'devices.json'

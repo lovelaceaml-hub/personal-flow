@@ -753,6 +753,8 @@ private struct SettingsHubView: View {
                 }
             }
 
+            FamilyCloudPanel(config: model.config)
+
             Section("Cloud AI Keys (Keychain)") {
                 SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)
                 SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $anthropicKey)
