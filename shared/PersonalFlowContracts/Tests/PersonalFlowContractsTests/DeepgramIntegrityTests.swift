@@ -136,3 +136,31 @@ struct DeepgramIntegrityTests {
         #expect(result.text == "hello world")
     }
 }
+
+/// Remembers the request the streamer opens, so a test can read its URL.
+private final class RequestRecordingFactory: RealtimeWebSocketFactory, @unchecked Sendable {
+    private let lock = NSLock()
+    private var requests: [URLRequest] = []
+    let conn: ScriptedConnection
+    init(conn: ScriptedConnection) { self.conn = conn }
+    var first: URLRequest? { lock.lock(); defer { lock.unlock() }; return requests.first }
+    func connect(request: URLRequest) -> any RealtimeWebSocketConnection {
+        lock.lock(); requests.append(request); lock.unlock()
+        return conn
+    }
+}
+
+@Suite("Deepgram privacy")
+struct DeepgramPrivacyTests {
+    @Test("Every live stream opts out of Deepgram's Model Improvement Program")
+    func streamURLCarriesMipOptOut() async throws {
+        let factory = RequestRecordingFactory(conn: ScriptedConnection(inbox: [], sendsMetadata: false))
+        let streamer = DeepgramRealtimeStreamer(apiKey: "test-key", vocabularyHint: "Ahnsahnghong", factory: factory)
+        await streamer.start()
+        let url = try #require(factory.first?.url)
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(url.host == "api.deepgram.com")
+        #expect(items.filter { $0.name == "mip_opt_out" }.map(\.value) == ["true"])
+        streamer.cancel()
+    }
+}

@@ -54,5 +54,7 @@ The gear at the upper left opens **Keyboard settings**. The top row suggests wor
 ## Cross-Device Sync & Privacy
 
 - Dictionary words, Snippets, Tones, App Mappings, Saved Transforms, Quick Notes, and your latest 200 History items sync through your private Secret GitHub Gist, encrypted with AES-256-GCM before leaving your device.
+- Every live Deepgram stream opts out of Deepgram's Model Improvement Program (`mip_opt_out=true`), so Deepgram does not keep the audio or transcript for training. Text sent to OpenAI for polishing is marked `store: false`. Groq's own data retention is set in the Groq console, not by the app.
+- If Personal Flow quits or the keyboard is stopped in the middle of a dictation, the saved audio is not lost. The next time the app opens, it repairs the recording and lists it in History as an interrupted dictation, ready for **Retry**. Recordings too short or too damaged to use are kept for a week before cleanup.
 - Audio stays out of the sync vault. Dictation sends audio to the configured transcription service. When processing fails and a recording is available, choose **Retry** in History. On Mac, the dictation menu offers an immediate retry only for recoverable failures. If the provider rejects your credentials, check the provider settings first.
 - If sync reports that the vault is missing or incomplete, check pairing and the network connection. The app stops before uploading changes to that vault.

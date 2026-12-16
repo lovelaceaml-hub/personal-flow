@@ -350,29 +350,133 @@ struct NumericGuardTests {
 @Suite("Round 2: orphan recording sweep")
 struct OrphanRecordingTests {
 
-    @Test("runRetentionSweep removes old recordings no history row references, and keeps the rest")
-    func sweepRemovesOnlyOldUnreferencedRecordings() throws {
+    /// A 16 kHz mono PCM16 WAV. `finished: false` leaves the sizes at zero, as a crash does.
+    static func wav(seconds: Double, finished: Bool) -> Data {
+        let dataBytes = Int(seconds * 16_000) * 2
+        func le32(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt32(v).littleEndian, Array.init) }
+        func le16(_ v: Int) -> [UInt8] { withUnsafeBytes(of: UInt16(v).littleEndian, Array.init) }
+        var d = Data("RIFF".utf8) + le32(finished ? 36 + dataBytes : 0) + Data("WAVE".utf8)
+        d += Data("fmt ".utf8) + le32(16) + le16(1) + le16(1) + le32(16_000) + le32(32_000) + le16(2) + le16(16)
+        d += Data("data".utf8) + le32(finished ? dataBytes : 0)
+        d += Data(repeating: 0x11, count: dataBytes)
+        return d
+    }
+
+    static func age(_ url: URL, by seconds: TimeInterval) throws {
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-seconds)], ofItemAtPath: url.path)
+    }
+
+    @Test("A crash-interrupted recording is repaired and added to History for Retry, not deleted")
+    func interruptedRecordingIsAdopted() throws {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-orphan-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let dir = db.recordingsDirectory
-        let orphan = dir.appendingPathComponent("orphan.wav")
+        let crashed = dir.appendingPathComponent("ABCD-1234.wav")
         let referenced = dir.appendingPathComponent("kept.wav")
         let fresh = dir.appendingPathComponent("fresh.wav")
-        for url in [orphan, referenced, fresh] {
-            try Data("RIFFdemo".utf8).write(to: url)
-        }
-        let anHourAgo = Date().addingTimeInterval(-3600)
-        for url in [orphan, referenced] {
-            try FileManager.default.setAttributes([.modificationDate: anHourAgo], ofItemAtPath: url.path)
-        }
+        try Self.wav(seconds: 3, finished: false).write(to: crashed)
+        try Self.wav(seconds: 1, finished: true).write(to: referenced)
+        try Self.wav(seconds: 1, finished: false).write(to: fresh)
+        try Self.age(crashed, by: 3600)
+        try Self.age(referenced, by: 3600)
         try db.upsertHistory(HistoryItem(id: "row-kept", source: .iPhoneKeyboard, state: .delivered, audioRelPath: "kept.wav"))
 
         try db.runRetentionSweep()
 
-        #expect(!FileManager.default.fileExists(atPath: orphan.path))
+        #expect(FileManager.default.fileExists(atPath: crashed.path))
         #expect(FileManager.default.fileExists(atPath: referenced.path))
         #expect(FileManager.default.fileExists(atPath: fresh.path), "a recent file may be a capture still in progress")
+        let item = try #require(db.historyItem(id: "abcd-1234"))
+        #expect(item.state == .failedRetryable)
+        #expect(item.errorCode == "interrupted")
+        #expect(item.audioRelPath == "ABCD-1234.wav")
+        #expect(item.durationMS == 3000)
+        #expect(db.historyItem(id: "fresh") == nil)
+        // The header now describes the audio that is really there.
+        #expect(WAVRepair.repairIfUnfinished(crashed) == .init(durationMS: 3000, dataBytes: 96_000, repaired: false))
+
+        // A second launch adds nothing new.
+        try db.runRetentionSweep()
+        #expect(db.listHistory(limit: 100).filter { $0.errorCode == "interrupted" }.count == 1)
+    }
+
+    @Test("Unusable orphans are kept for a week, then removed")
+    func unusableOrphansKeptForAWeek() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-orphan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        let dir = db.recordingsDirectory
+        let recentJunk = dir.appendingPathComponent("recent.wav")
+        let oldJunk = dir.appendingPathComponent("old.wav")
+        let strayTap = dir.appendingPathComponent("tap.wav")
+        for url in [recentJunk, oldJunk] { try Data("RIFFdemo".utf8).write(to: url) }
+        try Self.wav(seconds: 0.2, finished: true).write(to: strayTap)
+        try Self.age(recentJunk, by: 3600)
+        try Self.age(strayTap, by: 3600)
+        try Self.age(oldJunk, by: 8 * 86400)
+
+        try db.runRetentionSweep()
+
+        #expect(FileManager.default.fileExists(atPath: recentJunk.path))
+        #expect(FileManager.default.fileExists(atPath: strayTap.path))
+        #expect(!FileManager.default.fileExists(atPath: oldJunk.path))
+        #expect(db.listHistory(limit: 100).isEmpty, "unreadable files and stray taps are not shown as dictations")
+    }
+
+    @Test("WAV repair leaves finished files and trailing chunks alone")
+    func repairLeavesGoodFilesAlone() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-wav-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let good = tmpDir.appendingPathComponent("good.wav")
+        let original = Self.wav(seconds: 1, finished: true)
+        try original.write(to: good)
+        #expect(WAVRepair.repairIfUnfinished(good)?.repaired == false)
+        #expect(try Data(contentsOf: good) == original)
+
+        let tagged = tmpDir.appendingPathComponent("tagged.wav")
+        var withList = original + Data("LIST".utf8) + Data([4, 0, 0, 0]) + Data("INFO".utf8)
+        withList.replaceSubrange(4..<8, with: withUnsafeBytes(of: UInt32(withList.count - 8).littleEndian, Array.init))
+        try withList.write(to: tagged)
+        #expect(WAVRepair.repairIfUnfinished(tagged) == .init(durationMS: 1000, dataBytes: 32_000, repaired: false))
+        #expect(try Data(contentsOf: tagged) == withList)
+
+        let notWav = tmpDir.appendingPathComponent("junk.wav")
+        try Data(repeating: 0, count: 100).write(to: notWav)
+        #expect(WAVRepair.repairIfUnfinished(notWav) == nil)
+    }
+}
+
+@Suite("SQLite write-ahead log")
+struct WALCheckpointTests {
+    @Test("After the launch sweep, a copy of the main database file alone holds every row")
+    func mainFileIsCompleteAfterSweep() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-wal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        for i in 0..<20 {
+            try db.upsertHistory(HistoryItem(id: "row-\(i)", source: .macDictation, state: .delivered, rawText: "hello \(i)"))
+        }
+        try db.runRetentionSweep()
+
+        // Copy only personal-flow.db, as a plain file backup would, and open the copy.
+        let copyDir = tmpDir.appendingPathComponent("copy")
+        try FileManager.default.createDirectory(at: copyDir, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: db.databaseURL, to: copyDir.appendingPathComponent("personal-flow.db"))
+        let copy = try FlowDatabase(rootDirectory: copyDir)
+        #expect(copy.listHistory(limit: 100).count == 20)
+    }
+
+    @Test("Quitting empties the write-ahead log")
+    func truncateEmptiesWAL() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-wal-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        let db = try FlowDatabase(rootDirectory: tmpDir)
+        try db.upsertHistory(HistoryItem(id: "one", source: .macDictation, state: .delivered, rawText: "hello"))
+        #expect(db.checkpointWAL(truncate: true))
+        let wal = (try? FileManager.default.attributesOfItem(atPath: db.databaseURL.path + "-wal")[.size] as? NSNumber)?.intValue ?? 0
+        #expect(wal == 0)
     }
 }
 

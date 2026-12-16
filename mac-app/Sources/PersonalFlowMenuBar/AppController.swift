@@ -161,6 +161,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pillMeterTimer?.invalidate()
         selectionReader.cancel()
         pill.hide()
+        // Leave the main database file complete, so a plain copy of it holds all history.
+        database.checkpointWAL(truncate: true)
     }
 
     private func now() -> Timestamp { ProcessInfo.processInfo.systemUptime }
