@@ -20,6 +20,7 @@ The user opens the keyboard, finds the voice action, sees whether words can appe
 | keyboard · r1 | Gear, typing, swipe, privacy, layout | Writing tone above a 2 by 2 grid. App settings in the header. | Pending |
 | app · r1 | Settings, provider status, practice, microphone, connections | Streaming first. Separate family and owner controls. | Pending |
 | icon · r1 | Home Screen and Settings | Five-bar waveform in six iPhone appearances. | Pending |
+| library · r1 | Library words and suggestions | One library per person, synchronized only within the person’s own vault. Optional correction and a one-letter suggestion guard. The storage boundary was requested on December 16. | Layout pending |
 | duo · r1 | Folded, unfolded and Split View | Measure the host width, right-side inset and focus behavior on hardware. | Device check pending |
 
 The first settings concept hid the fourth category. The second kept all four visible but put a partially visible app link at the bottom at 320 and 375 points. The third moved that action beside Done, retaining a full accessibility label. Capture sizes, test scope and open checks are recorded in [UI quality](UI-QUALITY-REPORT.md). The existing 2026 relaunch design plan is historical context. No approval was inferred from the successful physical pairing or from a test pass.
