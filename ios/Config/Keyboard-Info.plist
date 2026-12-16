@@ -42,5 +42,12 @@
 	</dict>
 	<key>AppIdentifierPrefix</key>
 	<string>$(AppIdentifierPrefix)</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Personal Flow connects to your family Mac over Wi-Fi for dictation.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

@@ -50,8 +50,14 @@ public final class DictationCoordinator: Sendable {
     ) {
         self.database = database
         self.vault = vault
-        self.transcriber = OpenAITranscriber(transport: transport)
-        self.polisher = AnthropicPolisher(transport: transport)
+        #if os(iOS)
+        let service: any CloudHTTPTransport = transport is URLSessionCloudTransport
+            ? FamilyTransport(vault: vault) : transport
+        #else
+        let service = transport
+        #endif
+        self.transcriber = OpenAITranscriber(transport: service)
+        self.polisher = AnthropicPolisher(transport: service)
         self.sync = EncryptedGistSync(transport: transport)
     }
 
@@ -71,10 +77,17 @@ public final class DictationCoordinator: Sendable {
         let vocabHint = TextPipeline.recognitionBoostHint(vocab, in: contextText)
 
         if config.hasDeepgramKey {
+            let sockets: any RealtimeWebSocketFactory
+            if let family = config.family {
+                sockets = FamilySocketFactory(connection: family)
+            } else {
+                sockets = URLSessionRealtimeWebSocketFactory()
+            }
             let streamer = DeepgramRealtimeStreamer(
                 apiKey: config.deepgramKey,
                 model: "nova-3",
                 vocabularyHint: vocabHint,
+                factory: sockets,
                 onPartialTranscript: onPartialTranscript
             )
             Task { await streamer.start() }

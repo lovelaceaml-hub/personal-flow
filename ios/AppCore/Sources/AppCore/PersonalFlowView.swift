@@ -49,6 +49,7 @@ private struct HomeIOSTab: View {
     var body: some View {
         NavigationStack {
             List {
+                FamilyLinkPanel(host: host)
                 if let exp = host.profileExpiresAt {
                     let hoursLeft = exp.timeIntervalSinceNow / 3600
                     Section {
@@ -58,7 +59,7 @@ private struct HomeIOSTab: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(hoursLeft < 48 ? "iPhone Profile Expiring Soon" : "Free Signing Active")
                                     .font(.subheadline.weight(.semibold))
-                                Text("Refreshes automatically when near your Mac on Wi-Fi · Expires \(exp, style: .relative)")
+                                Text("Renew from the signing Mac · Expires \(exp, style: .relative)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -75,8 +76,8 @@ private struct HomeIOSTab: View {
                                 Text(host.isSessionWarm
                                      ? "The app is holding the mic. Tap Release Mic when you are done so other audio plays normally."
                                      : host.config.hasAnyTranscriptionKey
-                                        ? "Switch to the Personal Flow keyboard and tap Dictate."
-                                        : "Open Settings to connect a transcription provider.")
+                                        ? "Switch to the Personal Flow keyboard and tap the microphone."
+                                        : "Scan the family code to connect dictation.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -158,7 +159,6 @@ private struct HomeIOSTab: View {
                 }
 
                 Section("Setup Checklist") {
-                    StatusRow(title: "Optional dictation keys", ok: host.config.hasASRKey)
                     StatusRow(title: "Microphone Access", ok: host.microphone == .granted)
                     StatusRow(title: "Shared App Group", ok: host.appGroup.isUsable)
                 }
@@ -494,10 +494,6 @@ private struct LibraryIOSTab: View {
 
 private struct SettingsIOSTab: View {
     @Bindable var host: SessionHost
-    @State private var openAIKey = ""
-    @State private var anthropicKey = ""
-    @State private var groqKey = ""
-    @State private var deepgramKey = ""
     @State private var keyboardPractice = ""
 
     var body: some View {
@@ -533,33 +529,7 @@ private struct SettingsIOSTab: View {
                     }
                 }
 
-                Section("Personal setup") {
-                    Text("Swipe typing and emoji work offline. You can leave all keys blank.")
-                    Text("For dictation, enter only your own provider key. Your provider may charge for audio or text processing.")
-                }
-
-                Section("Optional dictation keys") {
-                    SecureField("OpenAI API Key", text: $openAIKey)
-                    SecureField("Anthropic API Key (Haiku 5.5)", text: $anthropicKey)
-                    SecureField("Groq API Key (Optional Turbo)", text: $groqKey)
-                    SecureField("Deepgram API Key (Optional Nova-3 Live STT)", text: $deepgramKey)
-                    Button("Save Keys") {
-                        var next = host.config
-                        next.openAIKey = openAIKey
-                        next.anthropicKey = anthropicKey
-                        next.groqKey = groqKey
-                        next.deepgramKey = deepgramKey
-                        host.saveConfig(next)
-                    }
-                    Toggle("Live Realtime Streaming", isOn: Binding(
-                        get: { host.config.realtimeStreamingEnabled },
-                        set: {
-                            var next = host.config
-                            next.realtimeStreamingEnabled = $0
-                            host.saveConfig(next)
-                        }
-                    ))
-                }
+                FamilyLinkPanel(host: host)
 
                 Section("Flow Session") {
                     Picker("Idle Timeout", selection: $host.idleTimeoutMinutes) {
@@ -571,12 +541,6 @@ private struct SettingsIOSTab: View {
                 }
             }
             .navigationTitle("Settings")
-            .onAppear {
-                openAIKey = host.config.openAIKey
-                anthropicKey = host.config.anthropicKey
-                groqKey = host.config.groqKey
-                deepgramKey = host.config.deepgramKey
-            }
         }
     }
 }
