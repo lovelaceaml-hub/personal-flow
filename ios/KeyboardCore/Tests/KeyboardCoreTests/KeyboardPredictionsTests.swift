@@ -74,7 +74,68 @@ struct KeyboardPredictionsTests {
         #expect(KeyboardPredictions.nextWords(before: "Thank ", capitalized: false, locked: false,
                                               corrections: corrections, enabled: false).isEmpty)
         #expect(KeyboardPredictions.matching("y", before: "thank y", capitalized: false,
-                                              vocabulary: ["yesterday", "you"]) == ["you", "yesterday"])
+                                              vocabulary: ["yesterday", "you"]) == ["you", "yes"])
         #expect(KeyboardPredictions.matching("x", before: "thank x", capitalized: false).isEmpty)
     }
+
+    @Test func oneLetterUsesCommonWordsAndContextWithoutQueryingSystem() {
+        func suggestions(_ prefix: String, before: String, capitalized: Bool = false) -> [String] {
+            KeyboardPredictions.suggestionWords(
+                for: prefix, before: before, capitalized: capitalized,
+                vocabulary: ["Aventrelia", "Yovane", "a@example.invalid"], corrections: [],
+                guesses: {
+                    Issue.record("A single letter must not query the spelling checker")
+                    return ["Aventrelia"]
+                },
+                completions: {
+                    Issue.record("A single letter must not query system completions")
+                    return ["Aventrelia", "a@example.invalid"]
+                }
+            )
+        }
+        #expect(suggestions("a", before: "a") == ["and", "are"])
+        #expect(suggestions("A", before: "A", capitalized: true) == ["And", "Are"])
+        #expect(suggestions("a", before: "I a").first == "am")
+        #expect(suggestions("y", before: "thank y").first == "you")
+    }
+
+    @Test func personalMatchesNeedSpecificPrefixesAcrossAllSources() {
+        func suggestions(_ prefix: String) -> [String] {
+            KeyboardPredictions.suggestionWords(
+                for: prefix, before: prefix, capitalized: false,
+                vocabulary: ["Avenor", "Aventrelia"], corrections: [],
+                guesses: { ["avenor", "aventrelia", "av@example.invalid"] },
+                completions: { ["Avenor", "Aventrelia", "Av", "Avenlorin"] }
+            )
+        }
+        #expect(suggestions("av").isEmpty)
+        #expect(suggestions("ave") == ["Avenor"])
+        #expect(suggestions("aven") == ["Avenor", "Avenlorin"])
+        #expect(suggestions("avent").first == "Aventrelia")
+    }
+
+    @Test func lateLibraryMatchesRankByRemainingLettersAndKeepSavedCase() {
+        let earlierWords = (0..<100).map { "aaa" + String(repeating: "a", count: $0) }
+        let vocabulary = earlierWords + ["zEnofranelia", "zEnoral", "Zenov", "Zenoria"]
+        let suggestions = KeyboardPredictions.suggestionWords(
+            for: "Zeno", before: "Zeno", capitalized: true,
+            vocabulary: vocabulary, corrections: [],
+            guesses: { ["zenov", "zone"] },
+            completions: { ["Zone"] }
+        )
+        #expect(suggestions == ["Zenov", "zone"])
+        #expect(KeyboardPredictions.matching("zen", before: "zen", capitalized: false,
+                                             vocabulary: ["zEnoral"]) == ["zEnoral"])
+    }
+
+    @Test func systemGuessesAndCompletionsStillFillAvailableSlots() {
+        let suggestions = KeyboardPredictions.suggestionWords(
+            for: "sen", before: "I will sen", capitalized: false,
+            vocabulary: [], corrections: [],
+            guesses: { ["sen", "send", "SEND"] },
+            completions: { ["Send", "sent"] }
+        )
+        #expect(suggestions == ["send", "sent"])
+    }
+
 }
