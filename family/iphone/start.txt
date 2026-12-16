@@ -1,0 +1,70 @@
+PERSONAL FLOW FAMILY     |     iPhone 3.0 • Build 17
+Private household setup, December 16, 2026
+
+ON HER IPHONE AFTER INSTALLATION
+
+1. Join the same home Wi-Fi as the family Mac. Open Personal Flow.
+2. Tap Scan family code. Allow the camera and Local Network when asked.
+3. On the family Mac, open Personal Flow Family in Applications. Click
+   Show pairing code. Scan it with the app on the iPhone within five minutes.
+   Use this code only. The regular Personal Flow Mac QR cannot pair this app.
+4. Tap Check connection. Open iPhone Settings > General > Keyboard >
+   Keyboards > Add New Keyboard and select Personal Flow. Tap it again
+   and enable Allow Full Access for dictation. Use the globe key to switch.
+5. Swipe a sentence in a blank note. Tap the keyboard microphone and allow
+   microphone access if prompted. Say a short test sentence and stop.
+   Wait for the text before switching apps.
+
+No API keys or sync credentials need to be entered on her phone. Swipe typing,
+emoji and predictions work offline. Dictation requires the family Mac to be
+awake, signed in, online and on the same private Wi-Fi. Guest Wi-Fi can block
+connections. If Apple asks, allow the family service to accept local network
+connections. Use the Mac app's Disconnect button to revoke access.
+
+Her saved history, notes, dictionary and personalization stay separate. Voice
+and text for speech and writing pass through the family Mac and its providers.
+Normal provider usage charges may apply. This setup does not copy the owner's
+API keys or give the phone access to the owner's sync vault. The person who
+controls the Mac operates the relay. Only pair with a Mac you trust.
+
+ONE-TIME INSTALLATION ON THE SIGNING MAC
+
+• Use her own macOS login, her own Apple Account, and a Mac with Xcode 26
+  or later that supports her phone's iOS version. The phone needs iOS 26+.
+  If you share one Mac, use a separate macOS user for her Xcode account.
+  Keep the family Mac owner's session logged in for dictation.
+• Extract the entire folder. Move it into Projects in her home folder
+  before opening it. Keep ios, shared and family together.
+• Open ios/PersonalFlow.xcodeproj. In Xcode > Settings > Apple Accounts,
+  have her sign in personally. Connect her unlocked iPhone by USB. Trust the
+  Mac and, when prompted, enable Developer Mode under Privacy & Security,
+  restart and confirm.
+• In the blue PersonalFlow project, select Signing & Capabilities. Leave
+  automatic signing on and choose her Personal Team for all three targets.
+  PersonalFlow, PersonalFlowKeyboard and PersonalFlowWidgets must use the same
+  team. Do not change the identifiers.
+• Select the PersonalFlow scheme and her iPhone. Press Command-R. If iOS asks,
+  verify her developer account in Settings > General > VPN & Device Management.
+• For automatic renewal, after that first install, open Enable Automatic
+  Renewal.command in this folder. It verifies the family app and installs a
+  release build on that phone before scheduling anything. It will stop if it
+  cannot identify the phone. Keep the folder in place and enable network
+  pairing with the phone in Xcode if available.
+
+FREE SIGNING
+
+Free provisioning lasts seven days. The optional renewal helper checks at
+10:25 a.m. and 8:25 p.m. in her Mac login and tries to renew with fewer than
+72 hours left. Her signing Mac must be awake, logged in and able to reach her
+unlocked phone. Apple can ask her to sign in again. An unchanged expiration
+date does not count as a renewal. If it expires, reconnect and run the same
+project in Xcode again. Avoid deleting the app. A fresh role or phone requires
+a new setup. To stop renewal, open Disable Automatic Renewal.command in this
+folder under the same macOS login.
+
+Apple's personal signing terms and device instructions
+https://developer.apple.com/help/account/basics/about-your-developer-account/
+https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices
+
+This is a private source project for personal development on one phone.
+Do not publish this folder or forward pairing codes.
