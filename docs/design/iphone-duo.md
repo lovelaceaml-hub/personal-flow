@@ -49,7 +49,39 @@ Use owner source `158a3e1` for the first Duo install, with the existing owner si
 
 The owner script chooses a nonempty `PF_IOS_DEVICE` first, then the `device_id` in `~/.personal-flow/iphone-signing-status.json`. It only infers a device when neither exists and exactly one eligible iPhone is paired. An unavailable explicit or saved match never falls through to another phone. An available stale match can route a run to the former phone. In `--auto`, the 72-hour early exit happens before enumeration. A near-expiry automatic run with a cached profile that has the same or earlier expiry also skips reinstall. The script updates the record atomically only after matching installed app identity and version. A free Personal Team profile lasts seven days, and Apple also limits the number of devices, App IDs and apps. A registration quota issue calls for checking the existing team and waiting or resolving the specific limit before retrying.
 
-Read-only Mac inspection found the owner scheduled launcher configured for 10:15 a.m. and 8:15 p.m. Its wrapper invokes the owner checkout and had no `PF_IOS_DEVICE` assignment. The current shell, user launchd environment and on-disk plist had no nonempty override in the inspected context. The existing owner record still contained a device identifier. Its correspondence to the physical Duo was not checked. The coordinator should compare the actual runtime routing before first install and after the next real renewal. Never hand-edit the status to make it appear verified. [Owner signer source](https://github.com/lovelaceaml-hub/personal-flow/blob/158a3e1/scripts/resign-iphone.sh) · [Apple Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account)
+Read-only Mac inspection found the owner scheduled launcher configured for 10:15 a.m. and 8:15 p.m. Its wrapper invokes the owner checkout and had no `PF_IOS_DEVICE` assignment. The current shell, user launchd environment and on-disk plist had no nonempty override in the inspected context. A subsequent December 16 CoreDevice inventory matched the saved route to the disconnected iPhone 16 Pro Max. A different iPhone was connected and the Duo was absent. The owner job was loaded, with the last exit status zero. Repeat this check after pairing. The coordinator should compare the actual runtime routing before first install and after the next real renewal. Never hand-edit the status to make it appear verified. [Owner signer source](https://github.com/lovelaceaml-hub/personal-flow/blob/158a3e1/scripts/resign-iphone.sh) · [Apple Personal Team limits](https://developer.apple.com/help/account/basics/about-your-developer-account)
+
+### Private check before and after installation
+
+Run this read-only check in Terminal on the owner Mac. It reports counts and a match result without printing device identifiers. If the count is zero, check USB pairing and the model shown in Device Hub. If multiple Duos appear, identify the intended phone privately in Device Hub. A saved-route match is expected after the forced install. Confirm reachability, installed build and profile expiry separately.
+
+```sh
+python3 - <<'PY'
+import json
+import subprocess
+from pathlib import Path
+
+status = Path.home() / ".personal-flow/iphone-signing-status.json"
+saved = json.loads(status.read_text()).get("device_id") if status.exists() else None
+result = subprocess.run(
+    ["xcrun", "devicectl", "list", "devices", "--timeout", "15", "--json-output", "-"],
+    capture_output=True, text=True, timeout=25,
+)
+if result.returncode:
+    raise SystemExit("Device inventory failed. Check Xcode and USB pairing.")
+paired = []
+for device in json.loads(result.stdout)["result"]["devices"]:
+    hardware = device.get("hardwareProperties", {})
+    connection = device.get("connectionProperties", {})
+    if hardware.get("reality") == "simulated" or hardware.get("marketingName") != "iPhone Duo":
+        continue
+    if connection.get("pairingState") == "paired":
+        paired.append((device.get("identifier"), hardware.get("udid")))
+print("Paired physical Duos:", len(paired))
+if len(paired) == 1:
+    print("Saved owner route matches:", bool(saved and saved in paired[0]))
+PY
+```
 
 ## What Apple confirms about Duo
 
@@ -72,9 +104,11 @@ Apple shipped Duo with iOS 27.1. Apple documents iOS 27.3 Shortcuts actions for 
 
 ### Evidence available December 16
 
-The private cloud verifier passed on Xcode 27.2 with the iPhone Duo simulator and iOS 27.2 runtime build `24B91016s`. The workflow revision `fe7fcb6` differs from owner source `158a3e1` only in its CI workflow. All 382 Swift tests passed, and the app and both embedded extensions linked. The mounted simulator keyboard passed 100 consecutive simulated swipes, the warm-swipe p95 gate under 100 ms, correction and emoji checks. These results cover the scripted simulator scenarios. The physical Duo still needs install, microphone, real touch, accessibility, and pose-transition checks. [Private cloud run and logs](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928128297)
+The private cloud verifier passed on Xcode 27.2 with the iPhone Duo simulator and iOS 27.2 runtime build `24B91016s`. The workflow revision `fe7fcb6` differs from owner source `158a3e1` only in its CI workflow. All 382 Swift tests passed, and the app and both embedded extensions linked. The keyboard view mounted inside the simulator test app passed 100 consecutive simulated swipes, the warm-swipe p95 gate under 100 ms, correction and emoji checks. These results cover the scripted simulator scenarios. The physical Duo still needs install, microphone, real touch, accessibility, and pose-transition checks. [Private cloud run and logs](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928128297)
 
-The 1398 × 840 letters capture from the private review shows a white strip about 252 pixels wide at the right edge, outside the visible gray key grid. The crop cannot establish whether the Duo system or host allocated a side-control inset, the simulator or capture omitted that area’s controls, or Personal Flow left part of its assigned view unfilled. On the physical Duo, start with full-screen Apple Notes while closed, using a fictional draft. Compare Apple’s keyboard with Personal Flow in the same field and orientation. Capture the full screen, check the globe and dictation controls, and tap the rightmost keys. If the strip appears again, repeat in Safari and with the Duo open and in both Split View panes. Where diagnostics are available, record the host viewport, extension bounds and safe-area insets in points. Adjust Personal Flow’s layout only if the gap is inside its assigned bounds and reproduces on hardware, or if reach, hit testing or keyboard switching fails. Keep the strip’s cause open until those checks are done.
+The 1398 × 840 letters capture from the private review shows a white strip about 252 pixels wide at the right edge, outside the visible gray key grid. The [test harness](https://github.com/lovelaceaml-hub/personal-flow/blob/158a3e1/ios/KeyboardCore/Sources/KeyboardCore/KeyboardSelfTest.swift#L41) sizes a child hosting view to the parent app’s width and renders just that view. The [installed extension](https://github.com/lovelaceaml-hub/personal-flow/blob/158a3e1/ios/Keyboard/KeyboardViewController.swift#L38) pins its view to the system keyboard controller’s edges. The white strip could reflect the test app’s safe area or an inset inside the keyboard layout. The physical extension’s available width and adjacent system controls remain unverified.
+
+On the physical Duo, start with full-screen Apple Notes while closed, using a fictional draft. Compare Apple’s keyboard with Personal Flow in the same field and orientation. Capture the full screen, check the globe and dictation controls, and tap the rightmost keys. If the strip appears again, repeat in Safari and with the Duo open and in both Split View panes. Where diagnostics are available, record the host viewport, extension bounds and safe-area insets in points. Adjust Personal Flow’s layout only if the gap is inside its assigned bounds and reproduces on hardware, or if reach, hit testing or keyboard switching fails. Keep the strip’s cause open until those checks are done.
 
 At inspection, the local Mac reported macOS 27.3, Xcode 27.2 (27B52), the iOS 27.2 SDK, a Duo simulator device type and only an iOS 26.5 installed simulator runtime. A Duo-compatible runtime is required for local pose tests. Use a suitable cloud Mac for heavy native-layout comparisons. The project verifier remains the merge gate. Keep the Xcode 26.6 cloud workflow as separate compatibility evidence. Read-only preflight commands are `xcodebuild -version`, `xcrun --sdk iphoneos --show-sdk-version`, `xcrun simctl list runtimes` and `xcrun simctl list devicetypes`. A simulator family listing alone confirms only the device type. [Device Hub pose controls](https://developer.apple.com/documentation/xcode/interacting-with-your-app-in-device-hub) · [Xcode 27.2 caveats](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)
 
