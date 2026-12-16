@@ -146,6 +146,7 @@ public struct KeyboardRootView: View {
                     },
                     nextKeyboard: panelKeyboardSwitch
                 )
+                .accentColor(dictationTeal)
                 .padding(.horizontal, 6)
             case .ready(let result) where !result.mayAutoInsert:
                 KeyboardDictationPanel(
@@ -154,6 +155,7 @@ public struct KeyboardRootView: View {
                     confirm: { insertSmart(result.text, rawText: result.rawText) },
                     nextKeyboard: panelKeyboardSwitch
                 )
+                .accentColor(dictationTeal)
                 .padding(.horizontal, 6)
             case .warmIdle where showingSettings, .failed where showingSettings:
                 settingsPanel
