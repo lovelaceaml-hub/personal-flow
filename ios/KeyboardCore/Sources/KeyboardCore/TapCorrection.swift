@@ -51,7 +51,10 @@ enum TapCorrection {
                 : certain
             return Decision(typed: typed, replacement: typed.contains("’") ? replacement.replacingOccurrences(of: "'", with: "’") : replacement)
         }
-        guard !isKnownWord(source), !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
+        // A title-cased word may be a name even at the start of a sentence.
+        // Only the narrow, explicit typo table above can change one.
+        guard isLowercase, !isKnownWord(source),
+              !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
 
         var eligible: [String] = []
         var seen = Set<String>()
@@ -63,8 +66,7 @@ enum TapCorrection {
             eligible.append(candidate)
         }
         guard eligible.count == 1, let replacement = eligible.first else { return nil }
-        let corrected = isSentenceCapitalized ? preservingCase(of: typed, in: replacement) : replacement
-        let styled = typed.contains("’") ? corrected.replacingOccurrences(of: "'", with: "’") : corrected
+        let styled = typed.contains("’") ? replacement.replacingOccurrences(of: "'", with: "’") : replacement
         return Decision(typed: typed, replacement: styled)
     }
 

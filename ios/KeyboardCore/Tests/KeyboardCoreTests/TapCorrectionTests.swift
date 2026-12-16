@@ -36,6 +36,9 @@ struct TapCorrectionTests {
     @Test func protectsPersonalWordsNamesURLsEmailsAndNumbers() {
         #expect(decide("wrold", candidates: ["world"], personal: ["wrold"]) == nil)
         #expect(decide("Wrold", candidates: ["world"]) == nil)
+        #expect(decide("Wrold", before: "Hi. Wrold", candidates: ["world"]) == nil)
+        #expect(decide("Wrold", before: "Hello Wrold", candidates: ["world"]) == nil)
+        #expect(decide("Teh", before: "Teh", candidates: ["the"], personal: ["teh"]) == nil)
         #expect(decide("WROLD", candidates: ["world"]) == nil)
         #expect(decide("teh", before: "https://teh", candidates: ["the"]) == nil)
         #expect(decide("teh", before: "me@teh", candidates: ["the"]) == nil)
