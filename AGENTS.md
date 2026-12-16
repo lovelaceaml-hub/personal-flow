@@ -24,6 +24,10 @@ Project instructions for Personal Flow, including linked Git worktrees.
 
 ### Keyboard resources
 
+Swipe predictions should consider both surrounding text and the next swipe. Reconsider only an adjacent automatic choice, keep manual choices intact and make changes reversible. Keep gesture learning local and resettable. Never persist traces or host text as calibration data.
+
+Regenerate the offline English phrase counts with `python3 scripts/keyboard-context.py /path/to/eng_sentences_CC0.tsv.bz2` using the pinned [Tatoeba English CC0 export](https://downloads.tatoeba.org/exports/per_language/eng/). Verify the license and review changes to the input hash before updating. The app reads only aggregate counts and makes no network request for suggestions.
+
 Regenerate the offline emoji catalog with `python3 scripts/generate-emoji.py`. The script checks pinned SHA-256 hashes for Unicode and CLDR. Keep the Unicode license with the resource. When updating the data, review the oldest supported iOS version, adjust the availability checks and test counts, and run the simulator scenarios.
 
 ## Environment & Tooling Notes

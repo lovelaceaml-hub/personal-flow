@@ -2,7 +2,32 @@
 
 Updated December 15, 2026.
 
-## Current build
+## Personal Flow 3.0 for iPhone
+
+The [release check](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49696758594) ran on the macOS 26 compatibility runner. All 372 tests passed. The Mac app stays on 2.1 build 8. The iPhone app, keyboard and widget share marketing version 3.0 and build 15. See [the iPhone controls](USER-MANUAL.md#iphone-controls) for the two-swipe review window, optional private mode, dictionary, feedback and practice scores.
+
+Build 13 still gave poor results during real swiping. The new ranker considers both sides of the cursor and can re-evaluate the previous automatic swipe when the next swipe resolves a close decision. It uses 24,256 offline two- and three-word counts and a small set of everyday phrases. Replacements require a matching document, revision and exact suffix. Manual choices are locked. Explicit correction Undo rolls back the learning change. Calibration stores numeric residuals separately for portrait and landscape. The keyboard does not persist text or traces as calibration data.
+
+The physical eight-word practice run scored 8/8 on build 14. Apple also scored 8/8 per the user. During a host change the build 14 keyboard then crashed in Foundation converting a missing document identifier to a UUID. The same stack was present on build 13. Build 15 reads the public getter as a nullable object and declines edits if the field has detached. The simulator now checks a valid identifier becoming nil and the target disappearing mid-swipe.
+
+### Recognition checks
+
+- The uncalibrated recognizer matched every one of 11,872 generated paths and returned 11,425 correct first choices. With sentence context, 710 of 720 difficult “morning” endings were correct after “good”, up from 699.
+- Four synthetic offsets over 1,201 words excluded from calibration training yielded 4,616 correct first choices versus 4,530 initially. All returned candidates.
+- A separate look-back stress test varied the first word’s lift over 77 positions for each of 17 common phrases and supplied the second word. The number of correct first words rose from 1,036 to 1,151 out of 1,309. None of the originally correct decisions in this set changed. This test does not estimate errors on unrelated word pairs.
+- The 67-word sequence replay returned 1,065 correct choices across 16 passes, with no unmatched gestures. Nine passes were perfect. The optimized Mac replay measured 2.34 ms at the 95th percentile for warm decoding with ranking. This excludes screen rendering. The mounted simulator also checks exact field contents after each of 100 consecutive insertions and requires a p95 below 100 ms.
+
+### Mac and device checks
+
+The signed Mac Hub check passed all six sections, private pasteboard restoration, Quick Notes editing, pinning, unsaved drafts, deletion and reopening. The hotkey event tap was enabled. A 7.168-second generated clip produced nine live caption updates and matched the target words. Final processing took 374 ms after stopping, including 224 ms of polishing. In 120 samples over one minute on AC power, the idle process averaged 28.26 MiB and peaked at 28.31 MiB. Hardware microphone and Fn key behavior were not re-tested with this clip.
+
+The phone confirmed installation and launch of build 15. The release artifact hashes, the keyboard resources and the app, keyboard and widget signatures were verified. The earliest profile expiry is December 22, 2026 at 19:14 UTC. The signed recovery installer for build 13 passed its offline checks. No downgrade was performed.
+
+The build 14 USB trace captured 13 idle app samples over 64.82 seconds. The footprint went from 21.50 to 21.55 MiB and the CPU counter increased by 3.31 ms. With Swipe check open, the app reached 56.06 MiB and the keyboard peaked at 25.35 MiB. Six keyboard samples spanning 10.46 seconds showed about 0.70 ms of CPU time and two wakeups. The keyboard was largely idle. The trace was too short to measure peak usage while typing continuously.
+
+The wired launch check peaked at 25.16 MiB for the app and reported nominal thermal state. The phone was charging, so the zero readings for total device power cannot be used to estimate battery drain. The user chose to finish with wired results. A separate 30-second Power Profiler run attached directly to the keyboard. Seven memory samples covered 10.63 seconds and peaked at 25.53 MiB. The process used 5.47 ms of CPU time and woke 16 times across those samples. Thermal state stayed nominal. Results are specific to the build 14 test session.
+
+## iPhone build 13
 
 [Build 13 checks](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49686329180) passed all 348 Swift tests. The simulator replayed “Hello world good morning” twice and verified the last word after moving the final lift 1.5 key widths left. It also checked recovery from a host delay of 260 ms, automatic insertion when the proxy catches up sooner, and rejection after cursor movement. All ten keyboard previews matched build 12. The release digest, local code signatures, identities, provisioning profiles and entitlements were verified. The paired iPhone confirmed build 13 was installed and running. Mac build 8 remains installed with the same source. Wireless Instruments sessions did not yield reliable power or memory data for the new keyboard.
 
