@@ -707,14 +707,28 @@ public struct KeyboardRootView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(settingsAccent)
                     .accessibilityLabel("Back to keyboard settings")
-                } else {
-                    Text("Keyboard settings")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.leading, 4)
-                        .fixedSize(horizontal: false, vertical: true)
+                } else if !dynamicTypeSize.isAccessibilitySize {
+                    ViewThatFits(in: .horizontal) {
+                        Text("Keyboard settings").fixedSize()
+                        Text("Settings").fixedSize()
+                    }
+                    .font(.headline)
+                    .accessibilityLabel("Keyboard settings")
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, 4)
                 }
                 Spacer(minLength: 4)
+                if settingsPage == nil {
+                    Link(destination: URL(string: "personalflow://settings")!) {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 19, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(settingsAccent)
+                    .accessibilityLabel("Open App Settings")
+                }
                 Button {
                     setSettingsPanel(false)
                 } label: {
@@ -734,6 +748,11 @@ public struct KeyboardRootView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if let page = settingsPage {
                         Text(page.rawValue)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 4)
+                    } else if dynamicTypeSize.isAccessibilitySize {
+                        Text("Keyboard settings")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, 4)
@@ -769,12 +788,6 @@ public struct KeyboardRootView: View {
                 }
             }
             settingsCategories
-            Link(destination: URL(string: "personalflow://settings")!) {
-                Label("Open App Settings", systemImage: "arrow.up.right.square")
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 12)
-                    .contentShape(Rectangle())
-            }
         case .typing:
             settingsCard {
                 settingsToggle("Predictive text", isOn: $predictWords)
