@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Personal Flow · iPhone design review</title>
+<link rel="stylesheet" href="review.css">
+</head>
+<body>
+<a class="skip" href="#workspace">Skip to review</a>
+<header class="mast">
+  <div class="mast-inner">
+    <div class="identity"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Personal Flow</span></div>
+    <label class="theme">Appearance <select id="theme"><option value="auto">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </div>
+</header>
+<main id="workspace">
+  <section class="intro" aria-labelledby="title">
+    <div><p class="eyebrow">PRIVATE IPHONE REVIEW <span id="version"></span></p><h1 id="title">Voice &amp; keyboard</h1><p>Compare the microphone and settings, then try a sample dictation.</p></div>
+    <span class="fixture">Fictional data</span>
+  </section>
+  <nav class="nav" aria-label="Review sections">
+    <button data-view="directions" aria-current="page">Directions</button><button data-view="prototype">Try it</button><button data-view="evidence">Before &amp; after</button><button data-view="review">Feedback <span id="progress">0/5</span></button>
+  </nav>
+  <section id="directions" aria-labelledby="directions-title">
+    <h2 id="directions-title">Two directions</h2>
+    <div id="direction-cards" class="direction-cards"></div>
+  </section>
+  <section id="prototype" aria-labelledby="prototype-title" hidden>
+    <div class="section-head"><div><h2 id="prototype-title">Try Flow Wave</h2><p>Simulated typing and dictation. Audio stays off.</p></div>
+    <div class="seg" aria-label="Prototype screen"><button id="show-keyboard" aria-pressed="true">Keyboard</button><button id="show-app" aria-pressed="false">App settings</button></div></div>
+    <div class="try-layout">
+      <div id="phone" class="phone"></div>
+      <aside class="try-notes">
+        <h3>Try a dictation</h3>
+        <ol><li>Tap the waveform. Watch where the words appear.</li><li>Stop to insert the sample. Try Undo or Use Raw.</li><li>Open the gear for keyboard options, or switch to App settings.</li></ol>
+        <label for="scenario">Dictation example</label>
+        <select id="scenario"><option value="live">Live caption</option><option value="batch">Text after stopping</option><option value="error">Microphone unavailable</option><option value="empty">No speech detected</option></select>
+        <p>“Text after stopping” shows batch dictation. It represents the experience, independent of any specific device.</p>
+        <button id="reset-demo">Reset sample</button>
+      </aside>
+    </div>
+  </section>
+  <section id="evidence" aria-labelledby="evidence-title" hidden>
+    <div class="section-head"><div><h2 id="evidence-title">Before &amp; after</h2><p>Simulator captures. The prototype is in Try it.</p></div><label>Screen <select id="evidence-item"></select></label></div>
+    <div class="seg" aria-label="Comparison view"><button data-compare="before" aria-pressed="false">Before</button><button data-compare="compare" aria-pressed="true">Compare</button><button data-compare="after" aria-pressed="false">After</button></div>
+    <div id="comparison"></div>
+  </section>
+  <section id="review" aria-labelledby="review-title" hidden>
+    <div class="section-head"><div><h2 id="review-title">Design feedback</h2><p id="save-state" role="status"></p></div><div class="actions"><button id="readback">Read saved feedback</button><button id="export">Export JSON</button></div></div>
+    <div id="conflict" class="notice" hidden><p>Another tab saved feedback. Choose which copy to keep.</p><button id="use-saved">Load saved copy</button> <button id="use-local">Save this tab’s copy</button></div>
+    <div class="feedback-grid">
+      <div><h3>Checklist</h3><ol id="checklist" class="checklist"></ol></div>
+      <form id="feedback-form" class="panel">
+        <p id="item-version" class="eyebrow"></p>
+        <h3 id="item-title"></h3><p id="item-question"></p>
+        <button type="button" id="inspect">View item</button>
+        <label id="direction-label">Preferred direction <select id="choice"><option value="">Choose a direction</option><option value="wave">Flow Wave</option><option value="deck">Voice Deck</option></select></label>
+        <label for="notes">Notes</label><textarea id="notes" rows="4" maxlength="1800"></textarea>
+        <div class="actions"><button class="primary" id="approve" type="button">Approve &amp; next</button><button id="adjust" type="button">Request adjustment</button><button id="skip" type="button">Skip</button><button id="reopen" type="button" hidden>Reopen</button><button id="undo" type="button" disabled>Undo change</button></div>
+      </form>
+    </div>
+    <pre id="saved-json" tabindex="0" hidden></pre>
+  </section>
+</main>
+<footer>Design review only. Feedback is private to this browser or the local Mac review server.</footer>
+<script id="embedded-evidence" type="application/json">{}</script>
+<script src="review.js"></script>
+</body>
+</html>
