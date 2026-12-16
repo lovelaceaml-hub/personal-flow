@@ -62,6 +62,8 @@ public final class KeyboardDictation {
     private(set) var inputLevel: Float = 0
     private(set) var isMicrophoneReady = false
     private(set) var partialTranscript: String = ""
+    /// Available after capture starts. This reflects route selection, not connection health.
+    var showsWordsAfterRecording: Bool { isMicrophoneReady && activeStreamer == nil }
     private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
     private var hasFullAccess: Bool
@@ -80,6 +82,7 @@ public final class KeyboardDictation {
     /// Text around the cursor when dictation started, for recognition and polish.
     private var activeContext: FieldContext?
     private var captureTask: Task<Void, Never>?
+    private var captionTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
     private var processingWatchdog: Task<Void, Never>?
     private var documentAtStart: (id: UUID?, revision: Int)?
@@ -239,13 +242,22 @@ public final class KeyboardDictation {
         captureTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
 
-            let streamer = coordinator.startStreamingSession(context: context) { [weak self] partial in
-                Task { @MainActor in
-                    guard let self, self.activeRequestID == reqID, self.phase == .recording else { return }
-                    self.partialTranscript = partial
-                }
+            // The stream carries complete preview snapshots. Keep the newest pending
+            // snapshot and use one MainActor consumer to preserve delivery order.
+            let (previews, continuation) = AsyncStream.makeStream(of: String.self, bufferingPolicy: .bufferingNewest(1))
+            let streamer = coordinator.startStreamingSession(context: context) { partial in
+                continuation.yield(partial)
             }
             self.activeStreamer = streamer
+            if streamer != nil {
+                self.captionTask = Task { @MainActor [weak self] in
+                    for await partial in previews {
+                        guard !Task.isCancelled, let self, self.activeRequestID == reqID,
+                              self.phase == .recording else { return }
+                        self.partialTranscript = partial
+                    }
+                }
+            }
 
             do {
                 try await self.recorder.start(to: audioURL) { pcmChunk in
@@ -296,6 +308,8 @@ public final class KeyboardDictation {
         guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
         captureTask?.cancel()
         captureTask = nil
+        captionTask?.cancel()
+        captionTask = nil
 
         let streamer = activeStreamer
         let context = activeContext
@@ -390,6 +404,8 @@ public final class KeyboardDictation {
     private func cancelDictation(recordStats: Bool) {
         captureTask?.cancel()
         captureTask = nil
+        captionTask?.cancel()
+        captionTask = nil
         processingTask?.cancel()
         processingTask = nil
         processingWatchdog?.cancel()
