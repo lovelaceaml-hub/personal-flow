@@ -38,7 +38,9 @@ struct SwipeTouchSurface: UIViewRepresentable {
             trail.lineWidth = 5
             trail.lineCap = .round
             trail.lineJoin = .round
-            trail.strokeColor = tintColor.withAlphaComponent(0.68).cgColor
+            registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) {
+                (view: TouchView, _: UITraitCollection) in view.updateFeedbackColors()
+            }
             layer.addSublayer(trail)
         }
 
@@ -48,14 +50,6 @@ struct SwipeTouchSurface: UIViewRepresentable {
         override func tintColorDidChange() {
             super.tintColorDidChange()
             updateFeedbackColors()
-        }
-
-        override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-            super.traitCollectionDidChange(previousTraitCollection)
-            if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle
-                || previousTraitCollection?.accessibilityContrast != traitCollection.accessibilityContrast {
-                updateFeedbackColors()
-            }
         }
 
         private func updateFeedbackColors() {

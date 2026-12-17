@@ -94,10 +94,13 @@ enum KeyboardPredictions {
             curated = known
         } else if contextualFallback {
             let context = words.suffix(2).map(String.init)
-            let ranked = fallbackWords.filter { key($0) != last }.map {
-                ($0, SwipeContext.score(context, key($0)))
-            }.sorted { $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1 }
-            curated = ranked.first?.1 ?? 0 > 0 ? Array(ranked.prefix(3).map { $0.0 }) : ["the", "to", "and"]
+            var ranked: [(word: String, score: Double)] = []
+            for word in fallbackWords where word != last {
+                let score = SwipeContext.score(context, word)
+                if score > 0 { ranked.append((word, score)) }
+            }
+            ranked.sort { $0.score > $1.score }
+            curated = ranked.isEmpty ? ["the", "to", "and"] : ranked.prefix(3).map(\.word)
         } else {
             curated = ["the", "to", "and"]
         }

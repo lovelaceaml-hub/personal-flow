@@ -25,7 +25,7 @@ enum TapCorrection {
         .sorted { $0.words.count > $1.words.count }
 
     private static let certainTypos: [String: String] = [
-        "helo": "hello", "adress": "address", "mispelled": "misspelled", "adn": "and",
+        "wierd": "weird", "helo": "hello", "adress": "address", "mispelled": "misspelled", "adn": "and",
         "taht": "that", "thier": "their", "ive": "I've", "arent": "aren't", "werent": "weren't",
         "teh": "the", "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't",
         "wasnt": "wasn't", "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't",
@@ -124,24 +124,29 @@ enum TapCorrection {
     /// Optimal string alignment with bounded keyboard-aware costs. A stray
     /// trailing key is protected unless it repeats the preceding key.
     private static func editCost(_ source: String, _ target: String) -> Double? {
-        if plausibleTypo(source, target) { return 0.8 }
         let a = Array(source), b = Array(target)
         guard abs(a.count - b.count) <= 2 else { return nil }
-        // Fast path for a single internal insertion or deletion.
-        if abs(a.count - b.count) == 1 {
-            let longer = a.count > b.count ? a : b
-            let shorter = a.count > b.count ? b : a
-            let index = shorter.indices.first { longer[$0] != shorter[$0] } ?? shorter.count
-            if index < longer.count - 1,
-               longer.dropFirst(index + 1).elementsEqual(shorter.dropFirst(index)) {
-                return min(a.count, b.count) >= 5 ? 1.0 : nil
+        if a.count == b.count {
+            let changes = a.indices.filter { a[$0] != b[$0] }
+            if changes.count == 1, let i = changes.first, areKeyboardNeighbors(a[i], b[i]) { return 0.8 }
+            if changes.count == 2, changes[1] == changes[0] + 1 {
+                let i = changes[0], j = changes[1]
+                if a[i] == b[j] && a[j] == b[i] { return 0.7 }
+                if a[i] == a[j], b[i] == b[j], areKeyboardNeighbors(a[i], b[i]) { return 0.8 }
             }
-        }
-        // Preserve short words with an extra suffix or a missing final letter.
-        if a.count != b.count && (a.starts(with: b) || b.starts(with: a)) {
+        } else {
             let longer = a.count > b.count ? a : b
             let shorter = a.count > b.count ? b : a
-            guard longer.count == shorter.count + 1, longer.last == shorter.last else { return nil }
+            if longer.count == shorter.count + 1 {
+                let i = shorter.indices.first { longer[$0] != shorter[$0] } ?? shorter.count
+                if longer.dropFirst(i + 1).elementsEqual(shorter.dropFirst(i)) {
+                    if longer[i] == "'" || (i > 0 && longer[i] == longer[i - 1]) { return 0.8 }
+                    // A suffix can be intentional. Never remove it just because
+                    // the word happens to contain a repeated letter elsewhere.
+                    return i < shorter.count && shorter.count >= 5 ? 1.0 : nil
+                }
+            }
+            if longer.starts(with: shorter) { return nil }
         }
         guard min(a.count, b.count) >= 5 else { return nil }
         var d = Array(repeating: Array(repeating: 0.0, count: b.count + 1), count: a.count + 1)
@@ -182,8 +187,8 @@ enum TapCorrection {
         guard let before else { return true }
         guard before.lowercased().replacingOccurrences(of: "’", with: "'").hasSuffix(word) else { return true }
         let prefix = String(before.dropLast(word.count)).lowercased().replacingOccurrences(of: "’", with: "'")
-        let line = String(prefix.suffix(160).reversed().prefix(while: { !$0.isNewline }))
-        if line.contains("`") || line.contains("{") || line.contains("}") || line.contains(">-") {
+        let line = String(prefix.suffix(160).reversed().prefix(while: { !$0.isNewline }).reversed())
+        if line.contains("`") || line.contains("{") || line.contains("}") || line.contains("->") {
             return true
         }
         let currentTokenPrefix = String(prefix.reversed().prefix(while: { !$0.isWhitespace }).reversed())
@@ -219,38 +224,6 @@ enum TapCorrection {
             return replacement.prefix(1).uppercased() + replacement.dropFirst()
         }
         return replacement
-    }
-
-    private static func plausibleTypo(_ source: String, _ target: String) -> Bool {
-        if target.filter({ $0 != "'" }) == source || source.filter({ $0 != "'" }) == target {
-            return target.filter({ $0 == "'" }).count + source.filter({ $0 == "'" }).count == 1
-        }
-        let a = Array(source)
-        let b = Array(target)
-        guard abs(a.count - b.count) <= 1 else { return false }
-
-        if a.count == b.count {
-            let differences = a.indices.filter { a[$0] != b[$0] }
-            if differences.count == 1 {
-                let i = differences[0]
-                return areKeyboardNeighbors(a[i], b[i])
-            }
-            if differences.count == 2 {
-                let first = differences[0], second = differences[1]
-                if second == first + 1 && a[first] == b[second] && a[second] == b[first] { return true }
-                return second == first + 1 && a[first] == a[second] && b[first] == b[second]
-                    && areKeyboardNeighbors(a[first], b[first])
-            }
-            return false
-        }
-
-        let longer = a.count > b.count ? a : b
-        let shorter = a.count > b.count ? b : a
-        // The extra key itself must repeat. A double letter elsewhere in
-        // the word is no evidence that this edit was accidental.
-        let index = shorter.indices.first { longer[$0] != shorter[$0] } ?? shorter.count
-        guard index > 0, longer[index] == longer[index - 1] else { return false }
-        return longer.dropFirst(index + 1).elementsEqual(shorter.dropFirst(index))
     }
 
     private static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {

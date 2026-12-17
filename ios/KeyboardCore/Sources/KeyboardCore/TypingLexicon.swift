@@ -26,7 +26,7 @@ enum TypingLexicon {
                 frequencies[key] = max(frequencies[key] ?? -.infinity, frequency)
             }
             // Typing-only additions leave swipe ranking unchanged.
-            for word in ["redundancy", "enhancing", "misspelled", "obviously", "receiving",
+            for word in ["redundancy", "enhancing", "misspelled", "typo", "typos", "obviously", "receiving",
                          "swiped", "swiping", "keyboards", "emoji", "emojis", "dictation",
                          "dictating", "correcting", "autocorrect", "reminders", "shortcut",
                          "shortcuts", "voicemail", "imessage", "macbook", "airtags"] {

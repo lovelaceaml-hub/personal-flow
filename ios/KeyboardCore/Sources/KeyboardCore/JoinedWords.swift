@@ -10,6 +10,7 @@ enum JoinedWords {
             "goodmorning": "good morning", "inthe": "in the",
             "canyou": "can you", "onmyway": "on my way",
             "letmeknow": "let me know", "alot": "a lot",
+            "helloworld": "hello world", "seeyou": "see you", "callme": "call me",
             "needto": "need to", "thisis": "this is", "whatabout": "what about",
             "imgoing": "I'm going", "ivebeen": "I've been", "howsitgoing": "how's it going"
         ]
@@ -60,15 +61,14 @@ enum JoinedWords {
               !line.contains("="), !line.contains("_"), !line.contains("<"), !line.contains(">") else { return nil }
         guard !personalWords.contains(word) else { return nil }
 
-        // Preserve names and abbreviations. A sentence-initial capital is
-        // accepted only for an explicitly supported everyday phrase.
+        // Preserve names and abbreviations. Capitalized words need stronger evidence.
         let sentenceInitial = prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || prefix.trimmingCharacters(in: .whitespacesAndNewlines).last.map { ".!?".contains($0) } == true
         let capitalized = raw == word.prefix(1).uppercased() + word.dropFirst()
         guard raw == word || (sentenceInitial && capitalized) else { return nil }
 
         if let explicit = certain[word] {
-            // "I am" and "a lot" are common orthographic exceptions. Other
+            // "a lot" is a common orthographic exception. Other
             // recognized single words are protected, even when a split exists.
             if TypingLexicon.frequency(word) != nil && word != "alot" { return nil }
             return Result(text: explicit, certain: true)
@@ -78,7 +78,9 @@ enum JoinedWords {
         let letters = Array(word)
         var candidates: [(text: String, score: Double, minCount: Int)] = []
         func valid(_ part: String) -> Bool {
-            guard part.count >= 2 || part == "a" || part == "i" else { return false }
+            // Single letters cannot be swiped and are absent from that word list.
+            // Only allow these when counts also support the resulting phrase.
+            if part.count == 1 { return part == "a" || part == "i" }
             return (TypingLexicon.frequency(part) ?? 0) >= 3.5
         }
         func add(_ parts: [String]) {

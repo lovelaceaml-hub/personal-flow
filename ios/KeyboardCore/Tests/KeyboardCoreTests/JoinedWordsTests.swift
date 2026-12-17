@@ -43,6 +43,12 @@ final class JoinedWordsTests: XCTestCase {
                                          after: nil, personalWords: []))
     }
 
+    func testSingleLetterWordsArePartOfPhrases() {
+        for pair in ["alittle": "a little", "havea": "have a", "afew": "a few", "witha": "with a"] {
+            XCTAssertEqual(JoinedWords.repair(pair.key, before: pair.key, after: nil, personalWords: []), pair.value)
+        }
+    }
+
     func testCorpusBackedSplit() {
         XCTAssertEqual(JoinedWords.repair("rightnow", before: "rightnow",
                                            after: nil, personalWords: []), "right now")
