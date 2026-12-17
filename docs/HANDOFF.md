@@ -6,6 +6,10 @@ Updated December 16, 2026.
 
 Anthony approved [the waveform, settings and one library per person](DESIGN-LOCK.md) for the owner Duo. The family phone remains on its own build 18 and renewal job. The prior owner phone remains the recovery source.
 
+[PR #11](https://github.com/lovelaceaml-hub/personal-flow/pull/11) merged at b60f994. The [399-test verification](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947251312) and [Duo simulator release](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947017594) passed. The release and [one-use transfer executable](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49948076779) were checked against the cloud digests and signed on the owner Mac. The aggregate backup record is in private Drive under Automation/Backups.
+
+Device checkpoint before import: the paired Duo has Developer Mode enabled. The temporary transfer holder (18.99) installed, then iOS requested developer trust. This checkpoint precedes the [transfer procedure](../scripts/duo/README.md) and build 19 installation. Retain the prior phone and its signing route until the standard build is verified.
+
 - Pair the owner through the Mac setup QR. Family pairing is a different route. Check streaming status on the phone before testing live words.
 - Inspect the destination before importing. Protect transferred history IDs locally from startup retention, verify the linked recordings, then install the standard signed application. The owner keyboard consumes supported preferences on first Full Access and preserves existing choices.
 - Confirm the new target and expiry in the owner renewal receipt only after the production install. Keep device identifiers, profiles, credentials, text and recordings out of Git.

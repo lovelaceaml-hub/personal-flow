@@ -30,6 +30,20 @@ Read `Documents/PFTransfer/receipt.json` through the owner app data container. B
 4. **`--pf-cleanup`** requires a successful separate verify. It rechecks live content and the parked target before removing snapshot, incoming and the group's private rollback state. Retain a verified external copy of the pre-import snapshot first. Cleanup keeps the receipt, the live data and the keyboard handoff. Complete this step before activating the keyboard or launching the official app.
 5. Restore the official owner app in place. Verify playback, older records, keyboard preferences and practice history before QR provisioning and sync. Confirm the extension applied only missing values and removed the handoff. Verify the owner signer route and renewal separately.
 
+## Local retention protection for build 19
+
+Only on a private standalone copy of the reconciled owner database, mark the transferred records before computing incoming checksums. Do this once. The standard app skips automatic age cleanup for these active records. The marker is local to the device. New recordings retain normal cleanup, and explicit deletion still works.
+
+```sql
+BEGIN IMMEDIATE;
+CREATE TABLE pf_transfer_keep (id TEXT PRIMARY KEY);
+INSERT INTO pf_transfer_keep SELECT id FROM history_items WHERE deleted_at IS NULL;
+COMMIT;
+PRAGMA integrity_check;
+```
+
+Close the standalone database in DELETE journal mode. Verify that every active transferred history ID is marked and every stored audio path resolves. Recalculate all file checksums after closing the database. Verify the database, recording and manifest hashes independently on import and on the subsequent fresh-process readback. After the official keyboard runs with Full Access, inspect only its aggregate receipt in `Library/PFKeyboardTransfer-v1-receipt.json`. A successful app import alone does not prove keyboard preferences were consumed.
+
 ## Incoming format
 
 ```text

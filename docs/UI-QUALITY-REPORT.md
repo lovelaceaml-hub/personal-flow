@@ -2,11 +2,13 @@
 
 ## December 16, 2026 • iPhone voice and keyboard review
 
-This revision is a proposal. [Decision record](DESIGN-LOCK.md) · [Browser checks](design/review/VERIFICATION.md) · [Keyboard research](design/iphone-research.md) · [Wispr Flow comparison](design/wispr-research.md) · [Feature priorities](design/roadmap.md) · [Duo migration](design/iphone-duo.md)
+Anthony approved the owner Duo waveform, settings and word library on December 16. Hardware checks are tracked in the [handoff](HANDOFF.md). [Decision record](DESIGN-LOCK.md) · [Browser checks](design/review/VERIFICATION.md) · [Keyboard research](design/iphone-research.md) · [Wispr Flow comparison](design/wispr-research.md) · [Feature priorities](design/roadmap.md) · [Duo migration](design/iphone-duo.md)
 
 | Check | Evidence | Scope |
 | --- | --- | --- |
-| Current owner PR | [Xcode 27.2](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49929086941) | 383 tests, iOS app, keyboard and widget linked. |
+| Owner build 19 | [PR #11 checks](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947251312) | 399 tests including 143 shared, 128 Mac, 117 keyboard and 11 companion. Both extensions linked. |
+| Duo build 19 | [Xcode 27.2 release](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947017594) | All eight words, 100 swipes, warm response threshold, previous-word Undo, emoji replacement, single-letter suggestions and simulated audio passed. Captured 13 views. Verify the trailing inset in a real text field because the simulator preview shows extra space at right. |
+| Initial owner PR | [Xcode 27.2](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49929086941) | 383 tests, iOS app, keyboard and widget linked. |
 | Owner compatibility | [Xcode 26.6 release](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928310378) | 383 tests and simulator smoke. This preceded the small-screen header and recording-color changes. |
 | Device-size comparison | [Original](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49927851718) and [revised](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49929016917) | Debug-only fixtures. No real accounts, QR payloads or microphone input. |
 | Family controls | [Family overlay](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928471976) | Companion settings fixture with pairing and offline speech. No owner credential or sync UI. |

@@ -1,6 +1,6 @@
 # One word library per person
 
-Review version PF-WORDS-20261216-r1. This change is in the private review branch. The owner and family phones remain on their installed releases until separately updated.
+Version PF-WORDS-20261216-r1. The owner Duo release includes the approved library changes from [PR #11](https://github.com/lovelaceaml-hub/personal-flow/pull/11). The family build remains separate. The family overlay below describes the tested candidate and does not imply installation on the family phone.
 
 ## Using the library
 
