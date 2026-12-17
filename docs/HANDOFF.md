@@ -8,7 +8,13 @@ Anthony approved [the waveform, settings and one library per person](DESIGN-LOCK
 
 [PR #11](https://github.com/lovelaceaml-hub/personal-flow/pull/11) merged at b60f994. The [399-test verification](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947251312) and [Duo simulator release](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947017594) passed. The release and [one-use transfer executable](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49948076779) were checked against the cloud digests and signed on the owner Mac. The aggregate backup record is in private Drive under Automation/Backups.
 
-Device checkpoint before import: the paired Duo has Developer Mode enabled. The temporary transfer holder (18.99) installed, then iOS requested developer trust. This checkpoint precedes the [transfer procedure](../scripts/duo/README.md) and build 19 installation. Retain the prior phone and its signing route until the standard build is verified.
+### Physical Duo checkpoint before import
+
+The Duo was activated and connected by USB, with Developer Mode enabled. Finder and the Mac’s Continuity selector both identified the Duo. iOS reported a successful iCloud restore. Confirm a new iCloud backup independently before updating the operating system.
+
+The temporary transfer app (18.99) installed. All three embedded profiles matched the Duo, validated and remained unexpired. iOS accepted developer team trust but still denied the first launch on iOS 27.2.1. The device identity service reported a failure to copy the system attestation key during [Apple’s first-launch check](https://developer.apple.com/help/account/provisioning-profiles/provisioning-profile-updates/). Ordinary internet access worked. Finder offered iOS 27.3. A fix for this exact issue is unconfirmed.
+
+Keep the old phone and its renewal route intact. After the device can verify the app, run the [transfer procedure](../scripts/duo/README.md) before installing and opening build 19. Confirm the normal companion, the keyboard receipt and the new renewal route independently.
 
 - Pair the owner through the Mac setup QR. Family pairing is a different route. Check streaming status on the phone before testing live words.
 - Inspect the destination before importing. Protect transferred history IDs locally from startup retention, verify the linked recordings, then install the standard signed application. The owner keyboard consumes supported preferences on first Full Access and preserves existing choices.
