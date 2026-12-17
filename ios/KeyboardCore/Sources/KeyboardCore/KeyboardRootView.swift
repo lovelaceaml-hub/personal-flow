@@ -1786,16 +1786,17 @@ public struct KeyboardRootView: View {
         let separate = pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true)
         if punctuation { capitalizeStandaloneI() }
         let output = separate ? " " + ch : ch
-        let insertionDocument = currentDocument
+        // Ordinary letters never read the snippet setting or request extra host context.
         let priorSnippet = typedSnippet
+        let trackSnippet = !privateTyping && !separate && (ch == ";" || priorSnippet != nil)
+        let insertionDocument = trackSnippet ? currentDocument : nil
         target?.insertText(output)
-        if !privateTyping, dictation.typedSnippetsEnabled, let target, target.allowsSwipeTyping, !separate,
-           let insertionDocument, !insertionDocument.hasSelection {
+        if let insertionDocument, !insertionDocument.hasSelection, let target, target.allowsSwipeTyping {
             let startsAtBoundary = insertionDocument.before.isEmpty || insertionDocument.before.last?.isWhitespace == true
             let isTriggerCharacter = ch.unicodeScalars.allSatisfy {
                 CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-"
             }
-            if ch == ";", startsAtBoundary {
+            if ch == ";", startsAtBoundary, dictation.typedSnippetsEnabled {
                 typedSnippet = (";", insertionDocument.afterInserting(ch, revision: target.documentRevision))
             } else if isTriggerCharacter, let priorSnippet,
                       priorSnippet.document.sameInsertionPoint(as: insertionDocument),

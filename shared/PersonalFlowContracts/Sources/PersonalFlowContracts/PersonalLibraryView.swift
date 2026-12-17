@@ -47,6 +47,7 @@ public struct PersonalLibraryView: View {
                     .textFieldStyle(.roundedBorder)
                 Toggle("Favorites", isOn: $favorites).toggleStyle(.button)
             }
+            #if os(iOS)
             Toggle("Typed expansion", isOn: Binding(get: { typedEnabled }, set: { value in
                 do {
                     try database.setSettings([SnippetExpansion.typedEnabledSetting: value ? "true" : "false"])
@@ -55,6 +56,10 @@ public struct PersonalLibraryView: View {
             }))
             Text("Type ;trigger followed by a space to expand. One-letter triggers require the same prefix.")
                 .font(.caption).foregroundStyle(.secondary)
+            #else
+            Text("Speak a trigger during dictation. Verbatim mode keeps the spoken phrase unchanged.")
+                .font(.caption).foregroundStyle(.secondary)
+            #endif
             if filtered.isEmpty {
                 Text(query.isEmpty && !favorites ? "No snippets yet." : "No matching snippets.")
                     .foregroundStyle(.secondary)

@@ -17,6 +17,17 @@ struct SnippetLibraryTests {
         #expect(SnippetExpansion.render(literal, now: date) == "{{date}} {{unknown}}")
     }
 
+    @Test func voiceTemplatesAreExplicitAndShielded() {
+        let literal = SnippetEntry(trigger: "literal", expansion: "{{date}}")
+        let dynamic = SnippetEntry(trigger: "stamp", expansion: "{{date}}", templatesEnabled: true)
+        let shielded = TextPipeline.shieldSnippets("literal stamp stamp", snippets: [literal, dynamic])
+        #expect(shielded.tokens.count == 3)
+        #expect(shielded.tokens.first?.expansion == "{{date}}")
+        #expect(shielded.tokens.last?.expansion != "{{date}}")
+        #expect(Set(shielded.tokens.dropFirst().map(\.expansion)).count == 1)
+        #expect(!shielded.text.contains("{{date}}"))
+    }
+
     @Test func csvHandlesQuotesConflictsAndDuplicates() throws {
         let prior = SnippetEntry(trigger: "hello", expansion: "Old", sensitive: true)
         let csv = "trigger,expansion\r\nHello,New\r\nhello,Other\r\nquoted,\"One, \"\"two\"\"\nthree\"\r\nempty,\r\n"

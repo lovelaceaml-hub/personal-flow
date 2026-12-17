@@ -2,7 +2,7 @@
 
 ## Calendar and reminders
 
-In Hub Settings, enable Calendar or Reminders separately. macOS asks for full read access because EventKit requires it for these reads. Personal Flow displays events in the next seven days and incomplete reminders from accounts already configured in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
+In Hub Settings, open Meeting connections and enable Calendar or Reminders separately. Upcoming event notices are a separate opt-in, five minutes before the event while the app is running. macOS asks for full read access because EventKit requires it for these reads. Personal Flow displays events in the next seven days and incomplete reminders from accounts already configured in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
 
 Disconnect stops reads and clears the displayed items. To remove the operating system permission, open System Settings > Privacy & Security > Calendars or Reminders and disable Personal Flow. Refresh rereads only enabled sources.
 

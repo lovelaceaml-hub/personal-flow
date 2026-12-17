@@ -191,12 +191,12 @@ public enum TextPipeline {
         }
 
         let sorted = active.sorted { $0.trigger.count > $1.trigger.count }
-        var lookup: [String: String] = [:]
+        var lookup: [String: SnippetEntry] = [:]
         var alternatives: [String] = []
         for snippet in sorted {
             let key = normalizeSpacesLower(snippet.trigger)
             if lookup[key] != nil { continue }
-            lookup[key] = snippet.expansion
+            lookup[key] = snippet
             let words = snippet.trigger.split(whereSeparator: { $0.isWhitespace }).map { NSRegularExpression.escapedPattern(for: String($0)) }
             alternatives.append(words.joined(separator: #"\s+"#))
         }
@@ -214,6 +214,7 @@ public enum TextPipeline {
 
         var result = ""
         var tokens: [ShieldToken] = []
+        let now = Date()
         var cursor = 0
         for (idx, match) in matches.enumerated() {
             let range = match.range
@@ -222,7 +223,9 @@ public enum TextPipeline {
             }
             let matched = ns.substring(with: range)
             let key = normalizeSpacesLower(matched)
-            if let expansion = lookup[key] {
+            if let entry = lookup[key] {
+                // Keep all time substitutions consistent within one utterance.
+                let expansion = SnippetExpansion.render(entry, now: now)
                 let token = "[[PF_SNIP_\(idx)]]"
                 tokens.append(ShieldToken(token: token, expansion: expansion))
                 result += token
