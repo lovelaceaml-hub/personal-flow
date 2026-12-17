@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Personal Flow records your voice so it can be transcribed and cleaned up for you.</string>
+	<string>Personal Flow uses your microphone to transcribe dictations, notes and meetings you start.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Personal Flow uses the camera once to scan the setup QR code from your Mac.</string>
 	<key>NSSupportsLiveActivities</key>

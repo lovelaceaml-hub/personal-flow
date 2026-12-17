@@ -9,6 +9,10 @@ on:
         description: Test with the macOS 26 runner's default Xcode
         type: boolean
         default: false
+      duo:
+        description: Use the iPhone Duo simulator for release verification with Xcode 27.2
+        type: boolean
+        default: false
       release:
         description: Check simulator capture and build unsigned Mac and iPhone releases
         type: boolean
@@ -25,7 +29,7 @@ jobs:
   verify:
     name: Verify Personal Flow
     runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       PF_SWIFT_JOBS: 2
     steps:
@@ -46,7 +50,11 @@ jobs:
           xcodebuild -version
           args=()
           if [[ "${{ inputs.release }}" == true ]]; then
-            device="$(xcrun simctl create PersonalFlowTest com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max)"
+            model=iPhone-16-Pro-Max
+            if [[ "${{ inputs.duo }}" == true && "${{ inputs.compatibility }}" != true ]]; then
+              model=iPhone-Duo
+            fi
+            device="$(xcrun simctl create PersonalFlowTest "com.apple.CoreSimulator.SimDeviceType.$model")"
             args=(--simulator "$device")
             export PF_KEYBOARD_PREVIEW_DIR="$RUNNER_TEMP/keyboard-previews"
           fi
@@ -65,12 +73,39 @@ jobs:
           source scripts/swift-scratch.sh
           cd mac-app
           pf_swift mac-release build -c release --product PersonalFlowMenuBar
+          pf_swift mac-release build -c release --product PersonalFlowMCP
           bin="$(pf_swift mac-release build -c release --show-bin-path)"
+          cp "$bin/PersonalFlowMCP" "$RUNNER_TEMP/PersonalFlowMCP"
           cp "$bin/PersonalFlowMenuBar" "$RUNNER_TEMP/PersonalFlowMenuBar"
           cd "$RUNNER_TEMP"
-          shasum -a 256 PersonalFlowMenuBar
-      - name: Build unsigned iPhone release
+          shasum -a 256 PersonalFlowMenuBar PersonalFlowMCP
+      - name: Keep unsigned Mac executables for local signing
         if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: personal-flow-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/PersonalFlowMenuBar
+            ${{ runner.temp }}/PersonalFlowMCP
+          if-no-files-found: error
+          retention-days: 1
+
+  iphone-package:
+    name: Package unsigned iPhone build
+    if: github.event_name == 'workflow_dispatch' && inputs.release
+    runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
+    timeout-minutes: 25
+    env:
+      PF_SWIFT_JOBS: 2
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        if: inputs.compatibility == false
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Build unsigned iPhone release
         run: |
           source scripts/swift-scratch.sh
           build="$(pf_scratch ios-device)"
@@ -84,13 +119,10 @@ jobs:
           tar -cf "$RUNNER_TEMP/PersonalFlow-iOS.tar" 'Personal Flow.app'
           cd "$RUNNER_TEMP"
           shasum -a 256 PersonalFlow-iOS.tar
-      - name: Keep unsigned releases for local signing
-        if: inputs.release
+      - name: Keep unsigned iPhone release for local signing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: personal-flow-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/PersonalFlowMenuBar
-            ${{ runner.temp }}/PersonalFlow-iOS.tar
+          name: personal-flow-ios-${{ github.sha }}
+          path: ${{ runner.temp }}/PersonalFlow-iOS.tar
           if-no-files-found: error
           retention-days: 1

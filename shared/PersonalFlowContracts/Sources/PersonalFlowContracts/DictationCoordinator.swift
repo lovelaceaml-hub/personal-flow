@@ -164,6 +164,7 @@ public final class DictationCoordinator: Sendable {
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
 
         let tone = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: toneOverrideID)
+        let profile = database.resolveWritingProfile(forBundleID: context?.bundleID)
         var item = HistoryItem(
             id: requestID,
             source: saveToNotes ? (source.isMac ? .macNote : .iPhoneNote) : source,
@@ -221,14 +222,23 @@ public final class DictationCoordinator: Sendable {
         // Cancelled while transcribing: no polish call (a paid request) and no pasted result.
         try stopIfCancelled(&item)
 
-        let deterministic = TextPipeline.deterministicPass(asrResult.text, vocab: vocab)
-        let shielded = TextPipeline.shieldSnippets(deterministic, snippets: snippets)
+        // Shield spoken triggers before formatting or vocabulary substitutions can change them.
+        let rawShielded = TextPipeline.shieldSnippets(asrResult.text, snippets: snippets)
+        let shielded = TextPipeline.ShieldedText(
+            text: TextPipeline.deterministicPass(rawShielded.text, vocab: vocab),
+            tokens: rawShielded.tokens
+        )
 
         var finalText = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
         var polished = false
         var usedFallbackProvider = false
 
-        if let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone) {
+        let structurePrompt = profile.structurePrompts && shielded.text.lowercased().hasPrefix("structure prompt:")
+        if profile.strength == .verbatim {
+            finalText = asrResult.text
+            item.polishSkippedReason = "verbatim"
+        } else if !structurePrompt, let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone),
+                  profile.strength == .legacy || skipReason == "too_short" {
             item.polishSkippedReason = skipReason
         } else if config.hasPolishKey {
             do {
@@ -242,12 +252,19 @@ public final class DictationCoordinator: Sendable {
                         ) }
                     ),
                     context: context,
+                    profile: profile,
+                    structurePrompt: structurePrompt,
                     config: config
                 )
                 if polishOut.isTruncated {
                     item.polishModel = polishOut.model
                     item.polishMS = polishOut.durationMS
                     item.polishSkippedReason = "truncated"
+                } else if !TextPipeline.protectedWritingLiteralsIntact(source: shielded.text, candidate: polishOut.text) {
+                    item.polishModel = polishOut.model
+                    item.polishMS = polishOut.durationMS
+                    item.semanticGuardTriggered = true
+                    item.polishSkippedReason = "writing_literal"
                 } else if !shielded.tokens.isEmpty && !TextPipeline.snippetTokensIntact(shielded.tokens, in: polishOut.text) {
                     // The model dropped, duplicated or invented a snippet placeholder. finalText keeps the
                     // deterministic text, which already has each verbatim expansion restored.
@@ -265,7 +282,8 @@ public final class DictationCoordinator: Sendable {
                 } else {
                     let guardRes = TextPipeline.evaluateSemanticInvariant(
                         rawDeterministic: shielded.text,
-                        polishedCandidate: polishOut.text
+                        polishedCandidate: polishOut.text,
+                        allowExpansion: structurePrompt
                     )
                     finalText = TextPipeline.restoreSnippets(guardRes.safeText, tokens: shielded.tokens)
                     item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
@@ -325,6 +343,18 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
+    /// Shared selection rewrite entry point. A rejected result always carries the original text.
+    public func rewriteSelection(
+        selection: String,
+        instruction: String,
+        transform: TransformSpec? = nil,
+        source: AudioSourceKind = .macCommand,
+        includeVocabularyHint: Bool = true
+    ) async throws -> CommandPipelineResult {
+        try await processCommand(typedInstruction: instruction, selectionText: selection,
+                                 transform: transform, source: source, includeVocabularyHint: includeVocabularyHint)
+    }
+
     public func processCommand(
         requestID: String = UUID().uuidString.lowercased(),
         audioURL: URL? = nil,
@@ -332,6 +362,8 @@ public final class DictationCoordinator: Sendable {
         selectionText: String,
         transform: TransformSpec? = nil,
         context: FieldContext? = nil,
+        source: AudioSourceKind = .macCommand,
+        includeVocabularyHint: Bool = true,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> CommandPipelineResult {
         defer { activeStreamer?.cancel() }
@@ -341,7 +373,7 @@ public final class DictationCoordinator: Sendable {
 
         var item = HistoryItem(
             id: requestID,
-            source: .macCommand,
+            source: source,
             state: .saved,
             selectionOriginal: selectionText,
             appBundleID: context?.bundleID,
@@ -383,7 +415,9 @@ public final class DictationCoordinator: Sendable {
             polishOut = try await polisher.rewriteSelection(
                 instruction: instruction,
                 selection: selectionText,
-                vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText),
+                vocabularyHint: includeVocabularyHint
+                    ? TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText)
+                    : "",
                 config: config
             )
             try Task.checkCancellation()
@@ -398,13 +432,18 @@ public final class DictationCoordinator: Sendable {
         }
 
         let policy: GuardPolicy = (transform?.isExpanding == true) ? .expanding : .rewrite
-        let verdict = TextPipeline.evaluateRewrite(
+        var verdict = TextPipeline.evaluateRewrite(
             selection: selectionText,
             instruction: instruction,
             output: polishOut.text,
             truncated: polishOut.isTruncated,
             guard: policy
         )
+        if let transform, WritingTransformPreset.allCases.contains(where: { $0.spec.id == transform.id }),
+           (!TextPipeline.protectedWritingLiteralsIntact(source: selectionText, candidate: polishOut.text)
+            || !TextPipeline.protectedValuesIntact(source: selectionText, candidate: polishOut.text)) {
+            verdict = GuardVerdict(ok: false, reason: "writing_literal")
+        }
         let unchanged = TextPipeline.isUnchanged(selection: selectionText, output: polishOut.text)
 
         item.polishedText = polishOut.text
@@ -423,7 +462,8 @@ public final class DictationCoordinator: Sendable {
         try database.savePipelineHistory(item)
 
         if verdict.ok { triggerBackgroundSync() }
-        return CommandPipelineResult(item: item, rewrittenText: polishOut.text, verdict: verdict, unchanged: unchanged)
+        return CommandPipelineResult(item: item, rewrittenText: verdict.ok ? polishOut.text : selectionText,
+                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true)
     }
 
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
@@ -468,6 +508,13 @@ public final class DictationCoordinator: Sendable {
             .compactMap { $0 }
             .filter { !$0.isEmpty }
             .joined(separator: " | ")
+    }
+
+    /// Transcribe a meeting chunk without creating dictation history or applying polish.
+    public func transcribeMeetingChunk(audioURL: URL) async throws -> String {
+        try await meetingTranscriptionResult {
+            try await self.transcribeSavedAudio(audioURL, config: self.vault.loadConfig(), contextHint: "").text
+        }
     }
 
     private func transcribeSavedAudio(
@@ -537,6 +584,11 @@ public final class DictationCoordinator: Sendable {
         return url
         #endif
     }
+}
+
+func meetingTranscriptionResult(_ operation: () async throws -> String) async throws -> String {
+    do { return try await operation() }
+    catch let error as CloudError where error.code == "no_speech" { return "" }
 }
 
 private actor SyncGate {

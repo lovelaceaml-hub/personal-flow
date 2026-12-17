@@ -111,6 +111,81 @@ public enum KeyboardSelfTest {
         }
         input.refreshSwipeWords(enabled: true)
         checks["removedPersonalWord"] = !input.protectedWords.contains("alderwick")
+        // Exercise the real symbol-key path with a temporary database and literal case.
+        try? db.upsertSnippet(SnippetEntry(trigger: "ab", expansion: "Synthetic expansion"))
+        input.setTypedSnippetsEnabled(true)
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSnippet
+        let typedLiteral = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        let expanded = await waitFor { target.field.text == "Synthetic expansion " }
+        checks["typedSnippet"] = typedLiteral && expanded
+        input.testAction = .undoReplacement
+        checks["snippetLiteralUndo"] = await waitFor { target.field.text == ";Ab " }
+
+        // A pasted token and a token from a different field must remain literal.
+        target.field.text = ";Ab"
+        target.field.selectedRange = NSRange(location: 3, length: 0)
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSpace
+        checks["pastedSnippetUntouched"] = await waitFor { target.field.text == ";Ab " }
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        target.documentID = UUID()
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSpace
+        checks["snippetFieldChangeSafe"] = await waitFor { target.field.text == ";Ab " }
+
+        defaults.set(true, forKey: "privateTyping")
+        try? await Task.sleep(for: .milliseconds(150))
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        checks["privateSnippetBlocked"] = await waitFor { target.field.text == ";Ab " }
+        defaults.set(false, forKey: "privateTyping")
+        target.field.text = ""
+        target.field.isSecureTextEntry = true
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(150))
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        checks["secureSnippetBlocked"] = await waitFor { target.field.text == ";Ab " }
+        target.field.isSecureTextEntry = false
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+
+        // Undo must never delete in a different document.
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        _ = await waitFor { target.field.text == "Synthetic expansion " }
+        target.documentID = UUID()
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .undoReplacement
+        try? await Task.sleep(for: .milliseconds(120))
+        checks["snippetUndoFieldSafe"] = target.field.text == "Synthetic expansion "
+        input.setTypedSnippetsEnabled(false)
         target.field.text = ""
         target.documentRevision += 1
         input.hostFieldDidChange()

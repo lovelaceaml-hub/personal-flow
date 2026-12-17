@@ -20,8 +20,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pill = FlowBarPill()
     private let soundCues = SoundCuePlayer()
     private let editWatcher = EditLearnWatcher()
+    private let transformShortcut = TransformShortcut()
+    private let transformPanel = TransformReviewPanel()
+    private var transformTask: Task<Void, Never>?
+    private var transformSession: UUID?
+    private var transformFocus: TransformFocus?
+    private var transformOriginal: String?
+    private var transformResult: String?
     private let hubModel: HubModel
     private let hubWindow: HubWindowController
+    private let meetingArchive: MeetingArchive
+    private let meetingCapture: MeetingCaptureService
     private var manualToneOverrideID: String?
 
     private var statusItem: NSStatusItem?
@@ -62,6 +71,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return .default
         }()
         self.hotkeys = HotkeyManager(bindings: savedBindings)
+        let archive = MeetingArchive.local()
+        self.meetingArchive = archive
+        self.meetingCapture = MeetingCaptureService(archive: archive, coordinator: coordinator)
         self.hubModel = HubModel(coordinator: coordinator)
         self.hubWindow = HubWindowController(model: hubModel)
         super.init()
@@ -74,6 +86,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         importPendingKeysIfPresent()
         try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
+        hubModel.meetingArchive = meetingArchive
+        hubModel.meetingCapture = meetingCapture
+        meetingCapture.canStart = { [weak self] in
+            guard let self else { return false }
+            return !self.hubModel.checkingMicrophone && !self.machine.isBusy && !self.commandMachine.isBusy
+                && !self.recorder.isRecording && self.transformSession == nil
+        }
+        meetingCapture.refreshRecovery()
+        MeetingCalendarAlerts.shared.start()
+        hubModel.onTransformShortcutChange = { [weak self] preference in
+            self?.changeTransformShortcut(preference)
+        }
 
         buildStatusItem()
         notifier.requestAuthorization()
@@ -84,6 +108,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pill.onCancel = { [weak self] in
             guard let self else { return }
+            if self.transformSession != nil {
+                self.cancelTransform()
+                return
+            }
             self.send(.escPressed(at: self.now()))
             self.sendCommand(.escPressed(at: self.now()))
         }
@@ -96,12 +124,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.refreshStatusIcon()
         }
         hubModel.onTogglePause = { [weak self] paused in
-            self?.hotkeys.isPaused = paused
-            self?.refreshStatusIcon()
+            self?.setHotkeysPaused(paused)
         }
         hubModel.canCheckMicrophone = { [weak self] in
             guard let self else { return false }
-            return !self.machine.isBusy && !self.commandMachine.isBusy && !self.recorder.isRecording
+            return !self.machine.isBusy && !self.commandMachine.isBusy
+                && !self.recorder.isRecording && !self.meetingCapture.isBusy
         }
         hubModel.onRecordQuickNote = { [weak self] in
             self?.startQuickNoteDictation()
@@ -111,6 +139,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.handle(action, at: now)
         }
         hotkeys.start()
+        transformShortcut.onInvoke = { [weak self] in
+            guard let self, !self.hotkeys.isPaused else { return }
+            self.beginTransform()
+        }
+        transformPanel.onChoose = { [weak self] spec in self?.runTransform(spec) }
+        transformPanel.onCancel = { [weak self] in self?.cancelTransform() }
+        transformPanel.onApply = { [weak self] in self?.applyTransform() }
+        let savedShortcut = UserDefaults.standard.string(forKey: "selection_transform_shortcut")
+            .flatMap(TransformShortcutPreference.init(rawValue:)) ?? .disabled
+        hubModel.transformShortcut = savedShortcut
+        updateTransformShortcutRegistration()
 
         let perms = Permissions.current()
         machine.handle(.permissionsChanged(perms, at: now()))
@@ -157,6 +196,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         recorder.discard()
         hotkeys.stop()
+        transformShortcut.stop()
+        cancelTransform()
         permissionTimer?.invalidate()
         pillMeterTimer?.invalidate()
         selectionReader.cancel()
@@ -170,6 +211,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Input
 
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
+        guard !meetingCapture.isBusy else { return }
+        if transformSession != nil { cancelTransform() }
         guard !hubModel.checkingMicrophone else { return }
         switch action {
         case .dictateDown:
@@ -256,6 +299,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startQuickNoteDictation() {
+        guard !meetingCapture.isBusy else {
+            pill.showToast("Finish the meeting recording first.", isError: true)
+            return
+        }
         guard !hubModel.checkingMicrophone, !machine.isBusy, !commandMachine.isBusy else { return }
         captureSaveToNotes = true
         send(.quickNoteRequested(at: now()))
@@ -712,6 +759,110 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         submitCommand(requestID, selection: selection, transform: spec)
     }
 
+    /// Capture only on an explicit shortcut or menu action. Choosing a transform sends
+    /// the selection to the configured provider. Applying the result is a separate action.
+    private func beginTransform() {
+        guard !hubModel.checkingMicrophone, !meetingCapture.isBusy, !machine.isBusy, !commandMachine.isBusy,
+              transformSession == nil else { return }
+        guard let focus = TransformFocus.current() else {
+            pill.showToast("Select text in an editable field first.", isError: true)
+            return
+        }
+        let session = UUID()
+        transformSession = session
+        transformFocus = focus
+        paster.settlePendingRestore(requestID: session)
+        selectionReader.read { [weak self] outcome, _ in
+            guard let self, self.transformSession == session else { return }
+            guard focus.matchesCurrent(), case .text(let text) = outcome else {
+                self.cancelTransform()
+                self.pill.showToast("Select text in an editable field first.", isError: true)
+                return
+            }
+            self.transformOriginal = text
+            self.transformPanel.choose(self.database.listTransforms(), original: text)
+        }
+    }
+
+    private func runTransform(_ spec: TransformSpec) {
+        guard let session = transformSession, let original = transformOriginal,
+              let focus = transformFocus, transformTask == nil else { return }
+        transformPanel.close()
+        pill.showProcessing("Running \(spec.name)…")
+        transformTask = Task { [weak self] in
+            guard let self else { return }
+            // Restore the target's focus after dismissing the chooser. A changed
+            // selection must never be sent to the provider.
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled, transformSession == session else { return }
+            guard TransformCommandPolicy.canApply(secureInput: IsSecureEventInputEnabled(),
+                sameFocus: focus.matchesCurrent(), original: original,
+                selected: selectionReader.currentAccessibilitySelection()) else {
+                cancelTransform()
+                pill.showToast("Selection changed or could not be verified. Nothing was sent.", isError: true)
+                return
+            }
+            do {
+                let result = try await coordinator.rewriteSelection(
+                    selection: original, instruction: spec.instruction, transform: spec
+                )
+                guard !Task.isCancelled, transformSession == session else { return }
+                transformTask = nil
+                pill.hide()
+                hubModel.reloadHistory()
+                guard result.verdict.ok else {
+                    cancelTransform()
+                    pill.showToast(result.verdict.message ?? "Transform rejected.", isError: true)
+                    return
+                }
+                transformResult = result.rewrittenText
+                transformPanel.review(original: original, result: result.rewrittenText)
+            } catch {
+                guard !Task.isCancelled, transformSession == session else { return }
+                cancelTransform()
+                pill.showToast("Couldn’t complete the transform.", isError: true)
+            }
+        }
+    }
+
+    private func applyTransform() {
+        guard let session = transformSession, let original = transformOriginal,
+              let result = transformResult, let focus = transformFocus else { return }
+        transformPanel.close()
+        // Closing the nonactivating panel can restore the target's focus on the next turn.
+        transformTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard let self, !Task.isCancelled, transformSession == session else { return }
+            let selected = selectionReader.currentAccessibilitySelection()
+            guard TransformCommandPolicy.canApply(secureInput: IsSecureEventInputEnabled(),
+                sameFocus: focus.matchesCurrent(), original: original, selected: selected) else {
+                cancelTransform()
+                pill.showToast("Selection changed. Nothing was replaced.", isError: true)
+                return
+            }
+            let outcome = paster.replaceSelection(text: result, requestID: session,
+                capturedInBundleID: focus.bundleID, selectionNow: selected, selectionAtCapture: original)
+            cancelTransform()
+            if case .replace = outcome {
+                pill.showToast("Transform applied. Use Undo to restore the original.", duration: 3)
+            } else {
+                pill.showToast("Paste could not start. Result is on the clipboard.", isError: true)
+            }
+        }
+    }
+
+    private func cancelTransform() {
+        guard transformSession != nil else { return }
+        transformSession = nil
+        transformTask?.cancel()
+        transformTask = nil
+        transformFocus = nil
+        transformOriginal = nil
+        transformResult = nil
+        transformPanel.close()
+        pill.hide()
+    }
+
     // MARK: - Pill Metering & Timers
 
     private func startPillMeter(isCommand: Bool) {
@@ -843,8 +994,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let noteItem = NSMenuItem(title: "Record Quick Note", action: #selector(recordQuickNoteMenu), keyEquivalent: "n")
         noteItem.target = self
-        noteItem.isEnabled = !machine.isBusy && !commandMachine.isBusy
+        noteItem.isEnabled = !meetingCapture.isBusy && !machine.isBusy && !commandMachine.isBusy
         menu.addItem(noteItem)
+
+        let transformItem = NSMenuItem(title: "Transform Selection…", action: #selector(transformSelectionMenu), keyEquivalent: "")
+        transformItem.target = self
+        transformItem.isEnabled = !meetingCapture.isBusy && !machine.isBusy && !commandMachine.isBusy && transformSession == nil
+        menu.addItem(transformItem)
 
         let pauseTitle = hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys (Wispr Side-by-Side)"
         let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(togglePauseHotkeys), keyEquivalent: "")
@@ -923,10 +1079,43 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startQuickNoteDictation()
     }
 
+    @objc private func transformSelectionMenu() {
+        beginTransform()
+    }
+
     @objc private func togglePauseHotkeys() {
-        hotkeys.isPaused.toggle()
+        setHotkeysPaused(!hotkeys.isPaused)
         hubModel.hotkeysPaused = hotkeys.isPaused
+    }
+
+    private func setHotkeysPaused(_ paused: Bool) {
+        hotkeys.isPaused = paused
+        if paused {
+            transformShortcut.stop()
+            cancelTransform()
+            hubModel.transformShortcutStatus = "Paused"
+        } else {
+            updateTransformShortcutRegistration()
+        }
         refreshStatusIcon()
+    }
+
+    private func updateTransformShortcutRegistration() {
+        let preference = hubModel.transformShortcut
+        let registered = transformShortcut.configure(preference)
+        hubModel.transformShortcutStatus = registered
+            ? preference.title : "Shortcut unavailable. Use the menu or choose another."
+    }
+
+    private func changeTransformShortcut(_ preference: TransformShortcutPreference) {
+        guard !hotkeys.isPaused, preference != hubModel.transformShortcut else { return }
+        guard transformShortcut.configure(preference) else {
+            hubModel.transformShortcutStatus = "Shortcut conflicts with another app. Previous choice kept."
+            return
+        }
+        hubModel.transformShortcut = preference
+        hubModel.transformShortcutStatus = preference.title
+        UserDefaults.standard.set(preference.rawValue, forKey: "selection_transform_shortcut")
     }
 
     @objc private func selectToneOverride(_ sender: NSMenuItem) {

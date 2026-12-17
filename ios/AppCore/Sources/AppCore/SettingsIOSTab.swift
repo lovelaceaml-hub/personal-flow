@@ -22,6 +22,7 @@ struct SettingsIOSTab: View {
                 }
             ),
             provider: StreamingProvider(config: host.config),
+            writingDatabase: host.database,
             syncConfigured: host.config.hasSyncConfig,
             lastSyncAt: host.lastSyncAt,
             isSyncing: host.isSyncing,
@@ -91,6 +92,7 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
 
     @Binding var liveStreaming: Bool
     var provider: StreamingProvider?
+    var writingDatabase: FlowDatabase? = nil
     var syncConfigured: Bool
     var lastSyncAt: String
     var isSyncing: Bool
@@ -140,6 +142,16 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let writingDatabase {
+                    Section("Writing") {
+                        NavigationLink {
+                            WritingSettingsView(database: writingDatabase)
+                        } label: {
+                            Label("Cleanup & Prompts", systemImage: "text.badge.checkmark")
+                        }
+                    }
                 }
 
                 Section("Keyboard & Audio") {
@@ -217,6 +229,44 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                 .foregroundStyle(liveStreaming && provider != nil ? accent : Color.secondary)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct WritingSettingsView: View {
+    let database: FlowDatabase
+    @State private var profile = WritingProfile()
+    @State private var failure: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("Cleanup strength", selection: $profile.strength) {
+                    ForEach(CleanupStrength.allCases, id: \.self) { strength in
+                        Text(strength.displayName).tag(strength)
+                    }
+                }
+                Toggle("Structure spoken prompts", isOn: $profile.structurePrompts)
+                Button("Save writing settings") {
+                    do {
+                        try database.setWritingProfile(profile)
+                        failure = "Writing settings saved."
+                    } catch {
+                        failure = "Your writing settings couldn’t be saved."
+                    }
+                }
+            } footer: {
+                Text("These settings apply to new dictation. Verbatim preserves wording, Light corrects punctuation and grammar, and Concise removes redundant filler.")
+            }
+        }
+        .navigationTitle("Writing")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { profile = database.resolveWritingProfile(forBundleID: nil) }
+        .alert("Writing settings", isPresented: Binding(
+            get: { failure != nil },
+            set: { if !$0 { failure = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(failure ?? "") }
     }
 }
 

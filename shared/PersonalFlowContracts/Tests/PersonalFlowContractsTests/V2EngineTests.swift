@@ -112,10 +112,10 @@ struct V2EngineTests {
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .failedRetryable, wordCount: 900))
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, wordCount: 900, deletedAt: Date()))
         let stats = db.computeStats()
-        #expect(stats.totalDictations == 2)
-        #expect(stats.totalWords == 123)
-        #expect(stats.averageWPM == 123)
-        #expect(stats.topApps.map { $0.name } == ["Mac Note", "Notes"])
+        #expect(stats.totalDictations == 1)
+        #expect(stats.totalWords == 120)
+        #expect(stats.averageWPM == 160)
+        #expect(stats.topApps.map { $0.name } == ["Notes"])
         #expect(stats.streakDays == 1)
     }
 

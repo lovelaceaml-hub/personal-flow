@@ -6,6 +6,16 @@ import PersonalFlowContracts
 // Dock icon at launch; setting the policy here as well keeps `swift run` honest during
 // development. NOTE: all TCC-dependent behaviour must be tested on the INSTALLED signed
 // bundle, never on a `swift run` binary (PLAN.md guardrail).
+// Never fall through to the production controller for a preview invocation.
+if CommandLine.arguments.contains("--pf-preview-hub") {
+    #if DEBUG
+    HubPreview.run(arguments: CommandLine.arguments)
+    #else
+    print("Hub preview requires a debug build.")
+    exit(EXIT_FAILURE)
+    #endif
+}
+
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "") {

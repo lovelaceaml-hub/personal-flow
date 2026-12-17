@@ -68,13 +68,21 @@ struct HubRootView: View {
                 case .history: HistoryHubView(model: model).onAppear { onSectionShown?(.history) }
                 case .notes: NotesHubView(model: model).onAppear { onSectionShown?(.notes) }
                 case .library: LibraryHubView(model: model).onAppear { onSectionShown?(.library) }
-                case .tones: TonesHubView(model: model).onAppear { onSectionShown?(.tones) }
+                case .tones: WritingHubView(model: model).onAppear { onSectionShown?(.tones) }
+                case .meetings:
+                    if let archive = model.meetingArchive, let capture = model.meetingCapture {
+                        MeetingsView(archive: archive, config: model.config, capture: capture, proposedTitle: $model.proposedMeetingTitle).onAppear { onSectionShown?(.meetings) }
+                    } else {
+                        ContentUnavailableView("Meetings unavailable", systemImage: "person.2.wave.2")
+                    }
+                case .insights: FlowInsightsView(database: model.coordinator.database).onAppear { onSectionShown?(.insights) }
                 case .settings: SettingsHubView(model: model).onAppear { onSectionShown?(.settings) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial)
         }
+        .tint(.teal)
         .safeAreaInset(edge: .bottom) {
             if let banner = model.statusBanner {
                 HStack {
@@ -116,6 +124,13 @@ private struct HomeHubView: View {
                     .buttonStyle(.borderedProminent)
                 }
 
+                if !model.isPreview {
+                    UpcomingMeetingRow { title in
+                        model.proposedMeetingTitle = title
+                        model.selectedSection = .meetings
+                    }
+                }
+
                 if model.fnEmojiPopupActive && model.bindings.dictate == .fnGlobe {
                     HStack {
                         Image(systemName: "globe")
@@ -150,13 +165,42 @@ private struct HomeHubView: View {
                     .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
                 }
 
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
-                    StatCard(title: "Words Dictated", value: "\(model.stats.totalWords)", icon: "text.word.spacing", color: .blue)
-                    StatCard(title: "Average Speed", value: "\(model.stats.averageWPM) WPM", icon: "bolt.fill", color: .purple)
-                    StatCard(title: "Time Saved", value: "\(model.stats.estimatedMinutesSaved) min", icon: "clock.fill", color: .green)
-                    StatCard(title: "Daily Streak", value: "\(model.stats.streakDays)d", icon: "flame.fill", color: .orange)
+                let recoverable = model.history.filter { $0.state == .failedRetryable && $0.audioRelPath != nil }
+                if !recoverable.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Recover recordings", systemImage: "exclamationmark.arrow.trianglehead.counterclockwise.rotate.90")
+                            .font(.headline)
+                        ForEach(recoverable.prefix(3)) { item in
+                            HStack {
+                                Text(item.rawText.isEmpty ? "Saved recording" : item.rawText)
+                                    .lineLimit(2)
+                                Spacer()
+                                Button("Retry") {
+                                    Task {
+                                        do {
+                                            _ = try await model.coordinator.retryFailedItem(id: item.id)
+                                            model.statusBanner = "Recovered recording saved in History."
+                                        } catch { model.statusBanner = error.localizedDescription }
+                                        model.reloadHistory()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
-
+                HStack {
+                    Label(model.hotkeysPaused ? "Hotkeys paused" : "Hotkeys active", systemImage: model.hotkeysPaused ? "pause.circle" : "waveform")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(model.hotkeysPaused ? Color.secondary : Color.teal)
+                    Spacer()
+                    Button(model.hotkeysPaused ? "Resume Hotkeys" : "Pause Hotkeys") {
+                        model.hotkeysPaused.toggle()
+                        model.onTogglePause?(model.hotkeysPaused)
+                    }
+                }
+                Divider()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Recent Dictations")
                         .font(.headline)
@@ -190,35 +234,38 @@ private struct HomeHubView: View {
                                 }
                                 .disabled(visibleText.isEmpty)
                                 .buttonStyle(.borderless)
+                                .accessibilityLabel("Copy dictation")
                             }
-                            .padding(10)
-                            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+                            .padding(.vertical, 8)
+                            Divider()
                         }
+                    }
+                    Button("View History") { model.selectedSection = .history }
+                }
+                Divider()
+                HStack {
+                    Text("\(model.stats.totalDictations.formatted()) dictations")
+                    Text("·").accessibilityHidden(true)
+                    Text("\(model.stats.totalWords.formatted()) words")
+                    Spacer()
+                    Button("View Insights") { model.selectedSection = .insights }
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                if let note = model.notes.first {
+                    Divider()
+                    HStack {
+                        Label(note.title.isEmpty ? "Latest Quick Note" : note.title, systemImage: "note.text")
+                            .font(.headline)
+                        Spacer()
+                        Button("Open Quick Notes") { model.selectedSection = .notes }
                     }
                 }
             }
             .padding(24)
+            .frame(maxWidth: 820, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
-    }
-}
-
-private struct StatCard: View {
-    let title: String
-    let value: String
-    let icon: String
-    let color: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(color)
-            Text(value)
-                .font(.title2.bold().monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -551,8 +598,6 @@ private struct LibraryHubView: View {
     @State private var tab = 0
     @State private var newWrong = ""
     @State private var newCorrect = ""
-    @State private var newTrigger = ""
-    @State private var newExpansion = ""
     @State private var showImport = false
     @State private var csvText = ""
     @State private var importError: String?
@@ -601,31 +646,18 @@ private struct LibraryHubView: View {
                     }
                 }
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    TextField("Spoken trigger (e.g. insert my signature)", text: $newTrigger).textFieldStyle(.roundedBorder)
-                    HStack {
-                        TextField("Exact expansion text…", text: $newExpansion).textFieldStyle(.roundedBorder)
-                        Button("Add Snippet") {
-                            if model.addSnippet(trigger: newTrigger, expansion: newExpansion) {
-                                newTrigger = ""
-                                newExpansion = ""
-                            }
+                ScrollView {
+                    PersonalLibraryView(
+                        database: model.coordinator.database,
+                        entries: model.snippets,
+                        save: model.saveSnippet,
+                        delete: model.deleteSnippet,
+                        reload: {
+                            model.snippets = model.coordinator.database.listSnippets()
+                            model.coordinator.triggerBackgroundSync()
                         }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-                .padding(.horizontal)
-
-                List(model.snippets) { entry in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(entry.trigger).font(.headline)
-                            Text(entry.expansion).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(role: .destructive) { model.deleteSnippet(entry) } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                    }
+                    )
+                    .padding(20)
                 }
             }
         }
@@ -663,78 +695,6 @@ private struct LibraryHubView: View {
 
 // MARK: - Tones & Transforms
 
-private struct TonesHubView: View {
-    @Bindable var model: HubModel
-    @State private var newBundleID = ""
-    @State private var newAppName = ""
-    @State private var newToneID = "work"
-    @State private var newTransformName = ""
-    @State private var newTransformInstruction = ""
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Per-App Automatic Tones").font(.headline)
-                HStack {
-                    TextField("App Name (e.g. Mail)", text: $newAppName).textFieldStyle(.roundedBorder)
-                    TextField("Bundle ID (e.g. com.apple.mail)", text: $newBundleID).textFieldStyle(.roundedBorder)
-                    Picker("Tone", selection: $newToneID) {
-                        ForEach(model.tones) { t in Text(t.name).tag(t.id) }
-                    }
-                    .frame(width: 140)
-                    Button("Add") {
-                        model.saveAppMapping(bundleID: newBundleID, appName: newAppName, toneID: newToneID)
-                        newBundleID = ""; newAppName = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-
-                ForEach(model.appMappings) { m in
-                    HStack {
-                        Text(m.appName).bold()
-                        Text(m.bundleID).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(model.tones.first(where: { $0.id == m.toneID })?.name ?? m.toneID)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(.quaternary, in: Capsule())
-                    }
-                    .padding(8)
-                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                }
-
-                Divider()
-                Text("Saved Transforms (Voice Edit)").font(.headline)
-                HStack {
-                    TextField("Transform Name", text: $newTransformName).textFieldStyle(.roundedBorder)
-                    TextField("Instruction prompt…", text: $newTransformInstruction).textFieldStyle(.roundedBorder)
-                    Button("Add") {
-                        guard !newTransformName.isEmpty, !newTransformInstruction.isEmpty else { return }
-                        model.saveTransform(TransformSpec(name: newTransformName, instruction: newTransformInstruction))
-                        newTransformName = ""; newTransformInstruction = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-
-                ForEach(model.transforms) { spec in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(spec.name).bold()
-                            if spec.isExpanding {
-                                Text("Expanding").font(.caption2).padding(.horizontal, 6).padding(.vertical, 2).background(.purple.opacity(0.2), in: Capsule())
-                            }
-                            Spacer()
-                        }
-                        Text(spec.instruction).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .padding(10)
-                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                }
-            }
-            .padding(24)
-        }
-    }
-}
-
 // MARK: - Settings & iPhone Provisioning
 
 private struct SettingsHubView: View {
@@ -747,6 +707,7 @@ private struct SettingsHubView: View {
     @State private var gistID = ""
     @State private var showQRSheet = false
     @State private var showMicrophoneCheck = false
+    @State private var showConnections = false
 
     var body: some View {
         Form {
@@ -756,7 +717,21 @@ private struct SettingsHubView: View {
                 }
             }
 
-            FamilyCloudPanel(config: model.config)
+            if model.isPreview {
+                Section("Family dictation") {
+                    Text("Pair a separate device").foregroundStyle(.secondary)
+                }
+            } else {
+                FamilyCloudPanel(config: model.config)
+            }
+
+            Section("Writing") {
+                Button("Cleanup, app tones and transforms…") { model.selectedSection = .tones }
+            }
+
+            Section("Meeting connections") {
+                Button("Calendar, reminders and MCP sharing…") { showConnections = true }
+            }
 
             Section("Cloud AI Keys (Keychain)") {
                 SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)
@@ -912,6 +887,17 @@ private struct SettingsHubView: View {
             deepgramKey = model.config.deepgramKey
             githubToken = model.config.githubToken
             gistID = model.config.gistID
+        }
+        .sheet(isPresented: $showConnections) {
+            VStack(spacing: 0) {
+                MeetingConnectionsView(archive: model.meetingArchive)
+                HStack {
+                    Spacer()
+                    Button("Done") { showConnections = false }.keyboardShortcut(.cancelAction)
+                }
+                .padding(16)
+            }
+            .frame(width: 560, height: 520)
         }
         .sheet(isPresented: $showMicrophoneCheck) {
             VStack(alignment: .trailing) {

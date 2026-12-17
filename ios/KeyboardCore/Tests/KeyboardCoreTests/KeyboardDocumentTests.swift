@@ -22,6 +22,22 @@ struct KeyboardDocumentTests {
         #expect(!original.matches(snapshot(selected: true)))
     }
 
+    @Test func rewritesRequireExactSelectionAndField() {
+        let original = snapshot(selected: true)
+        #expect(original.matchesSelection(snapshot(selected: true), expected: "draft", selected: "draft"))
+        #expect(!original.matchesSelection(snapshot(selected: true), expected: "draft", selected: "other"))
+        #expect(!original.matchesSelection(snapshot(id: UUID(), selected: true), expected: "draft", selected: "draft"))
+        #expect(!original.matchesSelection(snapshot(revision: 2, selected: true), expected: "draft", selected: "draft"))
+    }
+
+    @Test func replacementUndoRequiresUnchangedCursorAndFullSuffix() {
+        let original = snapshot(before: "hello world", after: "")
+        #expect(original.matchesReplacement(original, expected: "world", beforeCursor: "hello world"))
+        #expect(!original.matchesReplacement(original, expected: "world", beforeCursor: "hello wor"))
+        #expect(!original.matchesReplacement(snapshot(revision: 2, before: "hello world", after: ""), expected: "world", beforeCursor: "hello world"))
+        #expect(!original.matchesReplacement(original, expected: "", beforeCursor: "hello world"))
+    }
+
     @Test func liveSwipeAcceptsOnlyARefreshOfTheSameInsertionPoint() {
         let original = snapshot()
         #expect(original.sameInsertionPoint(as: snapshot(revision: 2)))

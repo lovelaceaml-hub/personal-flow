@@ -52,11 +52,19 @@ final class AnthropicPolisher: @unchecked Sendable {
         tone: ToneProfile?,
         vocabularyHint: String,
         context: FieldContext?,
+        profile: WritingProfile = .init(),
+        structurePrompt: Bool = false,
         config: CloudConfig
     ) async throws -> PolishOutput {
-        let system = buildDictationSystemPrompt(tone: tone, vocabularyHint: vocabularyHint, context: context)
+        var system = buildDictationSystemPrompt(tone: tone, vocabularyHint: vocabularyHint, context: context)
+        if !profile.prompt.isEmpty {
+            system += "\n- Cleanup level: " + profile.prompt
+        }
+        if structurePrompt {
+            system += "\n- The speaker explicitly requested a structured AI prompt. Organize the supplied idea into Goal, Context, Constraints, and Output Format. Include only supplied details. Leave unspecified details unspecified."
+        }
         var turns: [(role: String, content: String)] = []
-        for ex in TextPipeline.dictationFewShot {
+        for ex in profile.strength == .legacy && !structurePrompt ? TextPipeline.dictationFewShot : [] {
             turns.append(("user", Self.frameTranscript(ex.user)))
             turns.append(("assistant", ex.assistant))
         }

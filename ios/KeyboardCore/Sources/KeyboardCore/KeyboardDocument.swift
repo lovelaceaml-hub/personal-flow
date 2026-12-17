@@ -22,6 +22,14 @@ struct KeyboardDocument: Equatable {
         revision == current.revision && sameInsertionPoint(as: current)
     }
 
+    func matchesSelection(_ current: KeyboardDocument, expected: String, selected: String?) -> Bool {
+        hasSelection && self == current && !expected.isEmpty && selected == expected
+    }
+
+    func matchesReplacement(_ current: KeyboardDocument, expected: String, beforeCursor: String?) -> Bool {
+        !expected.isEmpty && matches(current) && beforeCursor?.hasSuffix(expected) == true
+    }
+
     /// A live swipe, like a tap, only inserts. A host refresh can change the
     /// revision between touch-down and lift without changing the cursor context.
     /// Deferred actions and replacements must still use matches(_:).

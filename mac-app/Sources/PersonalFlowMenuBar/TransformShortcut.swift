@@ -1,0 +1,82 @@
+import AppKit
+import Carbon.HIToolbox
+import ApplicationServices
+import PersonalFlowCore
+
+@MainActor
+struct TransformFocus {
+    let pid: pid_t
+    let bundleID: String
+    private let element: AXUIElement
+
+    static func current() -> TransformFocus? {
+        guard !IsSecureEventInputEnabled(),
+              let app = NSWorkspace.shared.frontmostApplication,
+              let bundle = app.bundleIdentifier else { return nil }
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.5)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
+              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return TransformFocus(pid: app.processIdentifier, bundleID: bundle,
+                              element: unsafeDowncast(value as AnyObject, to: AXUIElement.self))
+    }
+
+    func matchesCurrent() -> Bool {
+        guard let current = Self.current() else { return false }
+        return pid == current.pid && bundleID == current.bundleID && CFEqual(element, current.element)
+    }
+}
+
+/// Carbon reserves only this explicit chord. Registration failure leaves the menu action available.
+@MainActor
+final class TransformShortcut {
+    private var hotKey: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    var onInvoke: (() -> Void)?
+
+    var isRegistered: Bool { hotKey != nil }
+
+    /// Register the new chord before releasing the old one. A rejected registration
+    /// leaves the previous shortcut intact.
+    @discardableResult
+    func configure(_ preference: TransformShortcutPreference) -> Bool {
+        guard let keyCode = preference.keyCode else {
+            if let hotKey { UnregisterEventHotKey(hotKey) }
+            hotKey = nil
+            return true
+        }
+        if handler == nil {
+            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+                guard let event, let context else { return OSStatus(eventNotHandledErr) }
+                var id = EventHotKeyID()
+                let result = GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                guard result == noErr, id.signature == 0x50465452, id.id == 1 else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                MainActor.assumeIsolated {
+                    Unmanaged<TransformShortcut>.fromOpaque(context).takeUnretainedValue().onInvoke?()
+                }
+                return noErr
+            }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
+            guard status == noErr else { return false }
+        }
+        var reference: EventHotKeyRef?
+        let status = RegisterEventHotKey(keyCode, UInt32(controlKey | optionKey | shiftKey),
+            EventHotKeyID(signature: 0x50465452, id: 1), GetApplicationEventTarget(),
+            OptionBits(kEventHotKeyExclusive), &reference)
+        guard status == noErr, let reference else { return false }
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = reference
+        return true
+    }
+
+    func stop() {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        if let handler { RemoveEventHandler(handler) }
+        hotKey = nil
+        handler = nil
+    }
+}

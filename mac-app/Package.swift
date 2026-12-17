@@ -6,7 +6,8 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "PersonalFlowCore", targets: ["PersonalFlowCore"]),
-        .executable(name: "PersonalFlowMenuBar", targets: ["PersonalFlowMenuBar"])
+        .executable(name: "PersonalFlowMenuBar", targets: ["PersonalFlowMenuBar"]),
+        .executable(name: "PersonalFlowMCP", targets: ["PersonalFlowMCP"])
     ],
     dependencies: [
         .package(path: "../shared/MicrophoneDiagnostics"),
@@ -25,6 +26,7 @@ let package = Package(
                 .product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")
             ]
         ),
+        .executableTarget(name: "PersonalFlowMCP", dependencies: ["PersonalFlowCore"]),
         .testTarget(
             name: "PersonalFlowCoreTests",
             dependencies: [

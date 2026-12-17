@@ -1,5 +1,7 @@
 # Personal Flow User Manual
 
+See [Writing and meetings](WRITING-AND-MEETINGS.md) for cleanup strengths, transforms, recovery, snippets, Insights and the optional meeting tools.
+
 ## Mac Controls
 
 Choose **Record Quick Note** in the menu bar or Hub to start hands-free immediately. Use Stop to save the note or Esc to cancel. Retry in the recording alert keeps the original destination and recording duration. A retry from History stores the recovered result there without pasting into the current app.
