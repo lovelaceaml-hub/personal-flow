@@ -44,15 +44,6 @@ enum TapCorrection {
         return Decision(typed: typed, replacement: result.words[0])
     }
 
-    static func suggestions(
-        for typed: String, before: String?, after: String?,
-        candidates: [String] = [], personalWords: Set<String> = [],
-        isKnownWord: (String) -> Bool
-    ) -> [String] {
-        ranked(for: typed, before: before, after: after, candidates: candidates,
-               personalWords: personalWords, isKnownWord: isKnownWord)?.words ?? []
-    }
-
     /// Reuse this result when the caller needs both the suggestion bar and
     /// the automatic boundary decision.
     static func ranked(

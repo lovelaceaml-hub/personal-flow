@@ -23,11 +23,10 @@ struct IndexedQuickTextTests {
         #expect(sqlite3_exec(handle, schema, nil, nil, nil) == SQLITE_OK)
         sqlite3_close(handle)
         let db = try FlowDatabase(rootDirectory: folder)
-        #expect(!db.hasQuickTextTrigger("cafe"))
+        #expect(db.quickTextMatch(in: "cafe ") == nil)
         var duplicate = try #require(db.listSnippets().first { $0.id == "two" })
         duplicate.deletedAt = Date()
         try db.upsertSnippet(duplicate)
-        #expect(db.hasQuickTextTrigger("CAFE"))
         #expect(db.quickTextMatch(in: "cafe ")?.replacement == "Coffee ")
     }
 
@@ -38,28 +37,25 @@ struct IndexedQuickTextTests {
         let writer = try FlowDatabase(rootDirectory: folder)
         var entry = SnippetEntry(trigger: "brb", expansion: "Back soon", quickText: true)
         try writer.upsertSnippet(entry)
-        #expect(reader.hasQuickTextTrigger("BRB"))
         #expect(reader.quickTextMatch(in: "🙂 BRB,")?.range == NSRange(location: 3, length: 4))
         #expect(reader.quickTextMatch(in: "🙂 BRB,")?.replacement == "Back soon,")
         for input in ["brb", "xbrb ", "name@brb ", ";brb ", "https://brb "] {
             #expect(reader.quickTextMatch(in: input) == nil)
         }
-        #expect(!reader.hasQuickTextTrigger("brb "))
         let duplicate = SnippetEntry(trigger: " BRB ", expansion: "Disabled", quickText: false)
         try writer.upsertSnippet(duplicate)
-        #expect(!reader.hasQuickTextTrigger("brb"))
         #expect(reader.quickTextMatch(in: "brb ") == nil)
         var deleted = duplicate
         deleted.deletedAt = Date()
         try writer.upsertSnippet(deleted)
-        #expect(reader.hasQuickTextTrigger("brb"))
+        #expect(reader.quickTextMatch(in: "brb ") != nil)
         entry.trigger = "later"
         try writer.upsertSnippet(entry)
-        #expect(!reader.hasQuickTextTrigger("brb"))
-        #expect(reader.hasQuickTextTrigger("LATER"))
+        #expect(reader.quickTextMatch(in: "brb ") == nil)
+        #expect(reader.quickTextMatch(in: "LATER ") != nil)
         entry.deletedAt = Date()
         try writer.upsertSnippet(entry)
-        #expect(!reader.hasQuickTextTrigger("later"))
+        #expect(reader.quickTextMatch(in: "later ") == nil)
     }
 
     @Test func normalizedCollisionAndMissingTableFailClosed() throws {
@@ -69,13 +65,11 @@ struct IndexedQuickTextTests {
         #expect(db.quickTextMatch(in: "cafe ") == nil)
         try db.upsertSnippet(SnippetEntry(trigger: "cafe", expansion: "Coffee", quickText: true))
         try db.upsertSnippet(SnippetEntry(trigger: "café", expansion: "Other", quickText: false))
-        #expect(!db.hasQuickTextTrigger("cafe"))
         #expect(db.quickTextMatch(in: "cafe ") == nil)
         var handle: OpaquePointer?
         #expect(sqlite3_open(db.databaseURL.path, &handle) == SQLITE_OK)
         defer { sqlite3_close(handle) }
         #expect(sqlite3_exec(handle, "DROP TABLE snippet_items", nil, nil, nil) == SQLITE_OK)
-        #expect(!db.hasQuickTextTrigger("cafe"))
         #expect(db.quickTextMatch(in: "cafe ") == nil)
     }
 }

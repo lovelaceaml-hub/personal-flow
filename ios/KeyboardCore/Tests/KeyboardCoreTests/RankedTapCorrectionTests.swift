@@ -52,8 +52,12 @@ struct RankedTapCorrectionTests {
         let known: (String) -> Bool = { $0 == "receiving" }
         let decision = TapCorrection.decision(for: "recieving", before: "recieving", after: nil,
             candidates: ["receiving"], isKnownWord: known)
-        let suggestions = TapCorrection.suggestions(for: "recieving", before: "recieving", after: nil,
-            candidates: ["receiving"], isKnownWord: known)
+        let suggestions = KeyboardPredictions.suggestionWords(
+            for: "recieving", before: "recieving", capitalized: false, vocabulary: [], corrections: [],
+            correctionsForPrefix: {
+                TapCorrection.ranked(for: "recieving", before: "recieving", after: nil,
+                    candidates: ["receiving"], isKnownWord: known)?.words ?? []
+            }, guesses: { ["receiving", "deceiving"] }, completions: { [] })
         #expect(suggestions.first == decision?.replacement)
         #expect(suggestions.first == "receiving")
     }

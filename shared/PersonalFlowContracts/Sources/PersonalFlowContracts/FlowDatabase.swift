@@ -731,17 +731,6 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    /// Whether this exact token can expand. Used to keep autocorrection from
-    /// changing a registered trigger before its boundary is entered.
-    public func hasQuickTextTrigger(_ token: String) -> Bool {
-        guard SnippetExpansion.isQuickTextTrigger(token) else { return false }
-        let key = SnippetCSV.normalizedTrigger(token)
-        return lock.withLock {
-            guard let rows = try? queryRowsLocked("SELECT s.id FROM snippet_items AS s WHERE \(Self.quickTextPredicate) LIMIT 1", params: [key]) else { return false }
-            return !rows.isEmpty
-        }
-    }
-
     public func upsertSnippet(_ entry: SnippetEntry) throws {
         try upsertSnippet(entry, onlyIfNewer: false)
     }
