@@ -134,11 +134,12 @@ verify_simulator() {
   local sim_build app data report
   sim_build="$(pf_scratch ios-sim)"
   app="$sim_build/Build/Products/Debug-iphonesimulator/Personal Flow.app"
-  # Start the simulator before compiling so a fresh runtime can initialize its services.
+  # Compile before boot so a cold runtime and the compiler don't compete
+  # for memory on two-core runners. Keep the same destination for both.
+  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
   if perl -e 'alarm 20; exec @ARGV' xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
-  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
   perl -e 'alarm 120; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
     { echo "Simulator did not become ready."; return 1; }
   # On cold runners, installation services may still be starting after bootstatus.

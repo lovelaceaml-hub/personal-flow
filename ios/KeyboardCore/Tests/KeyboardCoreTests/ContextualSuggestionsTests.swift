@@ -22,6 +22,14 @@ struct ContextualSuggestionsTests {
         #expect(one.first == "you")
     }
 
+    @Test func specificLibraryPrefixSurvivesMultipleSpellingGuesses() {
+        let words = KeyboardPredictions.suggestionWords(
+            for: "alde", before: "alde", capitalized: false, vocabulary: ["Alderwick"], corrections: [],
+            protected: ["alderwick"], correctionsForPrefix: { ["lade", "alee"] },
+            guesses: { Issue.record("Both positions already filled"); return [] }, completions: { [] })
+        #expect(words == ["Alderwick", "lade"])
+    }
+
     @Test func normalizedDuplicatesAndTypedWordAreRemoved() {
         let words = KeyboardPredictions.suggestionWords(
             for: "don", before: "don", capitalized: false, vocabulary: [], corrections: [],

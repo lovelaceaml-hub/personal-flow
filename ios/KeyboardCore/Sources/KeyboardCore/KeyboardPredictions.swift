@@ -216,7 +216,9 @@ enum KeyboardPredictions {
         }
 
         let repairs = correctionsForPrefix().filter { seen.insert(key($0)).inserted }
-        let preferred = Array((repairs + local).prefix(2))
+        // A specific dictionary or phrase match owns a slot. Multiple plausible
+        // spelling guesses must not crowd it out while the user is still typing.
+        let preferred = Array((local + repairs).prefix(2))
         if preferred.count >= 2 { return preferred }
         var result = Array((preferred + allowedSystemWords(guesses())).prefix(2))
         guard result.count < 2 else { return result }
