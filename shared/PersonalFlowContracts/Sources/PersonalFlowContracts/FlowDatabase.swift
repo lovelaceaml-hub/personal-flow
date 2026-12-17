@@ -221,6 +221,28 @@ public final class FlowDatabase: @unchecked Sendable {
             if !snippetColumns.contains("templates_enabled") {
                 try exec("ALTER TABLE snippet_items ADD COLUMN templates_enabled INTEGER NOT NULL DEFAULT 0")
             }
+            // Persist the same Unicode folding used by the library. SQLite NOCASE
+            // alone cannot detect accented or whitespace-normalized collisions.
+            if !snippetColumns.contains("trigger_key") {
+                try exec("BEGIN IMMEDIATE TRANSACTION;")
+                do {
+                    let columns = Set(try queryRowsLocked("PRAGMA table_info(snippet_items)").compactMap { $0[1] as? String })
+                    if !columns.contains("trigger_key") {
+                        try exec("ALTER TABLE snippet_items ADD COLUMN trigger_key TEXT")
+                        let rows = try queryRowsLocked("SELECT id, trigger_phrase FROM snippet_items")
+                        for row in rows {
+                            guard let id = row[0] as? String, let trigger = row[1] as? String else { continue }
+                            try runLocked("UPDATE snippet_items SET trigger_key = ? WHERE id = ?",
+                                          params: [SnippetCSV.normalizedTrigger(trigger), id])
+                        }
+                    }
+                    try exec("COMMIT;")
+                } catch {
+                    try? exec("ROLLBACK;")
+                    throw error
+                }
+            }
+            try exec("CREATE INDEX IF NOT EXISTS idx_snippet_trigger_key ON snippet_items(trigger_key) WHERE deleted_at IS NULL")
         }
         try hardenDatabaseFiles()
     }
@@ -686,6 +708,40 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    // Include disabled live entries in the collision check. A single statement
+    // sees a consistent snapshot even when another connection edits the library.
+    private static let quickTextPredicate = """
+        s.trigger_key = ? AND s.deleted_at IS NULL AND s.quick_text = 1
+        AND NOT EXISTS (
+            SELECT 1 FROM snippet_items AS other
+            WHERE other.trigger_key = s.trigger_key AND other.deleted_at IS NULL AND other.id != s.id
+        )
+        """
+
+    public func quickTextMatch(in text: String) -> TypedSnippetMatch? {
+        guard let boundary = SnippetExpansion.quickBoundary(in: text) else { return nil }
+        let key = SnippetCSV.normalizedTrigger(boundary.trigger)
+        return lock.withLock {
+            guard let rows = try? queryRowsLocked("""
+                SELECT s.id, s.trigger_phrase, s.expansion, s.starred, s.updated_at, s.deleted_at,
+                       s.sensitive, s.templates_enabled, s.quick_text
+                FROM snippet_items AS s WHERE \(Self.quickTextPredicate) LIMIT 1
+                """, params: [key]), let row = rows.first else { return nil }
+            return SnippetExpansion.quickResult(boundary, entry: Self.snippetFromRow(row), now: Date())
+        }
+    }
+
+    /// Whether this exact token can expand. Used to keep autocorrection from
+    /// changing a registered trigger before its boundary is entered.
+    public func hasQuickTextTrigger(_ token: String) -> Bool {
+        guard SnippetExpansion.isQuickTextTrigger(token) else { return false }
+        let key = SnippetCSV.normalizedTrigger(token)
+        return lock.withLock {
+            guard let rows = try? queryRowsLocked("SELECT s.id FROM snippet_items AS s WHERE \(Self.quickTextPredicate) LIMIT 1", params: [key]) else { return false }
+            return !rows.isEmpty
+        }
+    }
+
     public func upsertSnippet(_ entry: SnippetEntry) throws {
         try upsertSnippet(entry, onlyIfNewer: false)
     }
@@ -697,15 +753,16 @@ public final class FlowDatabase: @unchecked Sendable {
     private func upsertSnippetLocked(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
             try runLocked(
                 """
-                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text, trigger_key)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
                     starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
-                    sensitive = excluded.sensitive, templates_enabled = excluded.templates_enabled, quick_text = excluded.quick_text
+                    sensitive = excluded.sensitive, templates_enabled = excluded.templates_enabled, quick_text = excluded.quick_text,
+                    trigger_key = excluded.trigger_key
                 WHERE ? = 0 OR excluded.updated_at > snippet_items.updated_at
                 """,
-                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, entry.quickText == true ? 1 : 0, onlyIfNewer ? 1 : 0]
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, entry.quickText == true ? 1 : 0, SnippetCSV.normalizedTrigger(entry.trigger), onlyIfNewer ? 1 : 0]
             )
     }
 

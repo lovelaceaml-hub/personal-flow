@@ -20,6 +20,11 @@ enum SwipeContext {
 
     static func prepare() { _ = counts.count }
 
+    /// Exact aggregate frequency for a normalized phrase. Zero means unobserved.
+    static func count(_ phrase: String) -> Int {
+        Int(counts[tokens(phrase).joined(separator: " ")] ?? 0)
+    }
+
     private static let phrases: [String: Set<String>] = [
         "hello": ["world", "there", "everyone", "again"],
         "good": ["morning", "afternoon", "evening", "night", "luck", "job"],

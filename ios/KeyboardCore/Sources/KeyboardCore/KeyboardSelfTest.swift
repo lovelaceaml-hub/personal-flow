@@ -538,6 +538,29 @@ public enum KeyboardSelfTest {
         target.field.autocorrectionType = .default
 
         await freshField()
+        input.testAction = .typeExample("ovbiously reducndancy thankyou goodmorning.")
+        checks["everydayRepairs"] = await waitFor { target.field.text == "obviously redundancy thank you good morning." }
+        input.testAction = .undoCorrection
+        checks["splitUndo"] = await waitFor { target.field.text == "obviously redundancy thank you goodmorning." }
+        await freshField()
+        input.testAction = .typeExample("notebook everyday iwould ")
+        checks["compoundSafety"] = await waitFor { target.field.text == "notebook everyday I would " }
+        await freshField()
+        input.testAction = .typeExample("hex\u{8}lo ")
+        checks["editedToken"] = await waitFor { target.field.text == "hello " }
+        await freshField()
+        input.testAction = .typeExample("canyou")
+        _ = await waitFor { target.field.text == "canyou" }
+        target.documentRevision += 1
+        input.hostFieldDidChange(textRevision: target.documentRevision)
+        try? await Task.sleep(for: .milliseconds(90))
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(90))
+        input.testAction = .typeSpace
+        checks["typedCallbacks"] = await waitFor { target.field.text == "can you " }
+
+        await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []
         var contiguous = true

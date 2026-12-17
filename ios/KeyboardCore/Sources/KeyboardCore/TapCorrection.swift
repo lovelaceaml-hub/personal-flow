@@ -8,6 +8,11 @@ enum TapCorrection {
         let replacement: String
     }
 
+    struct Ranking {
+        let words: [String]
+        let confident: Bool
+    }
+
     private static let phrases: [(words: [String], replacement: String)] = [
         ("as soon", "as soon as possible"),
         ("looking forward", "looking forward to seeing"),
@@ -20,56 +25,141 @@ enum TapCorrection {
         .sorted { $0.words.count > $1.words.count }
 
     private static let certainTypos: [String: String] = [
+        "helo": "hello", "adress": "address", "mispelled": "misspelled", "adn": "and",
+        "taht": "that", "thier": "their", "ive": "I've", "arent": "aren't", "werent": "weren't",
         "teh": "the", "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't",
         "wasnt": "wasn't", "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't",
         "youre": "you're", "theyre": "they're", "havent": "haven't", "hasnt": "hasn't"
     ]
 
-    /// Returns a correction only when one unambiguous, known candidate is a
-    /// single plausible keyboard typo away. `before` includes the typed token.
+    /// Boundary-time correction and explicit suggestions share the same ranking.
     static func decision(
-        for typed: String,
-        before: String?,
-        after: String?,
-        candidates: [String] = [],
-        personalWords: Set<String> = [],
+        for typed: String, before: String?, after: String?,
+        candidates: [String] = [], personalWords: Set<String> = [],
         isKnownWord: (String) -> Bool
     ) -> Decision? {
-        let normalizedTyped = typed.replacingOccurrences(of: "’", with: "'")
-        let source = normalizedTyped.lowercased()
-        let contextBefore = before?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let result = ranked(for: typed, before: before, after: after,
+                                  candidates: candidates, personalWords: personalWords,
+                                  isKnownWord: isKnownWord), result.confident else { return nil }
+        return Decision(typed: typed, replacement: result.words[0])
+    }
+
+    static func suggestions(
+        for typed: String, before: String?, after: String?,
+        candidates: [String] = [], personalWords: Set<String> = [],
+        isKnownWord: (String) -> Bool
+    ) -> [String] {
+        ranked(for: typed, before: before, after: after, candidates: candidates,
+               personalWords: personalWords, isKnownWord: isKnownWord)?.words ?? []
+    }
+
+    /// Reuse this result when the caller needs both the suggestion bar and
+    /// the automatic boundary decision.
+    static func ranked(
+        for typed: String, before: String?, after: String?,
+        candidates: @autoclosure () -> [String] = [], personalWords: Set<String> = [],
+        isKnownWord: (String) -> Bool
+    ) -> Ranking? {
+        let normalized = typed.replacingOccurrences(of: "’", with: "'")
+        let source = normalized.lowercased()
+        let context = before
+        let personal = personalWords
         guard TypingBehavior.isCorrectionWord(source),
-              !isProtectedContext(source, before: contextBefore, after: after),
-              !personalWords.contains(source) else { return nil }
-
-        let isLowercase = normalizedTyped == source
-        let isSentenceCapitalized = normalizedTyped == source.prefix(1).uppercased() + String(source.dropFirst())
-            && isSentenceStart(before: contextBefore, typed: typed)
-        guard isLowercase || isSentenceCapitalized else { return nil }
-
+              !isProtectedContext(source, before: context, after: after),
+              !personal.contains(source) else { return nil }
+        let lower = normalized == source
+        let title = normalized == source.prefix(1).uppercased() + String(source.dropFirst())
+            && isSentenceStart(before: context, typed: typed)
+        guard lower || title else { return nil }
+        func style(_ word: String) -> String {
+            let cased = title ? word.prefix(1).uppercased() + String(word.dropFirst()) : word
+            return typed.contains("’") ? cased.replacingOccurrences(of: "'", with: "’") : cased
+        }
         if let certain = certainTypos[source] {
-            let replacement = isSentenceCapitalized
-                ? certain.prefix(1).uppercased() + certain.dropFirst()
-                : certain
-            return Decision(typed: typed, replacement: typed.contains("’") ? replacement.replacingOccurrences(of: "'", with: "’") : replacement)
+            return Ranking(words: [style(certain)], confident: true)
         }
-        // A title-cased word may be a name even at the start of a sentence.
-        // Only the narrow, explicit typo table above can change one.
-        guard isLowercase, !isKnownWord(source),
-              !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
+        let explicitSpacing = JoinedWords.hasExplicitSpacing(source)
+        if !explicitSpacing && (TypingLexicon.frequency(source) != nil || isKnownWord(source)) { return nil }
+        if let before, let split = JoinedWords.evaluate(source, before: before, after: after, personalWords: personal) {
+            return Ranking(words: [preservingCase(of: typed, in: split.text)], confident: split.certain)
+        }
+        guard !explicitSpacing else { return nil }
+        let candidates = candidates()
+        guard !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
 
-        var eligible: [String] = []
-        var seen = Set<String>()
-        for candidate in candidates {
-            let word = candidate.lowercased()
-            guard word != source, candidate == word, !personalWords.contains(word),
-                  isPlainWord(word), isKnownWord(word), plausibleTypo(source, word),
-                  seen.insert(word).inserted else { continue }
-            eligible.append(candidate)
+        // Sentence-initial capitalization often marks a name. Only long words
+        // with a strong lexical correction may pass this additional guard.
+        guard lower || source.count >= 8 else { return nil }
+        let nearby = Set(TypingLexicon.nearby(source))
+        let supplied = Set(candidates.prefix(12).filter { $0 == $0.lowercased() })
+        let pool = supplied.union(nearby)
+        let previous = context.map { String($0.dropLast(typed.count)).split(whereSeparator: \.isWhitespace).last.map(String.init) } ?? nil
+        let next = after?.split(whereSeparator: \.isWhitespace).first.map(String.init)
+        func contextScore(_ word: String) -> Double {
+            var count = 0
+            if let previous { count += SwipeContext.count(previous.lowercased() + " " + word) }
+            if let next { count += SwipeContext.count(word + " " + next.lowercased()) }
+            return min(1.0, log1p(Double(count)) * 0.2)
         }
-        guard eligible.count == 1, let replacement = eligible.first else { return nil }
-        let styled = typed.contains("’") ? replacement.replacingOccurrences(of: "'", with: "’") : replacement
-        return Decision(typed: typed, replacement: styled)
+        var scored: [(word: String, score: Double, cost: Double, frequency: Double?)] = []
+        for word in pool {
+            guard word != source, !personal.contains(word),
+                  TypingBehavior.isCorrectionWord(word),
+                  let cost = editCost(source, word), cost <= 2.15, isKnownWord(word) else { continue }
+            let frequency = TypingLexicon.frequency(word)
+            let score = -cost * 2.0 + (frequency ?? 3.5) * 0.42 + contextScore(word)
+            scored.append((word, score, cost, frequency))
+        }
+        scored.sort { $0.score == $1.score ? $0.word < $1.word : $0.score > $1.score }
+        guard let best = scored.first else { return nil }
+        let margin = scored.count > 1 ? best.score - scored[1].score : Double.infinity
+        let limit = source.count >= 8 ? 2.15 : 1.25
+        // Frequency alone should never settle two plausible short neighbors.
+        let ambiguousShort = source.count <= 4 && scored.dropFirst().contains { $0.cost <= best.cost }
+        let confident = !ambiguousShort && best.cost <= limit && margin >= (source.count <= 5 ? 0.75 : 0.6)
+            && (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
+        return Ranking(words: scored.prefix(3).map { style($0.word) }, confident: confident)
+    }
+
+    /// Optimal string alignment with bounded keyboard-aware costs. A stray
+    /// trailing key is protected unless it repeats the preceding key.
+    private static func editCost(_ source: String, _ target: String) -> Double? {
+        if plausibleTypo(source, target) { return 0.8 }
+        let a = Array(source), b = Array(target)
+        guard abs(a.count - b.count) <= 2 else { return nil }
+        // Fast path for a single internal insertion or deletion.
+        if abs(a.count - b.count) == 1 {
+            let longer = a.count > b.count ? a : b
+            let shorter = a.count > b.count ? b : a
+            let index = shorter.indices.first { longer[$0] != shorter[$0] } ?? shorter.count
+            if index < longer.count - 1,
+               longer.dropFirst(index + 1).elementsEqual(shorter.dropFirst(index)) {
+                return min(a.count, b.count) >= 5 ? 1.0 : nil
+            }
+        }
+        // Preserve short words with an extra suffix or a missing final letter.
+        if a.count != b.count && (a.starts(with: b) || b.starts(with: a)) {
+            let longer = a.count > b.count ? a : b
+            let shorter = a.count > b.count ? b : a
+            guard longer.count == shorter.count + 1, longer.last == shorter.last else { return nil }
+        }
+        guard min(a.count, b.count) >= 5 else { return nil }
+        var d = Array(repeating: Array(repeating: 0.0, count: b.count + 1), count: a.count + 1)
+        for i in 1...a.count { d[i][0] = Double(i) }
+        for j in 1...b.count { d[0][j] = Double(j) }
+        for i in 1...a.count {
+            for j in 1...b.count {
+                let substitution = a[i-1] == b[j-1] ? 0.0 : (areKeyboardNeighbors(a[i-1], b[j-1]) ? 0.8 : 1.25)
+                let deletion = i > 1 && a[i-1] == a[i-2] ? 0.6 : 1.0
+                let insertion = j > 1 && b[j-1] == b[j-2] ? 0.6 : 1.0
+                d[i][j] = min(d[i-1][j] + deletion, d[i][j-1] + insertion,
+                              d[i-1][j-1] + substitution)
+                if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+                    d[i][j] = min(d[i][j], d[i-2][j-2] + 0.7)
+                }
+            }
+        }
+        return d[a.count][b.count]
     }
 
     /// Optional phrase expansion. The caller should offer this only when the
@@ -88,25 +178,26 @@ enum TapCorrection {
         return nil
     }
 
-    private static func isPlainWord(_ word: String) -> Bool {
-        TypingBehavior.isCorrectionWord(word, minimumLength: 4)
-    }
-
     private static func isProtectedContext(_ word: String, before: String?, after: String?) -> Bool {
         guard let before else { return true }
         guard before.lowercased().replacingOccurrences(of: "’", with: "'").hasSuffix(word) else { return true }
         let prefix = String(before.dropLast(word.count)).lowercased().replacingOccurrences(of: "’", with: "'")
-        let currentTokenPrefix = String(prefix.split(whereSeparator: \.isWhitespace).last ?? "")
-        let currentTokenSuffix = String((after ?? "").prefix(while: { !$0.isWhitespace }))
-        let surrounding = currentTokenPrefix + currentTokenSuffix
-        if surrounding.contains("@") || surrounding.contains("://") || surrounding.contains("www.") {
+        let line = String(prefix.suffix(160).reversed().prefix(while: { !$0.isNewline }))
+        if line.contains("`") || line.contains("{") || line.contains("}") || line.contains(">-") {
             return true
         }
-        if let previous = prefix.last, previous.isLetter || previous.isNumber || previous == "_" || previous == "." || previous == "-" {
+        let currentTokenPrefix = String(prefix.reversed().prefix(while: { !$0.isWhitespace }).reversed())
+        let currentTokenSuffix = String((after ?? "").prefix(while: { !$0.isWhitespace }))
+        let surrounding = currentTokenPrefix + currentTokenSuffix
+        if surrounding.contains("@") || surrounding.contains("/") || surrounding.contains("\\")
+            || surrounding.contains("_") || surrounding.contains("#") || surrounding.contains("www.") {
+            return true
+        }
+        if let previous = prefix.last, previous.isLetter || previous.isNumber || previous == "_" || previous == "." || previous == "-" || previous == "/" || previous == "\\" || previous == "#" {
             return true
         }
         if let after, let next = after.first {
-            if next.isLetter || next.isNumber || next == "_" || next == "-" || next == "@" { return true }
+            if next.isLetter || next.isNumber || next == "_" || next == "-" || next == "@" || next == "/" || next == "\\" { return true }
             if next == ".", after.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return true }
         }
         return false
@@ -115,9 +206,11 @@ enum TapCorrection {
     private static func isSentenceStart(before: String?, typed: String) -> Bool {
         guard let before, before.hasSuffix(typed) else { return false }
         let prefix = before.dropLast(typed.count)
-        let trimmed = prefix.reversed().drop(while: { $0.isWhitespace })
-        guard let last = trimmed.first else { return true }
-        return last.isNewline || ".!?".contains(last)
+        for last in prefix.reversed() {
+            if last.isNewline { return true }
+            if !last.isWhitespace { return ".!?".contains(last) }
+        }
+        return true
     }
 
     private static func preservingCase(of source: String, in replacement: String) -> String {

@@ -14,17 +14,35 @@ struct KeyboardDocumentTests {
     }
 
     @Test func quickTextRequiresContinuousPhysicalTapsAtSameCursor() {
-        let first = QuickTextToken.recording("B", before: snapshot(before: ""), revision: 2, previous: nil)!
-        let second = QuickTextToken.recording("r", before: snapshot(before: "B"), revision: 3, previous: first)!
-        let third = QuickTextToken.recording("B", before: snapshot(before: "Br"), revision: 4, previous: second)!
+        let first = TypedToken.recording("B", before: snapshot(before: ""), revision: 2, previous: nil)!
+        let second = TypedToken.recording("r", before: snapshot(before: "B"), revision: 3, previous: first)!
+        let third = TypedToken.recording("B", before: snapshot(before: "Br"), revision: 4, previous: second)!
         #expect(third.literal == "BrB")
         #expect(third.matches(snapshot(before: "BrB"), beforeCursor: "BrB"))
         #expect(!third.matches(snapshot(id: UUID(), before: "BrB"), beforeCursor: "BrB"))
         #expect(!third.matches(snapshot(before: "BrB", selected: true), beforeCursor: "BrB"))
         #expect(!third.matches(snapshot(before: "BrB"), beforeCursor: "Br"))
-        #expect(QuickTextToken.recording("B", before: snapshot(before: "Br"), revision: 3, previous: nil) == nil)
-        #expect(QuickTextToken.recording("B", before: snapshot(id: UUID(), before: "Br"), revision: 3, previous: second) == nil)
-        #expect(QuickTextToken.recording(" ", before: snapshot(before: "Br"), revision: 3, previous: second) == nil)
+        #expect(TypedToken.recording("B", before: snapshot(before: "Br"), revision: 3, previous: nil) == nil)
+        #expect(TypedToken.recording("B", before: snapshot(id: UUID(), before: "Br"), revision: 3, previous: second) == nil)
+        #expect(TypedToken.recording(" ", before: snapshot(before: "Br"), revision: 3, previous: second) == nil)
+    }
+
+    @Test func callbacksCanLagButNeverAuthorizeAPrematureReplacement() throws {
+        let start = snapshot(before: "")
+        let token = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
+        let lag = snapshot(revision: 4, before: "")
+        #expect(token.isCurrentOrPending(lag, now: 1.05))
+        #expect(!token.matches(lag, beforeCursor: ""))
+        #expect(!token.isCurrentOrPending(lag, now: 1.2))
+        #expect(!token.isCurrentOrPending(snapshot(revision: 5, before: ""), now: 1.05))
+        #expect(!token.isCurrentOrPending(snapshot(id: UUID(), revision: 2, before: ""), now: 1.05))
+        let complete = snapshot(revision: 5, before: "a")
+        #expect(token.matches(complete, beforeCursor: "a"))
+        let next = try #require(TypedToken.recording("b", before: complete, revision: 6, previous: token))
+        let end = snapshot(revision: 7, before: "ab")
+        #expect(next.removingLast(at: end, result: complete)?.literal == "a")
+        #expect(next.removingLast(at: end, result: snapshot(before: "x")) == nil)
+        #expect(next.removingLast(at: end, result: snapshot(id: UUID(), before: "a")) == nil)
     }
 
     @Test func correctionsRequireTheSameFieldCursorAndSelection() {
