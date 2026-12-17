@@ -16,7 +16,7 @@ struct KeyboardDictionaryTests {
 
     @Test("Accepts only bounded alphabetic words")
     func validation() {
-        for word in ["hi", "Anthony", "keyboard", "abcdefghijklmnopqrstuvwx"] {
+        for word in ["hi", "Northvale", "keyboard", "abcdefghijklmnopqrstuvwx"] {
             #expect(KeyboardDictionary.canAdd(word))
         }
         for word in ["", "a", "1st", "one word", "hello@example.com", "https://site", "can't",
@@ -27,11 +27,11 @@ struct KeyboardDictionaryTests {
 
     @Test("Deduplicates case variants and enforces the fixed bound")
     func deduplicationAndBound() {
-        var dictionary = KeyboardDictionary(words: ["Anthony", "anthony", "Reminders"])
-        #expect(dictionary.words == ["anthony", "reminders"])
-        dictionary.add("ANTHONY")
+        var dictionary = KeyboardDictionary(words: ["Northvale", "northvale", "Reminders"])
+        #expect(dictionary.words == ["northvale", "reminders"])
+        dictionary.add("NORTHVALE")
         dictionary.add("Notebook")
-        #expect(dictionary.words == ["notebook", "anthony", "reminders"])
+        #expect(dictionary.words == ["notebook", "northvale", "reminders"])
 
         dictionary = KeyboardDictionary(words: (0..<200).map(syntheticWord))
         #expect(dictionary.words.count == KeyboardDictionary.maximumWordCount)
@@ -45,14 +45,37 @@ struct KeyboardDictionaryTests {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         var dictionary = KeyboardDictionary()
-        dictionary.add(" Anthony ")
+        dictionary.add(" Northvale ")
         dictionary.add("Reminder")
         dictionary.saveLocal(defaults: defaults)
-        #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["reminder", "anthony"])
+        #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["reminder", "northvale"])
 
-        dictionary.remove("ANTHONY")
+        dictionary.remove("NORTHVALE")
         dictionary.saveLocal(defaults: defaults)
         #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["reminder"])
+    }
+
+    @Test("Migration removes resolved words and retries only pending words after failure")
+    func migrationRecovery() throws {
+        enum WriteFailure: Error, Equatable { case unavailable }
+        let suite = "KeyboardDictionaryTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        KeyboardDictionary(words: ["frostvale", "silverbend", "willowmere"]).saveLocal(defaults: defaults)
+
+        var resolved: [String] = []
+        #expect(throws: WriteFailure.unavailable) {
+            try KeyboardDictionary.migrateLocal(defaults: defaults) { word in
+                if word == "silverbend" { throw WriteFailure.unavailable }
+                resolved.append(word)
+            }
+        }
+        #expect(resolved == ["frostvale"])
+        #expect(KeyboardDictionary.loadLocal(defaults: defaults).words == ["silverbend", "willowmere"])
+
+        try KeyboardDictionary.migrateLocal(defaults: defaults) { resolved.append($0) }
+        #expect(resolved == ["frostvale", "silverbend", "willowmere"])
+        #expect(KeyboardDictionary.loadLocal(defaults: defaults).words.isEmpty)
     }
 
     @Test("Ignores corrupt or oversized stored data")

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import PersonalFlowContracts
 
@@ -117,6 +118,28 @@ struct DeepgramIntegrityTests {
         let result = try await streamer.finish(timeoutSeconds: 2)
         #expect(result.text == "hello world")
         #expect(result.confidence == 0.9)
+    }
+
+    @Test("interim corrections clear stale captions and final speech remains intact")
+    func interimCorrectionCanClearPreview() async throws {
+        let interim = #"{"type":"Results","is_final":false,"channel":{"alternatives":[{"transcript":"hello word"}]}}"#
+        let empty = #"{"type":"Results","is_final":false,"channel":{"alternatives":[{"transcript":""}]}}"#
+        let malformed = #"{"type":"Results","is_final":false,"channel":{"alternatives":[]}}"#
+        let conn = ScriptedConnection(
+            inbox: [interim, malformed, interim, empty, empty, finalResult, empty],
+            sendsMetadata: true
+        )
+        let previews = OSAllocatedUnfairLock(initialState: [String]())
+        let streamer = DeepgramRealtimeStreamer(
+            apiKey: "test-key",
+            factory: ScriptedFactory(conn: conn),
+            onPartialTranscript: { preview in previews.withLock { $0.append(preview) } }
+        )
+        await streamer.start()
+
+        let result = try await streamer.finish(timeoutSeconds: 2)
+        #expect(previews.withLock { $0 } == ["hello word", "", "hello world"])
+        #expect(result.text == "hello world")
     }
 
     @Test("audio enqueued while the socket stalls is all delivered, in order, with no silent drop")

@@ -25,6 +25,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private var finalizedSegments: [String] = []
     private var finalConfidences: [Double] = []
     private var currentInterim: String = ""
+    private var lastPreview = ""
     private var terminalError: CloudError?
 
     init(
@@ -260,7 +261,8 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         let channel = obj["channel"] as? [String: Any]
         let alternatives = channel?["alternatives"] as? [[String: Any]]
-        let transcript = (alternatives?.first?["transcript"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let rawTranscript = alternatives?.first?["transcript"] as? String else { return }
+        let transcript = rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
         let isFinal = obj["is_final"] as? Bool ?? false
 
         if isFinal {
@@ -277,10 +279,9 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         guard let onPartialTranscript else { return }
         let live = assembledLiveText()
-        if !live.isEmpty {
-            onPartialTranscript(live)
-        }
-
+        guard live != lastPreview else { return }
+        lastPreview = live
+        onPartialTranscript(live)
     }
 
     private func assembledLiveText() -> String {

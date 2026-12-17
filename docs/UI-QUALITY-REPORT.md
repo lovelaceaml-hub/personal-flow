@@ -1,5 +1,28 @@
 # UI Quality Report
 
+## December 16, 2026 • iPhone voice and keyboard review
+
+This revision is a proposal. [Decision record](DESIGN-LOCK.md) · [Browser checks](design/review/VERIFICATION.md) · [Keyboard research](design/iphone-research.md) · [Wispr Flow comparison](design/wispr-research.md) · [Feature priorities](design/roadmap.md) · [Duo migration](design/iphone-duo.md)
+
+| Check | Evidence | Scope |
+| --- | --- | --- |
+| Current owner PR | [Xcode 27.2](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49929086941) | 383 tests, iOS app, keyboard and widget linked. |
+| Owner compatibility | [Xcode 26.6 release](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928310378) | 383 tests and simulator smoke. This preceded the small-screen header and recording-color changes. |
+| Device-size comparison | [Original](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49927851718) and [revised](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49929016917) | Debug-only fixtures. No real accounts, QR payloads or microphone input. |
+| Family controls | [Family overlay](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928471976) | Companion settings fixture with pairing and offline speech. No owner credential or sync UI. |
+| Duo owner baseline | [Xcode 27.2 Duo simulator](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49928128297) | Existing owner code 158a3e1, 382 tests and a mounted keyboard in the simulator. A right margin on the simulator remains a physical check. |
+| Appearance | [Contact sheet](design/icon-themes.png) | Six appearances at 20, 40 and 60 points. |
+| Interactive review | [Review board](design/review/README.md) | Two visual directions, fictional recording and typing, review, adjustment, skip, reopen and undo. |
+
+The [native evidence](design/review/evidence/README.md) includes the keybed and gear at 375 points, live captions, after-stop messaging, owner and family settings and compact or wide reference layouts. The owner settings fixture includes a bottom tab bar in the new capture. The original capture hosts just the vertical Settings form. It is a content comparison, not a pixel-for-pixel measurement of the system tab bar.
+
+- Reviewed keyboard rendering at 320, 375, 390, 430, 466, 568, 626 and 890 points, light and dark. App fixtures include 320, 375, 390 and 430 points with normal and enlarged text. Synthetic widths are not proof of an actual fold or transition. At default text, all four category destinations and Writing tone are visible without scrolling on the 320-point gear screen. Selecting a group adds one tap to reach an individual setting. Larger rows scroll.
+- Remaining checks include real VoiceOver focus, Safari and physical keyboard extension behavior, on-device authentication and dictation in the proposed interface, enlarged text interacting with system bars, energy measurements and the Duo fold transition. The current release remains available. Visual sign-off and authorization to ship are separate.
+- Two earlier screenshot-only harness runs failed to finish while mounting a separate Settings host. Attaching the child to its parent view and moving the capture after the keyboard test resolved the timeout. Corrected capture jobs are linked above. They use only synthetic data and temporary instrumentation. The product's normal verification path is separate.
+
+
+## Archived relaunch assessment
+
 ## Release and evidence
 
 - **App / version / date:** Personal Flow relaunch planning baseline, 2026-08-16

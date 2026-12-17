@@ -36,7 +36,17 @@ enum AppCheck: String {
         var note = QuickNote(title: "Notebook", body: "First draft")
         guard model.createNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
               model.addSnippet(trigger: "insert test", expansion: "Sample"),
-              !model.addVocabulary(wrong: " ", correct: "Empty") else { throw Failure.storage }
+              !model.addVocabulary(wrong: "missing spelling", correct: "   "),
+              model.addVocabulary(wrong: " ", correct: "Alderwick"),
+              model.addVocabulary(wrong: "", correct: "Alderwick"),
+              model.vocabulary.count == 2,
+              let personal = model.vocabulary.first(where: { $0.wrong.isEmpty && $0.correct == "Alderwick" })
+        else { throw Failure.storage }
+        model.deleteVocabulary(personal)
+        guard model.vocabulary.count == 1, model.vocabulary.first?.correct == "FlowTest" else {
+            throw Failure.storage
+        }
+        print("Word library passed spelling-only save, duplicate, removal and correction checks.")
         guard let original = model.notes.first else { throw Failure.storage }
         note.body = "Revised"
         let draft = HubModel.NoteDraft(original: original, edited: note)

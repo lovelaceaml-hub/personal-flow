@@ -17,6 +17,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
+    private var keyboardHost: UIViewController?
+    private var completedPreferenceTransfer = false
     private(set) var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
     private var isOnScreen = false
@@ -26,6 +28,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
         // hasFullAccess is only meaningful once the view is loaded. Without it the shared
         // container is unreachable, and the UI says so rather than failing silently.
+        _ = consumePreferenceTransfer()
         let dictation = KeyboardDictation(
             hasFullAccess: hasFullAccess,
             appGroup: AppGroup.probe(),
@@ -35,6 +38,35 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         self.dictation = dictation
 
         dictation.attachMicHost(view)
+        installKeyboardHost(for: dictation)
+
+        // A custom keyboard has no intrinsic height; without this it collapses to nothing.
+        // The constraint is kept so the height can follow the device instead of being one
+        // number that is right on exactly one phone.
+        let constraint = view.heightAnchor.constraint(equalToConstant: preferredHeight)
+        constraint.priority = .required - 1        // let the system win during rotation
+        constraint.isActive = true
+        heightConstraint = constraint
+    }
+
+    private func consumePreferenceTransfer() -> Bool {
+        guard !completedPreferenceTransfer, hasFullAccess,
+              let bundleID = Bundle.main.bundleIdentifier,
+              bundleID == KeyboardPreferenceTransfer.ownerKeyboardBundleID,
+              let container = AppGroup.containerURL(),
+              let receipt = try? KeyboardPreferenceTransfer.consume(
+                in: container, keyboardBundleID: bundleID, hasFullAccess: hasFullAccess
+              ) else { return false }
+        completedPreferenceTransfer = true
+        return receipt.imported > 0
+    }
+
+    private func installKeyboardHost(for dictation: KeyboardDictation) {
+        if let keyboardHost {
+            keyboardHost.willMove(toParent: nil)
+            keyboardHost.view.removeFromSuperview()
+            keyboardHost.removeFromParent()
+        }
         let root = UIHostingController(
             rootView: KeyboardRootView(dictation: dictation, target: self)
             // A keyboard's `extensionContext.open` is refused, so SwiftUI `Link`s (the gear
@@ -56,19 +88,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         ])
         root.didMove(toParent: self)
 
-        // A custom keyboard has no intrinsic height; without this it collapses to nothing.
-        // The constraint is kept so the height can follow the device instead of being one
-        // number that is right on exactly one phone.
-        let constraint = view.heightAnchor.constraint(equalToConstant: preferredHeight)
-        constraint.priority = .required - 1        // let the system win during rotation
-        constraint.isActive = true
-        heightConstraint = constraint
+        keyboardHost = root
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         heightConstraint?.constant = preferredHeight
+        let changedPreferences = consumePreferenceTransfer()
         dictation?.refreshFromHost(hasFullAccess: hasFullAccess)
+        if changedPreferences, let dictation {
+            installKeyboardHost(for: dictation)
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {

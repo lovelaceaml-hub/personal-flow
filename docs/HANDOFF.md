@@ -1,6 +1,14 @@
 # Personal Flow handoff
 
-Updated December 15, 2026.
+Updated December 16, 2026.
+
+## iPhone 3.0 build 19, owner Duo
+
+Anthony approved [the waveform, settings and one library per person](DESIGN-LOCK.md) for the owner Duo. The family phone remains on its own build 18 and renewal job. The prior owner phone remains the recovery source.
+
+- Pair the owner through the Mac setup QR. Family pairing is a different route. Check streaming status on the phone before testing live words.
+- Inspect the destination before importing. Protect transferred history IDs locally from startup retention, verify the linked recordings, then install the standard signed application. The owner keyboard consumes supported preferences on first Full Access and preserves existing choices.
+- Confirm the new target and expiry in the owner renewal receipt only after the production install. Keep device identifiers, profiles, credentials, text and recordings out of Git.
 
 ## Mac 2.1 build 9 and iPhone 3.0 build 16
 

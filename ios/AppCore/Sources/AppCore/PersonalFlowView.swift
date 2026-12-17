@@ -1,6 +1,5 @@
 #if os(iOS)
 import PersonalFlowContracts
-import MicrophoneDiagnostics
 import SwiftUI
 import UIKit
 
@@ -415,207 +414,233 @@ private extension View {
 private struct LibraryIOSTab: View {
     @Bindable var host: SessionHost
     @State private var tab = 0
-    @State private var wrong = ""
-    @State private var correct = ""
+    @State private var search = ""
+    @State private var addingWord = false
     @State private var trigger = ""
     @State private var expansion = ""
     @State private var saveFailed = false
 
+    private var matchingWords: [VocabEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return host.vocabulary }
+        return host.vocabulary.filter {
+            $0.correct.localizedStandardContains(query) || $0.wrong.localizedStandardContains(query)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Picker("", selection: $tab) {
-                    Text("Dictionary").tag(0)
+                Picker("Library section", selection: $tab) {
+                    Text("Words").tag(0)
                     Text("Snippets").tag(1)
                     Text("Tones").tag(2)
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
 
                 if tab == 0 {
-                    Section("Add Term") {
-                        TextField("Misheard", text: $wrong)
-                        TextField("Correct spelling", text: $correct)
-                        Button("Add to Dictionary") {
-                            if host.addVocabulary(wrong: wrong, correct: correct) {
-                                wrong = ""
-                                correct = ""
-                            } else {
-                                saveFailed = true
-                            }
-                        }
-                        .disabled(wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                  || correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    Section("Terms (\(host.vocabulary.count))") {
-                        ForEach(host.vocabulary) { v in
-                            HStack {
-                                Text(v.wrong).foregroundStyle(.secondary)
-                                Spacer()
-                                Text(v.correct).bold()
-                            }
-                        }
-                    }
+                    words
                 } else if tab == 1 {
-                    Section("Add Snippet") {
-                        TextField("Spoken trigger", text: $trigger)
-                        TextField("Exact expansion", text: $expansion)
-                        Button("Add Snippet") {
-                            if host.addSnippet(trigger: trigger, expansion: expansion) {
-                                trigger = ""
-                                expansion = ""
-                            } else {
-                                saveFailed = true
-                            }
-                        }
-                        .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
-                    }
-                    Section("Snippets (\(host.snippets.count))") {
-                        ForEach(host.snippets) { s in
-                            VStack(alignment: .leading) {
-                                Text(s.trigger).font(.headline)
-                                Text(s.expansion).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+                    snippets
                 } else {
                     Section("Tones") {
-                        ForEach(host.tones) { t in
+                        ForEach(host.tones) { tone in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(t.name).font(.headline)
-                                Text(t.instructions).font(.caption).foregroundStyle(.secondary)
+                                Text(tone.name).font(.headline)
+                                Text(tone.instructions).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
             }
             .navigationTitle("Library")
+            .onAppear(perform: host.reloadVocabulary)
+            .toolbar {
+                if tab == 0 {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Add Word") { addingWord = true }
+                    }
+                }
+            }
+            .sheet(isPresented: $addingWord) {
+                AddLibraryWordSheet { word, correction in
+                    try host.saveLibraryWord(word, replacing: correction)
+                    search = ""
+                }
+            }
             .librarySaveAlert($saveFailed)
-            .refreshable { await host.syncNow() }
+            .refreshable {
+                host.reloadVocabulary()
+                await host.syncNow()
+            }
+        }
+    }
+
+    @ViewBuilder private var words: some View {
+        if !host.vocabulary.isEmpty {
+            Section {
+                TextField("Find a word", text: $search)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+            }
+        }
+
+        Section {
+            if host.vocabulary.isEmpty {
+                Text("Add a preferred spelling to start your word library.")
+                    .foregroundStyle(.secondary)
+            } else if matchingWords.isEmpty {
+                Text("No matching words")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(matchingWords) { entry in
+                    NavigationLink {
+                        LibraryWordDetails(entry: entry, remove: host.removeLibraryEntry)
+                    } label: {
+                        LibraryWordLabel(entry: entry)
+                    }
+                }
+            }
+        } header: {
+            Text("Your Words")
+        } footer: {
+            Text(host.config.hasSyncConfig
+                 ? "Words sync with your other devices using this encrypted library."
+                 : "Words are saved on this iPhone.")
+        }
+    }
+
+    private var snippets: some View {
+        Group {
+            Section("Add Snippet") {
+                TextField("Spoken trigger", text: $trigger)
+                TextField("Exact expansion", text: $expansion)
+                Button("Add Snippet") {
+                    if host.addSnippet(trigger: trigger, expansion: expansion) {
+                        trigger = ""
+                        expansion = ""
+                    } else {
+                        saveFailed = true
+                    }
+                }
+                .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
+            }
+            Section("Snippets (\(host.snippets.count))") {
+                ForEach(host.snippets) { snippet in
+                    VStack(alignment: .leading) {
+                        Text(snippet.trigger).font(.headline)
+                        Text(snippet.expansion).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
         }
     }
 }
 
-// MARK: - Settings
+private struct LibraryWordLabel: View {
+    let entry: VocabEntry
 
-private struct SettingsIOSTab: View {
-    @Bindable var host: SessionHost
-    @State private var showScanner = false
-    @State private var openAIKey = ""
-    @State private var anthropicKey = ""
-    @State private var groqKey = ""
-    @State private var deepgramKey = ""
-    @State private var keyboardPractice = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(entry.correct)
+            if !entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("Replaces “\(entry.wrong)”")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct AddLibraryWordSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var word = ""
+    @State private var correction = ""
+    @State private var showCorrection = false
+    @State private var saveFailed = false
+    var save: (String, String) throws -> Void
 
     var body: some View {
         NavigationStack {
             Form {
+                Section("Preferred Spelling") {
+                    TextField("Word or name", text: $word)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+
                 Section {
-                    NavigationLink {
-                        SwipePracticeView()
-                    } label: {
-                        Label("Swipe check", systemImage: "keyboard")
+                    DisclosureGroup("Correction (optional)", isExpanded: $showCorrection) {
+                        TextField("Usually heard as", text: $correction)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                     }
-                    TextField("Practice typing", text: $keyboardPractice, axis: .vertical)
-                        .lineLimit(2...3)
-                        .accessibilityLabel("Keyboard practice")
-                    if !keyboardPractice.isEmpty {
-                        Button("Clear Practice Text") { keyboardPractice = "" }
-                    }
-                } header: {
-                    Text("Keyboard")
                 } footer: {
-                    Text("Switch to Personal Flow with the globe key. Slide across the letters of a word and lift to try Swipe to Type.")
-                }
-
-                Section("Audio") {
-                    NavigationLink {
-                        ScrollView {
-                            MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck)
-                        }
-                        .navigationTitle("Audio")
-                        .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        Label("Microphone check", systemImage: "waveform")
-                    }
-                }
-
-                Section("Quick Setup from Mac") {
-                    Button {
-                        showScanner = true
-                    } label: {
-                        Label("Scan Mac Setup QR Code", systemImage: "qrcode.viewfinder")
-                    }
-                }
-
-                Section("API Keys (Shared Keychain)") {
-                    SecureField("OpenAI API Key", text: $openAIKey)
-                    SecureField("Anthropic API Key (Haiku 5.5)", text: $anthropicKey)
-                    SecureField("Groq API Key (Optional Turbo)", text: $groqKey)
-                    SecureField("Deepgram API Key (Optional Nova-3 Live STT)", text: $deepgramKey)
-                    Button("Save Keys") {
-                        var next = host.config
-                        next.openAIKey = openAIKey
-                        next.anthropicKey = anthropicKey
-                        next.groqKey = groqKey
-                        next.deepgramKey = deepgramKey
-                        host.saveConfig(next)
-                    }
-                    Toggle("Live Realtime Streaming", isOn: Binding(
-                        get: { host.config.realtimeStreamingEnabled },
-                        set: {
-                            var next = host.config
-                            next.realtimeStreamingEnabled = $0
-                            host.saveConfig(next)
-                        }
-                    ))
-                }
-
-                Section("Encrypted Gist Sync") {
-                    HStack {
-                        Text("Last synced")
-                        Spacer()
-                        Text(host.lastSyncAt).foregroundStyle(.secondary)
-                    }
-                    Button(host.isSyncing ? "Syncing…" : "Sync Now") {
-                        Task { await host.syncNow() }
-                    }
-                    .disabled(!host.config.hasSyncConfig || host.isSyncing)
-                }
-
-                Section("Flow Session") {
-                    Picker("Idle Timeout", selection: $host.idleTimeoutMinutes) {
-                        Text("15 minutes").tag(15)
-                        Text("30 minutes").tag(30)
-                        Text("1 hour").tag(60)
-                        Text("2 hours").tag(120)
+                    if showCorrection {
+                        Text("Add a correction if dictation repeatedly hears this word as something else.")
                     }
                 }
             }
-            .navigationTitle("Settings")
-            .onAppear {
-                openAIKey = host.config.openAIKey
-                anthropicKey = host.config.anthropicKey
-                groqKey = host.config.groqKey
-                deepgramKey = host.config.deepgramKey
-            }
-            .sheet(isPresented: $showScanner) {
-                QRScannerView(
-                    onScanned: { code in
-                        showScanner = false
+            .navigationTitle("Add Word")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
                         do {
-                            try host.applyQRCode(code)
-                            openAIKey = host.config.openAIKey
-                            anthropicKey = host.config.anthropicKey
-                            groqKey = host.config.groqKey
-                            deepgramKey = host.config.deepgramKey
+                            try save(word, correction)
+                            dismiss()
                         } catch {
-                            // Handled gracefully
+                            saveFailed = true
                         }
-                    },
-                    onCancel: { showScanner = false }
-                )
+                    }
+                    .disabled(word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
+            .librarySaveAlert($saveFailed)
         }
     }
 }
+
+private struct LibraryWordDetails: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmRemoval = false
+    @State private var removalFailed = false
+    let entry: VocabEntry
+    var remove: (VocabEntry) throws -> Void
+
+    var body: some View {
+        Form {
+            Section("Preferred Spelling") {
+                LibraryWordLabel(entry: entry)
+            }
+            Section {
+                Button("Remove Word", role: .destructive) { confirmRemoval = true }
+            }
+        }
+        .navigationTitle("Word Details")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Remove “\(entry.correct)”?", isPresented: $confirmRemoval, titleVisibility: .visible) {
+            Button("Remove Word", role: .destructive) {
+                do {
+                    try remove(entry)
+                    dismiss()
+                } catch {
+                    removalFailed = true
+                }
+            }
+        }
+        .alert("Couldn’t remove the word", isPresented: $removalFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Try again.")
+        }
+    }
+}
+
 #endif

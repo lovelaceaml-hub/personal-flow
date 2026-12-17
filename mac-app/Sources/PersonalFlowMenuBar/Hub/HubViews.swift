@@ -575,8 +575,8 @@ private struct LibraryHubView: View {
 
             if tab == 0 {
                 HStack {
-                    TextField("Misheard (e.g. anse hong)", text: $newWrong).textFieldStyle(.roundedBorder)
-                    TextField("Correct (e.g. Ahnsahnghong)", text: $newCorrect).textFieldStyle(.roundedBorder)
+                    TextField("Word or phrase", text: $newCorrect).textFieldStyle(.roundedBorder)
+                    TextField("Misheard as (optional)", text: $newWrong).textFieldStyle(.roundedBorder)
                     Button("Add") {
                         if model.addVocabulary(wrong: newWrong, correct: newCorrect) {
                             newWrong = ""
@@ -584,17 +584,20 @@ private struct LibraryHubView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
+                    .disabled(newCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal)
 
                 List(model.vocabulary) { entry in
                     HStack {
-                        Text(entry.wrong).foregroundStyle(.secondary)
-                        Image(systemName: "arrow.right").font(.caption).foregroundStyle(.tertiary)
                         Text(entry.correct).bold()
+                        if !entry.wrong.isEmpty {
+                            Text("Heard as “\(entry.wrong)”").foregroundStyle(.secondary)
+                        }
                         Spacer()
                         Button(role: .destructive) { model.deleteVocabulary(entry) } label: { Image(systemName: "trash") }
                             .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \(entry.correct)")
                     }
                 }
             } else {
@@ -752,6 +755,8 @@ private struct SettingsHubView: View {
                     Label("Microphone check", systemImage: "waveform")
                 }
             }
+
+            FamilyCloudPanel(config: model.config)
 
             Section("Cloud AI Keys (Keychain)") {
                 SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)

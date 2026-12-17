@@ -112,20 +112,89 @@ enum KeyboardPredictions {
         return String(last)
     }
 
+    private static let commonStarts: [String: [String]] = [
+        "a": ["and", "are"], "b": ["be", "but"], "c": ["can", "come"],
+        "d": ["do", "did"], "e": ["even", "each"], "f": ["for", "from"],
+        "g": ["get", "go"], "h": ["have", "how"], "i": ["in", "is"],
+        "j": ["just", "join"], "k": ["know", "keep"], "l": ["like", "let"],
+        "m": ["my", "me"], "n": ["not", "now"], "o": ["of", "on"],
+        "p": ["please", "people"], "q": ["quite", "quick"], "r": ["right", "really"],
+        "s": ["so", "see"], "t": ["the", "to"], "u": ["up", "use"],
+        "v": ["very", "visit"], "w": ["we", "will"], "y": ["you", "yes"],
+        "z": ["zero", "zone"]
+    ]
+
     static func matching(_ prefix: String, before: String, capitalized: Bool,
                          vocabulary: [String] = [], corrections: [SwipeLearning.Record] = []) -> [String] {
+        guard !prefix.isEmpty else { return [] }
+        let typedLetters = prefix.filter(\.isLetter).count
         let prior = String(before.dropLast(prefix.count))
         let lower = prefix.lowercased()
-        let choices = nextWords(before: prior, capitalized: capitalized, locked: false,
-                                corrections: corrections)
-            + vocabulary.prefix(64).map { word in
-                guard capitalized else { return word }
-                return word.prefix(1).uppercased() + word.dropFirst()
-            }
-        var seen = Set<String>()
-        return choices.filter {
+        let contextual = nextWords(before: prior, capitalized: capitalized, locked: false,
+                                   corrections: corrections).filter {
             let candidate = $0.lowercased()
-            return candidate.hasPrefix(lower) && candidate != lower && seen.insert(candidate).inserted
+            return candidate.hasPrefix(lower) && candidate != lower
         }
+        let contextKeys = Set(contextual.map { $0.lowercased() })
+        if typedLetters == 1 {
+            let common = (commonStarts[lower] ?? []).filter { !contextKeys.contains($0) }
+            return contextual + common.map { word in
+                capitalized ? word.prefix(1).uppercased() + word.dropFirst() : word
+            }
+        }
+
+        // Scan all available spellings before picking one. Favor the least text
+        // left to complete and keep library order for equally close matches.
+        let personal = vocabulary.filter {
+            let candidate = $0.lowercased()
+            return candidate.hasPrefix(lower) && candidate != lower && !contextKeys.contains(candidate)
+                && typedLetters >= personalMinimum(for: $0)
+                && $0.split(separator: " ", omittingEmptySubsequences: false).allSatisfy { isWord(String($0)) }
+        }.min { $0.count < $1.count }
+
+        return contextual + (personal.map { [$0] } ?? [])
+    }
+
+    static func suggestionWords(for prefix: String, before: String, capitalized: Bool,
+                                vocabulary: [String], corrections: [SwipeLearning.Record],
+                                guesses: () -> [String], completions: () -> [String]) -> [String] {
+        let local = matching(prefix, before: before, capitalized: capitalized,
+                             vocabulary: vocabulary, corrections: corrections)
+        let typedLetters = prefix.filter(\.isLetter).count
+        guard typedLetters > 1 else { return Array(local.prefix(2)) }
+
+        let personalKeys = Set(vocabulary.map { $0.lowercased() })
+        var seen = Set(local.map { $0.lowercased() })
+        seen.insert(prefix.lowercased())
+        func allowedSystemWords(_ candidates: [String]) -> [String] {
+            candidates.filter { candidate in
+                let key = candidate.lowercased()
+                guard isWord(candidate), !personalKeys.contains(key) else { return false }
+                // The system may offer proper names that aren't in this profile.
+                if candidate.first?.isUppercase == true, typedLetters < personalMinimum(for: candidate) {
+                    return false
+                }
+                return seen.insert(key).inserted
+            }
+        }
+
+        if local.count >= 2 { return Array(local.prefix(2)) }
+        return TypingBehavior.suggestionWords(for: prefix, guesses: local + allowedSystemWords(guesses())) {
+            let lower = prefix.lowercased()
+            return allowedSystemWords(completions().filter { $0.lowercased().hasPrefix(lower) })
+        }
+    }
+
+    private static func personalMinimum(for word: String) -> Int {
+        switch word.count {
+        case 0...4: 2
+        case 5...7: 3
+        default: 4
+        }
+    }
+
+    private static func isWord(_ word: String) -> Bool {
+        word.first?.isLetter == true && word.last?.isLetter == true
+            && word.allSatisfy { $0.isLetter || "'’-".contains($0) }
     }
 }

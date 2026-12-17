@@ -6,6 +6,9 @@ import UIKit
 /// Exercises the mounted keyboard against a real text view. Only the provider is stubbed.
 @MainActor
 public enum KeyboardSelfTest {
+    // Only the mounted synthetic-field exercise subscribes to this callback.
+    static var inspectWords: (([String]) -> Void)?
+
     public static func run(in view: UIView) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -84,6 +87,34 @@ public enum KeyboardSelfTest {
             try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
         }
         preview("letters")
+        // Run through the real mounted suggestion bar, including the system
+        // completion path, with a synthetic word in the profile database.
+        var visibleWords = [String]()
+        inspectWords = { visibleWords = $0 }
+        try? db.saveLibraryWord("Alderwick")
+        input.refreshSwipeWords(enabled: true)
+        target.field.text = "a"
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        checks["ordinarySingleLetter"] = await waitFor {
+            visibleWords.map { $0.lowercased() } == ["and", "are"]
+        }
+        preview("single-letter")
+        target.field.text = "alde"
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        checks["specificPersonalPrefix"] = await waitFor { visibleWords.contains("Alderwick") }
+        preview("specific-prefix")
+        inspectWords = nil
+        if let entry = db.listVocabulary().first(where: { $0.correct == "Alderwick" }) {
+            try? db.removeLibraryEntry(entry)
+        }
+        input.refreshSwipeWords(enabled: true)
+        checks["removedPersonalWord"] = !input.protectedWords.contains("alderwick")
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(200))
         input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(200))
         preview("settings")
