@@ -1,0 +1,53 @@
+import Foundation
+import Testing
+@testable import PersonalFlowContracts
+
+struct SnippetLibraryTests {
+    @Test func typedExpansionRequiresOptInAndExplicitPrefix() {
+        let entry = SnippetEntry(trigger: "x", expansion: "On {{date}}", templatesEnabled: true)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let date = Date(timeIntervalSince1970: 0)
+        #expect(SnippetExpansion.render(entry, now: date, calendar: calendar) == "On 1970-01-01")
+        #expect(SnippetExpansion.typedMatch(in: "x ", snippets: [entry], enabled: true) == nil)
+        #expect(SnippetExpansion.typedMatch(in: ";x ", snippets: [entry], enabled: false) == nil)
+        #expect(SnippetExpansion.typedMatch(in: "🙂 ;x ", snippets: [entry], enabled: true)?.range == NSRange(location: 3, length: 3))
+        #expect(SnippetExpansion.typedMatch(in: ";x ", snippets: [entry, entry], enabled: true) == nil)
+        let literal = SnippetEntry(trigger: "plain", expansion: "{{date}} {{unknown}}")
+        #expect(SnippetExpansion.render(literal, now: date) == "{{date}} {{unknown}}")
+    }
+
+    @Test func csvHandlesQuotesConflictsAndDuplicates() throws {
+        let prior = SnippetEntry(trigger: "hello", expansion: "Old", sensitive: true)
+        let csv = "trigger,expansion\r\nHello,New\r\nhello,Other\r\nquoted,\"One, \"\"two\"\"\nthree\"\r\nempty,\r\n"
+        let rows = try SnippetCSV.preview(csv, existing: [prior])
+        #expect(rows.map(\.status) == [.conflict, .duplicate, .add, .invalid])
+        #expect(rows[0].entry?.id == prior.id)
+        #expect(rows[0].entry?.sensitive == true)
+        #expect(rows[2].entry?.expansion == "One, \"two\"\nthree")
+        #expect(throws: SnippetCSV.Failure.self) { try SnippetCSV.preview("trigger,expansion\nx,\"oops", existing: []) }
+    }
+
+    @Test func atomicImportIsIdempotentAndRejectsStalePreview() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root.appendingPathComponent("one"))
+        let other = try FlowDatabase(rootDirectory: root.appendingPathComponent("two"))
+        let csv = "trigger,expansion\nhello,World\nbye,Later"
+        let initial = try SnippetCSV.preview(csv, existing: [])
+        try db.importSnippets(initial.compactMap(\.entry), expected: [])
+        #expect(other.listSnippets().isEmpty)
+        let current = db.listSnippets()
+        #expect(current.count == 2)
+        let repeatRows = try SnippetCSV.preview(csv, existing: current)
+        #expect(repeatRows.allSatisfy { $0.status == .unchanged })
+        #expect(throws: FlowDatabaseError.self) {
+            try db.importSnippets([SnippetEntry(trigger: "new", expansion: "Text")], expected: [])
+        }
+        #expect(db.listSnippets() == current)
+        let privateEntry = SnippetEntry(trigger: "secret", expansion: "Private", starred: true, sensitive: true, templatesEnabled: true)
+        try db.upsertSnippet(privateEntry)
+        let stored = try #require(db.listSnippets().first { $0.id == privateEntry.id })
+        #expect(stored.sensitive == true && stored.templatesEnabled == true && stored.starred)
+    }
+}

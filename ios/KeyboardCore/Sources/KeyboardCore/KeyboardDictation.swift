@@ -247,6 +247,7 @@ public final class KeyboardDictation {
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
         case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
+        case typeSnippet, undoReplacement
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?
@@ -528,6 +529,39 @@ public final class KeyboardDictation {
         inputLevel = 0
         recordedSeconds = 0
         isMicrophoneReady = false
+    }
+
+    var canRewrite: Bool { coordinator != nil && !privateTypingEnabled }
+    var hasWritingSettings: Bool { database != nil }
+
+    func rewrite(_ source: String, preset: WritingTransformPreset) async throws -> String {
+        guard canRewrite, let coordinator else { throw CancellationError() }
+        return try await coordinator.rewriteSelection(selection: source, instruction: preset.spec.instruction,
+                                                       transform: preset.spec, source: .iPhoneKeyboard,
+                                                       includeVocabularyHint: false).rewrittenText
+    }
+
+    private(set) var writingSettingsRevision = 0
+
+    var writingProfile: WritingProfile { database?.resolveWritingProfile(forBundleID: nil) ?? .init() }
+
+    func setWritingProfile(_ profile: WritingProfile) {
+        try? database?.setWritingProfile(profile)
+        writingSettingsRevision += 1
+    }
+
+    var typedSnippetsEnabled: Bool {
+        database?.getSettingBool(SnippetExpansion.typedEnabledSetting, default: false) ?? false
+    }
+
+    func setTypedSnippetsEnabled(_ enabled: Bool) {
+        try? database?.setSettings([SnippetExpansion.typedEnabledSetting: enabled ? "true" : "false"])
+        writingSettingsRevision += 1
+    }
+
+    func typedSnippet(in text: String) -> TypedSnippetMatch? {
+        guard !privateTypingEnabled, let database else { return nil }
+        return SnippetExpansion.typedMatch(in: text, snippets: database.listSnippets(), enabled: typedSnippetsEnabled)
     }
 
     func setTone(_ toneID: String) {

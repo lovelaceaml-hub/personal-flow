@@ -211,6 +211,13 @@ public final class FlowDatabase: @unchecked Sendable {
             """)
 
             try migrateLegacyTablesIfPresentLocked()
+            let snippetColumns = Set(try queryRowsLocked("PRAGMA table_info(snippet_items)").compactMap { $0[1] as? String })
+            if !snippetColumns.contains("sensitive") {
+                try exec("ALTER TABLE snippet_items ADD COLUMN sensitive INTEGER NOT NULL DEFAULT 0")
+            }
+            if !snippetColumns.contains("templates_enabled") {
+                try exec("ALTER TABLE snippet_items ADD COLUMN templates_enabled INTEGER NOT NULL DEFAULT 0")
+            }
         }
         try hardenDatabaseFiles()
     }
@@ -658,7 +665,7 @@ public final class FlowDatabase: @unchecked Sendable {
         lock.withLock {
             let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
             let rows = (try? queryRowsLocked(
-                "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
+                "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
             )) ?? []
             return rows.map { r in
                 SnippetEntry(
@@ -667,7 +674,9 @@ public final class FlowDatabase: @unchecked Sendable {
                     expansion: r[2] as? String ?? "",
                     starred: (r[3] as? Int64 ?? 0) != 0,
                     updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
-                    deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) }
+                    deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) },
+                    sensitive: (r[6] as? Int64 ?? 0) != 0,
+                    templatesEnabled: (r[7] as? Int64 ?? 0) != 0
                 )
             }
         }
@@ -678,19 +687,60 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     func upsertSnippet(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
-        try lock.withLock {
+        try lock.withLock { try upsertSnippetLocked(entry, onlyIfNewer: onlyIfNewer) }
+    }
+
+    private func upsertSnippetLocked(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
             try runLocked(
                 """
-                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
-                    starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                    starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
+                    sensitive = excluded.sensitive, templates_enabled = excluded.templates_enabled
                 WHERE ? = 0 OR excluded.updated_at > snippet_items.updated_at
                 """,
-                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
+    }
+
+    /// Commit a reviewed import as one transaction. Reject stale previews and trigger collisions.
+    public func importSnippets(_ entries: [SnippetEntry], expected: [SnippetEntry]) throws {
+        guard !entries.isEmpty else { return }
+        try lock.withLock {
+            try exec("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                let rows = try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled FROM snippet_items WHERE deleted_at IS NULL")
+                let current = rows.map(Self.snippetFromRow)
+                let before = Dictionary(uniqueKeysWithValues: expected.filter { $0.deletedAt == nil }.map { ($0.id, $0) })
+                let actual = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+                guard before == actual else { throw FlowDatabaseError.stepFailed("Library changed. Preview the import again.") }
+                var final = actual
+                for entry in entries { final[entry.id] = entry }
+                for entry in entries {
+                    let trigger = SnippetCSV.normalizedTrigger(entry.trigger)
+                    guard !trigger.isEmpty, !entry.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                          !final.values.contains(where: { $0.id != entry.id && SnippetCSV.normalizedTrigger($0.trigger) == trigger }) else {
+                        throw FlowDatabaseError.stepFailed("Import contains an invalid or duplicate trigger.")
+                    }
+                }
+                for entry in entries { try upsertSnippetLocked(entry, onlyIfNewer: false) }
+                try exec("COMMIT;")
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
         }
+    }
+
+    private static func snippetFromRow(_ r: [Any?]) -> SnippetEntry {
+        SnippetEntry(id: r[0] as? String ?? "", trigger: r[1] as? String ?? "",
+                     expansion: r[2] as? String ?? "", starred: (r[3] as? Int64 ?? 0) != 0,
+                     updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
+                     deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) },
+                     sensitive: (r[6] as? Int64 ?? 0) != 0,
+                     templatesEnabled: (r[7] as? Int64 ?? 0) != 0)
     }
 
     // MARK: - Tones, App Mappings, Transforms & Notes
@@ -902,64 +952,110 @@ public final class FlowDatabase: @unchecked Sendable {
 
     // MARK: - Statistics & Retention
 
+    /// Reads metadata for the selected calendar days. Only legacy rows without a
+    /// stored word count require delivered text. Notes are counted separately.
+    public func insights(days: Int, now: Date = Date(), calendar: Calendar = .current) throws -> FlowInsights {
+        let today = calendar.startOfDay(for: now)
+        let span = max(1, min(days, 366))
+        let start = calendar.date(byAdding: .day, value: 1 - span, to: today) ?? today
+        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? now
+        let dates = (0..<span).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+        return try loadInsights(start: start, end: end, dates: dates, today: today, calendar: calendar)
+    }
+
+    private func loadInsights(start: Date, end: Date, dates: [Date], today: Date,
+                              calendar: Calendar) throws -> FlowInsights {
+        return try lock.withLock {
+            let rows = try queryRowsLocked(
+                """
+                SELECT source, state, created_at, word_count, duration_ms, asr_ms, polish_ms,
+                       semantic_guard_triggered, polish_skipped_reason, app_name,
+                       CASE WHEN word_count <= 0 AND state = 'delivered' AND source IN ('mac', 'iphone_app', 'iphone_keyboard') THEN delivered_text END
+                FROM history_items WHERE deleted_at IS NULL AND created_at >= ? AND created_at < ?
+                """, params: [start.timeIntervalSince1970, end.timeIntervalSince1970])
+            var result = FlowInsights()
+            result.days = dates.map { FlowInsightDay(date: $0) }
+            let dayIndices = Dictionary(uniqueKeysWithValues: result.days.enumerated().map { ($0.element.date, $0.offset) })
+            var sourceCounts: [String: Int] = [:]
+            var appCounts: [String: Int] = [:]
+            for row in rows {
+                guard let raw = row[0] as? String, let source = AudioSourceKind(rawValue: raw),
+                      let state = row[1] as? String else { continue }
+                if state == "failed_retryable" { result.failures += 1; continue }
+                if state == "insertion_uncertain" { result.uncertain += 1; continue }
+                if state == "saved_to_notes" { result.notes += 1; continue }
+                guard state == "delivered" else { continue }
+                switch source {
+                case .macNote, .iPhoneNote: result.notes += 1; continue
+                case .macCommand: result.edits += 1; continue
+                default: break
+                }
+                let storedWords = Int(row[3] as? Int64 ?? 0)
+                let words = storedWords > 0 ? storedWords : (row[10] as? String ?? "").split(whereSeparator: \.isWhitespace).count
+                let duration = max(0, Int(row[4] as? Int64 ?? 0))
+                result.dictations += 1
+                result.words += words
+                if duration > 0 {
+                    result.speechMS += duration
+                    result.timedWords += words
+                }
+                let processing = max(0, Int(row[5] as? Int64 ?? 0)) + max(0, Int(row[6] as? Int64 ?? 0))
+                if processing > 0 {
+                    result.processingMS += processing
+                    result.timedRequests += 1
+                }
+                if (row[7] as? Int64 ?? 0) != 0 { result.guarded += 1 }
+                if let reason = row[8] as? String, !reason.isEmpty { result.skippedPolish += 1 }
+                sourceCounts[source.displayLabel, default: 0] += 1
+                if let app = row[9] as? String, !app.isEmpty { appCounts[app, default: 0] += 1 }
+                let date = Date(timeIntervalSince1970: row[2] as? Double ?? 0)
+                if let index = dayIndices[calendar.startOfDay(for: date)] {
+                    result.days[index].dictations += 1
+                    result.days[index].words += words
+                }
+            }
+            func groups(_ counts: [String: Int]) -> [FlowInsightGroup] {
+                counts.map { FlowInsightGroup(name: $0.key, count: $0.value) }
+                    .sorted { $0.count == $1.count ? $0.name < $1.name : $0.count > $1.count }
+            }
+            result.sources = groups(sourceCounts)
+            result.apps = groups(appCounts)
+            // Streak is current across retained history, independent of the selected range.
+            func hasDictation(on day: Date) throws -> Bool {
+                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return false }
+                return try queryIntLocked(
+                    """
+                    SELECT EXISTS(SELECT 1 FROM history_items
+                    WHERE deleted_at IS NULL AND state = 'delivered'
+                    AND source IN ('mac', 'iphone_app', 'iphone_keyboard')
+                    AND created_at >= ? AND created_at < ?)
+                    """, params: [day.timeIntervalSince1970, next.timeIntervalSince1970]) != 0
+            }
+            var day = today
+            if try !hasDictation(on: day) {
+                day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
+            }
+            while try hasDictation(on: day) {
+                result.streak += 1
+                guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
+                day = previous
+            }
+            return result
+        }
+    }
+
+    /// Compatibility summary of retained history. New views use the scoped insights API.
     public func computeStats() -> DictationStats {
-        // Keep the same latest-5,000 window. Only older rows without a stored
-        // count need their transcript read. Never load raw text or selections here.
-        let rows = lock.withLock {
-            (try? queryRowsLocked(
-                """
-                SELECT source, app_name, created_at, duration_ms, word_count,
-                       CASE WHEN word_count <= 0 THEN delivered_text END
-                FROM (
-                    SELECT source, app_name, created_at, duration_ms, word_count, delivered_text, state
-                    FROM history_items WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 5000
-                )
-                WHERE state IN ('delivered', 'saved_to_notes')
-                """
-            )) ?? []
-        }
-        var totalWords = 0
-        var totalMS = 0
-        var appCounts: [String: Int] = [:]
-        var activeDays: Set<Date> = []
-        let cal = Calendar.current
-        var count = 0
-        for row in rows {
-            guard let raw = row[0] as? String, let source = AudioSourceKind(rawValue: raw) else { continue }
-            count += 1
-            let label = row[1] as? String ?? ""
-            appCounts[label.isEmpty ? source.displayLabel : label, default: 0] += 1
-            let date = Date(timeIntervalSince1970: row[2] as? Double ?? 0)
-            activeDays.insert(cal.startOfDay(for: date))
-            totalMS += Int(row[3] as? Int64 ?? 0)
-            let words = Int(row[4] as? Int64 ?? 0)
-            totalWords += words > 0 ? words : (row[5] as? String ?? "").split(whereSeparator: \.isWhitespace).count
-        }
-        guard count > 0 else { return DictationStats() }
-        let totalSpeechSeconds = Double(totalMS) / 1000
-        let avgWPM = totalSpeechSeconds > 10 ? Int((Double(totalWords) / (totalSpeechSeconds / 60.0)).rounded()) : 145
-        let minutesSaved = max(0, Int((Double(totalWords) / 55.0) - (totalSpeechSeconds / 60.0)))
-
-        var streak = 0
-        var day = cal.startOfDay(for: Date())
-        if !activeDays.contains(day), let yesterday = cal.date(byAdding: .day, value: -1, to: day), activeDays.contains(yesterday) {
-            day = yesterday
-        }
-        while activeDays.contains(day) {
-            streak += 1
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
-        }
-
-        let topApps = appCounts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(5).map { (name: $0.key, count: $0.value) }
-        return DictationStats(
-            totalDictations: count,
-            totalWords: totalWords,
-            averageWPM: max(60, min(260, avgWPM)),
-            estimatedMinutesSaved: minutesSaved,
-            streakDays: streak,
-            topApps: topApps
-        )
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? Date()
+        guard let stats = try? loadInsights(start: .distantPast, end: end, dates: [],
+                                            today: today, calendar: calendar) else { return DictationStats() }
+        return DictationStats(totalDictations: stats.dictations, totalWords: stats.words,
+                              averageWPM: stats.speechWPM ?? 0,
+                              estimatedMinutesSaved: Int(stats.estimatedMinutesSaved(typingWPM: 55) ?? 0),
+                              streakDays: stats.streak,
+                              topApps: stats.apps.prefix(5).map { (name: $0.name, count: $0.count) })
     }
 
     public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = 30) throws {

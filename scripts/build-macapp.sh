@@ -7,6 +7,7 @@ APP_SOURCE="$ROOT/mac-app"
 BUNDLE_ID="com.anthony.personal-flow-menubar"
 APP_NAME="Personal Flow"
 EXECUTABLE="PersonalFlowMenuBar"
+MCP_EXECUTABLE="PersonalFlowMCP"
 # shellcheck source=scripts/swift-scratch.sh
 source "$ROOT/scripts/swift-scratch.sh"
 case "${1:---install}" in
@@ -31,13 +32,23 @@ if [ -n "${PF_MAC_EXECUTABLE:-}" ]; then
     exit 1
   fi
   BINARY="$PF_MAC_EXECUTABLE"
+  MCP_BINARY="${PF_MCP_EXECUTABLE:-$(dirname "$BINARY")/$MCP_EXECUTABLE}"
+  if [ ! -f "$MCP_BINARY" ] || [ -z "${PF_MCP_SHA256:-}" ] || [ "$(shasum -a 256 "$MCP_BINARY" | awk '{print $1}')" != "$PF_MCP_SHA256" ]; then
+    echo "Matching, verified MCP helper required for this release." >&2
+    exit 1
+  fi
 else
   SDKROOT="$(xcrun --show-sdk-path)" pf_swift mac-release build -c release --product "$EXECUTABLE"
+  SDKROOT="$(xcrun --show-sdk-path)" pf_swift mac-release build -c release --product "$MCP_EXECUTABLE"
   BINARY="$SCRATCH/release/$EXECUTABLE"
+  MCP_BINARY="$SCRATCH/release/$MCP_EXECUTABLE"
 fi
 
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 install -m 755 "$BINARY" "$STAGE/Contents/MacOS/$APP_NAME"
+install -m 755 "$MCP_BINARY" "$STAGE/Contents/MacOS/$MCP_EXECUTABLE"
+codesign --force --options runtime --sign "$IDENTITY" "$STAGE/Contents/MacOS/$MCP_EXECUTABLE"
+codesign --verify --strict "$STAGE/Contents/MacOS/$MCP_EXECUTABLE"
 
 mkdir -p "$STAGE/Contents/Resources/FamilyCloud"
 for file in deploy.py worker.mjs wrangler.toml; do
@@ -54,11 +65,14 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.1</string>
-  <key>CFBundleVersion</key><string>11</string>
+  <key>CFBundleShortVersionString</key><string>2.2</string>
+  <key>CFBundleVersion</key><string>12</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Personal Flow records your voice while you hold the dictation key so it can be transcribed and cleaned up for you.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Personal Flow uses the microphone to transcribe dictations, voice edits, notes and meetings you start.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Show upcoming meetings from calendars on this Mac when you enable calendar access.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Show your incomplete reminders when you enable reminders in Connections.</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Include other speakers in a meeting when you choose to capture system audio.</string>
   <key>NSAppleEventsUsageDescription</key><string>Personal Flow pastes dictated text into your active app.</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict>

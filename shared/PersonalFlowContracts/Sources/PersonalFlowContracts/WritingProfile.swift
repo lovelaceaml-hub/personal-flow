@@ -1,0 +1,107 @@
+import Foundation
+
+public enum CleanupStrength: String, Codable, CaseIterable, Sendable {
+    case legacy, verbatim, light, concise
+}
+
+public struct WritingProfile: Codable, Sendable, Equatable {
+    public var strength: CleanupStrength
+    public var structurePrompts: Bool
+
+    public init(strength: CleanupStrength = .legacy, structurePrompts: Bool = false) {
+        self.strength = strength
+        self.structurePrompts = structurePrompts
+    }
+
+    var prompt: String {
+        switch strength {
+        case .legacy, .verbatim: return ""
+        case .light:
+            return "Correct punctuation and obvious grammar only. Preserve wording, uncertainty, negation, and all technical literals."
+        case .concise:
+            return "Remove redundant filler and tighten wording while preserving every fact, uncertainty, negation, and technical literal."
+        }
+    }
+}
+
+public enum WritingTransformPreset: String, CaseIterable, Sendable {
+    case organize, plan, professional, concise, task, technical, structuredPrompt
+
+    public var spec: TransformSpec {
+        let instruction: String
+        switch self {
+        case .organize:
+            instruction = "Organize the text into clear sections or bullets. Preserve all facts and intent."
+        case .plan:
+            instruction = "Organize the supplied ideas into a practical plan. Preserve constraints and distinguish proposed steps from facts."
+        case .professional:
+            instruction = "Rewrite in clear professional language. Preserve meaning, uncertainty, and technical details."
+        case .concise:
+            instruction = "Make the text concise while retaining all facts, qualifications, and technical details."
+        case .task:
+            instruction = "Turn the supplied information into actionable tasks. Preserve owners and deadlines when provided. Do not invent them."
+        case .technical:
+            instruction = "Clarify the technical explanation while preserving identifiers, commands, paths, uncertainty, and meaning exactly."
+        case .structuredPrompt:
+            instruction = "Structure the supplied idea as an AI prompt with Goal, Context, Constraints, and Output Format. Use only supplied details and identify missing information."
+        }
+        return TransformSpec(id: "writing-\(rawValue)", name: rawValue.capitalized, instruction: instruction,
+                             isExpanding: self == .plan || self == .task || self == .structuredPrompt)
+    }
+}
+
+extension TextPipeline {
+    /// Conservative checks for content that must survive optional cleanup exactly.
+    static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
+        let patterns = [
+            #"`[^`\n]+`"#,
+            #""[^"\n]+""#,
+            #"https?://[^\s]+"#,
+            #"(?<!\w)(?:--[A-Za-z][\w-]*|[A-Za-z_]+_[A-Za-z_\d]+|[a-z]+[A-Z][A-Za-z\d]*|[\w-]+\.[A-Za-z][A-Za-z0-9]{0,5}\b|(?:[A-Za-z]:)?/[\w./-]+)"#,
+            #"(?i)\b(?:not|never|no|cannot|can['’]t|don['’]t|won['’]t|without|maybe|perhaps|possibly|probably|might|may|uncertain|unsure)\b"#
+        ]
+        func literals(_ text: String, _ regex: NSRegularExpression) -> [String: Int] {
+            let ns = text as NSString
+            var counts: [String: Int] = [:]
+            for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                counts[ns.substring(with: match.range), default: 0] += 1
+            }
+            return counts
+        }
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let original = literals(source, regex)
+            let output = literals(candidate, regex)
+            guard original == output else { return false }
+        }
+        return true
+    }
+}
+
+extension FlowDatabase {
+    private func writingProfileKey(_ bundleID: String?) -> String {
+        guard let bundleID, !bundleID.isEmpty else { return "writing.profile.global" }
+        return "writing.profile.app." + bundleID.lowercased()
+    }
+
+    /// A missing app setting inherits the global profile.
+    public func resolveWritingProfile(forBundleID bundleID: String?) -> WritingProfile {
+        func read(_ key: String) -> WritingProfile? {
+            guard let value = getSetting(key), let data = value.data(using: .utf8) else { return nil }
+            return try? JSONDecoder().decode(WritingProfile.self, from: data)
+        }
+        if let bundleID, let app = read(writingProfileKey(bundleID)) { return app }
+        return read(writingProfileKey(nil)) ?? WritingProfile()
+    }
+
+    public func writingProfileOverride(forBundleID bundleID: String) -> WritingProfile? {
+        guard let value = getSetting(writingProfileKey(bundleID)), let data = value.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode(WritingProfile.self, from: data)
+    }
+
+    /// Pass nil with a bundle ID to restore inheritance.
+    public func setWritingProfile(_ profile: WritingProfile?, forBundleID bundleID: String? = nil) throws {
+        let value = try profile.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) } ?? ""
+        try setSettings([writingProfileKey(bundleID): value])
+    }
+}

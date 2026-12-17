@@ -178,6 +178,9 @@ public struct SnippetEntry: Codable, Sendable, Identifiable, Equatable {
     public var starred: Bool
     public var updatedAt: Date
     public var deletedAt: Date?
+    // Optional for compatibility with earlier synced snapshots.
+    public var sensitive: Bool?
+    public var templatesEnabled: Bool?
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -185,7 +188,9 @@ public struct SnippetEntry: Codable, Sendable, Identifiable, Equatable {
         expansion: String,
         starred: Bool = false,
         updatedAt: Date = Date(),
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        sensitive: Bool = false,
+        templatesEnabled: Bool = false
     ) {
         self.id = id
         self.trigger = trigger
@@ -193,6 +198,8 @@ public struct SnippetEntry: Codable, Sendable, Identifiable, Equatable {
         self.starred = starred
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        self.sensitive = sensitive
+        self.templatesEnabled = templatesEnabled
     }
 }
 

@@ -169,6 +169,8 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo", "fieldOptOut", "undoCursorSafe",
+         "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
+         "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
          "hundredSwipes", "warmSwipeUnder100ms", "detachedProxy", "detachedField",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",

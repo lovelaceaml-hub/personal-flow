@@ -15,12 +15,17 @@ public protocol KeyboardTextTarget: AnyObject {
     var documentID: UUID? { get }
     var documentRevision: Int { get }
     var hasSelection: Bool { get }
+    var selectedText: String? { get }
     var allowsSwipeTyping: Bool { get }
     var allowsSpellingCorrections: Bool { get }
     var autocapitalization: TypingBehavior.Autocapitalization { get }
     var returnKeyLabel: String { get }
     func playClick()
     var canInsert: Bool { get }
+}
+
+extension KeyboardTextTarget {
+    public var selectedText: String? { nil }
 }
 
 /// Swiping is direct text entry. Host autocorrection preferences only govern
@@ -64,6 +69,15 @@ public struct KeyboardRootView: View {
     @State private var dictation: KeyboardDictation
     @State private var showingEmoji = false
     @State private var showingSettings = false
+    @State private var rewriteSource: String?
+    @State private var rewriteDocument: KeyboardDocument?
+    @State private var rewriteWasSelection = false
+    @State private var rewriteResult: String?
+    @State private var rewriteMessage = ""
+    @State private var rewriteTask: Task<Void, Never>?
+    @State private var lastDictation: (text: String, document: KeyboardDocument)?
+    @State private var typedSnippet: (literal: String, document: KeyboardDocument)?
+    @State private var rewriteUndo: (original: String, replacement: String, document: KeyboardDocument)?
     @State private var settingsPage: SettingsPage?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var plane: KeyboardPlane = .letters
@@ -129,6 +143,9 @@ public struct KeyboardRootView: View {
 
     public var body: some View {
         Group {
+            if rewriteSource != nil {
+                rewritePanel
+            } else {
             switch dictation.phase {
             case .recording:
                 KeyboardDictationPanel(
@@ -177,6 +194,7 @@ public struct KeyboardRootView: View {
                         .opacity(isTrackpadActive ? 0.35 : 1.0)
                 }
             }
+            }
         }
         .padding(.top, 3)
         .padding(.bottom, showingEmoji ? 4 : 0)
@@ -193,6 +211,19 @@ public struct KeyboardRootView: View {
             tryDeliverReadyResult()
         }
         .onChange(of: dictation.hostRevision) { _, _ in
+            if rewriteSource != nil, !rewriteStillValid {
+                rewriteTask?.cancel()
+                rewriteTask = nil
+                rewriteResult = nil
+                rewriteMessage = "The text changed. Close and select it again."
+            }
+            if let typedSnippet {
+                if let current = currentDocument, typedSnippet.document.sameInsertionPoint(as: current) {
+                    // Keep only a token still being typed at this insertion point.
+                } else {
+                    self.typedSnippet = nil
+                }
+            }
             let needsDocument = correctionUndo != nil || tapped != nil || automaticSpace != nil || swipeResult != nil
             let snapshot = needsDocument ? currentDocument : nil
             reconcileEdits(at: snapshot)
@@ -329,6 +360,12 @@ public struct KeyboardRootView: View {
                 for letter in "teh" { tapCharacter(String(letter)) }
                 tapSpace()
             case .undoCorrection: undoCorrection()
+            case .typeSnippet:
+                switchPlane(to: .symbols)
+                tapCharacter(";")
+                switchPlane(to: .letters)
+                for ch in "Ab" { tapCharacter(String(ch)) }
+            case .undoReplacement: undoRewrite()
             case .clearTest:
                 clearUndo()
                 forgetTap()
@@ -357,7 +394,17 @@ public struct KeyboardRootView: View {
     @ViewBuilder
     private var topFlowBar: some View {
         let matches = suggestedEmoji
-        if correctionUndo != nil, swipeResult?.showsChoices != true, canUseSwipeResults {
+        if rewriteUndo != nil, canUseSwipeResults {
+            HStack {
+                keyboardSettings
+                Text("Text replaced").font(.caption)
+                Spacer()
+                Button("Undo", action: undoRewrite).frame(minHeight: 44)
+                Button { rewriteUndo = nil } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Dismiss replacement")
+            }
+        } else if correctionUndo != nil, swipeResult?.showsChoices != true, canUseSwipeResults {
             HStack(spacing: 0) {
                 keyboardSettings
                 correctionButton
@@ -665,6 +712,140 @@ public struct KeyboardRootView: View {
         return { [weak target] in target?.advanceToNextInputMode() }
     }
 
+    private var rewriteCandidate: String? {
+        guard !privateTyping, target?.allowsSwipeTyping == true, let current = currentDocument else { return nil }
+        if let selection = target?.selectedText, !selection.isEmpty {
+            return selection.count <= 12_000 ? selection : nil
+        }
+        guard let lastDictation, !current.hasSelection,
+              lastDictation.document.sameInsertionPoint(as: current),
+              lastDictation.text.count <= 12_000,
+              target?.textBeforeCursor?.hasSuffix(lastDictation.text) == true else { return nil }
+        return lastDictation.text
+    }
+
+    private func openRewrite() {
+        guard dictation.canRewrite, let source = rewriteCandidate, let document = currentDocument else { return }
+        rewriteWasSelection = document.hasSelection
+        rewriteDocument = document
+        rewriteSource = source
+        rewriteResult = nil
+        rewriteMessage = ""
+        setSettingsPanel(false)
+    }
+
+    private var rewriteStillValid: Bool {
+        guard !privateTyping, target?.allowsSwipeTyping == true, dictation.canRewrite,
+              let document = rewriteDocument, let current = currentDocument, let source = rewriteSource else { return false }
+        if rewriteWasSelection {
+            return document.matchesSelection(current, expected: source, selected: target?.selectedText)
+        }
+        return document.matchesReplacement(current, expected: source, beforeCursor: target?.textBeforeCursor) && !current.hasSelection
+    }
+
+    private func closeRewrite() {
+        rewriteTask?.cancel()
+        rewriteTask = nil
+        rewriteSource = nil
+        rewriteDocument = nil
+        rewriteResult = nil
+        rewriteMessage = ""
+    }
+
+    private func requestRewrite(_ preset: WritingTransformPreset) {
+        guard rewriteStillValid, let source = rewriteSource else {
+            rewriteMessage = "The text changed. Select it again."
+            return
+        }
+        rewriteMessage = "Preparing comparison…"
+        rewriteResult = nil
+        rewriteTask?.cancel()
+        rewriteTask = Task { @MainActor in
+            guard !Task.isCancelled, rewriteStillValid, rewriteSource == source else {
+                rewriteTask = nil
+                rewriteMessage = "The text changed. Select it again."
+                return
+            }
+            do {
+                let result = try await dictation.rewrite(source, preset: preset)
+                guard !Task.isCancelled else { return }
+                guard rewriteStillValid, rewriteSource == source else {
+                    rewriteTask = nil
+                    rewriteMessage = "The text changed. Select it again."
+                    return
+                }
+                rewriteResult = result
+                rewriteMessage = result.isEmpty ? "No replacement returned." : ""
+            } catch {
+                guard !Task.isCancelled else { return }
+                rewriteMessage = "Could not prepare the comparison. Try again."
+            }
+            rewriteTask = nil
+        }
+    }
+
+    private func applyRewrite() {
+        guard rewriteStillValid, let target, let document = currentDocument,
+              let source = rewriteSource, let result = rewriteResult, !result.isEmpty else {
+            rewriteMessage = "The text changed. Select it again."
+            return
+        }
+        if !rewriteWasSelection {
+            for _ in source { target.deleteBackward() }
+        }
+        target.insertText(result)
+        rewriteUndo = (source, result, document.afterInserting(result, revision: target.documentRevision))
+        lastDictation = nil
+        closeRewrite()
+        refreshAfterEdit()
+    }
+
+    private func undoRewrite() {
+        defer { rewriteUndo = nil }
+        guard !privateTyping, let undo = rewriteUndo, let target, target.allowsSwipeTyping,
+              let current = currentDocument, undo.document.matchesReplacement(current, expected: undo.replacement, beforeCursor: target.textBeforeCursor) else { return }
+        for _ in undo.replacement { target.deleteBackward() }
+        target.insertText(undo.original)
+        refreshAfterEdit()
+    }
+
+    private var rewritePanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Transform text").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Close", action: closeRewrite).frame(minHeight: 44)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Original").font(.caption.weight(.semibold))
+                    Text(rewriteSource ?? "").textSelection(.enabled)
+                    if let result = rewriteResult, !result.isEmpty {
+                        Divider()
+                        Text("Proposed").font(.caption.weight(.semibold))
+                        Text(result).textSelection(.enabled)
+                    }
+                    if !rewriteMessage.isEmpty { Text(rewriteMessage).font(.caption) }
+                    if rewriteResult == nil {
+                        ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
+                            Button(preset.rawValue.capitalized) { requestRewrite(preset) }
+                                .frame(minHeight: 44)
+                                .disabled(rewriteTask != nil)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if rewriteResult != nil {
+                Button("Insert replacement", action: applyRewrite)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .disabled(rewriteResult?.isEmpty != false)
+            }
+        }
+        .padding(.horizontal, 12)
+        .tint(settingsAccent)
+    }
+
     // MARK: - Keyboard Settings
 
     private enum SettingsPage: String, CaseIterable {
@@ -801,6 +982,15 @@ public struct KeyboardRootView: View {
                     }
                 }
             }
+            settingsCard {
+                Button {
+                    openRewrite()
+                } label: {
+                    Label("Transform text", systemImage: "text.badge.star")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .disabled(rewriteCandidate == nil || !dictation.canRewrite)
+            }
             settingsCategories
         case .typing:
             settingsCard {
@@ -821,6 +1011,38 @@ public struct KeyboardRootView: View {
                 Divider()
                 settingsToggle("Double-space period", isOn: $doubleSpacePeriod)
             }
+            settingsCard {
+                let _ = dictation.writingSettingsRevision
+                settingsPickerRow("Dictation cleanup", value: dictation.writingProfile.strength.rawValue.capitalized) {
+                    Picker("Dictation cleanup", selection: Binding(
+                        get: { dictation.writingProfile.strength },
+                        set: { value in
+                            var profile = dictation.writingProfile
+                            profile.strength = value
+                            dictation.setWritingProfile(profile)
+                        }
+                    )) {
+                        ForEach(CleanupStrength.allCases, id: \.self) { strength in
+                            Text(strength.rawValue.capitalized).tag(strength)
+                        }
+                    }
+                }
+                Divider()
+                settingsToggle("Structure prompts", isOn: Binding(
+                    get: { dictation.writingProfile.structurePrompts },
+                    set: { value in
+                        var profile = dictation.writingProfile
+                        profile.structurePrompts = value
+                        dictation.setWritingProfile(profile)
+                    }
+                ))
+                Divider()
+                settingsToggle("Typed snippets", isOn: Binding(
+                    get: { dictation.typedSnippetsEnabled },
+                    set: { dictation.setTypedSnippetsEnabled($0) }
+                )).accessibilityHint("Expands semicolon triggers after a space.")
+            }
+            .disabled(!dictation.hasWritingSettings)
         case .swipe:
             settingsCard {
                 settingsToggle("Swipe to Type", isOn: $swipeTypingEnabled)
@@ -1376,6 +1598,7 @@ public struct KeyboardRootView: View {
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        typedSnippet = nil
         cancelPendingLift()
         settingsPage = nil
         clearSettingsReview()
@@ -1563,7 +1786,28 @@ public struct KeyboardRootView: View {
         let separate = pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true)
         if punctuation { capitalizeStandaloneI() }
         let output = separate ? " " + ch : ch
+        let insertionDocument = currentDocument
+        let priorSnippet = typedSnippet
         target?.insertText(output)
+        if !privateTyping, dictation.typedSnippetsEnabled, let target, target.allowsSwipeTyping, !separate,
+           let insertionDocument, !insertionDocument.hasSelection {
+            let startsAtBoundary = insertionDocument.before.isEmpty || insertionDocument.before.last?.isWhitespace == true
+            let isTriggerCharacter = ch.unicodeScalars.allSatisfy {
+                CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-"
+            }
+            if ch == ";", startsAtBoundary {
+                typedSnippet = (";", insertionDocument.afterInserting(ch, revision: target.documentRevision))
+            } else if isTriggerCharacter, let priorSnippet,
+                      priorSnippet.document.sameInsertionPoint(as: insertionDocument),
+                      priorSnippet.literal.count < 80 {
+                typedSnippet = (priorSnippet.literal + ch,
+                                insertionDocument.afterInserting(ch, revision: target.documentRevision))
+            } else {
+                typedSnippet = nil
+            }
+        } else {
+            typedSnippet = nil
+        }
         if automaticCorrection, isLetter, let before, !before.hasSelection, let target,
            target.allowsSwipeTyping, target.allowsSpellingCorrections {
             let continuing = tapped?.document.matches(before) == true && !separate
@@ -1596,6 +1840,7 @@ public struct KeyboardRootView: View {
         clearUndo()
         keyClick()
         automaticSpace = nil
+        if expandTypedSnippet() { return }
         if correctTappedWord(boundary: " ") { return }
         acceptPending()
         swipeResult = nil
@@ -1615,6 +1860,32 @@ public struct KeyboardRootView: View {
         }
         if plane != .letters { plane = .letters }
         refreshAfterEdit()
+    }
+
+    private func expandTypedSnippet() -> Bool {
+        defer { typedSnippet = nil }
+        guard !privateTyping, let target, target.allowsSwipeTyping, !target.hasSelection,
+              let document = currentDocument, let before = target.textBeforeCursor,
+              let typedSnippet, typedSnippet.document.sameInsertionPoint(as: document),
+              before.hasSuffix(typedSnippet.literal),
+              let match = dictation.typedSnippet(in: before + " ") else { return false }
+        let combined = (before + " ") as NSString
+        guard NSMaxRange(match.range) == combined.length else { return false }
+        let original = combined.substring(with: match.range)
+        let typed = String(original.dropLast())
+        guard typed == typedSnippet.literal, !typed.isEmpty, before.hasSuffix(typed) else { return false }
+        forgetTap()
+        swipeResult = nil
+        spaceAfterEmoji = nil
+        for _ in typed { target.deleteBackward() }
+        target.insertText(match.replacement)
+        let preceding = String(before.dropLast(typed.count))
+        let projected = KeyboardDocument(id: document.id, revision: target.documentRevision,
+                                         before: preceding + match.replacement, after: document.after,
+                                         hasSelection: false)
+        rewriteUndo = (original, match.replacement, projected)
+        refreshAfterEdit()
+        return true
     }
 
     private func endTrackpad() {
@@ -1651,6 +1922,7 @@ public struct KeyboardRootView: View {
     }
 
     private func performSingleBackspace() {
+        typedSnippet = nil
         forgetTap()
         automaticSpace = nil
         let previousSwipe = swipeResult
@@ -2101,6 +2373,7 @@ public struct KeyboardRootView: View {
         let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after)
         target.insertText(formatted)
         undoDocument = document.afterInserting(formatted, revision: target.documentRevision)
+        lastDictation = (formatted, document.afterInserting(formatted, revision: target.documentRevision))
         dictation.markInserted(text: formatted, rawText: formattedRaw)
         recomputeAutomaticShift()
 
@@ -2113,6 +2386,7 @@ public struct KeyboardRootView: View {
     }
 
     private func clearUndo() {
+        rewriteUndo = nil
         dismissCorrection()
         guard undoDocument != nil || dictation.lastInsertedUndoInfo != nil else { return }
         undoHideWork?.cancel()

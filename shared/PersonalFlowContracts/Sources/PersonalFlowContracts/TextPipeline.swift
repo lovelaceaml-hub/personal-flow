@@ -239,11 +239,18 @@ public enum TextPipeline {
 
     public static func restoreSnippets(_ text: String, tokens: [ShieldToken]) -> String {
         guard !tokens.isEmpty else { return text }
-        var out = text
-        for entry in tokens {
-            out = out.replacingOccurrences(of: entry.token, with: entry.expansion)
+        let lookup = Dictionary(tokens.map { ($0.token, $0.expansion) }, uniquingKeysWith: { first, _ in first })
+        let pattern = tokens.map { NSRegularExpression.escapedPattern(for: $0.token) }.joined(separator: "|")
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        let original = text as NSString
+        let out = NSMutableString(string: text)
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: original.length)).reversed() {
+            let token = original.substring(with: match.range)
+            if let expansion = lookup[token] {
+                out.replaceCharacters(in: match.range, with: expansion)
+            }
         }
-        return out
+        return out as String
     }
 
     public static func applySnippets(_ text: String, snippets: [SnippetEntry]) -> String {
@@ -642,7 +649,7 @@ public enum TextPipeline {
 
     // MARK: - Semantic & Command Guards
 
-    public static func evaluateSemanticInvariant(rawDeterministic: String, polishedCandidate: String) -> SemanticGuardResult {
+    public static func evaluateSemanticInvariant(rawDeterministic: String, polishedCandidate: String, allowExpansion: Bool = false) -> SemanticGuardResult {
         let candidate = polishedCandidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "empty_polish")
@@ -681,12 +688,18 @@ public enum TextPipeline {
             if Double(candidateWords) < 0.25 * Double(rawWords) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_low")
             }
-            if Double(candidateWords) > 3.0 * Double(rawWords) {
+            if !allowExpansion && Double(candidateWords) > 3.0 * Double(rawWords) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_high")
             }
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+    }
+
+    /// Preset rewrites may reorganize text, but must retain supplied values and addresses.
+    static func protectedValuesIntact(source: String, candidate: String) -> Bool {
+        Set(extractProtectedTokens(from: source).map { $0.lowercased() })
+            == Set(extractProtectedTokens(from: candidate).map { $0.lowercased() })
     }
 
     public static func evaluateRewrite(

@@ -9,6 +9,10 @@ on:
         description: Test with the macOS 26 runner's default Xcode
         type: boolean
         default: false
+      duo:
+        description: Use the iPhone Duo simulator for release verification with Xcode 27.2
+        type: boolean
+        default: false
       release:
         description: Check simulator capture and build unsigned Mac and iPhone releases
         type: boolean
@@ -25,7 +29,7 @@ jobs:
   verify:
     name: Verify Personal Flow
     runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       PF_SWIFT_JOBS: 2
     steps:
@@ -46,7 +50,11 @@ jobs:
           xcodebuild -version
           args=()
           if [[ "${{ inputs.release }}" == true ]]; then
-            device="$(xcrun simctl create PersonalFlowTest com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max)"
+            model=iPhone-16-Pro-Max
+            if [[ "${{ inputs.duo }}" == true && "${{ inputs.compatibility }}" != true ]]; then
+              model=iPhone-Duo
+            fi
+            device="$(xcrun simctl create PersonalFlowTest "com.apple.CoreSimulator.SimDeviceType.$model")"
             args=(--simulator "$device")
             export PF_KEYBOARD_PREVIEW_DIR="$RUNNER_TEMP/keyboard-previews"
           fi
@@ -65,10 +73,12 @@ jobs:
           source scripts/swift-scratch.sh
           cd mac-app
           pf_swift mac-release build -c release --product PersonalFlowMenuBar
+          pf_swift mac-release build -c release --product PersonalFlowMCP
           bin="$(pf_swift mac-release build -c release --show-bin-path)"
+          cp "$bin/PersonalFlowMCP" "$RUNNER_TEMP/PersonalFlowMCP"
           cp "$bin/PersonalFlowMenuBar" "$RUNNER_TEMP/PersonalFlowMenuBar"
           cd "$RUNNER_TEMP"
-          shasum -a 256 PersonalFlowMenuBar
+          shasum -a 256 PersonalFlowMenuBar PersonalFlowMCP
       - name: Build unsigned iPhone release
         if: inputs.release
         run: |
@@ -91,6 +101,7 @@ jobs:
           name: personal-flow-${{ github.sha }}
           path: |
             ${{ runner.temp }}/PersonalFlowMenuBar
+            ${{ runner.temp }}/PersonalFlowMCP
             ${{ runner.temp }}/PersonalFlow-iOS.tar
           if-no-files-found: error
           retention-days: 1

@@ -63,6 +63,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeSaveToNotes = false
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private var releaseMicAfterRecording = false
+    private(set) var meetingCaptureActive = false
     private var startingRecording = false
     private var checkingMicrophone = false
     private var retryingOffline = false
@@ -192,7 +193,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     // MARK: - 1-Hour Warm Flow Session + Live Activity
 
     func beginMicrophoneCheck() -> Bool {
-        guard !checkingMicrophone, !startingRecording, activity == .idle,
+        guard !meetingCaptureActive, !checkingMicrophone, !startingRecording, activity == .idle,
               activeRequestID == nil, audioPlayer?.isPlaying != true else { return false }
         checkingMicrophone = true
         if isSessionWarm { recorder.stopEngine() }
@@ -210,13 +211,26 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Reserves the microphone for meeting capture after any warm session is released.
+    func beginMeetingCapture() -> Bool {
+        guard !meetingCaptureActive, !startingRecording, !checkingMicrophone, activity == .idle else { return false }
+        if audioPlayer?.isPlaying == true { audioPlayer?.stop(); playingHistoryID = nil }
+        meetingCaptureActive = true
+        if isSessionWarm { stopFlowSession() }
+        return true
+    }
+
+    func endMeetingCapture() {
+        meetingCaptureActive = false
+    }
+
     func startFlowSession() async {
-        guard !checkingMicrophone, activity == .idle else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
         lastError = nil
         if microphone != .granted {
             await requestMicrophone()
         }
-        guard !checkingMicrophone, activity == .idle else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
         guard microphone == .granted else {
             lastError = "Microphone permission is required."
             return
@@ -282,7 +296,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     func startInAppRecording(saveToNotes: Bool) async {
         // A second URL or widget action may arrive while permissions or Live Activity start.
-        guard !checkingMicrophone, activity == .idle, !startingRecording else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle, !startingRecording else { return }
         startingRecording = true
         defer { startingRecording = false }
         if !isSessionWarm {
@@ -534,8 +548,43 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         return true
     }
 
+    var recoveryItems: [HistoryItem] {
+        history.filter(PhoneHistoryPresentation.needsRecovery)
+    }
+
+    func saveEditedNote(_ text: String) -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        do {
+            try database.upsertNote(QuickNote(title: String(body.prefix(60)), body: body))
+            reloadHistory()
+            coordinator.triggerBackgroundSync()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func saveSnippet(_ entry: SnippetEntry) -> Bool {
+        do {
+            try database.upsertSnippet(entry)
+            snippets = database.listSnippets()
+            coordinator.triggerBackgroundSync()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func deleteSnippet(_ entry: SnippetEntry) {
+        var removed = entry
+        removed.deletedAt = Date()
+        removed.updatedAt = Date()
+        if !saveSnippet(removed) { lastError = "The snippet couldn’t be removed. Try again." }
+    }
+
     func toggleAudioPlayback(for item: HistoryItem) {
-        guard !checkingMicrophone else { return }
+        guard !meetingCaptureActive, !checkingMicrophone else { return }
         if playingHistoryID == item.id {
             audioPlayer?.stop()
             playingHistoryID = nil

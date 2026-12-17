@@ -147,6 +147,35 @@ private struct HomeIOSTab: View {
                     }
                 }
 
+                if !host.recoveryItems.isEmpty {
+                    Section("Recording recovery") {
+                        ForEach(host.recoveryItems) { item in
+                            NavigationLink {
+                                HistoryEditor(host: host, item: item)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.rawText.isEmpty ? "Saved recording" : String(item.rawText.prefix(80)))
+                                    Text(item.createdAt, style: .relative)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        PhoneMeetingsView(host: host)
+                    } label: {
+                        Label("Meetings", systemImage: "waveform")
+                    }
+                    NavigationLink {
+                        FlowInsightsView(database: host.database)
+                    } label: {
+                        Label("Writing insights", systemImage: "chart.bar.xaxis")
+                    }
+                }
+
                 Section("Your Stats") {
                     HStack {
                         StatTile(label: "Words", value: "\(host.stats.totalWords)")
@@ -165,6 +194,28 @@ private struct HomeIOSTab: View {
             }
             .navigationTitle("Personal Flow")
             .refreshable { await host.syncNow() }
+        }
+    }
+}
+
+private struct PhoneMeetingsView: View {
+    @Bindable var host: SessionHost
+    @State private var archive = MeetingArchive.local()
+    @State private var recording = false
+    @State private var revision = 0
+
+    var body: some View {
+        MeetingLibraryView(archive: archive, config: host.config, revision: revision, beforeDelete: { id in
+            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw CocoaError(.userCancelled) }
+        }) {
+            guard host.activity == .idle else { return }
+            recording = true
+        }
+        .padding()
+        .navigationTitle("Meetings")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $recording, onDismiss: { revision += 1 }) {
+            MeetingCapturePanel(host: host, archive: archive) { revision += 1 }
         }
     }
 }
@@ -272,6 +323,7 @@ private struct HistoryIOSTab: View {
     @Bindable var host: SessionHost
     @State private var query = ""
     @State private var rawIDs: Set<String> = []
+    @State private var editTarget: HistoryItem?
     @State private var teachTarget: HistoryItem?
     @State private var teachWrong = ""
     @State private var teachCorrect = ""
@@ -300,7 +352,12 @@ private struct HistoryIOSTab: View {
                             .foregroundStyle(.tertiary)
                     }
                     Text(visibleText)
-                    HStack(spacing: 14) {
+                    if item.state == .failedRetryable || item.state == .insertionUncertain {
+                        Text(item.state == .failedRetryable ? "Needs recovery" : "Insertion uncertain")
+                            .font(.caption.weight(.medium)).foregroundStyle(.orange)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
+                        Button("Edit") { editTarget = item }
                         Button("Copy") {
                             UIPasteboard.general.string = visibleText
                         }
@@ -326,7 +383,7 @@ private struct HistoryIOSTab: View {
                             teachTarget = item
                         }
                     }
-                    .font(.caption)
+                    .font(.subheadline)
                     .buttonStyle(.borderless)
                 }
                 .padding(.vertical, 4)
@@ -334,6 +391,9 @@ private struct HistoryIOSTab: View {
             .searchable(text: $query)
             .navigationTitle("History")
             .refreshable { await host.syncNow() }
+            .sheet(item: $editTarget) { item in
+                NavigationStack { HistoryEditor(host: host, item: item) }
+            }
             .sheet(item: $teachTarget) { item in
                 NavigationStack {
                     Form {
@@ -399,6 +459,103 @@ private struct HistoryIOSTab: View {
     }
 }
 
+// Editing keeps the original history entry available for recovery.
+private struct HistoryEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var host: SessionHost
+    let item: HistoryItem
+    @State private var draft: String
+    @State private var instruction = ""
+    @State private var busy = false
+    @State private var message: String?
+
+    init(host: SessionHost, item: HistoryItem) {
+        self.host = host
+        self.item = item
+        _draft = State(initialValue: PhoneHistoryPresentation.editableText(item))
+    }
+
+    var body: some View {
+        Form {
+            Section("Text") {
+                TextEditor(text: $draft).frame(minHeight: 140)
+                    .accessibilityLabel("Editable text")
+                Button("Copy text") { UIPasteboard.general.string = draft }
+                    .disabled(draft.isEmpty)
+            }
+            if !item.rawText.isEmpty {
+                Section {
+                    DisclosureGroup("Original transcript") {
+                        Text(item.rawText).textSelection(.enabled)
+                        Button("Use original") { draft = item.rawText }
+                    }
+                }
+            }
+            Section("Transform") {
+                ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
+                    Button(preset.spec.name) { transform(preset.spec, instruction: "") }
+                        .disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                TextField("Custom instruction", text: $instruction, axis: .vertical)
+                Button("Apply instruction") { transform(nil, instruction: instruction) }
+                    .disabled(busy || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.isEmpty)
+            }
+            if item.audioRelPath != nil {
+                Section("Recording") {
+                    Button(host.playingHistoryID == item.id ? "Stop playback" : "Play recording") {
+                        host.toggleAudioPlayback(for: item)
+                    }
+                }
+            }
+            if item.state == .insertionUncertain {
+                Text("Check the destination before copying to avoid a duplicate.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if item.state == .failedRetryable && item.audioRelPath != nil {
+                Section {
+                    Button("Retry recording") {
+                        busy = true
+                        Task {
+                            await host.retryRecording(id: item.id)
+                            busy = false
+                            message = host.lastError ?? "Recording recovered. Check History for the result."
+                        }
+                    }.disabled(busy)
+                }
+            }
+            if busy { ProgressView("Processing…") }
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Edit history")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save copy") {
+                    if host.saveEditedNote(draft) { dismiss() }
+                    else { message = "Couldn’t save the note. Your text is still here." }
+                }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+            }
+        }
+    }
+
+    private func transform(_ spec: TransformSpec?, instruction: String) {
+        let source = draft
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await host.coordinator.rewriteSelection(
+                    selection: source, instruction: instruction, transform: spec, source: .iPhoneApp
+                )
+                if draft == source { draft = result.rewrittenText }
+                message = result.unchanged ? "Text unchanged." : "Transform complete. Review before copying."
+                host.reloadAll()
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
 // MARK: - Library
 
 private extension View {
@@ -430,7 +587,7 @@ private struct LibraryIOSTab: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            VStack(spacing: 0) {
                 Picker("Library section", selection: $tab) {
                     Text("Words").tag(0)
                     Text("Snippets").tag(1)
@@ -438,17 +595,28 @@ private struct LibraryIOSTab: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .padding(.horizontal)
+                .padding(.vertical, 8)
 
-                if tab == 0 {
-                    words
-                } else if tab == 1 {
-                    snippets
+                if tab == 1 {
+                    ScrollView {
+                        PersonalLibraryView(database: host.database, entries: host.snippets,
+                                            save: host.saveSnippet, delete: host.deleteSnippet,
+                                            reload: { host.reloadAll() })
+                            .padding()
+                    }
                 } else {
-                    Section("Tones") {
-                        ForEach(host.tones) { tone in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tone.name).font(.headline)
-                                Text(tone.instructions).font(.caption).foregroundStyle(.secondary)
+                    List {
+                        if tab == 0 {
+                            words
+                        } else {
+                            Section("Tones") {
+                                ForEach(host.tones) { tone in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(tone.name).font(.headline)
+                                        Text(tone.instructions).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     }
@@ -512,31 +680,7 @@ private struct LibraryIOSTab: View {
         }
     }
 
-    private var snippets: some View {
-        Group {
-            Section("Add Snippet") {
-                TextField("Spoken trigger", text: $trigger)
-                TextField("Exact expansion", text: $expansion)
-                Button("Add Snippet") {
-                    if host.addSnippet(trigger: trigger, expansion: expansion) {
-                        trigger = ""
-                        expansion = ""
-                    } else {
-                        saveFailed = true
-                    }
-                }
-                .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
-            }
-            Section("Snippets (\(host.snippets.count))") {
-                ForEach(host.snippets) { snippet in
-                    VStack(alignment: .leading) {
-                        Text(snippet.trigger).font(.headline)
-                        Text(snippet.expansion).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
+
 }
 
 private struct LibraryWordLabel: View {

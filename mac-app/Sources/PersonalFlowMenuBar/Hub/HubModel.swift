@@ -13,8 +13,10 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         case history = "History"
         case notes = "Quick Notes"
         case library = "Dictionary & Snippets"
-        case tones = "Tones & Transforms"
-        case settings = "Settings & iPhone"
+        case tones = "Writing & Transforms"
+        case meetings = "Meetings"
+        case insights = "Insights"
+        case settings = "Settings"
 
         var id: String { rawValue }
         var icon: String {
@@ -24,7 +26,9 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             case .notes: return "note.text"
             case .library: return "character.book.closed.fill"
             case .tones: return "sparkles"
-            case .settings: return "gearshape.fill"
+            case .meetings: return "person.2.wave.2"
+            case .insights: return "chart.bar.xaxis"
+            case .settings: return "gearshape"
             }
         }
     }
@@ -64,6 +68,13 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var iphoneProfileExpiresAt: Date?
     var resignOutput: String = ""
     var isResigning = false
+
+    var transformShortcut: TransformShortcutPreference = .disabled
+    var transformShortcutStatus = "Disabled"
+    var onTransformShortcutChange: ((TransformShortcutPreference) -> Void)?
+    var proposedMeetingTitle = ""
+    var meetingArchive: MeetingArchive?
+    var meetingCapture: MeetingCaptureService?
 
     let coordinator: DictationCoordinator
     var onBindingsChanged: ((HotkeyBindings) -> Void)?
@@ -298,7 +309,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     }
 
     @discardableResult
-    private func saveSnippet(_ entry: SnippetEntry) -> Bool {
+    func saveSnippet(_ entry: SnippetEntry) -> Bool {
         persist { db in
             try db.upsertSnippet(entry)
             snippets = db.listSnippets()
@@ -381,10 +392,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func saveTransform(_ spec: TransformSpec) {
+    @discardableResult
+    func saveTransform(_ spec: TransformSpec) -> Bool {
         var copy = spec
         copy.updatedAt = Date()
-        persist { db in
+        return persist { db in
             try db.upsertTransform(copy)
             transforms = db.listTransforms()
         }
