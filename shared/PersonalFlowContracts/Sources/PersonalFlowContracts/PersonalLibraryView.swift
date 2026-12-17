@@ -78,7 +78,12 @@ public struct PersonalLibraryView: View {
                     .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
                     Button { editor = entry } label: {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.trigger).font(.headline)
+                            HStack {
+                                Text(entry.trigger).font(.headline)
+                                if entry.quickText == true {
+                                    Text("Quick Text").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
                             Text(entry.sensitive == true ? "••••••••" : entry.expansion)
                                 .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -143,6 +148,9 @@ private struct SnippetEditor: View {
                 if entry.sensitive == true {
                     Button(reveal ? "Hide content" : "Reveal content") { reveal.toggle() }
                 }
+                Toggle("Quick Text", isOn: Binding(get: { entry.quickText == true }, set: { entry.quickText = $0 }))
+                Text("Expand this trigger when typed as a standalone word followed by a space or punctuation. Use at least two letters or numbers.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Favorite", isOn: $entry.starred)
                 Toggle("Date and time helpers", isOn: Binding(get: { entry.templatesEnabled == true },
                                                             set: { entry.templatesEnabled = $0 }))
@@ -170,6 +178,9 @@ private struct SnippetEditor: View {
                         let key = SnippetCSV.normalizedTrigger(updated.trigger)
                         guard !key.isEmpty, !updated.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                             error = "Enter a trigger and expansion."; return
+                        }
+                        guard updated.quickText != true || SnippetExpansion.isQuickTextTrigger(updated.trigger) else {
+                            error = "Quick Text needs at least two letters or numbers with no spaces or symbols."; return
                         }
                         guard !existing.contains(where: { $0.id != updated.id && SnippetCSV.normalizedTrigger($0.trigger) == key }) else {
                             error = "This trigger already exists."; return
@@ -218,6 +229,10 @@ private struct SnippetImportView: View {
                                 Text("Row \(row.id) · \(row.trigger.isEmpty ? "Missing trigger" : row.trigger)")
                                 Text(row.status.rawValue).font(.caption).foregroundStyle(.secondary)
                                 if row.status == .conflict && row.entry != nil {
+                                    if snapshot.contains(where: { $0.id == row.entry?.id && $0.quickText == true }) {
+                                        Text("Replacing this expansion turns off Quick Text until you enable it again.")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
                                     Toggle("Replace existing expansion", isOn: Binding(
                                         get: { replacements.contains(row.id) },
                                         set: { if $0 { replacements.insert(row.id) } else { replacements.remove(row.id) } }

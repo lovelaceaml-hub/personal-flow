@@ -70,7 +70,9 @@ struct HubRootView: View {
                 case .library: LibraryHubView(model: model).onAppear { onSectionShown?(.library) }
                 case .tones: WritingHubView(model: model).onAppear { onSectionShown?(.tones) }
                 case .meetings:
-                    if let archive = model.meetingArchive, let capture = model.meetingCapture {
+                    if model.isPreview, let archive = model.meetingArchive {
+                        MeetingLibraryView(archive: archive) {}.onAppear { onSectionShown?(.meetings) }
+                    } else if let archive = model.meetingArchive, let capture = model.meetingCapture {
                         MeetingsView(archive: archive, config: model.config, capture: capture, proposedTitle: $model.proposedMeetingTitle).onAppear { onSectionShown?(.meetings) }
                     } else {
                         ContentUnavailableView("Meetings unavailable", systemImage: "person.2.wave.2")

@@ -13,6 +13,20 @@ struct KeyboardDocumentTests {
                          hasSelection: selected)
     }
 
+    @Test func quickTextRequiresContinuousPhysicalTapsAtSameCursor() {
+        let first = QuickTextToken.recording("B", before: snapshot(before: ""), revision: 2, previous: nil)!
+        let second = QuickTextToken.recording("r", before: snapshot(before: "B"), revision: 3, previous: first)!
+        let third = QuickTextToken.recording("B", before: snapshot(before: "Br"), revision: 4, previous: second)!
+        #expect(third.literal == "BrB")
+        #expect(third.matches(snapshot(before: "BrB"), beforeCursor: "BrB"))
+        #expect(!third.matches(snapshot(id: UUID(), before: "BrB"), beforeCursor: "BrB"))
+        #expect(!third.matches(snapshot(before: "BrB", selected: true), beforeCursor: "BrB"))
+        #expect(!third.matches(snapshot(before: "BrB"), beforeCursor: "Br"))
+        #expect(QuickTextToken.recording("B", before: snapshot(before: "Br"), revision: 3, previous: nil) == nil)
+        #expect(QuickTextToken.recording("B", before: snapshot(id: UUID(), before: "Br"), revision: 3, previous: second) == nil)
+        #expect(QuickTextToken.recording(" ", before: snapshot(before: "Br"), revision: 3, previous: second) == nil)
+    }
+
     @Test func correctionsRequireTheSameFieldCursorAndSelection() {
         let original = snapshot()
         #expect(original.matches(snapshot()))

@@ -17,6 +17,7 @@ public protocol KeyboardTextTarget: AnyObject {
     var hasSelection: Bool { get }
     var selectedText: String? { get }
     var allowsSwipeTyping: Bool { get }
+    var allowsQuickText: Bool { get }
     var allowsSpellingCorrections: Bool { get }
     var autocapitalization: TypingBehavior.Autocapitalization { get }
     var returnKeyLabel: String { get }
@@ -26,6 +27,7 @@ public protocol KeyboardTextTarget: AnyObject {
 
 extension KeyboardTextTarget {
     public var selectedText: String? { nil }
+    public var allowsQuickText: Bool { allowsSwipeTyping }
 }
 
 /// Swiping is direct text entry. Host autocorrection preferences only govern
@@ -76,6 +78,7 @@ public struct KeyboardRootView: View {
     @State private var rewriteMessage = ""
     @State private var rewriteTask: Task<Void, Never>?
     @State private var lastDictation: (text: String, document: KeyboardDocument)?
+    @State private var quickToken: QuickTextToken?
     @State private var typedSnippet: (literal: String, document: KeyboardDocument)?
     @State private var rewriteUndo: (original: String, replacement: String, document: KeyboardDocument)?
     @State private var settingsPage: SettingsPage?
@@ -216,6 +219,9 @@ public struct KeyboardRootView: View {
                 rewriteTask = nil
                 rewriteResult = nil
                 rewriteMessage = "The text changed. Close and select it again."
+            }
+            if let quickToken, let current = currentDocument, !quickToken.document.sameInsertionPoint(as: current) {
+                self.quickToken = nil
             }
             if let typedSnippet {
                 if let current = currentDocument, typedSnippet.document.sameInsertionPoint(as: current) {
@@ -360,6 +366,8 @@ public struct KeyboardRootView: View {
                 for letter in "teh" { tapCharacter(String(letter)) }
                 tapSpace()
             case .undoCorrection: undoCorrection()
+            case .typeQuickText:
+                for ch in "BrB" { tapCharacter(String(ch)) }
             case .typeSnippet:
                 switchPlane(to: .symbols)
                 tapCharacter(";")
@@ -1572,6 +1580,8 @@ public struct KeyboardRootView: View {
                 swipeResult = nil
                 clearUndo()
                 keyClick()
+                quickToken = nil
+                typedSnippet = nil
                 target?.insertText("\n")
                 refreshAfterEdit()
             } label: {
@@ -1598,6 +1608,7 @@ public struct KeyboardRootView: View {
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        quickToken = nil
         typedSnippet = nil
         cancelPendingLift()
         settingsPage = nil
@@ -1772,6 +1783,7 @@ public struct KeyboardRootView: View {
         clearUndo()
         keyClick()
         let punctuation = ".!?,;:".contains(ch)
+        if punctuation && expandQuickText(boundary: ch) { return }
         if punctuation && correctTappedWord(boundary: ch) { return }
         let isLetter = ch.first?.isLetter == true
         let before = currentDocument
@@ -1790,7 +1802,19 @@ public struct KeyboardRootView: View {
         let priorSnippet = typedSnippet
         let trackSnippet = !privateTyping && !separate && (ch == ";" || priorSnippet != nil)
         let insertionDocument = trackSnippet ? currentDocument : nil
+        let priorQuick = quickToken
+        let canTrack = !privateTyping && ch.count == 1 && target?.allowsQuickText == true
+            && (ch.first?.isLetter == true || ch.first?.isNumber == true)
+        let quickDocument = canTrack ? before.map {
+            separate ? $0.afterInserting(" ", revision: $0.revision) : $0
+        } : nil
         target?.insertText(output)
+        if let quickDocument, let target {
+            quickToken = QuickTextToken.recording(ch, before: quickDocument,
+                                                 revision: target.documentRevision, previous: priorQuick)
+        } else {
+            quickToken = nil
+        }
         if let insertionDocument, !insertionDocument.hasSelection, let target, target.allowsSwipeTyping {
             let startsAtBoundary = insertionDocument.before.isEmpty || insertionDocument.before.last?.isWhitespace == true
             let isTriggerCharacter = ch.unicodeScalars.allSatisfy {
@@ -1841,6 +1865,7 @@ public struct KeyboardRootView: View {
         clearUndo()
         keyClick()
         automaticSpace = nil
+        if expandQuickText(boundary: " ") { return }
         if expandTypedSnippet() { return }
         if correctTappedWord(boundary: " ") { return }
         acceptPending()
@@ -1861,6 +1886,31 @@ public struct KeyboardRootView: View {
         }
         if plane != .letters { plane = .letters }
         refreshAfterEdit()
+    }
+
+    private func expandQuickText(boundary: String) -> Bool {
+        defer { quickToken = nil }
+        guard !privateTyping, let target, target.allowsQuickText, !target.hasSelection,
+              let token = quickToken, let document = currentDocument,
+              let before = target.textBeforeCursor, token.matches(document, beforeCursor: before),
+              let match = dictation.quickText(in: before + boundary) else { return false }
+        let combined = (before + boundary) as NSString
+        guard NSMaxRange(match.range) == combined.length else { return false }
+        let original = combined.substring(with: match.range)
+        guard original == token.literal + boundary else { return false }
+        forgetTap()
+        typedSnippet = nil
+        swipeResult = nil
+        spaceAfterEmoji = nil
+        for _ in token.literal { target.deleteBackward() }
+        target.insertText(match.replacement)
+        let preceding = String(before.dropLast(token.literal.count))
+        let projected = KeyboardDocument(id: document.id, revision: target.documentRevision,
+                                         before: preceding + match.replacement, after: document.after,
+                                         hasSelection: false)
+        rewriteUndo = (original, match.replacement, projected)
+        refreshAfterEdit()
+        return true
     }
 
     private func expandTypedSnippet() -> Bool {
@@ -1923,6 +1973,7 @@ public struct KeyboardRootView: View {
     }
 
     private func performSingleBackspace() {
+        quickToken = nil
         typedSnippet = nil
         forgetTap()
         automaticSpace = nil
@@ -2029,6 +2080,7 @@ public struct KeyboardRootView: View {
     }
 
     private func acceptSuggestion(_ word: String) {
+        quickToken = nil
         guard predictWords, let target, let suggestions, let current = currentDocument,
               target.allowsSwipeTyping, suggestions.document.matches(current),
               suggestions.words.contains(word),

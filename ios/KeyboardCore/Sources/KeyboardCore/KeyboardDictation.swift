@@ -247,7 +247,7 @@ public final class KeyboardDictation {
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
         case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
-        case typeSnippet, undoReplacement
+        case typeSnippet, typeQuickText, undoReplacement
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?
@@ -557,6 +557,11 @@ public final class KeyboardDictation {
     func setTypedSnippetsEnabled(_ enabled: Bool) {
         try? database?.setSettings([SnippetExpansion.typedEnabledSetting: enabled ? "true" : "false"])
         writingSettingsRevision += 1
+    }
+
+    func quickText(in text: String) -> TypedSnippetMatch? {
+        guard !privateTypingEnabled, let database else { return nil }
+        return SnippetExpansion.quickMatch(in: text, snippets: database.listSnippets())
     }
 
     func typedSnippet(in text: String) -> TypedSnippetMatch? {

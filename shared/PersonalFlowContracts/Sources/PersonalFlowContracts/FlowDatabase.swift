@@ -215,6 +215,9 @@ public final class FlowDatabase: @unchecked Sendable {
             if !snippetColumns.contains("sensitive") {
                 try exec("ALTER TABLE snippet_items ADD COLUMN sensitive INTEGER NOT NULL DEFAULT 0")
             }
+            if !snippetColumns.contains("quick_text") {
+                try exec("ALTER TABLE snippet_items ADD COLUMN quick_text INTEGER NOT NULL DEFAULT 0")
+            }
             if !snippetColumns.contains("templates_enabled") {
                 try exec("ALTER TABLE snippet_items ADD COLUMN templates_enabled INTEGER NOT NULL DEFAULT 0")
             }
@@ -665,7 +668,7 @@ public final class FlowDatabase: @unchecked Sendable {
         lock.withLock {
             let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
             let rows = (try? queryRowsLocked(
-                "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
+                "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
             )) ?? []
             return rows.map { r in
                 SnippetEntry(
@@ -676,7 +679,8 @@ public final class FlowDatabase: @unchecked Sendable {
                     updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
                     deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) },
                     sensitive: (r[6] as? Int64 ?? 0) != 0,
-                    templatesEnabled: (r[7] as? Int64 ?? 0) != 0
+                    templatesEnabled: (r[7] as? Int64 ?? 0) != 0,
+                    quickText: (r[8] as? Int64 ?? 0) != 0
                 )
             }
         }
@@ -693,15 +697,15 @@ public final class FlowDatabase: @unchecked Sendable {
     private func upsertSnippetLocked(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
             try runLocked(
                 """
-                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
                     starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
-                    sensitive = excluded.sensitive, templates_enabled = excluded.templates_enabled
+                    sensitive = excluded.sensitive, templates_enabled = excluded.templates_enabled, quick_text = excluded.quick_text
                 WHERE ? = 0 OR excluded.updated_at > snippet_items.updated_at
                 """,
-                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, onlyIfNewer ? 1 : 0]
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, entry.quickText == true ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
     }
 
@@ -711,7 +715,7 @@ public final class FlowDatabase: @unchecked Sendable {
         try lock.withLock {
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
-                let rows = try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled FROM snippet_items WHERE deleted_at IS NULL")
+                let rows = try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items WHERE deleted_at IS NULL")
                 let current = rows.map(Self.snippetFromRow)
                 let before = Dictionary(uniqueKeysWithValues: expected.filter { $0.deletedAt == nil }.map { ($0.id, $0) })
                 let actual = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
@@ -740,7 +744,8 @@ public final class FlowDatabase: @unchecked Sendable {
                      updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
                      deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) },
                      sensitive: (r[6] as? Int64 ?? 0) != 0,
-                     templatesEnabled: (r[7] as? Int64 ?? 0) != 0)
+                     templatesEnabled: (r[7] as? Int64 ?? 0) != 0,
+                     quickText: (r[8] as? Int64 ?? 0) != 0)
     }
 
     // MARK: - Tones, App Mappings, Transforms & Notes

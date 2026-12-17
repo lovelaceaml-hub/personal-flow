@@ -180,6 +180,7 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo", "fieldOptOut", "undoCursorSafe",
          "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
          "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
+         "quickTextSpace", "quickTextUndo", "quickTextPunctuation", "quickTextPasteBlocked", "quickTextFieldBlocked",
          "hundredSwipes", "warmSwipeUnder100ms", "detachedProxy", "detachedField",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",
