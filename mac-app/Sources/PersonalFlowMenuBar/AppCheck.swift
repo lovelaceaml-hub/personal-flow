@@ -26,7 +26,8 @@ enum AppCheck: String {
 
     private func checkHub(_ db: FlowDatabase) async throws {
         let vault = KeychainVault(readOnly: CloudConfig())
-        let model = HubModel(coordinator: DictationCoordinator(database: db, vault: vault))
+        let model = HubModel(coordinator: DictationCoordinator(database: db, vault: vault), isPreview: true)
+        model.meetingArchive = MeetingArchive(directory: db.rootDirectory, profileID: UUID())
         let hub = HubWindowController(model: model)
         var visible: HubModel.Section?
         hub.onSectionShown = { visible = $0 }

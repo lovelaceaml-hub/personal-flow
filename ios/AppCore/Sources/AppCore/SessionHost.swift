@@ -84,6 +84,13 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         super.init()
 
         idleTimeoutMinutes = db.getSettingInt("ios_idle_timeout_minutes", default: 60)
+        if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            do {
+                if try OwnerQuickText.consumeIfRequested(in: db, directory: cache) {
+                    statusMessage = "Quick Text is ready in Library."
+                }
+            } catch { lastError = "Check the Quick Text shortcut for conflicts in Library." }
+        }
         try? db.runRetentionSweep(audioDays: 14, historyDays: 30)
         reloadAll()
 

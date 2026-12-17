@@ -16,6 +16,20 @@ if CommandLine.arguments.contains("--pf-preview-hub") {
     #endif
 }
 
+if CommandLine.arguments.contains("--pf-import-quick-text") {
+    do {
+        let db = try FlowDatabase.defaultDatabase()
+        guard try OwnerQuickText.consumeIfRequested(in: db, directory: db.rootDirectory) else {
+            exit(EXIT_FAILURE)
+        }
+        print("Quick Text confirmed.")
+        exit(EXIT_SUCCESS)
+    } catch {
+        print("Check the shortcut and existing library for conflicts.")
+        exit(EXIT_FAILURE)
+    }
+}
+
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "") {

@@ -204,6 +204,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var hasSelection: Bool { textDocumentProxy.selectedText?.isEmpty == false }
 
     var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(textDocumentProxy) }
+    var allowsQuickText: Bool {
+        guard textDocumentProxy.isSecureTextEntry != true else { return false }
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .default, .asciiCapable: return true
+        default: return false
+        }
+    }
     var allowsSpellingCorrections: Bool { textDocumentProxy.autocorrectionType != .no }
 
     var autocapitalization: TypingBehavior.Autocapitalization {

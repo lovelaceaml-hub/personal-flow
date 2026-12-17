@@ -135,6 +135,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
            let decoded = try? JSONDecoder().decode(HotkeyBindings.self, from: data) {
             bindings = decoded
         }
+        guard !isPreview else { return }
         launchAtLoginEnabled = LoginItem.isEnabled
         checkEnvironmentHelpers()
         loadIPhoneSigningStatus()

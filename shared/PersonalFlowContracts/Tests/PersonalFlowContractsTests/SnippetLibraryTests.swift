@@ -62,3 +62,34 @@ struct SnippetLibraryTests {
         #expect(stored.sensitive == true && stored.templatesEnabled == true && stored.starred)
     }
 }
+
+extension SnippetLibraryTests {
+    @Test func quickTextRequiresOptInAndStandaloneToken() throws {
+        let entry = SnippetEntry(trigger: "brb", expansion: "Be right back", quickText: true)
+        let match = try #require(SnippetExpansion.quickMatch(in: "🙂 BRB,", snippets: [entry]))
+        #expect(match.range == NSRange(location: 3, length: 4))
+        #expect(match.replacement == "Be right back,")
+        for input in ["xbrb ", "name@brb ", "https://brb ", "brb", ";brb "] {
+            #expect(SnippetExpansion.quickMatch(in: input, snippets: [entry]) == nil)
+        }
+        var disabled = entry
+        disabled.quickText = false
+        #expect(SnippetExpansion.quickMatch(in: "brb ", snippets: [disabled]) == nil)
+        #expect(SnippetExpansion.quickMatch(in: "brb ", snippets: [entry, disabled]) == nil)
+        #expect(!SnippetExpansion.isQuickTextTrigger("x"))
+        #expect(!SnippetExpansion.isQuickTextTrigger("two words"))
+    }
+
+    @Test func quickTextRoundTripAndCSVConflict() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        let entry = SnippetEntry(trigger: "brb", expansion: "Be right back", quickText: true)
+        try db.upsertSnippet(entry)
+        let stored = try #require(db.listSnippets().first)
+        #expect(stored.quickText == true)
+        let rows = try SnippetCSV.preview("trigger,expansion\nbrb,Changed", existing: [stored])
+        #expect(rows.first?.status == .conflict)
+        #expect(rows.first?.entry?.quickText == false)
+    }
+}

@@ -186,6 +186,46 @@ public enum KeyboardSelfTest {
         try? await Task.sleep(for: .milliseconds(120))
         checks["snippetUndoFieldSafe"] = target.field.text == "Synthetic expansion "
         input.setTypedSnippetsEnabled(false)
+        try? db.upsertSnippet(SnippetEntry(trigger: "brb", expansion: "Be right back", quickText: true))
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeQuickText
+        let quickTyped = await waitFor { target.field.text == "BrB" }
+        input.testAction = .typeSpace
+        let quickExpanded = await waitFor { target.field.text == "Be right back " }
+        checks["quickTextSpace"] = quickTyped && quickExpanded
+        input.testAction = .undoReplacement
+        checks["quickTextUndo"] = await waitFor { target.field.text == "BrB " }
+
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeQuickText
+        _ = await waitFor { target.field.text == "BrB" }
+        input.testAction = .typePeriod
+        checks["quickTextPunctuation"] = await waitFor { target.field.text == "Be right back." }
+
+        target.field.text = "BrB"
+        target.field.selectedRange = NSRange(location: 3, length: 0)
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSpace
+        checks["quickTextPasteBlocked"] = await waitFor { target.field.text == "BrB " }
+
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeQuickText
+        _ = await waitFor { target.field.text == "BrB" }
+        target.documentID = UUID()
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSpace
+        checks["quickTextFieldBlocked"] = await waitFor { target.field.text == "BrB " }
+
+        input.setTypedSnippetsEnabled(false)
         target.field.text = ""
         target.documentRevision += 1
         input.hostFieldDidChange()

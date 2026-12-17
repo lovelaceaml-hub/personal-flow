@@ -42,3 +42,28 @@ struct KeyboardDocument: Equatable {
         KeyboardDocument(id: id, revision: revision, before: before + text, after: after, hasSelection: false)
     }
 }
+
+/// Records only key taps at a word boundary. A host edit or cursor move invalidates the token.
+struct QuickTextToken {
+    let literal: String
+    let document: KeyboardDocument
+
+    static func recording(_ character: String, before: KeyboardDocument,
+                          revision: Int, previous: QuickTextToken?) -> QuickTextToken? {
+        guard character.count == 1, character.first?.isLetter == true || character.first?.isNumber == true,
+              !before.hasSelection else { return nil }
+        let literal: String
+        if let previous, previous.document.sameInsertionPoint(as: before), previous.literal.count < 80 {
+            literal = previous.literal + character
+        } else if before.before.isEmpty || before.before.last?.isWhitespace == true {
+            literal = character
+        } else {
+            return nil
+        }
+        return QuickTextToken(literal: literal, document: before.afterInserting(character, revision: revision))
+    }
+
+    func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {
+        document.sameInsertionPoint(as: current) && beforeCursor?.hasSuffix(literal) == true
+    }
+}

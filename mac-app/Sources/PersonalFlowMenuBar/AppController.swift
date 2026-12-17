@@ -20,6 +20,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pill = FlowBarPill()
     private let soundCues = SoundCuePlayer()
     private let editWatcher = EditLearnWatcher()
+    private let quickText = QuickTextExpander()
     private let transformShortcut = TransformShortcut()
     private let transformPanel = TransformReviewPanel()
     private var transformTask: Task<Void, Never>?
@@ -135,6 +136,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.startQuickNoteDictation()
         }
 
+        hotkeys.onPointerDown = { [weak self] in self?.quickText.cancelPending() }
+        hotkeys.onTypingBoundary = { [weak self] boundary in
+            guard let self else { return }
+            guard !self.machine.isBusy, !self.commandMachine.isBusy, self.transformSession == nil,
+                  !self.meetingCapture.isBusy else { self.quickText.stop(); return }
+            self.quickText.keyDown(isBoundary: boundary, database: self.database)
+        }
         hotkeys.onAction = { [weak self] action, now in
             self?.handle(action, at: now)
         }
@@ -195,6 +203,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         recorder.discard()
+        quickText.stop()
         hotkeys.stop()
         transformShortcut.stop()
         cancelTransform()
@@ -1061,6 +1070,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
 
+        let undoQuickText = NSMenuItem(title: "Undo Last Quick Text", action: #selector(undoQuickTextMenu), keyEquivalent: "")
+        undoQuickText.target = self
+        undoQuickText.isEnabled = quickText.canUndo
+        menu.addItem(undoQuickText)
+
         let pasteItem = NSMenuItem(title: "Paste Last Dictation", action: #selector(pasteLastMenu), keyEquivalent: "")
         pasteItem.target = self
         pasteItem.isEnabled = machine.lastDictation != nil && !machine.isBusy
@@ -1069,6 +1083,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let quitItem = NSMenuItem(title: "Quit Personal Flow", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
+    }
+
+    @objc private func undoQuickTextMenu() {
+        quickText.undoLast()
     }
 
     @objc private func openHubWindow() {
@@ -1089,6 +1107,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func setHotkeysPaused(_ paused: Bool) {
+        if paused { quickText.stop() }
         hotkeys.isPaused = paused
         if paused {
             transformShortcut.stop()

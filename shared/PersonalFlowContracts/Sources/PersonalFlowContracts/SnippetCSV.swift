@@ -51,6 +51,8 @@ public enum SnippetCSV {
             guard matches.count <= 1 else { return Row(id: number, trigger: trigger, status: .conflict, entry: nil) }
             if var prior = matches.first {
                 if prior.expansion == expansion { return Row(id: number, trigger: trigger, status: .unchanged, entry: nil) }
+                // A changed expansion needs a fresh Quick Text opt-in.
+                prior.quickText = false
                 prior.expansion = expansion
                 prior.updatedAt = Date()
                 return Row(id: number, trigger: trigger, status: .conflict, entry: prior)

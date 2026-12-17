@@ -18,6 +18,40 @@ public enum SnippetExpansion {
             .replacingOccurrences(of: "{{datetime}}", with: date + " " + time)
     }
 
+    /// Quick Text accepts simple tokens only. One-letter and multiword triggers remain
+    /// available through the existing explicit prefix and spoken expansion paths.
+    public static func isQuickTextTrigger(_ trigger: String) -> Bool {
+        let bytes = trigger.utf8
+        return bytes.count >= 2 && bytes.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)
+        }
+    }
+
+    /// Match only at the end of the input, after a standalone token. The UTF-16
+    /// range includes the delimiter, which is preserved in the replacement.
+    public static func quickMatch(in text: String, snippets: [SnippetEntry], now: Date = Date()) -> TypedSnippetMatch? {
+        guard let delimiter = text.last,
+              delimiter.isWhitespace || ",.!?;:".contains(delimiter) else { return nil }
+        let before = text.dropLast()
+        let token = before.reversed().prefix { !$0.isWhitespace }.reversed()
+        let trigger = String(token)
+        guard isQuickTextTrigger(trigger), let first = trigger.first else { return nil }
+        let initial = first.lowercased()
+        let key = SnippetCSV.normalizedTrigger(trigger)
+        // Check all live entries, including non-Quick Text entries, for ambiguity.
+        var match: SnippetEntry?
+        for entry in snippets where entry.deletedAt == nil {
+            guard entry.trigger.first?.lowercased() == initial,
+                  SnippetCSV.normalizedTrigger(entry.trigger) == key else { continue }
+            guard match == nil else { return nil }
+            match = entry
+        }
+        guard let entry = match, entry.quickText == true else { return nil }
+        let length = ((trigger + String(delimiter)) as NSString).length
+        return TypedSnippetMatch(range: NSRange(location: (text as NSString).length - length, length: length),
+                                 replacement: render(entry, now: now) + String(delimiter))
+    }
+
     /// Explicit prefix prevents ordinary words and one-letter suggestions from expanding.
     /// The range is in UTF-16 units for text input clients and includes the final whitespace.
     public static func typedMatch(in text: String, snippets: [SnippetEntry], enabled: Bool, now: Date = Date()) -> TypedSnippetMatch? {
