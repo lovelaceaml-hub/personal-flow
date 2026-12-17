@@ -50,7 +50,7 @@ struct WritingHubView: View {
                                 }
                         }
                         Picker("Cleanup", selection: $profile.strength) {
-                            Text("Legacy default").tag(CleanupStrength.legacy)
+                            Text(CleanupStrength.legacy.displayName).tag(CleanupStrength.legacy)
                             Text("Verbatim").tag(CleanupStrength.verbatim)
                             Text("Light cleanup").tag(CleanupStrength.light)
                             Text("Concise").tag(CleanupStrength.concise)

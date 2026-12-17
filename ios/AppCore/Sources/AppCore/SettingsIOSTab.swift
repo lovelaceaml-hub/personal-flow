@@ -242,7 +242,7 @@ private struct WritingSettingsView: View {
             Section {
                 Picker("Cleanup strength", selection: $profile.strength) {
                     ForEach(CleanupStrength.allCases, id: \.self) { strength in
-                        Text(strength.rawValue.capitalized).tag(strength)
+                        Text(strength.displayName).tag(strength)
                     }
                 }
                 Toggle("Structure spoken prompts", isOn: $profile.structurePrompts)

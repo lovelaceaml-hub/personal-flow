@@ -49,7 +49,10 @@ public struct MeetingRecoveryCatalog {
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey, .isRegularFileKey, .isSymbolicLinkKey])
         var entries: [Entry] = []
         var unreadable: [URL] = []
-        for url in files where url.pathExtension.lowercased() == "wav" {
+        for entry in files where entry.pathExtension.lowercased() == "wav" {
+            // Directory enumeration can canonicalize /var to /private/var. Keep the
+            // caller's original path spelling for file identity and journal lookup.
+            let url = directory.appendingPathComponent(entry.lastPathComponent, isDirectory: false)
             let values = try? url.resourceValues(forKeys: [.creationDateKey, .isRegularFileKey, .isSymbolicLinkKey])
             guard values?.isRegularFile == true, values?.isSymbolicLink != true,
                   let id = chunkID(for: url) else {
@@ -61,10 +64,20 @@ public struct MeetingRecoveryCatalog {
             else if url.lastPathComponent.hasPrefix("system-") { source = .systemAudio }
             else { unreadable.append(url); continue }
             let sidecar = url.appendingPathExtension("json")
-            let saved = (try? Data(contentsOf: sidecar)).flatMap { try? JSONDecoder().decode(MeetingAudioChunk.self, from: $0) }
-            if let saved, saved.url.standardizedFileURL == url.standardizedFileURL,
+            let metadata = try? sidecar.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            let canRead = metadata?.isRegularFile == true && metadata?.isSymbolicLink == false
+                && (metadata?.fileSize ?? .max) <= 16_384
+            let saved = canRead ? (try? Data(contentsOf: sidecar)).flatMap {
+                try? JSONDecoder().decode(MeetingAudioChunk.self, from: $0)
+            } : nil
+            if let saved, saved.url.isFileURL, saved.url.lastPathComponent == url.lastPathComponent,
+               saved.url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+                 == directory.resolvingSymlinksInPath().standardizedFileURL.path,
                saved.source == source, saved.start.isFinite, saved.duration.isFinite, saved.duration > 0 {
-                entries.append(Entry(chunk: saved, id: id))
+                // Use the path discovered in this directory, never a path from metadata.
+                let chunk = MeetingAudioChunk(url: url, source: source,
+                                              start: saved.start, duration: saved.duration)
+                entries.append(Entry(chunk: chunk, id: id))
             } else {
                 guard let length = try? duration(url), length.isFinite, length > 0 else {
                     unreadable.append(url)

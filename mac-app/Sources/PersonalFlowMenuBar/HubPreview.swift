@@ -51,7 +51,7 @@ enum HubPreview {
             let date = now.addingTimeInterval(Double(-index * 3600))
             try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered,
                 rawText: text, polishedText: text, deliveredText: text, appName: "Example Editor",
-                wordCount: text.split(separator: " ").count, pinned: index == 0, createdAt: date, updatedAt: date))
+                durationMS: 5200, wordCount: text.split(separator: " ").count, pinned: index == 0, createdAt: date, updatedAt: date))
         }
         try db.upsertNote(QuickNote(title: "Workshop follow-up", body: "Review the agenda and share the updated timeline.", pinned: true))
         try db.upsertVocabulary(VocabEntry(wrong: "flow bar", correct: "FlowBar", starred: true))
@@ -73,12 +73,14 @@ enum HubPreview {
         for size in [NSSize(width: 820, height: 560), NSSize(width: 980, height: 680)] {
             for section in HubModel.Section.allCases {
                 model.selectedSection = section
-                let view = NSHostingView(rootView: PreviewRoot(model: model, archive: archive, section: section).disabled(true))
+                let view = NSHostingView(rootView: PreviewRoot(model: model, archive: archive, section: section).allowsHitTesting(false))
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                     styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                     backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false
                 window.titlebarAppearsTransparent = true
+                window.ignoresMouseEvents = true
+                window.appearance = NSAppearance(named: size.width > 900 ? .aqua : .darkAqua)
                 window.contentView = view
                 view.frame = NSRect(origin: .zero, size: size)
                 window.orderBack(nil)

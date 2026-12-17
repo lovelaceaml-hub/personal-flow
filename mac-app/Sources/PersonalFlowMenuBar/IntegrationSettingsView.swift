@@ -181,7 +181,7 @@ struct IntegrationSettingsView: View {
                 if !calendar.message.isEmpty { Text(calendar.message).foregroundStyle(.secondary) }
             }
             Section("Meeting access for MCP clients") {
-                Text("Only meetings you share here can be read by a local MCP client. Revoking removes the shared copy.")
+                Text("All local MCP clients using this profile can read the transcripts you share here. Revoking stops new reads. Clients may keep content already received.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Meeting", selection: $selected) {
                     Text("Choose a meeting").tag(nil as UUID?)

@@ -13,7 +13,7 @@ final class MeetingCaptureTimingTests: XCTestCase {
 
 extension MeetingCaptureTimingTests {
     func testRecoveryOrdersChunksAndReconstructsInterruptedAudio() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let mic = dir.appendingPathComponent("mic-\(UUID().uuidString).wav")
@@ -38,8 +38,25 @@ extension MeetingCaptureTimingTests {
         XCTAssertEqual(scan.entries.first?.id, MeetingRecoveryCatalog.chunkID(for: mic))
     }
 
+    func testRecoveryIgnoresSymbolicLinkMetadata() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let audio = root.appendingPathComponent("mic-\(UUID().uuidString).wav")
+        try Data([1]).write(to: audio)
+        let external = root.appendingPathComponent("unexpected.json")
+        let metadata = MeetingAudioChunk(url: audio, source: .microphone, start: 42, duration: 100)
+        try JSONEncoder().encode(metadata).write(to: external)
+        try FileManager.default.createSymbolicLink(at: audio.appendingPathExtension("json"),
+                                                  withDestinationURL: external)
+        let recovered = try MeetingRecoveryCatalog.scan(directory: root, startedAt: Date()) { _ in 5 }
+        XCTAssertEqual(recovered.entries.first?.chunk.duration, 5)
+        XCTAssertEqual(recovered.entries.first?.chunk.url, audio)
+    }
+
     func testRecoveryRejectsSymbolicLinkAudio() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let target = dir.appendingPathComponent("target")

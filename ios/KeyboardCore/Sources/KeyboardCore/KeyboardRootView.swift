@@ -828,7 +828,7 @@ public struct KeyboardRootView: View {
                     if !rewriteMessage.isEmpty { Text(rewriteMessage).font(.caption) }
                     if rewriteResult == nil {
                         ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
-                            Button(preset.rawValue.capitalized) { requestRewrite(preset) }
+                            Button(preset.displayName) { requestRewrite(preset) }
                                 .frame(minHeight: 44)
                                 .disabled(rewriteTask != nil)
                         }
@@ -1013,7 +1013,7 @@ public struct KeyboardRootView: View {
             }
             settingsCard {
                 let _ = dictation.writingSettingsRevision
-                settingsPickerRow("Dictation cleanup", value: dictation.writingProfile.strength.rawValue.capitalized) {
+                settingsPickerRow("Dictation cleanup", value: dictation.writingProfile.strength.displayName) {
                     Picker("Dictation cleanup", selection: Binding(
                         get: { dictation.writingProfile.strength },
                         set: { value in
@@ -1023,7 +1023,7 @@ public struct KeyboardRootView: View {
                         }
                     )) {
                         ForEach(CleanupStrength.allCases, id: \.self) { strength in
-                            Text(strength.rawValue.capitalized).tag(strength)
+                            Text(strength.displayName).tag(strength)
                         }
                     }
                 }

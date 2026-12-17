@@ -2,6 +2,15 @@ import Foundation
 
 public enum CleanupStrength: String, Codable, CaseIterable, Sendable {
     case legacy, verbatim, light, concise
+
+    public var displayName: String {
+        switch self {
+        case .legacy: "Automatic"
+        case .verbatim: "Verbatim"
+        case .light: "Light"
+        case .concise: "Concise"
+        }
+    }
 }
 
 public struct WritingProfile: Codable, Sendable, Equatable {
@@ -27,6 +36,18 @@ public struct WritingProfile: Codable, Sendable, Equatable {
 public enum WritingTransformPreset: String, CaseIterable, Sendable {
     case organize, plan, professional, concise, task, technical, structuredPrompt
 
+    public var displayName: String {
+        switch self {
+        case .organize: "Organize thoughts"
+        case .plan: "Create a plan"
+        case .professional: "Professional"
+        case .concise: "Make concise"
+        case .task: "Extract tasks"
+        case .technical: "Technical"
+        case .structuredPrompt: "Structure AI prompt"
+        }
+    }
+
     public var spec: TransformSpec {
         let instruction: String
         switch self {
@@ -45,7 +66,7 @@ public enum WritingTransformPreset: String, CaseIterable, Sendable {
         case .structuredPrompt:
             instruction = "Structure the supplied idea as an AI prompt with Goal, Context, Constraints, and Output Format. Use only supplied details and identify missing information."
         }
-        return TransformSpec(id: "writing-\(rawValue)", name: rawValue.capitalized, instruction: instruction,
+        return TransformSpec(id: "writing-\(rawValue)", name: displayName, instruction: instruction,
                              isExpanding: self == .plan || self == .task || self == .structuredPrompt)
     }
 }
