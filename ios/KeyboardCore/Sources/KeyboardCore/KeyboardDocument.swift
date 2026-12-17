@@ -43,24 +43,50 @@ struct KeyboardDocument: Equatable {
     }
 }
 
-/// Records only key taps at a word boundary. A host edit or cursor move invalidates the token.
-struct QuickTextToken {
+/// A word produced only by taps in this field. Host revisions can change
+/// independently of the text and selection. Never use an earlier projection
+/// to authorize deletion. Only an exact live suffix and caret can do that.
+struct TypedToken {
     let literal: String
     let document: KeyboardDocument
+    private let prior: KeyboardDocument?
+    private let recordedAt: TimeInterval
+
+    func isCurrentOrPending(_ live: KeyboardDocument,
+                            now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        if document.sameInsertionPoint(as: live) { return true }
+        // A callback can expose the pre-insertion proxy for one frame.
+        return now >= recordedAt && now - recordedAt <= 0.12 &&
+            live.revision >= document.revision && live.revision - document.revision <= 2 &&
+            prior?.sameInsertionPoint(as: live) == true
+    }
 
     static func recording(_ character: String, before: KeyboardDocument,
-                          revision: Int, previous: QuickTextToken?) -> QuickTextToken? {
-        guard character.count == 1, character.first?.isLetter == true || character.first?.isNumber == true,
-              !before.hasSelection else { return nil }
+                          revision: Int, previous: TypedToken?,
+                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TypedToken? {
+        guard character.count == 1, let key = character.first, !before.hasSelection else { return nil }
+        let apostrophe = key == "'" || key == "’"
+        guard key.isLetter || key.isNumber || apostrophe else { return nil }
+        let start: KeyboardDocument
         let literal: String
-        if let previous, previous.document.sameInsertionPoint(as: before), previous.literal.count < 80 {
+        if let previous, previous.isCurrentOrPending(before, now: now), previous.literal.count < 80 {
+            start = previous.document
             literal = previous.literal + character
-        } else if before.before.isEmpty || before.before.last?.isWhitespace == true {
+        } else if !apostrophe, before.before.last.map({ $0.isWhitespace || "([{\"“".contains($0) }) ?? true {
+            start = before
             literal = character
-        } else {
-            return nil
-        }
-        return QuickTextToken(literal: literal, document: before.afterInserting(character, revision: revision))
+        } else { return nil }
+        return TypedToken(literal: literal, document: start.afterInserting(character, revision: revision),
+                          prior: start, recordedAt: now)
+    }
+
+    func removingLast(at current: KeyboardDocument, result: KeyboardDocument) -> TypedToken? {
+        guard literal.count > 1, document.sameInsertionPoint(as: current),
+              current.id == result.id, !result.hasSelection, current.after == result.after,
+              result.before.hasSuffix(current.before.dropLast()),
+              result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
+        return TypedToken(literal: String(literal.dropLast()), document: result,
+                          prior: nil, recordedAt: ProcessInfo.processInfo.systemUptime)
     }
 
     func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {

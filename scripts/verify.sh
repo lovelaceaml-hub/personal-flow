@@ -139,7 +139,7 @@ verify_simulator() {
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
   build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
-  perl -e 'alarm 120; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
+  perl -e 'alarm 480; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
     { echo "Simulator did not become ready."; return 1; }
   # On cold runners, installation services may still be starting after bootstatus.
   if ! perl -e 'alarm 90; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app"; then
@@ -177,7 +177,8 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "allEightSwipes", "lastMorning", "lateTapChoice",
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
-         "previousUndo", "latestUndo", "typedCorrection", "typedUndo", "fieldOptOut", "undoCursorSafe",
+         "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
+         "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "fieldOptOut", "undoCursorSafe",
          "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
          "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
          "quickTextSpace", "quickTextUndo", "quickTextPunctuation", "quickTextPasteBlocked", "quickTextFieldBlocked",

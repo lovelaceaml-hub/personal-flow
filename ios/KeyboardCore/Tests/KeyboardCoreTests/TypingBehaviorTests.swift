@@ -101,7 +101,9 @@ struct DoubleSpaceTests {
 struct SuggestionWorkTests {
     @Test func skipCompletionsWhenGuessesFillBothPositions() {
         var reads = 0
-        let result = TypingBehavior.suggestionWords(for: "sen", guesses: ["sen", "send", "send", "sent"]) {
+        let result = KeyboardPredictions.suggestionWords(
+            for: "sen", before: "sen", capitalized: false, vocabulary: [], corrections: [],
+            guesses: { ["sen", "send", "send", "sent"] }) {
             reads += 1
             return ["sense"]
         }
@@ -111,7 +113,9 @@ struct SuggestionWorkTests {
 
     @Test func completionsOnlyFillRemainingUniquePositions() {
         var reads = 0
-        let result = TypingBehavior.suggestionWords(for: "sen", guesses: ["send", "sen"]) {
+        let result = KeyboardPredictions.suggestionWords(
+            for: "sen", before: "sen", capitalized: false, vocabulary: [], corrections: [],
+            guesses: { ["send", "sen"] }) {
             reads += 1
             return ["send", "sen", "sense", "sent"]
         }

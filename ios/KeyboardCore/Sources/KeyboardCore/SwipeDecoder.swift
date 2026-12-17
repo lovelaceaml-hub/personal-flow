@@ -46,15 +46,7 @@ struct SwipeDecoder: Sendable {
     }
 
     static let english: SwipeDecoder = {
-        guard let url = Bundle.module.url(forResource: "english-swipe-lexicon", withExtension: "tsv"),
-              let data = try? String(contentsOf: url, encoding: .utf8) else {
-            return SwipeDecoder(words: [])
-        }
-        let words: [(String, Double)] = data.split(separator: "\n").compactMap { line in
-            let parts = line.split(separator: "\t")
-            guard parts.count == 2, let frequency = Double(parts[1]) else { return nil }
-            return (String(parts[0]), frequency)
-        }
+        let words = TypingLexicon.bundledWords
         // Everyday phone vocabulary absent from the bundled frequency sample.
         let extra = ["swiped", "swiping", "keyboards", "emoji", "emojis", "dictation", "dictating",
                      "correcting", "autocorrect", "reminders", "shortcut", "shortcuts", "voicemail",

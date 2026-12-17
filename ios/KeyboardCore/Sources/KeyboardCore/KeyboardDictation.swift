@@ -205,9 +205,9 @@ public final class KeyboardDictation {
         }
         dictionaryMigrationPending = migrationPending
         var seen = Set<String>()
-        words = words.filter { seen.insert($0.lowercased()).inserted }
+        words = words.filter { seen.insert(TypingLexicon.normalized($0)).inserted }
             .prefix(SwipeDecoder.personalWordLimit).map { $0 }
-        let protectedWords = Set(words.map { $0.lowercased() })
+        let protectedWords = Set(words.map(TypingLexicon.normalized))
         guard words != swipeWords || protectedWords != self.protectedWords else {
             if !enabled { personalDecoder = nil }
             else if personalDecoder == nil, !words.isEmpty { personalDecoder = SwipeDecoder(personalWords: words) }
@@ -241,7 +241,8 @@ public final class KeyboardDictation {
     }
 
     #if DEBUG
-    enum TestAction {
+    enum TestAction: Equatable {
+        case typeExample(String)
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
@@ -561,7 +562,7 @@ public final class KeyboardDictation {
 
     func quickText(in text: String) -> TypedSnippetMatch? {
         guard !privateTypingEnabled, let database else { return nil }
-        return SnippetExpansion.quickMatch(in: text, snippets: database.listSnippets())
+        return database.quickTextMatch(in: text)
     }
 
     func typedSnippet(in text: String) -> TypedSnippetMatch? {
