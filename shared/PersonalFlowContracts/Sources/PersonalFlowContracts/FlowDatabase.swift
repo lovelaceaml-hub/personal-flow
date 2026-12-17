@@ -980,8 +980,21 @@ public final class FlowDatabase: @unchecked Sendable {
                     """,
                     params: [now.timeIntervalSince1970, now.timeIntervalSince1970 - Self.orphanRecordingGrace]
                 )
+                // Only a transferred database carries this local manifest. Never turn
+                // these exemptions into synced pins or apply them to later captures.
+                let hasTransfer = try queryIntLocked(
+                    "SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = 'pf_transfer_keep'"
+                ) > 0
+                let unmarked = hasTransfer
+                    ? "NOT EXISTS (SELECT 1 FROM main.pf_transfer_keep AS k WHERE k.id = history_items.id)"
+                    : "1"
                 let audioRows = try queryRowsLocked(
-                    "SELECT id, audio_rel_path FROM history_items WHERE audio_rel_path IS NOT NULL AND created_at < ? AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')",
+                    """
+                    SELECT id, audio_rel_path FROM history_items
+                    WHERE audio_rel_path IS NOT NULL AND created_at < ?
+                      AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')
+                      AND (deleted_at IS NOT NULL OR \(unmarked))
+                    """,
                     params: [audioCutoff]
                 )
                 for row in audioRows {
@@ -990,9 +1003,15 @@ public final class FlowDatabase: @unchecked Sendable {
                         try runLocked("UPDATE history_items SET audio_rel_path = NULL WHERE id = ?", params: [id])
                     }
                 }
+                // Old imports can be deleted today. Give their tombstones a normal
+                // sync window from deletion, even when creation was months ago.
                 try runLocked(
-                    "DELETE FROM history_items WHERE pinned = 0 AND created_at < ? AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')",
-                    params: [historyCutoff]
+                    """
+                    DELETE FROM history_items WHERE pinned = 0 AND created_at < ?
+                      AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')
+                      AND (\(unmarked) OR deleted_at < ?)
+                    """,
+                    params: [historyCutoff, historyCutoff]
                 )
                 try exec("COMMIT;")
             } catch {
