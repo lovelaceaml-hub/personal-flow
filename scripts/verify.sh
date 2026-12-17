@@ -68,6 +68,15 @@ for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
   fi
 done
 
+# An isolated client exercises the same binary local integrations use.
+if (cd mac-app && pf_swift mac-app build --product PersonalFlowMCP) &&
+   mcp_bin="$(cd mac-app && pf_swift mac-app build --show-bin-path)" &&
+   python3 scripts/check-meeting-mcp.py "$mcp_bin/PersonalFlowMCP"; then
+  ok "Meeting MCP smoke"
+else
+  bad "Meeting MCP smoke"
+fi
+
 # 3. Build the real app and embedded extensions using the iPhone SDK.
 build_iphone() {
   local sdk="$1" destination="$2" output="$3"

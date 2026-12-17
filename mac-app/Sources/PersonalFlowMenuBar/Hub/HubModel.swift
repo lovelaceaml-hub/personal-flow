@@ -77,6 +77,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var meetingCapture: MeetingCaptureService?
 
     let coordinator: DictationCoordinator
+    let isPreview: Bool
     var onBindingsChanged: ((HotkeyBindings) -> Void)?
     var onTogglePause: ((Bool) -> Void)?
     var onRecordQuickNote: (() -> Void)?
@@ -91,7 +92,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
 
     func endMicrophoneCheck() { checkingMicrophone = false }
 
-    init(coordinator: DictationCoordinator) {
+    init(coordinator: DictationCoordinator, isPreview: Bool = false) {
+        self.isPreview = isPreview
         self.coordinator = coordinator
         super.init()
         // The menu bar starts without a window. Defer fetching the Hub collections until show().

@@ -41,7 +41,7 @@ enum HubPreview {
         defer { try? files.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: CloudConfig()))
-        let model = HubModel(coordinator: coordinator)
+        let model = HubModel(coordinator: coordinator, isPreview: true)
         let now = Date()
         for (index, text) in [
             "The workshop agenda is ready for review.",
@@ -57,7 +57,7 @@ enum HubPreview {
         try db.upsertVocabulary(VocabEntry(wrong: "flow bar", correct: "FlowBar", starred: true))
         try db.upsertSnippet(SnippetEntry(trigger: "/agenda", expansion: "Here is the agenda for our workshop."))
         let archive = MeetingArchive(directory: root, profileID: UUID())
-        try archive.save(MeetingRecord(title: "Workshop planning", segments: [
+        try await archive.save(MeetingRecord(title: "Workshop planning", segments: [
             MeetingSegment(start: 0, end: 12, speaker: "Speaker 1", text: "Let us review the workshop agenda.")
         ]))
         model.stats = db.computeStats()

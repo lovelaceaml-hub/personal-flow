@@ -6,7 +6,7 @@ import PersonalFlowContracts
 
 @MainActor
 final class FlowCalendarAccess: ObservableObject {
-    struct Item: Identifiable {
+    struct Item: Identifiable, Sendable {
         let id: String
         let title: String
         let date: Date?
@@ -82,16 +82,18 @@ final class FlowCalendarAccess: ObservableObject {
         if remindersEnabled {
             if EKEventStore.authorizationStatus(for: .reminder) == .fullAccess {
                 let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
-                let items: [EKReminder] = await withCheckedContinuation { continuation in
-                    store.fetchReminders(matching: predicate) { items in
-                        continuation.resume(returning: items ?? [])
+                let items: [Item] = await withCheckedContinuation { continuation in
+                    store.fetchReminders(matching: predicate) { reminders in
+                        let summaries = (reminders ?? []).map {
+                            Item(id: $0.calendarItemIdentifier, title: $0.title ?? "Untitled reminder",
+                                 date: $0.dueDateComponents.flatMap { Calendar.current.date(from: $0) })
+                        }
+                        continuation.resume(returning: summaries)
                     }
                 }
-                guard remindersEnabled else { return }
-                reminders = items.map {
-                    Item(id: $0.calendarItemIdentifier, title: $0.title ?? "Untitled reminder",
-                         date: $0.dueDateComponents.flatMap { Calendar.current.date(from: $0) })
-                }.sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
+                guard remindersEnabled, !Task.isCancelled,
+                      EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else { return }
+                reminders = items.sorted { ($0.date ?? .distantFuture) < ($1.date ?? .distantFuture) }
             } else {
                 disableReminders()
                 message = "Reminders permission is no longer available."

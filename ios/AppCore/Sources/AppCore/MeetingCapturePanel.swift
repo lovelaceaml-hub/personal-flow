@@ -275,7 +275,7 @@ public struct MeetingCapturePanel: View {
                         Button("Discard recording", role: .destructive) { confirmDiscard = true }
                     }
                 } else {
-                    Section("Meeting details") {
+                    Section {
                         TextField("Meeting title", text: $title)
                         Toggle("Everyone has agreed to recording", isOn: $consent)
                         Button("Start recording") {
@@ -293,7 +293,7 @@ public struct MeetingCapturePanel: View {
                                 }
                             }
                         }.disabled(!consent || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    } footer: { Text("Tell participants what will be recorded. Audio is sent to your configured transcription provider when you save.") }
+                    } header: { Text("Meeting details") } footer: { Text("Tell participants what will be recorded. Audio is sent to your configured transcription provider when you save.") }
                 }
                 if !capture.status.isEmpty { Text(capture.status).foregroundStyle(.secondary) }
                 if let error { Text(error).foregroundStyle(.red) }

@@ -124,9 +124,11 @@ private struct HomeHubView: View {
                     .buttonStyle(.borderedProminent)
                 }
 
-                UpcomingMeetingRow { title in
-                    model.proposedMeetingTitle = title
-                    model.selectedSection = .meetings
+                if !model.isPreview {
+                    UpcomingMeetingRow { title in
+                        model.proposedMeetingTitle = title
+                        model.selectedSection = .meetings
+                    }
                 }
 
                 if model.fnEmojiPopupActive && model.bindings.dictate == .fnGlobe {
@@ -715,7 +717,13 @@ private struct SettingsHubView: View {
                 }
             }
 
-            FamilyCloudPanel(config: model.config)
+            if model.isPreview {
+                Section("Family dictation") {
+                    Text("Pair a separate device").foregroundStyle(.secondary)
+                }
+            } else {
+                FamilyCloudPanel(config: model.config)
+            }
 
             Section("Writing") {
                 Button("Cleanup, app tones and transforms…") { model.selectedSection = .tones }
