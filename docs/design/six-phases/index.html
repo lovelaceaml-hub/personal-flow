@@ -26,6 +26,19 @@
 .metric{background:#eaf2ee;border-radius:9px;padding:10px;display:grid;gap:1px}
 .metric strong{font-size:21px;line-height:1.2}
 @media(max-width:500px){.device:not(.mac) .content{padding:12px 9px}.tile{padding:12px}}
+/* Let larger text wrap controls as a group instead of hiding the last label. */
+body{overflow-wrap:anywhere}
+.controls>*,.reviewnotes>*,.tile>*,.group>*,.lineitem>*,.metric>*,.nav button>*{min-width:0;max-width:100%}
+button,select,textarea{max-width:100%;white-space:normal}
+.device:not(.mac) .nav{display:flex;flex-wrap:wrap}
+.device:not(.mac) .nav button{flex:1 1 4.55em;white-space:normal}
+.device.mac .nav button{flex-wrap:wrap;max-width:100%}
+.device .apphead{flex-wrap:wrap}
+@media(max-width:700px){
+ .device.mac .appbody{grid-template-columns:minmax(0,1fr)}
+ .device.mac .nav{grid-template-columns:repeat(auto-fit,minmax(min(9em,100%),1fr))}
+ .device.mac .nav button{font-size:14px}
+}
 </style>
 <header class="review"><div class="eyebrow">Private design review · r1 · Fictional data</div><h1>Personal Flow</h1><p>Six-phase writing and meeting journey</p></header>
 <main>
