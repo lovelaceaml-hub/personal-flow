@@ -97,7 +97,6 @@ public enum KeyboardSelfTest {
         checks["appLaunchDismissal"] = input.appLaunch.hint == nil
         input.appLaunch.requested(fullAccess: false, delay: .milliseconds(10))
         checks["appLaunchHint"] = await waitFor { input.appLaunch.hint != nil }
-        preview("launch-help")
         input.appLaunch.reset()
         try? await Task.sleep(for: .milliseconds(120))
         preview("letters")
@@ -295,6 +294,10 @@ public enum KeyboardSelfTest {
         input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(200))
         preview("settings")
+        input.appLaunch.requested(fullAccess: false, delay: .milliseconds(10))
+        try? await Task.sleep(for: .milliseconds(140))
+        preview("launch-help")
+        input.appLaunch.reset()
         input.testAction = .closeSettings
         try? await Task.sleep(for: .milliseconds(180))
         input.testAction = .typeThank

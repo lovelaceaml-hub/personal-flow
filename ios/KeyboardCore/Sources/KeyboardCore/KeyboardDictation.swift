@@ -43,7 +43,7 @@ public final class KeyboardDictation {
             case .appGroupUnavailable:
                 return "Shared storage unavailable"
             case .notProvisioned:
-                return "Open Personal Flow and scan the family code"
+                return "Tap the gear, then Open App to scan the family code."
             }
         }
     }
