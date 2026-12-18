@@ -14,14 +14,25 @@ public enum WebMicSelfTest {
         ProcessInfo.processInfo.arguments.contains("-pfWebMicSelfTest")
     }
 
-    /// The simulator requests the installed app's registered URLs. Exercise
-    /// the same router as production without opening a database or credential store.
+    // A shell-originated URL prompts for confirmation on a new simulator.
+    // Use the test app itself as the source, then require iOS to deliver the
+    // matching URL through the scene's onOpenURL callback and production router.
+    private static var received: (KeyboardAppRoute, AppTab)?
+
     public static func recordKeyboardRoute(_ url: URL) {
         guard isRequested, let route = KeyboardAppRoute(url: url),
-              let tab = AppTab.keyboardDestination(for: url),
-              let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
-        let title = tab == .home ? "home" : tab == .settings ? "settings" : "unexpected"
-        try? Data(title.utf8).write(to: docs.appendingPathComponent("keyboard-route-" + route.rawValue), options: .atomic)
+              let tab = AppTab.keyboardDestination(for: url) else { return }
+        received = (route, tab)
+    }
+
+    private static func checkRoute(_ route: KeyboardAppRoute, tab: AppTab) async -> Bool {
+        received = nil
+        guard await UIApplication.shared.open(route.url) else { return false }
+        for _ in 0..<60 {
+            if let received { return received.0 == route && received.1 == tab }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+        }
+        return false
     }
 
     public static func run(in view: UIView) async {
@@ -98,6 +109,9 @@ public enum WebMicSelfTest {
             out[name] = passed
         }
         out["quickNoteAudio"] = (try? checkNoteWriter(in: docs)) == true
+        out["routeSettings"] = await checkRoute(.settings, tab: .settings)
+        out["routeSetup"] = await checkRoute(.setup, tab: .settings)
+        out["routeHome"] = await checkRoute(.home, tab: .home)
         out["done"] = true
     }
 
