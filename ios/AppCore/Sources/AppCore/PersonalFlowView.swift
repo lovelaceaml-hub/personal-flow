@@ -1,6 +1,5 @@
 #if os(iOS)
 import PersonalFlowContracts
-import MicrophoneDiagnostics
 import SwiftUI
 import UIKit
 
@@ -49,7 +48,6 @@ private struct HomeIOSTab: View {
     var body: some View {
         NavigationStack {
             List {
-                FamilyLinkPanel(host: host)
                 if let exp = host.profileExpiresAt {
                     let hoursLeft = exp.timeIntervalSinceNow / 3600
                     Section {
@@ -77,7 +75,7 @@ private struct HomeIOSTab: View {
                                      ? "The app is holding the mic. Tap Release Mic when you are done so other audio plays normally."
                                      : host.config.hasAnyTranscriptionKey
                                         ? "Switch to the Personal Flow keyboard and tap the microphone."
-                                        : "Scan the family code to connect dictation.")
+                                        : "Scan the family code in Settings to connect dictation.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -149,6 +147,35 @@ private struct HomeIOSTab: View {
                     }
                 }
 
+                if !host.recoveryItems.isEmpty {
+                    Section("Recording recovery") {
+                        ForEach(host.recoveryItems) { item in
+                            NavigationLink {
+                                HistoryEditor(host: host, item: item)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.rawText.isEmpty ? "Saved recording" : String(item.rawText.prefix(80)))
+                                    Text(item.createdAt, style: .relative)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        PhoneMeetingsView(host: host)
+                    } label: {
+                        Label("Meetings", systemImage: "waveform")
+                    }
+                    NavigationLink {
+                        FlowInsightsView(database: host.database)
+                    } label: {
+                        Label("Writing insights", systemImage: "chart.bar.xaxis")
+                    }
+                }
+
                 Section("Your Stats") {
                     HStack {
                         StatTile(label: "Words", value: "\(host.stats.totalWords)")
@@ -159,11 +186,36 @@ private struct HomeIOSTab: View {
                 }
 
                 Section("Setup Checklist") {
+                    StatusRow(title: "Family dictation", ok: host.config.family != nil)
                     StatusRow(title: "Microphone Access", ok: host.microphone == .granted)
                     StatusRow(title: "Shared App Group", ok: host.appGroup.isUsable)
                 }
             }
             .navigationTitle("Personal Flow")
+            .refreshable { host.reloadAll() }
+        }
+    }
+}
+
+private struct PhoneMeetingsView: View {
+    @Bindable var host: SessionHost
+    @State private var archive = MeetingArchive.local()
+    @State private var recording = false
+    @State private var revision = 0
+
+    var body: some View {
+        // The family relay is for dictation. Keep meeting questions and summaries local.
+        MeetingLibraryView(archive: archive, revision: revision, beforeDelete: { id in
+            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw CocoaError(.userCancelled) }
+        }) {
+            guard host.activity == .idle else { return }
+            recording = true
+        }
+        .padding()
+        .navigationTitle("Meetings")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $recording, onDismiss: { revision += 1 }) {
+            MeetingCapturePanel(host: host, archive: archive) { revision += 1 }
         }
     }
 }
@@ -260,6 +312,7 @@ private struct NotesIOSTab: View {
                     }
                 }
             }
+            .refreshable { host.reloadAll() }
         }
     }
 }
@@ -270,6 +323,7 @@ private struct HistoryIOSTab: View {
     @Bindable var host: SessionHost
     @State private var query = ""
     @State private var rawIDs: Set<String> = []
+    @State private var editTarget: HistoryItem?
     @State private var teachTarget: HistoryItem?
     @State private var teachWrong = ""
     @State private var teachCorrect = ""
@@ -298,7 +352,12 @@ private struct HistoryIOSTab: View {
                             .foregroundStyle(.tertiary)
                     }
                     Text(visibleText)
-                    HStack(spacing: 14) {
+                    if item.state == .failedRetryable || item.state == .insertionUncertain {
+                        Text(item.state == .failedRetryable ? "Needs recovery" : "Insertion uncertain")
+                            .font(.caption.weight(.medium)).foregroundStyle(.orange)
+                    }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
+                        Button("Edit") { editTarget = item }
                         Button("Copy") {
                             UIPasteboard.general.string = visibleText
                         }
@@ -324,13 +383,17 @@ private struct HistoryIOSTab: View {
                             teachTarget = item
                         }
                     }
-                    .font(.caption)
+                    .font(.subheadline)
                     .buttonStyle(.borderless)
                 }
                 .padding(.vertical, 4)
             }
             .searchable(text: $query)
             .navigationTitle("History")
+            .refreshable { host.reloadAll() }
+            .sheet(item: $editTarget) { item in
+                NavigationStack { HistoryEditor(host: host, item: item) }
+            }
             .sheet(item: $teachTarget) { item in
                 NavigationStack {
                     Form {
@@ -396,6 +459,103 @@ private struct HistoryIOSTab: View {
     }
 }
 
+// Editing keeps the original history entry available for recovery.
+private struct HistoryEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var host: SessionHost
+    let item: HistoryItem
+    @State private var draft: String
+    @State private var instruction = ""
+    @State private var busy = false
+    @State private var message: String?
+
+    init(host: SessionHost, item: HistoryItem) {
+        self.host = host
+        self.item = item
+        _draft = State(initialValue: PhoneHistoryPresentation.editableText(item))
+    }
+
+    var body: some View {
+        Form {
+            Section("Text") {
+                TextEditor(text: $draft).frame(minHeight: 140)
+                    .accessibilityLabel("Editable text")
+                Button("Copy text") { UIPasteboard.general.string = draft }
+                    .disabled(draft.isEmpty)
+            }
+            if !item.rawText.isEmpty {
+                Section {
+                    DisclosureGroup("Original transcript") {
+                        Text(item.rawText).textSelection(.enabled)
+                        Button("Use original") { draft = item.rawText }
+                    }
+                }
+            }
+            Section("Transform") {
+                ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
+                    Button(preset.spec.name) { transform(preset.spec, instruction: "") }
+                        .disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                TextField("Custom instruction", text: $instruction, axis: .vertical)
+                Button("Apply instruction") { transform(nil, instruction: instruction) }
+                    .disabled(busy || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.isEmpty)
+            }
+            if item.audioRelPath != nil {
+                Section("Recording") {
+                    Button(host.playingHistoryID == item.id ? "Stop playback" : "Play recording") {
+                        host.toggleAudioPlayback(for: item)
+                    }
+                }
+            }
+            if item.state == .insertionUncertain {
+                Text("Check the destination before copying to avoid a duplicate.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if item.state == .failedRetryable && item.audioRelPath != nil {
+                Section {
+                    Button("Retry recording") {
+                        busy = true
+                        Task {
+                            await host.retryRecording(id: item.id)
+                            busy = false
+                            message = host.lastError ?? "Recording recovered. Check History for the result."
+                        }
+                    }.disabled(busy)
+                }
+            }
+            if busy { ProgressView("Processing…") }
+            if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Edit history")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save copy") {
+                    if host.saveEditedNote(draft) { dismiss() }
+                    else { message = "Couldn’t save the note. Your text is still here." }
+                }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+            }
+        }
+    }
+
+    private func transform(_ spec: TransformSpec?, instruction: String) {
+        let source = draft
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await host.coordinator.rewriteSelection(
+                    selection: source, instruction: instruction, transform: spec, source: .iPhoneApp
+                )
+                if draft == source { draft = result.rewrittenText }
+                message = result.unchanged ? "Text unchanged." : "Transform complete. Review before copying."
+                host.reloadAll()
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
 // MARK: - Library
 
 private extension View {
@@ -427,7 +587,7 @@ private struct LibraryIOSTab: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            VStack(spacing: 0) {
                 Picker("Library section", selection: $tab) {
                     Text("Words").tag(0)
                     Text("Snippets").tag(1)
@@ -435,17 +595,28 @@ private struct LibraryIOSTab: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .padding(.horizontal)
+                .padding(.vertical, 8)
 
-                if tab == 0 {
-                    words
-                } else if tab == 1 {
-                    snippets
+                if tab == 1 {
+                    ScrollView {
+                        PersonalLibraryView(database: host.database, entries: host.snippets,
+                                            save: host.saveSnippet, delete: host.deleteSnippet,
+                                            reload: { host.reloadAll() })
+                            .padding()
+                    }
                 } else {
-                    Section("Tones") {
-                        ForEach(host.tones) { tone in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tone.name).font(.headline)
-                                Text(tone.instructions).font(.caption).foregroundStyle(.secondary)
+                    List {
+                        if tab == 0 {
+                            words
+                        } else {
+                            Section("Tones") {
+                                ForEach(host.tones) { tone in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(tone.name).font(.headline)
+                                        Text(tone.instructions).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
                             }
                         }
                     }
@@ -469,7 +640,6 @@ private struct LibraryIOSTab: View {
             .librarySaveAlert($saveFailed)
             .refreshable {
                 host.reloadVocabulary()
-                await host.syncNow()
             }
         }
     }
@@ -503,37 +673,11 @@ private struct LibraryIOSTab: View {
         } header: {
             Text("Your Words")
         } footer: {
-            Text(host.config.hasSyncConfig
-                 ? "Words sync with your other devices using this encrypted library."
-                 : "Words are saved on this iPhone.")
+            Text("Words are saved on this iPhone.")
         }
     }
 
-    private var snippets: some View {
-        Group {
-            Section("Add Snippet") {
-                TextField("Spoken trigger", text: $trigger)
-                TextField("Exact expansion", text: $expansion)
-                Button("Add Snippet") {
-                    if host.addSnippet(trigger: trigger, expansion: expansion) {
-                        trigger = ""
-                        expansion = ""
-                    } else {
-                        saveFailed = true
-                    }
-                }
-                .disabled(trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || expansion.isEmpty)
-            }
-            Section("Snippets (\(host.snippets.count))") {
-                ForEach(host.snippets) { snippet in
-                    VStack(alignment: .leading) {
-                        Text(snippet.trigger).font(.headline)
-                        Text(snippet.expansion).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
+
 }
 
 private struct LibraryWordLabel: View {
@@ -640,290 +784,4 @@ private struct LibraryWordDetails: View {
     }
 }
 
-// MARK: - Settings
-
-private struct SettingsIOSTab: View {
-    @Bindable var host: SessionHost
-    @State private var saveFailed = false
-
-    private var route: FamilyStreamingRoute {
-        guard let family = host.config.family else { return .unpaired }
-        guard host.config.hasDeepgramKey else { return .unavailable }
-        return family.isCloud ? .cloud : .home
-    }
-
-    var body: some View {
-        FamilySettingsScreen(
-            liveStreaming: Binding(
-                get: { host.config.realtimeStreamingEnabled },
-                set: { enabled in
-                    guard route.isConfigured else { return }
-                    var next = host.config
-                    next.realtimeStreamingEnabled = enabled
-                    host.saveConfig(next)
-                    saveFailed = host.lastError != nil
-                }
-            ),
-            route: route,
-            idleTimeout: $host.idleTimeoutMinutes
-        ) {
-            KeyboardSetupView(sharedStorageAvailable: host.appGroup.isUsable)
-        } microphone: {
-            ScrollView {
-                MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck)
-            }
-            .navigationTitle("Microphone Check")
-            .navigationBarTitleDisplayMode(.inline)
-        } familyPanel: {
-            FamilyLinkPanel(host: host)
-        }
-        .alert("Live transcription preference couldn’t be saved", isPresented: $saveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Try again.")
-        }
-    }
-}
-
-private enum FamilyStreamingRoute: Equatable {
-    case unpaired, unavailable, cloud, home
-
-    var isConfigured: Bool { self == .cloud || self == .home }
-}
-
-private struct FamilySettingsScreen<Keyboard: View, Microphone: View, FamilyPanel: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .title3) private var iconSize = 44.0
-
-    @Binding var liveStreaming: Bool
-    var route: FamilyStreamingRoute
-    @Binding var idleTimeout: Int
-    @ViewBuilder var keyboard: () -> Keyboard
-    @ViewBuilder var microphone: () -> Microphone
-    @ViewBuilder var familyPanel: () -> FamilyPanel
-
-    private var accent: Color {
-        colorScheme == .dark
-            ? Color(red: 98/255, green: 216/255, blue: 208/255)
-            : Color(red: 0, green: 109/255, blue: 112/255)
-    }
-
-    private var liveStatus: String {
-        switch route {
-        case .unpaired: "Family setup needed"
-        case .unavailable: "Family streaming unavailable"
-        case .cloud: liveStreaming ? "Configured for family cloud" : "Off"
-        case .home: liveStreaming ? "Configured for home Wi-Fi" : "Off"
-        }
-    }
-
-    private var liveDescription: String {
-        switch route {
-        case .unpaired: return "Scan a family code below to set up live transcription."
-        case .unavailable: return "Check your family connection below."
-        case .cloud, .home:
-            return liveStreaming
-                ? "Preview words while you speak when your family connection is available."
-                : "Dictate as usual. Words appear after you stop recording."
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 12) {
-                            waveform
-                            statusText.fixedSize(horizontal: true, vertical: false)
-                        }
-                        VStack(alignment: .leading, spacing: 12) {
-                            waveform
-                            statusText
-                        }
-                    }
-                    .padding(.vertical, 10)
-
-                    Toggle("Stream while recording", isOn: $liveStreaming)
-                        .disabled(!route.isConfigured)
-                    Text(liveDescription)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Section("Keyboard & Audio") {
-                    NavigationLink(destination: keyboard) {
-                        Label("Keyboard Setup & Practice", systemImage: "keyboard")
-                    }
-                    NavigationLink(destination: microphone) {
-                        Label("Microphone Check", systemImage: "waveform")
-                    }
-                    Picker(selection: $idleTimeout) {
-                        Text("15 minutes").tag(15)
-                        Text("30 minutes").tag(30)
-                        Text("1 hour").tag(60)
-                        Text("2 hours").tag(120)
-                    } label: {
-                        Label("Idle Timeout", systemImage: "timer")
-                    }
-                }
-
-                familyPanel()
-            }
-            .navigationTitle("Settings")
-            .tint(accent)
-        }
-    }
-
-    private var waveform: some View {
-        RoundedRectangle(cornerRadius: 14)
-            .fill(accent)
-            .overlay {
-                let heights = [0.24, 0.42, 0.58, 0.42, 0.24]
-                HStack(spacing: 3) {
-                    ForEach(heights.indices, id: \.self) { index in
-                        Capsule().frame(width: iconSize * 0.07, height: iconSize * heights[index])
-                    }
-                }
-                .foregroundStyle(colorScheme == .dark ? .black : .white)
-            }
-            .frame(width: iconSize, height: iconSize)
-            .accessibilityHidden(true)
-    }
-
-    private var statusText: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Live Transcription")
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
-            Text(liveStatus)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(liveStreaming && route.isConfigured ? accent : Color.secondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct KeyboardSetupView: View {
-    @Environment(\.openURL) private var openURL
-    @State private var keyboardPractice = ""
-    var sharedStorageAvailable: Bool
-
-    var body: some View {
-        Form {
-            Section("Add Personal Flow") {
-                Text("1. Open iPhone Settings → General → Keyboard → Keyboards.")
-                Text("2. Tap Add New Keyboard and choose Personal Flow.")
-                Text("3. Tap Personal Flow and turn on Allow Full Access for cloud dictation.")
-                Text("4. In a text field, hold the globe key and choose Personal Flow.")
-            }
-
-            Section {
-                TextField("Type here", text: $keyboardPractice, axis: .vertical)
-                    .lineLimit(2...3)
-                    .accessibilityLabel("Keyboard practice")
-                if !keyboardPractice.isEmpty {
-                    Button("Clear Practice Text") { keyboardPractice = "" }
-                }
-                NavigationLink {
-                    SwipePracticeView()
-                } label: {
-                    Label("Swipe Check", systemImage: "hand.draw")
-                }
-            } header: {
-                Text("Practice")
-            } footer: {
-                Text("Switch keyboards here and try typing or swipe across a word’s letters. Tap the Personal Flow waveform to test dictation.")
-            }
-
-            Section {
-                LabeledContent("App Shared Storage", value: sharedStorageAvailable ? "Available" : "Unavailable")
-                Button("Open Personal Flow in iPhone Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-            } header: {
-                Text("Diagnostics")
-            } footer: {
-                Text("Confirm Allow Full Access under Keyboards in iPhone Settings. Use Microphone Check for the app’s audio input.")
-            }
-        }
-        .navigationTitle("Keyboard Setup")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-
-#if DEBUG && targetEnvironment(simulator)
-/// In-memory review of the shared layout. The family panel below uses fictional state.
-@MainActor
-public enum SettingsDesignFixture {
-    public static func makeViewController(
-        liveStreaming: Bool = true,
-        providerConfigured: Bool = true,
-        colorScheme: ColorScheme = .light,
-        dynamicTypeSize: DynamicTypeSize = .large,
-        isCloud: Bool = true,
-        offlineReady: Bool = true
-    ) -> UIViewController {
-        let route: FamilyStreamingRoute = providerConfigured ? (isCloud ? .cloud : .home) : .unpaired
-        let controller = UIHostingController(rootView: FamilySettingsFixture(
-            liveStreaming: liveStreaming,
-            route: route,
-            offlineReady: offlineReady
-        )
-        .environment(\.colorScheme, colorScheme)
-        .environment(\.dynamicTypeSize, dynamicTypeSize))
-        controller.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
-        controller.preferredContentSize = CGSize(width: 375, height: 812)
-        return controller
-    }
-}
-
-private struct FamilySettingsFixture: View {
-    @State var liveStreaming: Bool
-    var route: FamilyStreamingRoute
-    var offlineReady: Bool
-    @State private var idleTimeout = 60
-
-    var body: some View {
-        TabView(selection: .constant("Settings")) {
-            Color.clear.tabItem { Label("Home", systemImage: "waveform.circle.fill") }.tag("Home")
-            Color.clear.tabItem { Label("Notes", systemImage: "note.text") }.tag("Notes")
-            Color.clear.tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag("History")
-            Color.clear.tabItem { Label("Library", systemImage: "character.book.closed.fill") }.tag("Library")
-            FamilySettingsScreen(
-                liveStreaming: $liveStreaming,
-                route: route,
-                idleTimeout: $idleTimeout
-            ) {
-                KeyboardSetupView(sharedStorageAvailable: true)
-            } microphone: {
-                ContentUnavailableView("Microphone Check", systemImage: "waveform")
-                    .navigationTitle("Microphone Check")
-            } familyPanel: {
-                Section("Family dictation") {
-                    if route.isConfigured {
-                        Label(route == .cloud ? "Dictation anywhere" : "Home Wi-Fi dictation",
-                              systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                        Button("Check connection") {}.disabled(true)
-                        Button("Disconnect this phone", role: .destructive) {}.disabled(true)
-                    }
-                    if route != .cloud {
-                        Button("Scan family code", systemImage: "qrcode.viewfinder") {}.disabled(true)
-                    }
-                    if offlineReady {
-                        Label("English offline backup enabled", systemImage: "iphone")
-                    } else {
-                        Button("Enable offline English dictation") {}.disabled(true)
-                    }
-                }
-            }
-            .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-            .tag("Settings")
-        }
-    }
-}
-#endif
 #endif

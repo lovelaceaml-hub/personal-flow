@@ -130,7 +130,7 @@ verify_simulator() {
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
   build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
-  perl -e 'alarm 120; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
+  perl -e 'alarm 480; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
     { echo "Simulator did not become ready."; return 1; }
   # On cold runners, installation services may still be starting after bootstatus.
   if ! perl -e 'alarm 90; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app"; then
@@ -150,7 +150,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction; do
+    for view in letters single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -168,7 +168,13 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "allEightSwipes", "lastMorning", "lateTapChoice",
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
-         "previousUndo", "latestUndo", "typedCorrection", "typedUndo", "fieldOptOut", "undoCursorSafe",
+         "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
+         "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
+         "repeatedUndo", "acceptedAgain", "tapLearning",
+         "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "fieldOptOut", "undoCursorSafe",
+         "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
+         "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
+         "quickTextSpace", "quickTextUndo", "quickTextPunctuation", "quickTextPasteBlocked", "quickTextFieldBlocked",
          "hundredSwipes", "warmSwipeUnder100ms", "detachedProxy", "detachedField",
          "continuousSwipes", "swipeCorrection", "manualSwipe", "staleSwipeRejected",
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",

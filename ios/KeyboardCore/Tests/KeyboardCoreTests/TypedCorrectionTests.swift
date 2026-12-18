@@ -1,0 +1,74 @@
+import Foundation
+import Testing
+@testable import KeyboardCore
+
+struct TypedCorrectionTests {
+    private let field = UUID()
+
+    private func doc(_ before: String) -> KeyboardDocument {
+        .init(id: field, revision: 1, before: before, after: "", hasSelection: false)
+    }
+
+    private func taps(_ word: String, after prefix: String = "", context: TypedContext? = nil) throws -> TypedToken {
+        var live = doc(prefix)
+        var token: TypedToken?
+        for ch in word {
+            token = try #require(TypedToken.recording(String(ch), before: live, revision: live.revision + 1,
+                                                     previous: token, context: context))
+            live = try #require(token?.document)
+        }
+        return try #require(token)
+    }
+
+    @Test func sentenceChangeLearnsOnlyTheWordThatChanged() throws {
+        let your = try taps("your")
+        let start = TypedContext(token: your, at: your.document, before: "your", revision: 6)
+        let going = try taps("going", after: "your ", context: start)
+        let next = TypedContext(token: going, at: going.document, before: "your going", revision: 12)
+        let ending = try taps("to", after: "your going ", context: next)
+        let line = "your going to"
+        func evaluate(_ prefs: CorrectionPreferences? = nil, enabled: Bool = true) -> TypedCorrection? {
+            TypedCorrection(token: ending, before: line, after: "", boundary: " ", sentence: enabled,
+                            protected: [], preferences: prefs, ranking: nil)
+        }
+        let correction = try #require(evaluate())
+        #expect(correction.edit == .init(typed: line, replacement: "you're going to"))
+        #expect(correction.pair == .init(typed: "your", replacement: "you're"))
+        #expect(evaluate(enabled: false) == nil)
+        var prefs = CorrectionPreferences()
+        prefs.recordUndo(typed: "your", replacement: "you're")
+        #expect(evaluate(prefs) != nil)
+        prefs.recordUndo(typed: "your", replacement: "you're")
+        #expect(evaluate(prefs) == nil)
+        #expect(evaluate(nil) != nil)
+        let pasted = try taps("to", after: "your going ")
+        #expect(TypedCorrection(token: pasted, before: line, after: "", boundary: " ",
+                                sentence: true, protected: [], preferences: nil, ranking: nil) == nil)
+    }
+
+    @Test func doesNotCarryContextToAnotherCursor() throws {
+        let token = try taps("your")
+        let context = TypedContext(token: token, at: token.document, before: "your", revision: 6)
+        let changed = try taps("going", after: "not your ", context: context)
+        #expect(changed.preceding.isEmpty)
+        let other = KeyboardDocument(id: UUID(), revision: 6, before: "your ", after: "", hasSelection: false)
+        let first = try #require(TypedToken.recording("g", before: other, revision: 7, previous: nil, context: context))
+        #expect(first.preceding.isEmpty)
+        #expect(TypedContext(token: token, at: doc("your!"), before: "your!", revision: 7) == nil)
+    }
+
+    @Test func spacingPreferencesKeepTheirEntireReplacement() throws {
+        let token = try taps("thankyou")
+        var prefs = CorrectionPreferences()
+        let rank = TapCorrection.Ranking(words: ["thank you"], confident: true)
+        func evaluate(_ p: CorrectionPreferences) -> TypedCorrection? {
+            TypedCorrection(token: token, before: token.literal, after: "", boundary: ".", sentence: true,
+                            protected: [], preferences: p, ranking: rank)
+        }
+        #expect(evaluate(prefs)?.pair.replacement == "thank you")
+        for _ in 0..<2 { prefs.recordUndo(typed: "thankyou", replacement: "thank you") }
+        #expect(evaluate(prefs) == nil)
+        prefs.accept(typed: "thankyou", replacement: "thank you")
+        #expect(evaluate(prefs)?.edit.replacement == "thank you")
+    }
+}

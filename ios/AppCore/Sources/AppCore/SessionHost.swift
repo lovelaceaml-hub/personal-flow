@@ -31,11 +31,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private(set) var tones: [ToneProfile] = []
     private(set) var transforms: [TransformSpec] = []
     private(set) var config = CloudConfig()
-    private(set) var lastSyncAt: String = "Never"
-    private(set) var isSyncing = false
     private(set) var profileExpiresAt: Date?
     private(set) var playingHistoryID: String?
-    /// The app's visible tab. `pff13dffad81c8://settings` (the keyboard's gear key) sets it.
+    /// The family keyboard's settings link opens this tab.
     var selectedTab: AppTab = .home
     var idleTimeoutMinutes: Int = 60 {
         didSet { try? database.setSettings(["ios_idle_timeout_minutes": "\(idleTimeoutMinutes)"]) }
@@ -63,6 +61,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var activeSaveToNotes = false
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private var releaseMicAfterRecording = false
+    private(set) var meetingCaptureActive = false
     private var startingRecording = false
     private var checkingMicrophone = false
     private var retryingOffline = false
@@ -122,9 +121,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
         Task { await Self.endAllActivities() }
 
-        if config.hasSyncConfig {
-            Task { await syncNow() }
-        }
     }
 
     private func reloadHistory(includeNotes: Bool = true) {
@@ -156,11 +152,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     func reloadAll() {
         reloadHistory()
         config = vault.loadConfig()
-        vocabulary = database.listVocabulary()
+        reloadVocabulary()
         snippets = database.listSnippets()
         tones = database.listTones()
         transforms = database.listTransforms()
-        lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         profileExpiresAt = Self.installedProfileExpiry
             ?? database.getSetting("iphone_profile_expires_at").flatMap { ISO8601DateFormatter().date(from: $0) }
     }
@@ -192,7 +187,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     // MARK: - 1-Hour Warm Flow Session + Live Activity
 
     func beginMicrophoneCheck() -> Bool {
-        guard !checkingMicrophone, !startingRecording, activity == .idle,
+        guard !meetingCaptureActive, !checkingMicrophone, !startingRecording, activity == .idle,
               activeRequestID == nil, audioPlayer?.isPlaying != true else { return false }
         checkingMicrophone = true
         if isSessionWarm { recorder.stopEngine() }
@@ -210,13 +205,26 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    /// Reserves the microphone for meeting capture after any warm session is released.
+    func beginMeetingCapture() -> Bool {
+        guard !meetingCaptureActive, !startingRecording, !checkingMicrophone, activity == .idle else { return false }
+        if audioPlayer?.isPlaying == true { audioPlayer?.stop(); playingHistoryID = nil }
+        meetingCaptureActive = true
+        if isSessionWarm { stopFlowSession() }
+        return true
+    }
+
+    func endMeetingCapture() {
+        meetingCaptureActive = false
+    }
+
     func startFlowSession() async {
-        guard !checkingMicrophone, activity == .idle else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
         lastError = nil
         if microphone != .granted {
             await requestMicrophone()
         }
-        guard !checkingMicrophone, activity == .idle else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
         guard microphone == .granted else {
             lastError = "Microphone permission is required."
             return
@@ -282,7 +290,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     func startInAppRecording(saveToNotes: Bool) async {
         // A second URL or widget action may arrive while permissions or Live Activity start.
-        guard !checkingMicrophone, activity == .idle, !startingRecording else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle, !startingRecording else { return }
         startingRecording = true
         defer { startingRecording = false }
         if !isSessionWarm {
@@ -452,18 +460,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func syncNow() async {
-        guard !isSyncing, config.hasSyncConfig else { return }
-        isSyncing = true
-        defer { isSyncing = false }
-        do {
-            _ = try await coordinator.sync.syncNow(database: database, config: config)
-            reloadAll()
-        } catch {
-            lastError = "Sync: \(error.localizedDescription)"
-        }
-    }
-
     func retryRecording(id: String) async {
         do {
             _ = try await coordinator.retryFailedItem(id: id)
@@ -524,8 +520,43 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         return true
     }
 
+    var recoveryItems: [HistoryItem] {
+        history.filter(PhoneHistoryPresentation.needsRecovery)
+    }
+
+    func saveEditedNote(_ text: String) -> Bool {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        do {
+            try database.upsertNote(QuickNote(title: String(body.prefix(60)), body: body))
+            reloadHistory()
+            coordinator.triggerBackgroundSync()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func saveSnippet(_ entry: SnippetEntry) -> Bool {
+        do {
+            try database.upsertSnippet(entry)
+            snippets = database.listSnippets()
+            coordinator.triggerBackgroundSync()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func deleteSnippet(_ entry: SnippetEntry) {
+        var removed = entry
+        removed.deletedAt = Date()
+        removed.updatedAt = Date()
+        if !saveSnippet(removed) { lastError = "The snippet couldn’t be removed. Try again." }
+    }
+
     func toggleAudioPlayback(for item: HistoryItem) {
-        guard !checkingMicrophone else { return }
+        guard !meetingCaptureActive, !checkingMicrophone else { return }
         if playingHistoryID == item.id {
             audioPlayer?.stop()
             playingHistoryID = nil

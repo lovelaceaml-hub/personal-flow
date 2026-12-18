@@ -17,6 +17,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
+    private var keyboardHost: UIViewController?
     private(set) var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
     private var isOnScreen = false
@@ -35,6 +36,23 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         self.dictation = dictation
 
         dictation.attachMicHost(view)
+        installKeyboardHost(for: dictation)
+
+        // A custom keyboard has no intrinsic height; without this it collapses to nothing.
+        // The constraint is kept so the height can follow the device instead of being one
+        // number that is right on exactly one phone.
+        let constraint = view.heightAnchor.constraint(equalToConstant: preferredHeight)
+        constraint.priority = .required - 1        // let the system win during rotation
+        constraint.isActive = true
+        heightConstraint = constraint
+    }
+
+    private func installKeyboardHost(for dictation: KeyboardDictation) {
+        if let keyboardHost {
+            keyboardHost.willMove(toParent: nil)
+            keyboardHost.view.removeFromSuperview()
+            keyboardHost.removeFromParent()
+        }
         let root = UIHostingController(
             rootView: KeyboardRootView(dictation: dictation, target: self)
             // A keyboard's `extensionContext.open` is refused, so SwiftUI `Link`s (the gear
@@ -56,13 +74,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         ])
         root.didMove(toParent: self)
 
-        // A custom keyboard has no intrinsic height; without this it collapses to nothing.
-        // The constraint is kept so the height can follow the device instead of being one
-        // number that is right on exactly one phone.
-        let constraint = view.heightAnchor.constraint(equalToConstant: preferredHeight)
-        constraint.priority = .required - 1        // let the system win during rotation
-        constraint.isActive = true
-        heightConstraint = constraint
+        keyboardHost = root
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -114,7 +126,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// Opens Personal Flow from the keyboard. The shared application object is off limits
     /// (unavailable in extensions) and `extensionContext.open` returns false for them, so
     /// this walks the responder chain to the host application object, the route iOS
-    /// keyboards use to open their own app. Only our own `pff13dffad81c8://` URLs go out.
+    /// keyboards use to open their own app. Only the family app scheme is allowed.
     private func openContainingApp(_ url: URL) {
         guard url.scheme == "pff13dffad81c8" else { return }
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
@@ -170,9 +182,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         guard canInsert else { return nil }
         return KeyboardField.liveDocumentID(textDocumentProxy)
     }
+    var selectedText: String? { textDocumentProxy.selectedText }
     var hasSelection: Bool { textDocumentProxy.selectedText?.isEmpty == false }
 
     var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(textDocumentProxy) }
+    var allowsQuickText: Bool {
+        guard textDocumentProxy.isSecureTextEntry != true else { return false }
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .default, .asciiCapable: return true
+        default: return false
+        }
+    }
     var allowsSpellingCorrections: Bool { textDocumentProxy.autocorrectionType != .no }
 
     var autocapitalization: TypingBehavior.Autocapitalization {

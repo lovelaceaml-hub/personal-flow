@@ -205,9 +205,9 @@ public final class KeyboardDictation {
         }
         dictionaryMigrationPending = migrationPending
         var seen = Set<String>()
-        words = words.filter { seen.insert($0.lowercased()).inserted }
+        words = words.filter { seen.insert(TypingLexicon.normalized($0)).inserted }
             .prefix(SwipeDecoder.personalWordLimit).map { $0 }
-        let protectedWords = Set(words.map { $0.lowercased() })
+        let protectedWords = Set(words.map(TypingLexicon.normalized))
         guard words != swipeWords || protectedWords != self.protectedWords else {
             if !enabled { personalDecoder = nil }
             else if personalDecoder == nil, !words.isEmpty { personalDecoder = SwipeDecoder(personalWords: words) }
@@ -241,12 +241,14 @@ public final class KeyboardDictation {
     }
 
     #if DEBUG
-    enum TestAction {
+    enum TestAction: Equatable {
+        case typeExample(String), chooseExample(String), showTyping, showPrivacy
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
         case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
+        case typeSnippet, typeQuickText, undoReplacement
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?
@@ -528,6 +530,44 @@ public final class KeyboardDictation {
         inputLevel = 0
         recordedSeconds = 0
         isMicrophoneReady = false
+    }
+
+    var canRewrite: Bool { coordinator != nil && !privateTypingEnabled }
+    var hasWritingSettings: Bool { database != nil }
+
+    func rewrite(_ source: String, preset: WritingTransformPreset) async throws -> String {
+        guard canRewrite, let coordinator else { throw CancellationError() }
+        return try await coordinator.rewriteSelection(selection: source, instruction: preset.spec.instruction,
+                                                       transform: preset.spec, source: .iPhoneKeyboard,
+                                                       includeVocabularyHint: false).rewrittenText
+    }
+
+    private(set) var writingSettingsRevision = 0
+
+    var writingProfile: WritingProfile { database?.resolveWritingProfile(forBundleID: nil) ?? .init() }
+
+    func setWritingProfile(_ profile: WritingProfile) {
+        try? database?.setWritingProfile(profile)
+        writingSettingsRevision += 1
+    }
+
+    var typedSnippetsEnabled: Bool {
+        database?.getSettingBool(SnippetExpansion.typedEnabledSetting, default: false) ?? false
+    }
+
+    func setTypedSnippetsEnabled(_ enabled: Bool) {
+        try? database?.setSettings([SnippetExpansion.typedEnabledSetting: enabled ? "true" : "false"])
+        writingSettingsRevision += 1
+    }
+
+    func quickText(in text: String) -> TypedSnippetMatch? {
+        guard !privateTypingEnabled, let database else { return nil }
+        return database.quickTextMatch(in: text)
+    }
+
+    func typedSnippet(in text: String) -> TypedSnippetMatch? {
+        guard !privateTypingEnabled, let database else { return nil }
+        return SnippetExpansion.typedMatch(in: text, snippets: database.listSnippets(), enabled: typedSnippetsEnabled)
     }
 
     func setTone(_ toneID: String) {

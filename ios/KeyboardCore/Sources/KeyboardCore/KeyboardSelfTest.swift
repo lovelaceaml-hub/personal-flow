@@ -19,7 +19,8 @@ public enum KeyboardSelfTest {
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
                                                transport: OfflineTranscript())
         let defaults = UserDefaults.standard
-        let keys = [SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
+        let keys = [CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
+                    "personalizeTaps", "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
                     "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords"]
         let saved = keys.map { defaults.object(forKey: $0) }
         keys.forEach { defaults.removeObject(forKey: $0) }
@@ -111,6 +112,121 @@ public enum KeyboardSelfTest {
         }
         input.refreshSwipeWords(enabled: true)
         checks["removedPersonalWord"] = !input.protectedWords.contains("alderwick")
+        // Exercise the real symbol-key path with a temporary database and literal case.
+        try? db.upsertSnippet(SnippetEntry(trigger: "ab", expansion: "Synthetic expansion"))
+        input.setTypedSnippetsEnabled(true)
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSnippet
+        let typedLiteral = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        let expanded = await waitFor { target.field.text == "Synthetic expansion " }
+        checks["typedSnippet"] = typedLiteral && expanded
+        input.testAction = .undoReplacement
+        checks["snippetLiteralUndo"] = await waitFor { target.field.text == ";Ab " }
+
+        // A pasted token and a token from a different field must remain literal.
+        target.field.text = ";Ab"
+        target.field.selectedRange = NSRange(location: 3, length: 0)
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSpace
+        checks["pastedSnippetUntouched"] = await waitFor { target.field.text == ";Ab " }
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        target.documentID = UUID()
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSpace
+        checks["snippetFieldChangeSafe"] = await waitFor { target.field.text == ";Ab " }
+
+        defaults.set(true, forKey: "privateTyping")
+        try? await Task.sleep(for: .milliseconds(150))
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        checks["privateSnippetBlocked"] = await waitFor { target.field.text == ";Ab " }
+        defaults.set(false, forKey: "privateTyping")
+        target.field.text = ""
+        target.field.isSecureTextEntry = true
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(150))
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        checks["secureSnippetBlocked"] = await waitFor { target.field.text == ";Ab " }
+        target.field.isSecureTextEntry = false
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+
+        // Undo must never delete in a different document.
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSnippet
+        _ = await waitFor { target.field.text == ";Ab" }
+        input.testAction = .typeSpace
+        _ = await waitFor { target.field.text == "Synthetic expansion " }
+        target.documentID = UUID()
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .undoReplacement
+        try? await Task.sleep(for: .milliseconds(120))
+        checks["snippetUndoFieldSafe"] = target.field.text == "Synthetic expansion "
+        input.setTypedSnippetsEnabled(false)
+        try? db.upsertSnippet(SnippetEntry(trigger: "brb", expansion: "Be right back", quickText: true))
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeQuickText
+        let quickTyped = await waitFor { target.field.text == "BrB" }
+        input.testAction = .typeSpace
+        let quickExpanded = await waitFor { target.field.text == "Be right back " }
+        checks["quickTextSpace"] = quickTyped && quickExpanded
+        input.testAction = .undoReplacement
+        checks["quickTextUndo"] = await waitFor { target.field.text == "BrB " }
+
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeQuickText
+        _ = await waitFor { target.field.text == "BrB" }
+        input.testAction = .typePeriod
+        checks["quickTextPunctuation"] = await waitFor { target.field.text == "Be right back." }
+
+        target.field.text = "BrB"
+        target.field.selectedRange = NSRange(location: 3, length: 0)
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(100))
+        input.testAction = .typeSpace
+        checks["quickTextPasteBlocked"] = await waitFor { target.field.text == "BrB " }
+
+        target.field.text = ""
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeQuickText
+        _ = await waitFor { target.field.text == "BrB" }
+        target.documentID = UUID()
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        input.testAction = .typeSpace
+        checks["quickTextFieldBlocked"] = await waitFor { target.field.text == "BrB " }
+
+        input.setTypedSnippetsEnabled(false)
         target.field.text = ""
         target.documentRevision += 1
         input.hostFieldDidChange()
@@ -422,6 +538,84 @@ public enum KeyboardSelfTest {
         checks["fieldOptOut"] = await waitFor { target.field.text == "teh " }
         target.field.autocorrectionType = .default
 
+        await freshField()
+        input.testAction = .typeExample("ovbiously reducndancy thankyou goodmorning.")
+        checks["everydayRepairs"] = await waitFor { target.field.text == "obviously redundancy thank you good morning." }
+        input.testAction = .undoCorrection
+        checks["splitUndo"] = await waitFor { target.field.text == "obviously redundancy thank you goodmorning." }
+        await freshField()
+        input.testAction = .typeExample("notebook everyday iwould ")
+        checks["compoundSafety"] = await waitFor { target.field.text == "notebook everyday I would " }
+        await freshField()
+        input.testAction = .typeExample("hex\u{8}lo ")
+        checks["editedToken"] = await waitFor { target.field.text == "hello " }
+        await freshField()
+        input.testAction = .typeExample("canyou")
+        _ = await waitFor { target.field.text == "canyou" }
+        target.documentRevision += 1
+        input.hostFieldDidChange(textRevision: target.documentRevision)
+        try? await Task.sleep(for: .milliseconds(90))
+        target.documentRevision += 1
+        input.hostFieldDidChange()
+        try? await Task.sleep(for: .milliseconds(90))
+        input.testAction = .typeSpace
+        checks["typedCallbacks"] = await waitFor { target.field.text == "can you " }
+
+        await freshField()
+        input.testAction = .typeExample("Your going to ")
+        checks["contextualCorrection"] = await waitFor { target.field.text == "You're going to " }
+        input.testAction = .undoCorrection
+        checks["contextualUndo"] = await waitFor { target.field.text == "Your going to " }
+        await freshField()
+        input.testAction = .typeExample("your welcome gift ")
+        checks["contextualAmbiguity"] = await waitFor { target.field.text == "your welcome gift " }
+        await freshField()
+        target.field.text = "your going "
+        target.documentRevision += 1
+        input.testAction = .typeExample("to ")
+        checks["contextualPasteSafe"] = await waitFor { target.field.text == "your going to " }
+
+        var undos = true
+        for _ in 0..<2 {
+            await freshField()
+            input.testAction = .typeExample("taht ")
+            let fixed = await waitFor { target.field.text == "that " }
+            input.testAction = .undoCorrection
+            let original = await waitFor { target.field.text == "taht " }
+            undos = undos && fixed && original
+        }
+        await freshField()
+        input.testAction = .typeExample("taht ")
+        let kept = await waitFor { target.field.text == "taht " }
+        checks["repeatedUndo"] = undos && kept && CorrectionPreferences.loadLocal().suppresses(
+            typed: "taht", replacement: "that")
+        await freshField()
+        input.testAction = .typeExample("taht")
+        _ = await waitFor { target.field.text == "taht" }
+        input.testAction = .chooseExample("that")
+        let accepted = await waitFor { target.field.text == "that " }
+        await freshField()
+        input.testAction = .typeExample("taht ")
+        let resumed = await waitFor { target.field.text == "that " }
+        checks["acceptedAgain"] = accepted && resumed
+
+        await freshField()
+        for letter in "hello" {
+            _ = replaySwipe(String(letter), in: host.view, offset: CGPoint(x: 0.16, y: 0))
+        }
+        input.testAction = .typeSpace
+        let typed = await waitFor { target.field.text?.lowercased() == "hello " }
+        checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
+        input.testAction = .showSettings
+        try? await Task.sleep(for: .milliseconds(240))
+        input.testAction = .showTyping
+        try? await Task.sleep(for: .milliseconds(240))
+        preview("typing")
+        input.testAction = .showPrivacy
+        try? await Task.sleep(for: .milliseconds(240))
+        preview("learning")
+        input.testAction = .closeSettings
+        try? await Task.sleep(for: .milliseconds(240))
         await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []

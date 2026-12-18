@@ -3,6 +3,12 @@ import Foundation
 /// Common English continuations supplement the system spelling checker.
 /// No text is logged or learned from the host.
 enum KeyboardPredictions {
+    private static func key(_ word: String) -> String { TypingLexicon.normalized(word) }
+
+    // A bounded set of familiar words keeps next-word lookup inexpensive.
+    private static let fallbackWords: [String] = {
+        Set(TypingLexicon.completions("", limit: 96) + ["the", "to", "and"]).sorted()
+    }()
     private static let next: [String: [String]] = [
         "i": ["am", "will", "have"], "i'm": ["going", "not", "so"],
         "i will": ["be", "send", "let"], "i am": ["going", "not", "so"],
@@ -69,7 +75,8 @@ enum KeyboardPredictions {
 
     static func nextWords(before text: String, capitalized: Bool, locked: Bool,
                           corrections: [SwipeLearning.Record] = [],
-                          phrases: Bool = false, enabled: Bool = true) -> [String] {
+                          phrases: Bool = false, enabled: Bool = true,
+                          contextualFallback: Bool = true) -> [String] {
         guard enabled else { return [] }
         guard text.isEmpty || text.last?.isWhitespace == true else { return [] }
         let tail = text.suffix(48)
@@ -80,12 +87,28 @@ enum KeyboardPredictions {
         let start = last.isEmpty || text.last?.isNewline == true || last.last.map { ".?!".contains($0) } == true
         let phrase = words.suffix(2).joined(separator: " ")
         let longer = words.count >= 3 ? next[words.suffix(3).joined(separator: " ")] : nil
-        let curated = start ? ["I", "the", "hi"] : longer ?? next[phrase] ?? next[last] ?? ["the", "to", "and"]
+        let curated: [String]
+        if start {
+            curated = ["I", "the", "hi"]
+        } else if let known = longer ?? next[phrase] ?? next[last] {
+            curated = known
+        } else if contextualFallback {
+            let context = words.suffix(2).map(String.init)
+            var ranked: [(word: String, score: Double)] = []
+            for word in fallbackWords where word != last {
+                let score = SwipeContext.score(context, word)
+                if score > 0 { ranked.append((word, score)) }
+            }
+            ranked.sort { $0.score > $1.score }
+            curated = ranked.isEmpty ? ["the", "to", "and"] : ranked.prefix(3).map(\.word)
+        } else {
+            curated = ["the", "to", "and"]
+        }
         var choices = curated
         // Promote only an existing contextual choice. Do not inject unrelated
         // words from past corrections into this sentence.
         for pair in corrections.reversed() where pair.count >= 2 {
-            guard let index = choices.firstIndex(where: { $0.lowercased() == pair.intended }) else { continue }
+            guard let index = choices.firstIndex(where: { key($0) == key(pair.intended) }) else { continue }
             let preferred = choices.remove(at: index)
             choices.insert(preferred, at: 0)
             break
@@ -95,7 +118,7 @@ enum KeyboardPredictions {
             if !suffix.isEmpty { choices.insert(suffix, at: 0) }
         }
         var seen = Set<String>()
-        return choices.filter { seen.insert($0.lowercased()).inserted }.prefix(3).map { word in
+        return choices.filter { (start || key($0) != last) && seen.insert(key($0)).inserted }.prefix(3).map { word in
             if locked { return word.uppercased() }
             if capitalized { return word.prefix(1).uppercased() + word.dropFirst() }
             return word
@@ -129,13 +152,13 @@ enum KeyboardPredictions {
         guard !prefix.isEmpty else { return [] }
         let typedLetters = prefix.filter(\.isLetter).count
         let prior = String(before.dropLast(prefix.count))
-        let lower = prefix.lowercased()
+        let lower = key(prefix)
         let contextual = nextWords(before: prior, capitalized: capitalized, locked: false,
-                                   corrections: corrections).filter {
-            let candidate = $0.lowercased()
+                                   corrections: corrections, contextualFallback: false).filter {
+            let candidate = key($0)
             return candidate.hasPrefix(lower) && candidate != lower
         }
-        let contextKeys = Set(contextual.map { $0.lowercased() })
+        let contextKeys = Set(contextual.map { key($0) })
         if typedLetters == 1 {
             let common = (commonStarts[lower] ?? []).filter { !contextKeys.contains($0) }
             return contextual + common.map { word in
@@ -146,7 +169,7 @@ enum KeyboardPredictions {
         // Scan all available spellings before picking one. Favor the least text
         // left to complete and keep library order for equally close matches.
         let personal = vocabulary.filter {
-            let candidate = $0.lowercased()
+            let candidate = key($0)
             return candidate.hasPrefix(lower) && candidate != lower && !contextKeys.contains(candidate)
                 && typedLetters >= personalMinimum(for: $0)
                 && $0.split(separator: " ", omittingEmptySubsequences: false).allSatisfy { isWord(String($0)) }
@@ -157,32 +180,56 @@ enum KeyboardPredictions {
 
     static func suggestionWords(for prefix: String, before: String, capitalized: Bool,
                                 vocabulary: [String], corrections: [SwipeLearning.Record],
+                                protected: Set<String>? = nil,
+                                correctionsForPrefix: () -> [String] = { [] },
                                 guesses: () -> [String], completions: () -> [String]) -> [String] {
         let local = matching(prefix, before: before, capitalized: capitalized,
                              vocabulary: vocabulary, corrections: corrections)
         let typedLetters = prefix.filter(\.isLetter).count
         guard typedLetters > 1 else { return Array(local.prefix(2)) }
 
-        let personalKeys = Set(vocabulary.map { $0.lowercased() })
-        var seen = Set(local.map { $0.lowercased() })
-        seen.insert(prefix.lowercased())
+        if local.count >= 2 { return Array(local.prefix(2)) }
+        let personalKeys = protected ?? Set(vocabulary.map { key($0) })
+        var seen = Set(local.map { key($0) })
+        seen.insert(key(prefix))
+        let prior = String(before.dropLast(prefix.count)).suffix(48)
+        let line = prior.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
+        let context = line.lowercased().replacingOccurrences(of: "’", with: "'")
+            .split(whereSeparator: { $0.isWhitespace }).suffix(2).map(String.init)
         func allowedSystemWords(_ candidates: [String]) -> [String] {
-            candidates.filter { candidate in
-                let key = candidate.lowercased()
-                guard isWord(candidate), !personalKeys.contains(key) else { return false }
+            let allowed = candidates.filter { candidate in
+                let normalized = key(candidate)
+                guard isWord(candidate), !personalKeys.contains(normalized) else { return false }
                 // The system may offer proper names that aren't in this profile.
                 if candidate.first?.isUppercase == true, typedLetters < personalMinimum(for: candidate) {
                     return false
                 }
-                return seen.insert(key).inserted
+                return seen.insert(normalized).inserted
             }
+            guard !context.isEmpty else { return allowed }
+            return allowed.enumerated().map { (index: $0.offset, word: $0.element,
+                support: SwipeContext.score(context, key($0.element))) }.sorted {
+                // Keep the original order unless the phrase offers clear support.
+                let a = Int($0.support / 0.08), b = Int($1.support / 0.08)
+                return a == b ? $0.index < $1.index : a > b
+            }.map(\.word)
         }
 
-        if local.count >= 2 { return Array(local.prefix(2)) }
-        return TypingBehavior.suggestionWords(for: prefix, guesses: local + allowedSystemWords(guesses())) {
-            let lower = prefix.lowercased()
-            return allowedSystemWords(completions().filter { $0.lowercased().hasPrefix(lower) })
+        let repairs = correctionsForPrefix().filter { seen.insert(key($0)).inserted }
+        // A specific dictionary or phrase match owns a slot. Multiple plausible
+        // spelling guesses must not crowd it out while the user is still typing.
+        let preferred = Array((local + repairs).prefix(2))
+        if preferred.count >= 2 { return preferred }
+        var result = Array((preferred + allowedSystemWords(guesses())).prefix(2))
+        guard result.count < 2 else { return result }
+        let lower = key(prefix)
+        result += allowedSystemWords(completions().filter { key($0).hasPrefix(lower) }).prefix(2 - result.count)
+        guard result.count < 2, typedLetters >= 3 else { return result }
+        let offline = TypingLexicon.completions(lower, limit: 8).filter {
+            result.isEmpty || vocabulary.isEmpty || SwipeContext.score(context, key($0)) > 0.08
         }
+        result += allowedSystemWords(offline).prefix(2 - result.count)
+        return result
     }
 
     private static func personalMinimum(for word: String) -> Int {
