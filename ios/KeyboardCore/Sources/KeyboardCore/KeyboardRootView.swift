@@ -79,6 +79,13 @@ public struct KeyboardRootView: View {
     @State private var rewriteTask: Task<Void, Never>?
     @State private var lastDictation: (text: String, document: KeyboardDocument)?
     @State private var typedToken: TypedToken?
+    @State private var typedContext: TypedContext?
+    @State private var correctionPreferences = CorrectionPreferences.loadLocal()
+    @State private var tapCalibration = TapCalibration.loadLocal()
+    @State private var resettingTyping = false
+    @AppStorage("learnFromUndo") private var learnFromUndo = true
+    @AppStorage("personalizeTaps") private var personalizeTaps = true
+    @AppStorage("sentenceCorrections") private var sentenceCorrections = true
     @State private var typedSnippet: (literal: String, document: KeyboardDocument)?
     @State private var rewriteUndo: (original: String, replacement: String, document: KeyboardDocument)?
     @State private var settingsPage: SettingsPage?
@@ -213,7 +220,7 @@ public struct KeyboardRootView: View {
                 rewriteResult = nil
                 rewriteMessage = "The text changed. Close and select it again."
             }
-            let needsDocument = correctionUndo != nil || typedToken != nil || typedSnippet != nil
+            let needsDocument = correctionUndo != nil || typedToken != nil || typedContext != nil || typedSnippet != nil
                 || automaticSpace != nil || swipeResult != nil
             let snapshot = needsDocument ? currentDocument : nil
             if let typedSnippet, snapshot.map({ typedSnippet.document.sameInsertionPoint(as: $0) }) != true {
@@ -310,6 +317,9 @@ public struct KeyboardRootView: View {
             case .numbers: switchPlane(to: .numbers)
             case .symbols: switchPlane(to: .symbols)
             case .showSettings: setSettingsPanel(true)
+            case .showTyping: settingsPage = .typing
+            case .showPrivacy: settingsPage = .privacy
+            case .chooseExample(let word): acceptSuggestion(word)
             case .closeSettings: setSettingsPanel(false)
             case .typeExample(let text):
                 for ch in text {
@@ -1000,6 +1010,11 @@ public struct KeyboardRootView: View {
             }
             settingsCard {
                 settingsToggle("Automatic typo correction", isOn: $automaticCorrection)
+                if automaticCorrection {
+                    Divider()
+                    settingsToggle("Correct words in context", isOn: $sentenceCorrections)
+                        .accessibilityHint("Corrects words like your and you’re when the next words make the meaning clear.")
+                }
                 Divider()
                 settingsToggle("Correction Undo", isOn: $correctionUndoEnabled)
                 Divider()
@@ -1205,6 +1220,7 @@ public struct KeyboardRootView: View {
                 }
             }
             if !privateTyping {
+                typingLearningSettings
                 settingsCard {
                     settingsToggle("Adaptive swipe calibration", isOn: $adaptiveSwipe)
                         .onChange(of: adaptiveSwipe) { _, _ in swipeResult?.dropEvidence() }
@@ -1228,6 +1244,34 @@ public struct KeyboardRootView: View {
                 }
                 settingsCard { learningSettings }
                 settingsCard { dictionarySettings }
+            }
+        }
+    }
+
+    private var typingLearningSettings: some View {
+        settingsCard {
+            settingsToggle("Personalize taps", isOn: $personalizeTaps)
+            Text("Adjusts the edges of letter keys as you type. Your keyboard layout stays the same.")
+                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
+            Divider()
+            settingsToggle("Learn from Undo", isOn: $learnFromUndo)
+            Text("Undo the same correction twice to keep your spelling. Tap the suggestion to accept it again.")
+                .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
+            Divider()
+            if resettingTyping {
+                settingsAction("Clear tap and Undo learning", role: .destructive) {
+                    forgetTap()
+                    tapCalibration.clear()
+                    tapCalibration.saveLocal()
+                    correctionPreferences.clear()
+                    correctionPreferences.saveLocal()
+                    resettingTyping = false
+                }
+                Divider()
+                settingsAction("Cancel") { resettingTyping = false }
+            } else {
+                settingsAction("Reset typing adjustments") { resettingTyping = true }
+                    .disabled(tapCalibration.isEmpty && correctionPreferences.isEmpty)
             }
         }
     }
@@ -1357,6 +1401,7 @@ public struct KeyboardRootView: View {
         reviewingLearning = false
         confirmClearing = false
         resettingCalibration = false
+        resettingTyping = false
         dictionaryChangeFailed = false
     }
 
@@ -1403,7 +1448,7 @@ public struct KeyboardRootView: View {
             .onChange(of: geo.size, initial: true) { _, size in dictation.testGridSize = size }
             #endif
             .overlay {
-                if plane == .letters && swipeTypingEnabled {
+                if plane == .letters && (swipeTypingEnabled || personalizingTaps) {
                     let geometry = SwipeGeometry(grid, landscape: sizeClass == .compact || geo.size.width > 600,
                                                  profile: calibrating ? calibration : nil)
                     SwipeTouchSurface(grid: grid, canTrack: {
@@ -1412,8 +1457,10 @@ public struct KeyboardRootView: View {
                     }, onStart: {
                         cancelPendingLift()
                         return swipeStartDocument
-                    }, onTap: { letter in
-                        tapCharacter(shift == .off ? letter : letter.uppercased())
+                    }, swiping: swipeTypingEnabled, calibration: personalizingTaps ? tapCalibration : nil,
+                    typingLayout: sizeClass == .compact || geo.size.width > 600 ? .landscape : .portrait,
+                    onTap: { letter, evidence in
+                        tapCharacter(shift == .off ? letter : letter.uppercased(), evidence: evidence)
                     }, onSwipe: { points, document in
                         finishSwipe(points, grid: geometry, document: document)
                     })
@@ -1660,12 +1707,22 @@ public struct KeyboardRootView: View {
         }
     }
 
+    private var canPersonalizeTyping: Bool {
+        !privateTyping && target?.allowsSpellingCorrections == true && target?.allowsSwipeTyping == true
+    }
+
+    private var personalizingTaps: Bool { personalizeTaps && canPersonalizeTyping }
+
     private func forgetTap() {
         typedToken = nil
+        typedContext = nil
         spelling.reset()
     }
 
     private func reconcileEdits(at current: KeyboardDocument?) {
+        if let typedContext, current.map({ typedContext.document.sameInsertionPoint(as: $0) }) != true {
+            self.typedContext = nil
+        }
         guard correctionUndo != nil || typedToken != nil || automaticSpace != nil else { return }
         guard let current, target?.allowsSwipeTyping == true else {
             dismissCorrection()
@@ -1708,6 +1765,10 @@ public struct KeyboardRootView: View {
         lastSpace = nil
         for _ in undo.remove { target.deleteBackward() }
         target.insertText(undo.restore)
+        if let pair = undo.automaticPair, canPersonalizeTyping, learnFromUndo {
+            correctionPreferences.recordUndo(typed: pair.typed, replacement: pair.replacement)
+            correctionPreferences.saveLocal()
+        }
         if let snapshot = undo.learning {
             swipeLearning = snapshot
             swipeLearning.saveLocal()
@@ -1733,23 +1794,41 @@ public struct KeyboardRootView: View {
     /// before this boundary. A swipe, paste or Undo cannot trigger a second fix.
     private func correctTappedWord(boundary: String) -> Bool {
         defer { forgetTap() }
-        guard automaticCorrection, let target, target.canInsert, target.allowsSpellingCorrections,
-              target.allowsSwipeTyping, let token = typedToken, let current = currentDocument,
-              let before = target.textBeforeCursor, token.matches(current, beforeCursor: before),
+        guard let token = typedToken, let target, target.canInsert, target.allowsSpellingCorrections,
+              target.allowsSwipeTyping, let current = currentDocument, let before = target.textBeforeCursor,
+              token.matches(current, beforeCursor: before),
               let word = TypingBehavior.suggestionWord(before: before, after: current.after),
-              token.literal == word, word.count >= 3, current.after.first != boundary.first,
-              let result = spelling.ranking(for: word, before: before, document: current,
-                                            privateTyping: privateTyping, protected: dictation.protectedWords),
-              result.confident, let candidate = result.words.first,
-              currentDocument?.matches(current) == true else { return false }
-        let replacement = candidate + boundary
-        for _ in word { target.deleteBackward() }
+              token.literal == word else { return false }
+        let learning = learnFromUndo && canPersonalizeTyping
+        let choice = automaticCorrection ? TypedCorrection(
+            token: token, before: before, after: current.after, boundary: boundary,
+            sentence: sentenceCorrections, protected: privateTyping ? [] : dictation.protectedWords,
+            preferences: learning ? correctionPreferences : nil,
+            ranking: spelling.ranking(for: word, before: before, document: current,
+                                       privateTyping: privateTyping, protected: dictation.protectedWords)
+        ) : nil
+        guard let choice else {
+            if personalizingTaps, !token.evidence.isEmpty, TypingLexicon.frequency(word) != nil {
+                var next = tapCalibration
+                for sample in token.evidence { next.observe(sample, intended: sample.letter) }
+                if next != tapCalibration {
+                    tapCalibration = next
+                    next.saveLocal()
+                }
+            }
+            return false
+        }
+        let edit = choice.edit
+        guard currentDocument?.matchesReplacement(current, expected: edit.typed,
+                                                   beforeCursor: target.textBeforeCursor) == true else { return false }
+        let replacement = edit.replacement + boundary
+        for _ in edit.typed { target.deleteBackward() }
         target.insertText(replacement)
         let post = KeyboardDocument(id: current.id, revision: target.documentRevision,
-                                    before: String(before.dropLast(word.count).suffix(24)) + replacement,
+                                    before: String(before.dropLast(edit.typed.count).suffix(24)) + replacement,
                                     after: current.after, hasSelection: false)
         offerUndo(CorrectionUndo(receipt: KeyboardEditReceipt(post), remove: replacement,
-                                 restore: word + boundary))
+                                 restore: edit.typed + boundary, automaticPair: learning ? choice.pair : nil))
         lastSpace = boundary == " " ? (ProcessInfo.processInfo.systemUptime, post) : nil
         if boundary == " " { plane = .letters }
         shift.consumedByCharacter()
@@ -1757,7 +1836,7 @@ public struct KeyboardRootView: View {
         return true
     }
 
-    private func tapCharacter(_ ch: String) {
+    private func tapCharacter(_ ch: String, evidence: TapCalibration.Evidence? = nil) {
         clearUndo()
         keyClick()
         let punctuation = ".!?,;:".contains(ch)
@@ -1780,17 +1859,20 @@ public struct KeyboardRootView: View {
         let trackSnippet = !privateTyping && !separate && (ch == ";" || priorSnippet != nil)
         let insertionDocument = trackSnippet ? currentDocument : nil
         let prior = typedToken
-        let trackWord = (automaticCorrection && target?.allowsSwipeTyping == true && target?.allowsSpellingCorrections == true)
+        let trackWord = ((automaticCorrection || personalizingTaps) && target?.allowsSwipeTyping == true && target?.allowsSpellingCorrections == true)
             || (!privateTyping && target?.allowsQuickText == true)
         let wordDocument = trackWord ? before.map {
             separate ? $0.afterInserting(" ", revision: $0.revision) : $0
         } : nil
         target?.insertText(output)
         if let wordDocument, let target {
-            typedToken = TypedToken.recording(ch, before: wordDocument, revision: target.documentRevision, previous: prior)
+            typedToken = TypedToken.recording(ch, before: wordDocument, revision: target.documentRevision,
+                                              previous: prior, context: typedContext,
+                                              evidence: personalizingTaps ? evidence : nil)
         } else {
             typedToken = nil
         }
+        typedContext = nil
         if let insertionDocument, !insertionDocument.hasSelection, let target, target.allowsSwipeTyping {
             let startsAtBoundary = insertionDocument.before.isEmpty || insertionDocument.before.last?.isWhitespace == true
             let isTriggerCharacter = ch.unicodeScalars.allSatisfy {
@@ -1835,6 +1917,8 @@ public struct KeyboardRootView: View {
         automaticSpace = nil
         if expandQuickText(boundary: " ") { return }
         if expandTypedSnippet() { return }
+        let literal = automaticCorrection && sentenceCorrections && target.allowsSpellingCorrections
+            && target.allowsSwipeTyping ? typedToken : nil
         if correctTappedWord(boundary: " ") { return }
         acceptPending()
         swipeResult = nil
@@ -1849,7 +1933,12 @@ public struct KeyboardRootView: View {
             target.insertText(". ")
             self.lastSpace = nil
         } else {
+            let before = literal == nil ? nil : target.textBeforeCursor
             target.insertText(" ")
+            if let literal, let document {
+                typedContext = TypedContext(token: literal, at: document, before: before,
+                                            revision: target.documentRevision)
+            }
             lastSpace = document.map { (now, $0.afterInserting(" ", revision: target.documentRevision)) }
         }
         if plane != .letters { plane = .letters }
@@ -2077,6 +2166,10 @@ public struct KeyboardRootView: View {
         target.insertText(text)
         automaticSpace = text.last == " " ? currentDocument.map(KeyboardEditReceipt.init) : nil
         if !suggestions.originalWord.isEmpty, let post = currentDocument, post.before.hasSuffix(text) {
+            if learnFromUndo, canPersonalizeTyping, !correctionPreferences.isEmpty,
+               correctionPreferences.accept(typed: suggestions.originalWord, replacement: word) {
+                correctionPreferences.saveLocal()
+            }
             offerUndo(CorrectionUndo(receipt: KeyboardEditReceipt(post), remove: text,
                                      restore: suggestions.originalWord))
         }
@@ -2172,7 +2265,7 @@ public struct KeyboardRootView: View {
     }
 
     /// Build both coordinate tables with the visible grid. The touch surface
-    /// always uses the unmodified hit rectangles, even with calibration on.
+    /// uses the visible layout. Tap adjustment is independent of swipe calibration.
     private struct SwipeGeometry {
         let pitch: CGSize
         let layout: SwipeCalibration.Layout

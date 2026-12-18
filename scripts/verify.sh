@@ -159,7 +159,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction; do
+    for view in letters single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -178,6 +178,8 @@ flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNi
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
+         "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
+         "repeatedUndo", "acceptedAgain", "tapLearning",
          "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "fieldOptOut", "undoCursorSafe",
          "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
          "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
