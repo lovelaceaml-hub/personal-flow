@@ -211,6 +211,12 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         default: return false
         }
     }
+    var allowsWordLearning: Bool {
+        guard textDocumentProxy.isSecureTextEntry != true, textDocumentProxy.textContentType == nil,
+              (textDocumentProxy.keyboardType ?? .default) == .default else { return false }
+        return allowsSpellingCorrections
+    }
+
     var allowsSpellingCorrections: Bool { textDocumentProxy.autocorrectionType != .no }
 
     var autocapitalization: TypingBehavior.Autocapitalization {

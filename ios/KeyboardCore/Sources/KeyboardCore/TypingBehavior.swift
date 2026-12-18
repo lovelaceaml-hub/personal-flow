@@ -36,17 +36,7 @@ public enum TypingBehavior {
             break
         }
 
-        guard let before, !before.isEmpty else { return true }   // start of the field
-        // Trailing spaces do not end a sentence, they follow one. A single trailing space
-        // after "Hi." still means the next word starts a sentence.
-        var tail = Substring(before)
-        while let last = tail.last, last == " " || last == "\u{00A0}" { tail = tail.dropLast() }
-        guard let last = tail.last else { return true }           // nothing but spaces
-        if last.isNewline { return true }
-        guard ".!?".contains(last) else { return false }
-        // A sentence-ending mark only starts a new sentence once it has been followed by a
-        // space. "Hi." with the cursor right after the stop is still mid-word territory.
-        return before.hasSuffix(" ") || before.hasSuffix("\u{00A0}")
+        return SmartPunctuation.capitalizes(before: before)
     }
 
     /// iOS's window for the double-space shortcut. Two spaces a minute apart are two

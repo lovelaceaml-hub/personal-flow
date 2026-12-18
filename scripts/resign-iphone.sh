@@ -39,7 +39,38 @@ except (KeyError, OSError, TypeError, ValueError):
 PY
 )"
 
-if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -ge 72 ]; then
+# A staged release can be installed with the current valid profile. Normal
+# renewal still requires a later expiry and keeps its existing schedule.
+TARGET_BUILD="$(awk '$1 == "CURRENT_PROJECT_VERSION" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+TARGET_VERSION="$(awk '$1 == "MARKETING_VERSION" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+[[ "$TARGET_BUILD" =~ ^[0-9]+$ && "$TARGET_VERSION" =~ ^[0-9]+[.][0-9]+$ ]] || exit 1
+TARGET_BUNDLE="$(awk '$1 == "PF_BUNDLE_ID_PREFIX" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+[[ "$TARGET_BUNDLE" =~ ^[a-zA-Z0-9]+([.][a-zA-Z0-9-]+)+$ ]] || exit 1
+export TARGET_BUNDLE
+PENDING="$STATUS_DIR/Pending-$TARGET_BUILD/Personal Flow.app"
+UPGRADE=0
+if [ "$MODE" = "--auto" ] && [ -d "$PENDING" ] && [ -f "$STATUS_FILE" ]; then
+  if python3 - "$STATUS_FILE" "$TARGET_BUILD" "$TARGET_VERSION" <<'PYUP'
+import json, sys
+from datetime import datetime, timezone
+from pathlib import Path
+state = json.loads(Path(sys.argv[1]).read_text())
+old = str(state.get("build", ""))
+try:
+    expires = datetime.fromisoformat(state["expires_at"].replace("Z", "+00:00"))
+    valid = (expires - datetime.now(timezone.utc)).total_seconds() > 12 * 3600
+except (KeyError, TypeError, ValueError):
+    valid = False
+ok = (valid and bool(state.get("device_id")) and old.isdigit()
+      and int(old) < int(sys.argv[2]) and state.get("version") == sys.argv[3])
+sys.exit(0 if ok else 1)
+PYUP
+  then
+    UPGRADE=1
+  fi
+fi
+
+if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -ge 72 ]; then
   echo "Provisioning has $REMAINING_HOURS hours remaining."
   exit 0
 fi
@@ -49,6 +80,14 @@ XCODE_LOG="$(mktemp -t pf-iphone-build)"
 trap 'rm -f "$DEV_JSON" "$XCODE_LOG"' EXIT
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
+if [ "$UPGRADE" = 1 ] && [ -n "${PF_IOS_DEVICE:-}" ]; then
+  python3 - "$STATUS_FILE" "$PF_IOS_DEVICE" <<'PYID'
+import json, sys
+from pathlib import Path
+if json.loads(Path(sys.argv[1]).read_text()).get("device_id") != sys.argv[2]:
+    sys.exit("Staged update requires the pinned owner device.")
+PYID
+fi
 DEVICE_ID="$(python3 - "$DEV_JSON" "$STATUS_FILE" "${PF_IOS_DEVICE:-}" <<'PY'
 import json
 import sys
@@ -100,26 +139,51 @@ if [ "$MODE" != "--build-only" ] && { [ -z "$DEVICE_ID" ] ||
   exit 1
 fi
 
-echo "Building and signing Personal Flow..."
-if ! xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
-  -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
-  -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
-  echo "Personal Flow release build failed. Check signing and provisioning in Xcode." >&2
-  exit 1
-fi
+if [ "$UPGRADE" = 1 ]; then
+  # Recheck the actual installed version before using a staged release.
+  xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id "$TARGET_BUNDLE" \
+    --timeout 20 --json-output "$DEV_JSON" >"$XCODE_LOG" 2>&1
+  python3 - "$DEV_JSON" "$STATUS_FILE" "$DEVICE_ID" "$TARGET_BUILD" "$TARGET_VERSION" <<'PYINST'
+import json, os, sys
+from pathlib import Path
+apps = json.loads(Path(sys.argv[1]).read_text())["result"]["apps"]
+state = json.loads(Path(sys.argv[2]).read_text())
+if state.get("device_id") != sys.argv[3]:
+    sys.exit("Unexpected device.")
+matches = [a for a in apps if a.get("bundleIdentifier") == os.environ["TARGET_BUNDLE"]]
+if len(matches) != 1:
+    sys.exit("Owner app is missing or ambiguous. Staged update stopped.")
+app = matches[0]
+if (app.get("version"), str(app.get("bundleVersion"))) != (state["version"], str(state["build"])):
+    sys.exit("Installed version differs from the signing receipt. Staged update stopped.")
+if app["version"] != sys.argv[5] or int(app["bundleVersion"]) >= int(sys.argv[4]):
+    sys.exit("Staged update would downgrade the app.")
+PYINST
+  APP="$PENDING"
+else
+  echo "Building and signing Personal Flow..."
+  if ! xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
+    -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
+    -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
+    echo "Personal Flow release build failed. Check signing and provisioning in Xcode." >&2
+    exit 1
+  fi
 
-APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
+  APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
+fi
 codesign --verify --deep --strict "$APP"
 
-EXPIRES_AT="$(python3 - "$APP" "$ROOT" <<'PY'
+EXPIRES_AT="$(python3 - "$APP" "$ROOT" "$UPGRADE" "$TARGET_BUILD" "$TARGET_VERSION" <<'PY'
 import fnmatch
+import os
 import plistlib
 import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-app, root = map(Path, sys.argv[1:])
+app, root = map(Path, sys.argv[1:3])
+upgrade, target_build, target_version = sys.argv[3:]
 expires_at = []
 for bundle, config in (
     (app, "App"),
@@ -132,6 +196,17 @@ for bundle, config in (
     signed = plistlib.loads(subprocess.check_output(
         ["codesign", "-d", "--entitlements", "-", "--xml", bundle], stderr=subprocess.DEVNULL
     ))
+    if upgrade == "1":
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        suffix = {"App": "", "Keyboard": ".keyboard", "Widgets": ".widgets"}[config]
+        bid = os.environ["TARGET_BUNDLE"] + suffix
+        prefix = granted["ApplicationIdentifierPrefix"][0] + "."
+        if (info.get("CFBundleIdentifier"), str(info.get("CFBundleVersion")), info.get("CFBundleShortVersionString")) != (bid, target_build, target_version):
+            sys.exit("Unexpected staged product or version.")
+        if signed.get("application-identifier") != prefix + bid or granted["Entitlements"].get("application-identifier") != prefix + bid:
+            sys.exit("Staged signing identity mismatch.")
+        if signed.get("com.apple.developer.team-identifier") != granted["Entitlements"].get("com.apple.developer.team-identifier"):
+            sys.exit("Staged signing team mismatch.")
     expiry = granted["ExpirationDate"].replace(tzinfo=timezone.utc)
     if expiry <= datetime.now(timezone.utc):
         sys.exit(f"{config} provisioning profile is expired.")
@@ -155,7 +230,7 @@ fi
 
 # Reinstalling a cached profile does not renew it. Leave the last verified date
 # intact, report failure to the scheduled job and retry on the next check.
-if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ]; then
+if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && [ "$REMAINING_HOURS" != "unknown" ]; then
   if ! python3 - "$STATUS_FILE" "$EXPIRES_AT" <<'PY'
 import json
 import sys
@@ -176,11 +251,24 @@ PY
   fi
 fi
 
+if [ "$UPGRADE" = 1 ]; then
+  python3 - "$STATUS_FILE" "$EXPIRES_AT" <<'PYEXP'
+import json, sys
+from datetime import datetime
+from pathlib import Path
+old = json.loads(Path(sys.argv[1]).read_text())["expires_at"]
+def parse(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+if parse(sys.argv[2]) < parse(old):
+    sys.exit("Staged update would shorten the current profile.")
+PYEXP
+fi
+
 if ! xcrun devicectl device install app --timeout 90 --device "$DEVICE_ID" "$APP" >"$XCODE_LOG" 2>&1; then
   echo "Installation failed. Unlock the paired iPhone and check its connection." >&2
   exit 1
 fi
-if ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id com.anthony.personalflow \
+if ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id "$TARGET_BUNDLE" \
     --timeout 20 --json-output "$DEV_JSON" >"$XCODE_LOG" 2>&1; then
   echo "The iPhone did not confirm the installation. Signing status was not updated." >&2
   exit 1
@@ -213,4 +301,13 @@ with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as o
     output.write("\n")
 os.replace(output.name, target)
 PY
+if [ "$UPGRADE" = 1 ]; then
+  python3 - "$PENDING" <<'PYCLEAN'
+import shutil, sys
+from pathlib import Path
+app = Path(sys.argv[1])
+if app.name == "Personal Flow.app" and not app.is_symlink():
+    shutil.rmtree(app)
+PYCLEAN
+fi
 echo "Installed. Earliest profile expiry: $EXPIRES_AT."

@@ -292,7 +292,7 @@ public enum TextPipeline {
         return out.trimmingCharacters(in: CharacterSet(charactersIn: "\n \t"))
     }
 
-    public static func applySpokenFormattingCommands(_ text: String) -> String {
+    public static func applySpokenFormattingCommands(_ text: String, includeBullets: Bool = true) -> String {
         guard !text.isEmpty else { return text }
         var out = text
 
@@ -320,7 +320,7 @@ public enum TextPipeline {
         }
 
         // 2. "bullet point" / "new bullet" -> newline + bullet dash
-        if let bulletRx = try? NSRegularExpression(
+        if includeBullets, let bulletRx = try? NSRegularExpression(
             pattern: #"[ \t]*[,]?[ \t]*\b(?:bullet\s+point|new\s+bullet)\b[ \t]*[,.:;]?[ \t]*"#,
             options: [.caseInsensitive]
         ) {
@@ -344,6 +344,17 @@ public enum TextPipeline {
         return out
             .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n"))
+    }
+
+    /// Preserve snippet placeholders while applying the optional layout formatter.
+    /// The legacy command pass still owns spoken punctuation and backtracking.
+    static func formattedPass(_ text: String, vocab: [VocabEntry], smart: Bool) -> (text: String, structured: Bool) {
+        guard smart else { return (deterministicPass(text, vocab: vocab), false) }
+        let base = applyVocabulary(text, entries: vocab)
+        guard !SmartFormatting.containsLiteral(base) else { return (base, false) }
+        let commands = applySpokenFormattingCommands(base, includeBullets: false)
+        let formatted = SmartFormatting.format(commands)
+        return (formatted, formatted != commands || formatted.contains("\n"))
     }
 
     public static func deterministicPass(_ text: String, vocab: [VocabEntry]) -> String {
