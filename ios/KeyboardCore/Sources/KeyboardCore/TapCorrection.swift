@@ -36,10 +36,10 @@ enum TapCorrection {
     static func decision(
         for typed: String, before: String?, after: String?,
         candidates: [String] = [], personalWords: Set<String> = [],
-        isKnownWord: (String) -> Bool
+        level: CorrectionLevel = .balanced, isKnownWord: (String) -> Bool
     ) -> Decision? {
         guard let result = ranked(for: typed, before: before, after: after,
-                                  candidates: candidates, personalWords: personalWords,
+                                  candidates: candidates, personalWords: personalWords, level: level,
                                   isKnownWord: isKnownWord), result.confident else { return nil }
         return Decision(typed: typed, replacement: result.words[0])
     }
@@ -49,7 +49,7 @@ enum TapCorrection {
     static func ranked(
         for typed: String, before: String?, after: String?,
         candidates: @autoclosure () -> [String] = [], personalWords: Set<String> = [],
-        isKnownWord: (String) -> Bool
+        level: CorrectionLevel = .balanced, isKnownWord: (String) -> Bool
     ) -> Ranking? {
         let normalized = typed.replacingOccurrences(of: "’", with: "'")
         let source = normalized.lowercased()
@@ -61,27 +61,34 @@ enum TapCorrection {
         let lower = normalized == source
         let title = normalized == source.prefix(1).uppercased() + String(source.dropFirst())
             && isSentenceStart(before: context, typed: typed)
-        guard lower || title else { return nil }
+        let joined = JoinedWords.hasExplicitSpacing(source)
+        let caps = normalized == source.uppercased()
+        let initialCap = normalized == source.prefix(1).uppercased() + source.dropFirst()
+        guard lower || initialCap || caps || joined else { return nil }
         func style(_ word: String) -> String {
             let cased = title ? word.prefix(1).uppercased() + String(word.dropFirst()) : word
             return typed.contains("’") ? cased.replacingOccurrences(of: "'", with: "’") : cased
         }
-        if let certain = certainTypos[source] {
+        if lower || title, let certain = certainTypos[source] {
             return Ranking(words: [style(certain)], confident: true)
         }
-        let explicitSpacing = JoinedWords.hasExplicitSpacing(source)
-        if !explicitSpacing && (TypingLexicon.frequency(source) != nil || isKnownWord(source)) { return nil }
-        if let before, let split = JoinedWords.evaluate(source, before: before, after: after, personalWords: personal) {
+        if !joined && (TypingLexicon.frequency(source) != nil || isKnownWord(source)) { return nil }
+        if let before, let split = JoinedWords.evaluate(source, before: before, after: after, personalWords: personal, level: level) {
             return Ranking(words: [preservingCase(of: typed, in: split.text)], confident: split.certain)
         }
-        guard !explicitSpacing else { return nil }
+        guard !joined else { return nil }
+        let nearby = Set(TypingLexicon.nearby(source))
+        if nearby.isEmpty, let before, let split = JoinedWords.fuzzy(source, before: before, after: after,
+                                                     personalWords: personal, level: level) {
+            return Ranking(words: [preservingCase(of: typed, in: split.text)], confident: split.certain)
+        }
+        guard lower || title else { return nil }
         let candidates = candidates()
         guard !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
 
         // Sentence-initial capitalization often marks a name. Only long words
         // with a strong lexical correction may pass this additional guard.
         guard lower || source.count >= 8 else { return nil }
-        let nearby = Set(TypingLexicon.nearby(source))
         let supplied = Set(candidates.prefix(12).filter { $0 == $0.lowercased() })
         let pool = supplied.union(nearby)
         let previous = context.map { String($0.dropLast(typed.count)).split(whereSeparator: \.isWhitespace).last.map(String.init) } ?? nil
@@ -107,7 +114,7 @@ enum TapCorrection {
         let limit = source.count >= 8 ? 2.15 : 1.25
         // Frequency alone should never settle two plausible short neighbors.
         let ambiguousShort = source.count <= 4 && scored.dropFirst().contains { $0.cost <= best.cost }
-        let confident = !ambiguousShort && best.cost <= limit && margin >= (source.count <= 5 ? 0.75 : 0.6)
+        let confident = !ambiguousShort && best.cost <= limit && margin >= (source.count <= 5 ? level.automaticMargin : level.automaticMargin * 0.8)
             && (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
         return Ranking(words: scored.prefix(3).map { style($0.word) }, confident: confident)
     }

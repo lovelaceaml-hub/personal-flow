@@ -224,10 +224,9 @@ public final class DictationCoordinator: Sendable {
 
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(asrResult.text, snippets: snippets)
-        let shielded = TextPipeline.ShieldedText(
-            text: TextPipeline.deterministicPass(rawShielded.text, vocab: vocab),
-            tokens: rawShielded.tokens
-        )
+        let formatting = TextPipeline.formattedPass(rawShielded.text, vocab: vocab,
+                                                    smart: profile.smartFormatting && profile.strength != .verbatim)
+        let shielded = TextPipeline.ShieldedText(text: formatting.text, tokens: rawShielded.tokens)
 
         var finalText = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
         var polished = false
@@ -237,6 +236,9 @@ public final class DictationCoordinator: Sendable {
         if profile.strength == .verbatim {
             finalText = asrResult.text
             item.polishSkippedReason = "verbatim"
+        } else if formatting.structured && !structurePrompt {
+            // Layout is deterministic. Preserve it through delivery and avoid a second rewrite.
+            item.polishSkippedReason = "structured_formatting"
         } else if !structurePrompt, let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone),
                   profile.strength == .legacy || skipReason == "too_short" {
             item.polishSkippedReason = skipReason

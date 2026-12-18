@@ -56,6 +56,9 @@ struct WritingHubView: View {
                             Text("Concise").tag(CleanupStrength.concise)
                         }
                         .disabled(appID != nil && inherits)
+                        Toggle("Smart formatting and lists", isOn: $profile.smartFormatting)
+                            .disabled((appID != nil && inherits) || profile.strength == .verbatim)
+                            .help("Use spoken list items and paragraph breaks when dictating.")
                         Toggle("Structure prompts", isOn: $profile.structurePrompts)
                             .disabled(appID != nil && inherits)
                         if let appID {

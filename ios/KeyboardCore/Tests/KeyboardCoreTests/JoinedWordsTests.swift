@@ -25,7 +25,7 @@ final class JoinedWordsTests: XCTestCase {
         }
         XCTAssertNil(JoinedWords.repair("thankyou", before: "thankyou",
                                          after: nil, personalWords: ["thankyou"]))
-        for before in ["ThAnkyou", "THANKYOU", "www.thankyou", "a@thankyou",
+        for before in ["www.thankyou", "a@thankyou",
                        "foo/thankyou", "foo_thankyou", "let x = `thankyou"] {
             XCTAssertNil(JoinedWords.repair("thankyou", before: before,
                                              after: nil, personalWords: []), before)
@@ -39,8 +39,8 @@ final class JoinedWordsTests: XCTestCase {
     func testSentenceInitialAndPunctuation() {
         XCTAssertEqual(JoinedWords.repair("thankyou", before: "Thankyou",
                                            after: ". ", personalWords: []), "thank you")
-        XCTAssertNil(JoinedWords.repair("thankyou", before: "Hello Thankyou",
-                                         after: nil, personalWords: []))
+        XCTAssertEqual(JoinedWords.repair("thankyou", before: "Hello Thankyou",
+                                           after: nil, personalWords: []), "thank you")
     }
 
     func testSingleLetterWordsArePartOfPhrases() {

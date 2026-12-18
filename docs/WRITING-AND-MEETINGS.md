@@ -9,6 +9,17 @@ Applies to the 2.2 Mac and 3.1 iPhone release candidates. The [offline design pr
 - On iPhone, use **Settings** for writing choices or open the keyboard gear. The keyboard transform panel works with selected text or the last available dictation. It requires a usable provider and access to the same insertion point. Private typing and secure fields disable this action. History edits can be saved separately as notes.
 - Keep provider credentials in the system credential store. Live captions need a streaming provider. Private Typing pauses keyboard personalization. It does not change how the configured speech service handles audio.
 
+### Smart formatting and lists
+
+Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **Smart formatting and lists** in writing settings or **Smart dictation formatting** on the keyboard. Existing writing profiles default to on. Verbatim keeps the original transcription.
+
+- Say “Shopping list colon apples comma pears comma and milk” for a titled list.
+- Say “First, pack the bags. Second, check the tickets.” for numbered steps.
+- Say “Checklist item call Sam. Checklist item buy milk.” for a checklist.
+- Use “new line” and “new paragraph” to choose where the text breaks.
+
+Formatting runs locally after transcription. A structured result skips the extra polishing request. Review the output before sending. Ambiguous prose, addresses and quoted text may stay unchanged. The feature uses the selected speech service and does not require another provider.
+
 ## Recover text
 
 Look in **History** when a paste fails. Check the original and delivered text before copying or retrying. A recording must be available to retry transcription. If the selection, field or application has changed, Personal Flow may leave the text available for manual use. A status indicating uncertain insertion means the receiving application should be checked before another paste.

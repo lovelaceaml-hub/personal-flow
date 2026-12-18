@@ -19,7 +19,8 @@ public enum KeyboardSelfTest {
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
                                                transport: OfflineTranscript())
         let defaults = UserDefaults.standard
-        let keys = [CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
+        let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
+                    "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
                     "personalizeTaps", "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
                     "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords"]
         let saved = keys.map { defaults.object(forKey: $0) }
@@ -616,6 +617,45 @@ public enum KeyboardSelfTest {
         preview("learning")
         input.testAction = .closeSettings
         try? await Task.sleep(for: .milliseconds(240))
+        await freshField()
+        input.testAction = .typeExample("Whatelse thankyuo goodmornign.")
+        checks["mixedRepairs"] = await waitFor { target.field.text == "What else thank you good morning." }
+        input.testAction = .typeExample("\u{8}")
+        checks["backspaceReversal"] = await waitFor { target.field.text == "What else thank you goodmornign" }
+        input.testAction = .typeSpace
+        checks["noReapply"] = await waitFor { target.field.text == "What else thank you goodmornign " }
+        await freshField()
+        input.testAction = .typeExample("Hello ,world!next")
+        checks["smartPunctuation"] = await waitFor { target.field.text == "Hello, world! Next" }
+        await freshField()
+        input.testAction = .typeExample("1. First\nSecond\n")
+        checks["numberedReturn"] = await waitFor { target.field.text == "1. First\n2. Second\n3. " }
+        input.testAction = .typeExample("\n")
+        checks["emptyMarkerExit"] = await waitFor { target.field.text == "1. First\n2. Second\n" }
+        await freshField()
+        input.testAction = .typeExample("- [x] Call\n")
+        checks["checklistReturn"] = await waitFor { target.field.text == "- [x] Call\n- [ ] " }
+        await freshField()
+        input.testAction = .typeExample("have a ")
+        _ = await waitFor { target.field.text == "have a " }
+        try? await Task.sleep(for: .milliseconds(100))
+        preview("phrases")
+        input.testAction = .chooseExample("great day")
+        checks["phraseCompletion"] = await waitFor { target.field.text == "have a great day " }
+        input.testAction = .undoCorrection
+        checks["phraseUndo"] = await waitFor { target.field.text == "have a " }
+
+        let optIn = LearnedVocabulary.loadLocal().isEmpty
+        input.testAction = .learnLocalWords(true)
+        try? await Task.sleep(for: .milliseconds(160))
+        for _ in 0..<3 {
+            await freshField()
+            input.testAction = .typeExample("blue notebook ")
+            _ = await waitFor { target.field.text == "blue notebook " }
+        }
+        checks["vocabularyLearning"] = optIn && LearnedVocabulary.loadLocal().contains("blue notebook")
+        input.testAction = .learnLocalWords(false)
+        try? await Task.sleep(for: .milliseconds(160))
         await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []
