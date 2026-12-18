@@ -150,18 +150,34 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit format edit-preview; do
+    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit format edit-preview; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
   fi
+  # Check real registered routes with the synthetic app already running.
+  local scheme route actual expected
+  scheme="$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - "$app/Info.plist")" || return
+  for route in home settings setup; do
+    expected=settings
+    if [ "$route" = home ]; then expected=home; fi
+    actual="$data/Documents/keyboard-route-$route"
+    xcrun simctl openurl "$SIMULATOR" "$scheme://$route" || return
+    deadline=$((SECONDS + 20))
+    while [ ! "$actual" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
+    if [ ! "$actual" -nt "$LOG_DIR/sim-start" ] || [ "$(cat "$actual")" != "$expected" ]; then
+      echo "Wrong or missing keyboard app destination for $route."
+      return 1
+    fi
+    ok "Keyboard link: $route opens $expected"
+  done
   python3 - "$report" <<'PYTHON'
 import json
 import sys
 from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
-flags = ("done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
+flags = ("keyboardAppScheme", "appLaunchHint", "appLaunchDismissal", "done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
          "keyboardGrid", "digits", "selectionSpace", "literalPeriod", "suggestedHeart", "replacedWord", "spaceAfterEmoji", "swipeEmoji",
          "ordinarySingleLetter", "specificPersonalPrefix", "removedPersonalWord",
          "predictionInput", "predictionInsert", "autocorrectionOffSwipe", "letterHitTesting",

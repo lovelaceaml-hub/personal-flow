@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     stub=home/'xcrun'
     stub.write_text('#!/bin/sh\ncase " $* " in *" --device owner "*) exit 99;; esac\nprintf "%s" "$APPS"\n')
     stub.chmod(0o700)
-    def check(ids,expected,previous=None,mode='--force',version="26",marketing="3.1",receipt="18"):
+    def check(ids,expected,previous=None,mode='--force',version="27",marketing="3.1",receipt="18"):
         devices=[dict(identifier=i,hardwareProperties=dict(marketingName='iPhone',reality='physical'),
                       connectionProperties=dict(pairingState='paired',tunnelState='available')) for i in ids]
         dev=home/'devices.json'
@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if previous:state.write_text(json.dumps({'device_id':previous,'build':receipt,'version':'3.0' if receipt=='18' else '3.1'}))
         else:state.unlink(missing_ok=True)
         apps={'result':{'apps':[{'bundleIdentifier':bundle,'bundleVersion':version,'version':marketing}]}}
-        env=dict(os.environ,TARGET_BUILD="26",TARGET_VERSION="3.1",TARGET_BUNDLE=bundle,HOME=tmp,PATH=tmp+':'+os.environ['PATH'],APPS=json.dumps(apps))
+        env=dict(os.environ,TARGET_BUILD="27",TARGET_VERSION="3.1",TARGET_BUNDLE=bundle,HOME=tmp,PATH=tmp+':'+os.environ['PATH'],APPS=json.dumps(apps))
         run=subprocess.run([sys.executable,'-',str(dev),str(state),mode],env=env,input=selection,capture_output=True,text=True)
         if expected is None:assert run.returncode!=0 and not run.stdout
         else:assert run.returncode==0 and run.stdout.strip()==expected
@@ -36,14 +36,16 @@ with tempfile.TemporaryDirectory() as tmp:
     check(['family','owner'],'family',previous='family',mode='--auto',version="18",marketing="3.0")
     check(['family'],'',version="18",marketing="3.0")
     check(['family'],'',previous='family',version="18",marketing="3.0",receipt="24")
-    check(['family'],'',previous='family',mode='--auto',version="27",receipt="24")
-    check(['family'],'',previous='family',version="26",marketing="3.0")
+    check(['family'],'',previous='family',mode='--auto',version="28",receipt="24")
+    check(['family'],'',previous='family',version="27",marketing="3.0")
     check(['family'],'family',previous='family',mode='--auto',receipt="24")
     check(['family','owner'],'family',previous='family',mode='--auto',receipt="24",version="24")
     check(['family'],'',previous='family',mode='--auto',receipt="25",version="24")
     check(['family','owner'],'family',previous='family',mode='--auto',receipt="25",version="25")
     check(['family'],'',previous='family',mode='--auto',receipt="26",version="25")
-print('Seventeen renewal selection cases passed.')
+    check(['family','owner'],'family',previous='family',mode='--auto',receipt="26",version="26")
+    check(['family'],'',previous='family',mode='--auto',receipt="27",version="26")
+print('Nineteen renewal selection cases passed.')
 
 # Exercise the real install and receipt branches with temporary files and fake
 # tools. No signing identity, actual phone or system Keychain is used.
@@ -55,12 +57,12 @@ with tempfile.TemporaryDirectory() as tmp:
     config = root / 'ios/Config'
     config.mkdir(parents=True)
     (config / 'Shared.xcconfig').write_text(
-        'PF_BUNDLE_ID_PREFIX = ' + bundle + '\nMARKETING_VERSION = 3.1\nCURRENT_PROJECT_VERSION = 26\n')
+        'PF_BUNDLE_ID_PREFIX = ' + bundle + '\nMARKETING_VERSION = 3.1\nCURRENT_PROJECT_VERSION = 27\n')
     fixtures = home / 'Library/Application Support/Personal Flow Family Renewal'
-    app = fixtures / 'Pending-26/Personal Flow.app'
+    app = fixtures / 'Pending-27/Personal Flow.app'
     status = fixtures / 'iphone-signing-status.json'
     expiry = (datetime.now(timezone.utc) + timedelta(days=5)).replace(microsecond=0)
-    original = {'version':'3.1','build':'24','device_id':'family',
+    original = {'version':'3.1','build':'26','device_id':'family',
                 'expires_at':expiry.strftime('%Y-%m-%dT%H:%M:%SZ')}
     profile = {'ApplicationIdentifierPrefix':['TEST'], 'Entitlements':{},
                'ExpirationDate':expiry.replace(tzinfo=None)}
@@ -70,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp:
         path = app if not suffix else app / ('PlugIns/PersonalFlow'+label+'.appex')
         path.mkdir(parents=True,exist_ok=True)
         (path / 'Info.plist').write_bytes(plistlib.dumps({
-            'CFBundleIdentifier':bundle+suffix,'CFBundleVersion':'26','CFBundleShortVersionString':'3.1'}))
+            'CFBundleIdentifier':bundle+suffix,'CFBundleVersion':'27','CFBundleShortVersionString':'3.1'}))
         (config / (label+'.entitlements')).write_bytes(plistlib.dumps({}))
     tool = root / 'family/iphone/renew.sh'
     tool.parent.mkdir(parents=True)
@@ -100,7 +102,7 @@ else:
         sys.exit(0)
     installed=marker.exists() and not os.environ.get('BAD_READBACK')
     data={'apps':[{'bundleIdentifier':os.environ['TARGET_BUNDLE'],
-                   'bundleVersion':'26' if installed else '24','version':'3.1'}]}
+                   'bundleVersion':'27' if installed else '26','version':'3.1'}]}
 out=json.dumps({'result':data})
 dest=args[args.index('--json-output')+1]
 if dest=='-':print(out)
@@ -118,7 +120,7 @@ else:Path(dest).write_text(out)
     good = simulate()
     assert good.returncode==0, good.stderr
     receipt = json.loads(status.read_text())
-    assert receipt['build']=='26' and receipt['device_id']=='family' and not app.exists()
+    assert receipt['build']=='27' and receipt['device_id']=='family' and not app.exists()
     assert receipt['expires_at']==original['expires_at']
     assert simulate().returncode==0 and json.loads(status.read_text())==receipt
 print('Staged update, failed readback, unchanged expiry and idempotence passed.')

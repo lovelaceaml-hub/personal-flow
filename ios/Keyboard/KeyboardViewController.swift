@@ -55,12 +55,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         }
         let root = UIHostingController(
             rootView: KeyboardRootView(dictation: dictation, target: self)
-            // A keyboard's `extensionContext.open` is refused, so SwiftUI `Link`s (the gear
-            // key, Open App) would do nothing. Route them through the host instead.
-            .environment(\.openURL, OpenURLAction { [weak self] url in
-                self?.openContainingApp(url)
-                return .handled
-            })
         )
         root.view.backgroundColor = .clear
         addChild(root)
@@ -121,28 +115,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// The system owns the area below the keys. Size the four rows from the available width.
     private var preferredHeight: CGFloat {
         KeyboardRootView.preferredHeight(for: view.bounds.width)
-    }
-
-    /// Opens Personal Flow from the keyboard. The shared application object is off limits
-    /// (unavailable in extensions) and `extensionContext.open` returns false for them, so
-    /// this walks the responder chain to the host application object, the route iOS
-    /// keyboards use to open their own app. Only the family app scheme is allowed.
-    private func openContainingApp(_ url: URL) {
-        guard url.scheme == "pff13dffad81c8" else { return }
-        let selector = NSSelectorFromString("openURL:options:completionHandler:")
-        var responder: UIResponder? = self
-        while let current = responder {
-            if current !== self, current.responds(to: selector),
-               let open = current as AnyObject as? NSObject {
-                typealias OpenFn = @convention(c) (NSObject, Selector, URL, [String: Any], ((Bool) -> Void)?) -> Void
-                let imp = open.method(for: selector)
-                let fn = unsafeBitCast(imp, to: OpenFn.self)
-                fn(open, selector, url, [:], nil)
-                return
-            }
-            responder = current.next
-        }
-        extensionContext?.open(url, completionHandler: nil)
     }
 
     // MARK: - KeyboardTextTarget

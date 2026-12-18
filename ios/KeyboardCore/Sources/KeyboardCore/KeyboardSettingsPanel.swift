@@ -118,15 +118,7 @@ struct KeyboardSettingsPanel: View {
                 }
                 Spacer(minLength: 4)
                 if settingsPage == nil {
-                    Link(destination: URL(string: "pff13dffad81c8://settings")!) {
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.system(size: 19, weight: .medium))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(settingsAccent)
-                    .accessibilityLabel("Open App Settings")
+                    KeyboardAppLink(destination: .settings, dictation: dictation)
                 }
                 Button {
                     close()
@@ -143,6 +135,10 @@ struct KeyboardSettingsPanel: View {
             }
             .padding(.horizontal, 10)
             Divider()
+            if let hint = dictation.appLaunch.hint {
+                KeyboardLaunchHint(message: hint, dismiss: dictation.appLaunch.reset)
+                Divider()
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let page = settingsPage {
