@@ -14,6 +14,8 @@ public enum SmartFormatting {
 
     public static func format(_ text: String) -> String {
         guard !text.isEmpty, !containsLiteral(text) else { return text }
+        // Repair inline numbered lists only when consecutive markers start a line.
+        let text = inlineNumbers(text)
         // Existing lists are already formatted.
         if text.range(of: #"(?m)^\s*(?:[-•*] |\d+[.)] |\[[ xX]\] )"#, options: .regularExpression) != nil { return text }
         var result = text
@@ -58,6 +60,8 @@ public enum SmartFormatting {
         convertMarkers(#"(^|[.!?][ \t]+|[ \t]+)(?:checklist item|check box|checkbox)[ \t]*[:,-]?[ \t]+"#) { _ in "- [ ] " }
         convertMarkers(#"(^|[.!?][ \t]+|[ \t]+)(?:bullet point|new bullet|bullet item)[ \t]*[:,-]?[ \t]+"#) { _ in "- " }
 
+        // Explicit heading cues introduce a standalone line.
+        replace(#"(?i)(^|[.!?][ \t]+)(?:heading|section title)[ \t]*:[ \t]+([^\n.!?]+)[.!?][ \t]+"#, "$1$2\n\n")
         result = numberedSteps(result)
         let label = try! NSRegularExpression(
             pattern: #"^(?:(?:make|create|start) (?:a|an) (numbered list|bulleted list|bullet list|checklist(?: list)?|to-do list)(?: of| with| containing)?[,:]?[ \t]+|(shopping list|grocery list|packing list|to-do list|todo list|ingredients|three things|two things):[ \t]+)(.+)$"#,
@@ -93,6 +97,32 @@ public enum SmartFormatting {
             }
         }
         return result
+    }
+
+    private static let inlineMarker = try! NSRegularExpression(
+        pattern: #"(?<!\S)([1-9][0-9]{0,2})[.)][ \t]+(?=\p{L})"#)
+
+    private static func inlineNumbers(_ text: String) -> String {
+        let ns = text as NSString
+        guard ns.length <= 100_000 else { return text }
+        let hits = inlineMarker.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        guard (2...100).contains(hits.count), let first = hits.first,
+              first.range.location == 0 || ns.substring(with: NSRange(location: 0, length: first.range.location)).trimmingCharacters(in: .whitespaces).hasSuffix(":")
+        else { return text }
+        for (i, hit) in hits.enumerated() {
+            guard Int(ns.substring(with: hit.range(at: 1))) == i + 1 else { return text }
+            if i > 0 {
+                let preceding = ns.substring(with: NSRange(location: hit.range.location - 1, length: 1))
+                guard preceding != "\n" else { return text }
+            }
+        }
+        let result = NSMutableString(string: text)
+        for hit in hits.dropFirst().reversed() {
+            var start = hit.range.location
+            while start > 0 && ns.character(at: start - 1) == 32 { start -= 1 }
+            result.replaceCharacters(in: NSRange(location: start, length: hit.range.location - start), with: "\n")
+        }
+        return result as String
     }
 
     private static let ordinal = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]

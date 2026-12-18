@@ -25,4 +25,21 @@ struct SmartPunctuationTests {
             #expect(SmartPunctuation.edit(before: before, after: "", inserting: key, capitalize: true) == nil)
         }
     }
+    @Test func avoidsTechnicalAndNumericSpacing() {
+        for (before, key) in [("v1.", "a"), ("3.", "x"), ("version2!", "a"),
+                              ("foo.bar!", "n"), ("example.com,", "n"),
+                              ("$12.50 ", "."), ("2026. ", ",")] {
+            #expect(SmartPunctuation.edit(before: before, after: "", inserting: key, capitalize: true) == nil)
+        }
+        #expect(SmartPunctuation.edit(before: "don't!", after: "", inserting: "w", capitalize: true)?.insert == " W")
+        #expect(SmartPunctuation.edit(before: "Hello!", after: "", inserting: "w", capitalize: true) == .init(deleteBackward: 0, insert: " W"))
+    }
+
+    @Test func respectsFieldCapitalizationModes() {
+        #expect(!TypingBehavior.shouldCapitalizeNext(before: "Hello! ", mode: .none))
+        #expect(TypingBehavior.shouldCapitalizeNext(before: "Hello! ", mode: .sentences))
+        #expect(TypingBehavior.shouldCapitalizeNext(before: "3. ", mode: .sentences))
+        #expect(!TypingBehavior.shouldCapitalizeNext(before: "v3. ", mode: .sentences))
+        #expect(!TypingBehavior.shouldCapitalizeNext(before: "3.14 ", mode: .sentences))
+    }
 }

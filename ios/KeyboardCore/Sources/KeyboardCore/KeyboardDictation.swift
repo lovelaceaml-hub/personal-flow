@@ -90,7 +90,9 @@ public final class KeyboardDictation {
     private let documentRevision: @MainActor () -> Int
 
     private(set) var swipeWords: [String] = []
-    private(set) var protectedWords: Set<String> = []
+    private(set) var vocabularyIndex = KeyboardPredictions.VocabularyIndex([])
+    var protectedWords: Set<String> { vocabularyIndex.keys }
+    let adaptation = KeyboardLearning()
     private(set) var personalDecoder: SwipeDecoder?
 
     enum DictionaryEntry: Equatable, Identifiable {
@@ -207,14 +209,13 @@ public final class KeyboardDictation {
         var seen = Set<String>()
         words = words.filter { seen.insert(TypingLexicon.normalized($0)).inserted }
             .prefix(SwipeDecoder.personalWordLimit).map { $0 }
-        let protectedWords = Set(words.map(TypingLexicon.normalized))
-        guard words != swipeWords || protectedWords != self.protectedWords else {
+        guard words != swipeWords else {
             if !enabled { personalDecoder = nil }
             else if personalDecoder == nil, !words.isEmpty { personalDecoder = SwipeDecoder(personalWords: words) }
             return
         }
         swipeWords = words
-        self.protectedWords = protectedWords
+        vocabularyIndex = KeyboardPredictions.VocabularyIndex(words)
         personalDecoder = enabled && !words.isEmpty ? SwipeDecoder(personalWords: words) : nil
     }
 
@@ -242,6 +243,7 @@ public final class KeyboardDictation {
 
     #if DEBUG
     enum TestAction: Equatable {
+        case quickClean, openFormat, chooseFormat(QuickTextEdit), applyPreview, undoMessage, closeEditor
         case learnLocalWords(Bool), typeExample(String), chooseExample(String), showTyping, showPrivacy
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
@@ -535,11 +537,11 @@ public final class KeyboardDictation {
     var canRewrite: Bool { coordinator != nil && !privateTypingEnabled }
     var hasWritingSettings: Bool { database != nil }
 
-    func rewrite(_ source: String, preset: WritingTransformPreset) async throws -> String {
+    func rewrite(_ source: String, preset: WritingTransformPreset) async throws -> CommandPipelineResult {
         guard canRewrite, let coordinator else { throw CancellationError() }
         return try await coordinator.rewriteSelection(selection: source, instruction: preset.spec.instruction,
                                                        transform: preset.spec, source: .iPhoneKeyboard,
-                                                       includeVocabularyHint: false).rewrittenText
+                                                       includeVocabularyHint: false)
     }
 
     private(set) var writingSettingsRevision = 0

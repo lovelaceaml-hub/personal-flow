@@ -33,6 +33,10 @@ enum SmartPunctuation {
         let token = String(preceding.prefix(while: { $0.isLetter || $0 == "." }).reversed())
         if abbreviations.contains(token.lowercased()) || token.count == 1 { return false }
         if token.contains(".") { return false }
+        if token.isEmpty, preceding.first?.isNumber == true {
+            let current = line.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
+            return SmartFormatting.emptyListMarker(String(current))
+        }
         let previous = preceding.first
         if previous == "." { return false }
         return true
@@ -48,6 +52,10 @@ enum SmartPunctuation {
         // Avoid modifying paths, addresses, code and markup.
         guard !line.contains(where: { "`{}_=<>/\\@".contains($0) }) else { return nil }
         if let c = after.first, c.isNumber || c == "@" || c == "/" { return nil }
+        // Numeric tokens and dotted identifiers are common in amounts, dates,
+        // versions and abbreviations. Never insert spaces into those tokens.
+        let active = line.reversed().prefix(while: { !$0.isWhitespace })
+        guard !active.contains(where: { $0.isNumber }) else { return nil }
         if ",.!?;:".contains(key), last == " " {
             let prior = tail.dropLast()
             guard let previous = prior.last, previous.isLetter,
@@ -58,6 +66,9 @@ enum SmartPunctuation {
         if key.isLetter, ",!?:;".contains(last), after.isEmpty || after.first?.isWhitespace == true {
             let preceding = tail.dropLast()
             guard preceding.last?.isLetter == true else { return nil }
+            let token = preceding.reversed().prefix(while: { !$0.isWhitespace }).reversed()
+            guard token.allSatisfy({ $0.isLetter || $0 == "'" || $0 == "’" }),
+                  token.count > 1 else { return nil }
             let letter = capitalize && "!?".contains(last) ? inserting.uppercased() : inserting
             return Edit(deleteBackward: 0, insert: " " + letter)
         }

@@ -53,7 +53,7 @@ enum TapCorrection {
     ) -> Ranking? {
         let normalized = typed.replacingOccurrences(of: "’", with: "'")
         let source = normalized.lowercased()
-        let context = before
+        let context = before.map { String($0.suffix(160)) }
         let personal = personalWords
         guard TypingBehavior.isCorrectionWord(source),
               !isProtectedContext(source, before: context, after: after),
@@ -182,7 +182,8 @@ enum TapCorrection {
     }
 
     private static func isProtectedContext(_ word: String, before: String?, after: String?) -> Bool {
-        guard let before else { return true }
+        guard let original = before else { return true }
+        let before = String(original.suffix(160))
         guard before.lowercased().replacingOccurrences(of: "’", with: "'").hasSuffix(word) else { return true }
         let prefix = String(before.dropLast(word.count)).lowercased().replacingOccurrences(of: "’", with: "'")
         let line = String(prefix.suffix(160).reversed().prefix(while: { !$0.isNewline }).reversed())
@@ -224,19 +225,21 @@ enum TapCorrection {
         return replacement
     }
 
-    private static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {
-        let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
-        let offsets = [0.0, 0.5, 1.5]
-        func location(of key: Character) -> (Double, Double)? {
-            for (row, letters) in rows.enumerated() {
-                if let index = letters.firstIndex(of: key) {
-                    return (Double(letters.distance(from: letters.startIndex, to: index)) + offsets[row], Double(row))
-                }
+    // Cache coordinates once. Edit scoring can compare many candidate letters.
+    private static let keyPositions: [Character: (Double, Double)] = {
+        var positions: [Character: (Double, Double)] = [:]
+        for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
+            let offset = [0.0, 0.5, 1.5][row]
+            for (column, letter) in letters.enumerated() {
+                positions[letter] = (Double(column) + offset, Double(row))
             }
-            return nil
         }
-        guard let a = location(of: lhs), let b = location(of: rhs) else { return false }
+        return positions
+    }()
+
+    private static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {
+        guard let a = keyPositions[lhs], let b = keyPositions[rhs] else { return false }
         let dx = a.0 - b.0, dy = a.1 - b.1
-        return dx * dx + dy * dy <= 1.2 * 1.2 && (dx != 0 || dy != 0)
+        return dx * dx + dy * dy <= 1.44 && (dx != 0 || dy != 0)
     }
 }

@@ -26,6 +26,19 @@ struct SmartFormattingTests {
         }
     }
 
+    @Test func inlineNumberedListsAndExplicitHeadings() {
+        let examples = [
+            ("1. get milk 2. call Sam 3. read notes", "1. get milk\n2. call Sam\n3. read notes"),
+            ("Steps: 1) get milk 2) call Sam", "Steps: 1) get milk\n2) call Sam"),
+            ("Heading: Shopping. Buy milk.", "Shopping\n\nBuy milk."),
+            ("Version 1. 2. Release notes.", "Version 1. 2. Release notes."),
+            ("1. Already formatted\n2. Second item", "1. Already formatted\n2. Second item")
+        ]
+        for (source, expected) in examples {
+            #expect(SmartFormatting.format(source) == expected)
+        }
+    }
+
     @Test func protectsLiteralText() {
         for input in [
             "I need a new line of credit.",

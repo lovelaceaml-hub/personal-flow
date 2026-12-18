@@ -13,7 +13,16 @@ enum JoinedWords {
             "helloworld": "hello world", "seeyou": "see you", "callme": "call me",
             "needto": "need to", "thisis": "this is", "whatabout": "what about", "whatelse": "what else", "whattime": "what time",
             "howabout": "how about", "didyou": "did you", "thanksfor": "thanks for",
-            "imgoing": "I'm going", "ivebeen": "I've been", "howsitgoing": "how's it going"
+            "imgoing": "I'm going", "ivebeen": "I've been", "howsitgoing": "how's it going",
+            "whatareyou": "what are you", "whatdoyou": "what do you",
+            "thankyouverymuch": "thank you very much", "seeyousoon": "see you soon",
+            "imontheway": "I'm on the way",
+            "howdoyou": "how do you", "whendoyou": "when do you",
+            "whereareyou": "where are you", "wouldyou": "would you",
+            "couldyou": "could you", "shouldwe": "should we",
+            "thankssomuch": "thanks so much", "haveagoodday": "have a good day",
+            "attheend": "at the end", "bytheway": "by the way",
+            "asapossible": "as possible", "inanycase": "in any case"
         ]
         for verb in ["am", "would", "will", "want", "need", "think", "love", "have", "hope",
                      "can", "should", "was", "know", "like", "just", "feel", "miss", "agree"] {
@@ -48,9 +57,9 @@ enum JoinedWords {
     static func fuzzy(_ source: String, before: String, after: String?,
                       personalWords: Set<String>, level: CorrectionLevel) -> Result? {
         guard (6...20).contains(source.count), TypingLexicon.frequency(source) == nil,
-              !personalWords.contains(source), before.lowercased().hasSuffix(source),
+              !personalWords.contains(source), before.suffix(source.count).lowercased() == source,
               source.utf8.allSatisfy({ (97...122).contains($0) }) else { return nil }
-        let prefix = before.dropLast(source.count)
+        let prefix = before.suffix(180).dropLast(source.count)
         guard prefix.last == nil || prefix.last?.isWhitespace == true else { return nil }
         let line = String(prefix.reversed().prefix(while: { !$0.isNewline }).reversed())
         guard !line.contains(where: { "`{}_=<>/@\\".contains($0) }) else { return nil }

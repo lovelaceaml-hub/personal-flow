@@ -29,24 +29,64 @@ enum PhrasePredictions {
             }
     }
 
+    private struct Continuation {
+        let context: [String]
+        let suffix: String
+        let normalized: String
+    }
+
+    // Index the fixed catalog once by the previous word and next prefix.
+    private static let indexed: [String: [Continuation]] = {
+        var result: [String: [Continuation]] = [:]
+        for phrase in phrases {
+            let parts = words(phrase)
+            for start in 1..<parts.count {
+                let suffix = parts.dropFirst(start).joined(separator: " ")
+                guard suffix.contains(" ") else { continue }
+                let context = parts.prefix(start).map(key)
+                let entry = Continuation(context: context, suffix: suffix, normalized: key(suffix))
+                result[context.last!, default: []].append(entry)
+            }
+        }
+        return result
+    }()
+
+    static func prepare() { _ = indexed.count }
+
+    private static func contextWords(_ text: String) -> [String] {
+        let line = text.suffix(120).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
+        let tokens = words(String(line))
+        var result = [String]()
+        for token in tokens.reversed() {
+            guard token.allSatisfy({ $0.isLetter || $0 == "'" || $0 == "’" }) else { break }
+            result.append(key(token))
+            if result.count == 3 { break }
+        }
+        return result.reversed()
+    }
+
+    private static func matches(_ before: String, prefix: String?, phrases: Bool) -> [String] {
+        guard phrases else { return [] }
+        let context = contextWords(before)
+        guard let last = context.last, let entries = indexed[last] else { return [] }
+        let wanted = prefix.map(key)
+        var ranked: [(String, Int, Int)] = []
+        for (order, entry) in entries.enumerated() {
+            guard context.count >= entry.context.count,
+                  context.suffix(entry.context.count).elementsEqual(entry.context),
+                  wanted.map({ entry.normalized.hasPrefix($0) && entry.normalized != $0 }) ?? true
+            else { continue }
+            ranked.append((entry.suffix, entry.context.count, order))
+        }
+        ranked.sort { $0.1 == $1.1 ? $0.2 < $1.2 : $0.1 > $1.1 }
+        return ranked.prefix(3).map { $0.0 }
+    }
+
     /// Learned values are already ranked and filtered for the current context.
     static func continuations(before: String, learned: [String], phrases enabled: Bool = true) -> [String] {
         guard before.last == " " else { return [] }
-        var results = learned.prefix(3).filter { validSuffix($0, phrases: enabled) }
-        if enabled {
-            let line = before.suffix(120).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
-            let context = words(String(line)).map(key)
-            for phrase in self.phrases {
-                let parts = words(phrase)
-                for length in stride(from: min(context.count, parts.count - 1), through: 1, by: -1) {
-                    if Array(context.suffix(length)) == parts.prefix(length).map(key) {
-                        let suffix = parts.dropFirst(length).joined(separator: " ")
-                        if suffix.contains(" ") { results.append(suffix) }
-                        break
-                    }
-                }
-            }
-        }
+        let results = learned.prefix(3).filter { validSuffix($0, phrases: enabled) }
+            + matches(before, prefix: nil, phrases: enabled)
         var seen = Set<String>()
         return results.filter { seen.insert(key($0)).inserted }
     }
@@ -55,23 +95,9 @@ enum PhrasePredictions {
     static func completions(prefix: String, before: String, learned: [String],
                             phrases enabled: Bool = true) -> [String] {
         guard prefix.filter(\.isLetter).count >= 2, before.hasSuffix(prefix) else { return [] }
-        var results = learned.prefix(3).filter { validSuffix($0, phrases: enabled) && key($0).hasPrefix(key(prefix)) && key($0) != key(prefix) }
-        if enabled {
-            let line = before.dropLast(prefix.count).suffix(120)
-                .split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
-            let context = words(String(line)).map(key)
-            for phrase in self.phrases {
-                let parts = words(phrase)
-                let normalized = parts.map(key)
-                for length in stride(from: min(context.count, parts.count - 1), through: 1, by: -1) {
-                    guard Array(context.suffix(length)) == Array(normalized.prefix(length)),
-                          normalized[length].hasPrefix(key(prefix)) else { continue }
-                    let suffix = parts.dropFirst(length).joined(separator: " ")
-                    if suffix.contains(" ") { results.append(suffix) }
-                    break
-                }
-            }
-        }
+        let results = learned.prefix(3).filter {
+            validSuffix($0, phrases: enabled) && key($0).hasPrefix(key(prefix)) && key($0) != key(prefix)
+        } + matches(String(before.dropLast(prefix.count)), prefix: prefix, phrases: enabled)
         var seen = Set<String>()
         return results.filter { seen.insert(key($0)).inserted }.map { phrase in
             if prefix.count > 1 && prefix == prefix.uppercased() { return phrase.uppercased() }
