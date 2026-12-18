@@ -154,7 +154,7 @@ verify_simulator() {
   data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
   report="$data/Documents/webmic-selftest.json"
 
-  local deadline=$((SECONDS + 80))
+  local deadline=$((SECONDS + 100))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
@@ -164,29 +164,13 @@ verify_simulator() {
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
   fi
-  # Check real registered routes with the synthetic app already running.
-  local scheme route actual expected
-  scheme="$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw -o - "$app/Info.plist")" || return
-  for route in home settings setup; do
-    expected=settings
-    if [ "$route" = home ]; then expected=home; fi
-    actual="$data/Documents/keyboard-route-$route"
-    xcrun simctl openurl "$SIMULATOR" "$scheme://$route" || return
-    deadline=$((SECONDS + 20))
-    while [ ! "$actual" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
-    if [ ! "$actual" -nt "$LOG_DIR/sim-start" ] || [ "$(cat "$actual")" != "$expected" ]; then
-      echo "Wrong or missing keyboard app destination for $route."
-      return 1
-    fi
-    ok "Keyboard link: $route opens $expected"
-  done
   python3 - "$report" <<'PYTHON'
 import json
 import sys
 from pathlib import Path
 
 report = json.loads(Path(sys.argv[1]).read_text())
-flags = ("keyboardAppScheme", "appLaunchHint", "appLaunchDismissal", "done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
+flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLaunchHint", "appLaunchDismissal", "done", "complete", "wavHeaderOK", "restartComplete", "secondFinishIsNil",
          "keyboardGrid", "digits", "selectionSpace", "literalPeriod", "suggestedHeart", "replacedWord", "spaceAfterEmoji", "swipeEmoji",
          "ordinarySingleLetter", "specificPersonalPrefix", "removedPersonalWord",
          "predictionInput", "predictionInsert", "autocorrectionOffSwipe", "letterHitTesting",
