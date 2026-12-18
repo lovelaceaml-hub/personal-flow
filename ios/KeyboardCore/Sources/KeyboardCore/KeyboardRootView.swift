@@ -238,6 +238,7 @@ public struct KeyboardRootView: View {
             if !Task.isCancelled { emojiIndex = loaded }
         }
         .onDisappear {
+            dictation.appLaunch.reset()
             adaptation.endSession()
             editor.close()
             lastDictation = nil
@@ -578,14 +579,6 @@ public struct KeyboardRootView: View {
                     .font(.caption.weight(.medium))
                     .lineLimit(2)
                 Spacer()
-                if blocker == .notProvisioned {
-                    Link("Open App", destination: URL(string: "personalflow://setup")!)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.accentColor, in: Capsule())
-                        .foregroundStyle(.white)
-                }
             }
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1079,6 +1072,7 @@ public struct KeyboardRootView: View {
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        dictation.appLaunch.reset()
         forgetTap()
         typedSnippet = nil
         cancelPendingLift()
@@ -2048,6 +2042,7 @@ public struct KeyboardRootView: View {
     }
 
     private func clearUndo() {
+        dictation.appLaunch.reset()
         editor.close()
         editor.dismissUndo()
         lastDictation = nil

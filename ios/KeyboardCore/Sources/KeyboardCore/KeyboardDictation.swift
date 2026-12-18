@@ -43,7 +43,7 @@ public final class KeyboardDictation {
             case .appGroupUnavailable:
                 return "Shared storage unavailable"
             case .notProvisioned:
-                return "Open Personal Flow to finish setup (keys or QR)"
+                return "Tap the gear, then Open App to finish setup."
             }
         }
     }
@@ -51,6 +51,7 @@ public final class KeyboardDictation {
     private(set) var hostRevision = 0
     private(set) var hostTextRevision: Int?
     public func hostFieldDidChange(textRevision: Int? = nil) {
+        if appLaunch.hint != nil { appLaunch.reset() }
         hostTextRevision = textRevision
         hostRevision &+= 1
     }
@@ -66,7 +67,8 @@ public final class KeyboardDictation {
     var showsWordsAfterRecording: Bool { isMicrophoneReady && activeStreamer == nil }
     private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
 
-    private var hasFullAccess: Bool
+    let appLaunch = KeyboardAppLaunch()
+    private(set) var hasFullAccess: Bool
     private var appGroupProbe: AppGroup.Probe
     private let credentials: KeychainVault
     private var database: FlowDatabase?
@@ -278,6 +280,7 @@ public final class KeyboardDictation {
 
     /// A capture is discarded when the keyboard hides. Processing can finish in the background.
     public func keyboardDidHide() {
+        appLaunch.reset()
         if phase == .recording { cancelDictation() }
     }
 

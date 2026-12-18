@@ -1,5 +1,6 @@
 #if os(iOS)
 import ActivityKit
+import KeyboardCore
 import AVFoundation
 import Foundation
 import Network
@@ -182,7 +183,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     public func handleIncomingURL(_ url: URL) {
-        guard url.scheme == "personalflow" else { return }
+        guard url.scheme == KeyboardAppRoute.scheme else { return }
+        if let tab = AppTab.keyboardDestination(for: url) {
+            selectedTab = tab
+            return
+        }
         switch url.host {
         case "start-flow":
             Task { await startFlowSession() }
@@ -190,8 +195,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             stopFlowSession()
         case "quick-note":
             Task { await startInAppRecording(saveToNotes: true) }
-        case "settings", "setup":
-            selectedTab = .settings
         default:
             break
         }
@@ -679,4 +682,14 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 /// The app's tabs, so a URL can pick one.
 enum AppTab: Hashable, Sendable {
     case home, notes, history, library, settings
+
+    #if os(iOS)
+    static func keyboardDestination(for url: URL) -> AppTab? {
+        switch KeyboardAppRoute(url: url) {
+        case .home: return .home
+        case .settings, .setup: return .settings
+        case nil: return nil
+        }
+    }
+    #endif
 }
