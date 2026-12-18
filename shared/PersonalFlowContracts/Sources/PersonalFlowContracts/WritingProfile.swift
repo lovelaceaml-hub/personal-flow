@@ -17,9 +17,21 @@ public struct WritingProfile: Codable, Sendable, Equatable {
     public var strength: CleanupStrength
     public var structurePrompts: Bool
 
-    public init(strength: CleanupStrength = .legacy, structurePrompts: Bool = false) {
+    public var smartFormatting: Bool
+
+    private enum CodingKeys: String, CodingKey { case strength, structurePrompts, smartFormatting }
+
+    public init(strength: CleanupStrength = .legacy, structurePrompts: Bool = false, smartFormatting: Bool = true) {
         self.strength = strength
         self.structurePrompts = structurePrompts
+        self.smartFormatting = smartFormatting
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        strength = try values.decodeIfPresent(CleanupStrength.self, forKey: .strength) ?? .legacy
+        structurePrompts = try values.decodeIfPresent(Bool.self, forKey: .structurePrompts) ?? false
+        smartFormatting = try values.decodeIfPresent(Bool.self, forKey: .smartFormatting) ?? true
     }
 
     var prompt: String {

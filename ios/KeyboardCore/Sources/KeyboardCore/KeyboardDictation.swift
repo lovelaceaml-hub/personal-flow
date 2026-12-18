@@ -242,7 +242,7 @@ public final class KeyboardDictation {
 
     #if DEBUG
     enum TestAction: Equatable {
-        case typeExample(String), chooseExample(String), showTyping, showPrivacy
+        case learnLocalWords(Bool), typeExample(String), chooseExample(String), showTyping, showPrivacy
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou

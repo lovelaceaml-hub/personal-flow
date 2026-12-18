@@ -9,7 +9,7 @@ final class TypingSpelling {
     private var currentWord: String?
     private var guesses: [String]?
     private var completions: [String]?
-    private var assessment: (document: KeyboardDocument, context: String, protected: Set<String>, result: TapCorrection.Ranking?)?
+    private var assessment: (document: KeyboardDocument, context: String, level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
 
     func reset() {
         currentWord = nil
@@ -51,21 +51,21 @@ final class TypingSpelling {
     }
 
     func ranking(for word: String, before: String, document: KeyboardDocument,
-                 privateTyping: Bool, protected: Set<String>) -> TapCorrection.Ranking? {
+                 privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
         begin(word)
         guard word.count >= 3, !document.hasSelection else { return nil }
         let context = String(before.suffix(112))
         let personal: Set<String> = privateTyping ? [] : protected
         if let assessment, assessment.document.sameInsertionPoint(as: document),
-           assessment.context == context, assessment.protected == personal {
+           assessment.context == context, assessment.level == level, assessment.protected == personal {
             return assessment.result
         }
         let result = SentenceCorrection.ranked(for: word, before: context, after: document.after,
                                                 personalWords: personal)
             ?? TapCorrection.ranked(for: word, before: context, after: document.after,
                                     candidates: spellingGuesses(word),
-                                    personalWords: personal, isKnownWord: known)
-        assessment = (document, context, personal, result)
+                                    personalWords: personal, level: level, isKnownWord: known)
+        assessment = (document, context, level, personal, result)
         return result
     }
 }

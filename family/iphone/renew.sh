@@ -54,8 +54,9 @@ if [ -d "$PENDING" ] && [ -f "$STATUS_FILE" ] && python3 - "$STATUS_FILE" <<'PY'
 import json, os, sys
 from pathlib import Path
 old = json.loads(Path(sys.argv[1]).read_text())
-upgrade = old.get("device_id") and (old.get("version"), str(old.get("build"))) == ("3.0", "18")
-sys.exit(0 if upgrade and int(os.environ["TARGET_BUILD"]) > 18 else 1)
+previous = str(old.get("build", ""))
+upgrade = old.get("device_id") and previous.isdecimal() and int(previous) < int(os.environ["TARGET_BUILD"])
+sys.exit(0 if upgrade else 1)
 PY
 then
   UPGRADE=1
@@ -119,8 +120,10 @@ for device in eligible:
     if check.returncode:continue
     apps=json.loads(check.stdout).get("result",{}).get("apps",[])
     accepted = {(os.environ["TARGET_VERSION"], os.environ["TARGET_BUILD"])}
-    if preferred and (state.get("version"), str(state.get("build"))) == ("3.0", "18"):
-        accepted.add(("3.0", "18"))
+    if preferred:
+        previous = str(state.get("build", ""))
+        if previous.isdecimal() and int(previous) < int(os.environ["TARGET_BUILD"]):
+            accepted.add((state.get("version"), previous))
     if any(v.get("bundleIdentifier") == bundle and (v.get("version"), str(v.get("bundleVersion"))) in accepted
            for v in apps):
         matches.append(identifier)

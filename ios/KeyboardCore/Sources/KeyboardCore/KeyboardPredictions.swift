@@ -76,7 +76,7 @@ enum KeyboardPredictions {
     static func nextWords(before text: String, capitalized: Bool, locked: Bool,
                           corrections: [SwipeLearning.Record] = [],
                           phrases: Bool = false, enabled: Bool = true,
-                          contextualFallback: Bool = true) -> [String] {
+                          contextualFallback: Bool = true, learned: [String] = []) -> [String] {
         guard enabled else { return [] }
         guard text.isEmpty || text.last?.isWhitespace == true else { return [] }
         let tail = text.suffix(48)
@@ -112,6 +112,14 @@ enum KeyboardPredictions {
             let preferred = choices.remove(at: index)
             choices.insert(preferred, at: 0)
             break
+        }
+        if phrases || !learned.isEmpty {
+            let continuations = PhrasePredictions.continuations(before: text, learned: learned, phrases: phrases)
+            if let best = continuations.first {
+                // Retain the ordinary next word after a short prompt like “Thank”.
+                let position = words.count == 1 && learned.isEmpty ? min(1, choices.count) : 0
+                choices.insert(best, at: position)
+            }
         }
         if let phrase = TapCorrection.phraseCompletion(before: text, enabled: phrases) {
             let suffix = String(phrase.replacement.dropFirst(phrase.typed.count + 1))
@@ -182,15 +190,25 @@ enum KeyboardPredictions {
                                 vocabulary: [String], corrections: [SwipeLearning.Record],
                                 protected: Set<String>? = nil,
                                 correctionsForPrefix: () -> [String] = { [] },
-                                guesses: () -> [String], completions: () -> [String]) -> [String] {
+                                guesses: () -> [String], completions: () -> [String],
+                                learned: [String] = [], phrases: Bool = false) -> [String] {
         let local = matching(prefix, before: before, capitalized: capitalized,
                              vocabulary: vocabulary, corrections: corrections)
         let typedLetters = prefix.filter(\.isLetter).count
         guard typedLetters > 1 else { return Array(local.prefix(2)) }
 
-        if local.count >= 2 { return Array(local.prefix(2)) }
+        let continuations = (phrases || !learned.isEmpty)
+            ? PhrasePredictions.completions(prefix: prefix, before: before, learned: learned, phrases: phrases) : []
         let personalKeys = protected ?? Set(vocabulary.map { key($0) })
-        var seen = Set(local.map { key($0) })
+        let personalMatch = local.first { personalKeys.contains(key($0)) }
+        var rankedLocal = [String]()
+        if let personalMatch { rankedLocal.append(personalMatch) }
+        if let continuation = continuations.first, !rankedLocal.contains(continuation) {
+            rankedLocal.append(continuation)
+        }
+        for word in local where !rankedLocal.contains(word) { rankedLocal.append(word) }
+        if rankedLocal.count >= 2 { return Array(rankedLocal.prefix(2)) }
+        var seen = Set(rankedLocal.map { key($0) })
         seen.insert(key(prefix))
         let prior = String(before.dropLast(prefix.count)).suffix(48)
         let line = prior.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
@@ -218,7 +236,7 @@ enum KeyboardPredictions {
         let repairs = correctionsForPrefix().filter { seen.insert(key($0)).inserted }
         // A specific dictionary or phrase match owns a slot. Multiple plausible
         // spelling guesses must not crowd it out while the user is still typing.
-        let preferred = Array((local + repairs).prefix(2))
+        let preferred = Array((rankedLocal + repairs).prefix(2))
         if preferred.count >= 2 { return preferred }
         var result = Array((preferred + allowedSystemWords(guesses())).prefix(2))
         guard result.count < 2 else { return result }

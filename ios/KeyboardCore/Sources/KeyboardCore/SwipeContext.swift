@@ -5,7 +5,7 @@ import Foundation
 enum SwipeContext {
     typealias Candidate = SwipeDecoder.Candidate
 
-    private static let counts: [String: UInt16] = {
+    static let counts: [String: UInt16] = {
         guard let url = Bundle.module.url(forResource: "english-context", withExtension: "tsv"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
         var result: [String: UInt16] = [:]

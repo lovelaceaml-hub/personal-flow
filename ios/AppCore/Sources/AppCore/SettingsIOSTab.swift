@@ -167,6 +167,10 @@ private struct WritingSettingsView: View {
                         Text(strength.displayName).tag(strength)
                     }
                 }
+                Toggle("Smart formatting and lists", isOn: $profile.smartFormatting)
+                    .disabled(profile.strength == .verbatim)
+                Text("Say “new paragraph,” “bullet point” or “checklist item” to format dictation. Verbatim keeps the original text.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Toggle("Structure spoken prompts", isOn: $profile.structurePrompts)
                 Button("Save writing settings") {
                     do {

@@ -52,6 +52,9 @@ struct CorrectionUndo {
     /// Only automatic typed corrections supply a pair. Manual choices, dictation,
     /// Quick Text and swipes must never count as a rejected correction.
     var automaticPair: TapCorrection.Decision?
+    /// The separate arrow restores the original including its delimiter.
+    /// Backspace puts the user immediately after the original word.
+    var backspaceRestore: String?
     var previous: SwipeResult?
     var calibration: SwipeCalibration?
     var learning: SwipeLearning?
