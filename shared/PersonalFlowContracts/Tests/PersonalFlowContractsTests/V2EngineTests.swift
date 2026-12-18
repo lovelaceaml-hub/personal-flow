@@ -106,7 +106,10 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         try db.upsertHistory(HistoryItem(source: .macNote, state: .savedToNotes,
-                                        deliveredText: "one\ntwo\tthree", appName: "", durationMS: 15000))
+                                        deliveredText: "a separate note", durationMS: 40000))
+        #expect(db.computeStats().totalDictations == 0)
+        try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered,
+                                        deliveredText: "one\ntwo\tthree", appName: "Drafts", durationMS: 15000))
         try db.upsertHistory(HistoryItem(source: .iPhoneKeyboard, state: .delivered,
                                         appName: "Notes", durationMS: 45000, wordCount: 120))
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .failedRetryable, wordCount: 900))
@@ -115,7 +118,7 @@ struct V2EngineTests {
         #expect(stats.totalDictations == 2)
         #expect(stats.totalWords == 123)
         #expect(stats.averageWPM == 123)
-        #expect(stats.topApps.map { $0.name } == ["Mac Note", "Notes"])
+        #expect(stats.topApps.map { $0.name } == ["Drafts", "Notes"])
         #expect(stats.streakDays == 1)
     }
 
