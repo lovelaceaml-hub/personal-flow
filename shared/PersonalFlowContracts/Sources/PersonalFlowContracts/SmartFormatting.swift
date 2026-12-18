@@ -34,8 +34,8 @@ public enum SmartFormatting {
             replace(#"([.!?])[ \t]+(?=(?:on another note|moving on to|separately,|in summary,|as for the|next topic))"#, "$1\n\n")
         }
         // Skip common uses of the words as ordinary prose.
-        replace(#"(?i)(?:^|[ \t]+)(?:new paragraph|paragraph break)\b(?!\s+(?:of|for|in|about|is|are)\b)[,.]?[ \t]*"#, "\n\n")
-        replace(#"(?i)(?:^|[ \t]+)(?:new line|line break)\b(?!\s+(?:of|for|in|about|is|are)\b)[,.]?[ \t]*"#, "\n")
+        replace(#"(?i)(?:^|(?<!\ba)(?<!\bthe)[ \t]+)(?:new paragraph|paragraph break)\b(?!\s+of\b)[,.]?[ \t]*"#, "\n\n")
+        replace(#"(?i)(?:^|(?<!\ba)(?<!\bthe)[ \t]+)(?:new line|line break)\b(?!\s+of\b)[,.]?[ \t]*"#, "\n")
         if result != text { result = result.trimmingCharacters(in: .whitespacesAndNewlines) }
         func convertMarkers(_ pattern: String, marker: (Int) -> String) {
             let re = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
