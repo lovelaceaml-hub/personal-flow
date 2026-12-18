@@ -39,6 +39,20 @@ struct JoinedRepairTests {
         }
     }
 
+    @Test func everydayLongPhrasesAndMixedErrors() {
+        let cases = [
+            ("whatareyou", "what are you"), ("WhatDoYou", "What do you"),
+            ("thankyouverymuch", "thank you very much"), ("SeeYouSoon", "See you soon"),
+            ("imontheway", "I'm on the way"), ("whatelze", "what else"),
+            ("goodmorniing", "good morning"), ("woukd", "would")
+        ]
+        for (typed, expected) in cases {
+            let result = TapCorrection.decision(for: typed, before: typed, after: nil,
+                isKnownWord: { TypingLexicon.frequency($0) != nil })
+            #expect(result?.replacement == expected, "\(typed)")
+        }
+    }
+
     @Test func protectsIdentifiersAndPersonalWords() {
         for typed in ["myWhatElse", "www.whatelse", "user@whatelse", "what_else", "notebook"] {
             #expect(TapCorrection.decision(for: typed, before: typed, after: nil,

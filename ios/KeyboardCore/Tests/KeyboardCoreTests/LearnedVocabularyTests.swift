@@ -55,6 +55,18 @@ struct LearnedVocabularyTests {
         #expect(words.contains("notebook"))
     }
 
+    @Test func incrementalIndexReflectsRemovalAndNewPhrases() {
+        var words = LearnedVocabulary()
+        for _ in 0..<3 { _ = words.observe(["blue", "notebook"]) }
+        #expect(words.suggestions(before: "blue ", prefix: "", phrases: true).contains("notebook"))
+        words.forget("blue notebook")
+        #expect(words.suggestions(before: "blue ", prefix: "", phrases: true).isEmpty)
+        #expect(words.contains("notebook"))
+        for _ in 0..<3 { _ = words.observe(["green", "notebook"]) }
+        #expect(words.suggestions(before: "green ", prefix: "", phrases: true).contains("notebook"))
+        #expect(words.suggestions(before: "blue ", prefix: "", phrases: true).isEmpty)
+    }
+
     @Test func localRoundTripAndRemoval() throws {
         let suite = "test.learned-vocabulary." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: suite))

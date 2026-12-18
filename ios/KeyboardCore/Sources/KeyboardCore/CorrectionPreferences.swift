@@ -58,7 +58,7 @@ struct CorrectionPreferences {
     }
 
     func suppresses(typed: String, replacement: String) -> Bool {
-        guard let key = digest(typed: typed, replacement: replacement) else { return false }
+        guard !entries.isEmpty, let key = digest(typed: typed, replacement: replacement) else { return false }
         return entries.contains { $0.digest == key && $0.undos >= 2 }
     }
 

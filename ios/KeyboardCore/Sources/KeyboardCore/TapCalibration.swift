@@ -38,13 +38,15 @@ struct TapCalibration: Codable, Equatable, Sendable {
         }
     }
 
-    private static let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
+    private static let alphabetIndex: [String: Int] = Dictionary(
+        uniqueKeysWithValues: Array("abcdefghijklmnopqrstuvwxyz").enumerated().map { (String($0.element), $0.offset) }
+    )
     private var portrait = Array(repeating: Sample(), count: 26)
     private var landscape = Array(repeating: Sample(), count: 26)
 
     private static func index(_ letter: String) -> Int? {
-        guard let char = letter.lowercased().first, letter.count == 1 else { return nil }
-        return alphabet.firstIndex(of: char)
+        guard letter.utf8.count == 1 else { return nil }
+        return alphabetIndex[letter.lowercased()]
     }
 
     @discardableResult
