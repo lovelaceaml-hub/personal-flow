@@ -1,0 +1,61 @@
+import Testing
+@testable import KeyboardCore
+
+struct SentenceCorrectionTests {
+    @Test func completedPhrasesUseExactUndoSpan() {
+        let cases: [(String, [String], String, String, String)] = [
+            ("Your going to", ["Your", "going", "to"], " ", "Your going to", "You're going to"),
+            ("I hope your doing well", ["your", "doing", "well"], " ", "your doing well", "you're doing well"),
+            ("their going to", ["their", "going", "to"], " ", "their going to", "they're going to"),
+            ("there car is", ["there", "car", "is"], " ", "there car is", "their car is"),
+            ("Your the best", ["Your", "the", "best"], "!", "Your the best", "You're the best"),
+            ("its raining", ["its", "raining"], " ", "its raining", "it's raining"),
+            ("it's color is", ["it's", "color", "is"], " ", "it's color is", "its color is"),
+            ("you're own", ["you're", "own"], " ", "you're own", "your own"),
+            ("Your welcome", ["Your", "welcome"], ".", "Your welcome", "You're welcome")
+        ]
+        for (before, tokens, boundary, typed, replacement) in cases {
+            let result = SentenceCorrection.completed(tokens: tokens, before: before, after: nil,
+                                                      boundary: boundary, personalWords: [])
+            #expect(result?.typed == typed)
+            #expect(result?.replacement == replacement)
+        }
+    }
+
+    @Test func waitsForEvidenceAndProtectsAmbiguity() {
+        let cases: [(String, [String], String, String?)] = [
+            ("it's color coded", ["it's", "color", "coded"], " ", nil),
+            ("your welcome", ["your", "welcome"], " ", nil),
+            ("your right", ["your", "right"], " ", nil),
+            ("your right hand", ["your", "right", "hand"], " ", nil),
+            ("your welcome gift", ["your", "welcome", "gift"], ".", nil),
+            ("your running shoes", ["your", "running", "shoes"], " ", nil),
+            ("their running shoes", ["their", "running", "shoes"], " ", nil),
+            ("I appreciate your going to", ["your", "going", "to"], " ", nil),
+            ("I appreciate their going to", ["their", "going", "to"], " ", nil),
+            ("your going", ["your", "going"], " ", nil),
+            ("your going to", ["your", "going", "to"], " ", "word"),
+            ("your\ngoing to", ["your", "going", "to"], " ", nil),
+            ("your  going to", ["your", "going", "to"], " ", nil),
+            ("YOUR going to", ["YOUR", "going", "to"], " ", nil),
+            ("Your Going to", ["Your", "Going", "to"], " ", nil),
+            ("user@your going to", ["your", "going", "to"], " ", nil),
+            ("let x = your going to", ["your", "going", "to"], " ", nil),
+            ("your going to", ["your", "going", "to"], "/", nil)
+        ]
+        for (before, tokens, boundary, after) in cases {
+            #expect(SentenceCorrection.completed(tokens: tokens, before: before, after: after,
+                                                 boundary: boundary, personalWords: []) == nil)
+        }
+        #expect(SentenceCorrection.completed(tokens: ["your", "going", "to"], before: "your going to",
+                                             after: nil, boundary: " ", personalWords: ["your"]) == nil)
+    }
+
+    @Test func alternativesRemainOptional() {
+        let ranking = SentenceCorrection.ranked(for: "your", before: "your", after: nil, personalWords: [])
+        #expect(ranking?.words == ["you're"])
+        #expect(ranking?.confident == false)
+        #expect(SentenceCorrection.ranked(for: "your", before: "your", after: nil, personalWords: ["your"]) == nil)
+        #expect(SentenceCorrection.ranked(for: "your", before: "user@your", after: nil, personalWords: []) == nil)
+    }
+}

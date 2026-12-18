@@ -60,9 +60,11 @@ final class TypingSpelling {
            assessment.context == context, assessment.protected == personal {
             return assessment.result
         }
-        let result = TapCorrection.ranked(for: word, before: context, after: document.after,
-                                          candidates: spellingGuesses(word),
-                                          personalWords: personal, isKnownWord: known)
+        let result = SentenceCorrection.ranked(for: word, before: context, after: document.after,
+                                                personalWords: personal)
+            ?? TapCorrection.ranked(for: word, before: context, after: document.after,
+                                    candidates: spellingGuesses(word),
+                                    personalWords: personal, isKnownWord: known)
         assessment = (document, context, personal, result)
         return result
     }

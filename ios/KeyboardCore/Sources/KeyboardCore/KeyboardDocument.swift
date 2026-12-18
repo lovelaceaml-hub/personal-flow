@@ -43,12 +43,28 @@ struct KeyboardDocument: Equatable {
     }
 }
 
+/// Only adjacent, unchanged literal taps may authorize a sentence repair.
+/// Pasting the same words into a new field never carries this evidence over.
+struct TypedContext {
+    let words: [String]
+    let document: KeyboardDocument
+
+    init?(token: TypedToken, at current: KeyboardDocument, before: String?, revision: Int) {
+        guard token.matches(current, beforeCursor: before), token.literal.count <= 16,
+              token.literal.allSatisfy({ $0.isLetter || $0 == "'" || $0 == "’" }) else { return nil }
+        words = Array((token.preceding + [token.literal]).suffix(2))
+        document = current.afterInserting(" ", revision: revision)
+    }
+}
+
 /// A word produced only by taps in this field. Host revisions can change
 /// independently of the text and selection. Never use an earlier projection
 /// to authorize deletion. Only an exact live suffix and caret can do that.
 struct TypedToken {
     let literal: String
     let document: KeyboardDocument
+    let preceding: [String]
+    let evidence: [TapCalibration.Evidence]
     private let prior: KeyboardDocument?
     private let recordedAt: TimeInterval
 
@@ -63,21 +79,34 @@ struct TypedToken {
 
     static func recording(_ character: String, before: KeyboardDocument,
                           revision: Int, previous: TypedToken?,
+                          context: TypedContext? = nil, evidence: TapCalibration.Evidence? = nil,
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TypedToken? {
         guard character.count == 1, let key = character.first, !before.hasSelection else { return nil }
         let apostrophe = key == "'" || key == "’"
         guard key.isLetter || key.isNumber || apostrophe else { return nil }
         let start: KeyboardDocument
         let literal: String
+        let preceding: [String]
+        var samples = [TapCalibration.Evidence]()
         if let previous, previous.isCurrentOrPending(before, now: now), previous.literal.count < 80 {
             start = previous.document
             literal = previous.literal + character
+            preceding = previous.preceding
+            samples = previous.evidence
         } else if !apostrophe, before.before.last.map({ $0.isWhitespace || "([{\"“".contains($0) }) ?? true {
             start = before
             literal = character
+            if let context, context.document.sameInsertionPoint(as: before) {
+                preceding = context.words
+            } else {
+                preceding = []
+            }
         } else { return nil }
+        if let evidence, character.lowercased() == evidence.letter, literal.count <= 24 {
+            samples.append(evidence)
+        }
         return TypedToken(literal: literal, document: start.afterInserting(character, revision: revision),
-                          prior: start, recordedAt: now)
+                          preceding: preceding, evidence: samples, prior: start, recordedAt: now)
     }
 
     func removingLast(at current: KeyboardDocument, result: KeyboardDocument) -> TypedToken? {
@@ -86,7 +115,7 @@ struct TypedToken {
               result.before.hasSuffix(current.before.dropLast()),
               result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
         return TypedToken(literal: String(literal.dropLast()), document: result,
-                          prior: nil, recordedAt: ProcessInfo.processInfo.systemUptime)
+                          preceding: preceding, evidence: [], prior: nil, recordedAt: ProcessInfo.processInfo.systemUptime)
     }
 
     func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {

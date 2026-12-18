@@ -18,10 +18,40 @@ struct KeyboardEditReceipt {
     }
 }
 
+/// A sentence edit may include two untouched words needed to prove intent.
+/// Only its changed word participates in Undo learning.
+struct TypedCorrection {
+    let edit: TapCorrection.Decision
+    var pair: TapCorrection.Decision {
+        guard edit.typed.contains(" "), let a = edit.typed.split(separator: " ").first,
+              let b = edit.replacement.split(separator: " ").first else { return edit }
+        return .init(typed: String(a), replacement: String(b))
+    }
+
+    init?(token: TypedToken, before: String, after: String, boundary: String,
+          sentence: Bool, protected: Set<String>, preferences: CorrectionPreferences?,
+          ranking: @autoclosure () -> TapCorrection.Ranking?) {
+        guard before.hasSuffix(token.literal), after.first != boundary.first else { return nil }
+        if sentence, !token.preceding.isEmpty,
+           let contextual = SentenceCorrection.completed(tokens: token.preceding + [token.literal],
+               before: String(before.suffix(160)), after: after, boundary: boundary, personalWords: protected) {
+            edit = contextual
+        } else {
+            guard let result = ranking(), result.confident, let first = result.words.first else { return nil }
+            edit = .init(typed: token.literal, replacement: first)
+        }
+        if let preferences, !preferences.isEmpty,
+           preferences.suppresses(typed: pair.typed, replacement: pair.replacement) { return nil }
+    }
+}
+
 struct CorrectionUndo {
     var receipt: KeyboardEditReceipt
     let remove: String
     let restore: String
+    /// Only automatic typed corrections supply a pair. Manual choices, dictation,
+    /// Quick Text and swipes must never count as a rejected correction.
+    var automaticPair: TapCorrection.Decision?
     var previous: SwipeResult?
     var calibration: SwipeCalibration?
     var learning: SwipeLearning?

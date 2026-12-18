@@ -19,7 +19,8 @@ public enum KeyboardSelfTest {
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
                                                transport: OfflineTranscript())
         let defaults = UserDefaults.standard
-        let keys = [SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
+        let keys = [CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
+                    "personalizeTaps", "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
                     "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords"]
         let saved = keys.map { defaults.object(forKey: $0) }
         keys.forEach { defaults.removeObject(forKey: $0) }
@@ -560,6 +561,61 @@ public enum KeyboardSelfTest {
         input.testAction = .typeSpace
         checks["typedCallbacks"] = await waitFor { target.field.text == "can you " }
 
+        await freshField()
+        input.testAction = .typeExample("Your going to ")
+        checks["contextualCorrection"] = await waitFor { target.field.text == "You're going to " }
+        input.testAction = .undoCorrection
+        checks["contextualUndo"] = await waitFor { target.field.text == "Your going to " }
+        await freshField()
+        input.testAction = .typeExample("your welcome gift ")
+        checks["contextualAmbiguity"] = await waitFor { target.field.text == "your welcome gift " }
+        await freshField()
+        target.field.text = "your going "
+        target.documentRevision += 1
+        input.testAction = .typeExample("to ")
+        checks["contextualPasteSafe"] = await waitFor { target.field.text == "your going to " }
+
+        var undos = true
+        for _ in 0..<2 {
+            await freshField()
+            input.testAction = .typeExample("taht ")
+            let fixed = await waitFor { target.field.text == "that " }
+            input.testAction = .undoCorrection
+            let original = await waitFor { target.field.text == "taht " }
+            undos = undos && fixed && original
+        }
+        await freshField()
+        input.testAction = .typeExample("taht ")
+        let kept = await waitFor { target.field.text == "taht " }
+        checks["repeatedUndo"] = undos && kept && CorrectionPreferences.loadLocal().suppresses(
+            typed: "taht", replacement: "that")
+        await freshField()
+        input.testAction = .typeExample("taht")
+        _ = await waitFor { target.field.text == "taht" }
+        input.testAction = .chooseExample("that")
+        let accepted = await waitFor { target.field.text == "that " }
+        await freshField()
+        input.testAction = .typeExample("taht ")
+        let resumed = await waitFor { target.field.text == "that " }
+        checks["acceptedAgain"] = accepted && resumed
+
+        await freshField()
+        for letter in "hello" {
+            _ = replaySwipe(String(letter), in: host.view, offset: CGPoint(x: 0.16, y: 0))
+        }
+        input.testAction = .typeSpace
+        let typed = await waitFor { target.field.text?.lowercased() == "hello " }
+        checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
+        input.testAction = .showSettings
+        try? await Task.sleep(for: .milliseconds(240))
+        input.testAction = .showTyping
+        try? await Task.sleep(for: .milliseconds(240))
+        preview("typing")
+        input.testAction = .showPrivacy
+        try? await Task.sleep(for: .milliseconds(240))
+        preview("learning")
+        input.testAction = .closeSettings
+        try? await Task.sleep(for: .milliseconds(240))
         await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []

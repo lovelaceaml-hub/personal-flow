@@ -8,7 +8,10 @@ struct SwipeTouchSurface: UIViewRepresentable {
     let grid: KeyboardGrid
     let canTrack: () -> Bool
     let onStart: () -> KeyboardDocument?
-    let onTap: (String) -> Void
+    var swiping = true
+    var calibration: TapCalibration? = nil
+    var typingLayout: TapCalibration.Layout? = nil
+    let onTap: (String, TapCalibration.Evidence?) -> Void
     let onSwipe: ([CGPoint], KeyboardDocument) -> Void
 
     func makeUIView(context: Context) -> TouchView {
@@ -16,7 +19,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TouchView, context: Context) {
-        if view.surface?.grid.pitch != grid.pitch { view.resetTouches() }
+        if view.surface?.grid.pitch != grid.pitch || view.surface?.swiping != swiping { view.resetTouches() }
         view.surface = self
     }
 
@@ -88,7 +91,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 for sample in event?.coalescedTouches(for: touch) ?? [touch] {
                     touches[touch]?.advance(to: sample.location(in: self))
                 }
-                if let tracking = touches[touch], tracking.startedGliding {
+                if surface?.swiping == true, let tracking = touches[touch], tracking.startedGliding {
                     if pressed.path != nil { highlightTouches() }
                     drawTrail(tracking.points)
                 }
@@ -107,7 +110,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         func beginStroke(at point: CGPoint) -> SwipeStroke? {
             guard let surface, surface.canTrack(), let letter = letter(at: point),
-                  let hit = surface.grid.hitAreas[letter], let document = surface.onStart() else { return nil }
+                  let hit = surface.grid.hitAreas[surface.grid.letter(at: point) ?? letter], let document = surface.onStart() else { return nil }
             return SwipeStroke(letter: letter, document: document, start: point, hit: hit,
                                pitch: surface.grid.pitch, overlapped: !touches.isEmpty)
         }
@@ -115,11 +118,16 @@ struct SwipeTouchSurface: UIViewRepresentable {
         func finishStroke(_ tracking: SwipeStroke, at point: CGPoint) {
             if tracking.startedGliding {
                 fadeTrail()
-                if let surface, let path = tracking.pathForDecoding(in: surface.grid, lift: point) {
+                if let surface, surface.swiping, let path = tracking.pathForDecoding(in: surface.grid, lift: point) {
                     surface.onSwipe(path, tracking.document)
                 }
             } else if tracking.acceptsTap(at: point) {
-                surface?.onTap(tracking.letter)
+                if let surface {
+                    let evidence = surface.calibration == nil || tracking.overlapped ? nil :
+                        TapCalibration.evidence(letter: tracking.letter, point: tracking.points[0], grid: surface.grid,
+                                                layout: surface.typingLayout)
+                    surface.onTap(tracking.letter, evidence)
+                }
             }
         }
 
@@ -221,7 +229,8 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         private func letter(at point: CGPoint) -> String? {
-            surface?.grid.letter(at: point)
+            guard let surface else { return nil }
+            return surface.calibration?.letter(at: point, in: surface.grid, layout: surface.typingLayout) ?? surface.grid.letter(at: point)
         }
     }
 }
