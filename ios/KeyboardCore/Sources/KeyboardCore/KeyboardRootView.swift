@@ -238,6 +238,7 @@ public struct KeyboardRootView: View {
             if !Task.isCancelled { emojiIndex = loaded }
         }
         .onDisappear {
+            dictation.appLaunch.reset()
             adaptation.endSession()
             editor.close()
             lastDictation = nil
@@ -403,7 +404,9 @@ public struct KeyboardRootView: View {
     @ViewBuilder
     private var topFlowBar: some View {
         let matches = suggestedEmoji
-        if editor.busy && canUseSwipeResults {
+        if let hint = dictation.appLaunch.hint, canUseSwipeResults {
+            KeyboardLaunchHint(message: hint, dismiss: dictation.appLaunch.reset)
+        } else if editor.busy && canUseSwipeResults {
             HStack {
                 ProgressView().controlSize(.small)
                 Text("Editing…").font(.subheadline)
@@ -443,7 +446,7 @@ public struct KeyboardRootView: View {
             }
         } else if correctionUndo != nil, swipeResult?.showsChoices != true, canUseSwipeResults {
             HStack(spacing: 0) {
-                keyboardSettings
+                keyboardNavigation()
                 correctionButton
                 suggestionChips(limit: 2)
                 Spacer(minLength: 0)
@@ -537,7 +540,7 @@ public struct KeyboardRootView: View {
             messageActions
         } else if let document = emojiDocument, !matches.isEmpty {
             HStack(spacing: 0) {
-                keyboardSettings
+                keyboardNavigation()
                 suggestionChips(limit: 2)
                 if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
                 ForEach(matches.prefix(suggestions?.words.isEmpty == false ? 1 : 3)) { entry in
@@ -560,7 +563,7 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 4)
         } else if dictation.blocker != nil && editPlacement == .typing && canUseSwipeResults {
             HStack(spacing: 0) {
-                keyboardSettings
+                keyboardNavigation()
                 if suggestions?.words.isEmpty == false {
                     suggestionChips(limit: 2)
                     QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
@@ -571,6 +574,9 @@ public struct KeyboardRootView: View {
         } else if let blocker = dictation.blocker {
             HStack(spacing: 8) {
                 keyboardSettings
+                if blocker != .notProvisioned {
+                    KeyboardAppLink(destination: .home, dictation: dictation)
+                }
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.caption)
@@ -579,12 +585,7 @@ public struct KeyboardRootView: View {
                     .lineLimit(2)
                 Spacer()
                 if blocker == .notProvisioned {
-                    Link("Open App", destination: URL(string: "personalflow://setup")!)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.accentColor, in: Capsule())
-                        .foregroundStyle(.white)
+                    KeyboardAppLink(destination: .setup, dictation: dictation, showTitle: true)
                 }
             }
             .padding(.horizontal, 10)
@@ -592,7 +593,7 @@ public struct KeyboardRootView: View {
             .background(.ultraThinMaterial, in: Capsule())
         } else if let undo = dictation.lastInsertedUndoInfo {
             HStack(spacing: 0) {
-                keyboardSettings
+                keyboardNavigation()
                 QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
                 Spacer(minLength: 0)
                 if undo.rawText != undo.insertedText {
@@ -630,9 +631,9 @@ public struct KeyboardRootView: View {
             .background(.ultraThinMaterial, in: Capsule())
         } else {
             HStack(spacing: 0) {
-                keyboardSettings
+                keyboardNavigation(showTitle: editPlacement == .none)
                 if suggestions?.words.isEmpty == false {
-                    suggestionChips(limit: editPlacement == .typing ? 2 : 3)
+                    suggestionChips(limit: 2)
                 } else {
                     Spacer(minLength: 0)
                 }
@@ -647,7 +648,7 @@ public struct KeyboardRootView: View {
 
     private var messageActions: some View {
         HStack(spacing: 0) {
-            keyboardSettings
+            keyboardNavigation()
             QuickEditButtons(clean: cleanMessage, format: openRewrite)
             if dictation.blocker == nil { dictationButton }
         }
@@ -701,6 +702,14 @@ public struct KeyboardRootView: View {
 
     private var dictationTeal: Color { KeyboardPalette.teal }
     private var settingsAccent: Color { KeyboardPalette.accent(scheme) }
+
+    private func keyboardNavigation(showTitle: Bool = false) -> some View {
+        HStack(spacing: 0) {
+            keyboardSettings
+            KeyboardAppLink(destination: .home, dictation: dictation, showTitle: showTitle)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
 
     private var keyboardSettings: some View {
         Button {
@@ -1079,6 +1088,7 @@ public struct KeyboardRootView: View {
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        dictation.appLaunch.reset()
         forgetTap()
         typedSnippet = nil
         cancelPendingLift()
@@ -2048,6 +2058,7 @@ public struct KeyboardRootView: View {
     }
 
     private func clearUndo() {
+        dictation.appLaunch.reset()
         editor.close()
         editor.dismissUndo()
         lastDictation = nil

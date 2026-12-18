@@ -17,7 +17,9 @@ struct PersonalFlowApp: App {
         WindowGroup {
             #if DEBUG
             if WebMicSelfTest.isRequested {
-                Color.clear.task { await runRecorderSelfTest() }
+                Color.clear
+                    .task { await runRecorderSelfTest() }
+                    .onOpenURL(perform: WebMicSelfTest.recordKeyboardRoute)
             } else {
                 appContent
             }

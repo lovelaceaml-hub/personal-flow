@@ -88,6 +88,18 @@ public enum KeyboardSelfTest {
             let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
         }
+        let registration = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        let schemes = (registration ?? []).flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+        checks["keyboardAppScheme"] = schemes.contains(KeyboardAppRoute.scheme)
+        input.appLaunch.requested(fullAccess: true, delay: .milliseconds(10))
+        input.keyboardDidHide()
+        try? await Task.sleep(for: .milliseconds(60))
+        checks["appLaunchDismissal"] = input.appLaunch.hint == nil
+        input.appLaunch.requested(fullAccess: false, delay: .milliseconds(10))
+        checks["appLaunchHint"] = await waitFor { input.appLaunch.hint != nil }
+        preview("launch-help")
+        input.appLaunch.reset()
+        try? await Task.sleep(for: .milliseconds(120))
         preview("letters")
         // Mounted, synthetic selections use the same action methods as the visible buttons.
         func selectMessage(_ text: String) async {

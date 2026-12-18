@@ -14,6 +14,16 @@ public enum WebMicSelfTest {
         ProcessInfo.processInfo.arguments.contains("-pfWebMicSelfTest")
     }
 
+    /// The simulator requests the installed app's registered URLs. Exercise
+    /// the same router as production without opening a database or credential store.
+    public static func recordKeyboardRoute(_ url: URL) {
+        guard isRequested, let route = KeyboardAppRoute(url: url),
+              let tab = AppTab.keyboardDestination(for: url),
+              let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let title = tab == .home ? "home" : tab == .settings ? "settings" : "unexpected"
+        try? Data(title.utf8).write(to: docs.appendingPathComponent("keyboard-route-" + route.rawValue), options: .atomic)
+    }
+
     public static func run(in view: UIView) async {
         var out: [String: Any] = ["started": ISO8601DateFormatter().string(from: Date())]
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
