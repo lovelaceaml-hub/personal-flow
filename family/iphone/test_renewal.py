@@ -4,7 +4,7 @@ from pathlib import Path
 
 source = (Path(__file__).resolve().parent / 'renew.sh').read_text()
 selection = source.split('DEVICE_ID="$(python3 - ',1)[1].split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
-bundle = 'app.personalflow.pff13dffad81c8'
+bundle = 'app.personalflow.example'
 with tempfile.TemporaryDirectory() as tmp:
     home=Path(tmp)
     owner=home/'.personal-flow'
@@ -13,16 +13,16 @@ with tempfile.TemporaryDirectory() as tmp:
     stub=home/'xcrun'
     stub.write_text('#!/bin/sh\ncase " $* " in *" --device owner "*) exit 99;; esac\nprintf "%s" "$APPS"\n')
     stub.chmod(0o700)
-    def check(ids,expected,previous=None,mode='--force',version="18"):
+    def check(ids,expected,previous=None,mode='--force',version="24",marketing="3.1",receipt="18"):
         devices=[dict(identifier=i,hardwareProperties=dict(marketingName='iPhone',reality='physical'),
                       connectionProperties=dict(pairingState='paired',tunnelState='available')) for i in ids]
         dev=home/'devices.json'
         dev.write_text(json.dumps({'result':{'devices':devices}}))
         state=home/'status.json'
-        if previous:state.write_text(json.dumps({'device_id':previous}))
+        if previous:state.write_text(json.dumps({'device_id':previous,'build':receipt,'version':'3.0' if receipt=='18' else '3.1'}))
         else:state.unlink(missing_ok=True)
-        apps={'result':{'apps':[{'bundleIdentifier':bundle,'bundleVersion':version,'version':'3.0'}]}}
-        env=dict(os.environ,HOME=tmp,PATH=tmp+':'+os.environ['PATH'],APPS=json.dumps(apps))
+        apps={'result':{'apps':[{'bundleIdentifier':bundle,'bundleVersion':version,'version':marketing}]}}
+        env=dict(os.environ,TARGET_BUILD="24",TARGET_VERSION="3.1",TARGET_BUNDLE=bundle,HOME=tmp,PATH=tmp+':'+os.environ['PATH'],APPS=json.dumps(apps))
         run=subprocess.run([sys.executable,'-',str(dev),str(state),mode],env=env,input=selection,capture_output=True,text=True)
         if expected is None:assert run.returncode!=0 and not run.stdout
         else:assert run.returncode==0 and run.stdout.strip()==expected
@@ -33,4 +33,88 @@ with tempfile.TemporaryDirectory() as tmp:
     check(['other'],'',previous='family',mode='--auto')
     check(['family','other'],'family',previous='family',mode='--auto')
     check(['family'],'',previous='family',mode='--auto',version="19")
-print('Seven renewal selection cases passed.')
+    check(['family','owner'],'family',previous='family',mode='--auto',version="18",marketing="3.0")
+    check(['family'],'',version="18",marketing="3.0")
+    check(['family'],'',previous='family',version="18",marketing="3.0",receipt="24")
+    check(['family'],'',previous='family',mode='--auto',version="25",receipt="24")
+    check(['family'],'',previous='family',version="24",marketing="3.0")
+    check(['family'],'family',previous='family',mode='--auto',receipt="24")
+print('Thirteen renewal selection cases passed.')
+
+# Exercise the real install and receipt branches with temporary files and fake
+# tools. No signing identity, actual phone or system Keychain is used.
+import plistlib
+from datetime import datetime, timezone, timedelta
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    root = home / 'Source'
+    config = root / 'ios/Config'
+    config.mkdir(parents=True)
+    (config / 'Shared.xcconfig').write_text(
+        'PF_BUNDLE_ID_PREFIX = ' + bundle + '\nMARKETING_VERSION = 3.1\nCURRENT_PROJECT_VERSION = 24\n')
+    fixtures = home / 'Library/Application Support/Personal Flow Family Renewal'
+    app = fixtures / 'Pending-24/Personal Flow.app'
+    status = fixtures / 'iphone-signing-status.json'
+    expiry = (datetime.now(timezone.utc) + timedelta(days=5)).replace(microsecond=0)
+    original = {'version':'3.0','build':'18','device_id':'family',
+                'expires_at':expiry.strftime('%Y-%m-%dT%H:%M:%SZ')}
+    profile = {'ApplicationIdentifierPrefix':['TEST'], 'Entitlements':{},
+               'ExpirationDate':expiry.replace(tzinfo=None)}
+    (home / 'profile').write_bytes(plistlib.dumps(profile))
+    (home / 'entitlements').write_bytes(plistlib.dumps({}))
+    for label, suffix in [('App',''),('Keyboard','.keyboard'),('Widgets','.widgets')]:
+        path = app if not suffix else app / ('PlugIns/PersonalFlow'+label+'.appex')
+        path.mkdir(parents=True,exist_ok=True)
+        (path / 'Info.plist').write_bytes(plistlib.dumps({
+            'CFBundleIdentifier':bundle+suffix,'CFBundleVersion':'24','CFBundleShortVersionString':'3.1'}))
+        (config / (label+'.entitlements')).write_bytes(plistlib.dumps({}))
+    tool = root / 'family/iphone/renew.sh'
+    tool.parent.mkdir(parents=True)
+    tool.write_text(source)
+    for name, body in {
+        'xcodebuild':'exit 90', 'taskpolicy':'exit 90', 'osascript':'exit 90',
+        'security':'cat "$HOME/profile"',
+        'codesign':'if [ "$1" = "-d" ]; then cat "$HOME/entitlements"; fi',
+        'xcrun':'''exec python3 "$HOME/device.py" "$@"'''
+    }.items():
+        fake = home / name
+        fake.write_text('#!/bin/bash\nset -eu\n'+body+'\n')
+        fake.chmod(0o700)
+    (home/'device.py').write_text("""
+import json, os, sys
+from pathlib import Path
+args=sys.argv
+marker=Path.home()/'installed'
+if 'list' in args:
+    phones=[{'identifier':i,'hardwareProperties':{'marketingName':'iPhone'},
+             'connectionProperties':{'pairingState':'paired','tunnelState':'available'}} for i in ('other','family')]
+    data={'devices':phones}
+else:
+    if args[args.index('--device')+1]!='family':sys.exit(88)
+    if 'install' in args:
+        marker.touch()
+        sys.exit(0)
+    installed=marker.exists() and not os.environ.get('BAD_READBACK')
+    data={'apps':[{'bundleIdentifier':os.environ['TARGET_BUNDLE'],
+                   'bundleVersion':'24' if installed else '18','version':'3.1' if installed else '3.0'}]}
+out=json.dumps({'result':data})
+dest=args[args.index('--json-output')+1]
+if dest=='-':print(out)
+else:Path(dest).write_text(out)
+""")
+    env = dict(HOME=tmp, TMPDIR=tmp+'/', PF_SIGNER_LOCKED='1', PATH=tmp+':'+os.environ['PATH'])
+    status.write_text(json.dumps(original))
+    def simulate(**options):
+        return subprocess.run(['/bin/bash',str(tool),'--auto'],env={**env,**options},
+                              capture_output=True,text=True)
+    failed = simulate(BAD_READBACK='1')
+    assert failed.returncode != 0 and json.loads(status.read_text()) == original and app.exists()
+    assert (home/'installed').exists()
+    (home/'installed').unlink()
+    good = simulate()
+    assert good.returncode==0, good.stderr
+    receipt = json.loads(status.read_text())
+    assert receipt['build']=='24' and receipt['device_id']=='family' and not app.exists()
+    assert receipt['expires_at']==original['expires_at']
+    assert simulate().returncode==0 and json.loads(status.read_text())==receipt
+print('Staged update, failed readback, unchanged expiry and idempotence passed.')

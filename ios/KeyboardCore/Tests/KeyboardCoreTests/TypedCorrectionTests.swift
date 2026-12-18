@@ -13,9 +13,11 @@ struct TypedCorrectionTests {
         var live = doc(prefix)
         var token: TypedToken?
         for ch in word {
-            token = try #require(TypedToken.recording(String(ch), before: live, revision: live.revision + 1,
-                                                     previous: token, context: context))
-            live = try #require(token?.document)
+            let next = try #require(TypedToken.recording(String(ch), before: live,
+                                                        revision: live.revision + 1,
+                                                        previous: token, context: context))
+            token = next
+            live = next.document
         }
         return try #require(token)
     }
