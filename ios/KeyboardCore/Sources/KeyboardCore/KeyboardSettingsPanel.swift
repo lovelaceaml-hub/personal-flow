@@ -118,7 +118,9 @@ struct KeyboardSettingsPanel: View {
                 }
                 Spacer(minLength: 4)
                 if settingsPage == nil {
-                    KeyboardAppLink(destination: .settings, dictation: dictation)
+                    KeyboardAppLink(dictation: dictation)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                 }
                 Button {
                     close()

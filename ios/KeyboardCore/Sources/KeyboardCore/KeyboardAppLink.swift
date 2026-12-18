@@ -53,32 +53,29 @@ import SwiftUI
 /// Let SwiftUI deliver the user-initiated link directly to iOS. A custom
 /// OpenURLAction on the hosting controller would intercept this request.
 struct KeyboardAppLink: View {
-    let destination: KeyboardAppRoute
     let dictation: KeyboardDictation
-    var showTitle = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Link(destination: destination.url) {
-            HStack(spacing: 4) {
+        Link(destination: KeyboardAppRoute.home.url) {
+            HStack(spacing: 5) {
                 Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: showTitle ? 16 : 19, weight: .semibold))
-                if showTitle {
-                    Text("Open App")
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
+                    .font(.system(size: 16, weight: .semibold))
+                Text("Open App").font(.subheadline.weight(.semibold))
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .lineLimit(1)
             }
             .foregroundStyle(KeyboardPalette.accent(scheme))
-            .padding(.horizontal, showTitle ? 8 : 0)
-            .frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(KeyboardPalette.accent(scheme).opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(LaunchStyle(dictation: dictation))
-        .accessibilityLabel(destination == .home ? "Open Personal Flow" : "Open Personal Flow settings")
-        .accessibilityHint("Leaves your draft unchanged")
-        .accessibilityIdentifier("keyboard.open." + destination.rawValue)
+        .accessibilityLabel("Open App")
+        .accessibilityHint("Opens Personal Flow at Home without changing your draft")
+        .accessibilityIdentifier("keyboard.open.home")
     }
 
     private struct LaunchStyle: ButtonStyle {

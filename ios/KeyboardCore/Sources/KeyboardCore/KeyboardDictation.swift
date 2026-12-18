@@ -43,7 +43,7 @@ public final class KeyboardDictation {
             case .appGroupUnavailable:
                 return "Shared storage unavailable"
             case .notProvisioned:
-                return "Open Personal Flow to finish setup (keys or QR)"
+                return "Tap the gear, then Open App to finish setup."
             }
         }
     }

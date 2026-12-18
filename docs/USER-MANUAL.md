@@ -30,7 +30,7 @@ In **Settings → Swipe check** in the iPhone app, select a keyboard label and c
 
 The dashboard keeps up to 30 completed runs on this phone. It compares matched, changed, missing and extra words. Timing includes pauses between seeing the prompt and tapping Score. Turn on correction tracking before a run to count manual changes separately. Scoring keeps totals and timing, and discards typed samples when you leave. Use **Clear saved results** to remove saved scores.
 
-**Open App** is beside the gear on an empty keyboard. While typing or selecting a message, tap the same square-and-arrow icon. It requests the Home tab of the matching Personal Flow app. Inside the keyboard settings, the square-and-arrow link goes straight to the app’s Settings tab. These links carry no draft text and do not start recording. If iOS keeps the keyboard on screen, follow the hint or open Personal Flow from the Home Screen.
+To open Personal Flow from the keyboard, tap the **gear**, then **Open App** beside **Done**. If you’re in a settings category, tap the back arrow first. This opens Home without starting the microphone or sending any draft text. If iOS keeps the keyboard on screen, follow the hint or open Personal Flow from the Home Screen.
 
 The gear at the upper left opens **Keyboard settings**. The top row suggests words as you type. Try typing `Thank ` and tapping **you**, or `Let me ` and tapping **know**. Tap **Done** to leave settings. Tap **123** for numbers, **#+=** for symbols and **ABC** to return to letters. The wide blank key is the spacebar. The Return arrow changes to **Search**, **Send** or another action when the app requests it. The keyboard follows light and dark appearance.
 
