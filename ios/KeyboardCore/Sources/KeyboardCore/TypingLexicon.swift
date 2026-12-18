@@ -105,30 +105,34 @@ enum TypingLexicon {
         let frequencies = index.frequencies
         let alphabet = Array(UInt8(97)...UInt8(122)) + [39]
         var result = Set<String>()
-        func record(_ bytes: [UInt8]) {
-            let candidate = String(decoding: bytes, as: UTF8.self)
+        var edit = bytes
+        func record() {
+            let candidate = String(decoding: edit, as: UTF8.self)
             if candidate != word, frequencies[candidate] != nil { result.insert(candidate) }
         }
+        // Reuse one buffer for deletions, substitutions, transpositions and
+        // insertions. Restore it after each edit so candidates stay independent.
+        edit.reserveCapacity(bytes.count + 1)
         for i in bytes.indices {
-            var edit = bytes
             edit.remove(at: i)
-            record(edit)
+            record()
+            edit.insert(bytes[i], at: i)
             for letter in alphabet where letter != bytes[i] {
-                edit = bytes
                 edit[i] = letter
-                record(edit)
+                record()
             }
+            edit[i] = bytes[i]
             if i + 1 < bytes.count, bytes[i] != bytes[i + 1] {
-                edit = bytes
                 edit.swapAt(i, i + 1)
-                record(edit)
+                record()
+                edit.swapAt(i, i + 1)
             }
         }
         for i in 0...bytes.count {
             for letter in alphabet {
-                var edit = bytes
                 edit.insert(letter, at: i)
-                record(edit)
+                record()
+                edit.remove(at: i)
             }
         }
         return result.sorted()

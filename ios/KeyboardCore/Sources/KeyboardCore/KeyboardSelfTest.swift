@@ -89,6 +89,54 @@ public enum KeyboardSelfTest {
             try? image.pngData()?.write(to: docs.appendingPathComponent(name + ".png"), options: .atomic)
         }
         preview("letters")
+        // Mounted, synthetic selections use the same action methods as the visible buttons.
+        func selectMessage(_ text: String) async {
+            target.field.text = text
+            target.field.selectedRange = NSRange(location: 0, length: text.utf16.count)
+            target.documentRevision += 1
+            input.hostFieldDidChange()
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        let draft = "hello  team,we meet at 7:30 PM.please bring notes"
+        await selectMessage(draft)
+        preview("quick-edit")
+        input.testAction = .quickClean
+        checks["cleanSelection"] = await waitFor { target.field.text == "Hello team, we meet at 7:30 PM. Please bring notes" }
+        input.testAction = .undoMessage
+        checks["undoMessage"] = await waitFor { target.field.text == draft }
+        await selectMessage("Call Sam; Buy milk; Pack bags")
+        input.testAction = .openFormat
+        try? await Task.sleep(for: .milliseconds(200))
+        preview("format")
+        input.testAction = .chooseFormat(.numbered)
+        checks["formatSelection"] = await waitFor { target.field.text == "1. Call Sam\n2. Buy milk\n3. Pack bags" }
+        input.testAction = .undoMessage
+        _ = await waitFor { target.field.text == "Call Sam; Buy milk; Pack bags" }
+        let lengthy = String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside."
+        await selectMessage(lengthy)
+        input.testAction = .quickClean
+        try? await Task.sleep(for: .milliseconds(450))
+        let heldLong = target.field.text == lengthy
+        preview("edit-preview")
+        input.testAction = .applyPreview
+        let replacedLong = await waitFor { target.field.text == lengthy.replacingOccurrences(of: "Meet  ", with: "Meet ") }
+        checks["longEditPreview"] = heldLong && replacedLong
+        input.testAction = .clearTest
+        try? await Task.sleep(for: .milliseconds(100))
+        await selectMessage("Apples, pears, oranges")
+        input.testAction = .openFormat
+        try? await Task.sleep(for: .milliseconds(140))
+        await selectMessage("New selection")
+        input.testAction = .chooseFormat(.bullets)
+        try? await Task.sleep(for: .milliseconds(160))
+        checks["editChangeSafe"] = target.field.text == "New selection"
+        input.testAction = .closeEditor
+        try? await Task.sleep(for: .milliseconds(120))
+        target.field.text = ""
+        target.documentRevision += 1
+        input.testAction = .clearTest
+        try? await Task.sleep(for: .milliseconds(120))
+
         // Run through the real mounted suggestion bar, including the system
         // completion path, with a synthetic word in the profile database.
         var visibleWords = [String]()
@@ -653,6 +701,7 @@ public enum KeyboardSelfTest {
             input.testAction = .typeExample("blue notebook ")
             _ = await waitFor { target.field.text == "blue notebook " }
         }
+        input.adaptation.flush()
         checks["vocabularyLearning"] = optIn && LearnedVocabulary.loadLocal().contains("blue notebook")
         input.testAction = .learnLocalWords(false)
         try? await Task.sleep(for: .milliseconds(160))
@@ -743,6 +792,9 @@ public enum KeyboardSelfTest {
         let returnKeyLabel = "return"
         var canInsert: Bool { field.window != nil }
         var hasSelection: Bool { field.selectedRange.length > 0 }
+        var selectedText: String? {
+            hasSelection ? (field.text as NSString).substring(with: field.selectedRange) : nil
+        }
         var laggingBefore: String?
         var textBeforeCursor: String? {
             laggingBefore ?? (field.text as NSString).substring(to: field.selectedRange.location)

@@ -31,15 +31,29 @@ struct LearnedVocabulary {
     var entries: [String] {
         saved.values.sorted { $0.count == $1.count ? $0.order > $1.order : $0.count > $1.count }.map(\.text)
     }
+    private static func indexKeys(_ entry: String) -> [String] {
+        let words = entry.split(separator: " ")
+        var keys = [String]()
+        for i in words.indices {
+            keys.append(String(words[i...].joined(separator: " ").prefix(3)))
+            if i > 0 { keys.append("@" + words[..<i].joined(separator: " ")) }
+        }
+        return Array(Set(keys))
+    }
+
     private mutating func rebuildIndex() {
         indexed = [:]
-        for entry in entries {
-            let words = entry.split(separator: " ")
-            for i in words.indices {
-                let suffix = words[i...].joined(separator: " ")
-                let key = String(suffix.prefix(3))
-                indexed[key, default: []].append(entry)
-            }
+        for entry in saved.keys { insertIndex(entry) }
+    }
+
+    private mutating func insertIndex(_ entry: String) {
+        for key in Self.indexKeys(entry) { indexed[key, default: []].append(entry) }
+    }
+
+    private mutating func removeIndex(_ entry: String) {
+        for key in Self.indexKeys(entry) {
+            indexed[key]?.removeAll { $0 == entry }
+            if indexed[key]?.isEmpty == true { indexed.removeValue(forKey: key) }
         }
     }
     var isEmpty: Bool { saved.isEmpty && pending.isEmpty }
@@ -57,14 +71,16 @@ struct LearnedVocabulary {
                 changed = record(key) || changed
             }
         }
-        if changed { rebuildIndex() }
         return changed
     }
 
     private mutating func record(_ key: String) -> Bool {
         sequence = min(sequence + 1, 1_000_000_000)
         if var entry = saved[key] {
-            entry.count = min(100, entry.count + 1)
+            // Saturate counts and persist only meaningful ranking changes.
+            // The index contains membership, so count updates need no rebuild.
+            guard entry.count < 100 else { return false }
+            entry.count += 1
             entry.order = sequence
             saved[key] = entry
             return true
@@ -78,8 +94,10 @@ struct LearnedVocabulary {
         pending.removeValue(forKey: key)
         if saved.count >= 256, let oldest = saved.min(by: { $0.value.count == $1.value.count ? $0.value.order < $1.value.order : $0.value.count < $1.value.count })?.key {
             saved.removeValue(forKey: oldest)
+            removeIndex(oldest)
         }
         saved[key] = Entry(text: key, count: 3, order: sequence)
+        insertIndex(key)
         return true
     }
     /// Return complete replacements for the active prefix, or continuations at a space.
@@ -90,9 +108,20 @@ struct LearnedVocabulary {
         let line = tail.split(omittingEmptySubsequences: false, whereSeparator: { $0.isNewline || ".!?;:".contains($0) }).last ?? ""
         let prior = line.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         let context = p.isEmpty ? prior : Array(prior.dropLast(prior.last == p ? 1 : 0))
-        let matches = p.isEmpty ? entries : indexed[String(p.prefix(3))] ?? []
-        var candidates: [(text: String, specificity: Int, rank: Int)] = []
-        for (rank, entry) in matches.enumerated() {
+        let matches: [String]
+        if p.isEmpty {
+            // Only inspect phrases whose leading words match the recent context.
+            let keys = (1...max(1, min(2, context.count))).map {
+                "@" + context.suffix($0).joined(separator: " ")
+            }
+            matches = keys.flatMap { indexed[$0] ?? [] }
+        } else {
+            matches = indexed[String(p.prefix(3))] ?? []
+        }
+        var candidates: [(text: String, specificity: Int, count: Int, order: Int)] = []
+        var seenEntries = Set<String>()
+        for entry in matches where seenEntries.insert(entry).inserted {
+            guard let stats = saved[entry] else { continue }
             let words = entry.split(separator: " ").map(String.init)
             if !phrases && words.count != 1 { continue }
             for start in 0..<words.count {
@@ -103,10 +132,14 @@ struct LearnedVocabulary {
                 let suffix = words.dropFirst(start).joined(separator: " ")
                 guard suffix.hasPrefix(p), suffix != p else { continue }
                 let styled = prefix.first?.isUppercase == true ? suffix.prefix(1).uppercased() + suffix.dropFirst() : suffix
-                candidates.append((styled, preceding.count, rank))
+                candidates.append((styled, preceding.count, stats.count, stats.order))
             }
         }
-        candidates.sort { $0.specificity == $1.specificity ? $0.rank < $1.rank : $0.specificity > $1.specificity }
+        candidates.sort {
+            if $0.specificity != $1.specificity { return $0.specificity > $1.specificity }
+            if $0.count != $1.count { return $0.count > $1.count }
+            return $0.order == $1.order ? $0.text < $1.text : $0.order > $1.order
+        }
         var out = [String]()
         for candidate in candidates where !out.contains(candidate.text) {
             out.append(candidate.text)
@@ -118,7 +151,7 @@ struct LearnedVocabulary {
         guard let key = Self.phrase(entry.split(separator: " ").map(String.init)) else { return }
         saved.removeValue(forKey: key)
         pending.removeValue(forKey: key)
-        rebuildIndex()
+        removeIndex(key)
     }
     mutating func discardPending() { pending.removeAll(keepingCapacity: false) }
     mutating func clear() { self = Self() }

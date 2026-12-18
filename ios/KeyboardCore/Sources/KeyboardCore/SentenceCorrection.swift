@@ -11,10 +11,10 @@ enum SentenceCorrection {
     private static func key(_ s: String) -> String { TypingLexicon.normalized(s) }
 
     private static func safe(_ before: String, _ after: String?) -> Bool {
-        let line = before.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
+        let line = before.suffix(160).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
         guard !line.contains(where: { "`{}_=<>/\\@#".contains($0) }) else { return false }
         if let c = after?.first, c.isLetter || c.isNumber || "_@/".contains(c) { return false }
-        if after?.hasPrefix(".") == true, after?.dropFirst().first?.isLetter == true { return false }
+        if after?.hasPrefix(".") == true, after?.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return false }
         return true
     }
 

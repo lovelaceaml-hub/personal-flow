@@ -155,8 +155,40 @@ enum KeyboardPredictions {
         "z": ["zero", "zone"]
     ]
 
+    /// Built when the personal dictionary changes, then reused for each keystroke.
+    struct VocabularyIndex {
+        private var prefixes: [String: [String]] = [:]
+        let keys: Set<String>
+
+        init(_ vocabulary: [String]) {
+            keys = Set(vocabulary.map { TypingLexicon.normalized($0) })
+            for word in vocabulary {
+                guard word.split(separator: " ", omittingEmptySubsequences: false)
+                    .allSatisfy({ KeyboardPredictions.isWord(String($0)) }) else { continue }
+                let key = TypingLexicon.normalized(word)
+                for length in 2...max(2, min(24, key.count)) where length <= key.count {
+                    prefixes[String(key.prefix(length)), default: []].append(word)
+                }
+            }
+            for key in Array(prefixes.keys) {
+                prefixes[key]?.sort { $0.count < $1.count }
+            }
+        }
+
+        func match(_ prefix: String, excluding: Set<String>) -> String? {
+            let key = TypingLexicon.normalized(prefix)
+            guard key.count >= 2 else { return nil }
+            return prefixes[String(key.prefix(24))]?.first {
+                let candidate = TypingLexicon.normalized($0)
+                return candidate.hasPrefix(key) && candidate != key && !excluding.contains(candidate)
+                    && key.count >= KeyboardPredictions.personalMinimum(for: $0)
+            }
+        }
+    }
+
     static func matching(_ prefix: String, before: String, capitalized: Bool,
-                         vocabulary: [String] = [], corrections: [SwipeLearning.Record] = []) -> [String] {
+                         vocabulary: [String] = [], corrections: [SwipeLearning.Record] = [],
+                         index: VocabularyIndex? = nil) -> [String] {
         guard !prefix.isEmpty else { return [] }
         let typedLetters = prefix.filter(\.isLetter).count
         let prior = String(before.dropLast(prefix.count))
@@ -176,6 +208,10 @@ enum KeyboardPredictions {
 
         // Scan all available spellings before picking one. Favor the least text
         // left to complete and keep library order for equally close matches.
+        if let index {
+            let personal = index.match(lower, excluding: contextKeys)
+            return contextual + (personal.map { [$0] } ?? [])
+        }
         let personal = vocabulary.filter {
             let candidate = key($0)
             return candidate.hasPrefix(lower) && candidate != lower && !contextKeys.contains(candidate)
@@ -191,15 +227,16 @@ enum KeyboardPredictions {
                                 protected: Set<String>? = nil,
                                 correctionsForPrefix: () -> [String] = { [] },
                                 guesses: () -> [String], completions: () -> [String],
-                                learned: [String] = [], phrases: Bool = false) -> [String] {
+                                learned: [String] = [], phrases: Bool = false,
+                                index: VocabularyIndex? = nil) -> [String] {
         let local = matching(prefix, before: before, capitalized: capitalized,
-                             vocabulary: vocabulary, corrections: corrections)
+                             vocabulary: vocabulary, corrections: corrections, index: index)
         let typedLetters = prefix.filter(\.isLetter).count
         guard typedLetters > 1 else { return Array(local.prefix(2)) }
 
         let continuations = (phrases || !learned.isEmpty)
             ? PhrasePredictions.completions(prefix: prefix, before: before, learned: learned, phrases: phrases) : []
-        let personalKeys = protected ?? Set(vocabulary.map { key($0) })
+        let personalKeys = index?.keys ?? protected ?? Set(vocabulary.map { key($0) })
         let personalMatch = local.first { personalKeys.contains(key($0)) }
         var rankedLocal = [String]()
         if let personalMatch { rankedLocal.append(personalMatch) }
