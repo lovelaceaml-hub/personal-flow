@@ -65,21 +65,24 @@ struct TypedToken {
     let document: KeyboardDocument
     let preceding: [String]
     let evidence: [TapCalibration.Evidence]
+    let automaticInitial: Bool
     private let prior: KeyboardDocument?
+    private let older: KeyboardDocument?
     private let recordedAt: TimeInterval
 
     func isCurrentOrPending(_ live: KeyboardDocument,
                             now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         if document.sameInsertionPoint(as: live) { return true }
-        // A callback can expose the pre-insertion proxy for one frame.
+        // A callback can expose one of the last two pre-insertion states.
         return now >= recordedAt && now - recordedAt <= 0.12 &&
             live.revision >= document.revision && live.revision - document.revision <= 2 &&
-            prior?.sameInsertionPoint(as: live) == true
+            (prior?.sameInsertionPoint(as: live) == true || older?.sameInsertionPoint(as: live) == true)
     }
 
     static func recording(_ character: String, before: KeyboardDocument,
                           revision: Int, previous: TypedToken?,
                           context: TypedContext? = nil, evidence: TapCalibration.Evidence? = nil,
+                          automaticShift: Bool = false,
                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TypedToken? {
         guard character.count == 1, let key = character.first, !before.hasSelection else { return nil }
         let apostrophe = key == "'" || key == "’"
@@ -87,8 +90,21 @@ struct TypedToken {
         let start: KeyboardDocument
         let literal: String
         let preceding: [String]
+        var automaticInitial = automaticShift && key.isUppercase
+        var pendingPrior = before
+        var pendingOlder: KeyboardDocument?
+        var pendingSince = now
         var samples = [TapCalibration.Evidence]()
         if let previous, previous.isCurrentOrPending(before, now: now), previous.literal.count < 80 {
+            // Keep at most two outstanding insertions. A lagging proxy must
+            // never renew the deadline for the first unresolved tap.
+            if !previous.document.sameInsertionPoint(as: before) {
+                guard previous.prior?.sameInsertionPoint(as: before) == true else { return nil }
+                pendingPrior = previous.document
+                pendingOlder = previous.prior
+                pendingSince = previous.recordedAt
+            }
+            automaticInitial = previous.automaticInitial
             start = previous.document
             literal = previous.literal + character
             preceding = previous.preceding
@@ -106,7 +122,8 @@ struct TypedToken {
             samples.append(evidence)
         }
         return TypedToken(literal: literal, document: start.afterInserting(character, revision: revision),
-                          preceding: preceding, evidence: samples, prior: start, recordedAt: now)
+                          preceding: preceding, evidence: samples, automaticInitial: automaticInitial,
+                          prior: pendingPrior, older: pendingOlder, recordedAt: pendingSince)
     }
 
     func removingLast(at current: KeyboardDocument, result: KeyboardDocument) -> TypedToken? {
@@ -115,7 +132,9 @@ struct TypedToken {
               result.before.hasSuffix(current.before.dropLast()),
               result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
         return TypedToken(literal: String(literal.dropLast()), document: result,
-                          preceding: preceding, evidence: [], prior: nil, recordedAt: ProcessInfo.processInfo.systemUptime)
+                          preceding: preceding, evidence: [], automaticInitial: automaticInitial,
+                          prior: nil, older: nil,
+                          recordedAt: ProcessInfo.processInfo.systemUptime)
     }
 
     func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {

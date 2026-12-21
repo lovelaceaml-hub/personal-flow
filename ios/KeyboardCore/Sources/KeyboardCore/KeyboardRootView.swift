@@ -1263,7 +1263,7 @@ public struct KeyboardRootView: View {
             sentence: preferences.sentenceCorrections, protected: protected,
             preferences: learning ? adaptation.corrections : nil,
             ranking: spelling.ranking(for: word, before: before, document: current,
-                                       privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)
+                                       automaticInitial: token.automaticInitial, privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)
         ) : nil
         guard let choice else {
             if learningWords && [" ", ".", "!", "?", ","].contains(boundary) && current.after.isEmpty &&
@@ -1336,7 +1336,8 @@ public struct KeyboardRootView: View {
         if let wordDocument, let target {
             typedToken = TypedToken.recording(literal, before: wordDocument, revision: target.documentRevision,
                                               previous: prior, context: typedContext,
-                                              evidence: personalizingTaps ? evidence : nil)
+                                              evidence: personalizingTaps ? evidence : nil,
+                                              automaticShift: shiftIsAutomatic && shift == .oneShot)
         } else {
             typedToken = nil
         }
@@ -1667,6 +1668,7 @@ public struct KeyboardRootView: View {
             correctionsForPrefix: {
                 guard target.allowsSpellingCorrections, let before else { return [] }
                 return spelling.ranking(for: word, before: before, document: document,
+                                        automaticInitial: typedToken?.automaticInitial == true && typedToken?.literal == word,
                                         privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)?.words ?? []
             },
             guesses: { target.allowsSpellingCorrections ? spelling.spellingGuesses(word) : [] },
