@@ -13,12 +13,12 @@ struct SwipeStrokeTests {
         return KeyboardGrid(layout: layout, size: CGSize(width: width, height: height))
     }
 
-    private func stroke(_ letter: String, in grid: KeyboardGrid) throws -> SwipeStroke {
+    private func stroke(_ letter: String, in grid: KeyboardGrid, allowsGlide: Bool = true) throws -> SwipeStroke {
         let face = try #require(grid.letters[letter])
         let hit = try #require(grid.hitAreas[letter])
         return SwipeStroke(letter: letter, document: document,
                            start: CGPoint(x: face.midX, y: face.midY),
-                           hit: hit, pitch: grid.pitch, overlapped: false)
+                           hit: hit, pitch: grid.pitch, overlapped: false, allowsGlide: allowsGlide)
     }
 
     @Test("A 22 point slip inside G stays a tap")
@@ -60,6 +60,22 @@ struct SwipeStrokeTests {
             #expect(touch.startedGliding)
             touch.advance(to: start)
             #expect(!touch.acceptsTap(at: start))
+        }
+    }
+
+    @Test("Tap-only typing keeps a letter when the thumb drifts just outside its key")
+    func tapOnlyThumbDrift() throws {
+        for width: CGFloat in [300, 320, 390, 440, 852] {
+            let grid = grid(width)
+            let hit = try #require(grid.hitAreas["g"])
+            let start = CGPoint(x: hit.minX + 1, y: hit.midY)
+            let lift = CGPoint(x: hit.maxX + 3, y: hit.midY)
+            var touch = SwipeStroke(letter: "g", document: document, start: start,
+                                    hit: hit, pitch: grid.pitch, overlapped: false, allowsGlide: false)
+            touch.advance(to: lift)
+            #expect(touch.acceptsTap(at: lift))
+            #expect(touch.points == [start])
+            #expect(!touch.acceptsTap(at: CGPoint(x: hit.maxX + 12, y: hit.midY)))
         }
     }
 

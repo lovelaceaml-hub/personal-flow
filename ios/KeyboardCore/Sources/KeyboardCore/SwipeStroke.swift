@@ -8,22 +8,24 @@ struct SwipeStroke {
     let document: KeyboardDocument
     private let hit: CGRect
     private let pitch: CGSize
+    private let allowsGlide: Bool
     private(set) var points: [CGPoint]
     private(set) var startedGliding = false
     var overlapped: Bool
 
     init(letter: String, document: KeyboardDocument, start: CGPoint, hit: CGRect,
-         pitch: CGSize, overlapped: Bool) {
+         pitch: CGSize, overlapped: Bool, allowsGlide: Bool) {
         self.letter = letter
         self.document = document
         self.hit = hit
         self.pitch = pitch
+        self.allowsGlide = allowsGlide
         self.points = [start]
         self.overlapped = overlapped
     }
 
     mutating func advance(to point: CGPoint) {
-        guard !overlapped, let last = points.last,
+        guard allowsGlide, !overlapped, let last = points.last,
               hypot(last.x - point.x, last.y - point.y) >= 2 else { return }
         if !startedGliding && !hit.contains(point) {
             let start = points[0]

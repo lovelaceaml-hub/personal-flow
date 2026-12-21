@@ -11,7 +11,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
     var swiping = true
     var calibration: TapCalibration? = nil
     var typingLayout: TapCalibration.Layout? = nil
-    let onTap: (String, TapCalibration.Evidence?) -> Void
+    let onTap: (String, TapCalibration.Evidence?, KeyboardDocument) -> Void
     let onSwipe: ([CGPoint], KeyboardDocument) -> Void
 
     func makeUIView(context: Context) -> TouchView {
@@ -87,11 +87,12 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         override func touchesMoved(_ movedTouches: Set<UITouch>, with event: UIEvent?) {
+            guard surface?.swiping == true else { return }
             for touch in movedTouches {
                 for sample in event?.coalescedTouches(for: touch) ?? [touch] {
                     touches[touch]?.advance(to: sample.location(in: self))
                 }
-                if surface?.swiping == true, let tracking = touches[touch], tracking.startedGliding {
+                if let tracking = touches[touch], tracking.startedGliding {
                     if pressed.path != nil { highlightTouches() }
                     drawTrail(tracking.points)
                 }
@@ -112,7 +113,8 @@ struct SwipeTouchSurface: UIViewRepresentable {
             guard let surface, surface.canTrack(), let letter = letter(at: point),
                   let hit = surface.grid.hitAreas[surface.grid.letter(at: point) ?? letter], let document = surface.onStart() else { return nil }
             return SwipeStroke(letter: letter, document: document, start: point, hit: hit,
-                               pitch: surface.grid.pitch, overlapped: !touches.isEmpty)
+                               pitch: surface.grid.pitch, overlapped: !touches.isEmpty,
+                               allowsGlide: surface.swiping)
         }
 
         func finishStroke(_ tracking: SwipeStroke, at point: CGPoint) {
@@ -126,7 +128,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
                     let evidence = surface.calibration == nil || tracking.overlapped ? nil :
                         TapCalibration.evidence(letter: tracking.letter, point: tracking.points[0], grid: surface.grid,
                                                 layout: surface.typingLayout)
-                    surface.onTap(tracking.letter, evidence)
+                    surface.onTap(tracking.letter, evidence, tracking.document)
                 }
             }
         }

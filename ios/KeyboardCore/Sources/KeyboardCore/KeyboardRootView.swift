@@ -897,7 +897,9 @@ public struct KeyboardRootView: View {
                         return swipeStartDocument
                     }, swiping: preferences.swipeTypingEnabled, calibration: personalizingTaps ? adaptation.taps : nil,
                     typingLayout: sizeClass == .compact || geo.size.width > 600 ? .landscape : .portrait,
-                    onTap: { letter, evidence in
+                    onTap: { letter, evidence, source in
+                        guard let target, target.documentID == source.id,
+                              !target.hasSelection, canUseSwipeResults else { return }
                         tapCharacter(shift == .off ? letter : letter.uppercased(), evidence: evidence)
                     }, onSwipe: { points, document in
                         finishSwipe(points, grid: geometry, document: document)
