@@ -40,4 +40,18 @@ struct BoundarySearchTests {
         #expect(candidates("keyBOARDSwork").isEmpty)
         #expect(candidates("notebook").isEmpty)
     }
+
+    @Test func protectCompoundsWithIndependentlyCommonParts() {
+        for text in ["waterfall", "housework", "birthplace", "motherboard", "newsstand",
+                     "watchtower", "clubhouse", "timetable"] {
+            for level in CorrectionLevel.allCases {
+                #expect(candidates(text, level: level).first?.certain != true, "\(text)")
+            }
+        }
+        #expect(candidates("worktoday").first?.text == "work today")
+        #expect(candidates("worktoday").contains { $0.text == "work to day" } == false)
+        #expect(candidates("keyboardswork", level: .conservative).first?.certain == false)
+        #expect(candidates("keyboardswork", level: .balanced).first?.certain == true)
+        #expect(candidates("keyboardswork", level: .aggressive).first?.certain == true)
+    }
 }

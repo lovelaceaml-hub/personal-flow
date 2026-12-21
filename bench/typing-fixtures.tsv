@@ -63,3 +63,17 @@ valid-protected	tap	dashboard	dashboard	keep	dashboard
 valid-protected	tap	afternoon	afternoon	keep	afternoon
 valid-protected	tap	comeback	comeback	keep	comeback
 valid-protected	tap	meanwhile	meanwhile	keep	meanwhile
+compound-safety	tap	rainwater	rainwater	keep	rainwater
+compound-safety	tap	waterfall	waterfall	keep	waterfall
+compound-safety	tap	housework	housework	keep	housework
+compound-safety	tap	birthplace	birthplace	keep	birthplace
+compound-safety	tap	motherboard	motherboard	keep	motherboard
+compound-safety	tap	shorthand	shorthand	keep	shorthand
+compound-safety	tap	timetable	timetable	keep	timetable
+compound-safety	tap	newsstand	newsstand	keep	newsstand
+compound-safety	tap	turntable	turntable	keep	turntable
+compound-safety	tap	watchtower	watchtower	keep	watchtower
+compound-safety	tap	clubhouse	clubhouse	keep	clubhouse
+boundaries	tap	worktoday	work today	suggest	worktoday
+boundaries	tap	getready	get ready	suggest	getready
+boundaries	tap	anotherday	another day	suggest	anotherday
