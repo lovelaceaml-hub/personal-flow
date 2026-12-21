@@ -26,7 +26,7 @@ On the Mac, open the Hub. On iPhone, open the companion app. Choose **Settings �
 
 ## iPhone Controls
 
-Open **Settings → Swipe check** to compare tap typing and swipes. Choose the label for Personal Flow, Apple, Gboard or SwiftKey, then use the globe to switch to the actual keyboard. A label only identifies a run. The app does not install, switch or detect other keyboards.
+Open **Settings → Keyboard Setup & Practice → Typing & Swipe Check** to compare tap typing and swipes. Choose the label for Personal Flow, Apple, Gboard or SwiftKey, then use the globe to switch to the actual keyboard. A label only identifies a run. The app does not install, switch or detect other keyboards.
 
 - **Tap checks** use the same short inputs for every keyboard. Type the mistakes exactly, press Space after the last word, and score before editing. Test missing spaces, nearby letters and protected text separately. The protected test checks case and punctuation.
 - **Swipe checks** include an eight-word check and a longer run. Swipe each word, then lift your thumb. The short check repeats “Hello world good morning” twice. The longer run finishes the sentence that takes you past 100 expected words.

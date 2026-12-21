@@ -104,7 +104,18 @@ enum JoinedWords {
     private static let connectors: Set<String> = [
         "a", "i", "the", "on", "at", "in", "to", "for", "of", "with", "your", "my",
         "our", "this", "that", "after", "before", "and", "is", "are", "it", "we",
-        "you", "by", "from", "me", "us"
+        "you", "by", "from", "me", "us", "go", "up"
+    ]
+
+    // A dictionary containing both halves is insufficient evidence to
+    // automatically break up an unfamiliar noun such as "waterfall".
+    private static let timeWords: Set<String> = [
+        "today", "tomorrow", "tonight", "yesterday", "early", "later", "soon", "now",
+        "morning", "afternoon", "evening", "noon", "week", "month", "year"
+    ]
+    private static let requestWords: Set<String> = [
+        "call", "meet", "send", "get", "read", "check", "give", "find", "bring",
+        "please", "leave", "need", "want", "talk", "see", "have", "let", "take"
     ]
 
     static func hasExplicitSpacing(_ word: String) -> Bool { certain[word] != nil }
@@ -142,6 +153,16 @@ enum JoinedWords {
         }
         guard internalCaps.count <= 2 else { return [] }
         let n = bytes.count
+        // Common missing apostrophes can coincide with a missed boundary.
+        // The next word must fit the contraction; an arbitrary "im" prefix
+        // in a name or unfamiliar word is insufficient.
+        if internalCaps.isEmpty, !upper, source.hasPrefix("im") {
+            let rest = String(source.dropFirst(2))
+            if ["ready", "here", "home", "sorry", "late", "back", "free", "busy", "waiting",
+                "working", "coming", "leaving", "trying", "available"].contains(rest) {
+                return [Result(text: "I'm " + rest, certain: level != .conservative)]
+            }
+        }
         let previous = prefix.split(whereSeparator: \.isWhitespace).last.map { $0.lowercased() }
         let following = after?.split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() }
         struct Option {
@@ -168,26 +189,38 @@ enum JoinedWords {
             // When a pair is missing, use its individual frequencies with a
             // penalty for extra boundaries. Avoid guessing from initials.
             let hasConnector = parts.contains(where: connectors.contains)
+            let leading = parts[0], trailing = parts[parts.count - 1]
+            let request = requestWords.contains(leading) || trailing == "please"
+            let temporal = timeWords.contains(trailing)
+            let pluralVerb = leading.hasSuffix("s") && !leading.hasSuffix("ss") &&
+                ["work", "look", "need", "make", "seem", "have", "want", "sound"].contains(trailing)
+            // Prefer a known longer unit over an unsupported third boundary.
+            if parts.count == 3 && !observed &&
+                (frequency(leading + parts[1]) > 0 || frequency(parts[1] + trailing) > 0) { return }
             let substantial = parts.filter { $0.count >= 4 }.count
             let lexical = n >= 6 && minimum >= 4.0 &&
                 parts.allSatisfy { $0.count >= 3 || connectors.contains($0) } &&
-                (substantial >= 2 || (hasConnector && substantial >= 1))
+                substantial >= 1
             guard observed || lexical else { return }
-            if edited && ((!lexical && !observed) || parts.contains(where: { $0.count == 1 })) { return }
+            // Inferring an isolated letter without its adjacent phrase turns
+            // ordinary repeated-key errors into spurious three-word phrases.
+            if parts.contains(where: { $0.count == 1 }) && (edited || !observed) { return }
             let pairSupport = counts.reduce(0.0) { $0 + log1p(Double($1)) } / Double(counts.count)
             let left = previous.map { SwipeContext.count($0 + " " + parts[0]) } ?? 0
             let right = following.map { SwipeContext.count(parts.last! + " " + $0) } ?? 0
             let edge = min(0.9, log1p(Double(left + right)) * 0.16)
             let mean = frequencies.reduce(0, +) / Double(parts.count)
-            let score = pairSupport + mean * 0.45 + edge + (hasConnector ? 0.35 : 0)
+            let cue = hasConnector || request || temporal || pluralVerb
+            let score = pairSupport + mean * 0.45 + edge + (cue ? 0.45 : 0)
                 - Double(parts.count - 2) * 0.85 - (edited ? 1.0 : 0)
             let longParts = substantial >= 2 && n >= 9 && minimum >= 4.5
-            let canInfer = lexical && !edited && (longParts || (hasConnector && n >= 8 && mean >= 5.1))
+            let supported = longParts || (hasConnector && n >= 8 && mean >= 5.1)
+            let canInfer = lexical && cue && !edited && supported
             let infer: Bool
             switch level {
             case .conservative: infer = false
             case .balanced: infer = canInfer
-            case .aggressive: infer = lexical && minimum >= 4.3 && (!edited || longParts)
+            case .aggressive: infer = lexical && cue && (canInfer || (minimum >= 4.3 && (!edited || longParts)))
             }
             let certain = (weakest >= level.splitMinimum && (!edited || level != .conservative)) || infer
             let text = parts.map { $0 == "i" ? "I" : $0 }.joined(separator: " ")
@@ -219,7 +252,7 @@ enum JoinedWords {
                 return [supported]
             }
             // Leave ambiguous short spellings to the single-word search.
-            guard (8...20).contains(n) else { return [] }
+            guard (6...20).contains(n) else { return [] }
             var cache = [String: [String]]()
             func bridge(_ i: Int, _ j: Int, left: [String], right: [String]) {
                 guard (3...13).contains(j - i), left.count + right.count <= 2 else { return }
@@ -227,7 +260,8 @@ enum JoinedWords {
                 if cache[gap] == nil {
                     guard cache.count < 8 else { return }
                     cache[gap] = TypingLexicon.nearby(gap).filter {
-                        $0.count >= 3 && frequency($0) >= 4.0
+                        let repeatAtEnd = $0.count == 2 && gap == $0 + $0.suffix(1)
+                        return ($0.count >= 3 || repeatAtEnd) && frequency($0) >= 4.0
                     }
                 }
                 for word in cache[gap] ?? [] { add(left + [word] + right, edited: true) }
@@ -239,11 +273,11 @@ enum JoinedWords {
                 bridge(0, b.start, left: [], right: [b.word])
             }
             if n >= 9 {
-                for a in starts where a.end >= 2 {
+                for a in starts.reversed() where a.end >= 2 {
                     for b in ends where b.start > a.end && n - b.start >= 2 {
                         bridge(a.end, b.start, left: [a.word], right: [b.word])
                     }
-                    for end in (a.end + 1)..<n where end + 3 <= n {
+                    for end in ((a.end + 1)..<n).reversed() where end + 3 <= n {
                         let second = part(a.end, end)
                         if frequency(second) >= 4 { bridge(end, n, left: [a.word, second], right: []) }
                     }

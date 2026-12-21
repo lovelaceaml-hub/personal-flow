@@ -298,7 +298,7 @@ private struct KeyboardSetupView: View {
                 NavigationLink {
                     SwipePracticeView()
                 } label: {
-                    Label("Swipe Check", systemImage: "hand.draw")
+                    Label("Typing & Swipe Check", systemImage: "hand.draw")
                 }
             } header: {
                 Text("Practice")

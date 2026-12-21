@@ -307,7 +307,7 @@ struct SwipePracticeView: View {
 
             if !history.runs.isEmpty { dashboardSection }
         }
-        .navigationTitle("Swipe check")
+        .navigationTitle("Typing & Swipe Check")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !isPreview { editing = run != nil && run?.currentResult == nil } }
         .onDisappear {
