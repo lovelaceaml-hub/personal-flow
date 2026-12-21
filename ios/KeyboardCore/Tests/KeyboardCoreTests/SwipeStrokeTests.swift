@@ -79,6 +79,21 @@ struct SwipeStrokeTests {
         }
     }
 
+    @Test("A lift within tap tolerance keeps the letter even when swipe is enabled")
+    func swipeEnabledThumbDrift() throws {
+        for width: CGFloat in [300, 320, 390, 440, 852] {
+            let grid = grid(width)
+            let hit = try #require(grid.hitAreas["g"])
+            let start = CGPoint(x: hit.minX + 1, y: hit.midY)
+            let lift = CGPoint(x: hit.maxX + 3, y: hit.midY)
+            var touch = SwipeStroke(letter: "g", document: document, start: start,
+                                    hit: hit, pitch: grid.pitch, overlapped: false, allowsGlide: true)
+            touch.advance(to: lift)
+            #expect(touch.acceptsTap(at: lift))
+            #expect(!touch.startedGliding)
+        }
+    }
+
     @Test("Overlapping thumbs cannot start a swipe or type a far-away key")
     func overlapping() throws {
         var touch = try stroke("a", in: grid(440))

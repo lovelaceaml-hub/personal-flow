@@ -2,7 +2,7 @@
 
 ## Typing
 
-The first change addresses a dropped input path in the iPhone keyboard. Tap personalization uses the same touch surface as swipe typing. The old surface could classify movement as a swipe even with swipe typing disabled. At lift, the swipe was discarded and the letter disappeared. The updated surface keeps tap-only input on the tap path, skips gathering swipe samples in that mode, and still cancels a lift well outside the key. A held key also checks the destination field when it is released so a change of focus cannot send the key to another field.
+The first change addresses a dropped input path in the iPhone keyboard. Tap personalization uses the same touch surface as swipe typing. The old surface could classify movement as a swipe even with swipe typing disabled. At lift, the swipe was discarded and the letter disappeared. The updated surface keeps tap-only input on the tap path, skips gathering swipe samples in that mode, and still cancels a lift well outside the key. With swipe enabled, small slips within the same tap tolerance also stay taps. A held key also checks the destination field when it is released so a change of focus cannot send the key to another field.
 
 The approved key layout and editing controls are the comparison baseline. The regression fixture uses fictional input and measures a small thumb drift across five key widths. Existing swipe fixtures cover short gestures, overlapping fingers, outer keys, and deliberate cancellation.
 
