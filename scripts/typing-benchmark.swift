@@ -27,24 +27,29 @@ let vocabulary = Array(
   print(
     kind, mutations.count, success, optional, uncertain, wrong.count, "mismatches", wrong.prefix(4))
 }
-for kind in ["swaps", "missing", "extra", "neighbor"] {
+func neighbor(of letter: Character) -> Character {
+  for row in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
+    let chars = Array(row)
+    if let k = chars.firstIndex(of: letter) {
+      return chars[k == chars.count - 1 ? k - 1 : k + 1]
+    }
+  }
+  return letter
+}
+
+for kind in ["swaps", "missing", "extra", "neighbor", "repeat+neighbor", "repeat+swap", "double neighbor"] {
   var pairs = [(String, String)]()
   for (n, word) in vocabulary.enumerated() {
     var t = Array(word)
     let i = 1 + n % (t.count - 2)
     switch kind {
-    case "swaps": t.swapAt(i, i + 1)
+    case "swaps", "repeat+swap": t.swapAt(i, i + 1)
     case "missing": t.remove(at: i)
     case "extra": t.insert(Array("rsdntloae")[n % 9], at: i)
-    default:
-      for row in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {
-        let chars = Array(row)
-        if let k = chars.firstIndex(of: t[i]) {
-          t[i] = chars[k == chars.count - 1 ? k - 1 : k + 1]
-          break
-        }
-      }
+    default: t[i] = neighbor(of: t[i])
     }
+    if kind.hasPrefix("repeat+") { t.insert(t[0], at: 0) }
+    if kind == "double neighbor" { t[0] = neighbor(of: t[0]) }
     let s = String(t)
     if s != word && !known(s) { pairs.append((s, word)) }
   }
@@ -83,6 +88,7 @@ let prompts = [
   "go home ", "great wo", "inside ", "please ca", "a", "the nex", "harbor ",
 ]
 let typos = [
+  "ssyill", "rrwally", "doubpe", "pplrase", "tommorow", "styill", "Ssyill", "wprkingg",
   "Whatelse", "goodmornign", "ovbiously", "messge", "adres", "defintely", "wrold", "pleaze",
   "letmeknow", "better", "vocabulary", "obvious", "wrld", "reducndancy", "teh", "friemd",
 ]

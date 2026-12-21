@@ -18,6 +18,7 @@ enum TypingLexicon {
         let words: [String]
         let tree: [Int]
         let base: Int
+        let ends: WordEnds
 
         init() {
             var frequencies: [String: Double] = [:]
@@ -29,10 +30,11 @@ enum TypingLexicon {
             for word in ["redundancy", "enhancing", "misspelled", "typo", "typos", "obviously", "receiving",
                          "swiped", "swiping", "keyboards", "emoji", "emojis", "dictation",
                          "dictating", "correcting", "autocorrect", "reminders", "shortcut",
-                         "shortcuts", "voicemail", "imessage", "macbook", "airtags"] {
+                         "shortcuts", "voicemail", "imessage", "macbook", "airtags", "dimmer"] {
                 if frequencies[word] == nil { frequencies[word] = 4.6 }
             }
             self.frequencies = frequencies
+            self.ends = WordEnds(frequencies.keys)
             let words = frequencies.keys.sorted()
             self.words = words
             var base = 1
@@ -80,6 +82,30 @@ enum TypingLexicon {
                 hi /= 2
             }
             return result
+        }
+    }
+
+    /// Check a word's first and last three letters before allocating a String.
+    /// Two bits per three-letter combination, independent of lexicon size.
+    private struct WordEnds: Sendable {
+        private var flags = [UInt8](repeating: 0, count: 26 * 26 * 26)
+
+        init(_ words: Dictionary<String, Double>.Keys) {
+            for word in words {
+                let bytes = Array(word.utf8)
+                guard bytes.count >= 6, bytes.allSatisfy({ (97...122).contains($0) }) else { continue }
+                flags[key(bytes, 0)] |= 1
+                flags[key(bytes, bytes.count - 3)] |= 2
+            }
+        }
+
+        private func key(_ letters: [UInt8], _ i: Int) -> Int {
+            (Int(letters[i] - 97) * 26 + Int(letters[i+1] - 97)) * 26 + Int(letters[i+2] - 97)
+        }
+
+        /// Only called for a lowercase ASCII letter buffer of length six or more.
+        func allows(_ letters: [UInt8]) -> Bool {
+            flags[key(letters, 0)] & 1 != 0 && flags[key(letters, letters.count - 3)] & 2 != 0
         }
     }
 
@@ -136,6 +162,48 @@ enum TypingLexicon {
             }
         }
         return result.sorted()
+    }
+
+    /// Search two independent, physical typing slips without expanding every
+    /// possible pair of alphabet edits or building a second dictionary index.
+    static func combinedSlips(_ source: String, neighbors: [UInt8: [UInt8]]) -> Set<String> {
+        let bytes = Array(source.utf8)
+        guard (6...14).contains(bytes.count), bytes.allSatisfy({ (97...122).contains($0) }) else { return [] }
+        var found = Set<String>()
+        let lookup = index
+        var edit = bytes
+        // After a repeated tap, the remaining mistake may also be a missed
+        // letter, an extra letter or an adjacent swap.
+        for i in 1..<bytes.count where bytes[i] == bytes[i - 1] {
+            if i >= 2, bytes[i] == bytes[i - 2] { continue }
+            edit.remove(at: i)
+            found.formUnion(nearby(String(decoding: edit, as: UTF8.self)))
+            edit.insert(bytes[i], at: i)
+        }
+        // For equal lengths, enumerate only adjacent keys and swapped pairs.
+        // Each path is visited once, in increasing order of the edited positions.
+        func explore(from start: Int, remaining: Int) {
+            if remaining == 0 {
+                guard lookup.ends.allows(edit) else { return }
+                let word = String(decoding: edit, as: UTF8.self)
+                if lookup.frequencies[word] != nil { found.insert(word) }
+                return
+            }
+            for i in start..<bytes.count {
+                for key in neighbors[bytes[i], default: []] {
+                    edit[i] = key
+                    explore(from: i + 1, remaining: remaining - 1)
+                }
+                edit[i] = bytes[i]
+                if i + 1 < bytes.count, bytes[i] != bytes[i + 1] {
+                    edit.swapAt(i, i + 1)
+                    explore(from: i + 2, remaining: remaining - 1)
+                    edit.swapAt(i, i + 1)
+                }
+            }
+        }
+        explore(from: 0, remaining: 2)
+        return found
     }
 
     /// Highest-frequency prefix matches, using a range index without scanning the prefix.

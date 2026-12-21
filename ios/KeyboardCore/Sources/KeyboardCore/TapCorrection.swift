@@ -49,7 +49,8 @@ enum TapCorrection {
     static func ranked(
         for typed: String, before: String?, after: String?,
         candidates: @autoclosure () -> [String] = [], personalWords: Set<String> = [],
-        level: CorrectionLevel = .balanced, isKnownWord: (String) -> Bool
+        level: CorrectionLevel = .balanced, automaticInitial: Bool = false,
+        isKnownWord: (String) -> Bool
     ) -> Ranking? {
         let normalized = typed.replacingOccurrences(of: "’", with: "'")
         let source = normalized.lowercased()
@@ -78,19 +79,35 @@ enum TapCorrection {
         }
         guard !joined else { return nil }
         let nearby = Set(TypingLexicon.nearby(source))
+        // Skip the deeper search on clear, common single-key repairs.
+        let direct = nearby.count == 1 && nearby.contains { word in
+            (TypingLexicon.frequency(word) ?? 0) >= 4.7 && (editCost(source, word) ?? 2) <= 0.8
+        }
+        let combined = direct ? [] : TypingLexicon.combinedSlips(source, neighbors: neighborKeys)
         if nearby.isEmpty, let before, let split = JoinedWords.fuzzy(source, before: before, after: after,
                                                      personalWords: personal, level: level) {
-            return Ranking(words: [preservingCase(of: typed, in: split.text)], confident: split.certain)
+            // A plausible single word should not silently turn into two
+            // unrelated words merely because their pair exists in the corpus.
+            let spaced = preservingCase(of: typed, in: split.text)
+            let alternative = combined.sorted().first { word in
+                !personal.contains(word) && (TypingLexicon.frequency(word) ?? 0) >= 4.7 &&
+                    (editCost(source, word) ?? 2) <= 1.6 && isKnownWord(word)
+            }
+            if let alternative {
+                return Ranking(words: [spaced, preservingCase(of: typed, in: alternative)], confident: false)
+            }
+            return Ranking(words: [spaced], confident: split.certain)
         }
         guard lower || title else { return nil }
         let candidates = candidates()
         guard !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
 
-        // Sentence-initial capitalization often marks a name. Only long words
-        // with a strong lexical correction may pass this additional guard.
-        guard lower || source.count >= 8 else { return nil }
+        // The keyboard's automatic Shift should not shield a short typo.
+        // Keep manually capitalized names protected.
+        let autoTitle = automaticInitial && title && source.count >= 5
+        guard lower || autoTitle || source.count >= 8 else { return nil }
         let supplied = Set(candidates.prefix(12).filter { $0 == $0.lowercased() })
-        let pool = supplied.union(nearby)
+        let pool = supplied.union(nearby).union(combined)
         let previous = context.map { String($0.dropLast(typed.count)).split(whereSeparator: \.isWhitespace).last.map(String.init) } ?? nil
         let next = after?.split(whereSeparator: \.isWhitespace).first.map(String.init)
         func contextScore(_ word: String) -> Double {
@@ -111,11 +128,33 @@ enum TapCorrection {
         scored.sort { $0.score == $1.score ? $0.word < $1.word : $0.score > $1.score }
         guard let best = scored.first else { return nil }
         let margin = scored.count > 1 ? best.score - scored[1].score : Double.infinity
-        let limit = source.count >= 8 ? 2.15 : 1.25
-        // Frequency alone should never settle two plausible short neighbors.
-        let ambiguousShort = source.count <= 4 && scored.dropFirst().contains { $0.cost <= best.cost }
-        let confident = !ambiguousShort && best.cost <= limit && margin >= (source.count <= 5 ? level.automaticMargin : level.automaticMargin * 0.8)
-            && (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
+        let multiple = combined.contains(best.word) && !nearby.contains(best.word)
+        let confident: Bool
+        if multiple {
+            // Require common words, physical key evidence and a clear win.
+            // An isolated system guess does not establish a two-error repair.
+            let minimum = level == .aggressive ? 4.2 : 4.7
+            let maxCost = level == .aggressive ? 1.85 : 1.6
+            confident = (lower || autoTitle) && level != .conservative && (best.frequency ?? 0) >= minimum &&
+                best.cost <= maxCost && margin >= level.automaticMargin
+        } else {
+            let limit = source.count >= 8 ? 2.15 : 1.25
+            // Frequency alone should never settle two plausible short neighbors.
+            let ambiguousShort = source.count <= 4 && scored.dropFirst().contains { $0.cost <= best.cost }
+            let shortOmission = source.count == 4 && best.word.count == 5 && best.cost == 1
+            let supported = (!shortOmission && (lower || source.count >= 8)) ||
+                (level != .conservative && (best.frequency ?? 0) >= 5.0)
+            // A closer spelling can still be the wrong word when two adjacent
+            // key slips explain a more common alternative. Offer both on a tie.
+            let competing = scored.dropFirst().contains {
+                combined.contains($0.word) && $0.cost <= 1.6 && ($0.frequency ?? 0) > (best.frequency ?? 0) &&
+                    best.score - $0.score < level.automaticMargin * 1.6
+            }
+            let requiredMargin = level.automaticMargin * (source.count <= 5 ? 1 : 0.8)
+            confident = supported && !ambiguousShort && !competing && best.cost <= limit &&
+                margin >= requiredMargin &&
+                (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
+        }
         return Ranking(words: scored.prefix(3).map { style($0.word) }, confident: confident)
     }
 
@@ -141,7 +180,8 @@ enum TapCorrection {
                     if longer[i] == "'" || (i > 0 && longer[i] == longer[i - 1]) { return 0.8 }
                     // A suffix can be intentional. Never remove it just because
                     // the word happens to contain a repeated letter elsewhere.
-                    return i < shorter.count && shorter.count >= 5 ? 1.0 : nil
+                    let internalOmission = a.count == 4 && b.count == 5 && i > 0
+                    return i < shorter.count && (shorter.count >= 5 || internalOmission) ? 1.0 : nil
                 }
             }
             if longer.starts(with: shorter) { return nil }
@@ -187,7 +227,7 @@ enum TapCorrection {
         guard before.lowercased().replacingOccurrences(of: "’", with: "'").hasSuffix(word) else { return true }
         let prefix = String(before.dropLast(word.count)).lowercased().replacingOccurrences(of: "’", with: "'")
         let line = String(prefix.suffix(160).reversed().prefix(while: { !$0.isNewline }).reversed())
-        if line.contains("`") || line.contains("{") || line.contains("}") || line.contains("->") {
+        if line.contains(where: { "`{}=<>".contains($0) }) {
             return true
         }
         let currentTokenPrefix = String(prefix.reversed().prefix(while: { !$0.isWhitespace }).reversed())
@@ -235,6 +275,15 @@ enum TapCorrection {
             }
         }
         return positions
+    }()
+
+    private static let neighborKeys: [UInt8: [UInt8]] = {
+        var result = [UInt8: [UInt8]]()
+        for key in keyPositions.keys {
+            guard let code = key.asciiValue else { continue }
+            result[code] = keyPositions.keys.filter { areKeyboardNeighbors(key, $0) }.compactMap(\.asciiValue)
+        }
+        return result
     }()
 
     private static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {

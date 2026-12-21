@@ -608,6 +608,14 @@ public enum KeyboardSelfTest {
         input.testAction = .undoCorrection
         checks["splitUndo"] = await waitFor { target.field.text == "obviously redundancy thank you goodmorning." }
         await freshField()
+        input.testAction = .typeExample("The light ssyill ")
+        checks["combinedCorrection"] = await waitFor { target.field.text == "The light still " }
+        input.testAction = .typeExample("\u{8}")
+        checks["combinedBackspace"] = await waitFor { target.field.text == "The light ssyill" }
+        await freshField()
+        input.testAction = .typeExample("Ssyill here.")
+        checks["initialCorrection"] = await waitFor { target.field.text == "Still here." }
+        await freshField()
         input.testAction = .typeExample("notebook everyday iwould ")
         checks["compoundSafety"] = await waitFor { target.field.text == "notebook everyday I would " }
         await freshField()
