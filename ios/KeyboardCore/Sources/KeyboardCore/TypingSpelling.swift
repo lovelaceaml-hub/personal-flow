@@ -9,7 +9,7 @@ final class TypingSpelling {
     private var currentWord: String?
     private var guesses: [String]?
     private var completions: [String]?
-    private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
+    private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, evidence: [TapCalibration.Evidence], level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
 
     func reset() {
         currentWord = nil
@@ -51,22 +51,25 @@ final class TypingSpelling {
     }
 
     func ranking(for word: String, before: String, document: KeyboardDocument,
-                 automaticInitial: Bool, privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
+                 automaticInitial: Bool, evidence: [TapCalibration.Evidence],
+                 privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
         begin(word)
         guard word.count >= 3, !document.hasSelection else { return nil }
         let context = String(before.suffix(112))
         let personal: Set<String> = privateTyping ? [] : protected
+        let samples = privateTyping ? [] : evidence
         if let assessment, assessment.document.sameInsertionPoint(as: document),
            assessment.context == context, assessment.automaticInitial == automaticInitial,
-           assessment.level == level, assessment.protected == personal {
+           assessment.evidence == samples, assessment.level == level, assessment.protected == personal {
             return assessment.result
         }
         let result = SentenceCorrection.ranked(for: word, before: context, after: document.after,
                                                 personalWords: personal)
             ?? TapCorrection.ranked(for: word, before: context, after: document.after,
                                     candidates: spellingGuesses(word),
-                                    personalWords: personal, level: level, automaticInitial: automaticInitial, isKnownWord: known)
-        assessment = (document, context, automaticInitial, level, personal, result)
+                                    personalWords: personal, level: level, automaticInitial: automaticInitial,
+                                    evidence: samples, isKnownWord: known)
+        assessment = (document, context, automaticInitial, samples, level, personal, result)
         return result
     }
 }

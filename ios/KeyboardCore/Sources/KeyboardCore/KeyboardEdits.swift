@@ -23,19 +23,32 @@ struct KeyboardEditReceipt {
 struct TypedCorrection {
     let edit: TapCorrection.Decision
     var pair: TapCorrection.Decision {
-        guard edit.typed.contains(" "), let a = edit.typed.split(separator: " ").first,
-              let b = edit.replacement.split(separator: " ").first else { return edit }
-        return .init(typed: String(a), replacement: String(b))
+        let original = edit.typed.split(separator: " ")
+        let replacement = edit.replacement.split(separator: " ")
+        var start = 0
+        while start < min(original.count, replacement.count),
+              original[start] == replacement[start] { start += 1 }
+        var end = 0
+        while end < min(original.count, replacement.count) - start,
+              original[original.count - 1 - end] == replacement[replacement.count - 1 - end] { end += 1 }
+        guard start < original.count, start < replacement.count else { return edit }
+        return .init(typed: original[start..<(original.count - end)].joined(separator: " "),
+                     replacement: replacement[start..<(replacement.count - end)].joined(separator: " "))
     }
 
     init?(token: TypedToken, before: String, after: String, boundary: String,
           sentence: Bool, protected: Set<String>, preferences: CorrectionPreferences?,
-          ranking: @autoclosure () -> TapCorrection.Ranking?) {
+          level: CorrectionLevel = .balanced, ranking: @autoclosure () -> TapCorrection.Ranking?) {
         guard before.hasSuffix(token.literal), after.first != boundary.first else { return nil }
         if sentence, !token.preceding.isEmpty,
            let contextual = SentenceCorrection.completed(tokens: token.preceding + [token.literal],
                before: String(before.suffix(160)), after: after, boundary: boundary, personalWords: protected) {
             edit = contextual
+        } else if sentence, level != .conservative,
+                  let prior = token.preceding.last, let split = token.previousSplit,
+                  let revised = SentenceCorrection.confirmSplit(prior, as: split, next: token.literal,
+                      before: before, after: after, boundary: boundary, personalWords: protected) {
+            edit = revised
         } else {
             guard let result = ranking(), result.confident, let first = result.words.first else { return nil }
             edit = .init(typed: token.literal, replacement: first)

@@ -3,6 +3,7 @@ import AVFoundation
 import Foundation
 import KeyboardCore
 import UIKit
+import SwiftUI
 
 /// DEBUG-only simulator self-test for the keyboard's WKWebView capture path, used because
 /// the XCTest runner will not attach to the simulator on this Mac. Launch the app with
@@ -33,6 +34,31 @@ public enum WebMicSelfTest {
             do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
         }
         return false
+    }
+
+    private static func practicePreviews(in view: UIView, directory: URL) async -> Bool {
+        guard let parent = (view as? UIWindow)?.rootViewController else { return false }
+        for (name, width, active) in [("practice", 390, false), ("practice-compact", 320, true)] {
+            let host = UIHostingController(rootView: SwipePracticePreview.screen(active: active))
+            parent.addChild(host)
+            host.view.frame = CGRect(x: 0, y: 0, width: CGFloat(width), height: 780)
+            parent.view.addSubview(host.view)
+            host.didMove(toParent: parent)
+            defer {
+                host.willMove(toParent: nil)
+                host.view.removeFromSuperview()
+                host.removeFromParent()
+            }
+            host.view.layoutIfNeeded()
+            try? await Task.sleep(for: .milliseconds(320))
+            let image = UIGraphicsImageRenderer(bounds: host.view.bounds).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            guard let data = image.pngData() else { return false }
+            do { try data.write(to: directory.appendingPathComponent(name + ".png"), options: .atomic) }
+            catch { return false }
+        }
+        return true
     }
 
     public static func run(in view: UIView) async {
@@ -108,6 +134,8 @@ public enum WebMicSelfTest {
         for (name, passed) in await KeyboardSelfTest.run(in: view) {
             out[name] = passed
         }
+        out["spellingReference"] = KeyboardSelfTest.spellingReference()
+        out["practicePreviews"] = await practicePreviews(in: view, directory: docs)
         out["quickNoteAudio"] = (try? checkNoteWriter(in: docs)) == true
         out["routeSettings"] = await checkRoute(.settings, tab: .settings)
         out["routeSetup"] = await checkRoute(.setup, tab: .settings)

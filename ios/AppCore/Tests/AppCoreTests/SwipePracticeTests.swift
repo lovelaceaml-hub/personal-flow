@@ -76,6 +76,29 @@ struct SwipePracticeTests {
         #expect(!encoded.contains("attempt"))
     }
 
+    @Test func tapFixturesHaveEightWordsAndSeparateResults() throws {
+        for size in [SwipePracticeSize.tapSpaces, .tapNearMisses, .tapProtected] {
+            let prompt = SwipePractice.prompt(for: size, completedPromptCount: 0)
+            let result = try #require(SwipePractice.compare(prompt, with: prompt))
+            #expect(result.total == size.targetWords)
+            #expect(result.perfect)
+            #expect(size.tapInput != nil)
+        }
+        let protected = SwipePracticeSize.tapProtected.expectedPrompt
+        let changed = try #require(SwipePractice.compare(protected.lowercased(), with: protected, caseSensitive: true))
+        #expect(changed.changed == ["Keep", "API", "AB12", "ID42", "eBay"])
+        let punctuation = try #require(SwipePractice.compare(protected + "!", with: protected, caseSensitive: true))
+        #expect(!punctuation.perfect)
+        var history = SwipePracticeHistory()
+        var run = SwipePracticeSummary(keyboard: .gboard, size: .tapSpaces)
+        run.record(try #require(SwipePractice.compare("Please send the final report before lunch today extra", with: SwipePracticeSize.tapSpaces.expectedPrompt)), elapsedMilliseconds: 100)
+        history.append(run)
+        #expect(history.totals(for: .gboard, size: .tapSpaces).extraWords == 1)
+        #expect(history.totals(for: .gboard, size: .tapNearMisses).sessions == 0)
+        #expect(history.totals(for: .swiftKey, size: .tapSpaces).sessions == 0)
+        #expect(history.totals(for: .gboard, size: .eightWords).sessions == 0)
+    }
+
     @Test func historyKeepsOnlyBoundedAggregatesAndTotalsAreSeparatedByLabel() throws {
         let defaultsName = "SwipePracticeTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: defaultsName))

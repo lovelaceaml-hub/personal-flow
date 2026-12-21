@@ -74,3 +74,28 @@ struct TypedCorrectionTests {
         #expect(evaluate(prefs)?.edit.replacement == "thank you")
     }
 }
+
+extension TypedCorrectionTests {
+    @Test func revisitOnlyANearbyUnambiguousSplitAtATrustedBoundary() throws {
+        let first = try taps("comein")
+        let carry = try #require(TypedContext(token: first, at: first.document, before: "comein",
+                                               revision: 7, proposedSplit: "come in"))
+        let next = try taps("the", after: "comein ", context: carry)
+        func repair(_ token: TypedToken, protected: Set<String> = [], after: String = "",
+                    level: CorrectionLevel = .balanced, enabled: Bool = true) -> TypedCorrection? {
+            TypedCorrection(token: token, before: "comein the", after: after, boundary: " ",
+                            sentence: enabled, protected: protected, preferences: nil, level: level, ranking: nil)
+        }
+        let decision = try #require(repair(next))
+        #expect(decision.edit == .init(typed: "comein the", replacement: "come in the"))
+        #expect(decision.pair == .init(typed: "comein", replacement: "come in"))
+        #expect(repair(next, enabled: false) == nil)
+        #expect(repair(next, level: .conservative) == nil)
+        #expect(repair(next, protected: ["comein"]) == nil)
+        #expect(repair(next, after: ".") == nil)
+        let paste = try taps("the", after: "comein ")
+        #expect(repair(paste) == nil)
+        #expect(SentenceCorrection.confirmSplit("comein", as: "come in", next: "zebras",
+            before: "comein zebras", after: "", boundary: " ", personalWords: []) == nil)
+    }
+}
