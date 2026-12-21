@@ -26,9 +26,16 @@ On the Mac, open the Hub. On iPhone, open the companion app. Choose **Settings �
 
 ## iPhone Controls
 
-In **Settings → Swipe check** in the iPhone app, select a keyboard label and choose the eight-word check or the longer run. The label records your choice. Use the globe to switch the actual keyboard. For a fair comparison, use the same prompts on both keyboards. Swipe each word and lift your thumb. **Score this sentence** before fixing anything. The short prompt repeats “Hello world good morning” twice. The longer check finishes the sentence that takes you past 100 words.
+Open **Settings → Swipe check** to compare tap typing and swipes. Choose the label for Personal Flow, Apple, Gboard or SwiftKey, then use the globe to switch to the actual keyboard. A label only identifies a run. The app does not install, switch or detect other keyboards.
 
-The dashboard keeps up to 30 completed runs on this phone. It compares matched, changed, missing and extra words. Timing includes pauses between seeing the prompt and tapping Score. Turn on correction tracking before a run to count manual changes separately. Scoring keeps totals and timing, and discards typed samples when you leave. Use **Clear saved results** to remove saved scores.
+- **Tap checks** use the same short inputs for every keyboard. Type the mistakes exactly, press Space after the last word, and score before editing. Test missing spaces, nearby letters and protected text separately. The protected test checks case and punctuation.
+- **Swipe checks** include an eight-word check and a longer run. Swipe each word, then lift your thumb. The short check repeats “Hello world good morning” twice. The longer run finishes the sentence that takes you past 100 expected words.
+
+Each phone keeps the latest 30 completed runs as totals and timings. Compare the same test across keyboards. Word match percentage counts the expected words matched. Review the extra word count too. Timing includes reading and pauses. Optional correction tracking counts manual fixes after scoring. Practice entries are discarded when you leave. **Clear saved results** removes the saved totals.
+
+**Automatic typo correction** considers the whole word at Space or punctuation. A near-edge tap can support another spelling if the complete sequence was tapped and tap personalization is enabled. The keyboard can suggest two or three words even without a recorded phrase. An uncertain split can stay in the suggestion bar. **Correct words in context** lets the next word distinguish “Please back up the file” from “The backup plan.” A Backspace right after an automatic edit restores the original without its separator. The Undo arrow restores the separator too.
+
+Your shortcuts and explicit dictionary entries take priority. To use your repeated local expressions for predictions, enable **Learn frequent words and phrases** under **Gear → Privacy**. Private typing pauses personal learning. Each person’s learning stays separate.
 
 To open Personal Flow from the keyboard, tap the **gear**, then **Open App** beside **Done**. If you’re in a settings category, tap the back arrow first. This opens Home without starting the microphone or sending any draft text. If iOS keeps the keyboard on screen, follow the hint or open Personal Flow from the Home Screen.
 

@@ -9,6 +9,30 @@ public enum KeyboardSelfTest {
     // Only the mounted synthetic-field exercise subscribes to this callback.
     static var inspectWords: (([String]) -> Void)?
 
+    /// These counts compare first-party spelling guesses with the actual
+    /// ranking pipeline. UITextChecker is not Apple's full keyboard.
+    public static func spellingReference() -> [String: Int] {
+        let probes = [("ssyill", "still"), ("wrold", "world"), ("recieving", "receiving"),
+                      ("keyboardswork", "keyboards work"), ("leaveearly", "leave early"),
+                      ("sendthefile", "send the file"), ("calltomorow", "call tomorrow"),
+                      ("talkaftrlunch", "talk after lunch"), ("thankyuo", "thank you")]
+        let spelling = TypingSpelling()
+        let id = UUID()
+        var apple = 0, ranked = 0, committed = 0
+        for (word, intended) in probes {
+            let system = spelling.spellingGuesses(word)
+            if system.prefix(3).contains(intended) { apple += 1 }
+            let doc = KeyboardDocument(id: id, revision: 1, before: word, after: "", hasSelection: false)
+            let result = spelling.ranking(for: word, before: word, document: doc,
+                                          automaticInitial: false, evidence: [],
+                                          privateTyping: false, protected: [], level: .balanced)
+            if result?.words.prefix(3).contains(intended) == true { ranked += 1 }
+            if result?.confident == true && result?.words.first == intended { committed += 1 }
+        }
+        return ["fixtures": probes.count, "uiTextCheckerTopThree": apple,
+                "personalFlowTopThree": ranked, "personalFlowConfident": committed]
+    }
+
     public static func run(in view: UIView) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -615,6 +639,25 @@ public enum KeyboardSelfTest {
         await freshField()
         input.testAction = .typeExample("Ssyill here.")
         checks["initialCorrection"] = await waitFor { target.field.text == "Still here." }
+        await freshField()
+        visibleWords = []
+        inspectWords = { visibleWords = $0 }
+        input.testAction = .typeExample("The keyboardswork")
+        checks["boundaryOffered"] = await waitFor { visibleWords.contains("keyboards work") }
+        inspectWords = nil
+        preview("boundary")
+        input.testAction = .typeSpace
+        checks["boundaryAuto"] = await waitFor { target.field.text == "The keyboards work " }
+        input.testAction = .typeExample("\u{8}")
+        checks["boundaryBackspace"] = await waitFor { target.field.text == "The keyboardswork" }
+        await freshField()
+        input.testAction = .typeExample("Please backup the ")
+        checks["wordFormCorrection"] = await waitFor { target.field.text == "Please back up the " }
+        input.testAction = .undoCorrection
+        checks["wordFormUndo"] = await waitFor { target.field.text == "Please backup the " }
+        await freshField()
+        input.testAction = .typeExample("The backup plan ")
+        checks["wordFormSafety"] = await waitFor { target.field.text == "The backup plan " }
         await freshField()
         input.testAction = .typeExample("notebook everyday iwould ")
         checks["compoundSafety"] = await waitFor { target.field.text == "notebook everyday I would " }

@@ -48,10 +48,13 @@ struct KeyboardDocument: Equatable {
 struct TypedContext {
     let words: [String]
     let document: KeyboardDocument
+    let proposedSplit: String?
 
-    init?(token: TypedToken, at current: KeyboardDocument, before: String?, revision: Int) {
+    init?(token: TypedToken, at current: KeyboardDocument, before: String?, revision: Int,
+          proposedSplit: String? = nil) {
         guard token.matches(current, beforeCursor: before), token.literal.count <= 16,
               token.literal.allSatisfy({ $0.isLetter || $0 == "'" || $0 == "’" }) else { return nil }
+        self.proposedSplit = proposedSplit
         words = Array((token.preceding + [token.literal]).suffix(2))
         document = current.afterInserting(" ", revision: revision)
     }
@@ -64,6 +67,7 @@ struct TypedToken {
     let literal: String
     let document: KeyboardDocument
     let preceding: [String]
+    let previousSplit: String?
     let evidence: [TapCalibration.Evidence]
     let automaticInitial: Bool
     private let prior: KeyboardDocument?
@@ -90,6 +94,7 @@ struct TypedToken {
         let start: KeyboardDocument
         let literal: String
         let preceding: [String]
+        var previousSplit: String?
         var automaticInitial = automaticShift && key.isUppercase
         var pendingPrior = before
         var pendingOlder: KeyboardDocument?
@@ -108,12 +113,14 @@ struct TypedToken {
             start = previous.document
             literal = previous.literal + character
             preceding = previous.preceding
+            previousSplit = previous.previousSplit
             samples = previous.evidence
         } else if !apostrophe, before.before.last.map({ $0.isWhitespace || "([{\"“".contains($0) }) ?? true {
             start = before
             literal = character
             if let context, context.document.sameInsertionPoint(as: before) {
                 preceding = context.words
+                previousSplit = context.proposedSplit
             } else {
                 preceding = []
             }
@@ -122,7 +129,8 @@ struct TypedToken {
             samples.append(evidence)
         }
         return TypedToken(literal: literal, document: start.afterInserting(character, revision: revision),
-                          preceding: preceding, evidence: samples, automaticInitial: automaticInitial,
+                          preceding: preceding, previousSplit: previousSplit,
+                          evidence: samples, automaticInitial: automaticInitial,
                           prior: pendingPrior, older: pendingOlder, recordedAt: pendingSince)
     }
 
@@ -132,7 +140,8 @@ struct TypedToken {
               result.before.hasSuffix(current.before.dropLast()),
               result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
         return TypedToken(literal: String(literal.dropLast()), document: result,
-                          preceding: preceding, evidence: [], automaticInitial: automaticInitial,
+                          preceding: preceding, previousSplit: nil,
+                          evidence: [], automaticInitial: automaticInitial,
                           prior: nil, older: nil,
                           recordedAt: ProcessInfo.processInfo.systemUptime)
     }

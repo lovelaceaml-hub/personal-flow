@@ -5,6 +5,100 @@ import Foundation
 extension Bundle { static var module: Bundle { .main } }
 
 let known: (String) -> Bool = { TypingLexicon.frequency($0) != nil }
+// Fixed synthetic fixtures are shared across revisions. No host text is read.
+struct FixtureCounts {
+  var auto = 0
+  var suggestion = 0
+  var none = 0
+  var wrong = 0
+  var valid = 0
+  var failed = 0
+  var unsafeAuto = 0
+  var validChanged = 0
+  var skipped = 0
+  var total: Int { auto + suggestion + none + wrong }
+  var json: [String: Int] {
+    ["total": total, "auto": auto, "suggestion": suggestion, "none": none,
+     "wrong": wrong, "failed": failed, "unsafeAuto": unsafeAuto, "valid": valid, "validChanged": validChanged, "skipped": skipped]
+  }
+}
+var fixtureGroups: [String: FixtureCounts] = [:]
+let fixtureFile = try String(contentsOfFile: "typing-fixtures.tsv", encoding: .utf8)
+for line in fixtureFile.split(separator: "\n") where !line.hasPrefix("#") {
+  let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+  guard fields.count == 6 else { fatalError("Invalid fixture row") }
+  let (group, mode, typed, expected, action, before) =
+    (fields[0], fields[1], fields[2], fields[3], fields[4], fields[5])
+  var counts = fixtureGroups[group, default: FixtureCounts()]
+  var words: [String] = []
+  var confident = false
+  if mode == "tap" {
+    let rank = TapCorrection.ranked(for: typed, before: before, after: nil, isKnownWord: known)
+    words = rank?.words ?? []
+    confident = rank?.confident ?? false
+  } else if mode == "sentenceOffer" {
+    #if SENTENCE
+      let rank = SentenceCorrection.ranked(for: typed, before: before, after: nil, personalWords: [])
+      words = rank?.words ?? []
+      confident = rank?.confident ?? false
+    #else
+      counts.skipped += 1
+      fixtureGroups[group] = counts
+      continue
+    #endif
+  } else if mode == "sentence" {
+    #if SENTENCE
+      let decision = SentenceCorrection.completed(
+        tokens: typed.split(separator: " ").map(String.init), before: before,
+        after: nil, boundary: " ", personalWords: [])
+      words = decision.map { [$0.replacement] } ?? []
+      confident = decision != nil
+    #else
+      counts.skipped += 1
+      fixtureGroups[group] = counts
+      continue
+    #endif
+  } else {
+    fatalError("Unknown fixture mode")
+  }
+  if action == "keep" { counts.valid += 1 }
+  guard ["auto", "suggest", "keep", "offerOnly"].contains(action) else {
+    fatalError("Unknown fixture action")
+  }
+  let first = words.first
+  let changed = confident && first != nil && first != typed
+  let correctAuto = changed && first == expected
+  let correctOffer = !confident && words.contains(expected)
+  if changed {
+    if correctAuto && action != "keep" && action != "offerOnly" {
+      counts.auto += 1
+    } else {
+      counts.wrong += 1
+      if action == "keep" { counts.validChanged += 1 }
+      if correctAuto && action == "offerOnly" { counts.unsafeAuto += 1 }
+    }
+  } else if action != "keep" && correctOffer {
+    counts.suggestion += 1
+  } else {
+    counts.none += 1
+  }
+  let passed: Bool
+  switch action {
+  case "auto": passed = correctAuto
+  case "suggest": passed = correctAuto || correctOffer
+  case "offerOnly": passed = !changed && correctOffer
+  default: passed = !changed
+  }
+  if !passed {
+    counts.failed += 1
+    print("FAILURE\t\(group) / \(typed) [\(action)]")
+  }
+  fixtureGroups[group] = counts
+}
+for group in fixtureGroups.keys.sorted() {
+  let data = try JSONSerialization.data(withJSONObject: fixtureGroups[group]!.json, options: [.sortedKeys])
+  print("FIXTURE\t\(group)\t\(String(decoding: data, as: UTF8.self))")
+}
 let vocabulary = Array(
   TypingLexicon.bundledWords.lazy.map { $0.0 }.filter {
     $0.count >= 6 && $0.count <= 12 && $0.utf8.allSatisfy { $0 >= 97 && $0 <= 122 }
@@ -25,7 +119,11 @@ let vocabulary = Array(
     }
   }
   print(
-    kind, mutations.count, success, optional, uncertain, wrong.count, "mismatches", wrong.prefix(4))
+    kind, mutations.count, success, optional, uncertain, wrong.count, "mismatches", wrong.prefix(8))
+  let counts = FixtureCounts(auto: success, suggestion: optional, none: uncertain,
+                             wrong: wrong.count, failed: wrong.count)
+  let data = try! JSONSerialization.data(withJSONObject: counts.json, options: [.sortedKeys])
+  print("FIXTURE\tgenerated-\(kind)\t\(String(decoding: data, as: UTF8.self))")
 }
 func neighbor(of letter: Character) -> Character {
   for row in ["qwertyuiop", "asdfghjkl", "zxcvbnm"] {

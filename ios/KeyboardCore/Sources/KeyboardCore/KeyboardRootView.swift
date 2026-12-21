@@ -1244,7 +1244,7 @@ public struct KeyboardRootView: View {
 
     /// Only correct a complete word tapped here, in the same field, immediately
     /// before this boundary. A swipe, paste or Undo cannot trigger a second fix.
-    private func correctTappedWord(boundary: String) -> Bool {
+    private func correctTappedWord(boundary: String, deferSplit: ((String) -> Void)? = nil) -> Bool {
         defer {
             typedToken = nil
             typedContext = nil
@@ -1258,15 +1258,26 @@ public struct KeyboardRootView: View {
               token.literal == word else { return false }
         let learning = preferences.learnFromUndo && canPersonalizeTyping
         let protected = protection(for: word)
+        let ranking = preferences.automaticCorrection ? spelling.ranking(
+            for: word, before: before, document: current, automaticInitial: token.automaticInitial,
+            evidence: personalizingTaps ? token.evidence : [], privateTyping: preferences.privateTyping,
+            protected: protected, level: preferences.correctionLevel
+        ) : nil
         let choice = preferences.automaticCorrection ? TypedCorrection(
             token: token, before: before, after: current.after, boundary: boundary,
             sentence: preferences.sentenceCorrections, protected: protected,
             preferences: learning ? adaptation.corrections : nil,
-            ranking: spelling.ranking(for: word, before: before, document: current,
-                                       automaticInitial: token.automaticInitial, privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)
+            level: preferences.correctionLevel, ranking: ranking
         ) : nil
         guard let choice else {
-            if learningWords && [" ", ".", "!", "?", ","].contains(boundary) && current.after.isEmpty &&
+            if let ranking, !ranking.confident, ranking.words.count == 1,
+               let phrase = ranking.words.first, phrase.contains(" "),
+               phrase.replacingOccurrences(of: " ", with: "") == word,
+               preferences.sentenceCorrections, preferences.correctionLevel != .conservative,
+               current.after.isEmpty {
+                deferSplit?(phrase)
+            }
+            if learningWords && ranking == nil && [" ", ".", "!", "?", ","].contains(boundary) && current.after.isEmpty &&
                 !before.suffix(96).contains(where: { "@#=/:_\\<>\u{60}{}".contains($0) }) {
                 let phrase = (token.preceding + [token.literal]).reversed().prefix {
                     !dictation.protectedWords.contains(TypingLexicon.normalized($0))
@@ -1435,7 +1446,8 @@ public struct KeyboardRootView: View {
         if expandTypedSnippet() { return }
         let literal = ((preferences.automaticCorrection && preferences.sentenceCorrections) || learningWords) && target.allowsSpellingCorrections
             && target.allowsSwipeTyping ? typedToken : nil
-        if correctTappedWord(boundary: " ") { return }
+        var proposedSplit: String?
+        if correctTappedWord(boundary: " ", deferSplit: { proposedSplit = $0 }) { return }
         acceptPending()
         swipeResult = nil
         spaceAfterEmoji = nil
@@ -1453,7 +1465,7 @@ public struct KeyboardRootView: View {
             target.insertText(" ")
             if let literal, let document {
                 typedContext = TypedContext(token: literal, at: document, before: before,
-                                            revision: target.documentRevision)
+                                            revision: target.documentRevision, proposedSplit: proposedSplit)
             }
             lastSpace = document.map { (now, $0.afterInserting(" ", revision: target.documentRevision)) }
         }
@@ -1649,7 +1661,7 @@ public struct KeyboardRootView: View {
                 suggestions = nil
                 return
             }
-            let words = nextPredictions(document.before)
+            let words = nextPredictions(String((before ?? document.before).suffix(96)))
             suggestions = WordSuggestions(document: document, originalWord: "", words: words)
             return
         }
@@ -1658,22 +1670,27 @@ public struct KeyboardRootView: View {
             return
         }
         let protected = protection(for: word)
+        let predictionContext = String((before ?? document.before).suffix(96))
         let words = KeyboardPredictions.suggestionWords(
             for: word,
-            before: document.before,
+            before: predictionContext,
             capitalized: word.first?.isUppercase == true,
             vocabulary: preferences.privateTyping ? [] : dictation.swipeWords,
             corrections: predictionCorrections,
             protected: protected,
             correctionsForPrefix: {
                 guard target.allowsSpellingCorrections, let before else { return [] }
+                let token = typedToken.flatMap {
+                    $0.literal == word && $0.matches(document, beforeCursor: before) ? $0 : nil
+                }
                 return spelling.ranking(for: word, before: before, document: document,
-                                        automaticInitial: typedToken?.automaticInitial == true && typedToken?.literal == word,
+                                        automaticInitial: token?.automaticInitial == true,
+                                        evidence: personalizingTaps ? (token?.evidence ?? []) : [],
                                         privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)?.words ?? []
             },
             guesses: { target.allowsSpellingCorrections ? spelling.spellingGuesses(word) : [] },
             completions: { spelling.systemCompletions(word) },
-            learned: learningWords ? adaptation.vocabulary.suggestions(before: document.before, prefix: word,
+            learned: learningWords ? adaptation.vocabulary.suggestions(before: predictionContext, prefix: word,
                                                          phrases: preferences.phraseSuggestions) : [],
             phrases: preferences.phraseSuggestions, index: preferences.privateTyping ? nil : dictation.vocabularyIndex
         )

@@ -51,6 +51,13 @@ for script in scripts/build-macapp.sh scripts/resign-iphone.sh scripts/swift-scr
   bash -n "$script" && ok "shell syntax: $script" || bad "shell syntax: $script"
 done
 
+# Synthetic fixtures run on every PR as well as both release configurations.
+if python3 -B -m unittest discover -s scripts/tests && python3 scripts/benchmark-typing.py --check; then
+  ok "Typing regression checks"
+else
+  bad "Typing regression checks"
+fi
+
 # 2. Swift unit test suites across shared contracts, Mac app, KeyboardCore, and AppCore.
 for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
   name="$(basename "$pkg")"
@@ -159,7 +166,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit format edit-preview; do
+    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit format edit-preview practice practice-compact boundary; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -183,6 +190,8 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "numberedReturn", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
          "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
          "repeatedUndo", "acceptedAgain", "tapLearning",
+         "practicePreviews", "boundaryOffered", "boundaryAuto", "boundaryBackspace",
+         "wordFormCorrection", "wordFormUndo", "wordFormSafety",
          "combinedCorrection", "combinedBackspace", "initialCorrection",
          "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "fieldOptOut", "undoCursorSafe",
          "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",

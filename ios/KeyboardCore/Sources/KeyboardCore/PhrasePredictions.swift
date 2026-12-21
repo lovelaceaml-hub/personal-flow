@@ -85,21 +85,21 @@ enum PhrasePredictions {
     /// Learned values are already ranked and filtered for the current context.
     static func continuations(before: String, learned: [String], phrases enabled: Bool = true) -> [String] {
         guard before.last == " " else { return [] }
-        let results = learned.prefix(3).filter { validSuffix($0, phrases: enabled) }
+        let results = learned.prefix(12).filter { validSuffix($0, phrases: enabled) }
             + matches(before, prefix: nil, phrases: enabled)
         var seen = Set<String>()
-        return results.filter { seen.insert(key($0)).inserted }
+        return Array(results.filter { seen.insert(key($0)).inserted }.prefix(3))
     }
 
     /// Replace the current word with a candidate beginning with that prefix.
     static func completions(prefix: String, before: String, learned: [String],
                             phrases enabled: Bool = true) -> [String] {
         guard prefix.filter(\.isLetter).count >= 2, before.hasSuffix(prefix) else { return [] }
-        let results = learned.prefix(3).filter {
+        let results = learned.prefix(12).filter {
             validSuffix($0, phrases: enabled) && key($0).hasPrefix(key(prefix)) && key($0) != key(prefix)
         } + matches(String(before.dropLast(prefix.count)), prefix: prefix, phrases: enabled)
         var seen = Set<String>()
-        return results.filter { seen.insert(key($0)).inserted }.map { phrase in
+        return results.filter { seen.insert(key($0)).inserted }.prefix(3).map { phrase in
             if prefix.count > 1 && prefix == prefix.uppercased() { return phrase.uppercased() }
             if prefix.first?.isUppercase == true {
                 return phrase.prefix(1).uppercased() + phrase.dropFirst()

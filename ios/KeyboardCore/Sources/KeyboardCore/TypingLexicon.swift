@@ -122,6 +122,11 @@ enum TypingLexicon {
         index.frequencies[normalized(word)]
     }
 
+    /// Avoid repeated Unicode normalization in the bounded ASCII split search.
+    static func letterFrequency(_ lowercase: String) -> Double? {
+        index.frequencies[lowercase]
+    }
+
     /// All dictionary words one insertion, deletion, substitution or adjacent swap away.
     static func nearby(_ word: String) -> [String] {
         let word = normalized(word)

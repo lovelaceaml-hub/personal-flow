@@ -34,6 +34,14 @@ enum SentenceCorrection {
     private static let links: Set<String> = ["to", "on", "with", "for", "in", "at", "now", "home", "there", "here"]
     private static let nouns: Set<String> = ["car", "house", "phone", "book", "office", "team", "dog"]
     private static let clauseStarts: Set<String> = ["hope", "think", "know", "guess", "see", "because", "that", "if", "when", "said", "says"]
+    private static let verbForms = [
+        "backup": "back up", "setup": "set up", "login": "log in", "followup": "follow up"
+    ]
+    private static let verbCues: Set<String> = ["please", "will", "would", "can", "could", "should", "must", "to"]
+    private static let objects: Set<String> = [
+        "the", "a", "an", "this", "that", "these", "those", "my", "your", "our", "their",
+        "it", "them", "him", "her", "us"
+    ]
 
     /// Resolve a previously typed word only after enough context has been entered.
     /// The returned span excludes the boundary so the caller can preserve it.
@@ -41,10 +49,6 @@ enum SentenceCorrection {
                           personalWords: Set<String>) -> TapCorrection.Decision? {
         guard tokens.count >= 2, tokens.count <= 3, safe(before, after),
               boundary == " " || ".!?".contains(boundary), !boundary.isEmpty else { return nil }
-        if tokens.count == 3, !alternatives.keys.contains(key(tokens[0])) {
-            return completed(tokens: Array(tokens.suffix(2)), before: before, after: after,
-                             boundary: boundary, personalWords: personalWords)
-        }
         let span = tokens.joined(separator: " ")
         guard before.hasSuffix(span) else { return nil }
         let prefix = before.dropLast(span.count)
@@ -62,6 +66,26 @@ enum SentenceCorrection {
         guard first == first.lowercased() ||
               (sentenceStart && first == first.prefix(1).uppercased() + first.dropFirst().lowercased()),
               tokens.dropFirst().allSatisfy({ $0 == $0.lowercased() }) else { return nil }
+        // A modal or polite imperative followed by an object strongly supports
+        // the two-word verb. A noun such as "backup plan" stays untouched.
+        let verbIndex = tokens.count - 2
+        let verb = keys[verbIndex]
+        let priorText = String(prefix).trimmingCharacters(in: .whitespacesAndNewlines)
+        let cue = verbIndex > 0 ? keys[verbIndex - 1] : key(String(priorText.split(whereSeparator: \.isWhitespace).last ?? ""))
+        let verbAtStart = verbIndex == 0 && sentenceStart
+        let next = keys.last ?? ""
+        let verbComplement = objects.contains(next) ||
+            (verb == "login" && next == "to") || (verb == "followup" && next == "with")
+        if let form = verbForms[verb], verbComplement,
+           verbAtStart || verbCues.contains(cue) {
+            var parts = tokens
+            parts[verbIndex] = styled(form, like: tokens[verbIndex])
+            return .init(typed: span, replacement: parts.joined(separator: " "))
+        }
+        if tokens.count == 3, !alternatives.keys.contains(key(tokens[0])) {
+            return completed(tokens: Array(tokens.suffix(2)), before: before, after: after,
+                             boundary: boundary, personalWords: personalWords)
+        }
         let prior = key(String(prefix.split(whereSeparator: \.isWhitespace).last ?? ""))
         let clause = sentenceStart || clauseStarts.contains(prior)
         let terminated = boundary != " " && (after?.first.map { $0.isWhitespace } ?? true)
@@ -77,6 +101,14 @@ enum SentenceCorrection {
                 replacement = "its"
             } else if clause, firstKey == "there", nouns.contains(second), ["is", "was"].contains(third) {
                 replacement = "their"
+            } else if clause, firstKey == "they're", nouns.contains(second), ["is", "was"].contains(third) {
+                replacement = "their"
+            } else if clause, firstKey == "its", second == "a",
+                      ["good", "great", "new", "little", "big", "long", "short", "shame", "problem", "test"].contains(third) {
+                replacement = "it's"
+            } else if clause, firstKey == "their", second == "are",
+                      ["many", "several", "some", "no", "two", "three", "more", "too"].contains(third) {
+                replacement = "there"
             } else if clause, firstKey == "your", second == "the", ["best", "one", "only"].contains(third) {
                 replacement = "you're"
             } else if clause, firstKey == "your", second == "so", ["right", "wrong", "welcome", "late", "ready"].contains(third) {
@@ -89,6 +121,8 @@ enum SentenceCorrection {
                 replacement = "it's"
             } else if firstKey == "their", ["is", "was"].contains(second), terminated {
                 replacement = "there"
+            } else if firstKey == "their", second == "are", terminated {
+                replacement = "there"
             } else if firstKey == "its", second == "been" {
                 replacement = "it's"
             } else if firstKey == "it's", second == "own" {
@@ -100,6 +134,27 @@ enum SentenceCorrection {
         guard let replacement else { return nil }
         let suffix = tokens.dropFirst().joined(separator: " ")
         return .init(typed: span, replacement: styled(replacement, like: first) + " " + suffix)
+    }
+
+    /// A low-confidence exact split may become clear after one more tapped
+    /// word. Only reconsider a single proposal at the verified end of a field.
+    static func confirmSplit(_ previous: String, as proposal: String, next: String,
+                             before: String, after: String, boundary: String,
+                             personalWords: Set<String>) -> TapCorrection.Decision? {
+        let parts = proposal.split(separator: " ")
+        let span = previous + " " + next
+        guard (2...3).contains(parts.count), let last = parts.last,
+              previous.count >= 6, previous == previous.lowercased(),
+              proposal.replacingOccurrences(of: " ", with: "") == previous,
+              before.hasSuffix(span), after.isEmpty, safe(before, after),
+              [" ", ".", "?", "!"].contains(boundary),
+              before.dropLast(span.count).last?.isWhitespace != false,
+              !personalWords.contains(previous), !personalWords.contains(next),
+              next == next.lowercased(), TypingLexicon.frequency(next) != nil,
+              SwipeContext.count(parts.joined(separator: " ")) >= 3,
+              SwipeContext.count(String(last) + " " + next) >= 50,
+              SwipeContext.count(previous + " " + next) == 0 else { return nil }
+        return .init(typed: span, replacement: proposal + " " + next)
     }
 
     /// Offer nearby alternatives when the current word has grammatical support.
