@@ -143,23 +143,10 @@ if [ -z "$DEVICE_ID" ]; then
   exit 1
 fi
 
-if [ "$UPGRADE" = 1 ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -gt 12 ]; then
-  APP="$PENDING"
-else
-  UPGRADE=0
-  echo "Building and signing Personal Flow..."
-  if ! taskpolicy -b nice -n 19 xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
-    -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
-    -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
-    echo "Personal Flow release build failed. Check signing and provisioning in Xcode." >&2
-    exit 1
-  fi
+signed_expiry() {
+codesign --verify --deep --strict "$1" || return
 
-  APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
-fi
-codesign --verify --deep --strict "$APP"
-
-EXPIRES_AT="$(python3 - "$APP" "$ROOT" <<'PY'
+python3 - "$1" "$ROOT" <<'PY'
 import fnmatch
 import os
 import plistlib
@@ -200,12 +187,10 @@ for bundle, config in (
     expires_at.append(expiry)
 print(min(expires_at).strftime("%Y-%m-%dT%H:%M:%SZ"))
 PY
-)"
+}
 
-# Reinstalling a cached profile does not renew it. Leave the last verified date
-# intact, report failure to the scheduled job and retry on the next check.
-if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && [ "$REMAINING_HOURS" != "unknown" ]; then
-  if ! python3 - "$STATUS_FILE" "$EXPIRES_AT" <<'PY'
+extends_installed_profile() {
+  python3 - "$STATUS_FILE" "$1" <<'PYDATE'
 import json
 import sys
 from datetime import datetime
@@ -215,8 +200,48 @@ old = json.loads(Path(sys.argv[1]).read_text())["expires_at"]
 def parse(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 sys.exit(0 if parse(sys.argv[2]) > parse(old) else 1)
-PY
-  then
+PYDATE
+}
+
+APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
+EXPIRES_AT=
+if [ "$UPGRADE" = 1 ] && [ "$REMAINING_HOURS" != "unknown" ] && {
+  [ "$REMAINING_HOURS" -ge 72 ] ||
+    { candidate="$(signed_expiry "$PENDING" 2>/dev/null)" && extends_installed_profile "$candidate"; }
+}; then
+  APP="$PENDING"
+  if [ "$REMAINING_HOURS" -lt 72 ]; then EXPIRES_AT="$candidate"; fi
+else
+  UPGRADE=0
+  build=(taskpolicy -b nice -n 19 xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow
+    -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED"
+    -jobs 2 -allowProvisioningUpdates)
+  if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ]; then
+    if candidate="$(signed_expiry "$APP" 2>/dev/null)" && extends_installed_profile "$candidate"; then
+      EXPIRES_AT="$candidate"
+      echo "Using the verified signed build with a later profile."
+    else
+      team="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+      [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo "Missing family signing team." >&2; exit 1; }
+      build=(python3 "$ROOT/family/iphone/refresh_profiles.py" "$team" "$TARGET_BUNDLE" "${build[@]}")
+    fi
+  fi
+  if [ -z "$EXPIRES_AT" ]; then
+    echo "Building and signing Personal Flow..."
+    if ! "${build[@]}" >"$XCODE_LOG" 2>&1; then
+      echo "Personal Flow release build failed. Check signing and provisioning in Xcode." >&2
+      exit 1
+    fi
+  fi
+fi
+if [ -z "$EXPIRES_AT" ]; then
+  EXPIRES_AT="$(signed_expiry "$APP")"
+fi
+
+# Reinstalling a cached profile does not renew it. Leave the last verified date
+# intact, report failure to the scheduled job and retry on the next check.
+if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && [ "$REMAINING_HOURS" != "unknown" ]; then
+  if ! extends_installed_profile "$EXPIRES_AT"; then
     echo "Xcode did not extend the profile. No reinstall performed. Next check will retry." >&2
     if [ "$REMAINING_HOURS" -lt 24 ]; then
       osascript -e 'display notification "Signing did not extend. Keep your iPhone connected for the next check." with title "Personal Flow Family Renewal"' >/dev/null 2>&1 || true

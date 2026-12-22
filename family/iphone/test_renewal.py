@@ -52,6 +52,7 @@ print('Twenty-one renewal selection cases passed.')
 # Exercise the real install and receipt branches with temporary files and fake
 # tools. No signing identity, actual phone or system Keychain is used.
 import plistlib
+import shutil
 from datetime import datetime, timezone, timedelta
 with tempfile.TemporaryDirectory() as tmp:
     home = Path(tmp)
@@ -112,6 +113,8 @@ else:Path(dest).write_text(out)
 """)
     env = dict(HOME=tmp, TMPDIR=tmp+'/', PF_SIGNER_LOCKED='1', PATH=tmp+':'+os.environ['PATH'])
     status.write_text(json.dumps(original))
+    cached = home / 'Library/Caches/Personal Flow Family Renewal/Build/Products/Release-iphoneos/Personal Flow.app'
+    shutil.copytree(app, cached)
     def simulate(**options):
         return subprocess.run(['/bin/bash',str(tool),'--auto'],env={**env,**options},
                               capture_output=True,text=True)
@@ -125,4 +128,56 @@ else:Path(dest).write_text(out)
     assert receipt['build']=='28' and receipt['device_id']=='family' and not app.exists()
     assert receipt['expires_at']==original['expires_at']
     assert simulate().returncode==0 and json.loads(status.read_text())==receipt
-print('Staged update, failed readback, unchanged expiry and idempotence passed.')
+    soon = datetime.now(timezone.utc) + timedelta(days=2)
+    status.write_text(json.dumps({**receipt, 'expires_at': soon.strftime('%Y-%m-%dT%H:%M:%SZ')}))
+    retried = simulate()
+    assert retried.returncode == 0, retried.stderr
+    assert 'Using the verified signed build' in retried.stdout
+    assert json.loads(status.read_text())['expires_at'] == original['expires_at']
+print('Staged updates, failed readback, unchanged expiry, idempotence and signed retry passed.')
+
+# Exercise profile isolation with synthetic plists and a fake CMS decoder.
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp)
+    modern = home / 'Library/Developer/Xcode/UserData/Provisioning Profiles'
+    legacy = home / 'Library/MobileDevice/Provisioning Profiles'
+    for folder in (modern, legacy):
+        folder.mkdir(parents=True)
+    family_team, owner_team = 'FAMILY1234', 'OWNER12345'
+    profiles = {
+        modern / 'family-app.mobileprovision': (family_team, bundle),
+        legacy / 'family-keyboard.mobileprovision': (family_team, bundle + '.keyboard'),
+        modern / 'owner.mobileprovision': (owner_team, bundle),
+        modern / 'other-app.mobileprovision': (family_team, bundle + '.other'),
+        modern / 'renewed-family.mobileprovision': (family_team, bundle),
+    }
+    for path, (team, identifier) in profiles.items():
+        path.write_bytes(plistlib.dumps({
+            'TeamIdentifier': [team],
+            'Entitlements': {'application-identifier': team + '.' + identifier},
+            'ExpirationDate': datetime.now(timezone.utc).replace(tzinfo=None) +
+                              timedelta(days=7 if path.name == 'renewed-family.mobileprovision' else 2),
+        }))
+    fake_security = home / 'security'
+    fake_security.write_text('#!/bin/sh\ncat "$4"\n')
+    fake_security.chmod(0o700)
+    check = '''
+import sys
+from pathlib import Path
+family_app, family_keyboard, owner, other, renewed = map(Path, sys.argv[1:])
+assert not family_app.exists() and not family_keyboard.exists()
+assert owner.is_file() and other.is_file() and renewed.is_file()
+sys.exit(42)
+'''
+    helper = Path(__file__).resolve().with_name('refresh_profiles.py')
+    result = subprocess.run(
+        [sys.executable, str(helper), family_team, bundle, sys.executable, '-c', check,
+         *map(str, profiles)],
+        env={**os.environ, 'HOME': tmp, 'PATH': tmp + ':' + os.environ['PATH']},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 42, result.stderr
+    assert all(path.is_file() for path in profiles)
+    assert not list(modern.parent.glob('.pf-family-profiles-*'))
+    assert not list(legacy.parent.glob('.pf-family-profiles-*'))
+print('The profile refresh isolates both cache locations and restores family profiles on build failure.')
