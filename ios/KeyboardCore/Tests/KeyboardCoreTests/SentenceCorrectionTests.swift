@@ -58,4 +58,43 @@ struct SentenceCorrectionTests {
         #expect(SentenceCorrection.ranked(for: "your", before: "your", after: nil, personalWords: ["your"]) == nil)
         #expect(SentenceCorrection.ranked(for: "your", before: "user@your", after: nil, personalWords: []) == nil)
     }
+
+    @Test func separatesVerbsOnlyWithContext() {
+        let cases: [(String, [String], String)] = [
+            ("Please backup the", ["Please", "backup", "the"], "Please back up the"),
+            ("Please backup the", ["backup", "the"], "back up the"),
+            ("we will setup the", ["will", "setup", "the"], "will set up the"),
+            ("Setup your", ["Setup", "your"], "Set up your"),
+            ("you should login to", ["should", "login", "to"], "should log in to"),
+            ("we should followup with", ["should", "followup", "with"], "should follow up with")
+        ]
+        for (before, tokens, expected) in cases {
+            let result = SentenceCorrection.completed(tokens: tokens, before: before, after: nil,
+                                                      boundary: " ", personalWords: [])
+            #expect(result?.replacement == expected)
+        }
+        for (before, tokens) in [
+            ("the backup plan", ["the", "backup", "plan"]),
+            ("a setup for", ["a", "setup", "for"]),
+            ("Please Backup the", ["Please", "Backup", "the"]),
+            ("we will setup.com", ["will", "setup", "com"])
+        ] {
+            #expect(SentenceCorrection.completed(tokens: tokens, before: before, after: nil,
+                                                  boundary: " ", personalWords: []) == nil)
+        }
+        #expect(SentenceCorrection.completed(tokens: ["Please", "backup", "the"], before: "Please backup the",
+                                             after: nil, boundary: " ", personalWords: ["backup"]) == nil)
+    }
+
+    @Test func theirNeedsExistentialContext() {
+        let result = SentenceCorrection.completed(tokens: ["Their", "are", "many"], before: "Their are many",
+                                                  after: nil, boundary: " ", personalWords: [])
+        #expect(result?.replacement == "There are many")
+        #expect(SentenceCorrection.completed(tokens: ["their", "are", "plans"], before: "their are plans",
+                                             after: nil, boundary: " ", personalWords: []) == nil)
+        #expect(SentenceCorrection.completed(tokens: ["They're", "car", "is"], before: "They're car is",
+                                             after: nil, boundary: " ", personalWords: [])?.replacement == "Their car is")
+        #expect(SentenceCorrection.completed(tokens: ["Its", "a", "problem"], before: "Its a problem",
+                                             after: nil, boundary: " ", personalWords: [])?.replacement == "It's a problem")
+    }
 }

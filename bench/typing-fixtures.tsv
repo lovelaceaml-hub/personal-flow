@@ -1,0 +1,79 @@
+# group	mode	typed	expected	action	before
+curated-typos	tap	ssyill	still	auto	ssyill
+curated-typos	tap	teh	the	auto	teh
+curated-typos	tap	helo	hello	auto	helo
+curated-joins	tap	letmeknow	let me know	auto	letmeknow
+curated-valid	tap	there	there	keep	there
+curated-valid	tap	working	working	keep	working
+curated-valid	tap	API	API	keep	API
+heldout-typos	tap	messge	message	suggest	messge
+heldout-typos	tap	goodmornign	good morning	suggest	goodmornign
+heldout-joins	tap	pleasecallme	please call me	suggest	pleasecallme
+heldout-joins	tap	meetmeoutside	meet me outside	suggest	meetmeoutside
+heldout-case	tap	Helo	Hello	suggest	Helo
+heldout-case	tap	HELO	HELO	keep	HELO
+heldout-case	tap	iPhone	iPhone	keep	iPhone
+heldout-ambiguous	tap	form	form	keep	form
+heldout-ambiguous	tap	there	there	keep	over there
+curated-sentence	sentence	Your going to	You're going to	auto	Your going to
+curated-sentence	sentence	its raining	it's raining	auto	its raining
+heldout-sentence	sentence	Their working on	They're working on	auto	Their working on
+heldout-sentence	sentence	Your book is	Your book is	keep	Your book is
+heldout-sentence	sentence	there is	there is	keep	there is
+missed-spaces	tap	keyboardswork	keyboards work	auto	keyboardswork
+missed-spaces	tap	KeyboardsWork	Keyboards work	suggest	KeyboardsWork
+missed-spaces	tap	KEYBOARDSWORK	KEYBOARDS WORK	suggest	KEYBOARDSWORK
+missed-spaces	tap	comein	come in	suggest	comein
+missed-spaces	tap	leaveearly	leave early	suggest	leaveearly
+missed-spaces	tap	calltomorrow	call tomorrow	suggest	calltomorrow
+missed-spaces	tap	ontheway	on the way	suggest	ontheway
+missed-spaces	tap	theupdatedfile	the updated file	suggest	theupdatedfile
+missed-spaces	tap	talkafterlunch	talk after lunch	suggest	talkafterlunch
+missed-spaces	tap	atnoon	at noon	suggest	atnoon
+missed-spaces	tap	yourhelp	your help	suggest	yourhelp
+missed-spaces	tap	sendthefile	send the file	suggest	sendthefile
+heldout-negatives	tap	understand	understand	keep	understand
+heldout-negatives	tap	notebook	notebook	keep	notebook
+heldout-negatives	tap	outside	outside	keep	outside
+heldout-negatives	tap	somebody	somebody	keep	somebody
+heldout-negatives	tap	therefore	therefore	keep	therefore
+heldout-negatives	tap	eBay	eBay	keep	eBay
+heldout-negatives	tap	NASA	NASA	keep	NASA
+heldout-negatives	tap	readme	readme	keep	readme
+ambiguous-offers	sentenceOffer	your	you're	offerOnly	your
+mixed-spacing	tap	keybordswork	keyboards work	suggest	keybordswork
+mixed-spacing	tap	letmeknwo	let me know	auto	letmeknwo
+mixed-spacing	tap	leavearly	leave early	suggest	leavearly
+mixed-spacing	tap	onthewayy	on the way	suggest	onthewayy
+mixed-spacing	tap	talkaftrlunch	talk after lunch	suggest	talkaftrlunch
+mixed-spacing	tap	thnakyou	thank you	auto	thnakyou
+mixed-spacing	tap	calltomorow	call tomorrow	suggest	calltomorow
+verb-context	sentence	Please backup the	Please back up the	auto	Please backup the
+verb-context	sentence	will setup the	will set up the	auto	We will setup the
+verb-context	sentence	the backup plan	the backup plan	keep	the backup plan
+verb-context	sentence	the setup is	the setup is	keep	the setup is
+valid-protected	tap	teh	teh	keep	user@teh
+valid-protected	tap	keyboardswork	keyboardswork	keep	value = keyboardswork
+valid-protected	tap	JSONData	JSONData	keep	JSONData
+valid-protected	tap	TaylorSwift	TaylorSwift	keep	TaylorSwift
+valid-protected	tap	PinCode	PinCode	keep	PinCode
+valid-protected	tap	weekend	weekend	keep	weekend
+valid-protected	tap	raincoat	raincoat	keep	raincoat
+valid-protected	tap	dashboard	dashboard	keep	dashboard
+valid-protected	tap	afternoon	afternoon	keep	afternoon
+valid-protected	tap	comeback	comeback	keep	comeback
+valid-protected	tap	meanwhile	meanwhile	keep	meanwhile
+compound-safety	tap	rainwater	rainwater	keep	rainwater
+compound-safety	tap	waterfall	waterfall	keep	waterfall
+compound-safety	tap	housework	housework	keep	housework
+compound-safety	tap	birthplace	birthplace	keep	birthplace
+compound-safety	tap	motherboard	motherboard	keep	motherboard
+compound-safety	tap	shorthand	shorthand	keep	shorthand
+compound-safety	tap	timetable	timetable	keep	timetable
+compound-safety	tap	newsstand	newsstand	keep	newsstand
+compound-safety	tap	turntable	turntable	keep	turntable
+compound-safety	tap	watchtower	watchtower	keep	watchtower
+compound-safety	tap	clubhouse	clubhouse	keep	clubhouse
+boundaries	tap	worktoday	work today	suggest	worktoday
+boundaries	tap	getready	get ready	suggest	getready
+boundaries	tap	anotherday	another day	suggest	anotherday

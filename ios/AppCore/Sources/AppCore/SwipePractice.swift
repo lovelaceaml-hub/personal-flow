@@ -16,6 +16,7 @@ struct SwipePractice: Equatable {
         switch size {
         case .eightWords: quickPrompt
         case .hundredWords: prompts[max(0, completedPromptCount) % prompts.count]
+        case .tapSpaces, .tapNearMisses, .tapProtected: size.expectedPrompt
         }
     }
 
@@ -27,11 +28,12 @@ struct SwipePractice: Equatable {
     var perfect: Bool { matched == total && extra == 0 }
     var errorCount: Int { missing.count + changed.count + extra }
 
-    static func compare(_ attempt: String, with prompt: String) -> SwipePractice? {
+    static func compare(_ attempt: String, with prompt: String, caseSensitive: Bool = false) -> SwipePractice? {
         // Bound pasted input before constructing the alignment table.
         guard attempt.utf8.prefix(2049).count <= 2048 else { return nil }
         func words(_ text: String) -> [String] {
-            text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+            if caseSensitive { return text.split(whereSeparator: \.isWhitespace).map(String.init) }
+            return text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         }
         let expected = words(prompt)
         let typed = words(attempt)
@@ -73,6 +75,8 @@ struct SwipePractice: Equatable {
 enum SwipePracticeKeyboard: String, Codable, CaseIterable, Identifiable {
     case apple
     case personalFlow
+    case gboard
+    case swiftKey
     case preUpgradeBaseline
 
     var id: String { rawValue }
@@ -80,6 +84,8 @@ enum SwipePracticeKeyboard: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .apple: "Apple keyboard"
         case .personalFlow: "Personal Flow"
+        case .gboard: "Gboard"
+        case .swiftKey: "SwiftKey"
         case .preUpgradeBaseline: "Pre-upgrade baseline"
         }
     }
@@ -88,10 +94,38 @@ enum SwipePracticeKeyboard: String, Codable, CaseIterable, Identifiable {
 enum SwipePracticeSize: String, Codable, CaseIterable, Identifiable {
     case eightWords
     case hundredWords
+    case tapSpaces
+    case tapNearMisses
+    case tapProtected
 
     var id: String { rawValue }
-    var targetWords: Int { self == .eightWords ? 8 : 100 }
-    var title: String { self == .eightWords ? "8-word check" : "~100-word check" }
+    var targetWords: Int { self == .hundredWords ? 100 : 8 }
+    var isTap: Bool { self != .eightWords && self != .hundredWords }
+    var title: String {
+        switch self {
+        case .eightWords: "8-word check"
+        case .hundredWords: "~100-word check"
+        case .tapSpaces: "Tap · missing spaces"
+        case .tapNearMisses: "Tap · near misses"
+        case .tapProtected: "Tap · protected controls"
+        }
+    }
+    var expectedPrompt: String {
+        switch self {
+        case .tapSpaces: "Please send the final report before lunch today"
+        case .tapNearMisses: "The quiet garden needs water every single morning"
+        case .tapProtected: "Keep API v2 AB12 ID42 and eBay unchanged"
+        default: SwipePractice.quickPrompt
+        }
+    }
+    var tapInput: String? {
+        switch self {
+        case .tapSpaces: "Pleasesend the finalreport before lunch today"
+        case .tapNearMisses: "The quuet garden needs water every singel morning"
+        case .tapProtected: expectedPrompt
+        default: nil
+        }
+    }
 }
 
 /// A saved run contains only aggregate counts and timings, never attempted or prompt text.
@@ -215,7 +249,27 @@ struct SwipePracticeView: View {
     @State private var selectedKeyboard: SwipePracticeKeyboard = .personalFlow
     @State private var dashboardSize: SwipePracticeSize = .eightWords
     @State private var trackCorrections = false
-    @State private var history = SwipePracticeHistory.load(from: .standard)
+    @State private var maskLabels = false
+    @State private var history: SwipePracticeHistory
+    private var isPreview = false
+
+    init() {
+        _history = State(initialValue: SwipePracticeHistory.load(from: .standard))
+    }
+
+    #if DEBUG
+    fileprivate init(previewActive: Bool) {
+        isPreview = true
+        _history = State(initialValue: SwipePracticeHistory())
+        if previewActive {
+            _run = State(initialValue: ActiveRun(
+                summary: SwipePracticeSummary(keyboard: .personalFlow, size: .tapSpaces),
+                promptStartedAtUptime: ProcessInfo.processInfo.systemUptime,
+                currentResult: nil
+            ))
+        }
+    }
+    #endif
     @State private var run: ActiveRun?
     @State private var attempt = ""
     @State private var correctionCount = 0
@@ -251,11 +305,11 @@ struct SwipePracticeView: View {
                 }
             }
 
-            dashboardSection
+            if !history.runs.isEmpty { dashboardSection }
         }
-        .navigationTitle("Swipe check")
+        .navigationTitle("Typing & Swipe Check")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { editing = run != nil && run?.currentResult == nil }
+        .onAppear { if !isPreview { editing = run != nil && run?.currentResult == nil } }
         .onDisappear {
             // Unfinished input is transient; a run is saved only when completed.
             attempt = ""
@@ -266,10 +320,10 @@ struct SwipePracticeView: View {
                 if let size = run?.summary.size { startRun(size) }
             }
         }
-        .confirmationDialog("Clear all saved swipe results on this iPhone?", isPresented: $confirmClear) {
+        .confirmationDialog("Clear all saved practice results on this iPhone?", isPresented: $confirmClear) {
             Button("Clear results", role: .destructive) {
                 history.clear()
-                history.save(to: .standard)
+                if !isPreview { history.save(to: .standard) }
             }
         } message: {
             Text("Only aggregate counts and elapsed times are saved. No practice text is stored.")
@@ -289,17 +343,20 @@ struct SwipePracticeView: View {
                         Text(keyboard.title).tag(keyboard)
                     }
                 }
-                Text("Choose the keyboard label yourself before each run. iOS does not tell this screen which keyboard entered the text. The pre-upgrade baseline is a label for an older build you tested manually.")
+                Text("Select a label, then use the globe to switch keyboards. The app cannot detect which keyboard you use.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Toggle("Track manual corrections", isOn: $trackCorrections)
-                Text("For a fair uncorrected score, leave this off and score each sentence before fixing mistakes. When on, score first, then optionally edit the text and count those corrections below.")
+                Text("Score before editing. Turn this on to count fixes after scoring.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
 
             Section("Choose a run") {
-                Button("Start 8-word check") { startRun(.eightWords) }
-                Button("Start ~100-word practice") { startRun(.hundredWords) }
-                Text("The 8-word check uses one fixed sentence. The longer practice cycles through the same five fixed prompts, one sentence at a time; it stops at the first complete sentence after 100 expected words.")
+                Button("Start 8-word swipe check") { startRun(.eightWords) }
+                Button("Start ~100-word swipe practice") { startRun(.hundredWords) }
+                Button("Tap check · missing spaces") { startRun(.tapSpaces) }
+                Button("Tap check · near misses") { startRun(.tapNearMisses) }
+                Button("Tap check · protected text") { startRun(.tapProtected) }
+                Text("Use the same test for each keyboard. The longer swipe test stops at the first complete sentence after 100 words.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -311,8 +368,17 @@ struct SwipePracticeView: View {
                 Text("\(activeRun.summary.expectedWords) / \(activeRun.summary.size.targetWords) expected words scored")
                     .font(.caption).foregroundStyle(.secondary)
                 ProgressView(value: min(1, Double(activeRun.summary.expectedWords) / Double(activeRun.summary.size.targetWords)))
-                Text(prompt).font(.title3.weight(.semibold)).textSelection(.disabled)
-                TextField("Swipe the words above", text: $attempt, axis: .vertical)
+                if let input = activeRun.summary.size.tapInput {
+                    Text(activeRun.summary.size == .tapProtected ? "Keep the capitals and numbers exactly as shown." : "Type the mistakes shown below. Let the keyboard correct them.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text(input).font(.title3.weight(.semibold)).textSelection(.disabled)
+                    Text("Press Space after the last word, then score.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(prompt).font(.title3.weight(.semibold)).textSelection(.disabled)
+                }
+                TextField(activeRun.summary.size.isTap ? "Tap the input above" : "Swipe the words above", text: $attempt, axis: .vertical)
+                    .autocorrectionDisabled(false)
                     .lineLimit(2...4)
                     .focused($editing)
                     .onChange(of: attempt) { _, _ in
@@ -343,7 +409,7 @@ struct SwipePracticeView: View {
             }
             Button("Restart run", role: .destructive) { confirmRestart = true }
         } header: {
-            Text("\(activeRun.summary.keyboard.title) · \(activeRun.summary.size.title)")
+            Text("\(comparisonLabel(activeRun.summary.keyboard)) · \(activeRun.summary.size.title)")
         } footer: {
             Text("Each sentence is timed from when it appears until you score it. This includes pauses, but iOS does not expose per-lift insertion timing. The keyboard label is your selection. The dashboard saves only totals.")
         }
@@ -354,8 +420,11 @@ struct SwipePracticeView: View {
             Label("\(result.matched) of \(result.total) expected words matched",
                   systemImage: result.perfect ? "checkmark.circle.fill" : "text.magnifyingglass")
             LabeledContent("Errors", value: String(result.errorCount))
-            if !result.missing.isEmpty { LabeledContent("Missing", value: result.missing.joined(separator: ", ")) }
-            if !result.changed.isEmpty { LabeledContent("Different word for", value: result.changed.joined(separator: ", ")) }
+            if summary.size.isTap {
+                LabeledContent("Missing / changed / extra", value: "\(result.missing.count) / \(result.changed.count) / \(result.extra)")
+            }
+            if !summary.size.isTap && !result.missing.isEmpty { LabeledContent("Missing", value: result.missing.joined(separator: ", ")) }
+            if !summary.size.isTap && !result.changed.isEmpty { LabeledContent("Different word for", value: result.changed.joined(separator: ", ")) }
             if result.extra > 0 { LabeledContent("Extra words", value: String(result.extra)) }
             Divider()
             LabeledContent("Run accuracy", value: "\(summary.accuracyPercent.formatted(.number.precision(.fractionLength(0))))%")
@@ -367,7 +436,8 @@ struct SwipePracticeView: View {
         Section("Latest completed run") {
             Label("\(summary.accuracyPercent.formatted(.number.precision(.fractionLength(1))))% word accuracy",
                   systemImage: summary.errorCount == 0 ? "checkmark.circle.fill" : "chart.bar")
-            LabeledContent("Keyboard label", value: summary.keyboard.title)
+            LabeledContent("Keyboard label", value: comparisonLabel(summary.keyboard))
+            LabeledContent("Test", value: summary.size.title)
             LabeledContent("Expected words", value: String(summary.expectedWords))
             LabeledContent("Errors", value: String(summary.errorCount))
             LabeledContent("Prompts", value: String(summary.promptCount))
@@ -378,35 +448,47 @@ struct SwipePracticeView: View {
         }
     }
 
+    private func comparisonLabel(_ keyboard: SwipePracticeKeyboard) -> String {
+        guard maskLabels, let index = SwipePracticeKeyboard.allCases.firstIndex(of: keyboard) else {
+            return keyboard.title
+        }
+        return "Keyboard \(index + 1)"
+    }
+
     private var dashboardSection: some View {
         Section {
-            Picker("Run length", selection: $dashboardSize) {
+            Toggle("Mask keyboard labels", isOn: $maskLabels)
+            Picker("Comparison test", selection: $dashboardSize) {
                 ForEach(SwipePracticeSize.allCases) { size in Text(size.title).tag(size) }
             }
-            ForEach(SwipePracticeKeyboard.allCases) { keyboard in
+            ForEach(SwipePracticeKeyboard.allCases.filter {
+                history.totals(for: $0, size: dashboardSize).sessions > 0
+            }) { keyboard in
                 let totals = history.totals(for: keyboard, size: dashboardSize)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(keyboard.title).font(.headline)
-                    if totals.sessions == 0 {
-                        Text("No completed runs").font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        Text("\(totals.accuracyPercent.formatted(.number.precision(.fractionLength(1))))% · \(totals.matchedWords)/\(totals.expectedWords) matched")
-                        Text("\(totals.errorCount) errors · \(formattedTime(totals.averageRunSeconds)) average · \(totals.sessions) run(s)")
+                    Text(comparisonLabel(keyboard)).font(.headline)
+                    Text("\(totals.accuracyPercent.formatted(.number.precision(.fractionLength(1))))% · \(totals.matchedWords)/\(totals.expectedWords) matched")
+                    Text("\(totals.missingWords) missing · \(totals.changedWords) changed · \(totals.extraWords) extra")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("\(totals.errorCount) errors · \(formattedTime(totals.averageRunSeconds)) average · \(totals.sessions) run(s)")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if totals.hasCorrectionCounts {
+                        Text("\(totals.manualCorrections) manually counted corrections")
                             .font(.footnote).foregroundStyle(.secondary)
-                        if totals.hasCorrectionCounts {
-                            Text("\(totals.manualCorrections) manually counted corrections")
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
                     }
                 }
                 .padding(.vertical, 3)
             }
 
+            if !history.runs.isEmpty && !history.runs.contains(where: { $0.size == dashboardSize }) {
+                Text("No completed runs for this test yet.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if !history.runs.isEmpty {
                 DisclosureGroup("Recent runs (\(history.runs.count))") {
                     ForEach(history.runs) { summary in
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(summary.keyboard.title) · \(summary.size.title)").font(.subheadline.weight(.semibold))
+                            Text("\(comparisonLabel(summary.keyboard)) · \(summary.size.title)").font(.subheadline.weight(.semibold))
                             Text("\(summary.accuracyPercent.formatted(.number.precision(.fractionLength(1))))% · \(summary.matchedWords)/\(summary.expectedWords) · \(summary.errorCount) errors · \(formattedTime(summary.elapsedSeconds))")
                                 .font(.footnote)
                             Text(summary.completedAt.formatted(date: .abbreviated, time: .shortened))
@@ -420,7 +502,7 @@ struct SwipePracticeView: View {
         } header: {
             Text("Saved comparison dashboard")
         } footer: {
-            Text("Results stay on this iPhone and contain only totals, the keyboard label you chose, run size, and elapsed time. Compare the same prompts and run length. No result can verify the selected keyboard or attribute raw insertion latency to individual swipes.")
+            Text("Only scores, timing, dates, test names and your chosen keyboard labels stay on this phone. Timing includes pauses.")
         }
     }
 
@@ -440,7 +522,7 @@ struct SwipePracticeView: View {
 
     private func scoreCurrentPrompt() {
         guard var active = run, let prompt = currentPrompt,
-              let result = SwipePractice.compare(attempt, with: prompt) else {
+              let result = SwipePractice.compare(attempt, with: prompt, caseSensitive: active.summary.size == .tapProtected) else {
             invalidAttempt = true
             return
         }
@@ -479,7 +561,8 @@ struct SwipePracticeView: View {
         active.summary.recordManualCorrections(correctionCount)
         active.summary.completedAt = Date()
         history.append(active.summary)
-        history.save(to: .standard)
+        dashboardSize = active.summary.size
+        if !isPreview { history.save(to: .standard) }
         run = nil
         attempt = ""
         correctionCount = 0
@@ -490,4 +573,14 @@ struct SwipePracticeView: View {
         "\(seconds.formatted(.number.precision(.fractionLength(1)))) s"
     }
 }
+#if DEBUG
+/// Synthetic screens for local screenshot capture. No device history is loaded.
+enum SwipePracticePreview {
+    static func screen(active: Bool) -> some View {
+        NavigationStack {
+            SwipePracticeView(previewActive: active)
+        }
+    }
+}
+#endif
 #endif

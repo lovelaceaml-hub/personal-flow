@@ -124,7 +124,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
             } else if tracking.acceptsTap(at: point) {
                 if let surface {
                     let evidence = surface.calibration == nil || tracking.overlapped ? nil :
-                        TapCalibration.evidence(letter: tracking.letter, point: tracking.points[0], grid: surface.grid,
+                        TapCalibration.touchEvidence(letter: tracking.letter, point: tracking.points[0], grid: surface.grid,
                                                 layout: surface.typingLayout)
                     surface.onTap(tracking.letter, evidence)
                 }

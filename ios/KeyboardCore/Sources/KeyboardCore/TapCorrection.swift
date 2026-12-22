@@ -50,7 +50,7 @@ enum TapCorrection {
         for typed: String, before: String?, after: String?,
         candidates: @autoclosure () -> [String] = [], personalWords: Set<String> = [],
         level: CorrectionLevel = .balanced, automaticInitial: Bool = false,
-        isKnownWord: (String) -> Bool
+        evidence: [TapCalibration.Evidence] = [], isKnownWord: (String) -> Bool
     ) -> Ranking? {
         let normalized = typed.replacingOccurrences(of: "’", with: "'")
         let source = normalized.lowercased()
@@ -63,52 +63,71 @@ enum TapCorrection {
         let title = normalized == source.prefix(1).uppercased() + String(source.dropFirst())
             && isSentenceStart(before: context, typed: typed)
         let joined = JoinedWords.hasExplicitSpacing(source)
-        let caps = normalized == source.uppercased()
-        let initialCap = normalized == source.prefix(1).uppercased() + source.dropFirst()
-        guard lower || initialCap || caps || joined else { return nil }
-        func style(_ word: String) -> String {
-            let cased = title ? word.prefix(1).uppercased() + String(word.dropFirst()) : word
-            return typed.contains("’") ? cased.replacingOccurrences(of: "'", with: "’") : cased
-        }
         if lower || title, let certain = certainTypos[source] {
-            return Ranking(words: [style(certain)], confident: true)
+            let cased = title ? certain.prefix(1).uppercased() + certain.dropFirst() : certain
+            return Ranking(words: [typed.contains("’") ? cased.replacingOccurrences(of: "'", with: "’") : cased],
+                           confident: true)
         }
         if !joined && (TypingLexicon.frequency(source) != nil || isKnownWord(source)) { return nil }
-        if let before, let split = JoinedWords.evaluate(source, before: before, after: after, personalWords: personal, level: level) {
-            return Ranking(words: [preservingCase(of: typed, in: split.text)], confident: split.certain)
+
+        // Explicit phrases have priority over spelling guesses. For all other
+        // words, let a plausible single spelling compete with the best split.
+        let nearby = joined ? Set<String>() : Set(TypingLexicon.nearby(source))
+        let splits = JoinedWords.candidates(source, before: context ?? "", after: after,
+                                           personalWords: personal, level: level,
+                                           allowEdits: nearby.isEmpty)
+        let spaced = splits.map { preservingCase(of: typed, in: $0.text) }
+        let split = splits.first.map { top in
+            Ranking(words: spaced, confident: top.certain)
         }
-        guard !joined else { return nil }
-        let nearby = Set(TypingLexicon.nearby(source))
-        // Skip the deeper search on clear, common single-key repairs.
+        if joined { return split }
+        let exact = spaced.first.map { $0.lowercased().replacingOccurrences(of: " ", with: "") == source } ?? false
+        // An observed high-frequency pair (e.g. "a little") must win over
+        // deleting its leading word as if that tap had been accidental.
+        if let split, split.confident, exact, nearby.isEmpty || splits[0].attested {
+            return split
+        }
+        let autoTitle = automaticInitial && title && source.count >= 5
+        guard lower || (title && (autoTitle || source.count >= 8)) else { return split }
+        let guesses = candidates()
+        guard !guesses.contains(where: { $0.lowercased() == source }) else { return nil }
+
+        let touch = evidence.isEmpty ? [:] : TapCalibration.alternatives(for: source, evidence: evidence)
+        let spelling = rankWord(source, before: context, after: after, nearby: nearby, touch: touch,
+                                candidates: guesses, personal: personal, level: level,
+                                lower: lower, autoTitle: autoTitle, isKnownWord: isKnownWord)
+        guard let spelling, let best = spelling.words.first else { return split }
+        let words = spelling.words.map { word -> String in
+            let styled = title ? word.prefix(1).uppercased() + word.dropFirst() : word
+            return typed.contains("’") ? styled.replacingOccurrences(of: "'", with: "’") : styled
+        }
+        guard let split else { return Ranking(words: words, confident: spelling.confident) }
+        // A reliable single-key repair takes precedence over an inferred
+        // phrase. When two weak explanations compete, show both and keep
+        // the literal until the user chooses.
+        let direct = nearby.contains(best) && spelling.confident
+        let preferSplit = !direct && (exact || (split.confident && !spelling.confident))
+        let primary = preferSplit ? spaced : words
+        let alternate = preferSplit ? words : spaced
+        let options = [primary[0], alternate[0]] + primary.dropFirst().prefix(1)
+        let confident = direct || (preferSplit && split.confident && !spelling.confident) ||
+            (!preferSplit && spelling.confident && !split.confident && !exact)
+        return Ranking(words: Array(options), confident: confident)
+    }
+
+    private static func rankWord(
+        _ source: String, before context: String?, after: String?,
+        nearby: Set<String>, touch: [String: Double], candidates: [String],
+        personal: Set<String>, level: CorrectionLevel, lower: Bool,
+        autoTitle: Bool, isKnownWord: (String) -> Bool
+    ) -> Ranking? {
         let direct = nearby.count == 1 && nearby.contains { word in
             (TypingLexicon.frequency(word) ?? 0) >= 4.7 && (editCost(source, word) ?? 2) <= 0.8
         }
         let combined = direct ? [] : TypingLexicon.combinedSlips(source, neighbors: neighborKeys)
-        if nearby.isEmpty, let before, let split = JoinedWords.fuzzy(source, before: before, after: after,
-                                                     personalWords: personal, level: level) {
-            // A plausible single word should not silently turn into two
-            // unrelated words merely because their pair exists in the corpus.
-            let spaced = preservingCase(of: typed, in: split.text)
-            let alternative = combined.sorted().first { word in
-                !personal.contains(word) && (TypingLexicon.frequency(word) ?? 0) >= 4.7 &&
-                    (editCost(source, word) ?? 2) <= 1.6 && isKnownWord(word)
-            }
-            if let alternative {
-                return Ranking(words: [spaced, preservingCase(of: typed, in: alternative)], confident: false)
-            }
-            return Ranking(words: [spaced], confident: split.certain)
-        }
-        guard lower || title else { return nil }
-        let candidates = candidates()
-        guard !candidates.contains(where: { $0.lowercased() == source }) else { return nil }
-
-        // The keyboard's automatic Shift should not shield a short typo.
-        // Keep manually capitalized names protected.
-        let autoTitle = automaticInitial && title && source.count >= 5
-        guard lower || autoTitle || source.count >= 8 else { return nil }
         let supplied = Set(candidates.prefix(12).filter { $0 == $0.lowercased() })
-        let pool = supplied.union(nearby).union(combined)
-        let previous = context.map { String($0.dropLast(typed.count)).split(whereSeparator: \.isWhitespace).last.map(String.init) } ?? nil
+        let pool = supplied.union(nearby).union(combined).union(touch.keys)
+        let previous = context.map { String($0.dropLast(source.count)).split(whereSeparator: \.isWhitespace).last.map(String.init) } ?? nil
         let next = after?.split(whereSeparator: \.isWhitespace).first.map(String.init)
         func contextScore(_ word: String) -> Double {
             var count = 0
@@ -122,13 +141,14 @@ enum TapCorrection {
                   TypingBehavior.isCorrectionWord(word),
                   let cost = editCost(source, word), cost <= 2.15, isKnownWord(word) else { continue }
             let frequency = TypingLexicon.frequency(word)
-            let score = -cost * 2.0 + (frequency ?? 3.5) * 0.42 + contextScore(word)
+            let score = -cost * 2.0 + (frequency ?? 3.5) * 0.42 + contextScore(word) + (touch[word] ?? 0)
             scored.append((word, score, cost, frequency))
         }
         scored.sort { $0.score == $1.score ? $0.word < $1.word : $0.score > $1.score }
         guard let best = scored.first else { return nil }
         let margin = scored.count > 1 ? best.score - scored[1].score : Double.infinity
-        let multiple = combined.contains(best.word) && !nearby.contains(best.word)
+        let multiple = !nearby.contains(best.word) &&
+            (combined.contains(best.word) || touch[best.word] != nil)
         let confident: Bool
         if multiple {
             // Require common words, physical key evidence and a clear win.
@@ -140,7 +160,10 @@ enum TapCorrection {
         } else {
             let limit = source.count >= 8 ? 2.15 : 1.25
             // Frequency alone should never settle two plausible short neighbors.
-            let ambiguousShort = source.count <= 4 && scored.dropFirst().contains { $0.cost <= best.cost }
+            let supportedByTap = level != .conservative && source.count == 4 &&
+                (touch[best.word] ?? 0) >= 0.42 && (best.frequency ?? 0) >= 5 && best.cost <= 0.8
+            let ambiguousShort = source.count <= 4 && !supportedByTap &&
+                scored.dropFirst().contains { $0.cost <= best.cost }
             let shortOmission = source.count == 4 && best.word.count == 5 && best.cost == 1
             let supported = (!shortOmission && (lower || source.count >= 8)) ||
                 (level != .conservative && (best.frequency ?? 0) >= 5.0)
@@ -155,7 +178,7 @@ enum TapCorrection {
                 margin >= requiredMargin &&
                 (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
         }
-        return Ranking(words: scored.prefix(3).map { style($0.word) }, confident: confident)
+        return Ranking(words: scored.prefix(3).map(\.word), confident: confident)
     }
 
     /// Optimal string alignment with bounded keyboard-aware costs. A stray

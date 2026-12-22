@@ -115,10 +115,10 @@ enum KeyboardPredictions {
         }
         if phrases || !learned.isEmpty {
             let continuations = PhrasePredictions.continuations(before: text, learned: learned, phrases: phrases)
-            if let best = continuations.first {
+            if !continuations.isEmpty {
                 // Retain the ordinary next word after a short prompt like “Thank”.
                 let position = words.count == 1 && learned.isEmpty ? min(1, choices.count) : 0
-                choices.insert(best, at: position)
+                choices.insert(contentsOf: continuations.prefix(3), at: position)
             }
         }
         if let phrase = TapCorrection.phraseCompletion(before: text, enabled: phrases) {
@@ -238,14 +238,17 @@ enum KeyboardPredictions {
             ? PhrasePredictions.completions(prefix: prefix, before: before, learned: learned, phrases: phrases) : []
         let personalKeys = index?.keys ?? protected ?? Set(vocabulary.map { key($0) })
         let personalMatch = local.first { personalKeys.contains(key($0)) }
+        // Contextual common words must not hide a correction or a learned phrase.
+        // Keep the strongest personal match, then let the other sources compete.
         var rankedLocal = [String]()
         if let personalMatch { rankedLocal.append(personalMatch) }
-        if let continuation = continuations.first, !rankedLocal.contains(continuation) {
+        for continuation in continuations where !rankedLocal.contains(where: { key($0) == key(continuation) }) {
             rankedLocal.append(continuation)
+            break
         }
-        for word in local where !rankedLocal.contains(word) { rankedLocal.append(word) }
-        if rankedLocal.count >= 2 { return Array(rankedLocal.prefix(2)) }
-        var seen = Set(rankedLocal.map { key($0) })
+        // Keep the explicit personal completion. A spelling repair still
+        // competes with an unconfirmed prediction for the second position.
+        var seen = Set(rankedLocal.prefix(1).map { key($0) })
         seen.insert(key(prefix))
         let prior = String(before.dropLast(prefix.count)).suffix(48)
         let line = prior.split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
@@ -271,11 +274,18 @@ enum KeyboardPredictions {
         }
 
         let repairs = correctionsForPrefix().filter { seen.insert(key($0)).inserted }
-        // A specific dictionary or phrase match owns a slot. Multiple plausible
-        // spelling guesses must not crowd it out while the user is still typing.
-        let preferred = Array((rankedLocal + repairs).prefix(2))
+        let remaining = rankedLocal.dropFirst().filter { seen.insert(key($0)).inserted }
+        let contextual = local.filter { seen.insert(key($0)).inserted }
+        var preferred = Array(rankedLocal.prefix(1))
+        preferred += repairs.prefix(2 - preferred.count)
+        preferred += remaining.prefix(2 - preferred.count)
+        preferred += contextual.prefix(min(1, 2 - preferred.count))
         if preferred.count >= 2 { return preferred }
         var result = Array((preferred + allowedSystemWords(guesses())).prefix(2))
+        // The remaining contextual alternatives are still available when the
+        // system has no useful guess. Avoid querying completions in that case
+        // until these inexpensive candidates have been considered.
+        result += contextual.dropFirst().prefix(2 - result.count)
         guard result.count < 2 else { return result }
         let lower = key(prefix)
         result += allowedSystemWords(completions().filter { key($0).hasPrefix(lower) }).prefix(2 - result.count)
