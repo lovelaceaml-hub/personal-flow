@@ -22,6 +22,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     private var completedPreferenceTransfer = false
     private(set) var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
+    /// iOS first lays this view out as tall as the screen. Without a limit that stretches the keys for a moment.
+    private var hostHeightLimit: NSLayoutConstraint?
     private var isOnScreen = false
 
     override func viewDidLoad() {
@@ -74,11 +76,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         addChild(root)
         view.addSubview(root.view)
         root.view.translatesAutoresizingMaskIntoConstraints = false
+        let limit = root.view.heightAnchor.constraint(lessThanOrEqualToConstant: fitHeight(to: view.bounds.width))
+        let bottom = root.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        bottom.priority = .required - 1
+        hostHeightLimit = limit
         NSLayoutConstraint.activate([
+            limit, bottom,
             root.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             root.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            root.view.topAnchor.constraint(equalTo: view.topAnchor),
-            root.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            root.view.topAnchor.constraint(equalTo: view.topAnchor)
         ])
         root.didMove(toParent: self)
 
@@ -126,14 +132,19 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// The width is unknown until the first layout. Following it here sets the right height
     /// before anything is drawn, instead of correcting it on screen.
     override func viewWillLayoutSubviews() {
-        let height = fitHeight(to: view.bounds.width)
-        if view.bounds.width > 0, heightConstraint?.constant != height { heightConstraint?.constant = height }
+        if view.bounds.width > 0 { setHeight(fitHeight(to: view.bounds.width)) }
         super.viewWillLayoutSubviews()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        heightConstraint?.constant = fitHeight(to: size.width)
+        setHeight(fitHeight(to: size.width))
+    }
+
+    private func setHeight(_ height: CGFloat) {
+        for constraint in [heightConstraint, hostHeightLimit] where constraint?.constant != height {
+            constraint?.constant = height
+        }
     }
 
     /// The system owns the area below the keys. Size the four rows from the available width.
