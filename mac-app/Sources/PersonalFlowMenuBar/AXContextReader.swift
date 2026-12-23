@@ -13,6 +13,9 @@ enum AXContextReader {
         "com.lastpass.LastPass",
     ]
 
+    /// Password managers. Their fields are never read.
+    static func isPrivate(_ bundleID: String?) -> Bool { bundleID.map(privateApps.contains) ?? false }
+
     static func captureContext(enabled: Bool) -> FieldContext {
         guard let app = NSWorkspace.shared.frontmostApplication else {
             return FieldContext(isEditableField: false)
@@ -24,7 +27,7 @@ enum AXContextReader {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
-        if privateApps.contains(bundleID) {
+        if isPrivate(bundleID) {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
@@ -62,7 +65,8 @@ enum AXContextReader {
             bundleID: bundleID,
             windowTitle: windowTitle,
             surroundingText: surrounding,
-            isEditableField: true
+            isEditableField: true,
+            isSingleLine: AXFocus.isSingleLine(element)
         )
     }
 }

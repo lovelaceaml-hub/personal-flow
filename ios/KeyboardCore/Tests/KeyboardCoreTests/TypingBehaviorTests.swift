@@ -161,3 +161,53 @@ struct CapitalITests {
         #expect(TypingBehavior.lowercaseI(before: nil, boundary: " ") == nil)
     }
 }
+
+@Suite("Inserting dictation at the cursor")
+struct DictationInsertionTests {
+    @Test func listsGetTheirOwnLinesAndSentencesGetSpaces() {
+        let list = "- Milk\n- Eggs"
+        for (text, before, after, expected) in [
+            (list, "Buy", nil, "\n" + list), (list, "Buy ", "now", "\n" + list + "\n"), (list, "Hi.\n", nil, list), (list, nil, nil, list),
+            ("Buy milk.", "Hi.", nil, " Buy milk."), ("Buy milk", "Hi. ", "now", "Buy milk "), ("milk", "(", nil, "milk"),
+        ] as [(String, String?, String?, String)] {
+            #expect(TypingBehavior.smartInsertionText(text, before: before, after: after) == expected)
+        }
+        #expect(TypingBehavior.smartInsertionText("- Milk", before: "Buy", after: "now", isSingleLine: true) == " - Milk ")
+    }
+
+    @Test("Undo and Use Raw remove exactly what was inserted", arguments: [("Buy", "now"), ("Buy ", ""), ("Hi.\n", "\nBye"), ("", "now")])
+    func undoRemovesTheInsertion(before: String, after: String) {
+        let field = KeyboardDocument(id: UUID(), revision: 1, before: before, after: after, hasSelection: false)
+        let inserted = TypingBehavior.smartInsertionText("- Milk\n- Eggs", before: before, after: after)
+        let raw = TypingBehavior.smartInsertionText("bullet point milk bullet point eggs", before: before, after: after)
+        let live = before + inserted
+        let now = KeyboardDocument(id: field.id, revision: 2, before: live, after: after, hasSelection: false)
+        #expect(KeyboardEditReceipt(field.afterInserting(inserted, revision: 2)).isCurrent(at: now))
+        #expect(live.hasSuffix(inserted))
+        #expect(String(live.dropLast(inserted.count)) == before)
+        #expect(!raw.contains("\n"), "The words as spoken are a sentence, so they get a space.")
+    }
+}
+
+#if canImport(UIKit)
+import UIKit
+
+@MainActor @Suite("One-line fields")
+struct SingleLineFieldTests {
+    @Test func searchAndAddressFieldsHoldOneLine() {
+        let field = UITextField()
+        for key in [UIReturnKeyType.search, .go, .google, .yahoo, .route, .join] {
+            field.returnKeyType = key
+            #expect(field.isSingleLineField)
+        }
+        for key in [UIReturnKeyType.default, .send, .done, .next, .continue] {
+            field.returnKeyType = key
+            #expect(!field.isSingleLineField)
+        }
+        for keyboard in [UIKeyboardType.URL, .webSearch] {
+            field.keyboardType = keyboard
+            #expect(field.isSingleLineField)
+        }
+    }
+}
+#endif

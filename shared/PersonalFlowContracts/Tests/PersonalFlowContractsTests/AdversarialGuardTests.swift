@@ -123,31 +123,31 @@ struct AdversarialGuardTests {
 
     @Test("Deterministic pass does not rewrite Zion inside Zionism")
     func deterministicNoSubstringRewrite() {
-        #expect(TextPipeline.deterministicPass("Zionism", vocab: [zion]) == "Zionism")
+        #expect(TextPipeline.applyVocabulary("Zionism", entries: [zion]) == "Zionism")
     }
 
     @Test("Deterministic pass rewrites case variants and repeated mentions")
     func deterministicCaseAndRepeat() {
-        #expect(TextPipeline.deterministicPass("ZIoN and zion and Zion", vocab: [zion]) == "Zion and Zion and Zion")
+        #expect(TextPipeline.applyVocabulary("ZIoN and zion and Zion", entries: [zion]) == "Zion and Zion and Zion")
     }
 
     @Test("Deterministic pass handles regex metacharacters in a spoken term")
     func deterministicMetacharacters() {
         let cpp = VocabEntry(wrong: "c++", correct: "C plus plus")
-        #expect(TextPipeline.deterministicPass("use c++ now", vocab: [cpp]) == "use C plus plus now")
+        #expect(TextPipeline.applyVocabulary("use c++ now", entries: [cpp]) == "use C plus plus now")
         let paren = VocabEntry(wrong: "(", correct: "[")
-        #expect(TextPipeline.deterministicPass("f(x)", vocab: [paren]) == "f(x)")
+        #expect(TextPipeline.applyVocabulary("f(x)", entries: [paren]) == "f(x)")
     }
 
     @Test("Deterministic pass keeps emoji intact around a replacement")
     func deterministicEmoji() {
-        #expect(TextPipeline.deterministicPass("🙂 zion 🙂", vocab: [zion]) == "🙂 Zion 🙂")
+        #expect(TextPipeline.applyVocabulary("🙂 zion 🙂", entries: [zion]) == "🙂 Zion 🙂")
     }
 
     @Test("Deterministic pass does not touch accented neighbours")
     func deterministicAccent() {
         let caf = VocabEntry(wrong: "caf", correct: "Cafe")
-        #expect(TextPipeline.deterministicPass("café", vocab: [caf]) == "café")
+        #expect(TextPipeline.applyVocabulary("café", entries: [caf]) == "café")
     }
 
     // MARK: Polish skip / bypass

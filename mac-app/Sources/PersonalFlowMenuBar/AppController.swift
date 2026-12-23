@@ -512,7 +512,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func paste(_ text: String, requestID: UUID, startedInBundleID: String?, waited: TimeInterval) -> Bool {
         let decision = paster.deliver(
-            text: text, requestID: requestID, startedInBundleID: startedInBundleID, waited: waited
+            text: text, requestID: requestID, startedInBundleID: startedInBundleID, waited: waited,
+            mayReadField: readsFields
         )
         guard case .copyOnly(let reason) = decision.action else {
             soundCues.play(.pasted)
@@ -571,10 +572,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Context Awareness: whether dictation may look at the field it is going into.
+    private var readsFields: Bool { database.getSettingBool("context_awareness_enabled", default: true) }
+
     private func prepareDictation(_ requestID: UUID, relay: ChunkRelay) {
-        captureContext = AXContextReader.captureContext(
-            enabled: database.getSettingBool("context_awareness_enabled", default: true)
-        )
+        captureContext = AXContextReader.captureContext(enabled: readsFields)
         cachedMicRouteName = recorder.currentRouteName
         refreshCaptureTone()
         let streamer = coordinator.startStreamingSession(context: captureContext) { [weak self] partial in

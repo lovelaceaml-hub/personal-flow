@@ -24,6 +24,8 @@ struct SpeechCleanupTests {
         ("let's meet at 3, sorry, at 4 tomorrow afternoon", "Let's meet at 4 tomorrow afternoon."),
         ("we need 3 things 1 the projector 2 the cables 3 the schedule",
          "We need 3 things:\n1. The projector\n2. The cables\n3. The schedule"),
+        ("he said \"I'm done\" and left", "He said, \"I'm done,\" and left."),
+        ("she asked \"are you coming?\" twice", "She asked, \"Are you coming?\" twice."),
         ("the call is at three thirty", "The call is at 3:30."),
         ("we sold twenty five tickets", "We sold 25 tickets."),
         ("I have 3 dogs", "I have three dogs."),
@@ -102,6 +104,7 @@ struct SpeechCleanupTests {
         ("I mean $45 for the ticket", "$450 for the ticket."),
         ("meet at 3, sorry, at 4", "Meet at 5."),
         ("sorry I am late with the 5 boxes", "Sorry I am late with the boxes."),
+        ("he said \"I'm done\" and left", "He said \"I'm not done\" and left."),
         ("run --dry-run on buildCache", "Run --dry-run on buildcache."),
         ("we talked about the budget and the hiring plan and the office move and the holiday party", "We talked about things."),
     ])

@@ -64,11 +64,16 @@ enum SpokenNumbers {
     static func withoutListMarkers(_ text: String, comparedTo other: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: #"(?m)^[ \t]*(\d{1,2})[.)]\s+(\w*)"#) else { return text }
         let out = NSMutableString(string: text)
+        var wasSaid: [String: Bool] = [:] // The same marker and word need looking up only once.
         for match in regex.matches(in: text, range: NSRange(location: 0, length: out.length)).reversed() {
             let number = out.substring(with: match.range(at: 1)), word = out.substring(with: match.range(at: 2))
             let said = #"(?i)(?<![\w$.,:/-])"# + number + #"[.),:]?(?:\s+\w+){0,2}?\s+"#
                 + NSRegularExpression.escapedPattern(for: word) + #"\b"#
-            if !word.isEmpty, other.range(of: said, options: .regularExpression) != nil { continue }
+            if !word.isEmpty {
+                let isSaid = wasSaid[said] ?? (other.range(of: said, options: .regularExpression) != nil)
+                wasSaid[said] = isSaid
+                if isSaid { continue }
+            }
             let marker = NSRange(location: match.range.location, length: match.range(at: 2).location - match.range.location)
             out.replaceCharacters(in: marker, with: "")
         }

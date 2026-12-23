@@ -696,7 +696,8 @@ public struct KeyboardRootView: View {
                 surroundingText: ReferenceContextPolicy.keyboardWindow(
                     before: target?.textBeforeCursor,
                     after: target?.textAfterCursor
-                )
+                ),
+                isSingleLine: isSingleLineField
             ))
         } label: {
             HStack(spacing: 2.5) {
@@ -2153,6 +2154,10 @@ public struct KeyboardRootView: View {
         insertSmart(ready.text, rawText: ready.rawText)
     }
 
+    private var isSingleLineField: Bool {
+        (target as? UIInputViewController)?.textDocumentProxy.isSingleLineField == true
+    }
+
     private func insertSmart(_ text: String, rawText: String) {
         guard let target, let document = currentDocument else {
             dictation.insertionFailed()
@@ -2160,9 +2165,9 @@ public struct KeyboardRootView: View {
         }
         let before = target.textBeforeCursor
         let after = target.textAfterCursor
-        let formatted = TypingBehavior.smartInsertionText(text, before: before, after: after)
+        let formatted = TypingBehavior.smartInsertionText(text, before: before, after: after, isSingleLine: isSingleLineField)
         // Use Raw deletes the inserted characters, so its replacement carries the same spacing.
-        let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after)
+        let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after, isSingleLine: isSingleLineField)
         target.insertText(formatted)
         let inserted = document.afterInserting(formatted, revision: target.documentRevision)
         pending.dictation = KeyboardEditReceipt(inserted)
