@@ -34,16 +34,29 @@ private final class FakeGist: CloudHTTPTransport, @unchecked Sendable {
     }
 }
 
+/// A thread of its own. Encrypting hundreds of rows is slow in a debug build, and on a machine with few
+/// cores it would hold the shared threads until the live stream tests miss their deadlines.
+private final class SpareThread: TaskExecutor {
+    private let queue = DispatchQueue(label: "deletion-sync-tests", qos: .utility)
+
+    func enqueue(_ job: consuming ExecutorJob) {
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
+}
+
 @Suite("Deletions reach every device")
 struct DeletionSyncTests {
     private let key = EncryptedGistSync.generateAESKeyBase64()
     private var config: CloudConfig { CloudConfig(githubToken: "t", gistID: "g", gistAESKeyBase64: key) }
 
-    private func withTwoDatabases(_ body: (FlowDatabase, FlowDatabase) async throws -> Void) async throws {
+    private func withTwoDatabases(_ body: @Sendable (FlowDatabase, FlowDatabase) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-two-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        try await body(try FlowDatabase(rootDirectory: root.appendingPathComponent("a")),
-                       try FlowDatabase(rootDirectory: root.appendingPathComponent("b")))
+        try await withTaskExecutorPreference(SpareThread()) {
+            try await body(try FlowDatabase(rootDirectory: root.appendingPathComponent("a")),
+                           try FlowDatabase(rootDirectory: root.appendingPathComponent("b")))
+        }
     }
 
     /// Row 0 is the oldest.
@@ -56,10 +69,15 @@ struct DeletionSyncTests {
         }
     }
 
+    /// Saves every row in one step, as a sync does.
+    private func fill(_ databases: FlowDatabase..., with items: [HistoryItem]) throws {
+        for database in databases { try database.importSnapshot(SyncSnapshot(recentHistory: items)) }
+    }
+
     @Test("Deleting a row older than the newest 200 removes its words on the other device")
     func oldRowDeletion() async throws {
         try await withTwoDatabases { a, b in
-            for row in rows(250) { try a.upsertHistory(row); try b.upsertHistory(row) }
+            try fill(a, b, with: rows(250))
             let gist = try FakeGist(SyncSnapshot(), key: key)
             let sync = EncryptedGistSync(transport: gist)
             try await sync.syncNow(database: a, config: config)
@@ -82,7 +100,7 @@ struct DeletionSyncTests {
     @Test("Markers do not use up the 200 places kept for live rows, and expired ones are dropped")
     func markersAreNotCounted() async throws {
         try await withTwoDatabases { a, _ in
-            for row in rows(240) { try a.upsertHistory(row) }
+            try fill(a, with: rows(240))
             for id in 210..<240 { try a.softDeleteHistory(id: "\(id)") }
             let expired = Date(timeIntervalSinceNow: -31 * 86400)
             try a.upsertHistory(HistoryItem(id: "expired", source: .macDictation, state: .delivered, createdAt: expired, deletedAt: expired))
@@ -119,7 +137,7 @@ struct DeletionSyncTests {
     func releasedVersionVault() async throws {
         try await withTwoDatabases { a, b in
             let all = rows(250)
-            for row in all { try a.upsertHistory(row); try b.upsertHistory(row) }
+            try fill(a, b, with: all)
             try a.softDeleteHistory(id: "0")
             let gist = try FakeGist(SyncSnapshot(recentHistory: [all[0]] + all.suffix(199)), key: key)
             let sync = EncryptedGistSync(transport: gist)
