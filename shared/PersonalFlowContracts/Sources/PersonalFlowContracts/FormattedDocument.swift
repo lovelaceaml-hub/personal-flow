@@ -141,6 +141,10 @@ struct FormattedDocument: Equatable {
         }.joined(separator: "\n")
     }
 
+    var itemTexts: [String] {
+        blocks.flatMap { block in if case .list(let items) = block.content { items.map(\.text) } else { [String]() } }
+    }
+
     /// True when `other` keeps every list, item and paragraph of this text. It may add paragraph
     /// breaks to prose, but a list item may not be merged, split, dropped, renumbered or re-nested.
     func isKept(in other: FormattedDocument) -> Bool {

@@ -29,7 +29,7 @@ struct DictationParser {
                 guard case .text(let text) = block.content else { return [block] }
                 // The line that introduces a spoken list is not a list of its own.
                 if index + 1 < blocks.count, !blocks[index + 1].isSeparate, case .list = blocks[index + 1].content { return [block] }
-                var found = impliedBlocks(in: text)
+                var found = impliedBlocks(in: text, using: impliedLists[...])
                 found[0].isSeparate = block.isSeparate
                 return found
             }
@@ -137,9 +137,12 @@ struct DictationParser {
         for match in Self.nextItem.matches(in: text, range: all) where match.range.location > firstItem {
             hits.append(Hit(range: match.range, cue: .nextItem))
         }
-        for match in Self.endList.matches(in: text, range: all)
-        where match.range.location > firstItem || options.infersStructure && isList(ns.substring(to: match.range.location)) {
+        var ended = 0
+        for match in Self.endList.matches(in: text, range: all) {
+            let since = NSRange(location: ended, length: match.range.location - ended)
+            guard match.range.location > firstItem || options.infersStructure && isList(ns.substring(with: since)) else { continue }
             hits.append(Hit(range: match.range, cue: .endList))
+            ended = NSMaxRange(match.range)
         }
 
         var kept: [Hit] = []
@@ -149,7 +152,7 @@ struct DictationParser {
     }
 
     private func isList(_ text: String) -> Bool {
-        commaList(in: text) != nil || countedList(in: text) != nil || steps(in: text) != nil
+        impliedLists.contains { !$0(text).isEmpty }
     }
 
     private static let determiners = SpokenCommands.determiners
@@ -182,13 +185,13 @@ struct DictationParser {
 
     /// "A bullet point is useful", "click each checkbox" and "check box three" are prose.
     private func isBulletCue(_ match: NSTextCheckingResult, in ns: NSString, isOnly: Bool) -> Bool {
-        let before = ns.substring(to: match.range.location)
-        let next = Self.lowercasedWords(String(ns.substring(from: NSMaxRange(match.range)).prefix(40))).first ?? ""
+        let before = Self.words(before: match.range.location, in: ns)
+        let next = Self.lowercasedWords(Self.words(after: match.range, in: ns)).first ?? ""
         if ["is", "are", "was", "were", "of", "means", "works"].contains(next) { return false }
         if ns.substring(with: match.range(at: 1)).lowercased() == "check box", Self.number(next) != nil { return false }
 
-        guard let closed = before.trimmingCharacters(in: .whitespaces).last, !".!?:;,\n".contains(closed) else { return true }
-        let words = Self.lowercasedWords(String(before.suffix(80)))
+        guard let closed = before.last, !".!?:;,\n".contains(closed) else { return true }
+        let words = Self.lowercasedWords(before)
         if let previous = words.last, Self.mentions.contains(previous) { return false }
         if ["in", "on", "that", "about", "for", "and", "or", "at", "has", "with", "should", "could", "would", "will", "can",
             "list", "lists", "style", "format", "formatting", "notes", "slides", "form", "field"].contains(next) { return false }
@@ -213,16 +216,15 @@ struct DictationParser {
 
     private func numberCues(in ns: NSString) -> [Hit] {
         let hits = Self.spokenNumber.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)).filter { match in
-            let before = ns.substring(to: match.range.location)
-            let next = Self.lowercasedWords(String(ns.substring(from: NSMaxRange(match.range)).prefix(40))).first ?? ""
+            let before = Self.words(before: match.range.location, in: ns)
+            let next = Self.lowercasedWords(Self.words(after: match.range, in: ns)).first ?? ""
             if match.range(at: 3).length == 0, Self.notAfterNumber.contains(next) { return false }
-            guard let last = before.trimmingCharacters(in: .whitespaces).last, !".!?:;,\n".contains(last) else { return true }
-            return Self.lowercasedWords(String(before.suffix(40))).last.map { !Self.numberMentions.contains($0) } ?? true
+            guard let last = before.last, !".!?:;,\n".contains(last) else { return true }
+            return Self.lowercasedWords(before).last.map { !Self.numberMentions.contains($0) } ?? true
         }
         guard let first = hits.first else { return [] }
         // "I have number one hits and number two pencils" opens no list.
-        let before = ns.substring(to: first.range.location).trimmingCharacters(in: .whitespaces)
-        let after = String(ns.substring(from: NSMaxRange(first.range)).prefix(80))
+        let before = Self.words(before: first.range.location, in: ns), after = Self.words(after: first.range, in: ns)
         guard first.range(at: 3).length > 0 || before.last.map({ ".!?:;,\n".contains($0) }) ?? true || Self.matches(Self.introduces, before)
             || Self.startsWithVerb(after) || Self.startsWithDeterminer(after) else { return [] }
         let noun = ns.substring(with: first.range(at: 1)).lowercased()
@@ -268,103 +270,180 @@ struct DictationParser {
 
     // MARK: - Implied structure
 
-    private func impliedBlocks(in text: String) -> [Block] {
-        guard let found = commaList(in: text) ?? countedList(in: text) ?? steps(in: text) else { return topics(in: text) }
-        var blocks: [Block] = []
-        let before = found.before.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !before.isEmpty { blocks += topics(in: before) }
-        // A list with its own title starts a new paragraph. A list after its introduction does not.
-        if let title = found.title { blocks.append(Block(content: .text(title), isSeparate: !blocks.isEmpty)) }
-        blocks.append(Block(content: .list(found.items)))
-        let after = found.after.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !after.isEmpty {
-            var rest = impliedBlocks(in: after)
-            rest[0].isSeparate = true
-            blocks += rest
-        }
-        return blocks
-    }
-
     private struct FoundList {
-        var before = ""
+        /// From the first word of its title or first item to the end of its last item.
+        var range: NSRange
         var title: String?
         var items: [Item]
-        var after = ""
+    }
+
+    /// The kinds of implied list, surest first. Each reads the text once, from left to right, and the
+    /// next kind reads only what is left between the lists already found.
+    private var impliedLists: [(String) -> [FoundList]] {
+        [commaLists, { counted($0, by: Self.ordinalMarker, isOrdinal: true) },
+         { counted($0, by: Self.cardinalMarker, isOrdinal: false) }, steps]
+    }
+
+    private func impliedBlocks(in text: String, using kinds: ArraySlice<(String) -> [FoundList]>) -> [Block] {
+        guard let lists = kinds.first else { return topics(in: text) }
+        let ns = text as NSString
+        var blocks: [Block] = []
+        var position = 0
+        func addProse(to end: Int) {
+            let words = ns.substring(with: NSRange(location: position, length: end - position)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !words.isEmpty else { return }
+            var prose = impliedBlocks(in: words, using: kinds.dropFirst())
+            if !blocks.isEmpty { prose[0].isSeparate = true }
+            blocks += prose
+        }
+        for list in lists(text) {
+            addProse(to: list.range.location)
+            // A list with its own title starts a new paragraph. A list after its introduction does not.
+            var followsList = false
+            if case .list? = blocks.last?.content { followsList = true }
+            if let title = list.title { blocks.append(Block(content: .text(Self.capitalized(title)), isSeparate: !blocks.isEmpty)) }
+            blocks.append(Block(content: .list(list.items), isSeparate: list.title == nil && followsList))
+            position = NSMaxRange(list.range)
+        }
+        addProse(to: ns.length)
+        return blocks
     }
 
     // MARK: "Shopping list: apples, pears and milk"
 
     private static let opener = regex(
         #"(?:^|(?<=[.!?]\s))(?:please )?(?:(?:make|create|start|begin|write|add) (?:a |an |me a )?(numbered list|bulleted list|bullet list|bullet point list|checklist(?: list)?|check list|to-?do list)|(numbered list|bulleted list|bullet list))(?:[ \t]+(?:for|called|titled)[ \t]+([^:.,;\n]{1,60})(?=:))?(?:[ \t]*([:.,])|[ \t]+(?:of|with|containing)\b[,:]?|(?=[^:.,\n]*;))[ \t]+"#)
+    /// "Make a list: milk, eggs, bread". The pause is what shows that the items follow. "Make a list of
+    /// milk, eggs and bread" may be a request to somebody else, and formatting it would delete the request.
+    private static let plainOpener = regex(
+        #"(?:^|(?<=[.!?]\s))(?:make|create|start|begin|write) (?:a |me a )(?:new )?((?:"# + namedLists + #") )?list(?:[ \t]+(?:of|for)[ \t]+([^:.,;\n]{1,60})(?=:))?[ \t]*([:.])[ \t]+"#)
+    private static let namedLists = "shopping|grocery|groceries|packing|guest|reading|wish|supply|invite"
     private static let label = regex(
-        #"(?:^|(?<=[.!?]\s))((?:(?:here is|here's|this is) )?(?:(?:my|our|the|a|today's|this week's|weekly) )?(?:(?:(?:shopping|grocery|groceries|packing|to-?do|guest|reading|wish|punch|task|supply|invite) )list|checklist|list|ingredients|action items|next steps|agenda(?: items)?|supplies|things to (?:do|buy|bring|pack|get|fix|discuss)(?: [\w']+){0,3}|(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) (?:things|items|steps|reasons|points|questions|tasks|options|goals|ideas)))[ \t]*([:.,])[ \t]+"#)
+        #"(?:^|(?<=[.!?]\s))((?:(?:here is|here are|here's|this is|these are) )?(?:(?:my|our|your|the|a|today's|tomorrow's|this week's|next week's|weekly) )?(?:(?:(?:"#
+            + namedLists + #"|to-?do|punch|task) )list|checklist|list|ingredients|supplies|((?:(?:main|top|key|open|new|other) )?(?:action items|to-?dos?|to dos?|tasks|next steps|follow[- ]?ups|reminders|goals|priorities|decisions|deliverables|assignments|takeaways|announcements|updates|highlights|questions|issues|talking points|agenda(?: items)?))|things to (?:do|buy|bring|pack|get|fix|discuss)(?: [\w']+){0,3}|(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) (?:things|items|steps|reasons|points|questions|tasks|options|goals|ideas))(?:[ \t]+(?:for|from|this|before|after)[ \t]+[^:.,;\n]{1,40}(?=[ \t]*:))?)[ \t]*([:.,])[ \t]+"#)
+    /// "Here are the verses: …". Anything can be announced this way, so the items must be short.
+    private static let announcement = regex(
+        #"(?:^|(?<=[.!?]\s))((?:here are|these are) (?:the|my|our|your|his|her|their|some|a few|today's) [^:.,;!?\n]{1,60}?)[ \t]*:[ \t]+"#)
 
-    private func commaList(in text: String) -> FoundList? {
+    private func commaLists(in text: String) -> [FoundList] {
         let ns = text as NSString
         let all = NSRange(location: 0, length: ns.length)
-        func group(_ match: NSTextCheckingResult, _ index: Int) -> String? {
-            match.range(at: index).location == NSNotFound ? nil : ns.substring(with: match.range(at: index))
+        // At the same place the more exact reading comes first.
+        let readings: [(NSRegularExpression, (NSTextCheckingResult, NSString) -> FoundList?)] = [
+            (Self.opener, openedList), (Self.plainOpener, plainlyOpenedList), (Self.label, labelledList), (Self.announcement, announcedList),
+        ]
+        let starts = readings.enumerated().flatMap { order, reading in
+            reading.0.matches(in: text, range: all).map { (match: $0, order: order) }
+        }.sorted { ($0.match.range.location, $0.order) < ($1.match.range.location, $1.order) }
+        var lists: [FoundList] = []
+        for start in starts where start.match.range.location >= (lists.last.map { NSMaxRange($0.range) } ?? 0) {
+            if let list = readings[start.order].1(start.match, ns) { lists.append(list) }
         }
-        for match in Self.opener.matches(in: text, range: all) {
-            let kind = (group(match, 1) ?? group(match, 2) ?? "").lowercased()
-            let rest = ns.substring(from: NSMaxRange(match.range))
-            let isPlainlyOpened = group(match, 4) != nil
-            guard let (parts, after) = listParts(of: rest, bySentence: isPlainlyOpened),
-                  parts.count >= (isPlainlyOpened || rest.contains(";") ? 2 : 3) else { continue }
-            // "Create a checklist with your team, review it and send it" gives instructions, not items.
-            guard isPlainlyOpened || Self.startsWithVerb(parts[0]) || !parts.contains(where: Self.startsWithVerb) else { continue }
-            let name = kind.hasPrefix("check") ? "Checklist" : kind.hasPrefix("to") ? "To-do list" : "List"
-            return FoundList(before: ns.substring(to: match.range.location), title: group(match, 3).map { "\(name) for \($0):" },
-                             items: parts.enumerated().map { index, part in
-                                 Item(marker: kind.hasPrefix("num") ? .number(index + 1) : kind.hasPrefix("bullet") ? .bullet : .checkbox(done: false), text: part)
-                             }, after: after)
-        }
-        for match in Self.label.matches(in: text, range: all) {
-            let title = ns.substring(with: match.range(at: 1)), name = title.lowercased()
-            let hasColon = group(match, 3) == ":"
-            // Without a colon, only a named list that opens the dictation is certain.
-            let isNamed = name.hasSuffix(" list") && !["the list", "my list", "our list", "a list", "is list"].contains { name.hasSuffix($0) }
-            guard hasColon || (match.range.location == 0 && isNamed) else { continue }
-            guard let (parts, after) = listParts(of: ns.substring(from: NSMaxRange(match.range)), bySentence: false),
-                  !parts.contains(where: Self.startsWithClause) else { continue }
-            let announced = group(match, 2).flatMap(Self.number)
-            guard parts.count >= (announced ?? 3), announced == nil || announced == parts.count,
-                  hasColon || parts.allSatisfy({ $0.split(separator: " ").count <= 5 }) else { continue }
-            let isTask = ["checklist", "to-do list", "todo list", "task list", "punch list"].contains { name.hasSuffix($0) }
-            return FoundList(before: ns.substring(to: match.range.location), title: title + ":", items: parts.enumerated().map {
-                Item(marker: announced != nil ? .number($0 + 1) : isTask ? .checkbox(done: false) : .bullet, text: $1)
-            }, after: after)
-        }
-        return nil
+        return lists
     }
 
-    /// The items in one sentence, and the sentences after it. Quantities, dates and pairs such as
+    private static func group(_ index: Int, of match: NSTextCheckingResult, in ns: NSString) -> String? {
+        match.range(at: index).location == NSNotFound ? nil : ns.substring(with: match.range(at: index))
+    }
+
+    private func openedList(_ match: NSTextCheckingResult, in ns: NSString) -> FoundList? {
+        let kind = (Self.group(1, of: match, in: ns) ?? Self.group(2, of: match, in: ns) ?? "").lowercased()
+        let isPlainlyOpened = Self.group(4, of: match, in: ns) != nil
+        guard let found = listParts(in: ns, from: NSMaxRange(match.range), bySentence: isPlainlyOpened),
+              found.parts.count >= (isPlainlyOpened || found.hasSemicolons ? 2 : 3) else { return nil }
+        // "Create a checklist with your team, review it and send it" gives instructions, not items.
+        guard isPlainlyOpened || Self.startsWithVerb(found.parts[0]) || !found.parts.contains(where: Self.startsWithVerb) else { return nil }
+        let name = kind.hasPrefix("check") ? "Checklist" : kind.hasPrefix("to") ? "To-do list" : "List"
+        return FoundList(range: NSRange(location: match.range.location, length: found.end - match.range.location),
+                         title: Self.group(3, of: match, in: ns).map { "\(name) for \($0):" },
+                         items: found.parts.enumerated().map { index, part in
+                             Item(marker: kind.hasPrefix("num") ? .number(index + 1) : kind.hasPrefix("bullet") ? .bullet : .checkbox(done: false), text: part)
+                         })
+    }
+
+    private func plainlyOpenedList(_ match: NSTextCheckingResult, in ns: NSString) -> FoundList? {
+        let hasColon = Self.group(3, of: match, in: ns) == ":"
+        guard let found = listParts(in: ns, from: NSMaxRange(match.range)), found.parts.count >= (hasColon ? 2 : 3),
+              !found.parts.contains(where: Self.startsWithClause),
+              // "Make a list. Check it twice, call Sam and go." is three instructions.
+              hasColon || found.parts.allSatisfy({ Self.shape($0) == .noun }) else { return nil }
+        let title = Self.group(1, of: match, in: ns).map { Self.capitalized($0) + "list:" }
+            ?? Self.group(2, of: match, in: ns).map { Self.capitalized($0) + ":" }
+        return FoundList(range: NSRange(location: match.range.location, length: found.end - match.range.location),
+                         title: title, items: found.parts.map { Item(marker: .bullet, text: $0) })
+    }
+
+    private func labelledList(_ match: NSTextCheckingResult, in ns: NSString) -> FoundList? {
+        let title = ns.substring(with: match.range(at: 1)), name = title.lowercased()
+        let isWork = Self.group(2, of: match, in: ns) != nil
+        let announced = Self.group(3, of: match, in: ns).flatMap(Self.number)
+        let hasColon = Self.group(4, of: match, in: ns) == ":"
+        // Without a colon, only a named list that opens the dictation is certain.
+        let isNamed = name.hasSuffix(" list") && !["the list", "my list", "our list", "a list", "is list"].contains { name.hasSuffix($0) }
+        guard hasColon || (match.range.location == 0 && isNamed),
+              let found = listParts(in: ns, from: NSMaxRange(match.range), dropsOr: name.contains("option")) else { return nil }
+        let parts = found.parts
+        // Work can be told in full sentences: "Action items: Kiana will call the venue, Skye will …".
+        if isWork || announced != nil {
+            guard found.hasSemicolons || (parts.count >= 3 ? Self.areWholeItems(parts) : isWork && Self.areTwoWholeItems(parts)
+                || announced == 2 && !parts.contains(where: Self.startsWithClause)) else { return nil }
+        } else {
+            guard parts.count >= 3, !parts.contains(where: Self.startsWithClause) else { return nil }
+        }
+        guard announced == nil || announced == parts.count,
+              hasColon || parts.allSatisfy({ $0.split(separator: " ").count <= 5 }) else { return nil }
+        let isTask = ["checklist", "to-do list", "todo list", "task list", "punch list", "to-do", "todo", "to do", "to-dos", "todos", "to dos"].contains { name.hasSuffix($0) }
+        return FoundList(range: NSRange(location: match.range.location, length: found.end - match.range.location), title: title + ":",
+                         items: parts.enumerated().map {
+                             Item(marker: announced != nil ? .number($0 + 1) : isTask ? .checkbox(done: false) : .bullet, text: $1)
+                         })
+    }
+
+    private func announcedList(_ match: NSTextCheckingResult, in ns: NSString) -> FoundList? {
+        let title = ns.substring(with: match.range(at: 1)), name = title.lowercased()
+        guard let found = listParts(in: ns, from: NSMaxRange(match.range), dropsOr: name.contains("option") || name.contains("choice")),
+              found.parts.count >= 3, found.parts.allSatisfy({ $0.split(separator: " ").count <= 8 && Self.shape($0) != .clause }),
+              Self.areWholeItems(found.parts) else { return nil }
+        return FoundList(range: NSRange(location: match.range.location, length: found.end - match.range.location),
+                         title: title + ":", items: found.parts.map { Item(marker: .bullet, text: $0) })
+    }
+
+    /// The items in one sentence, and where that sentence ends. Quantities, dates and pairs such as
     /// "salt and pepper" stay whole.
-    private func listParts(of text: String, bySentence: Bool) -> (parts: [String], after: String)? {
-        let sentences = Self.sentences(in: text)
-        guard let body = sentences.first else { return nil }
-        let after = sentences.dropFirst().joined(separator: " ")
+    private func listParts(
+        in text: NSString, from start: Int, bySentence: Bool = false, dropsOr: Bool = false
+    ) -> (parts: [String], end: Int, hasSemicolons: Bool)? {
+        guard start < text.length else { return nil }
+        let sentence = Self.sentence(in: text, from: start)
+        let body = text.substring(with: sentence).trimmingCharacters(in: .whitespacesAndNewlines)
         let hasSemicolons = body.contains(";")
         let ns = body as NSString
         var parts: [String] = []
-        var start = 0
+        var position = 0
         for comma in (hasSemicolons ? Self.semicolon : Self.itemComma).matches(in: body, range: NSRange(location: 0, length: ns.length)) {
-            parts.append(ns.substring(with: NSRange(location: start, length: comma.range.location - start)))
-            start = NSMaxRange(comma.range)
+            parts.append(ns.substring(with: NSRange(location: position, length: comma.range.location - position)))
+            position = NSMaxRange(comma.range)
         }
-        parts.append(ns.substring(from: start))
+        parts.append(ns.substring(from: position))
         parts = parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let last = parts[parts.count - 1]
         if last.lowercased().hasPrefix("and ") {
             parts[parts.count - 1] = String(last.dropFirst(4))
+        } else if last.lowercased().hasPrefix("or ") {
+            // "Monday, Tuesday or Friday" asks for one of them. Only a list of options says so in its title.
+            guard dropsOr else { return nil }
+            parts[parts.count - 1] = String(last.dropFirst(3))
         } else if !hasSemicolons, let and = Self.itemAnd.matches(in: last, range: NSRange(location: 0, length: (last as NSString).length)).last {
             parts[parts.count - 1] = (last as NSString).substring(to: and.range.location)
             parts.append((last as NSString).substring(from: NSMaxRange(and.range)))
         }
         // "Start a checklist. Call Sam. Email Bob." has one item in each sentence.
-        if parts.count == 1, bySentence, sentences.count >= 2 { return (sentences, "") }
+        if parts.count == 1, bySentence {
+            let sentences = Self.sentences(in: text.substring(from: start))
+            if sentences.count >= 2 { return (sentences, text.length, false) }
+        }
         guard (2...30).contains(parts.count), parts.allSatisfy({ $0.count <= 100 && $0.contains(where: Self.isWordCharacter) }) else { return nil }
-        return (parts, after)
+        return (parts, NSMaxRange(sentence), hasSemicolons)
     }
 
     private static let semicolon = regex(#";[ \t]*"#)
@@ -380,59 +459,75 @@ struct DictationParser {
     private static let cardinalMarker = regex(#"(?:^|(?<=\s))("# + SmartFormatting.numberWords.joined(separator: "|") + #"|\d{1,2})([.,:)]?)(?:[ \t]+|$)"#)
     private static let introduces = regex(#"\b(?:list|things|steps|items|reasons|points|tasks|questions|options|goals|ideas|updates|following|things to \w+)[ \t]*[:.,]?$"#)
     private static let lastly = regex(#"(?<=[.!?]\s)(?:and )?(?:finally|lastly|last)\b,?[ \t]+"#)
+    /// Markers further apart than this do not count the same list.
+    private static let longestItem = 2000
 
-    private func countedList(in text: String) -> FoundList? {
-        counted(text, by: Self.ordinalMarker, isOrdinal: true) ?? counted(text, by: Self.cardinalMarker, isOrdinal: false)
+    private struct Count {
+        var markers: [NSRange] = []
+        var isIntroduced = false
+        var unmarked = 0
     }
 
-    private func counted(_ text: String, by regex: NSRegularExpression, isOrdinal: Bool) -> FoundList? {
+    private func counted(_ text: String, by regex: NSRegularExpression, isOrdinal: Bool) -> [FoundList] {
         let ns = text as NSString
-        guard ns.length <= 100_000 else { return nil }
-        var isIntroduced = false
-        var markers: [NSTextCheckingResult] = []
-        var unmarked = 0
+        guard ns.length <= 100_000 else { return [] }
+        var lists: [FoundList] = []
+        var count = Count()
         for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
             let word = ns.substring(with: match.range(at: 1)).lowercased()
             let value = isOrdinal ? Self.ordinals.firstIndex(of: word).map { $0 + 1 } : Self.number(word)
-            guard value == markers.count + 1 else { continue }
-            let before = ns.substring(to: match.range.location).trimmingCharacters(in: .whitespaces)
-            let mark = ns.substring(with: match.range(at: 2))
-            let after = String(ns.substring(from: NSMaxRange(match.range)).prefix(80))
-            if let previous = Self.lowercasedWords(String(before.suffix(40))).last, before.last?.isLetter == true,
-               Self.determinerSet.contains(previous) { continue }
-            let startsSentence = before.last.map { ".!?:;\n".contains($0) } ?? true
-            if markers.isEmpty {
-                isIntroduced = Self.matches(Self.introduces, before)
-                guard startsSentence || isIntroduced else { continue }
+            if let last = count.markers.last, match.range.location - NSMaxRange(last) > Self.longestItem {
+                countedList(count, to: match.range.location, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
+                count = Count()
             }
+            // "First" may also start the next list.
+            guard value == 1 || value == count.markers.count + 1 else { continue }
+            let before = Self.words(before: match.range.location, in: ns), after = Self.words(after: match.range, in: ns)
+            let mark = ns.substring(with: match.range(at: 2))
+            if let previous = Self.lowercasedWords(before).last, before.last?.isLetter == true, Self.determinerSet.contains(previous) { continue }
+            let startsSentence = before.last.map { ".!?:;\n".contains($0) } ?? true
+            let isIntroduced = value == 1 ? Self.matches(Self.introduces, before) : count.isIntroduced
+            guard value != 1 || startsSentence || isIntroduced else { continue }
             // "2. Call Sam" is a marker wherever it stands. "Two" and "2" alone may be a quantity, so
             // they count only in an introduced list, before a word that cannot follow a quantity.
             let isWritten = [".", ")"].contains(mark) && Int(word) != nil && after.first.map { Self.isWordCharacter($0) && !$0.isNumber } == true
             let isPaused = !mark.isEmpty && (startsSentence || (before.last == "," && (isOrdinal || isIntroduced)))
             let isLed = (isOrdinal || isIntroduced) && (Self.startsWithDeterminer(after) || Self.startsWithVerb(after))
             guard isWritten || isPaused || isLed else { continue }
-            if mark.isEmpty, !startsSentence { unmarked += 1 }
-            markers.append(match)
+            if value == 1 {
+                countedList(count, to: match.range.location, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
+                count = Count(isIntroduced: isIntroduced)
+            }
+            if mark.isEmpty, !startsSentence { count.unmarked += 1 }
+            count.markers.append(match.range)
         }
-        guard markers.count >= 2, unmarked == 0 || markers.count >= 3 else { return nil }
+        countedList(count, to: ns.length, in: ns, isOrdinal: isOrdinal).map { lists.append($0) }
+        return lists
+    }
 
-        var items: [String] = []
-        for (index, match) in markers.enumerated() {
-            let start = NSMaxRange(match.range)
-            let end = index + 1 < markers.count ? markers[index + 1].range.location : ns.length
-            items.append(ns.substring(with: NSRange(location: start, length: max(0, end - start))).trimmingCharacters(in: .whitespacesAndNewlines))
+    private func countedList(_ count: Count, to limit: Int, in ns: NSString, isOrdinal: Bool) -> FoundList? {
+        let markers = count.markers
+        guard markers.count >= 2, count.unmarked == 0 || markers.count >= 3 else { return nil }
+        func text(_ start: Int, _ end: Int) -> String {
+            ns.substring(with: NSRange(location: start, length: max(0, end - start))).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        let last = items[items.count - 1] as NSString
-        if isOrdinal, let match = Self.lastly.firstMatch(in: last as String, range: NSRange(location: 0, length: last.length)) {
-            items[items.count - 1] = last.substring(to: match.range.location).trimmingCharacters(in: .whitespaces)
-            items.append(last.substring(from: NSMaxRange(match.range)))
+        var items = zip(markers, markers.dropFirst()).map { text(NSMaxRange($0), $1.location) }
+        var start = NSMaxRange(markers[markers.count - 1])
+        if isOrdinal, let match = Self.lastly.firstMatch(in: ns as String, range: NSRange(location: start, length: limit - start)),
+           Self.sentences(in: text(start, match.range.location)).count <= 2 {
+            items.append(text(start, match.range.location))
+            start = NSMaxRange(match.range)
         }
+        // When every item is one sentence, what follows the last one is not part of it.
+        var end = limit
+        if items.allSatisfy({ Self.sentences(in: $0).count == 1 }), start < limit { end = min(limit, NSMaxRange(Self.sentence(in: ns, from: start))) }
+        guard items.allSatisfy({ Self.sentences(in: $0).count <= 2 }) else { return nil }
+        items.append(text(start, end))
         // An argument told in full sentences ("First, I want to thank…") reads better as prose, unless
         // the speaker announced a list: "Here are the updates. First, we hired Ann."
-        if isOrdinal, !isIntroduced, items.contains(where: Self.startsWithClause) { return nil }
-        guard items.allSatisfy({ $0.contains(where: Self.isWordCharacter) }),
-              items.dropLast().allSatisfy({ Self.sentences(in: $0).count <= 2 }) else { return nil }
-        return FoundList(before: ns.substring(to: markers[0].range.location),
+        if isOrdinal, !count.isIntroduced, items.contains(where: Self.startsWithClause) { return nil }
+        guard items.allSatisfy({ $0.contains(where: Self.isWordCharacter) }) else { return nil }
+        return FoundList(range: NSRange(location: markers[0].location, length: end - markers[0].location),
                          items: items.enumerated().map { Item(marker: .number($0 + 1), text: $1) })
     }
 
@@ -443,29 +538,39 @@ struct DictationParser {
     private static let lastStep = regex(#"^(?:and )?(?:finally|lastly|last)\b,?[ \t]+"#)
 
     /// Instructions only: every sentence opens with its cue and then a verb.
-    private func steps(in text: String) -> FoundList? {
-        let sentences = Self.sentences(in: text)
-        func dropping(_ regex: NSRegularExpression, _ sentence: String) -> String? {
-            let ns = sentence as NSString
-            guard let match = regex.firstMatch(in: sentence, range: NSRange(location: 0, length: ns.length)) else { return nil }
-            let rest = ns.substring(from: NSMaxRange(match.range))
+    private func steps(in text: String) -> [FoundList] {
+        let ns = text as NSString
+        let ranges = Self.sentenceRanges(in: ns)
+        func dropping(_ regex: NSRegularExpression, _ index: Int) -> String? {
+            let sentence = ns.substring(with: ranges[index]).trimmingCharacters(in: .whitespacesAndNewlines) as NSString
+            guard let match = regex.firstMatch(in: sentence as String, range: NSRange(location: 0, length: sentence.length)) else { return nil }
+            let rest = sentence.substring(from: NSMaxRange(match.range))
             return Self.startsWithVerb(rest) ? rest : nil
         }
-        guard let start = sentences.firstIndex(where: { dropping(Self.firstStep, $0) != nil }),
-              let first = dropping(Self.firstStep, sentences[start]) else { return nil }
-        var items = [first]
-        for index in sentences.indices.dropFirst(start + 1) {
-            if let last = dropping(Self.lastStep, sentences[index]) {
-                items.append(last)
-                guard items.count >= 3 else { return nil }
-                return FoundList(before: sentences[..<start].joined(separator: " "),
-                                 items: items.enumerated().map { Item(marker: .number($0 + 1), text: $1) },
-                                 after: sentences[(index + 1)...].joined(separator: " "))
+        var lists: [FoundList] = []
+        var start = 0
+        while start < ranges.count {
+            guard let first = dropping(Self.firstStep, start) else { start += 1; continue }
+            var items = [first]
+            var index = start + 1
+            while index < ranges.count {
+                if let last = dropping(Self.lastStep, index) {
+                    items.append(last)
+                    index += 1
+                    if items.count >= 3 {
+                        let from = ranges[start].location
+                        lists.append(FoundList(range: NSRange(location: from, length: NSMaxRange(ranges[index - 1]) - from),
+                                               items: items.enumerated().map { Item(marker: .number($0 + 1), text: $1) }))
+                    }
+                    break
+                }
+                guard let step = dropping(Self.laterStep, index) else { break }
+                items.append(step)
+                index += 1
             }
-            guard let step = dropping(Self.laterStep, sentences[index]) else { return nil }
-            items.append(step)
+            start = index
         }
-        return nil
+        return lists
     }
 
     // MARK: Topics
@@ -519,10 +624,7 @@ struct DictationParser {
 
     // MARK: - Finishing
 
-    private static let closer = regex(
-        #"^(?:thanks|thank you|let me know|please let|i|i'll|i'm|i've|we|we'll|that's|that is|those are|can you|could you|would you|call me|text me|see you|talk (?:to you )?soon|hope|sorry|does that|does this|sound good|anyway|okay|ok|cheers)\b"#)
-
-    /// Tidies items, moves a closing sentence out of the last one, and punctuates the introduction.
+    /// Tidies items, moves what was said after the last one out of it, and punctuates the introduction.
     private func finished(_ blocks: [Block]) -> [Block] {
         var out: [Block] = []
         for block in blocks {
@@ -569,11 +671,10 @@ struct DictationParser {
         }
         var after = ""
         if items.count >= 2, items.dropLast().allSatisfy({ Self.sentences(in: $0.text).count == 1 }) {
+            // Every item is one sentence, so the sentences after the last one are not part of it.
             let sentences = Self.sentences(in: items[items.count - 1].text)
-            if let close = sentences.indices.dropFirst().first(where: { Self.matches(Self.closer, sentences[$0]) }) {
-                items[items.count - 1].text = sentences[..<close].joined(separator: " ")
-                after = sentences[close...].joined(separator: " ")
-            }
+            items[items.count - 1].text = sentences.first ?? ""
+            after = sentences.dropFirst().joined(separator: " ")
         }
         // Short items read as a list, not as sentences.
         let isShort = items.allSatisfy { Self.sentences(in: $0.text).count == 1 && $0.text.split(separator: " ").count <= 14 }
@@ -585,6 +686,15 @@ struct DictationParser {
     }
 
     // MARK: - Words
+
+    /// The few words around a cue that decide what it means. Reading only these keeps long dictations fast.
+    private static func words(before location: Int, in ns: NSString) -> String {
+        let start = max(0, location - 80)
+        return ns.substring(with: NSRange(location: start, length: location - start)).trimmingCharacters(in: .whitespaces)
+    }
+    private static func words(after range: NSRange, in ns: NSString) -> String {
+        ns.substring(with: NSRange(location: NSMaxRange(range), length: min(80, ns.length - NSMaxRange(range))))
+    }
 
     private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
         regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
@@ -610,18 +720,34 @@ struct DictationParser {
 
     static func sentences(in text: String) -> [String] {
         let ns = text as NSString
-        var out: [String] = []
+        return sentenceRanges(in: ns).map { ns.substring(with: $0).trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
+
+    private static func sentenceRanges(in ns: NSString) -> [NSRange] {
+        var ranges: [NSRange] = []
         var start = 0
-        for match in sentenceEnd.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-            let sentence = ns.substring(with: NSRange(location: start, length: NSMaxRange(match.range) - start)).trimmingCharacters(in: .whitespaces)
-            let next = ns.substring(from: NSMaxRange(match.range)).first
-            // "8 a.m. tomorrow" goes on. "Ends at 8 a.m. Bring water." does not.
-            if matches(abbreviation, sentence), !(sentence.lowercased().hasSuffix(".m.") && next?.isUppercase == true) { continue }
-            if !sentence.isEmpty { out.append(sentence) }
-            start = NSMaxRange(match.range)
+        while start < ns.length {
+            let range = sentence(in: ns, from: start)
+            if !ns.substring(with: range).allSatisfy(\.isWhitespace) { ranges.append(range) }
+            start = NSMaxRange(range)
         }
-        let rest = ns.substring(from: start).trimmingCharacters(in: .whitespacesAndNewlines)
-        return rest.isEmpty ? out : out + [rest]
+        return ranges
+    }
+
+    /// The sentence that starts at `start`, with the space after it.
+    private static func sentence(in ns: NSString, from start: Int) -> NSRange {
+        var search = start
+        while let match = sentenceEnd.firstMatch(in: ns as String, range: NSRange(location: search, length: ns.length - search)) {
+            let end = NSMaxRange(match.range)
+            let words = ns.substring(with: NSRange(location: start, length: end - start)).trimmingCharacters(in: .whitespaces)
+            let continues = end == ns.length || !CharacterSet.uppercaseLetters.contains(UnicodeScalar(ns.character(at: end)) ?? " ")
+            // "8 a.m. tomorrow" goes on. "Ends at 8 a.m. Bring water." does not.
+            if !matches(abbreviation, words) || (words.lowercased().hasSuffix(".m.") && !continues) {
+                return NSRange(location: start, length: end - start)
+            }
+            search = end
+        }
+        return NSRange(location: start, length: ns.length - start)
     }
 
     private static let clauseStarts: Set<String> = [
@@ -631,6 +757,75 @@ struct DictationParser {
     ]
     private static func startsWithClause(_ text: String) -> Bool {
         lowercasedWords(String(text.prefix(40))).first.map { clauseStarts.contains($0.replacingOccurrences(of: "’", with: "'")) } ?? false
+    }
+
+    // MARK: What a list item is
+
+    /// "Call Sam" is an action, "Kiana will call" is a clause, and "red shirts" is neither.
+    private enum Shape { case action, clause, noun }
+
+    private static let modals: Set<String> = [
+        "will", "won't", "would", "can", "can't", "could", "should", "must", "need", "needs", "may", "might",
+    ]
+    private static let auxiliaries = modals.union([
+        "is", "are", "was", "were", "isn't", "aren't", "wasn't", "weren't", "has", "have", "had", "gets", "got", "wants", "want",
+    ])
+    /// Words that carry on the sentence before the comma: "call Sam, who knows, and then wait".
+    private static let continuations: Set<String> = [
+        "who", "whose", "whom", "which", "that", "that's", "this", "what", "when", "where", "why", "how", "because", "since", "if",
+        "unless", "although", "though", "while", "but", "so", "or", "yet", "nor", "as", "then", "including", "especially", "such",
+        "is", "are", "was", "were", "will", "would", "can", "could", "should", "have", "has", "had", "did", "does", "do",
+    ]
+
+    private static func shape(_ text: String) -> Shape {
+        if startsWithVerb(text) { return .action }
+        if startsWithClause(text) { return .clause }
+        let words = lowercasedWords(text).map { $0.replacingOccurrences(of: "’", with: "'") }
+        return words.dropFirst().prefix(5).contains { auxiliaries.contains($0) || $0.hasSuffix("'ll") } ? .clause : .noun
+    }
+
+    /// "Ann calls the vendor" beside "Sam will drive": a verb in the present, which alone could be a plural.
+    private static func hasPresentVerb(_ text: String) -> Bool {
+        text.split(separator: " ").dropFirst().prefix(3).contains { word in
+            word.first?.isLowercase == true && word.hasSuffix("s") && !word.hasSuffix("ss")
+                && [1, 2].contains { presentVerbs.contains(String(word.dropLast($0))) }
+        }
+    }
+
+    private static let presentVerbs = verbs.union(["bring", "close", "cover", "drive", "handle", "lead", "need", "own", "rest", "run", "speak", "teach", "work"])
+
+    private static func sharesModal(_ text: String) -> Bool {
+        lowercasedWords(text).prefix(6).contains { modals.contains($0) || $0.replacingOccurrences(of: "’", with: "'").hasSuffix("'ll") }
+    }
+
+    /// Whether commas separate whole items. "Sam will call, text, and email Ann" and "bring a coat, a hat
+    /// and gloves" are one item each, so they stay a sentence.
+    private static func areWholeItems(_ parts: [String]) -> Bool {
+        let first = parts.map { lowercasedWords($0).first ?? "" }
+        // "Who is driving, what time do we leave" are items when every one of them asks something.
+        let asks = first.allSatisfy { ["who", "what", "when", "where", "why", "how", "which", "is", "are", "do", "does", "did", "can", "will", "should"].contains($0) }
+        if asks { return true }
+        guard !zip(first, parts).contains(where: { continuations.contains($0) && !startsWithVerb($1) }) else { return false }
+        let shapes = parts.map(shape)
+        if shapes.contains(.clause) {
+            guard zip(shapes, parts).allSatisfy({ $0 != .noun || hasPresentVerb($1) }) else { return false }
+            return !shapes.contains(.action) || !zip(shapes, parts).contains { $0 == .clause && sharesModal($1) }
+        }
+        return shapes[0] != .action || !parts.dropFirst().allSatisfy(isNounPhrase)
+    }
+
+    /// Two items need more proof than three: "call and text Ann" is one step.
+    private static func areTwoWholeItems(_ parts: [String]) -> Bool {
+        let shapes = parts.map(shape)
+        guard parts.count == 2, shapes[0] == shapes[1], shapes[0] != .noun, areWholeItems(parts) else { return false }
+        return parts.allSatisfy { $0.split(separator: " ").count >= 2 }
+            && !lowercasedWords(parts[1]).contains { ["it", "them", "him", "her"].contains($0) }
+    }
+
+    private static func isNounPhrase(_ text: String) -> Bool {
+        guard let first = text.split(separator: " ").first, !startsWithVerb(text) else { return false }
+        return first.count == text.count || startsWithDeterminer(text) || first.first?.isUppercase == true || first.first?.isNumber == true
+            || SmartFormatting.numberWords.contains(first.lowercased())
     }
 
     private static func startsWithDeterminer(_ text: String) -> Bool {

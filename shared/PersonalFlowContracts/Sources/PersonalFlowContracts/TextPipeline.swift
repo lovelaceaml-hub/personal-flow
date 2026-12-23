@@ -56,6 +56,11 @@ public struct SemanticGuardResult: Sendable, Equatable {
         self.triggered = triggered
         self.reason = reason
     }
+
+    /// The text was refused because a number, link or address was lost, added or moved.
+    var changedNumbers: Bool {
+        ["dropped_protected_token", "invented_protected_token", "reordered_numbers"].contains(reason ?? "")
+    }
 }
 
 public enum TextPipeline {
@@ -626,23 +631,22 @@ public enum TextPipeline {
         let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
 
         // Every number the speaker gave in digits must survive.
-        for (_, token) in rawTokens where !outputValues.contains(token) {
+        let said = Set(rawValues), written = Set(outputValues)
+        for (_, token) in rawTokens where !written.contains(token) {
             // A correction may drop a number the speaker took back.
             if hasSelfCorrection || takenBack.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !rawValues.contains(token) {
+        for token in outputValues where !said.contains(token) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
         if !hasSelfCorrection {
-            func onceEach(_ tokens: [String], in other: [String]) -> [String] {
-                tokens.filter { token in
-                    tokens.filter { $0 == token }.count == 1 && other.filter { $0 == token }.count == 1
-                }
-            }
-            if onceEach(rawValues, in: outputValues) != onceEach(outputValues, in: rawValues)
+            let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
+            let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
+            let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
+            if rawValues.filter(onceEach) != outputValues.filter(onceEach)
                 || (rawValues != outputValues && rawValues.sorted() == outputValues.sorted()) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
             }
@@ -678,6 +682,12 @@ public enum TextPipeline {
         }
         let layout = FormattedDocument(layout: source)
         guard layout.isKept(in: written) else { return rejected("layout_changed") }
+        // Item by item, so a number cannot move to another item or be dropped because it was said twice:
+        // the 1 of "1 Corinthians" is not excused by the 1 of "1 Peter".
+        for (said, kept) in zip(layout.itemTexts, written.itemTexts) {
+            let item = evaluateSemanticInvariant(rawDeterministic: said, polishedCandidate: kept, allowExpansion: true)
+            if item.changedNumbers { return rejected(item.reason ?? "layout_changed") }
+        }
         // The item numbers are the same on both sides, so only what was said is left to compare.
         let words = evaluateSemanticInvariant(rawDeterministic: layout.words, polishedCandidate: written.words, allowExpansion: allowExpansion)
         return words.triggered

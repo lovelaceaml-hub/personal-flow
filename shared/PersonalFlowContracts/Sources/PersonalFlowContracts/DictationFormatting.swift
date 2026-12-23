@@ -24,7 +24,8 @@ extension SmartFormatting {
 
         let given = FormattedDocument(layout: spoken)
         // A list the recognizer already laid out is kept as it is.
-        let document = given.hasList && spoken.contains("\n") ? given : DictationParser(options: options).document(from: spoken)
+        let isLaidOut = given.hasList && (spoken.contains("\n") || options.destination == .singleLine)
+        let document = isLaidOut ? given : DictationParser(options: options).document(from: spoken)
         let layout = document.text(for: options.destination)
         let result = masked.restore(layout)
         guard layout != spoken else { return result }
@@ -34,8 +35,7 @@ extension SmartFormatting {
             in: spoken, range: NSRange(location: 0, length: (spoken as NSString).length), withTemplate: "item")
         let check = TextPipeline.evaluateSemanticInvariant(
             rawDeterministic: masked.restore(said), polishedCandidate: result, allowExpansion: true)
-        let lostNumber = ["dropped_protected_token", "invented_protected_token", "reordered_numbers"].contains(check.reason ?? "")
-        guard lostNumber else { return result }
+        guard check.changedNumbers else { return result }
         let plain = options.destination == .singleLine ? FormattedDocument(layout: spoken).text(for: .singleLine) : spoken
         return masked.restore(plain)
     }

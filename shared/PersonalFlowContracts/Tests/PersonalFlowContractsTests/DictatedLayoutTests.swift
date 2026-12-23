@@ -173,7 +173,7 @@ struct DictatedLayoutTests {
         ("Okay so bullet point fix the login bug bullet point ship version 2.1 bullet point tell Ann",
          "Okay so:\n- Fix the login bug\n- Ship version 2.1\n- Tell Ann"),
         ("Bullet point: the van needs gas. Bullet point: the van needs tires. It should be done by Friday.",
-         "- The van needs gas.\n- The van needs tires. It should be done by Friday."),
+         "- The van needs gas\n- The van needs tires\n\nIt should be done by Friday."),
         ("Number one, eggs. Number two, milk. New paragraph. Then we can talk about 2 other things.",
          "1. Eggs\n2. Milk\n\nThen we can talk about 2 other things."),
         ("Item one: laptops, 4 units. Item two: monitors, 6 units.",
@@ -265,7 +265,7 @@ struct DictatedLayoutTests {
         ("Bullet point the first thing is price. Bullet point the second thing is speed.",
          "- The first thing is price\n- The second thing is speed"),
         ("First, open the lid. Second, press the button twice. Then wait.",
-         "1. Open the lid.\n2. Press the button twice. Then wait."),
+         "1. Open the lid\n2. Press the button twice\n\nThen wait."),
         ("Step one, mix 2 cups of flour and 1 cup of milk. Step two, bake at 350 for 25 minutes. Step three, cool for 10.",
          "1. Mix 2 cups of flour and 1 cup of milk\n2. Bake at 350 for 25 minutes\n3. Cool for 10"),
         ("Ingredients: 2 cups of flour, 1 cup of milk, 3 eggs, and salt and pepper.",
@@ -312,6 +312,84 @@ struct DictatedLayoutTests {
          "Shopping list:\n- 2 apples\n- 3 pears\n- 1,000 grapes"),
         ("Bullet point room 4. Bullet point room 5. New line. Bring 6 chairs.",
          "- Room 4\n- Room 5\nBring 6 chairs."),
+        ("The agenda: we talk, we eat, we leave.",
+         "The agenda:\n- We talk\n- We eat\n- We leave"),
+        ("Action items: Kiana will call the venue, Skye will order shirts, and I'll book the band.",
+         "Action items:\n- Kiana will call the venue\n- Skye will order shirts\n- I'll book the band"),
+        ("Action items: Kiana will call the venue at 3:30, Skye will order 40 shirts for $320, and I'll book the band by June 5, 2027. Thanks everyone.",
+         "Action items:\n- Kiana will call the venue at 3:30\n- Skye will order 40 shirts for $320\n- I'll book the band by June 5, 2027\n\nThanks everyone."),
+        ("Action items: Sam will call Ann and Bob will text Joe.",
+         "Action items:\n- Sam will call Ann\n- Bob will text Joe"),
+        ("Next steps: send the quote and email Ann.",
+         "Next steps:\n- Send the quote\n- Email Ann"),
+        ("Decisions: we picked the blue shirts, we moved the date to June 3, and Skye leads the music.",
+         "Decisions:\n- We picked the blue shirts\n- We moved the date to June 3\n- Skye leads the music"),
+        ("Reminders: the office closes at 5, parking is free, and bring a jacket.",
+         "Reminders:\n- The office closes at 5\n- Parking is free\n- Bring a jacket"),
+        ("Goals for 2027: finish the book, run a 5K, and sleep 8 hours.",
+         "Goals for 2027:\n- Finish the book\n- Run a 5K\n- Sleep 8 hours"),
+        ("Open questions: who is driving, what time do we leave, and where do we park?",
+         "Open questions:\n- Who is driving\n- What time do we leave\n- Where do we park?"),
+        ("Tasks: Ann calls the vendor; if it rains, Sam moves the tent; Bob cooks.",
+         "Tasks:\n- Ann calls the vendor\n- If it rains, Sam moves the tent\n- Bob cooks"),
+        ("To-do: call Mom, pay rent, and mail 3 letters.",
+         "To-do:\n- [ ] Call Mom\n- [ ] Pay rent\n- [ ] Mail 3 letters"),
+        ("Here are the action items: Sam will drive the van, Ann will cook, and Bob will clean up.",
+         "Here are the action items:\n- Sam will drive the van\n- Ann will cook\n- Bob will clean up"),
+        ("Here are the verses: John 3:16, Matthew 26:17-19, and 1 Corinthians 5:7.",
+         "Here are the verses:\n- John 3:16\n- Matthew 26:17-19\n- 1 Corinthians 5:7"),
+        ("Here are our readings: 1 Corinthians 5:7, 2 Timothy 3:16, 1 John 4:8 and 1 Peter 5:8. See you Sunday.",
+         "Here are our readings:\n- 1 Corinthians 5:7\n- 2 Timothy 3:16\n- 1 John 4:8\n- 1 Peter 5:8\n\nSee you Sunday."),
+        ("Number one, 1 Corinthians 5:7. Number two, 2 Timothy 3:16.",
+         "1. 1 Corinthians 5:7\n2. 2 Timothy 3:16"),
+        ("Bullet point 1 Corinthians 5:7. Bullet point 1 Peter 5:8.",
+         "- 1 Corinthians 5:7\n- 1 Peter 5:8"),
+        ("Reading list: 1 Samuel 17, 2 Kings 4, and 3 John.",
+         "Reading list:\n- 1 Samuel 17\n- 2 Kings 4\n- 3 John"),
+        ("Here are my times: 9 a.m., 11:30 a.m., and 2 p.m.",
+         "Here are my times:\n- 9 a.m.\n- 11:30 a.m.\n- 2 p.m."),
+        ("Here are the options: stay, go, or wait.",
+         "Here are the options:\n- Stay\n- Go\n- Wait"),
+        ("Okay so for the retreat we need to do a few things. First, book the van. Second, call the caterer. Third, print the name tags. After that we should be good to go.",
+         "Okay so for the retreat we need to do a few things:\n1. Book the van\n2. Call the caterer\n3. Print the name tags\n\nAfter that we should be good to go."),
+        ("Bullet point milk. Bullet point eggs. The store closes at 9. Bring cash.",
+         "- Milk\n- Eggs\n\nThe store closes at 9. Bring cash."),
+        ("Make a list: milk, eggs, bread",
+         "- Milk\n- Eggs\n- Bread"),
+        ("Make a list. Milk, eggs, bread.",
+         "- Milk\n- Eggs\n- Bread"),
+        ("Make a shopping list: 2 apples, 3 pears and milk. Thanks.",
+         "Shopping list:\n- 2 apples\n- 3 pears\n- Milk\n\nThanks."),
+        ("Create a list of things to pack: tent, 4 chairs, and rope.",
+         "Things to pack:\n- Tent\n- 4 chairs\n- Rope"),
+        ("First, call Sam. Second, email Ann. Shopping list: milk, eggs, and bread. First, lock up. Second, go home.",
+         "1. Call Sam\n2. Email Ann\n\nShopping list:\n- Milk\n- Eggs\n- Bread\n\n1. Lock up\n2. Go home"),
+        ("Meeting went well. Action items: Ann will send the $1,250 invoice, Bob will call 702-555-0142, and Sam needs to book room 4. Next meeting is at 2:30.",
+         "Meeting went well.\n\nAction items:\n- Ann will send the $1,250 invoice\n- Bob will call 702-555-0142\n- Sam needs to book room 4\n\nNext meeting is at 2:30."),
+        ("Key takeaways: sales are up 12%, costs are flat, and we need 2 more drivers.",
+         "Key takeaways:\n- Sales are up 12%\n- Costs are flat\n- We need 2 more drivers"),
+        ("Priorities: safety, speed, and cost.",
+         "Priorities:\n- Safety\n- Speed\n- Cost"),
+        ("Follow-ups: ask Ann about the van, check the budget, and confirm the date.",
+         "Follow-ups:\n- Ask Ann about the van\n- Check the budget\n- Confirm the date"),
+        ("Updates: the van is fixed, the tent is ordered, and we leave at 6.",
+         "Updates:\n- The van is fixed\n- The tent is ordered\n- We leave at 6"),
+        ("Three things: I'm tired, I'm late, and I'm hungry.",
+         "Three things:\n1. I'm tired\n2. I'm late\n3. I'm hungry"),
+        ("action items colon Kiana will call the venue comma Skye will order shirts comma and Ann will book the band",
+         "Action items:\n- Kiana will call the venue\n- Skye will order shirts\n- Ann will book the band"),
+        ("Here are my prayer requests: Ann's surgery, Bob's job, and safe travel.",
+         "Here are my prayer requests:\n- Ann's surgery\n- Bob's job\n- Safe travel"),
+        ("Here are the scores: Ann 12, Bob 9, and Sam 15.",
+         "Here are the scores:\n- Ann 12\n- Bob 9\n- Sam 15"),
+        ("Here are the steps: open the app, tap the gear, and choose Writing.",
+         "Here are the steps:\n- Open the app\n- Tap the gear\n- Choose Writing"),
+        ("First, buy 2 eggs. Second, buy 3 pears. It costs $5. New paragraph. Bye.",
+         "1. Buy 2 eggs\n2. Buy 3 pears\n\nIt costs $5.\n\nBye."),
+        ("First, call Dr. Lee at 9 a.m. Second, see Mr. Fox at 5 p.m. He is nice.",
+         "1. Call Dr. Lee at 9 a.m.\n2. See Mr. Fox at 5 p.m.\n\nHe is nice."),
+        ("Start a new packing list: socks, 2 shirts, and shoes.",
+         "Packing list:\n- Socks\n- 2 shirts\n- Shoes"),
     ])
     func formats(_ said: String, _ expected: String) {
         #expect(format(said) == expected)
@@ -487,12 +565,57 @@ struct DictatedLayoutTests {
         "First, thanks for coming. Second, I'm sorry we are late.",
         "Point one five percent is low.",
         "Next steps are to call Ann, email Bob, and wait.",
-        "The agenda: we talk, we eat, we leave.",
         "I told him two things, and then I left.",
         "Send the checklist to Ann, Bob, and Sam.",
         "Ann asked about step one, and Bob asked about step two.",
         "Today we ate eggs, bread, and rice. Tomorrow we fast.",
         "I'd like one coffee, two teas, and three waters.",
+        "Make a list of milk, eggs, and bread.",
+        "Please make a list: names, dates, and totals.",
+        "Can you make a list: names, dates, and totals?",
+        "Make a list. Check it twice, call Sam, and go.",
+        "Make a list, check it twice, and send it.",
+        "I will make a list: it helps me think.",
+        "Action items: Sam will call, text, and email Ann.",
+        "Action items: I need to call Sam, Ann, and Bob.",
+        "Next steps: call Sam, Ann, and Bob.",
+        "Next steps: call and text Ann.",
+        "Next steps: find the form and fill it in.",
+        "Action items: Sam, who is new, will call the venue, and I will help.",
+        "Reminders: bring a coat, a hat, and gloves.",
+        "Reminder: bring a coat, a hat, and gloves.",
+        "Reminders: if it rains, move the tent, call Sam, and wait.",
+        "Action items were late, short, and vague.",
+        "Our goals are simple: eat, sleep, and rest.",
+        "The decision: we stay, we fight, we win.",
+        "Here are the keys, the wallet, and the phone.",
+        "Here are the facts: he lied, she left, and we paid.",
+        "Here is the thing: I'm tired, hungry, and broke.",
+        "Here are the times: Monday at 3, Tuesday at 4, or Friday at 5.",
+        "Here are the shirts: they are red, white, and blue.",
+        "Read 1 Corinthians 5:7, 2 Timothy 3:16, and 1 John 4:8.",
+        "We read 1 Corinthians, then 2 Corinthians, then 1 Peter.",
+        "1 Corinthians 5:7 is the verse. 2 Timothy 3:16 is next.",
+        "Remember these: 1 Peter 5:8, 2 Peter 3:9, and 3 John 1:2.",
+        "Two updates: Sam is late, and I'm early.",
+        "My tasks are done, my bags are packed, and I am ready.",
+        "The tasks: he did none.",
+        "Decisions: none.",
+        "Next steps: wait.",
+        "Action items: talk to Sam and Ann.",
+        "Action items: Sam and Ann will call.",
+        "Reminders: call Ann about the van, the tent, and the food.",
+        "Questions: is it Monday or Tuesday, or Wednesday?",
+        "We made decisions, set goals, and took notes.",
+        "Here are the kids, Ann, Bob, and Sam.",
+        "Here are my thoughts on it: good, but late, and too expensive.",
+        "Here are the results: the team that won, who played well, and lost nothing.",
+        "After that, we should be good to go.",
+        "Goals: call it a day, and rest.",
+        "He gave me a list: names only.",
+        "Write a list on the board, read it, and sit down.",
+        "We need to make a list: it is getting long.",
+        "Add a list to the page.",
     ])
     func staysProse(_ said: String) { #expect(format(said) == said) }
 
@@ -511,6 +634,8 @@ struct DictatedLayoutTests {
          "Hey, can you send the file?"),
         ("Hi Sam, new line thanks for the file.",
          "Hi Sam,\nthanks for the file."),
+        ("Hi Ann, here are the updates. First, we hired Bob. Second, we moved. We start June 5. Thanks, Sam",
+         "Hi Ann,\n\nHere are the updates:\n1. We hired Bob\n2. We moved\n\nWe start June 5.\n\nThanks,\nSam"),
     ])
     func emails(_ said: String, _ expected: String) { #expect(format(said, isEmail: true) == expected) }
 
@@ -525,6 +650,8 @@ struct DictatedLayoutTests {
          "Heading: Budget. First, buy milk. Second, buy eggs."),
         ("number one apples number two pears",
          "number one apples number two pears"),
+        ("- milk",
+         "milk"),
     ])
     func singleLine(_ said: String, _ expected: String) { #expect(format(said, to: .singleLine) == expected) }
 
@@ -572,6 +699,8 @@ struct DictatedLayoutTests {
         ("1. Take 5 mg\n2. Take ten mg", "1. Take 5 mg\n2. Take 10 mg"),
         ("we need\n- uh 2 boxes\n- 1 van\n\nlet me know", "We need:\n- 2 boxes\n- 1 van\n\nLet me know."),
         ("- Fruit\n  - um apples", "- Fruit\n  - Apples"),
+        ("- um 1 Corinthians 5:7\n- 1 Peter 5:8", "- 1 Corinthians 5:7\n- 1 Peter 5:8"),
+        ("1. 1 Corinthians 5:7\n2. um 2 Timothy 3:16", "1. 1 Corinthians 5:7\n2. 2 Timothy 3:16"),
         ("so um we met. we agreed.\n\nthen we left", "So we met.\n\nWe agreed.\n\nThen we left."),
     ])
     func layoutKept(_ local: String, _ cleaned: String) {
@@ -592,6 +721,12 @@ struct DictatedLayoutTests {
         ("1. Take 5 mg\n2. Take 10 mg", "1. Take 10 mg\n2. Take 5 mg"),
         ("1. Take 5 mg\n2. Take 10 mg", "1. Take 5 mg\n2. Take 10"),
         ("- 1 van\n- 2 boxes", "- Van\n- 2 boxes"),
+        // The 1 belongs to the name of the book, and is not a marker or a spare copy of another 1.
+        ("- 1 Corinthians 5:7\n- 1 Peter 5:8", "- Corinthians 5:7\n- 1 Peter 5:8"),
+        ("- 1 Corinthians 5:7\n- 2 Peter 3:9", "- 2 Corinthians 5:7\n- 1 Peter 3:9"),
+        ("- 1 Corinthians 5:7\n- John 3:16", "- 1. 5:7 Corinthians\n- John 3:6"),
+        ("- Matthew 26:17-19\n- John 3:16", "- Matthew 26:17-18\n- John 3:16"),
+        ("1. 1 Corinthians 5:7\n2. 2 Timothy 3:16", "1. Corinthians 5:7\n2. Timothy 3:16"),
     ])
     func layoutChanged(_ local: String, _ cleaned: String) {
         let result = TextPipeline.evaluatePolish(source: local, candidate: cleaned, structured: true)
@@ -615,6 +750,29 @@ struct DictatedLayoutTests {
         #expect(TextPipeline.shouldSkipPolish("- um buy milk\n- Call Sam", tone: nil, structured: true) == nil)
         #expect(TextPipeline.shouldSkipPolish("so um here is where we are\n\nit is late", tone: nil, structured: true) == nil)
         #expect(TextPipeline.shouldSkipPolish("- Buy milk\n- Call Sam", tone: email, structured: true) == nil)
+    }
+
+    // MARK: Speed
+
+    @Test("Long dictation is read in time that grows with its length", arguments: [
+        "one two three and then first second third ",
+        "number one buy milk number two call Sam ",
+        "Next steps: call Sam, email Ann, and wait. ",
+        "Shopping list: a, b, and c. End list. ",
+        "First, call Sam. Second, email Ann. ",
+        "First, call Sam. Then email Ann. Finally, wait. ",
+        "a bullet point is useful and take 5 mg at 3:30 ",
+    ])
+    func longDictation(_ said: String) {
+        // About 20 minutes of speech. It takes about 0.2 seconds in release and must never take many.
+        func seconds(_ characters: Int) -> Double {
+            let text = String(repeating: said, count: characters / said.count)
+            return ContinuousClock().measure { _ = format(text) } / .seconds(1)
+        }
+        let short = seconds(8_400), long = seconds(33_600)
+        #expect(long < 10)
+        // Four times the text. Reading it all again for every cue would take about sixteen times as long.
+        #expect(long < max(1, short * 10))
     }
 
     // MARK: Through the coordinator
