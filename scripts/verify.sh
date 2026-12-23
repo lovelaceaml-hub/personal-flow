@@ -203,7 +203,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
          "cleanSelection", "undoMessage", "formatSelection", "longEditPreview", "editChangeSafe",
          "mixedRepairs", "backspaceReversal", "noReapply", "smartPunctuation",
-         "numberedReturn", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
+         "numberedReturn", "returnAfterCorrection", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
          "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
          "repeatedUndo", "acceptedAgain", "tapLearning", "tapFieldChangeSafe", "hostEchoes", "hiddenRecordingSaved",
          "practicePreviews", "boundaryOffered", "boundaryAuto", "boundaryBackspace",

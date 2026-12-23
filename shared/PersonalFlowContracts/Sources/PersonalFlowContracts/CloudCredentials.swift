@@ -389,8 +389,4 @@ public final class KeychainVault: @unchecked Sendable {
             }
         }
     }
-
-    public func saveConfig(_ config: CloudConfig) throws {
-        try lock.withLock { try writeLocked(config) }
-    }
 }

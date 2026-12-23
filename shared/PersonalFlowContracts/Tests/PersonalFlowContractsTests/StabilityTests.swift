@@ -72,11 +72,8 @@ struct StabilityTests {
         let backend = FlakyKeychain(CloudConfig(openAIKey: "keep"))
         let vault = KeychainVault(backend: backend, accessGroup: nil)
         backend.setFailing(true)
-        var blank = vault.loadConfig()
-        #expect(blank.openAIKey.isEmpty)
+        #expect(vault.loadConfig().openAIKey.isEmpty)
         #expect(vault.isUnavailable)
-        blank.groqTurboEnabled = false
-        #expect(throws: KeychainVaultError.self) { try vault.saveConfig(blank) }
         #expect(throws: KeychainVaultError.self) { try vault.updateConfig { $0.groqTurboEnabled = false } }
         #expect(backend.config?.openAIKey == "keep")
 

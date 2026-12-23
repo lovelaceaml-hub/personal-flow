@@ -50,7 +50,7 @@ struct V2EngineTests {
     @Test func readOnlyVaultRejectsChanges() throws {
         let config = CloudConfig(openAIKey: "fixture")
         let vault = KeychainVault(readOnly: config)
-        #expect(throws: (any Error).self) { try vault.saveConfig(CloudConfig()) }
+        #expect(throws: (any Error).self) { try vault.updateConfig { $0 = CloudConfig() } }
         #expect(try vault.loadConfigOrThrow() == config)
     }
 
@@ -277,7 +277,7 @@ struct V2EngineTests {
         let qr = try QRProvisioningPayload(from: original).encodeToString()
         let decoded = try QRProvisioningPayload.decode(from: qr)
         let applied = decoded.applying(to: CloudConfig())
-        try vault.saveConfig(applied)
+        try vault.updateConfig { $0 = applied }
         #expect(vault.loadConfig().openAIKey == "sk-oai-test")
         #expect(vault.loadConfig().anthropicKey == "sk-ant-test")
         #expect(vault.loadConfig().gistID == "gist123")
@@ -402,7 +402,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant") }
 
         let wavURL = tmpDir.appendingPathComponent("sample.wav")
         try Data("RIFFdemo".utf8).write(to: wavURL)
@@ -439,7 +439,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let database = try FlowDatabase(rootDirectory: root)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "test"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "test") }
         let recording = root.appendingPathComponent("synthetic.wav")
         try Data("RIFFdemo".utf8).write(to: recording)
 
@@ -478,7 +478,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let database = try FlowDatabase(rootDirectory: root)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "test"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "test") }
         let recording = root.appendingPathComponent("synthetic.wav")
         try Data("RIFFdemo".utf8).write(to: recording)
         let transport = MockCloudHTTPTransport { request in
@@ -703,7 +703,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "sk-oai") }
         let wavURL = tmpDir.appendingPathComponent("fallback.wav")
         try Data("RIFFdemo".utf8).write(to: wavURL)
         let transport = MockCloudHTTPTransport { req in
@@ -828,7 +828,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "sk-oai") }
         let wavURL = tmpDir.appendingPathComponent("trunc.wav")
         try Data("RIFFdemo".utf8).write(to: wavURL)
         let transport = MockCloudHTTPTransport { req in

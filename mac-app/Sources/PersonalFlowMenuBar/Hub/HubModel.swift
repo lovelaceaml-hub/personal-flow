@@ -44,7 +44,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var noteDrafts: [String: NoteDraft] = [:]
     /// A note whose saved version changed underneath the one being edited.
     var conflictedNoteID: String?
-    private var draftSave: Task<Void, Never>?
+    private var draftSaves: [String: Task<Void, Never>] = [:]
     var vocabulary: [VocabEntry] = []
     var snippets: [SnippetEntry] = []
     var tones: [ToneProfile] = []
@@ -364,10 +364,12 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     func editNote(_ draft: NoteDraft) {
         let id = draft.original.id
         noteDrafts[id] = draft.edited == draft.original ? nil : draft
-        draftSave?.cancel()
-        draftSave = Task { [weak self] in
+        draftSaves[id]?.cancel()
+        draftSaves[id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1.2))
-            guard !Task.isCancelled, let self, self.conflictedNoteID != id, let draft = self.noteDrafts[id] else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.draftSaves[id] = nil
+            guard self.conflictedNoteID != id, let draft = self.noteDrafts[id] else { return }
             self.commitNote(draft)
         }
     }
@@ -375,7 +377,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     /// Before the window closes or the app quits. An edit that conflicts with a newer version from
     /// another device is kept as a separate note.
     func saveNoteDrafts() {
-        draftSave?.cancel()
+        draftSaves.values.forEach { $0.cancel() }
+        draftSaves = [:]
         for draft in Array(noteDrafts.values) where commitNote(draft) == .conflict {
             let copy = QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned)
             if createNote(copy) { noteDrafts[draft.original.id] = nil }

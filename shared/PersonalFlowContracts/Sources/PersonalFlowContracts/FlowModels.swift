@@ -158,6 +158,9 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         guard deletedAt == nil, audioRelPath != nil else { return false }
         return state == .failedRetryable || (state == .cancelled && errorCode != nil)
     }
+
+    /// Silence can be retried too, but it is not a failure that needs attention.
+    public var needsRetry: Bool { canRetry && errorCode != "no_speech" }
 }
 
 public struct VocabEntry: Codable, Sendable, Identifiable, Equatable {

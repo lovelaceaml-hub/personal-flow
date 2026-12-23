@@ -494,6 +494,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         case .presentError(let error):
             stopPillMeter()
+            // A dictation that ended here has no more use for its live connection.
+            if let requestID = error.requestID { closeLiveStream(requestID) }
             if error.retryable { notifier.show(error.message) } else { captureSaveToNotes = false }
             pill.showToast(error.message, actionTitle: error.retryable ? "Retry" : nil, isError: true,
                            duration: error.retryable ? 8 : 4) { [weak self] in

@@ -167,7 +167,7 @@ private struct HomeHubView: View {
                     .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
                 }
 
-                let recoverable = model.history.filter { $0.canRetry }
+                let recoverable = model.history.filter(\.needsRetry)
                 if !recoverable.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Recover recordings", systemImage: "exclamationmark.arrow.trianglehead.counterclockwise.rotate.90")
@@ -339,7 +339,7 @@ private struct HistoryHubView: View {
                         if let app = item.appName, !app.isEmpty {
                             Text(app).font(.caption).foregroundStyle(.secondary)
                         }
-                        if item.canRetry {
+                        if item.needsRetry {
                             Text("Needs Retry").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2).background(.orange.opacity(0.2), in: Capsule())
                         }
                         Spacer()
@@ -699,12 +699,7 @@ private struct LibraryHubView: View {
 
 private struct SettingsHubView: View {
     @Bindable var model: HubModel
-    @State private var openAIKey = ""
-    @State private var anthropicKey = ""
-    @State private var groqKey = ""
-    @State private var deepgramKey = ""
-    @State private var githubToken = ""
-    @State private var gistID = ""
+    @State private var draft = ConfigDraft()
     @State private var showQRSheet = false
     @State private var showMicrophoneCheck = false
     @State private var showConnections = false
@@ -734,10 +729,10 @@ private struct SettingsHubView: View {
             }
 
             Section("Cloud AI Keys (Keychain)") {
-                SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $openAIKey)
-                SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $anthropicKey)
-                SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $groqKey)
-                SecureField("Deepgram API Key (Nova-3 Sub-300ms Live STT)", text: $deepgramKey)
+                SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $draft.typed.openAIKey)
+                SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $draft.typed.anthropicKey)
+                SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $draft.typed.groqKey)
+                SecureField("Deepgram API Key (Nova-3 Sub-300ms Live STT)", text: $draft.typed.deepgramKey)
                 Picker("Anthropic Polish Model", selection: Binding(
                     get: { model.config.anthropicPolishModel },
                     set: { value in model.updateConfig { $0.anthropicPolishModel = value } }
@@ -747,10 +742,7 @@ private struct SettingsHubView: View {
                 }
                 HStack {
                     Button("Save API Keys") {
-                        saveEdited("Keys saved to Keychain.", [
-                            (\.openAIKey, openAIKey), (\.anthropicKey, anthropicKey),
-                            (\.groqKey, groqKey), (\.deepgramKey, deepgramKey)
-                        ])
+                        save(ConfigDraft.apiKeys, message: "Keys saved to Keychain.")
                     }
                     .buttonStyle(.borderedProminent)
                     Spacer()
@@ -768,21 +760,20 @@ private struct SettingsHubView: View {
             }
 
             Section("Encrypted GitHub Gist Sync & iPhone QR Setup") {
-                SecureField("GitHub Token (gist scope)", text: $githubToken)
-                TextField("Secret Gist ID", text: $gistID)
+                SecureField("GitHub Token (gist scope)", text: $draft.typed.githubToken)
+                TextField("Secret Gist ID", text: $draft.typed.gistID)
                 HStack {
                     Button("Save & Sync Now") {
-                        let saved = saveEdited(nil, [(\.githubToken, githubToken), (\.gistID, gistID)])
-                        guard saved else { return }
+                        guard save(ConfigDraft.sync) else { return }
                         if model.config.gistAESKeyBase64.isEmpty {
                             guard model.updateConfig({ $0.gistAESKeyBase64 = EncryptedGistSync.generateAESKeyBase64() }) else { return }
                         }
                         Task { await model.syncNow() }
                     }
-                    .disabled(gistID.isEmpty || githubToken.isEmpty || model.isSyncing)
-                    if gistID.isEmpty && !githubToken.isEmpty {
+                    .disabled(draft.typed.gistID.isEmpty || draft.typed.githubToken.isEmpty || model.isSyncing)
+                    if draft.typed.gistID.isEmpty && !draft.typed.githubToken.isEmpty {
                         Button("Create Secret Gist") {
-                            guard saveEdited(nil, [(\.githubToken, githubToken)]) else { return }
+                            guard save([\.githubToken]) else { return }
                             Task { await model.createSecretGistIfNeeded() }
                         }
                         .disabled(model.isSyncing)
@@ -859,15 +850,7 @@ private struct SettingsHubView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            openAIKey = model.config.openAIKey
-            anthropicKey = model.config.anthropicKey
-            groqKey = model.config.groqKey
-            deepgramKey = model.config.deepgramKey
-            githubToken = model.config.githubToken
-            gistID = model.config.gistID
-        }
-        .onChange(of: model.config.gistID) { gistID = $1 }
+        .onChange(of: model.config, initial: true) { draft.follow($1) }
         .sheet(isPresented: $showConnections) {
             VStack(spacing: 0) {
                 MeetingConnectionsView(archive: model.meetingArchive)
@@ -914,15 +897,9 @@ private struct SettingsHubView: View {
         }
     }
 
-    /// Writes only the fields he changed, so a field that never loaded cannot erase its stored key.
     @discardableResult
-    private func saveEdited(_ message: String?, _ fields: [(WritableKeyPath<CloudConfig, String>, String)]) -> Bool {
-        let shown = model.config
-        let edited = fields.map { ($0.0, $0.1.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            .filter { shown[keyPath: $0.0] != $0.1 }
-        return model.updateConfig(saved: message) { config in
-            for (field, value) in edited { config[keyPath: field] = value }
-        }
+    private func save(_ fields: [ConfigDraft.Field], message: String? = nil) -> Bool {
+        model.updateConfig(saved: message) { draft.apply(fields, to: &$0) }
     }
 
     /// Leaves out the key the other action already uses.
