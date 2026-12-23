@@ -1,4 +1,5 @@
 """Exercise the owner installer with isolated files and fake device/signing tools."""
+import fcntl
 import json
 import os
 import plistlib
@@ -7,130 +8,234 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
 
-def scenario(*, installed="24", target="25", bad_identity=False, shorter=False,
-             override=False, readback=True, pending=True, stale=False, other_version=False):
-    with tempfile.TemporaryDirectory(prefix="test-flow-update-") as tmp:
-        root = Path(tmp)
-        home = root / "home"
-        state_dir = home / ".personal-flow"
-        state_dir.mkdir(parents=True)
-        config = root / "ios/Config"
-        config.mkdir(parents=True)
-        (config / "Shared.xcconfig").write_text(
-            f"CURRENT_PROJECT_VERSION = {target}\nMARKETING_VERSION = 3.1\nPF_BUNDLE_ID_PREFIX = com.example.flow\n"
-            "DEVELOPMENT_TEAM = TESTTEAM01\n")
-        app = state_dir / ("Pending-" + target) / "Personal Flow.app"
-        if pending:
-            app.mkdir(parents=True)
-        expiry = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=5)
-        old_expiry = (expiry - timedelta(days=1)).isoformat() + "Z"
-        if shorter:
-            old_expiry = (expiry + timedelta(days=1)).isoformat() + "Z"
-        if stale:
-            old_expiry = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-        receipt = dict(device_id="owner", version="3.0" if other_version else "3.1", build="24", expires_at=old_expiry)
-        status = state_dir / "iphone-signing-status.json"
-        status.write_text(json.dumps(receipt))
-        for label, suffix in [("App", ""), ("Keyboard", ".keyboard"), ("Widgets", ".widgets")]:
-            bundle = app if not suffix else app / f"PlugIns/PersonalFlow{label}.appex"
-            if pending:
-                bundle.mkdir(parents=True, exist_ok=True)
-                (bundle / "Info.plist").write_bytes(plistlib.dumps({
-                    "CFBundleIdentifier": "com.example.flow" + suffix,
-                    "CFBundleVersion": target, "CFBundleShortVersionString": "3.1"}))
-                bid = "TEST.com.example.flow" + suffix
-                if bad_identity:
-                    bid = "TEST.other" + suffix
-                ent = {"application-identifier": bid, "com.apple.developer.team-identifier": "TEST"}
-                (bundle / "embedded.mobileprovision").write_bytes(plistlib.dumps({
-                    "ApplicationIdentifierPrefix": ["TEST"], "ExpirationDate": expiry,
-                    "Entitlements": ent}))
-                (bundle / "signed.plist").write_bytes(plistlib.dumps(ent))
-            (config / (label + ".entitlements")).write_bytes(plistlib.dumps({}))
-        scripts = root / "scripts"
-        scripts.mkdir()
-        for name in ("resign-iphone.sh", "refresh_profiles.py"):
-            shutil.copyfile(SCRIPTS / name, scripts / name)
-        bin_dir = root / "bin"
-        bin_dir.mkdir()
-        tools = {
-            "codesign": 'if [ "$1" = "-d" ]; then cat "${@: -1}/signed.plist"; fi',
-            "security": 'cat "${@: -1}"',
-            "xcodebuild": 'touch "$HOME/build-called"; exit 1',
-            "osascript": "exit 0",
-            "xcrun": 'exec python3 "$HOME/device.py" "$@"',
-        }
-        for name, body in tools.items():
-            tool = bin_dir / name
-            tool.write_text("#!/bin/bash\n" + body + "\n")
-            tool.chmod(0o700)
-        (home / "device.py").write_text("""
+# Fake devicectl. PHONE is the build on the iPhone and INSTALL is what an install prints on failure.
+DEVICE = """
 import json, os, sys
 from pathlib import Path
 args = sys.argv[1:]
-home = Path.home()
-marker = home / "installed"
+marker = Path.home() / "installed"
 if "list" in args:
     result = {"devices": [{"identifier": name, "hardwareProperties": {"marketingName": "iPhone", "reality": "physical"}, "connectionProperties": {"pairingState": "paired", "transportType": "localNetwork", "tunnelState": "connected"}} for name in ["owner", "other"]]}
+elif os.environ["AWAY"] == "yes" or args[args.index("--device")+1] != "owner":
+    sys.exit(99)
 elif "install" in args:
-    if args[args.index("--device")+1] != "owner": sys.exit(99)
+    print("Acquired tunnel connection to device.")
+    if os.environ["INSTALL"]: sys.exit(os.environ["INSTALL"])
     marker.touch()
     sys.exit(0)
 else:
-    if args[args.index("--device")+1] != "owner": sys.exit(99)
-    version = os.environ["TARGET"] if marker.exists() and os.environ["READBACK"] == "yes" else os.environ["INSTALLED"]
+    version = os.environ["TARGET"] if marker.exists() and os.environ["READBACK"] == "yes" else os.environ["PHONE"]
     result = {"apps": [{"bundleIdentifier": "com.example.flow", "version": "3.1", "bundleVersion": version}]}
-out = json.dumps({"result": result})
 if "--json-output" in args:
-    path = args[args.index("--json-output")+1]
-    if path == "-": print(out)
-    else: Path(path).write_text(out)
-""")
-        env = dict(os.environ, HOME=str(home), PATH=str(bin_dir) + ":/usr/bin:/bin",
-                   PF_SIGNER_LOCKED="1", TARGET=target, INSTALLED=installed,
-                   READBACK="yes" if readback else "no")
-        env.pop("PF_IOS_DEVICE", None)
-        if override:
-            env["PF_IOS_DEVICE"] = "other"
-        result = subprocess.run(["/bin/bash", str(scripts / "resign-iphone.sh"), "--auto"],
-                                env=env, capture_output=True, text=True)
-        return (result.returncode, (home / "installed").exists(),
-                (home / "build-called").exists(), json.loads(status.read_text()), app.exists())
+    Path(args[args.index("--json-output")+1]).write_text(json.dumps({"result": result}))
+"""
+GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false")
 
 
+def make_app(app, build, expiry, prefix="TEST"):
+    for label, suffix in (("App", ""), ("Keyboard", ".keyboard"), ("Widgets", ".widgets")):
+        bundle = app / f"PlugIns/PersonalFlow{label}.appex" if suffix else app
+        bundle.mkdir(parents=True, exist_ok=True)
+        ent = {"application-identifier": f"{prefix}{suffix}", "com.apple.developer.team-identifier": "TEST"}
+        for name, value in (
+            ("Info.plist", {"CFBundleIdentifier": "com.example.flow" + suffix, "CFBundleVersion": build,
+                            "CFBundleShortVersionString": "3.1"}),
+            ("embedded.mobileprovision", {"ApplicationIdentifierPrefix": ["TEST"], "ExpirationDate": expiry,
+                                          "Entitlements": ent}),
+            ("signed.plist", ent)):
+            (bundle / name).write_bytes(plistlib.dumps(value))
 
-class StagedUpdateTests(unittest.TestCase):
-    def check(self, expected, **options):
-        code, installed, built, receipt, pending = scenario(**options)
-        actual = dict(ok=code == 0, installed=installed, built=built,
-                      build=receipt["build"], pending=pending)
-        self.assertEqual(actual, {**actual, **expected}, options)
+
+def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, pending=False, bad_identity=False,
+        built=None, build="", install="", away=False, readback=True, version="3.1", device=None,
+        branch="main", edit=None, locked=False):
+    """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty."""
+    with tempfile.TemporaryDirectory(prefix="test-flow-update-") as tmp:
+        root = Path(tmp)
+        home, scripts, config, bin_dir = root / "home", root / "scripts", root / "ios/Config", root / "bin"
+        state_dir = home / ".personal-flow"
+        for folder in (state_dir, scripts, config, bin_dir):
+            folder.mkdir(parents=True)
+        (config / "Shared.xcconfig").write_text(
+            f"CURRENT_PROJECT_VERSION = {target}\nMARKETING_VERSION = 3.1\nPF_BUNDLE_ID_PREFIX = com.example.flow\n"
+            "DEVELOPMENT_TEAM = TESTTEAM01\n")
+        for label in ("App", "Keyboard", "Widgets"):
+            (config / (label + ".entitlements")).write_bytes(plistlib.dumps({}))
+        for source in SCRIPTS.glob("*"):
+            if source.name in ("resign-iphone.sh", "refresh_profiles.py", "iphone_signing.py"):
+                shutil.copyfile(source, scripts / source.name)
+        env = dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:/usr/bin:/bin", GIT_CONFIG_GLOBAL="/dev/null")
+        for command in (("init", "-q", "-b", branch), ("add", "ios", "scripts"), ("commit", "-qm", "Source")):
+            subprocess.run([*GIT, *command], cwd=root, env=env, check=True)
+        commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, env=env, check=True,
+                                capture_output=True, text=True).stdout.strip()
+        if edit:
+            (root / edit).parent.mkdir(exist_ok=True)
+            (root / edit).write_text("edited")
+
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        status = state_dir / "iphone-signing-status.json"
+        status.write_text(json.dumps(dict(device_id="owner", version=version, build=receipt,
+                                          expires_at=(now + timedelta(hours=hours)).isoformat() + "Z")))
+        staged = state_dir / f"Pending-{target}/Personal Flow.app"
+        derived = root / "derived"
+        product = derived / "Build/Products/Release-iphoneos/Personal Flow.app"
+        prefix = "TEST.other" if bad_identity else "TEST.com.example.flow"
+        if pending:
+            make_app(staged, target, now + timedelta(hours=new_hours), prefix)
+        make_app(product, built or target, now + timedelta(hours=new_hours), prefix)
+
+        for name, body in {
+            "codesign": 'if [ "$1" = "-d" ]; then cat "${@: -1}/signed.plist"; fi',
+            "security": 'cat "${@: -1}"',
+            "xcodebuild": f'touch "$HOME/build-called"; cd "{root}"; {build}',
+            "osascript": 'printf "%s\\n" "$*" >> "$HOME/notices"',
+            "xcrun": 'exec python3 "$HOME/device.py" "$@"',
+        }.items():
+            (bin_dir / name).write_text("#!/bin/bash\n" + body + "\n")
+            (bin_dir / name).chmod(0o700)
+        # The system python3 is a slow launcher, and each run starts Python several times.
+        (bin_dir / "python3").symlink_to(sys.executable)
+        (home / "device.py").write_text(DEVICE)
+        env.update(TARGET=target, PHONE=phone or receipt, INSTALL=install, AWAY="yes" if away else "no",
+                   READBACK="yes" if readback else "no", PF_IOS_DERIVED_DATA=str(derived))
+        for name in ("PF_IOS_DEVICE", "PF_SIGNER_LOCKED"):
+            env.pop(name, None)
+        if device:
+            env["PF_IOS_DEVICE"] = device
+        with open(state_dir / ".iphone-signing.lock", "w") as lock:
+            if locked:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            result = subprocess.run(["/bin/bash", str(scripts / "resign-iphone.sh"), *(args or ("--auto",))],
+                                    env=env, capture_output=True, text=True)
+        notices = home / "notices"
+        return SimpleNamespace(
+            ok=result.returncode == 0, installed=(home / "installed").exists(),
+            built=(home / "build-called").exists(), receipt=json.loads(status.read_text()), pending=staged.exists(),
+            notices=notices.read_text().splitlines() if notices.exists() else [], commit=commit,
+            output=result.stdout + result.stderr)
+
+
+class InstallerTests(unittest.TestCase):
+    defaults = {}
+
+    def check(self, expected, *args, notice=None, result=None, **options):
+        """Compare the outcome. `notice` is text the only notice must have, or "" for no notice."""
+        result = result or run(*args, **{**self.defaults, **options})
+        actual = {**vars(result), "build": result.receipt["build"]}
+        self.assertEqual({key: actual[key] for key in expected}, expected, (options, result.output))
+        if notice is not None:
+            self.assertEqual(len(result.notices), 1 if notice else 0, (options, result.notices, result.output))
+            self.assertIn(notice, "".join(result.notices))
+        return result
+
+    def check_each(self, expected, cases, *args):
+        """Check (options, notice) cases. They only wait on processes, so they run side by side."""
+        with ThreadPoolExecutor(6) as pool:
+            results = list(pool.map(lambda case: run(*args, **{**self.defaults, **case[0]}), cases))
+        for (options, notice), result in zip(cases, results):
+            with self.subTest(options):
+                self.check(expected, notice=notice, result=result, **options)
+
+
+class StagedUpdateTests(InstallerTests):
+    defaults = dict(pending=True)
 
     def test_staged_update_installs(self):
-        self.check(dict(ok=True, installed=True, built=False, build="25", pending=False))
+        result = self.check(dict(ok=True, installed=True, built=False, build="25", pending=False), notice="")
+        self.assertNotIn("source_commit", result.receipt)
 
     def test_unsafe_updates_stop(self):
-        for options in (dict(bad_identity=True), dict(shorter=True), dict(override=True),
-                        dict(installed="26"), dict(installed="23")):
-            with self.subTest(options):
-                self.check(dict(ok=False, installed=False, built=False, build="24", pending=True), **options)
+        self.check_each(dict(ok=False, installed=False, built=False, build="24", pending=True), [
+            (options, None) for options in (
+                dict(bad_identity=True), dict(new_hours=80), dict(device="other"), dict(phone="26"),
+                dict(phone="23"), dict(edit="ios/New.swift"), dict(branch="feature"))])
 
     def test_receipt_needs_readback(self):
-        self.check(dict(ok=False, installed=True, build="24", pending=True), readback=False)
+        self.check(dict(ok=False, installed=True, build="24", pending=True), readback=False,
+                   notice="did not confirm")
 
     def test_nothing_to_install(self):
-        for options in (dict(target="24"), dict(pending=False), dict(other_version=True)):
-            with self.subTest(options):
-                self.check(dict(ok=True, installed=False, built=False, build="24"), **options)
+        self.check_each(dict(ok=True, installed=False, built=False, build="24"), [
+            (dict(target="24"), ""), (dict(pending=False), ""), (dict(version="3.0"), "")])
 
     def test_expired_profile_rebuilds(self):
-        self.check(dict(ok=False, installed=False, built=True, build="24", pending=True), stale=True)
+        self.check(dict(ok=False, installed=False, built=True, build="24", pending=True), hours=-1, build="exit 1",
+                   notice="has expired")
+
+
+class RenewalTests(InstallerTests):
+    """Scheduled renewals with 20 hours left unless a test says otherwise."""
+    defaults = dict(hours=20)
+    stopped = dict(ok=False, installed=False)
+
+    def test_renewal_installs_and_records_its_source(self):
+        # An edit outside the app's sources does not hold a renewal back.
+        result = self.check(dict(ok=True, installed=True, built=True, build="25"), edit="docs/note.md", notice="")
+        self.assertEqual((result.receipt.get("source_commit"), result.receipt.get("source_dirty")),
+                         (result.commit, False))
+
+    def test_same_build_renews(self):
+        self.check(dict(ok=True, installed=True, build="24"), target="24", notice="")
+
+    def test_older_build_is_refused(self):
+        for mode, notice in (("--auto", "older build 25"), ("--force", "")):
+            self.check_each(dict(self.stopped, built=False), [
+                (dict(receipt="26"), notice), (dict(phone="26"), notice)], mode)
+
+    def test_older_build_needs_its_own_flag(self):
+        self.check(dict(ok=True, installed=True, build="25"), "--force", "--allow-older", receipt="26")
+        self.check(dict(ok=False, installed=False, built=False), "--auto", "--allow-older", receipt="26")
+
+    def test_unfinished_checkout_is_refused(self):
+        self.check_each(dict(self.stopped, built=False), [
+            (dict(edit="ios/New.swift"), "uncommitted"), (dict(edit="ios/Config/App.entitlements"), "uncommitted"),
+            (dict(branch="feature"), "on feature")])
+
+    def test_checkout_that_changes_during_the_build_is_refused(self):
+        commit = " ".join(GIT) + " commit -q --allow-empty -m Later"
+        self.check_each(dict(self.stopped, built=True), [
+            (dict(build="touch ios/New.swift"), "uncommitted"), (dict(build=commit), "changed during the build")])
+
+    def test_force_installs_an_unfinished_checkout_and_says_so(self):
+        result = self.check(dict(ok=True, installed=True), "--force", edit="ios/New.swift", branch="feature", notice="")
+        self.assertEqual((result.receipt.get("source_commit"), result.receipt.get("source_dirty")),
+                         (result.commit, True))
+
+    def test_product_with_another_build_is_refused(self):
+        self.check(dict(self.stopped, built=True), built="23", notice="did not pass its checks")
+
+    def test_each_failure_has_its_own_notice(self):
+        compiler = 'echo "/x/AccountView.swift:3:1: error: cannot find signing in scope"; exit 65'
+        account = 'echo "error: No Accounts: Add a new account in Accounts settings."; exit 65'
+        keychain = 'echo "Personal Flow.app: errSecInternalComponent"; echo "Command CodeSign failed"; exit 65'
+        self.check_each(self.stopped, [
+            (dict(build=compiler), "did not build"),
+            (dict(build=account), "Apple account or signing failed"),
+            (dict(build=keychain), "Apple account or signing failed"),
+            (dict(new_hours=20), "did not extend"),
+            (dict(install="ERROR: The device is locked."), "locked or away"),
+            (dict(install="ERROR: A valid provisioning profile was not found."), "rejected"),
+            (dict(install="ERROR: Not enough storage."), "did not accept"),
+        ])
+
+    def test_unreachable_phone_is_reported(self):
+        self.check(dict(ok=True, installed=False, built=False), away=True, notice="locked or away")
+        self.check(self.stopped, away=True, hours=-1, notice="has expired")
+
+    def test_busy_lock_is_reported_in_the_window(self):
+        idle = dict(installed=False, built=False)
+        self.check(dict(idle, ok=True), locked=True, notice="still running")
+        self.check(dict(idle, ok=True), locked=True, hours=96, notice="")
+        self.check(dict(idle, ok=False), "--force", locked=True, notice="")
 
 
 class ProfileRefreshTests(unittest.TestCase):

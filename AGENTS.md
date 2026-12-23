@@ -13,7 +13,24 @@ Project instructions for Personal Flow, including linked Git worktrees.
   - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also offline swipe typing, an on-demand emoji picker, spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
   - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and the Control Center / Lock Screen control that records a Quick Note.
 - `family/worker`: Cloudflare worker that relays speech and polishing for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH`.
+- `docs/intelligence`: Status page, project map, register and research behind the plan.
 - `scripts`: Build, signing, and verification scripts (`verify.sh`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`).
+
+## Operating method
+
+Anthony's full directive of December 23, 2026 is in [DIRECTIVE.md](docs/intelligence/DIRECTIVE.md). Read it before planning or reviewing. In daily work it means:
+
+1. **Start from what is known.** Read [the status page](docs/intelligence/README.md) and [the project map](docs/intelligence/world-model.md), and run `python3 scripts/project_intelligence.py due`.
+2. **Pick by value.** Protect speech first, then correct text, then speed, then polish. Look for causes, problems nobody has named, and work that can be removed.
+3. **Say what you expect before a significant change,** how you will measure it, and what would prove you wrong. Compare at least two approaches when the choice is hard to undo.
+4. **Challenge it.** Someone who did not write the change reviews anything that touches recordings, delivery, storage, sync, signing or navigation. Verify a finding in the code before acting on it.
+5. **Check the result against the expectation** in the running app or from recorded numbers. Finished work is not evidence that it helped.
+6. **Record it in the same pull request.** Add or close entries in `docs/intelligence/register.jsonl`, then run `python3 scripts/project_intelligence.py render`. Note failures and why. One fact per entry, with evidence. Never put dictated text, keys or personal details there.
+7. **Improve the method too.** When a step here costs more than it returns, change it and say why.
+
+The coordinating session owns the plan, reviews, merges and releases. Give each independent part its own visible thread with a goal, limits, files it may touch, and what done means. Use extra agents only when a second view or parallel work pays for itself.
+
+Go ahead alone when work is authorized, reversible and understood. Ask Anthony about spending, deleting data, privacy, messages to others, and moving where things are in the app. Nothing here runs by itself between sessions except the scheduled renewal job, so never say it does.
 
 ## Maintenance
 

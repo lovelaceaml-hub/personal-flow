@@ -16,7 +16,7 @@ What is installed, what still needs a person, and which providers need watching.
 
 - Recording starts before any lookup, and the audio is on disk before anything is sent.
 - A failed, interrupted or timed-out dictation stays in History with **Retry**. Hiding the keyboard or taking a call saves the speech there too.
-- Text is pasted only into the app where the dictation began. When that cannot be confirmed, it goes to the clipboard.
+- On the Mac, text is pasted into the app in front. If that is a different app from where the dictation began and more than 5 seconds have passed since you spoke, or a password field is active, it goes to the clipboard.
 - On the keyboard, any host callback showing the same text around the cursor confirms an edit. Replacing text needs the exact live suffix.
 - A delivered history record means Personal Flow sent the paste. It does not prove that the receiving app accepted it.
 

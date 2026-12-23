@@ -556,7 +556,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }.value
 
         resignResult = renewed
-            ? "Your iPhone app was renewed." : "The iPhone app was not renewed. Connect your iPhone and try again."
+            ? "Your iPhone app was renewed." : "The iPhone app was not renewed. Open Details for the reason."
         resignOutput = output
         loadIPhoneSigningStatus()
     }
