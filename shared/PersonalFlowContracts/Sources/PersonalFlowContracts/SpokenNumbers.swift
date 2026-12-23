@@ -29,6 +29,7 @@ enum SpokenNumbers {
             (#"(?i)(\d)[ \t]*([ap])\.?[ \t]?m\b\.?"#, "$1$2m"),
             (#"(?i)(\d):00([ap]m)\b"#, "$1$2"),
             (#"(\d)[ \t]*¢"#, "$1ct"),
+            (#"(?<![\w.])\.(\d)"#, "0.$1"),
             (#"(?i)\b(?:minus|negative)[ \t]+(\$?\d)"#, "-$1"),
             (#"\$-(\d)"#, "-\\$$1"),
             (#"(?i)(?<![$\d.,])(\d[\d,]*(?:\.\d+)?)[ \t]+(?:dollars|bucks)\b"#, "\\$$1"),
@@ -50,14 +51,20 @@ enum SpokenNumbers {
         })
     }
 
-    /// Markers of a list the model laid out from spoken numbers: "1 the projector 2 the cables".
-    static func listMarkers(in text: String) -> Set<String> {
-        guard let regex = try? NSRegularExpression(pattern: #"(?m)^\s*(\d{1,2})[.)]\s"#) else { return [] }
-        let ns = text as NSString
-        let found = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-            .map { ns.substring(with: $0.range(at: 1)) }
-        // Only a real 1, 2, 3 sequence counts, so a stray line start cannot excuse a lost number.
-        return found.count >= 2 && found == (1...found.count).map(String.init) ? Set(found) : []
+    /// Removes "1." and "2)" at the start of a line, which are layout. A marker stays when `other`
+    /// has the same number in front of the same word, because then somebody said it.
+    static func withoutListMarkers(_ text: String, comparedTo other: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"(?m)^[ \t]*(\d{1,2})[.)]\s+(\w*)"#) else { return text }
+        let out = NSMutableString(string: text)
+        for match in regex.matches(in: text, range: NSRange(location: 0, length: out.length)).reversed() {
+            let number = out.substring(with: match.range(at: 1)), word = out.substring(with: match.range(at: 2))
+            let said = #"(?i)(?<![\w$.,:/-])"# + number + #"[.),:]?(?:\s+\w+){0,2}?\s+"#
+                + NSRegularExpression.escapedPattern(for: word) + #"\b"#
+            if !word.isEmpty, other.range(of: said, options: .regularExpression) != nil { continue }
+            let marker = NSRange(location: match.range.location, length: match.range(at: 2).location - match.range.location)
+            out.replaceCharacters(in: marker, with: "")
+        }
+        return out as String
     }
 
     private static let units: [String: Int] = Dictionary(uniqueKeysWithValues: [
@@ -67,45 +74,53 @@ enum SpokenNumbers {
     private static let tens: [String: Int] = Dictionary(uniqueKeysWithValues: [
         "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
     ].enumerated().map { ($1, ($0 + 2) * 10) })
+    private static let partOfLargerNumber: Set<String> = [
+        "half", "halves", "third", "thirds", "quarter", "quarters", "fourth", "fourths", "fifth", "fifths",
+        "sixth", "sixths", "seventh", "eighth", "eighths", "ninth", "tenth", "tenths", "hundredths", "first",
+        "k", "grand", "billion", "trillion",
+    ]
     private static let scales = ["hundred": 100, "thousand": 1000, "million": 1_000_000]
 
-    /// Every way the numbers written as words may be written in digits, in the same form as
-    /// `normalize`. The sign, currency and unit stay attached: "five mg" is "5mg", never "5".
-    static func spelled(in text: String) -> Set<String> {
-        let words = text.lowercased().split { !$0.isLetter }.map(String.init)
-        var found: Set<String> = []
+    /// The numbers written as words, in order, each in the form `normalize` gives digits. The sign,
+    /// currency and unit stay attached: "five mg" is "5mg", never "5".
+    static func spelled(in text: String) -> [(location: Int, value: String)] {
+        guard let regex = try? NSRegularExpression(pattern: #"\p{L}+"#) else { return [] }
+        let ns = text as NSString
+        let ranges = regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range)
+        let words = ranges.map { ns.substring(with: $0).lowercased() }
+        var found: [(location: Int, value: String)] = []
         var index = 0
+        /// Only a space or hyphen before the word, so "five, 5 mg" is not "five mg".
+        func continues(_ word: Int) -> Bool {
+            guard word > 0, word < words.count else { return false }
+            let end = NSMaxRange(ranges[word - 1])
+            return ns.substring(with: NSRange(location: end, length: ranges[word].location - end))
+                .allSatisfy { $0.isWhitespace || $0 == "-" }
+        }
         while index < words.count {
-            guard units[words[index]] != nil || tens[words[index]] != nil else { index += 1; continue }
+            let leadingPoint = words[index] == "point" && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
+            guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint else { index += 1; continue }
             let start = index
-            while index < words.count, isNumberWord(words[index]) || ["and", "oh", "point"].contains(words[index]) { index += 1 }
+            repeat { index += 1 } while continues(index)
+                && (isNumberWord(words[index]) || ["and", "oh", "point"].contains(words[index]))
             var run = Array(words[start..<index])
             while let last = run.last, !isNumberWord(last) { run.removeLast() }
 
-            var values = [decimal(of: run)].compactMap { $0 }
-            // Clock times: "three thirty", "ten oh five".
-            if run.count >= 2, let hour = units[run[0]], (1...12).contains(hour) {
-                let rest = Array(run.dropFirst())
-                if rest.count == 2, rest[0] == "oh", let minute = units[rest[1]], minute < 10 {
-                    values.append("\(hour):0\(minute)")
-                } else if let minute = value(of: rest), (10...59).contains(minute) {
-                    values.append("\(hour):\(minute)")
-                }
+            let next = continues(index) && start + run.count == index ? words[index] : ""
+            // "Two thirds" and "five k" are not 2 and 5.
+            guard !partOfLargerNumber.contains(next), let value = decimal(of: run) ?? clockTime(of: run) else { continue }
+            let sign = continues(start) && ["minus", "negative"].contains(words[start - 1]) ? "-" : ""
+            let written: String
+            if ["dollar", "dollars", "bucks"].contains(next) {
+                written = sign + "$" + value
+            } else if ["am", "pm"].contains(next) {
+                written = value + next
+            } else if ["a", "p"].contains(next), index + 1 < words.count, words[index + 1] == "m" {
+                written = value + next + "m"
+            } else {
+                written = sign + value + (unitByName[next] ?? "")
             }
-
-            let next = index < words.count && start + run.count == index ? words[index] : ""
-            let sign = start > 0 && ["minus", "negative"].contains(words[start - 1]) ? "-" : ""
-            for value in values {
-                if ["dollar", "dollars", "bucks"].contains(next) {
-                    found.insert(sign + "$" + value)
-                } else if ["am", "pm"].contains(next) {
-                    found.insert(value + next)
-                } else if ["a", "p"].contains(next), index + 1 < words.count, words[index + 1] == "m" {
-                    found.insert(value + next + "m")
-                } else {
-                    found.insert(sign + value + (unitByName[next] ?? ""))
-                }
-            }
+            found.append((ranges[start].location, written))
         }
         return found
     }
@@ -114,11 +129,20 @@ enum SpokenNumbers {
         units[word] != nil || tens[word] != nil || scales[word] != nil
     }
 
+    /// "three thirty" is 3:30 and "ten oh five" is 10:05.
+    private static func clockTime(of words: [String]) -> String? {
+        guard words.count >= 2, let hour = units[words[0]], (1...12).contains(hour) else { return nil }
+        let rest = Array(words.dropFirst())
+        if rest.count == 2, rest[0] == "oh", let minute = units[rest[1]], minute < 10 { return "\(hour):0\(minute)" }
+        guard let minute = value(of: rest), (10...59).contains(minute) else { return nil }
+        return "\(hour):\(minute)"
+    }
+
     /// "five point two five" is 5.25. Nil when the words are not one number.
     private static func decimal(of words: [String]) -> String? {
         guard let point = words.firstIndex(of: "point") else { return value(of: words).map(String.init) }
         let digits = words[(point + 1)...].map { $0 == "oh" ? 0 : units[$0] ?? 10 }
-        guard let whole = value(of: Array(words[..<point])), digits.allSatisfy({ $0 < 10 }) else { return nil }
+        guard let whole = point == 0 ? 0 : value(of: Array(words[..<point])), digits.allSatisfy({ $0 < 10 }) else { return nil }
         return "\(whole)." + digits.map(String.init).joined()
     }
 

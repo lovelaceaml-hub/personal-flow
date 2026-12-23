@@ -672,40 +672,38 @@ public enum TextPipeline {
         // An explicit correction ("no wait, make that $50") may legitimately change a dollar amount.
         // That is the only relaxation: emails and URLs stay protected whatever the speaker said.
         // "i mean" is ordinary filler, so it is not a correction cue ("I mean $45" must not become $450).
-        let raw = SpokenNumbers.normalize(rawDeterministic)
-        let output = SpokenNumbers.normalize(candidate)
+        let normalRaw = SpokenNumbers.normalize(rawDeterministic), normalOutput = SpokenNumbers.normalize(candidate)
+        let raw = SpokenNumbers.withoutListMarkers(normalRaw, comparedTo: normalOutput)
+        let output = SpokenNumbers.withoutListMarkers(normalOutput, comparedTo: normalRaw)
         let hasSelfCorrection = hasCorrectionCue(rawDeterministic)
-        let rawOrdered = extractProtectedTokens(from: raw).map { $0.lowercased() }
-        let candidateOrdered = extractProtectedTokens(from: output).map { $0.lowercased() }
-        let rawTokens = Set(rawOrdered), candidateTokens = Set(candidateOrdered)
         let takenBack = SpokenNumbers.takenBack(in: raw)
-        // Read once: "three thirty" may be written 3:30, and "3" may be written three.
-        lazy var rawSpelled = SpokenNumbers.spelled(in: raw)
-        lazy var candidateSpelled = SpokenNumbers.spelled(in: output)
-        let listMarkers = SpokenNumbers.listMarkers(in: output)
+        // Digits and number words, in the order they appear, so "three" and "3" are the same value.
+        let rawTokens = locatedTokens(in: raw), outputTokens = locatedTokens(in: output)
+        let rawValues = inOrder(rawTokens + SpokenNumbers.spelled(in: raw))
+        let outputValues = inOrder(outputTokens + SpokenNumbers.spelled(in: output))
 
         // Every protected token the speaker said must survive as a whole token (not a substring:
         // "xa@b.com" does not preserve "a@b.com").
-        for token in rawTokens where !candidateTokens.contains(token) {
+        for (_, token) in rawTokens where !outputValues.contains(token) {
             // A correction may drop a number the speaker took back. Emails and URLs are never relaxed.
-            if isNumericToken(token), hasSelfCorrection || takenBack.contains(token) || listMarkers.contains(token)
-                || candidateSpelled.contains(token) { continue }
+            if isNumericToken(token), hasSelfCorrection || takenBack.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
         // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in candidateTokens where !rawTokens.contains(token) {
-            if isNumericToken(token), rawSpelled.contains(token) { continue }
+        for (_, token) in outputTokens where !rawValues.contains(token) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
         if !hasSelfCorrection {
+            let said = rawValues.filter(isNumericToken), written = outputValues.filter(isNumericToken)
             func onceEach(_ tokens: [String], in other: [String]) -> [String] {
                 tokens.filter { token in
-                    isNumericToken(token) && tokens.filter { $0 == token }.count == 1 && other.filter { $0 == token }.count == 1
+                    tokens.filter { $0 == token }.count == 1 && other.filter { $0 == token }.count == 1
                 }
             }
-            if onceEach(rawOrdered, in: candidateOrdered) != onceEach(candidateOrdered, in: rawOrdered) {
+            if onceEach(said, in: written) != onceEach(written, in: said)
+                || (said != written && said.sorted() == written.sorted()) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
             }
         }
@@ -733,8 +731,11 @@ public enum TextPipeline {
 
     /// Preset rewrites may reorganize text, but must retain supplied values and addresses.
     static func protectedValuesIntact(source: String, candidate: String) -> Bool {
-        Set(extractProtectedTokens(from: SpokenNumbers.normalize(source)).map { $0.lowercased() })
-            == Set(extractProtectedTokens(from: SpokenNumbers.normalize(candidate)).map { $0.lowercased() })
+        let source = SpokenNumbers.normalize(source), candidate = SpokenNumbers.normalize(candidate)
+        func values(_ text: String, _ other: String) -> Set<String> {
+            Set(locatedTokens(in: SpokenNumbers.withoutListMarkers(text, comparedTo: other)).map(\.value))
+        }
+        return values(source, candidate) == values(candidate, source)
     }
 
     public static func evaluateRewrite(
@@ -769,8 +770,13 @@ public enum TextPipeline {
 
     // MARK: - Helpers
 
-    private static func extractProtectedTokens(from text: String) -> [String] {
-        var tokens: [String] = []
+    private static func inOrder(_ tokens: [(location: Int, value: String)]) -> [String] {
+        tokens.sorted { $0.location < $1.location }.map(\.value)
+    }
+
+    /// Emails, URLs, amounts and numbers written in digits. Lowercased, with where each one starts.
+    private static func locatedTokens(in text: String) -> [(location: Int, value: String)] {
+        var tokens: [(location: Int, value: String)] = []
         let patterns = [
             #"https?://[^\s]+"#,
             #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
@@ -782,9 +788,6 @@ public enum TextPipeline {
             #"(?<![A-Za-z0-9.$,:/])[-+]?(?:\d+(?:[.,:/]\d+)*|\.\d+)%?(?:[A-Za-z]{1,4}\b)?"#,
         ]
         let trailingPunct = CharacterSet(charactersIn: ".,;:!?")
-        // A numbered-list marker at the start of a line ("1. ", "2) ") is formatting, not a number
-        // that was said: polish may turn "first, second" into a list.
-        let text = text.replacingOccurrences(of: #"(?m)^\s*\d{1,2}[.)]\s+"#, with: "", options: .regularExpression)
         for pattern in patterns {
             if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
                 let ns = text as NSString
@@ -794,9 +797,9 @@ public enum TextPipeline {
                     while let last = tok.unicodeScalars.last, trailingPunct.contains(last) { tok.removeLast() }
                     // "1,000" and "1000" are the same amount.
                     if tok.contains(where: { $0.isNumber }) && !tok.contains("@") && !tok.hasPrefix("http") {
-                        tok = tok.replacingOccurrences(of: ",", with: "").lowercased()
+                        tok = tok.replacingOccurrences(of: ",", with: "")
                     }
-                    if !tok.isEmpty { tokens.append(tok) }
+                    if !tok.isEmpty { tokens.append((m.range.location, tok.lowercased())) }
                 }
             }
         }

@@ -46,6 +46,13 @@ struct SpeechCleanupTests {
         ("it costs $5-$10", "It costs $5 to $10."),
         ("it costs fifty cents", "It costs 50¢."),
         ("give ten units now", "Give 10 units now."),
+        ("give five tablets to Al and nine tablets to Bo", "Give 5 tablets to Al and 9 tablets to Bo."),
+        ("it's 5 5 mg tablets", "It's five 5 mg tablets."),
+        ("take point five mg", "Take .5 mg."),
+        ("set a thirty second timer", "Set a 30-second timer."),
+        ("first call Bob second email Sue", "1. Call Bob\n2. Email Sue"),
+        ("1 um the projector 2 the cables", "1. The projector\n2. The cables"),
+        ("1. Buy milk\n2. Call Bob", "- Buy milk\n- Call Bob"),
     ])
     func goodPolish(_ said: String, _ polished: String) { #expect(accepts(said, polished)) }
 
@@ -71,6 +78,17 @@ struct SpeechCleanupTests {
         ("it costs fifty cents", "It costs $50."),
         ("it costs 50 cents", "It costs fifty."),
         ("give 10 units now", "Give ten now."),
+        ("give five tablets to Al and nine tablets to Bo", "Give 9 tablets to Al and 5 tablets to Bo."),
+        ("give 5 tablets to Al and nine tablets to Bo", "Give nine tablets to Al and 5 tablets to Bo."),
+        ("give five to Al and nine to Bo", "Give nine to Al and five to Bo."),
+        ("take point five mg", "Take 5 mg."),
+        ("take one half tablet", "Take 1 tablet."),
+        ("two thirds of it", "2 of it."),
+        ("it cost five k", "It cost 5."),
+        ("see you on the twenty third", "See you on the 20."),
+        ("send $5 to Al and 9 to Bo", "Send 9 to Al and $5 to Bo."),
+        ("send 5 to Al, 9 to Bo and 5 to Cy", "Send 9 to Al, 5 to Bo and 5 to Cy."),
+        ("order 1 red cable and 2 blue cables", "1. Order red cable\n2. Order blue cables"),
         ("I mean $45 for the ticket", "$450 for the ticket."),
         ("meet at 3, sorry, at 4", "Meet at 5."),
         ("sorry I am late with the 5 boxes", "Sorry I am late with the boxes."),
@@ -125,8 +143,8 @@ struct SpeechCleanupTests {
     }
 
     @Test func numberWords() {
-        #expect(SpokenNumbers.spelled(in: "one hundred and five people at ten oh five") == ["105", "10:05"])
-        #expect(SpokenNumbers.spelled(in: "two thousand twenty six") == ["2026"])
+        #expect(SpokenNumbers.spelled(in: "one hundred and five people at ten oh five").map(\.value) == ["105", "10:05"])
+        #expect(SpokenNumbers.spelled(in: "two thousand twenty six").map(\.value) == ["2026"])
         #expect(SpokenNumbers.spelled(in: "one two three").isEmpty)
     }
 }
