@@ -243,6 +243,7 @@ struct SwipePracticeHistory: Codable, Equatable {
 }
 
 #if os(iOS)
+import PersonalFlowContracts
 import SwiftUI
 
 struct SwipePracticeView: View {

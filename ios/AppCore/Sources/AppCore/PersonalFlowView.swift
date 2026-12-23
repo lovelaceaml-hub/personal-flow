@@ -329,12 +329,12 @@ private struct HistoryIOSTab: View {
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
-                    Text(visibleText)
+                    if !visibleText.isEmpty { Text(visibleText) }
                     if let problem = PhoneHistoryPresentation.problem(item) {
                         Text(problem)
                             .font(.caption.weight(.medium)).foregroundStyle(PhoneHistoryPresentation.problemStyle(item))
                     }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), alignment: .leading)], alignment: .leading, spacing: 0) {
                         Button("Edit") { editTarget = item }
                         Button("Copy") {
                             UIPasteboard.general.string = visibleText

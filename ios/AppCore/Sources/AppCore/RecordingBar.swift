@@ -59,7 +59,7 @@ private struct RecordingBarInset: ViewModifier {
                         // Keeps the bar on one side of the hinge when the Duo is open on its side.
                         .frame(maxWidth: 440)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -102,7 +102,11 @@ private struct RecordingBar: View {
         .padding(.trailing, 8)
         .padding(.vertical, 8)
         .frame(minHeight: 60)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20))
+        // The tint keeps the words readable over a colored button or a page of text.
+        .glassEffect(.regular.tint(Color(.secondarySystemGroupedBackground).opacity(0.75)), in: RoundedRectangle(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.separator) }
+        // The bar covers the page, so like the tab bar it stops growing before it hides what is under it.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
         .onChange(of: state, initial: true) { _, next in
             if case .problem(let text) = next { AccessibilityNotification.Announcement(text).post() }
@@ -129,7 +133,7 @@ private struct RecordingBar: View {
             HStack(spacing: 8) {
                 Circle().fill(.red).frame(width: 8, height: 8).accessibilityHidden(true)
                 Text("Recording note").font(.subheadline.weight(.semibold))
-                Text(RecordingBarState.timer(seconds)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                Text(RecordingBarState.timer(seconds)).font(.subheadline.monospacedDigit())
             }
             .accessibilityElement(children: .combine)
         case .transcribing:
