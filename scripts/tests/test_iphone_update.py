@@ -136,7 +136,7 @@ class StagedUpdateTests(unittest.TestCase):
 class ProfileRefreshTests(unittest.TestCase):
     """Xcode reuses a cached profile, so an expiring one must be absent during the build."""
 
-    def run_build(self, body):
+    def run_build(self, body, interrupted=()):
         with tempfile.TemporaryDirectory(prefix="test-flow-profiles-") as tmp:
             home = Path(tmp)
             cache = home / "Library/Developer/Xcode/UserData/Provisioning Profiles"
@@ -147,6 +147,11 @@ class ProfileRefreshTests(unittest.TestCase):
                 (cache / f"{name}.mobileprovision").write_bytes(plistlib.dumps({
                     "ExpirationDate": now + timedelta(hours=hours),
                     "Entitlements": {"application-identifier": "TESTTEAM01." + bid}}))
+            if interrupted:
+                leftover = cache.parent / ".pf-profiles-com.example.flow-old"
+                leftover.mkdir()
+                for name in interrupted:
+                    (cache / f"{name}.mobileprovision").rename(leftover / f"{name}.mobileprovision")
             bin_dir = home / "bin"
             bin_dir.mkdir()
             tool = bin_dir / "security"
@@ -170,6 +175,16 @@ class ProfileRefreshTests(unittest.TestCase):
     def test_failed_build_restores_profiles(self):
         code, _, after = self.run_build("exit 65")
         self.assertEqual(code, 65)
+        self.assertEqual(after, {"app", "keyboard", "fresh", "other"})
+
+    def test_stopped_build_restores_profiles(self):
+        code, _, after = self.run_build('kill -TERM "$PPID"; exec sleep 20')
+        self.assertEqual(code, 143)
+        self.assertEqual(after, {"app", "keyboard", "fresh", "other"})
+
+    def test_profiles_from_a_killed_run_come_back(self):
+        code, seen, after = self.run_build("exit 65", interrupted=("app", "fresh"))
+        self.assertEqual((code, seen), (65, {"fresh", "other"}))
         self.assertEqual(after, {"app", "keyboard", "fresh", "other"})
 
 

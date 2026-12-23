@@ -4,6 +4,8 @@ Xcode reuses a cached profile until it expires, so a rebuild alone never extends
 7-day profile. Usage: refresh_profiles.py TEAM BUNDLE COMMAND...
 """
 import plistlib
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -34,12 +36,15 @@ def expiring_profiles(directory, team, bundle, cutoff):
 def build(team, bundle, command):
     cutoff = datetime.now(timezone.utc) + timedelta(hours=72)
     moved, backups = [], []
+    prefix = f".pf-profiles-{bundle}-"
     try:
         for cache in (Path.home() / name for name in CACHES):
+            for leftover in cache.parent.glob(prefix + "*"):
+                recover(leftover, cache)
             profiles = list(expiring_profiles(cache, team, bundle, cutoff))
             if not profiles:
                 continue
-            backup = Path(tempfile.mkdtemp(prefix=".pf-profiles-", dir=cache.parent))
+            backup = Path(tempfile.mkdtemp(prefix=prefix, dir=cache.parent))
             backups.append(backup)
             for original in profiles:
                 hidden = backup / original.name
@@ -60,6 +65,15 @@ def build(team, bundle, command):
     return status
 
 
+def recover(leftover, cache):
+    """Put back profiles from a run that was killed before it could."""
+    cache.mkdir(parents=True, exist_ok=True)
+    for hidden in leftover.glob("*.mobileprovision"):
+        if not (cache / hidden.name).exists():
+            hidden.rename(cache / hidden.name)
+    shutil.rmtree(leftover)
+
+
 def restore(moved, backups):
     for original, hidden in moved:
         if original.exists():
@@ -73,4 +87,5 @@ def restore(moved, backups):
 if __name__ == "__main__":
     if len(sys.argv) < 4:
         sys.exit("Usage: refresh_profiles.py TEAM BUNDLE COMMAND...")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     sys.exit(build(sys.argv[1], sys.argv[2], sys.argv[3:]))
