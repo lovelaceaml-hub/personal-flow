@@ -53,7 +53,7 @@ struct RankedTapCorrectionTests {
         let decision = TapCorrection.decision(for: "recieving", before: "recieving", after: nil,
             candidates: ["receiving"], isKnownWord: known)
         let suggestions = KeyboardPredictions.suggestionWords(
-            for: "recieving", before: "recieving", capitalized: false, vocabulary: [], corrections: [],
+            for: "recieving", before: "recieving", capitalized: false, index: nil, corrections: [],
             correctionsForPrefix: {
                 TapCorrection.ranked(for: "recieving", before: "recieving", after: nil,
                     candidates: ["receiving"], isKnownWord: known)?.words ?? []
@@ -132,5 +132,77 @@ struct CombinedTapCorrectionTests {
     @Test func manualCleanupUsesTheSameEvidence() {
         let text = "the keyboard ssyill isn't wprkingg"
         #expect(QuickTextEdit.cleanUp.apply(to: text) == "The keyboard still isn't working")
+    }
+}
+
+@Suite("Correct words stay as typed")
+struct KeptWordTests {
+    /// Stands in for the system checker: it knows rare words and some names
+    /// only with a capital, and always has a guess.
+    private func rank(_ word: String, before prefix: String = "", guesses: [String] = [], names: Set<String> = [],
+                      level: CorrectionLevel = .balanced, automatic: Bool = false) -> TapCorrection.Ranking? {
+        TapCorrection.ranked(for: word, before: prefix + word, after: "", candidates: guesses, level: level,
+                             automaticInitial: automatic) {
+            TypingLexicon.frequency($0) != nil || guesses.contains($0) || names.contains($0)
+        }
+    }
+
+    @Test func rareGuessesAreOfferedAndNeverApplied() {
+        for (typed, guess) in [("canva", "canna"), ("strava", "strata"), ("vercel", "tercel"), ("okta", "okra"),
+                               ("prn", "pen"), ("npi", "bpi"), ("porque", "torque"), ("esta", "seta")] {
+            for level in CorrectionLevel.allCases {
+                #expect(rank(typed, before: "we use ", guesses: [guess], level: level)?.confident != true, "\(typed)")
+            }
+        }
+        #expect(rank("definately", guesses: ["definitely"])?.confident == true)
+        #expect(rank("embarass", guesses: ["embarrass"])?.words.first == "embarrass")
+    }
+
+    @Test func namesTheCheckerKnowsOnlyWithACapital() {
+        for (name, guess) in [("Matteo", "matter"), ("Pinterest", "interest"), ("Garmin", "farming"), ("Ami", "am")] {
+            for level in CorrectionLevel.allCases {
+                #expect(rank(name, guesses: [guess], names: [name], level: level, automatic: true) == nil)
+                #expect(rank(name, before: "I met ", guesses: [guess], names: [name], level: level) == nil)
+            }
+        }
+    }
+
+    @Test func missingApostrophes() {
+        for (typed, expected) in [("im", "I'm"), ("thats", "that's"), ("whats", "what's"), ("theres", "there's"),
+                                  ("cant", "can't"), ("hes", "he's"), ("shes", "she's"), ("weve", "we've"),
+                                  ("itll", "it'll"), ("shouldve", "should've"), ("Theyll", "They'll"), ("Im", "I'm")] {
+            let result = rank(typed)
+            #expect(result?.words.first == expected)
+            #expect(result?.confident == true, "\(typed)")
+        }
+        #expect(rank("Im", before: "Hi ")?.words.first == "I'm")
+        #expect(rank("IM", before: "Send an ")?.confident != true)
+        #expect(rank("Thats", before: "Meet ")?.confident != true)
+        for (typed, expected) in [("wont", "won't"), ("lets", "let's"), ("ill", "I'll"), ("id", "I'd"),
+                                  ("well", "we'll"), ("were", "we're"), ("shed", "she'd")] {
+            let result = rank(typed, before: "so ")
+            #expect(result?.words == [expected])
+            #expect(result?.confident == false, "\(typed)")
+        }
+    }
+
+    @Test func aDifferentWordIsNotASlipInAMissingSpace() {
+        #expect(rank("cowork", before: "we ")?.confident != true)
+        #expect(rank("cuando", before: "de ")?.confident != true)
+        #expect(rank("whatelze")?.words.first == "what else")
+        #expect(rank("onthewayy")?.words.first == "on the way")
+    }
+
+    @Test func aSymbolProtectsItsOwnWordOnly() {
+        for prefix in ["Love you <3 ", "and/or ", "a -> b ", "me@example.com ", "#fun "] {
+            #expect(rank("teh", before: prefix)?.confident == true, "\(prefix)")
+        }
+        for prefix in ["/tmp/", "`", "Run `make ", "let x = ", "{ ", "<b ", "foo_", "#", "www."] {
+            #expect(rank("teh", before: prefix)?.confident != true, "\(prefix)")
+        }
+        #expect(SentenceCorrection.completed(tokens: ["your", "going", "to"], before: "Fun <3. your going to", after: nil,
+                                             boundary: "\n", personalWords: [])?.replacement == "you're going to")
+        #expect(JoinedWords.candidates("thankyou", before: "me <3 thankyou", after: nil, personalWords: [],
+                                       level: .balanced).first?.certain == true)
     }
 }

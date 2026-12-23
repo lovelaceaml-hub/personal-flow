@@ -54,7 +54,7 @@ final class TypingSpelling {
                  automaticInitial: Bool, evidence: [TapCalibration.Evidence],
                  privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
         begin(word)
-        guard word.count >= 3, !document.hasSelection else { return nil }
+        guard word.count >= TapCorrection.minimumLength(for: word), !document.hasSelection else { return nil }
         let context = String(before.suffix(112))
         let personal: Set<String> = privateTyping ? [] : protected
         let samples = privateTyping ? [] : evidence

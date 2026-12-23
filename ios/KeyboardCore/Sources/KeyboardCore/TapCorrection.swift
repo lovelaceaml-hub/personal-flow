@@ -29,8 +29,23 @@ enum TapCorrection {
         "taht": "that", "thier": "their", "ive": "I've", "arent": "aren't", "werent": "weren't",
         "teh": "the", "dont": "don't", "doesnt": "doesn't", "didnt": "didn't", "isnt": "isn't",
         "wasnt": "wasn't", "couldnt": "couldn't", "wouldnt": "wouldn't", "shouldnt": "shouldn't",
-        "youre": "you're", "theyre": "they're", "havent": "haven't", "hasnt": "hasn't"
+        "youre": "you're", "theyre": "they're", "havent": "haven't", "hasnt": "hasn't",
+        "im": "I'm", "thats": "that's", "whats": "what's", "theres": "there's", "cant": "can't",
+        "hes": "he's", "shes": "she's", "theyll": "they'll", "weve": "we've", "itll": "it'll",
+        "youve": "you've", "theyve": "they've", "shouldve": "should've", "couldve": "could've",
+        "wouldve": "would've"
     ]
+
+    /// Real words that are also a contraction without its apostrophe. Offer only.
+    private static let possibleContractions: [String: String] = [
+        "wont": "won't", "lets": "let's", "ill": "I'll", "id": "I'd",
+        "well": "we'll", "were": "we're", "shed": "she'd"
+    ]
+
+    /// Only the contraction tables cover two-letter words.
+    static func minimumLength(for word: String) -> Int {
+        ["im", "id"].contains(word.lowercased()) ? 2 : 3
+    }
 
     /// Boundary-time correction and explicit suggestions share the same ranking.
     static func decision(
@@ -56,19 +71,26 @@ enum TapCorrection {
         let source = normalized.lowercased()
         let context = before.map { String($0.suffix(160)) }
         let personal = personalWords
-        guard TypingBehavior.isCorrectionWord(source),
+        guard TypingBehavior.isCorrectionWord(source, minimumLength: minimumLength(for: source)),
               !isProtectedContext(source, before: context, after: after),
               !personal.contains(source) else { return nil }
         let lower = normalized == source
         let title = normalized == source.prefix(1).uppercased() + String(source.dropFirst())
             && isSentenceStart(before: context, typed: typed)
         let joined = JoinedWords.hasExplicitSpacing(source)
-        if lower || title, let certain = certainTypos[source] {
+        // "I'm" keeps its capital anywhere, so a capital there says nothing about a name.
+        let capitalI = normalized.first == "I" && normalized.dropFirst() == source.dropFirst()
+        if let certain = certainTypos[source], lower || title || (capitalI && certain.hasPrefix("I'")) {
             let cased = title ? certain.prefix(1).uppercased() + certain.dropFirst() : certain
             return Ranking(words: [typed.contains("’") ? cased.replacingOccurrences(of: "'", with: "’") : cased],
                            confident: true)
         }
-        if !joined && (TypingLexicon.frequency(source) != nil || isKnownWord(source)) { return nil }
+        if let contraction = possibleContractions[source], lower || title {
+            return Ranking(words: [preservingCase(of: typed, in: contraction)], confident: false)
+        }
+        // The checker accepts many names only with their capital.
+        if !joined && (TypingLexicon.frequency(source) != nil || isKnownWord(source)
+                       || (normalized != source && isKnownWord(normalized))) { return nil }
 
         // Explicit phrases have priority over spelling guesses. For all other
         // words, let a plausible single spelling compete with the best split.
@@ -174,7 +196,13 @@ enum TapCorrection {
                     best.score - $0.score < level.automaticMargin * 1.6
             }
             let requiredMargin = level.automaticMargin * (source.count <= 5 ? 1 : 0.8)
-            confident = supported && !ambiguousShort && !competing && best.cost <= limit &&
+            // The checker also accepts rare words, so a missing or low frequency is
+            // no evidence. A short word needs a more common match than a long one.
+            let frequency = best.frequency ?? 0
+            let common = frequency >= (source.count >= 8 ? 3.0 : 4.0)
+            let evidenced = common && (source.count > 3 || best.cost == 0.7 || frequency >= 6.3
+                || (touch[best.word] ?? 0) > 0)
+            confident = supported && evidenced && !ambiguousShort && !competing && best.cost <= limit &&
                 margin >= requiredMargin &&
                 (lower || ((best.frequency ?? 0) >= 4.5 && best.cost <= 1.25))
         }
@@ -249,22 +277,12 @@ enum TapCorrection {
         let before = String(original.suffix(160))
         guard before.lowercased().replacingOccurrences(of: "’", with: "'").hasSuffix(word) else { return true }
         let prefix = String(before.dropLast(word.count)).lowercased().replacingOccurrences(of: "’", with: "'")
-        let line = String(prefix.suffix(160).reversed().prefix(while: { !$0.isNewline }).reversed())
-        if line.contains(where: { "`{}=<>".contains($0) }) {
-            return true
-        }
-        let currentTokenPrefix = String(prefix.reversed().prefix(while: { !$0.isWhitespace }).reversed())
-        let currentTokenSuffix = String((after ?? "").prefix(while: { !$0.isWhitespace }))
-        let surrounding = currentTokenPrefix + currentTokenSuffix
-        if surrounding.contains("@") || surrounding.contains("/") || surrounding.contains("\\")
-            || surrounding.contains("_") || surrounding.contains("#") || surrounding.contains("www.") {
-            return true
-        }
-        if let previous = prefix.last, previous.isLetter || previous.isNumber || previous == "_" || previous == "." || previous == "-" || previous == "/" || previous == "\\" || previous == "#" {
+        if LiteralContext.protects(before: before, after: after) { return true }
+        if let previous = prefix.last, previous.isLetter || previous.isNumber || ".-".contains(previous) {
             return true
         }
         if let after, let next = after.first {
-            if next.isLetter || next.isNumber || next == "_" || next == "-" || next == "@" || next == "/" || next == "\\" { return true }
+            if next.isLetter || next.isNumber || next == "-" { return true }
             if next == ".", after.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return true }
         }
         return false
@@ -309,7 +327,7 @@ enum TapCorrection {
         return result
     }()
 
-    private static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {
+    static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {
         guard let a = keyPositions[lhs], let b = keyPositions[rhs] else { return false }
         let dx = a.0 - b.0, dy = a.1 - b.1
         return dx * dx + dy * dy <= 1.44 && (dx != 0 || dy != 0)
