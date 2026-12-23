@@ -80,16 +80,19 @@ struct FormattedDocument: Equatable {
     }
 
     private static func lines(_ items: [Item]) -> [String] {
-        // A nested item lines up under the text of the item above it.
-        var parentWidth = 2
+        // A nested item lines up under the text of the item it belongs to.
+        var widths: [Int] = []
         return items.map { item in
             let marker = switch item.marker {
             case .bullet: "- "
             case .checkbox(let done): done ? "- [x] " : "- [ ] "
             case .number(let number): "\(number). "
             }
-            if item.level == 0 { if case .number = item.marker { parentWidth = marker.count } else { parentWidth = 2 } }
-            return String(repeating: " ", count: item.level * parentWidth) + marker + item.text
+            widths = Array(widths.prefix(item.level))
+            while widths.count < item.level { widths.append(2) }
+            let indent = widths.reduce(0, +)
+            if case .number = item.marker { widths.append(marker.count) } else { widths.append(2) }
+            return String(repeating: " ", count: indent) + marker + item.text
         }
     }
 
@@ -98,7 +101,8 @@ struct FormattedDocument: Equatable {
     private static let listLine = try! NSRegularExpression(
         pattern: #"^([ \t]*)(?:(?:[-•*][ \t]+)?\[([ xX])\][ \t]+|([-•*])[ \t]+|(\d{1,3})[.)][ \t]+)(.*)$"#)
 
-    static func item(fromLine line: String) -> Item? {
+    /// A list item and how far it is indented. The items around it decide its level.
+    private static func item(fromLine line: String) -> (item: Item, indent: Int)? {
         let ns = line as NSString
         guard let match = listLine.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { return nil }
         func group(_ index: Int) -> String? {
@@ -106,16 +110,22 @@ struct FormattedDocument: Equatable {
         }
         let marker: Marker = if let done = group(2) { .checkbox(done: done != " ") }
             else if let number = group(4).flatMap(Int.init) { .number(number) } else { .bullet }
-        return Item(marker: marker, level: (group(1) ?? "").isEmpty ? 0 : 1, text: group(5) ?? "")
+        let indent = (group(1) ?? "").reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        return (Item(marker: marker, text: group(5) ?? ""), indent)
     }
 
     init(blocks: [Block] = []) { self.blocks = blocks }
 
     init(layout text: String) {
         var isSeparate = false
+        var parents: [Int] = [] // Indents of the items the next one could belong to.
         for line in text.components(separatedBy: .newlines) {
             if line.allSatisfy(\.isWhitespace) { isSeparate = !blocks.isEmpty; continue }
-            if let item = Self.item(fromLine: line) {
+            if let (parsed, indent) = Self.item(fromLine: line) {
+                var item = parsed
+                while let last = parents.last, last >= indent { parents.removeLast() }
+                item.level = parents.count
+                parents.append(indent)
                 if case .list(var items)? = blocks.last?.content, !isSeparate {
                     items.append(item)
                     blocks[blocks.count - 1].content = .list(items)
@@ -124,6 +134,7 @@ struct FormattedDocument: Equatable {
                 }
             } else {
                 blocks.append(Block(content: .text(line), isSeparate: isSeparate))
+                parents = []
             }
             isSeparate = false
         }

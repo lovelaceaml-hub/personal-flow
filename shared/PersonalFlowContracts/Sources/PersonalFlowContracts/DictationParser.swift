@@ -146,8 +146,16 @@ struct DictationParser {
         }
 
         var kept: [Hit] = []
-        for hit in hits.sorted(by: { $0.range.location < $1.range.location })
-        where hit.range.location >= (kept.last.map { NSMaxRange($0.range) } ?? 0) { kept.append(hit) }
+        for var hit in hits.sorted(by: { $0.range.location < $1.range.location }) {
+            let taken = kept.last.map { NSMaxRange($0.range) } ?? 0
+            if hit.range.location < taken {
+                // Two cues in a row may share the space between them. Sharing a word is an overlap.
+                let shared = NSRange(location: hit.range.location, length: min(taken, NSMaxRange(hit.range)) - hit.range.location)
+                guard NSMaxRange(hit.range) > taken, ns.substring(with: shared).allSatisfy(\.isWhitespace) else { continue }
+                hit.range = NSRange(location: taken, length: NSMaxRange(hit.range) - taken)
+            }
+            kept.append(hit)
+        }
         return kept
     }
 
