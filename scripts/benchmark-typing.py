@@ -38,7 +38,7 @@ files = [
 ]
 with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
     work = Path(folder)
-    optional = ["KeyboardLayout", "KeyboardGrid", "TapCalibration", "SentenceCorrection"]
+    optional = ["KeyboardLayout", "KeyboardGrid", "TapCalibration", "SentenceCorrection", "LiteralContext"]
     for name in files + [name for name in optional if exists(keyboard / (name + ".swift"))]:
         data = source(keyboard / (name + ".swift"))
         # Compile only the pure engines together. SmartFormatting is normally in the shared module.
@@ -47,7 +47,10 @@ with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
         (work / name).write_bytes(source(keyboard / "Resources" / name))
     (work / "SmartFormatting.swift").write_bytes(source(shared / "SmartFormatting.swift"))
     (work / "main.swift").write_bytes((root / "scripts/typing-benchmark.swift").read_bytes())
-    flags = ["-DINDEXED"] if "struct VocabularyIndex" in (work / "KeyboardPredictions.swift").read_text() else []
+    predictions = (work / "KeyboardPredictions.swift").read_text()
+    flags = ["-DINDEXED"] if "struct VocabularyIndex" in predictions else []
+    if "index: VocabularyIndex?, corrections" in predictions:
+        flags.append("-DINDEX_ONLY")
     if (work / "SentenceCorrection.swift").exists():
         flags.append("-DSENTENCE")
     (work / "typing-fixtures.tsv").write_bytes((root / "bench/typing-fixtures.tsv").read_bytes())

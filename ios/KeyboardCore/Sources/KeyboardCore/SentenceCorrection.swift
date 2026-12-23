@@ -8,12 +8,13 @@ enum SentenceCorrection {
         "there": ["their", "they're"], "its": ["it's"], "it's": ["its"]
     ]
 
+    private static let boundaries: Set<String> = [" ", ".", "!", "?", "\n"]
+
     private static func key(_ s: String) -> String { TypingLexicon.normalized(s) }
 
     private static func safe(_ before: String, _ after: String?) -> Bool {
-        let line = before.suffix(160).split(separator: "\n", omittingEmptySubsequences: false).last ?? ""
-        guard !line.contains(where: { "`{}_=<>/\\@#".contains($0) }) else { return false }
-        if let c = after?.first, c.isLetter || c.isNumber || "_@/".contains(c) { return false }
+        guard !LiteralContext.protects(before: before, after: after) else { return false }
+        if let c = after?.first, c.isLetter || c.isNumber { return false }
         if after?.hasPrefix(".") == true, after?.dropFirst().first.map({ $0.isLetter || $0.isNumber }) == true { return false }
         return true
     }
@@ -48,7 +49,7 @@ enum SentenceCorrection {
     static func completed(tokens: [String], before: String, after: String?, boundary: String,
                           personalWords: Set<String>) -> TapCorrection.Decision? {
         guard tokens.count >= 2, tokens.count <= 3, safe(before, after),
-              boundary == " " || ".!?".contains(boundary), !boundary.isEmpty else { return nil }
+              boundaries.contains(boundary) else { return nil }
         let span = tokens.joined(separator: " ")
         guard before.hasSuffix(span) else { return nil }
         let prefix = before.dropLast(span.count)
@@ -147,7 +148,7 @@ enum SentenceCorrection {
               previous.count >= 6, previous == previous.lowercased(),
               proposal.replacingOccurrences(of: " ", with: "") == previous,
               before.hasSuffix(span), after.isEmpty, safe(before, after),
-              [" ", ".", "?", "!"].contains(boundary),
+              boundaries.contains(boundary),
               before.dropLast(span.count).last?.isWhitespace != false,
               !personalWords.contains(previous), !personalWords.contains(next),
               next == next.lowercased(), TypingLexicon.frequency(next) != nil,

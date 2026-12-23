@@ -621,16 +621,17 @@ public enum KeyboardSelfTest {
         preview("correction")
         input.testAction = .undoCorrection
         checks["typedUndo"] = await waitFor { target.field.text == "teh " }
+        // An undone word stays as typed until the keyboard closes, so each check uses its own.
         await freshField()
-        input.testAction = .typeTypo
-        _ = await waitFor { target.field.text == "the " }
+        input.testAction = .typeExample("ovbiously ")
+        _ = await waitFor { target.field.text == "obviously " }
         try? await Task.sleep(for: .milliseconds(150))
         target.moveCursor(by: -1)
         try? await Task.sleep(for: .milliseconds(60))
         target.moveCursor(by: 1)
         input.testAction = .undoCorrection
         try? await Task.sleep(for: .milliseconds(120))
-        checks["undoCursorSafe"] = target.field.text == "the "
+        checks["undoCursorSafe"] = target.field.text == "obviously "
         // Spacing decisions must outlive the host's own report of the edit, however many it sends.
         var echoesKept = true
         for echoes in [1, 2] {
@@ -657,8 +658,8 @@ public enum KeyboardSelfTest {
         checks["hostEchoes"] = echoesKept
         await freshField()
         target.field.autocorrectionType = .no
-        input.testAction = .typeTypo
-        checks["fieldOptOut"] = await waitFor { target.field.text == "teh " }
+        input.testAction = .typeExample("ovbiously ")
+        checks["fieldOptOut"] = await waitFor { target.field.text == "ovbiously " }
         target.field.autocorrectionType = .default
 
         await freshField()
@@ -672,8 +673,8 @@ public enum KeyboardSelfTest {
         input.testAction = .typeExample("\u{8}")
         checks["combinedBackspace"] = await waitFor { target.field.text == "The light ssyill" }
         await freshField()
-        input.testAction = .typeExample("Ssyill here.")
-        checks["initialCorrection"] = await waitFor { target.field.text == "Still here." }
+        input.testAction = .typeExample("Reducndancy here.")
+        checks["initialCorrection"] = await waitFor { target.field.text == "Redundancy here." }
         await freshField()
         visibleWords = []
         inspectWords = { visibleWords = $0 }
@@ -725,19 +726,16 @@ public enum KeyboardSelfTest {
         input.testAction = .typeExample("to ")
         checks["contextualPasteSafe"] = await waitFor { target.field.text == "your going to " }
 
-        var undos = true
-        for _ in 0..<2 {
-            await freshField()
-            input.testAction = .typeExample("taht ")
-            let fixed = await waitFor { target.field.text == "that " }
-            input.testAction = .undoCorrection
-            let original = await waitFor { target.field.text == "taht " }
-            undos = undos && fixed && original
-        }
+        await freshField()
+        input.testAction = .typeExample("taht ")
+        let fixed = await waitFor { target.field.text == "that " }
+        input.testAction = .undoCorrection
+        let original = await waitFor { target.field.text == "taht " }
         await freshField()
         input.testAction = .typeExample("taht ")
         let kept = await waitFor { target.field.text == "taht " }
-        checks["repeatedUndo"] = undos && kept && CorrectionPreferences.loadLocal().suppresses(
+        // One Undo holds until the keyboard closes. Two are remembered.
+        checks["repeatedUndo"] = fixed && original && kept && !CorrectionPreferences.loadLocal().suppresses(
             typed: "taht", replacement: "that")
         await freshField()
         input.testAction = .typeExample("taht")

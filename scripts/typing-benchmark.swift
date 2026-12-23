@@ -5,6 +5,18 @@ import Foundation
 extension Bundle { static var module: Bundle { .main } }
 
 let known: (String) -> Bool = { TypingLexicon.frequency($0) != nil }
+// A stand-in for the system checker. It accepts rare words and offers them as
+// guesses, and it knows some names only with their capital.
+let checkerGuesses: [String: [String]] = [
+  "canva": ["canna", "canvas"], "strava": ["strata"], "vercel": ["tercel"], "okta": ["okra"],
+  "calendly": ["calendar"], "venmoed": ["venomed"], "prn": ["pen", "pan"], "npi": ["bpi"],
+  "esta": ["seta"], "porque": ["torque"], "cuando": ["quando"], "matteo": ["matter"],
+  "pinterest": ["interest"], "garmin": ["farming"], "publix": ["public"],
+  "definately": ["definitely"], "wierdly": ["weirdly"], "seperate": ["separate"],
+]
+let checkerNames: Set<String> = ["Matteo", "Pinterest", "Garmin", "Publix", "Ami"]
+let checkerWords = Set(checkerGuesses.values.joined())
+let checkerKnown: (String) -> Bool = { known($0) || checkerWords.contains($0) || checkerNames.contains($0) }
 // Fixed synthetic fixtures are shared across revisions. No host text is read.
 struct FixtureCounts {
   var auto = 0
@@ -36,6 +48,19 @@ for line in fixtureFile.split(separator: "\n") where !line.hasPrefix("#") {
     let rank = TapCorrection.ranked(for: typed, before: before, after: nil, isKnownWord: known)
     words = rank?.words ?? []
     confident = rank?.confident ?? false
+  } else if mode == "checker" {
+    let rank = TapCorrection.ranked(
+      for: typed, before: before, after: nil, candidates: checkerGuesses[typed.lowercased()] ?? [],
+      automaticInitial: before == typed && typed.first?.isUppercase == true, isKnownWord: checkerKnown)
+    words = rank?.words ?? []
+    confident = rank?.confident ?? false
+  } else if mode == "punctuation" {
+    // `typed` is the last key of `before`, and `expected` is the whole result.
+    let text = String(before.dropLast())
+    if let edit = SmartPunctuation.edit(before: text, after: "", inserting: typed, capitalize: true) {
+      words = [text.dropLast(edit.deleteBackward) + edit.insert]
+      confident = true
+    }
   } else if mode == "sentenceOffer" {
     #if SENTENCE
       let rank = SentenceCorrection.ranked(for: typed, before: before, after: nil, personalWords: [])
@@ -219,7 +244,12 @@ measure("prediction") { i in
       phrases: true, learned: custom
     ).count
   }
-  #if INDEXED
+  #if INDEX_ONLY
+    let result = KeyboardPredictions.suggestionWords(
+      for: prefix, before: text, capitalized: false,
+      index: wordIndex, corrections: [], protected: protected,
+      guesses: { [] }, completions: { [] }, learned: custom, phrases: true)
+  #elseif INDEXED
     let result = KeyboardPredictions.suggestionWords(
       for: prefix, before: text, capitalized: false,
       vocabulary: dictionary, corrections: [], protected: protected,

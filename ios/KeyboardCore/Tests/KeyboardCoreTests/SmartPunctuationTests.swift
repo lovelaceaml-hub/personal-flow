@@ -42,4 +42,39 @@ struct SmartPunctuationTests {
         #expect(!TypingBehavior.shouldCapitalizeNext(before: "v3. ", mode: .sentences))
         #expect(!TypingBehavior.shouldCapitalizeNext(before: "3.14 ", mode: .sentences))
     }
+
+    /// Types a whole message the way the keyboard does, with capitals as given.
+    private func typing(_ text: String) -> String {
+        var result = ""
+        for character in text {
+            let edit = SmartPunctuation.edit(before: result, after: "", inserting: String(character), capitalize: true)
+            if edit?.deleteBackward == 1 { result.removeLast() }
+            result += edit?.insert ?? String(character)
+        }
+        return result
+    }
+
+    @Test func leavesAddressesFilesAndEmoticonsAlone() {
+        for text in ["Go to amazon.com", "Ask john.smith@gmail.com", "Read the README.md", "Built with Node.js",
+                     "Open the .env file", "Use .NET", "Hello :)", "Thanks ;)", "Hi :-)", "Hello :D", "ok :p",
+                     "Hmm .5 miles", "See e.g. this", "Go to www.example.com,then"] {
+            #expect(typing(text) == text)
+        }
+    }
+
+    @Test func stillRepairsMissingAndExtraSpaces() {
+        #expect(typing("Hello ,world") == "Hello, world")
+        #expect(typing("See you there.Bring snacks") == "See you there. Bring snacks")
+        #expect(typing("It is done.thanks") == "It is done. Thanks")
+        #expect(typing("Is it ok ?") == "Is it ok?")
+    }
+
+    @Test func newSentenceStartsAfterNumbersAndShortWords() {
+        for text in ["See you at 7. ", "I paid 3.50. ", "So am I. ", "I said no. ", "\"", "(", "Done. \"", "One\n("] {
+            #expect(SmartPunctuation.capitalizes(before: text), "\(text)")
+        }
+        for text in ["Ask Michael J. ", "I. ", "v3. ", "Use v3. ", "He said \"", "Hello (", "hello.\"", "It costs 3.14 "] {
+            #expect(!SmartPunctuation.capitalizes(before: text), "\(text)")
+        }
+    }
 }

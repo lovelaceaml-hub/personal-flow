@@ -15,7 +15,7 @@ class FixtureTests(unittest.TestCase):
             self.assertEqual(len(fields), 6, line)
             group, mode, typed, expected, action, before = fields
             self.assertTrue(all(fields), line)
-            self.assertIn(mode, ("tap", "sentence", "sentenceOffer"))
+            self.assertIn(mode, ("tap", "checker", "punctuation", "sentence", "sentenceOffer"))
             self.assertIn(action, ("auto", "suggest", "keep", "offerOnly"))
             self.assertTrue(before.endswith(typed), line)
             if action == "keep":

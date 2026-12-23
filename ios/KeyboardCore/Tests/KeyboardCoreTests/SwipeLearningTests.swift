@@ -113,4 +113,16 @@ struct SwipeLearningTests {
                         SwipeDecoder.Candidate(word: "help", score: 0.2)]
         #expect(learning.rerank(nearPair, enabled: true).map(\.word) == ["help", "hello"])
     }
+
+    @Test func contractionsWithTheSamePathCanBeLearned() {
+        var learning = SwipeLearning()
+        learning.rememberCorrection("We’re", replacing: "were", isEnglishWord: SwipeDecoder.english.containsWord)
+        #expect(learning.corrections == [.init(intended: "we're", mistaken: "were", count: 1)])
+        let input = [SwipeDecoder.Candidate(word: "were", score: 0.1), SwipeDecoder.Candidate(word: "we're", score: 0.2)]
+        #expect(learning.rerank(input, enabled: true).map(\.word) == ["we're", "were"])
+        for word in ["'tis", "we'", "we''re"] {
+            learning.rememberCorrection(word, replacing: "were", isEnglishWord: { _ in true })
+        }
+        #expect(learning.corrections.count == 1)
+    }
 }
