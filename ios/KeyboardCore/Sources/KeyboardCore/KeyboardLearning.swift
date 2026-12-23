@@ -85,13 +85,18 @@ final class KeyboardLearning {
         flush()
     }
 
-    func reject(_ pair: TapCorrection.Decision) {
+    /// One rejection is enough until the keyboard closes. `remember` also
+    /// counts it toward the saved list.
+    func reject(_ pair: TapCorrection.Decision, remember: Bool) {
+        corrections.rejectForSession(typed: pair.typed, replacement: pair.replacement)
+        guard remember else { return }
         corrections.recordUndo(typed: pair.typed, replacement: pair.replacement)
         corrections.saveLocal(defaults: defaults)
     }
 
-    func accept(_ original: String, as replacement: String) {
-        guard !corrections.isEmpty, corrections.accept(typed: original, replacement: replacement) else { return }
+    func accept(_ original: String, as replacement: String, remember: Bool) {
+        guard !corrections.isEmpty,
+              corrections.accept(typed: original, replacement: replacement, remember: remember) else { return }
         corrections.saveLocal(defaults: defaults)
     }
 }

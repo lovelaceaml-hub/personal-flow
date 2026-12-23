@@ -74,7 +74,7 @@ struct KeyboardPredictionsTests {
         #expect(KeyboardPredictions.nextWords(before: "Thank ", capitalized: false, locked: false,
                                               corrections: corrections, enabled: false).isEmpty)
         #expect(KeyboardPredictions.matching("y", before: "thank y", capitalized: false,
-                                              vocabulary: ["yesterday", "you"]) == ["you", "yes"])
+                                              index: .init(["yesterday", "you"])) == ["you", "yes"])
         #expect(KeyboardPredictions.matching("x", before: "thank x", capitalized: false).isEmpty)
     }
 
@@ -82,7 +82,7 @@ struct KeyboardPredictionsTests {
         func suggestions(_ prefix: String, before: String, capitalized: Bool = false) -> [String] {
             KeyboardPredictions.suggestionWords(
                 for: prefix, before: before, capitalized: capitalized,
-                vocabulary: ["Aventrelia", "Yovane", "a@example.invalid"], corrections: [],
+                index: .init(["Aventrelia", "Yovane", "a@example.invalid"]), corrections: [],
                 guesses: {
                     Issue.record("A single letter must not query the spelling checker")
                     return ["Aventrelia"]
@@ -103,7 +103,7 @@ struct KeyboardPredictionsTests {
         func suggestions(_ prefix: String) -> [String] {
             KeyboardPredictions.suggestionWords(
                 for: prefix, before: prefix, capitalized: false,
-                vocabulary: ["Avenor", "Aventrelia"], corrections: [],
+                index: .init(["Avenor", "Aventrelia"]), corrections: [],
                 guesses: { ["avenor", "aventrelia", "av@example.invalid"] },
                 completions: { ["Avenor", "Aventrelia", "Av", "Avenlorin"] }
             )
@@ -119,23 +119,28 @@ struct KeyboardPredictionsTests {
         let vocabulary = earlierWords + ["zEnofranelia", "zEnoral", "Zenov", "Zenoria"]
         let suggestions = KeyboardPredictions.suggestionWords(
             for: "Zeno", before: "Zeno", capitalized: true,
-            vocabulary: vocabulary, corrections: [],
+            index: .init(vocabulary), corrections: [],
             guesses: { ["zenov", "zone"] },
             completions: { ["Zone"] }
         )
         #expect(suggestions == ["Zenov", "zone"])
         #expect(KeyboardPredictions.matching("zen", before: "zen", capitalized: false,
-                                             vocabulary: ["zEnoral"]) == ["zEnoral"])
+                                             index: .init(["zEnoral"])) == ["zEnoral"])
     }
 
     @Test func systemGuessesAndCompletionsStillFillAvailableSlots() {
         let suggestions = KeyboardPredictions.suggestionWords(
             for: "sen", before: "I will sen", capitalized: false,
-            vocabulary: [], corrections: [],
+            index: nil, corrections: [],
             guesses: { ["sen", "send", "SEND"] },
             completions: { ["Send", "sent"] }
         )
         #expect(suggestions == ["send", "sent"])
     }
 
+    @Test func theTypedWordComesFirstWhenItWouldChange() {
+        #expect(KeyboardPredictions.keepingLiteral("teh", correction: "the", in: ["the", "ten"]) == ["teh", "the", "ten"])
+        #expect(KeyboardPredictions.keepingLiteral("teh", correction: "the", in: ["Tehama", "the"]) == ["teh", "the", "Tehama"])
+        #expect(KeyboardPredictions.keepingLiteral("im", correction: "I'm", in: ["I'm"]) == ["im", "I'm"])
+    }
 }

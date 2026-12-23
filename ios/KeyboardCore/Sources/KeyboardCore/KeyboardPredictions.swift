@@ -155,6 +155,12 @@ enum KeyboardPredictions {
         "z": ["zero", "zone"]
     ]
 
+    /// The next boundary would change this word, so offer it as typed first,
+    /// with its correction beside it.
+    static func keepingLiteral(_ typed: String, correction: String, in words: [String]) -> [String] {
+        [typed, correction] + words.filter { $0 != typed && $0 != correction }.prefix(1)
+    }
+
     /// Built when the personal dictionary changes, then reused for each keystroke.
     struct VocabularyIndex {
         private var prefixes: [String: [String]] = [:]
@@ -187,8 +193,8 @@ enum KeyboardPredictions {
     }
 
     static func matching(_ prefix: String, before: String, capitalized: Bool,
-                         vocabulary: [String] = [], corrections: [SwipeLearning.Record] = [],
-                         index: VocabularyIndex? = nil) -> [String] {
+                         index: VocabularyIndex? = nil,
+                         corrections: [SwipeLearning.Record] = []) -> [String] {
         guard !prefix.isEmpty else { return [] }
         let typedLetters = prefix.filter(\.isLetter).count
         let prior = String(before.dropLast(prefix.count))
@@ -206,37 +212,24 @@ enum KeyboardPredictions {
             }
         }
 
-        // Scan all available spellings before picking one. Favor the least text
-        // left to complete and keep library order for equally close matches.
-        if let index {
-            let personal = index.match(lower, excluding: contextKeys)
-            return contextual + (personal.map { [$0] } ?? [])
-        }
-        let personal = vocabulary.filter {
-            let candidate = key($0)
-            return candidate.hasPrefix(lower) && candidate != lower && !contextKeys.contains(candidate)
-                && typedLetters >= personalMinimum(for: $0)
-                && $0.split(separator: " ", omittingEmptySubsequences: false).allSatisfy { isWord(String($0)) }
-        }.min { $0.count < $1.count }
-
+        let personal = index?.match(lower, excluding: contextKeys)
         return contextual + (personal.map { [$0] } ?? [])
     }
 
     static func suggestionWords(for prefix: String, before: String, capitalized: Bool,
-                                vocabulary: [String], corrections: [SwipeLearning.Record],
+                                index: VocabularyIndex?, corrections: [SwipeLearning.Record],
                                 protected: Set<String>? = nil,
                                 correctionsForPrefix: () -> [String] = { [] },
                                 guesses: () -> [String], completions: () -> [String],
-                                learned: [String] = [], phrases: Bool = false,
-                                index: VocabularyIndex? = nil) -> [String] {
+                                learned: [String] = [], phrases: Bool = false) -> [String] {
         let local = matching(prefix, before: before, capitalized: capitalized,
-                             vocabulary: vocabulary, corrections: corrections, index: index)
+                             index: index, corrections: corrections)
         let typedLetters = prefix.filter(\.isLetter).count
         guard typedLetters > 1 else { return Array(local.prefix(2)) }
 
         let continuations = (phrases || !learned.isEmpty)
             ? PhrasePredictions.completions(prefix: prefix, before: before, learned: learned, phrases: phrases) : []
-        let personalKeys = index?.keys ?? protected ?? Set(vocabulary.map { key($0) })
+        let personalKeys = index?.keys ?? protected ?? []
         let personalMatch = local.first { personalKeys.contains(key($0)) }
         // Contextual common words must not hide a correction or a learned phrase.
         // Keep the strongest personal match, then let the other sources compete.
@@ -291,7 +284,7 @@ enum KeyboardPredictions {
         result += allowedSystemWords(completions().filter { key($0).hasPrefix(lower) }).prefix(2 - result.count)
         guard result.count < 2, typedLetters >= 3 else { return result }
         let offline = TypingLexicon.completions(lower, limit: 8).filter {
-            result.isEmpty || vocabulary.isEmpty || SwipeContext.score(context, key($0)) > 0.08
+            result.isEmpty || index?.keys.isEmpty != false || SwipeContext.score(context, key($0)) > 0.08
         }
         result += allowedSystemWords(offline).prefix(2 - result.count)
         return result

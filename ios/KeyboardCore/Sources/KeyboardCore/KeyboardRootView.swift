@@ -109,6 +109,7 @@ public struct KeyboardRootView: View {
     @Environment(\.verticalSizeClass) private var sizeClass
     @State private var calibration = SwipeCalibration.loadLocal()
     @State private var correctionUndo: CorrectionUndo?
+    @State private var correctionRetype: CorrectionRetype?
     @State private var correctionTimeout: Task<Void, Never>?
     @State private var automaticSpace: KeyboardEditReceipt?
     @State private var spelling = TypingSpelling()
@@ -1149,6 +1150,13 @@ public struct KeyboardRootView: View {
         preferences.learnFrequentWords && canPersonalizeTyping && target?.allowsWordLearning == true
     }
 
+    private var learnsFromUndo: Bool { canPersonalizeTyping && preferences.learnFromUndo }
+
+    /// Rejections in this session always count. Saved ones follow the setting.
+    private var rejectedCorrections: CorrectionPreferences {
+        learnsFromUndo ? adaptation.corrections : adaptation.corrections.sessionOnly
+    }
+
     private func protection(for word: String) -> Set<String> {
         guard !preferences.privateTyping else { return [] }
         if learningWords && adaptation.vocabulary.contains(word) {
@@ -1217,9 +1225,7 @@ public struct KeyboardRootView: View {
         for _ in undo.remove { target.deleteBackward() }
         let original = backspace ? (undo.backspaceRestore ?? undo.restore) : undo.restore
         if !original.isEmpty { target.insertText(original) }
-        if let pair = undo.automaticPair, canPersonalizeTyping, preferences.learnFromUndo {
-            adaptation.reject(pair)
-        }
+        if let pair = undo.automaticPair { adaptation.reject(pair, remember: learnsFromUndo) }
         if let snapshot = undo.learning {
             swipeLearning = snapshot
             swipeLearning.saveLocal()
@@ -1244,7 +1250,9 @@ public struct KeyboardRootView: View {
 
     /// Only correct a complete word tapped here, in the same field, immediately
     /// before this boundary. A swipe, paste or Undo cannot trigger a second fix.
-    private func correctTappedWord(boundary: String, deferSplit: ((String) -> Void)? = nil) -> Bool {
+    /// `inserting` replaces the boundary when the caller adds its own.
+    private func correctTappedWord(boundary: String, inserting: String? = nil,
+                                   deferSplit: ((String) -> Void)? = nil) -> Bool {
         defer {
             typedToken = nil
             typedContext = nil
@@ -1256,19 +1264,22 @@ public struct KeyboardRootView: View {
               token.matches(current, beforeCursor: before),
               let word = TypingBehavior.suggestionWord(before: before, after: current.after),
               token.literal == word else { return false }
-        let learning = preferences.learnFromUndo && canPersonalizeTyping
         let protected = protection(for: word)
         let ranking = preferences.automaticCorrection ? spelling.ranking(
             for: word, before: before, document: current, automaticInitial: token.automaticInitial,
             evidence: personalizingTaps ? token.evidence : [], privateTyping: preferences.privateTyping,
             protected: protected, level: preferences.correctionLevel
         ) : nil
-        let choice = preferences.automaticCorrection ? TypedCorrection(
+        var choice = preferences.automaticCorrection ? TypedCorrection(
             token: token, before: before, after: current.after, boundary: boundary,
             sentence: preferences.sentenceCorrections, protected: protected,
-            preferences: learning ? adaptation.corrections : nil,
+            preferences: rejectedCorrections,
             level: preferences.correctionLevel, ranking: ranking
         ) : nil
+        if let next = choice, correctionRetype?.isRejection(of: next.edit, before: before, in: current.id) == true {
+            adaptation.reject(next.pair, remember: learnsFromUndo)
+            choice = nil
+        }
         guard let choice else {
             if let ranking, !ranking.confident, ranking.words.count == 1,
                let phrase = ranking.words.first, phrase.contains(" "),
@@ -1277,8 +1288,9 @@ public struct KeyboardRootView: View {
                current.after.isEmpty {
                 deferSplit?(phrase)
             }
-            if learningWords && ranking == nil && [" ", ".", "!", "?", ","].contains(boundary) && current.after.isEmpty &&
-                !before.suffix(96).contains(where: { "@#=/:_\\<>\u{60}{}".contains($0) }) {
+            if learningWords && LearnedVocabulary.shouldObserve(word, automaticInitial: token.automaticInitial, ranking: ranking) &&
+                [" ", ".", "!", "?", ",", "\n"].contains(boundary) && current.after.isEmpty &&
+                !LiteralContext.protects(before: before) {
                 let phrase = (token.preceding + [token.literal]).reversed().prefix {
                     !dictation.protectedWords.contains(TypingLexicon.normalized($0))
                 }
@@ -1292,16 +1304,18 @@ public struct KeyboardRootView: View {
         let edit = choice.edit
         guard currentDocument?.matchesReplacement(current, expected: edit.typed,
                                                    beforeCursor: target.textBeforeCursor) == true else { return false }
-        let replacement = edit.replacement + boundary
+        let ending = inserting ?? boundary
+        let replacement = edit.replacement + ending
         for _ in edit.typed { target.deleteBackward() }
         target.insertText(replacement)
         let post = KeyboardDocument(id: current.id, revision: target.documentRevision,
                                     before: String(before.dropLast(edit.typed.count).suffix(24)) + replacement,
                                     after: current.after, hasSelection: false)
+        correctionRetype = CorrectionRetype(edit, before: before, in: current.id)
         offerUndo(CorrectionUndo(receipt: KeyboardEditReceipt(post), remove: replacement,
-                                 restore: edit.typed + boundary, automaticPair: learning ? choice.pair : nil,
+                                 restore: edit.typed + ending, automaticPair: choice.pair,
                                  backspaceRestore: edit.typed))
-        lastSpace = boundary == " " ? (ProcessInfo.processInfo.systemUptime, post) : nil
+        lastSpace = ending == " " ? (ProcessInfo.processInfo.systemUptime, post) : nil
         if boundary != " " && preferences.smartPunctuation { typedPunctuation = post }
         if boundary == " " { plane = .letters }
         shift.consumedByCharacter()
@@ -1329,7 +1343,7 @@ public struct KeyboardRootView: View {
         spaceAfterEmoji = nil
         swipeResult = nil
         let separate = pendingSpace && (ch.first?.isLetter == true || ch.first?.isNumber == true)
-        if punctuation { capitalizeStandaloneI() }
+        if punctuation { capitalizeStandaloneI(boundary: ch) }
         let output = adjustment?.insert ?? (separate ? " " + ch : ch)
         let leadingSpace = output.hasPrefix(" ")
         let literal = leadingSpace ? String(output.dropFirst()) : output
@@ -1394,6 +1408,12 @@ public struct KeyboardRootView: View {
         acceptPending()
         clearUndo()
         keyClick()
+        if target.returnKeyLabel == "return" {
+            let line = String((target.textBeforeCursor ?? "").reversed().prefix { !$0.isNewline }.reversed())
+            let list = preferences.continueLists && SmartFormatting.nextListPrefix(for: line) != nil
+            if correctTappedWord(boundary: "\n", inserting: list ? "" : nil), !list { return }
+            capitalizeStandaloneI(boundary: "\n")
+        }
         forgetTap()
         automaticSpace = nil
         lastSpace = nil
@@ -1429,11 +1449,18 @@ public struct KeyboardRootView: View {
         lastShiftTap = now
     }
 
-    private func capitalizeStandaloneI() {
+    private func capitalizeStandaloneI(boundary: String) {
         guard preferences.autoCapitalize, let target, !target.hasSelection, target.autocapitalization != .none,
-              TypingBehavior.shouldCapitalizeStandaloneI(before: target.textBeforeCursor) else { return }
-        target.deleteBackward()
-        target.insertText("I")
+              let word = TypingBehavior.lowercaseI(before: target.textBeforeCursor, boundary: boundary) else { return }
+        for _ in word { target.deleteBackward() }
+        target.insertText("I" + word.dropFirst())
+    }
+
+    /// A swipe ends the tapped word before it, the same way a space does.
+    private func finishTappedWord(before document: KeyboardDocument) -> KeyboardDocument {
+        guard swipeResult?.expectsSpace != true, document.before.last?.isWhitespace == false else { return document }
+        if !correctTappedWord(boundary: " ", inserting: "") { capitalizeStandaloneI(boundary: " ") }
+        return currentDocument ?? document
     }
 
     private func tapSpace() {
@@ -1452,7 +1479,7 @@ public struct KeyboardRootView: View {
         swipeResult = nil
         spaceAfterEmoji = nil
         let now = ProcessInfo.processInfo.systemUptime
-        capitalizeStandaloneI()
+        capitalizeStandaloneI(boundary: " ")
         let document = currentDocument
         if preferences.doubleSpacePeriod, target.autocapitalization == .sentences,
            let lastSpace, let document, lastSpace.document.matches(document),
@@ -1577,6 +1604,7 @@ public struct KeyboardRootView: View {
                 typedToken = token.removingLast(at: prior, result: current)
             }
         }
+        correctionRetype?.didDelete(before: target?.textBeforeCursor)
         guard !showingEmoji else { return }
         refreshAfterEdit()
     }
@@ -1591,6 +1619,7 @@ public struct KeyboardRootView: View {
         for _ in 0..<max(1, spaces + word) {
             target.deleteBackward()
         }
+        correctionRetype?.didDelete(before: target.textBeforeCursor)
         refreshAfterEdit()
     }
 
@@ -1671,11 +1700,12 @@ public struct KeyboardRootView: View {
         }
         let protected = protection(for: word)
         let predictionContext = String((before ?? document.before).suffix(96))
-        let words = KeyboardPredictions.suggestionWords(
+        var automatic: TapCorrection.Decision?
+        var words = KeyboardPredictions.suggestionWords(
             for: word,
             before: predictionContext,
             capitalized: word.first?.isUppercase == true,
-            vocabulary: preferences.privateTyping ? [] : dictation.swipeWords,
+            index: preferences.privateTyping ? nil : dictation.vocabularyIndex,
             corrections: predictionCorrections,
             protected: protected,
             correctionsForPrefix: {
@@ -1683,17 +1713,25 @@ public struct KeyboardRootView: View {
                 let token = typedToken.flatMap {
                     $0.literal == word && $0.matches(document, beforeCursor: before) ? $0 : nil
                 }
-                return spelling.ranking(for: word, before: before, document: document,
+                let ranking = spelling.ranking(for: word, before: before, document: document,
                                         automaticInitial: token?.automaticInitial == true,
                                         evidence: personalizingTaps ? (token?.evidence ?? []) : [],
-                                        privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)?.words ?? []
+                                        privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)
+                if token != nil, preferences.automaticCorrection, let ranking, ranking.confident, let first = ranking.words.first,
+                   !rejectedCorrections.suppresses(typed: word, replacement: first) {
+                    automatic = .init(typed: word, replacement: first)
+                }
+                return ranking?.words ?? []
             },
             guesses: { target.allowsSpellingCorrections ? spelling.spellingGuesses(word) : [] },
             completions: { spelling.systemCompletions(word) },
             learned: learningWords ? adaptation.vocabulary.suggestions(before: predictionContext, prefix: word,
                                                          phrases: preferences.phraseSuggestions) : [],
-            phrases: preferences.phraseSuggestions, index: preferences.privateTyping ? nil : dictation.vocabularyIndex
-        )
+            phrases: preferences.phraseSuggestions
+        ).map(TypingBehavior.capitalizingI)
+        if let automatic {
+            words = KeyboardPredictions.keepingLiteral(word, correction: automatic.replacement, in: words)
+        }
         suggestions = WordSuggestions(document: document, originalWord: word, words: words)
     }
 
@@ -1718,11 +1756,13 @@ public struct KeyboardRootView: View {
         automaticSpace = text.last == " " ? currentDocument.map(KeyboardEditReceipt.init) : nil
         if (!suggestions.originalWord.isEmpty || word.contains(" ")),
            let post = currentDocument, post.before.hasSuffix(text) {
-            if preferences.learnFromUndo, canPersonalizeTyping {
-                adaptation.accept(suggestions.originalWord, as: word)
+            if word == suggestions.originalWord, let correction = suggestions.words.dropFirst().first {
+                adaptation.reject(.init(typed: word, replacement: correction), remember: learnsFromUndo)
+            } else {
+                adaptation.accept(suggestions.originalWord, as: word, remember: learnsFromUndo)
+                offerUndo(CorrectionUndo(receipt: KeyboardEditReceipt(post), remove: text,
+                                         restore: suggestions.originalWord))
             }
-            offerUndo(CorrectionUndo(receipt: KeyboardEditReceipt(post), remove: text,
-                                     restore: suggestions.originalWord))
         }
         swipeResult = nil
         lastSpace = nil
@@ -1927,8 +1967,10 @@ public struct KeyboardRootView: View {
             if shift == .oneShot || mode == .words {
                 return item.word.prefix(1).uppercased() + item.word.dropFirst()
             }
-            return item.word
+            return preferences.autoCapitalize && mode != TypingBehavior.Autocapitalization.none
+                ? TypingBehavior.capitalizingI(item.word) : item.word
         }
+        let current = awaitingHost || !preferences.autoInsertSwipe ? current : finishTappedWord(before: current)
         suggestions = nil
         var result = SwipeResult(document: current, choices: words, preceding: swipeResult,
                                  beforeCursor: current.before)
