@@ -3,58 +3,81 @@ import CoreGraphics
 /// How the one keyboard is spread across the width it is given. Every key frame, touch area,
 /// swipe path and VoiceOver element comes from the `KeyboardGrid` built for an arrangement.
 enum KeyboardArrangement: Equatable, Sendable {
-    case full
-    case split(KeyboardSplit)
+    /// Every iPhone, including iPhone Duo closed, or open and upright.
+    case standard
+    /// iPhone Duo open and on its side, as Apple's Full keyboard.
+    case wide
+    /// iPhone Duo open and on its side, as Apple's Split keyboard.
+    case split
 
-    var split: KeyboardSplit? {
-        if case .split(let split) = self { return split }
-        return nil
+    /// Saved as true once Split is chosen. Missing means Full.
+    static let splitKey = "splitKeyboard"
+
+    init(opensSideways: Bool, prefersSplit: Bool) {
+        self = opensSideways ? (prefersSplit ? .split : .wide) : .standard
+    }
+
+    /// Only iPhone Duo, open and on its side, has a keyboard wide enough to split.
+    /// The closed Duo on its side is as wide as the open one upright, so width alone cannot tell.
+    static func opensSideways(isPhone: Bool, screen: CGSize?, keyboardWidth: CGFloat) -> Bool {
+        guard isPhone, let screen else { return false }
+        let shortSide = min(screen.width, screen.height)
+        // The open screen's short side is 669 points. The closed Duo's is 466, other iPhones' 440 or less.
+        // The margin on the width also rejects the closed Duo while its new screen is still being reported.
+        return shortSide > 560 && keyboardWidth > shortSide * 1.1
     }
 }
 
-/// Two halves that sit against the outer edges, with the hinge in the gap between them.
-struct KeyboardSplit: Equatable, Sendable {
-    /// The widest either half may be, so a thumb holding that edge reaches its innermost key.
-    var reach: CGFloat = 342
-    /// Repeats the letters beside the gap (T, G, V and Y, H, B) on the other half.
-    var repeatsMiddleLetters = false
-    /// Where the hinge crosses the keyboard. Nil when it is the middle of the keyboard.
-    var hinge: CGFloat?
+/// Apple's keyboard on iPhone Duo, open and on its side, measured on its 951 point screen.
+/// Everything across scales with the width, and everything down with the height of the keys.
+struct OpenKeyboard: Equatable, Sendable {
+    /// The whole keyboard, of which 47 points are above the keys.
+    static let height: CGFloat = 278
+    private static let measured = CGSize(width: 951, height: 231)
 
-    /// Key faces stay this far from the hinge on each side, and touch areas half as far.
-    static let hingeClearance: CGFloat = 28
+    let width: CGFloat
+    let margin: CGFloat
+    /// A letter key, and the distance from one letter to the next.
+    let key: CGFloat
+    let pitch: CGFloat
+    /// Shift and Delete, 123 and Return, then emoji, globe and dictation.
+    let side: CGFloat
+    let corner: CGFloat
+    let small: CGFloat
+    /// The right thumb's Space. The other Space fills the room it has.
+    let rightSpace: CGFloat
+    let keyHeight: CGFloat
+    let rowPitch: CGFloat
+    let firstRow: CGFloat
 
-    /// Measurements both halves share. A column is one letter pitch, counted from Q across to P
-    /// as on the ordinary keyboard, so T ends at column 5 and Y starts there.
-    struct Halves: Equatable, Sendable {
-        let width: CGFloat
-        let hinge: CGFloat
-        let edge: CGFloat
-        let gap: CGFloat
-        let pitch: CGFloat
-        /// The inner ends of the halves. G and V reach half a column further in than T does.
-        let leftColumns: CGFloat
-        let rightColumns: CGFloat
-
-        /// The left edge of a key face that starts at a column, on each half.
-        func leftX(_ column: CGFloat) -> CGFloat { edge + column * pitch }
-        func rightX(_ column: CGFloat) -> CGFloat { width - edge + gap - (10 - column) * pitch }
-
-        var leftFaceEnd: CGFloat { leftX(leftColumns) - gap }
-        var rightFaceStart: CGFloat { rightX(10 - rightColumns) }
+    init(size: CGSize, split: Bool) {
+        let across = size.width / Self.measured.width, down = size.height / Self.measured.height
+        width = size.width
+        margin = 86 * across
+        key = (split ? 45 : 67.5) * across
+        // Q to P fills the width between the margins on the Full keyboard.
+        pitch = split ? 57 * across : (width - 2 * margin - key) / 9
+        side = (split ? 63 : 92) * across
+        corner = (split ? 71 : 99) * across
+        small = (split ? 45 : 62) * across
+        rightSpace = 137 * across
+        keyHeight = 42 * down
+        rowPitch = 55 * down
+        firstRow = 4 * down
     }
 
-    func halves(width: CGFloat) -> Halves {
-        let hinge = hinge ?? width / 2
-        let edge = width * 0.015
-        let gap = min(7, width * 0.0135)
-        let extra: CGFloat = repeatsMiddleLetters ? 1 : 0
-        let left = 5.5 + extra, right = 5 + extra
-        let clearance = edge + Self.hingeClearance
-        let leftHalf = min(reach, hinge - clearance)
-        let rightHalf = min(reach, width - hinge - clearance)
-        let pitch = max(1, min((leftHalf + gap) / left, (rightHalf + gap) / right))
-        return Halves(width: width, hinge: hinge, edge: edge, gap: gap, pitch: pitch,
-                      leftColumns: left, rightColumns: right)
+    var gap: CGFloat { pitch - key }
+    var hinge: CGFloat { width / 2 }
+
+    /// The left edge of a letter, by its column from Q (0) to P (9), counted from each outer edge.
+    func leftX(_ column: CGFloat) -> CGFloat { margin + column * pitch }
+    func rightX(_ column: CGFloat) -> CGFloat { width - margin - key - (9 - column) * pitch }
+
+    /// The right edge of G and V, the innermost keys of the left half. The right half mirrors it.
+    var leftEnd: CGFloat { leftX(4.5) + key }
+
+    /// The keys of a row on each half. A row with a middle key has it on both, as Apple does with G and V.
+    static func halves<Keys: RandomAccessCollection>(_ keys: Keys) -> (left: Keys.SubSequence, right: Keys.SubSequence) {
+        (keys.prefix((keys.count + 1) / 2), keys.suffix((keys.count + 1) / 2))
     }
 }

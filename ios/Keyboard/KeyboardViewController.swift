@@ -17,6 +17,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     private var dictation: KeyboardDictation?
     private var keyboardHost: UIViewController?
+    /// Outlives a rebuilt keyboard view, and tells it when iPhone Duo opens, folds or turns.
+    private let posture = KeyboardPosture()
     private var completedPreferenceTransfer = false
     private(set) var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
@@ -41,7 +43,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         // A custom keyboard has no intrinsic height; without this it collapses to nothing.
         // The constraint is kept so the height can follow the device instead of being one
         // number that is right on exactly one phone.
-        let constraint = view.heightAnchor.constraint(equalToConstant: preferredHeight)
+        let constraint = view.heightAnchor.constraint(equalToConstant: fitHeight(to: view.bounds.width))
         constraint.priority = .required - 1        // let the system win during rotation
         constraint.isActive = true
         heightConstraint = constraint
@@ -66,7 +68,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
             keyboardHost.removeFromParent()
         }
         let root = UIHostingController(
-            rootView: KeyboardRootView(dictation: dictation, target: self)
+            rootView: KeyboardRootView(dictation: dictation, target: self, posture: posture)
         )
         root.view.backgroundColor = .clear
         addChild(root)
@@ -124,19 +126,22 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     /// The width is unknown until the first layout. Following it here sets the right height
     /// before anything is drawn, instead of correcting it on screen.
     override func viewWillLayoutSubviews() {
-        let height = preferredHeight
+        let height = fitHeight(to: view.bounds.width)
         if view.bounds.width > 0, heightConstraint?.constant != height { heightConstraint?.constant = height }
         super.viewWillLayoutSubviews()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         super.viewWillTransition(to: size, with: coordinator)
-        heightConstraint?.constant = KeyboardRootView.preferredHeight(for: size.width)
+        heightConstraint?.constant = fitHeight(to: size.width)
     }
 
     /// The system owns the area below the keys. Size the four rows from the available width.
-    private var preferredHeight: CGFloat {
-        KeyboardRootView.preferredHeight(for: view.bounds.width)
+    /// The arrangement is settled with the height, before layout, so the two change together.
+    private func fitHeight(to width: CGFloat) -> CGFloat {
+        posture.update(keyboardWidth: width, screen: view.window?.windowScene?.screen.bounds.size,
+                       isPhone: traitCollection.userInterfaceIdiom == .phone)
+        return KeyboardRootView.preferredHeight(for: width, opensSideways: posture.opensSideways)
     }
 
     // MARK: - KeyboardTextTarget

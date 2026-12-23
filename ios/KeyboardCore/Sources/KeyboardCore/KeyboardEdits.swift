@@ -78,7 +78,7 @@ struct SwipeEvidence {
     private let offsets: [String: [Anchor]]
     private let accepted: String?
 
-    init?(path: [CGPoint], centers: [CGPoint], layout: SwipeCalibration.Layout,
+    init?(path: [CGPoint], centers: SwipeKeys, layout: SwipeCalibration.Layout,
           candidates: [SwipeDecoder.Candidate], inserted: String?, passive: Bool) {
         guard let best = candidates.first, best.isCalibrationEligible else { return nil }
         var offsets = [String: [Anchor]]()

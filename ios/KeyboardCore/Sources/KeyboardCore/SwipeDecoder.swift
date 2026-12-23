@@ -64,11 +64,11 @@ struct SwipeDecoder: Sendable {
         self.init(words: personalWords.prefix(Self.personalWordLimit).map { ($0, 5.5) })
     }
 
-    func candidates(for path: [CGPoint], centers: [CGPoint], personal: SwipeDecoder? = nil,
+    func candidates(for path: [CGPoint], centers: SwipeKeys, personal: SwipeDecoder? = nil,
                     context: [String] = []) -> [Candidate] {
         var samples: [CGPoint] = []
         var offsets: [Double] = []
-        guard centers.count == 26, let start = path.first, let end = path.last,
+        guard centers.isComplete, let start = path.first, let end = path.last,
               let gestureLength = Self.sample(path, into: &samples, offsets: &offsets),
               gestureLength.isFinite, gestureLength >= Self.minimumLength else { return [] }
 
@@ -77,8 +77,8 @@ struct SwipeDecoder: Sendable {
         // a predicted word that narrowly missed the last key.
         var initial: [Candidate] = []
         for recovery in [false, true] {
-            let starts = centers.indices.filter { Self.distance(start, centers[$0]) <= (recovery ? 2.1 : 1.1) }
-            let ends = centers.indices.filter { Self.distance(end, centers[$0]) <= (recovery ? 2.25 : 1.2) }
+            let starts = centers.first.indices.filter { Self.distance(start, centers.first[$0]) <= (recovery ? 2.1 : 1.1) }
+            let ends = centers.last.indices.filter { Self.distance(end, centers.last[$0]) <= (recovery ? 2.25 : 1.2) }
             guard !starts.isEmpty, !ends.isEmpty else {
                 if recovery { return initial }
                 continue
@@ -98,13 +98,28 @@ struct SwipeDecoder: Sendable {
                   likely.contains(where: { word in
                       guard word.count >= 5, let entry = Entry(word: word, frequency: 0),
                             let firstKey = entry.keys.first, let lastKey = entry.keys.last else { return false }
-                      let endDistance = Self.distance(end, centers[Int(lastKey)])
-                      return Self.distance(start, centers[Int(firstKey)]) <= 0.8
+                      let endDistance = Self.distance(end, centers.last[Int(lastKey)])
+                      return Self.distance(start, centers.first[Int(firstKey)]) <= 0.8
                           && endDistance > 1.2 && endDistance <= 2.25
                   }) else { return result }
             initial = result
         }
         return initial
+    }
+
+    /// Compare the path with each possible set of keys and keep the closest. There is usually only one.
+    func bestMatch(for path: [CGPoint], among ways: [SwipeKeys], personal: SwipeDecoder? = nil,
+                   context: [String] = []) -> (way: Int, candidates: [Candidate]) {
+        var best = (way: 0, candidates: [Candidate]())
+        for (way, keys) in ways.enumerated() {
+            let found = candidates(for: path, centers: keys, personal: personal, context: context)
+            guard let first = found.first else { continue }
+            if let leader = best.candidates.first {
+                guard first.usedRecovery == leader.usedRecovery ? first.score < leader.score : leader.usedRecovery else { continue }
+            }
+            best = (way, found)
+        }
+        return best
     }
 
     private typealias Match = (entry: Entry, pathCost: Double, peak: Double, score: Double, usedWordBoost: Bool)
@@ -117,7 +132,7 @@ struct SwipeDecoder: Sendable {
     /// On a miss, rank a wider set of endpoint buckets by shape instead of
     /// treating the normal distance or length cutoff as a reason to drop a word.
     /// Keep only a small pool for the more expensive curved-path comparison.
-    private func rank(samples: [CGPoint], gestureLength: Double, centers: [CGPoint],
+    private func rank(samples: [CGPoint], gestureLength: Double, centers: SwipeKeys,
                       starts: [Int], ends: [Int], personal: SwipeDecoder?, likely: [String],
                       recovery: Bool, offsets: inout [Double]) -> [Candidate] {
         let start = samples[0], end = samples[Self.steps]
@@ -128,7 +143,7 @@ struct SwipeDecoder: Sendable {
         for first in starts {
             for last in ends {
                 let bucket = first * 26 + last
-                let endpointDistance = Self.distance(start, centers[first]) + Self.distance(end, centers[last])
+                let endpointDistance = Self.distance(start, centers.first[first]) + Self.distance(end, centers.last[last])
                 let endpointCost = (recovery ? 0.17 : 0.30) * endpointDistance
                 for group in [personal?.entries[bucket], entries[bucket]] {
                     guard let group else { continue }
@@ -136,7 +151,7 @@ struct SwipeDecoder: Sendable {
                         let keys = entry.keys
                         for i in 1..<keys.count {
                             distances[i] = distances[i - 1] + Self.distance(
-                                centers[Int(keys[i - 1])], centers[Int(keys[i])]
+                                centers.center(keys, i - 1), centers.center(keys, i)
                             )
                         }
                         let length = distances[keys.count - 1]
@@ -146,15 +161,15 @@ struct SwipeDecoder: Sendable {
 
                         // Stop when even a perfect match on every remaining point would fail.
                         let limit = (cutoff - endpointCost - 0.26 * lengthRatio) * Double(samples.count)
-                        var shape = Self.distance(samples[0], centers[first])
+                        var shape = Self.distance(samples[0], centers.first[first])
                         var peak = shape
                         var segment = 1
                         for i in 1..<Self.steps {
                             if shape > limit { break }
                             let offset = length * Double(i) / Double(Self.steps)
                             while segment < keys.count - 1 && distances[segment] <= offset { segment += 1 }
-                            let a = centers[Int(keys[segment - 1])]
-                            let b = centers[Int(keys[segment])]
+                            let a = centers.center(keys, segment - 1)
+                            let b = centers.center(keys, segment)
                             let t = (offset - distances[segment - 1]) / (distances[segment] - distances[segment - 1])
                             let point = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
                             let deviation = Self.distance(samples[i], point)
@@ -162,7 +177,7 @@ struct SwipeDecoder: Sendable {
                             peak = max(peak, deviation)
                         }
                         guard shape <= limit else { continue }
-                        let endDeviation = Self.distance(samples[Self.steps], centers[last])
+                        let endDeviation = Self.distance(samples[Self.steps], centers.last[last])
                         shape += endDeviation
                         peak = max(peak, endDeviation)
                         let pathCost = shape / Double(samples.count) + 0.26 * lengthRatio
@@ -228,8 +243,8 @@ struct SwipeDecoder: Sendable {
     }
 
     /// Cut each turn by at most 0.55 key spacings and follow a quadratic arc around it.
-    private static func roundCorners(_ keys: [UInt8], centers: [CGPoint], into path: inout [CGPoint]) {
-        func center(_ i: Int) -> CGPoint { centers[Int(keys[i])] }
+    private static func roundCorners(_ keys: [UInt8], centers: SwipeKeys, into path: inout [CGPoint]) {
+        func center(_ i: Int) -> CGPoint { centers.center(keys, i) }
         func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
             CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
         }

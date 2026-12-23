@@ -77,8 +77,9 @@ enum KeyboardPalette {
 }
 
 public struct KeyboardRootView: View {
-    public static func preferredHeight(for width: CGFloat) -> CGFloat {
-        KeyboardGrid.preferredHeight(width: width)
+    /// Full and Split are equally tall, so choosing one never moves the text above the keyboard.
+    public static func preferredHeight(for width: CGFloat, opensSideways: Bool = false) -> CGFloat {
+        KeyboardGrid.preferredHeight(width: width, arrangement: opensSideways ? .wide : .standard)
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -86,6 +87,7 @@ public struct KeyboardRootView: View {
     @State private var dictation: KeyboardDictation
     @State private var showingEmoji = false
     @State private var showingSettings = false
+    @State private var showingMore = false
     @State private var editor = KeyboardMessageEditor()
     private enum EditPlacement { case none, typing, ready, selected }
     @State private var editPlacement = EditPlacement.none
@@ -102,10 +104,9 @@ public struct KeyboardRootView: View {
     /// The field the current plane and Shift belong to.
     @State private var fieldID: UUID?
     @GestureState private var isBackspaceHeld = false
-    @GestureState private var isSpacebarHeld = false
     @State private var backspaceRepeat: Task<Void, Never>?
-    @State private var spacePress: SpacePress?
-    private var isTrackpadActive: Bool { spacePress?.movesCursor == true }
+    @State private var spacePresses = SpacePresses()
+    private var isTrackpadActive: Bool { spacePresses.movesCursor }
     @GestureState private var isControlHeld = false
     @State private var controlPressed = false
     @State private var letterTouches = SwipeTouchSurface.Link()
@@ -123,12 +124,18 @@ public struct KeyboardRootView: View {
     @State private var levels: [Float] = Array(repeating: 0.1, count: 16)
 
     private weak var target: (any KeyboardTextTarget)?
+    private let posture: KeyboardPosture
     private let impactLight = UIImpactFeedbackGenerator(style: .light)
     private let selectionFeedback = UISelectionFeedbackGenerator()
 
-    public init(dictation: KeyboardDictation, target: any KeyboardTextTarget) {
+    public init(dictation: KeyboardDictation, target: any KeyboardTextTarget, posture: KeyboardPosture = KeyboardPosture()) {
         _dictation = State(initialValue: dictation)
         self.target = target
+        self.posture = posture
+    }
+
+    private var arrangement: KeyboardArrangement {
+        KeyboardArrangement(opensSideways: posture.opensSideways, prefersSplit: preferences.splitKeyboard)
     }
 
     public var body: some View {
@@ -184,13 +191,19 @@ public struct KeyboardRootView: View {
                 VStack(spacing: 0) {
                     topFlowBar
                         .frame(height: 44)
-                        .padding(.horizontal, 6)
                     keyboardRows
                         .opacity(isTrackpadActive ? 0.35 : 1.0)
+                }
+                .overlay {
+                    if showingMore {
+                        KeyboardMoreMenu(split: preferences.splitKeyboard, choose: chooseSplit,
+                                         openSettings: { setSettingsPanel(true) }, close: { showingMore = false })
+                    }
                 }
             }
             }
         }
+        .environment(\.keyboardArrangement, arrangement)
         .padding(.top, 3)
         .padding(.bottom, showingEmoji ? 4 : 0)
         .background(KeyboardPalette.tray(scheme))
@@ -248,6 +261,7 @@ public struct KeyboardRootView: View {
             stopBackspaceRepeat()
             showingSettings = false
             showingEmoji = false
+            showingMore = false
             swipeResult = nil
             suggestions = nil
             resetKeys()
@@ -256,8 +270,11 @@ public struct KeyboardRootView: View {
         .onChange(of: isBackspaceHeld) { _, held in
             if !held { stopBackspaceRepeat() }
         }
-        .onChange(of: isSpacebarHeld) { _, held in
-            if !held { endSpacePress() }
+        .onChange(of: arrangement) { _, _ in
+            // Text, Shift, the page, corrections, panels and dictation all outlive a new arrangement.
+            // Only a key still held on the old one has to stop.
+            showingMore = false
+            stopBackspaceRepeat()
         }
         .onChange(of: isControlHeld) { _, held in
             if !held { controlPressed = false }
@@ -289,6 +306,7 @@ public struct KeyboardRootView: View {
                 dismissCorrection()
                 showingSettings = false
                 showingEmoji = false
+                showingMore = false
                 suggestions = nil
             }
             if phase == .recording {
@@ -388,6 +406,7 @@ public struct KeyboardRootView: View {
                 suggestions = nil
                 refreshAfterEdit()
             case .openEmoji: setEmojiPanel(true)
+            case .openMore: showingMore = true
             default: break
             }
         }
@@ -412,22 +431,45 @@ public struct KeyboardRootView: View {
         now.blocked = dictation.blocker != nil
         now.editing = editor.busy
         now.editMessage = !editor.feedback.isEmpty
-        now.selection = editPlacement == .selected
+        // On the open screen Clean and Format have their own place, so they never hide the words.
+        let ownPlace = arrangement != .standard
+        now.selection = !ownPlace && editPlacement == .selected
             && (editor.undo == nil || target?.selectedText != editor.undo?.replacement)
         now.editUndo = editor.undo != nil
         now.replacementUndo = pending.replacement != nil
         now.correction = pending.correction != nil
         now.swipeMissed = swipeResult?.missed == true
         now.swipeChoices = swipeResult?.showsChoices == true
-        now.finishedMessage = editPlacement == .ready
+        now.finishedMessage = !ownPlace && editPlacement == .ready
         now.emoji = hasEmoji
-        now.typingMessage = editPlacement == .typing
+        now.typingMessage = ownPlace ? suggestions?.words.isEmpty == false : editPlacement == .typing
         now.dictationUndo = dictation.lastInsertedUndoInfo != nil
         return TopBar.showing(now)
     }
 
     @ViewBuilder
     private var topFlowBar: some View {
+        if arrangement == .standard {
+            statusBar.padding(.horizontal, 6)
+        } else {
+            FoldSides(.keys) {
+                HStack(spacing: 0) {
+                    moreButton
+                    if editPlacement != .none && canUseSwipeResults {
+                        QuickEditButtons(clean: cleanMessage, format: openRewrite)
+                            .disabled(editor.busy)
+                    }
+                    Spacer(minLength: 0)
+                }
+                statusBar.frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    /// Everything above the keys on most screens. On the open screen it is only what sits over the
+    /// right half, because settings, editing and dictation have places of their own.
+    @ViewBuilder
+    private var statusBar: some View {
         let matches = suggestedEmoji
         switch topBar(hasEmoji: !matches.isEmpty) {
         case .failed:
@@ -453,7 +495,7 @@ public struct KeyboardRootView: View {
             HStack(spacing: 2) {
                 keyboardSettings
                 Button("Undo", action: undoMessageEdit).frame(minWidth: 52, minHeight: 44)
-                QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
+                barEdits(compact: true)
                 Spacer(minLength: 0)
                 Button { editor.dismissUndo() } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
@@ -577,7 +619,7 @@ public struct KeyboardRootView: View {
                 if suggestions?.words.isEmpty != false { Spacer(minLength: 0) }
                 if dictation.blocker == nil {
                     dictationButton
-                } else {
+                } else if arrangement == .standard {
                     Button {
                         suggestions = nil
                         swipeResult = nil
@@ -593,10 +635,10 @@ public struct KeyboardRootView: View {
             HStack(spacing: 0) {
                 keyboardSettings
                 if suggestions?.words.isEmpty == false {
-                    suggestionChips(limit: 2)
-                    QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
+                    suggestionChips(limit: arrangement == .standard ? 2 : 3)
+                    barEdits(compact: true)
                 } else {
-                    QuickEditButtons(clean: cleanMessage, format: openRewrite)
+                    barEdits()
                 }
             }.padding(.horizontal, 4)
         case .blocked:
@@ -605,7 +647,7 @@ public struct KeyboardRootView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.caption)
-                Text(dictation.blocker?.message ?? "")
+                Text(dictation.blocker?.message(fromMenu: arrangement != .standard) ?? "")
                     .font(.caption.weight(.medium))
                     .lineLimit(2)
                 Spacer()
@@ -616,7 +658,7 @@ public struct KeyboardRootView: View {
         case .dictationUndo:
             HStack(spacing: 0) {
                 keyboardSettings
-                QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
+                barEdits(compact: true)
                 Spacer(minLength: 0)
                 if let undo = dictation.lastInsertedUndoInfo, undo.rawText != undo.insertedText {
                     Button("Use Raw") { replaceLastInserted(with: undo.rawText) }
@@ -640,49 +682,18 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
-        case .suggestions where arrangement.split != nil:
-            splitSuggestions
         case .suggestions:
             HStack(spacing: 0) {
                 keyboardSettings
                 if suggestions?.words.isEmpty == false {
-                    suggestionChips(limit: editPlacement == .typing ? 2 : 3)
+                    suggestionChips(limit: arrangement == .standard && editPlacement == .typing ? 2 : 3)
                 } else {
                     Spacer(minLength: 0)
                 }
                 if editPlacement == .typing {
-                    QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
+                    barEdits(compact: true)
                 }
                 dictationButton
-            }
-            .padding(.horizontal, 4)
-        }
-    }
-
-    /// Words sit over the left half and actions over the right, so nothing lands on the hinge.
-    private var splitSuggestions: some View {
-        GeometryReader { geo in
-            // The bar is inset by 6 points on each side of the keys, and its controls by 4 more.
-            let halves = arrangement.split?.halves(width: geo.size.width + 12)
-            HStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    keyboardSettings
-                    suggestionChips(limit: 2)
-                    Spacer(minLength: 0)
-                }
-                .frame(width: halves.map { $0.leftFaceEnd - 10 })
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    if editPlacement == .typing {
-                        Spacer(minLength: 0)
-                        QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
-                    } else {
-                        suggestionChips(limit: 1, after: 2)
-                        Spacer(minLength: 0)
-                    }
-                    dictationButton
-                }
-                .frame(width: halves.map { $0.width - $0.rightFaceStart - 10 })
             }
             .padding(.horizontal, 4)
         }
@@ -712,13 +723,19 @@ public struct KeyboardRootView: View {
     private var messageActions: some View {
         HStack(spacing: 0) {
             keyboardSettings
-            QuickEditButtons(clean: cleanMessage, format: openRewrite)
+            barEdits()
             if dictation.blocker == nil { dictationButton }
         }
         .padding(.horizontal, 4)
     }
 
+    /// The waveform above the keys. On the open screen it is a key beside Return instead.
+    @ViewBuilder
     private var dictationButton: some View {
+        if arrangement == .standard { dictationButton(on: nil) }
+    }
+
+    private func dictationButton(on cell: KeyboardGrid.Cell?) -> some View {
         Button {
             letterTouches.flushPendingTaps()
             swipeResult = nil
@@ -730,23 +747,28 @@ public struct KeyboardRootView: View {
                 )
             ))
         } label: {
-            HStack(spacing: 2.5) {
+            let bars = HStack(spacing: 2.5) {
                 Capsule().frame(width: 2.5, height: 7)
                 Capsule().frame(width: 2.5, height: 13)
                 Capsule().frame(width: 2.5, height: 19)
                 Capsule().frame(width: 2.5, height: 13)
                 Capsule().frame(width: 2.5, height: 7)
             }
-            .foregroundStyle(.white)
-            .frame(width: 36, height: 34)
-            .background(dictationTeal, in: RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                if scheme == .dark {
-                    RoundedRectangle(cornerRadius: 10).strokeBorder(settingsAccent, lineWidth: 1)
-                }
+            if let cell {
+                face(cell, fill: dictationTeal, outlined: scheme == .dark) { bars }
+            } else {
+                bars
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 34)
+                    .background(dictationTeal, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay {
+                        if scheme == .dark {
+                            RoundedRectangle(cornerRadius: 10).strokeBorder(settingsAccent, lineWidth: 1)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Dictate")
@@ -767,18 +789,54 @@ public struct KeyboardRootView: View {
     private var dictationTeal: Color { KeyboardPalette.teal }
     private var settingsAccent: Color { KeyboardPalette.accent(scheme) }
 
+    /// On the open screen the More button leads to settings.
+    @ViewBuilder
     private var keyboardSettings: some View {
+        if arrangement == .standard {
+            Button {
+                setSettingsPanel(true)
+            } label: {
+                Image(systemName: preferences.privateTyping ? "lock.shield" : "gearshape")
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(preferences.privateTyping ? "Keyboard settings, private typing on" : "Keyboard settings")
+        }
+    }
+
+    private var moreButton: some View {
         Button {
-            setSettingsPanel(true)
+            letterTouches.flushPendingTaps()
+            showingMore.toggle()
         } label: {
-            Image(systemName: preferences.privateTyping ? "lock.shield" : "gearshape")
-                .font(.system(size: 21, weight: .medium))
-                .foregroundStyle(Color.primary)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
+            HStack(spacing: 5) {
+                Image(systemName: "ellipsis")
+                if preferences.privateTyping { Image(systemName: "lock.shield") }
+            }
+            .font(.system(size: 21, weight: .medium))
+            .foregroundStyle(Color.primary)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(preferences.privateTyping ? "Keyboard settings, private typing on" : "Keyboard settings")
+        .accessibilityLabel(preferences.privateTyping ? "More, private typing on" : "More")
+        .accessibilityHint("Full or split keyboard, and keyboard settings")
+    }
+
+    private func chooseSplit(_ split: Bool) {
+        showingMore = false
+        preferences.splitKeyboard = split
+    }
+
+    /// Clean and Format beside the words. On the open screen they are always over the left half.
+    @ViewBuilder
+    private func barEdits(compact: Bool = false) -> some View {
+        if arrangement == .standard {
+            QuickEditButtons(compact: compact, clean: cleanMessage, format: openRewrite)
+        }
     }
 
     private var suggestionDivider: some View {
@@ -789,12 +847,11 @@ public struct KeyboardRootView: View {
     }
 
     @ViewBuilder
-    private func suggestionChips(limit: Int, after skipped: Int = 0) -> some View {
-        if let suggestions, suggestions.words.count > skipped {
-            let words = suggestions.words.dropFirst(skipped).prefix(limit)
+    private func suggestionChips(limit: Int) -> some View {
+        if let suggestions, !suggestions.words.isEmpty {
             HStack(spacing: 0) {
-                ForEach(words, id: \.self) { word in
-                    if word != words.first { suggestionDivider }
+                ForEach(suggestions.words.prefix(limit), id: \.self) { word in
+                    if word != suggestions.words.first { suggestionDivider }
                     Button {
                         acceptSuggestion(word)
                     } label: {
@@ -930,19 +987,10 @@ public struct KeyboardRootView: View {
 
     // MARK: - Keyboard Rows
 
-    /// Only the simulator previews can split the keyboard until a layout is approved.
-    private var arrangement: KeyboardArrangement {
-        #if DEBUG
-        dictation.testArrangement
-        #else
-        .full
-        #endif
-    }
-
     private var keyboardRows: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let inset = arrangement != .full || preferences.keyboardAlignment == 0 || width < 342 ? 0 : min(width - 300, max(42, width * 0.16))
+            let inset = arrangement != .standard || preferences.keyboardAlignment == 0 || width < 342 ? 0 : min(width - 300, max(42, width * 0.16))
             HStack(spacing: 0) {
                 if inset > 0 && preferences.keyboardAlignment > 0 { sideControl.frame(width: inset) }
                 keyGrid.frame(width: width - inset)
@@ -962,7 +1010,8 @@ public struct KeyboardRootView: View {
         let layout = KeyboardLayout.layout(
             for: plane,
             hasGlobeKey: target?.needsGlobeKey ?? true,
-            returnLabel: target?.returnKeyLabel ?? "return"
+            returnLabel: target?.returnKeyLabel ?? "return",
+            arrangement: arrangement
         )
         return GeometryReader { geo in
             let grid = KeyboardGrid(layout: layout, size: geo.size, arrangement: arrangement)
@@ -985,14 +1034,14 @@ public struct KeyboardRootView: View {
                     let geometry = SwipeGeometry(grid, landscape: landscape,
                                                  profile: calibrating ? calibration : nil)
                     SwipeTouchSurface(grid: grid, canTrack: {
-                        canUseSwipeResults && target?.canInsert == true && target?.documentID != nil
+                        canUseSwipeResults && !showingMore && target?.canInsert == true && target?.documentID != nil
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
                     }, onStart: {
                         let spaced = typeHeldSpace()
                         cancelPendingLift()
                         return spaced ?? swipeStartDocument
                     }, swiping: preferences.swipeTypingEnabled, calibration: personalizingTaps ? adaptation.taps : nil,
-                    typingLayout: arrangement != .full ? .split : (landscape ? .landscape : .portrait),
+                    typingLayout: arrangement == .split ? .split : (landscape ? .landscape : .portrait),
                     link: letterTouches,
                     onTap: { letter, evidence, source in
                         // A key held across a change of field must not type into the new one.
@@ -1013,6 +1062,28 @@ public struct KeyboardRootView: View {
         }
     }
 
+    /// Each space key follows its own thumb, so both can be down at once on a split keyboard.
+    private struct SpaceKey<Face: View>: View {
+        let slide: (DragGesture.Value) -> Void
+        let lift: () -> Void
+        /// The press is over, also when the system took the touch away or the key left the screen.
+        let release: () -> Void
+        @ViewBuilder let face: (Bool) -> Face
+        @GestureState private var held = false
+
+        var body: some View {
+            face(held)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .updating($held) { _, held, _ in held = true }
+                        .onChanged(slide)
+                        .onEnded { _ in lift() }
+                )
+                .onChange(of: held) { _, held in if !held { release() } }
+                .onDisappear(perform: release)
+        }
+    }
+
     /// Letters type when they lift, so a key outside the letters has to type any letter that
     /// is still held at the moment this key goes down. Otherwise "word " arrives as "wor d".
     private var typeHeldLettersFirst: some Gesture {
@@ -1029,15 +1100,21 @@ public struct KeyboardRootView: View {
     /// The visible key is inset inside a continuous tap area. The two centers can
     /// differ near the screen edges and beside Shift and Delete.
     private func face<Label: View>(_ cell: KeyboardGrid.Cell, pressed: Bool = false,
-                                   action: Bool = false, @ViewBuilder label: () -> Label) -> some View {
-        let fill = action ? Color.accentColor : KeyboardPalette.key(scheme)
+                                   fill action: Color? = nil, outlined: Bool = false,
+                                   @ViewBuilder label: () -> Label) -> some View {
+        let fill = action ?? KeyboardPalette.key(scheme)
         let radius = min(10, cell.face.height * 0.215)
         return label()
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .frame(width: cell.face.width, height: cell.face.height)
-            .foregroundStyle(action ? Color.white : Color.primary)
+            .foregroundStyle(action != nil ? Color.white : Color.primary)
             .background(fill.opacity(pressed ? 0.5 : 1), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay {
+                if outlined {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(settingsAccent, lineWidth: 1)
+                }
+            }
             .position(x: cell.face.midX - cell.hit.minX, y: cell.face.midY - cell.hit.minY)
             .frame(width: cell.hit.width, height: cell.hit.height)
             .contentShape(Rectangle())
@@ -1119,30 +1196,32 @@ public struct KeyboardRootView: View {
             }
 
         case .space:
-            face(cell, pressed: isSpacebarHeld) {
-                Text(isTrackpadActive ? "◀  cursor  ▶" : "")
-                    .font(.system(size: 14, weight: .medium))
+            let bar: SpacePresses.Bar = cell.isRepeat ? .second : .first
+            SpaceKey(slide: { slideSpace(bar, $0) }, lift: {
+                if spacePresses.lift(bar) { tapSpace() }
+                endSpacePress(bar)
+            }, release: { endSpacePress(bar) }) { held in
+                face(cell, pressed: held) {
+                    Text(spacePresses.movesCursor(bar) ? "◀  cursor  ▶" : "")
+                        .font(.system(size: 14, weight: .medium))
+                }
             }
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .updating($isSpacebarHeld) { _, held, _ in held = true }
-                        .onChanged(slideSpace)
-                        .onEnded { value in
-                            var press = spacePress ?? SpacePress(at: value.time)
-                            if press.takeSpace() { tapSpace() }
-                            endSpacePress()
-                        }
-                )
                 .accessibilityLabel("Space")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { tapSpace() }
+
+        case .dictation:
+            let unavailable = dictation.blocker != nil || !canUseSwipeResults
+            dictationButton(on: cell)
+                .opacity(unavailable ? 0.4 : 1)
+                .disabled(unavailable)
 
         case .return(let label):
             let isAction = label != "return"
             Button {
                 tapReturn()
             } label: {
-                face(cell, action: isAction) {
+                face(cell, fill: isAction ? Color.accentColor : nil) {
                     if isAction {
                         Text(label.capitalized).font(.system(size: 16, weight: .semibold))
                     } else {
@@ -1186,6 +1265,7 @@ public struct KeyboardRootView: View {
         dictation.refreshSwipeWords(enabled: preferences.swipeTypingEnabled)
         if visible { dictation.refreshDictionary() }
         stopBackspaceRepeat()
+        showingMore = false
         showingSettings = visible
         if !visible { resumeTyping() }
     }
@@ -1210,7 +1290,7 @@ public struct KeyboardRootView: View {
         pending.clearSpacing()
         guard !visible || canUseSwipeResults else { return }
         stopBackspaceRepeat()
-        endSpacePress()
+        SpacePresses.Bar.allCases.forEach(endSpacePress)
         suggestions = nil
         clearUndo()
         plane = .letters
@@ -1648,13 +1728,14 @@ public struct KeyboardRootView: View {
         return true
     }
 
-    private func slideSpace(_ value: DragGesture.Value) {
-        if spacePress == nil { letterTouches.flushPendingTaps() }
-        var press = spacePress ?? SpacePress(at: value.time)
-        let wasMoving = press.movesCursor
-        let characters = press.slide(to: value.translation.width, at: value.time)
-        spacePress = press
-        if press.movesCursor && !wasMoving {
+    private func slideSpace(_ bar: SpacePresses.Bar, _ value: DragGesture.Value) {
+        if !spacePresses.isPressed(bar) {
+            letterTouches.flushPendingTaps()
+            if spacePresses.begin(bar, at: value.time) { tapSpace() }
+        }
+        let wasMoving = isTrackpadActive
+        let characters = spacePresses.slide(bar, to: value.translation.width, at: value.time)
+        if isTrackpadActive && !wasMoving {
             swipeResult = nil
             suggestions = nil
             clearUndo()
@@ -1671,17 +1752,16 @@ public struct KeyboardRootView: View {
     /// Returns the text with that space when the host does not show it yet.
     @discardableResult
     private func typeHeldSpace() -> KeyboardDocument? {
-        guard spacePress?.takeSpace() == true else { return nil }
+        guard spacePresses.takeHeld() else { return nil }
         tapSpace()
         guard let space = pending.space?.receipt, let live = currentDocument, !space.isCurrent(at: live) else { return nil }
         return space.document
     }
 
-    private func endSpacePress() {
-        let moved = isTrackpadActive
-        spacePress = nil
+    private func endSpacePress(_ bar: SpacePresses.Bar) {
+        guard spacePresses.isPressed(bar) else { return }
         // Host refreshes wait while the cursor moves. Read the new position once it stops.
-        if moved { refreshAfterEdit() }
+        if spacePresses.end(bar) { refreshAfterEdit() }
     }
 
     private func startBackspaceRepeat() {
@@ -1976,20 +2056,20 @@ public struct KeyboardRootView: View {
         pendingLift = nil
     }
 
-    /// Build both coordinate tables with the visible grid. The touch surface
-    /// uses the visible layout. Tap adjustment is independent of swipe calibration.
+    /// The visible grid with what has been learned for it when the swipe started.
+    /// Tap adjustment is independent of swipe calibration.
     private struct SwipeGeometry {
         let grid: KeyboardGrid
         let layout: SwipeCalibration.Layout
-        let centers: [CGPoint]
-        let adjusted: [CGPoint]
+        let profile: SwipeCalibration?
 
         init(_ grid: KeyboardGrid, landscape: Bool, profile: SwipeCalibration?) {
             self.grid = grid
-            layout = grid.arrangement != .full ? .split : (landscape ? .landscape : .portrait)
-            centers = grid.swipeCenters
-            adjusted = profile?.adjustedCenters(centers, layout: layout) ?? centers
+            self.profile = profile
+            layout = grid.arrangement == .split ? .split : (landscape ? .landscape : .portrait)
         }
+
+        func adjusted(_ keys: SwipeKeys) -> SwipeKeys { profile.map { keys.adjusted(by: $0, layout: layout) } ?? keys }
     }
 
     private var calibrating: Bool { preferences.adaptiveSwipe && !preferences.privateTyping }
@@ -2050,11 +2130,12 @@ public struct KeyboardRootView: View {
 
     private func decodeSwipe(_ points: [CGPoint], grid: SwipeGeometry, at current: KeyboardDocument,
                              awaitingHost: Bool) {
-        let path = grid.grid.swipePath(points)
         let followsSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.sameInsertionPoint(as: current) == true
         let context = nextPredictions(current.before + (followsSwipe ? " " : ""), forDecoder: true)
-        let rawCandidates = SwipeDecoder.english.candidates(
-            for: path, centers: grid.adjusted, personal: preferences.privateTyping ? nil : dictation.personalDecoder,
+        let path = grid.grid.swipePath(points)
+        let ways = grid.grid.swipeKeys(for: points)
+        let (way, rawCandidates) = SwipeDecoder.english.bestMatch(
+            for: path, among: ways.map(grid.adjusted), personal: preferences.privateTyping ? nil : dictation.personalDecoder,
             context: context
         )
         let ranked = preferences.predictWords ? SwipeContext.ranked(rawCandidates, before: current.before, after: current.after,
@@ -2092,7 +2173,7 @@ public struct KeyboardRootView: View {
             guard let target, target.allowsSwipeTyping else { return }
             acceptPending(keepingLatest: result.previousWord != nil)
             if calibrating {
-                result.latestEvidence = SwipeEvidence(path: path, centers: grid.centers, layout: grid.layout,
+                result.latestEvidence = SwipeEvidence(path: path, centers: ways[way], layout: grid.layout,
                                                       candidates: rawCandidates, inserted: first, passive: preferences.learnAccepted)
             }
             let contextual = preferences.predictWords && preferences.correctPreviousSwipe && target.allowsSpellingCorrections
@@ -2110,7 +2191,7 @@ public struct KeyboardRootView: View {
                 return
             }
         } else if calibrating {
-            result.latestEvidence = SwipeEvidence(path: path, centers: grid.centers, layout: grid.layout,
+            result.latestEvidence = SwipeEvidence(path: path, centers: ways[way], layout: grid.layout,
                                                   candidates: rawCandidates, inserted: nil, passive: false)
         }
         swipeResult = result

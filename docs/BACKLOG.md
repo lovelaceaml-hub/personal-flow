@@ -12,7 +12,6 @@ Ideas that are not built. Nothing here is scheduled.
 ## Keyboard
 
 - Long-press alternatives for accented letters and punctuation, cancelled as soon as a swipe is recognized.
-- A split layout for the Duo's inner screen, only after two-thumb testing.
 - Compare calibration on the two Duo displays before sharing one profile between them.
 - Announce recording state changes once to VoiceOver, without reading every provisional word.
 - A key click for suggestion chips.

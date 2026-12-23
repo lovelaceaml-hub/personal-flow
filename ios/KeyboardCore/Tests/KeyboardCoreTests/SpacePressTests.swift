@@ -41,3 +41,53 @@ struct SpacePressTests {
         #expect(!press.movesCursor && !second)
     }
 }
+
+@Suite("Two space keys")
+struct SpacePressesTests {
+    private let start = Date(timeIntervalSinceReferenceDate: 0)
+
+    @Test("Each thumb types its own space, even when they overlap")
+    func overlapping() {
+        var presses = SpacePresses()
+        #expect(presses.begin(.first, at: start) == false)
+        // The second key types the first one's space as it goes down, and its own when it lifts.
+        #expect(presses.begin(.second, at: start.addingTimeInterval(0.05)) == true)
+        #expect(presses.lift(.first) == false)
+        #expect(presses.end(.first) == false)
+        #expect(presses.isPressed(.second))
+        #expect(presses.lift(.second) == true)
+        #expect(presses.end(.second) == false)
+        #expect(!presses.isPressed(.first) && !presses.isPressed(.second))
+    }
+
+    @Test("Either key moves the cursor, and the other thumb does not type meanwhile")
+    func cursor() {
+        for (bar, other) in [(SpacePresses.Bar.first, SpacePresses.Bar.second), (.second, .first)] {
+            var presses = SpacePresses()
+            _ = presses.begin(bar, at: start)
+            #expect(presses.slide(bar, to: 0, at: start.addingTimeInterval(0.1)) == 0)
+            #expect(presses.slide(bar, to: 20, at: start.addingTimeInterval(0.3)) == 0)
+            #expect(presses.movesCursor(bar) && !presses.movesCursor(other) && presses.movesCursor)
+            #expect(presses.slide(bar, to: 38, at: start.addingTimeInterval(0.4)) == 2)
+            #expect(presses.begin(other, at: start.addingTimeInterval(0.5)) == false)
+            #expect(presses.slide(other, to: 60, at: start.addingTimeInterval(0.9)) == 0)
+            #expect(presses.lift(other) == false)
+            #expect(presses.end(other) == false)
+            #expect(presses.takeHeld() == false)
+            #expect(presses.lift(bar) == false)
+            #expect(presses.end(bar) == true)
+            #expect(!presses.movesCursor)
+        }
+    }
+
+    @Test("A letter that lands first takes the held space from either key, once")
+    func nextLetter() {
+        for bar in SpacePresses.Bar.allCases {
+            var presses = SpacePresses()
+            _ = presses.begin(bar, at: start)
+            #expect(presses.takeHeld() == true)
+            #expect(presses.takeHeld() == false)
+            #expect(presses.lift(bar) == false)
+        }
+    }
+}

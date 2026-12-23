@@ -7,6 +7,7 @@ Approved by Anthony on December 16, 2026 for the owner iPhone. Keep these choice
 | Direction | Flow Wave: compact teal bars. Voice Deck was the alternate and is not used. |
 | Microphone key | Five-bar waveform, 44-point target, spoken label "Dictate". Done and Cancel differ by shape and text. |
 | Keyboard | Compact keybed with no brand title. Wide blank spacebar, emoji beside it, gear at the upper left and waveform at the upper right. |
+| iPhone Duo, open on its side | Match Apple's keyboard: Full or Split, chosen under More at the upper left. The waveform sits beside Return in Apple's microphone place. Decided by Anthony on December 23, 2026. See [Duo keyboard](design/iphone-duo.md#keyboard-on-the-open-screen). |
 | Gear | Writing tone first, then Typing, Swipe, Privacy and Layout in a 2 by 2 grid. App settings in the header. |
 | App settings | Live transcription first. Owner and family controls stay separate. |
 | Icon | Five-bar waveform in the six iPhone appearances. See [app icon](design/app-icon.md). |

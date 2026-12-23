@@ -135,7 +135,7 @@ struct TapCalibration: Codable, Equatable, Sendable {
     }
 
     static func layout(_ grid: KeyboardGrid) -> Layout {
-        if grid.arrangement != .full { return .split }
+        if grid.arrangement == .split { return .split }
         let width = grid.rows.first?.last?.hit.maxX ?? 0
         return width > 600 ? .landscape : .portrait
     }

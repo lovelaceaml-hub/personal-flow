@@ -3,47 +3,60 @@ import PersonalFlowContracts
 import SwiftUI
 import UIKit
 
-/// Renders the real keyboard at chosen sizes and arrangements, for comparing layouts.
+/// Renders the real keyboard at chosen sizes and arrangements, for review.
 /// Debug builds only. Synthetic text, no microphone, no provider and nothing saved but the images.
 @MainActor
 public enum KeyboardLayoutPreview {
     private struct Shot {
         let name: String
         let width: CGFloat
-        let arrangement: KeyboardArrangement
+        var split = false
+        var opensSideways = false
         var text = ""
-        var action: KeyboardDictation.TestAction?
+        var actions = [KeyboardDictation.TestAction]()
+        var phase: KeyboardDictation.Phase?
+        var globe = false
         var dark = false
     }
 
-    /// The iPhone Duo's inner screen is 951 by 669 points on its side and 669 by 951 upright.
+    /// The iPhone Duo's open screen is 951 by 669 points on its side and 669 by 951 upright.
     private static var shots: [Shot] {
-        let layouts: [(String, KeyboardArrangement)] = [
-            ("today", .full),
-            ("a-thumbs", .split(KeyboardSplit())),
-            ("b-repeats", .split(KeyboardSplit(repeatsMiddleLetters: true))),
-            ("c-wide", .split(KeyboardSplit(reach: 440)))
+        let draft = "See you at the "
+        func open(_ name: String, split: Bool, text: String = "", actions: [KeyboardDictation.TestAction] = [],
+                  phase: KeyboardDictation.Phase? = nil, globe: Bool = false, dark: Bool = false) -> Shot {
+            Shot(name: name, width: 951, split: split, opensSideways: true, text: text, actions: actions,
+                 phase: phase, globe: globe, dark: dark)
+        }
+        let review = KeyboardDictation.Phase.ready(.init(text: "See you at the lake on Saturday.",
+                                                         rawText: "see you at the lake on saturday", mayAutoInsert: false))
+        var result = [
+            open("split-light", split: true, text: draft),
+            open("split-dark", split: true, text: draft, dark: true),
+            open("full-light", split: false, text: draft),
+            open("full-dark", split: false, text: draft, dark: true),
+            open("split-numbers", split: true, text: draft, actions: [.numbers]),
+            open("split-symbols-globe", split: true, actions: [.symbols], globe: true),
+            open("full-numbers", split: false, actions: [.numbers]),
+            open("split-more", split: true, text: draft, actions: [.openMore]),
+            open("full-more-dark", split: false, text: draft, actions: [.openMore], dark: true),
+            open("split-recording", split: true, phase: .recording),
+            open("split-review", split: true, phase: review),
+            open("split-failed", split: true, text: draft, phase: .failed(DictationFailure(.service, "Could not reach the speech service"))),
+            open("split-emoji", split: true, actions: [.openEmoji]),
+            open("split-emoji-search", split: true, actions: [.openEmoji, .searchEmoji]),
+            open("split-settings", split: true, actions: [.showSettings]),
+            open("split-settings-dark", split: true, actions: [.showSettings, .showPrivacy], dark: true),
+            open("split-format", split: true, text: "Bring water. Pack lunch. Call Sam.", actions: [.openFormat]),
+            open("split-edit", split: true, text: String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside.",
+                 actions: [.quickClean]),
+            Shot(name: "upright-light", width: 669, split: true, text: draft),
+            Shot(name: "upright-dark", width: 669, split: true, text: draft, dark: true)
         ]
-        var result = [Shot]()
-        for (name, arrangement) in layouts {
-            for (size, width) in [("landscape", 951), ("portrait", 669)] as [(String, CGFloat)] {
-                for dark in [false, true] {
-                    let mode = dark ? "dark" : "light"
-                    result.append(Shot(name: "\(name)-\(size)-\(mode)", width: width, arrangement: arrangement,
-                                       text: "See you at the ", dark: dark))
-                }
-            }
-            result.append(Shot(name: "\(name)-landscape-numbers", width: 951, arrangement: arrangement, action: .numbers))
-        }
-        // Panels are not split. These show what each one puts over the hinge.
-        for (name, action) in [("settings", .showSettings), ("emoji", .openEmoji)] as [(String, KeyboardDictation.TestAction)] {
-            result.append(Shot(name: "panel-\(name)", width: 951, arrangement: .split(KeyboardSplit()), action: action))
-        }
         // The ordinary phone sizes, for comparing one revision with another.
         for width in [320, 390, 440, 466, 678] as [CGFloat] {
-            result.append(Shot(name: "phone-\(Int(width))", width: width, arrangement: .full, text: "See you at the "))
-            result.append(Shot(name: "phone-\(Int(width))-dark-symbols", width: width, arrangement: .full,
-                               action: .symbols, dark: true))
+            result.append(Shot(name: "phone-\(Int(width))", width: width, text: draft))
+            result.append(Shot(name: "phone-\(Int(width))-dark-symbols", width: width, actions: [.symbols], dark: true))
+            result.append(Shot(name: "phone-\(Int(width))-emoji", width: width, actions: [.openEmoji]))
         }
         return result
     }
@@ -55,23 +68,33 @@ public enum KeyboardLayoutPreview {
         guard let database = try? FlowDatabase(rootDirectory: root) else { return [] }
         let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: CloudConfig(openAIKey: "fixture")),
                                                transport: NoNetwork())
+        let saved = UserDefaults.standard.object(forKey: KeyboardArrangement.splitKey)
+        defer { UserDefaults.standard.set(saved, forKey: KeyboardArrangement.splitKey) }
         var written = [String]()
         for shot in shots {
-            let target = Field(text: shot.text)
+            UserDefaults.standard.set(shot.split, forKey: KeyboardArrangement.splitKey)
+            let target = Field(text: shot.text, globe: shot.globe)
             let input = KeyboardDictation(testing: coordinator, target: target)
-            input.testArrangement = shot.arrangement
-            let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target))
+            let posture = KeyboardPosture()
+            if shot.opensSideways {
+                posture.update(keyboardWidth: shot.width, screen: CGSize(width: 951, height: 669), isPhone: true)
+            }
+            let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target, posture: posture))
             host.overrideUserInterfaceStyle = shot.dark ? .dark : .light
             host.safeAreaRegions = []
             parent.addChild(host)
             host.view.frame = CGRect(x: 0, y: 0, width: shot.width,
-                                     height: KeyboardGrid.preferredHeight(width: shot.width, arrangement: shot.arrangement))
+                                     height: KeyboardRootView.preferredHeight(for: shot.width, opensSideways: shot.opensSideways))
             parent.view.addSubview(host.view)
             host.didMove(toParent: parent)
             try? await Task.sleep(for: .milliseconds(400))
-            if let action = shot.action {
+            for action in shot.actions {
                 input.testAction = action
                 try? await Task.sleep(for: .milliseconds(500))
+            }
+            if let phase = shot.phase {
+                input.preview(phase, seconds: 7, caption: "See you at the lake")
+                try? await Task.sleep(for: .milliseconds(1200))
             }
             let format = UIGraphicsImageRendererFormat()
             format.scale = 3
@@ -96,10 +119,10 @@ public enum KeyboardLayoutPreview {
     @MainActor
     private final class Field: KeyboardTextTarget {
         private var text: String
-        init(text: String) { self.text = text }
+        init(text: String, globe: Bool) { self.text = text; needsGlobeKey = globe }
         let documentID: UUID? = UUID()
         private(set) var documentRevision = 0
-        let needsGlobeKey = false
+        let needsGlobeKey: Bool
         let allowsSwipeTyping = true
         let allowsSpellingCorrections = true
         let autocapitalization = TypingBehavior.Autocapitalization.sentences

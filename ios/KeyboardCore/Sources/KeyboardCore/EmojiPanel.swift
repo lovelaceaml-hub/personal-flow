@@ -5,6 +5,7 @@ import UIKit
 /// Search is typed inside the extension. No search string enters the host document.
 struct EmojiPanel: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.keyboardArrangement) private var arrangement
     let dictation: KeyboardDictation
     let privateTyping: Bool
     let needsGlobe: Bool
@@ -87,8 +88,32 @@ struct EmojiPanel: View {
         #endif
     }
 
+    /// One row of the panel. The open screen keeps its two ends on either side of the hinge.
+    @ViewBuilder
+    private func row<Leading: View, Trailing: View>(spacing: CGFloat, @ViewBuilder leading: () -> Leading,
+                                                    @ViewBuilder trailing: () -> Trailing) -> some View {
+        if arrangement == .standard {
+            HStack(spacing: spacing) {
+                leading()
+                trailing()
+            }
+        } else {
+            FoldSides(.panel) {
+                HStack(spacing: spacing) {
+                    leading()
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: spacing) {
+                    Spacer(minLength: 0)
+                    trailing()
+                }
+            }
+            .padding(.horizontal, -5)
+        }
+    }
+
     private var header: some View {
-        HStack(spacing: 6) {
+        row(spacing: 6) {
             Button {
                 if query == nil { query = "" }
             } label: {
@@ -107,6 +132,7 @@ struct EmojiPanel: View {
             .accessibilityLabel("Search emoji")
             .accessibilityValue(query ?? "")
             .accessibilityHint(query == nil ? "Opens the emoji search keyboard" : "Type with the letters below")
+        } trailing: {
             if query != nil {
                 Button("Cancel") { query = nil }
                     .font(.subheadline.weight(.medium)).foregroundStyle(Color.accentColor)
@@ -142,9 +168,11 @@ struct EmojiPanel: View {
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 42, maximum: 60), spacing: 1)], spacing: 2) {
-                    ForEach(items) { entry in cell(entry) }
+            Group {
+                if arrangement == .standard {
+                    emojiGrid([GridItem(.adaptive(minimum: 42, maximum: 60), spacing: 1)])
+                } else {
+                    GeometryReader { emojiGrid(openColumns(width: $0.size.width)) }
                 }
             }
             .id(group)
@@ -152,30 +180,87 @@ struct EmojiPanel: View {
         }
     }
 
+    private func emojiGrid(_ columns: [GridItem]) -> some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 2) {
+                ForEach(items) { entry in cell(entry) }
+            }
+        }
+    }
+
+    /// The open screen has the same number of emoji on each side, and none over the hinge.
+    private func openColumns(width: CGFloat) -> [GridItem] {
+        let sides = FoldSides.sides(.panel, width: width)
+        let side = sides.left.upperBound - sides.left.lowerBound
+        let count = max(1, Int(side / 46))
+        var items = Array(repeating: GridItem(.fixed((side - CGFloat(count - 1)) / CGFloat(count)), spacing: 1), count: count * 2)
+        items[count - 1].spacing = sides.right.lowerBound - sides.left.upperBound
+        return items
+    }
+
+    private var categoryGroups: [EmojiGroup] { EmojiGroup.allCases.filter { !privateTyping || $0 != .recent } }
+
+    @ViewBuilder
     private var categories: some View {
+        if arrangement == .standard {
+            scrollingCategories
+        } else {
+            let half = (categoryGroups.count + 1) / 2
+            FoldSides(.panel) {
+                HStack(spacing: 0) {
+                    ForEach(categoryGroups.prefix(half), id: \.self) { categoryButton($0, width: nil) }
+                }
+                HStack(spacing: 0) {
+                    ForEach(categoryGroups.dropFirst(half), id: \.self) { categoryButton($0, width: nil) }
+                }
+            }
+            .padding(.horizontal, -5)
+            .frame(height: 38)
+        }
+    }
+
+    private func categoryButton(_ item: EmojiGroup, width: CGFloat?) -> some View {
+        Button { group = item } label: {
+            Image(systemName: item.icon)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(group == item ? Color.accentColor : Color.secondary)
+                .frame(maxWidth: width ?? .infinity)
+                .frame(width: width, height: 38)
+                .background(group == item ? Color.accentColor.opacity(0.13) : .clear, in: Circle())
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(item.name)
+        .accessibilityAddTraits(group == item ? .isSelected : [])
+    }
+
+    private var scrollingCategories: some View {
         GeometryReader { proxy in
             let width = max(36, proxy.size.width / CGFloat(EmojiGroup.allCases.count))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
-                    ForEach(EmojiGroup.allCases.filter { !privateTyping || $0 != .recent }, id: \.self) { item in
-                        Button { group = item } label: {
-                            Image(systemName: item.icon)
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(group == item ? Color.accentColor : Color.secondary)
-                                .frame(width: width, height: 38)
-                                .background(group == item ? Color.accentColor.opacity(0.13) : .clear, in: Circle())
-                                .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel(item.name)
-                        .accessibilityAddTraits(group == item ? .isSelected : [])
-                    }
+                    ForEach(categoryGroups, id: \.self) { categoryButton($0, width: width) }
                 }
             }
         }
         .frame(height: 38)
     }
 
+    @ViewBuilder
     private var results: some View {
+        if arrangement == .standard {
+            resultList
+        } else {
+            // Over the right half, where the suggestions are.
+            FoldSides(.panel) {
+                Color.clear
+                resultList
+            }
+            .padding(.horizontal, -5)
+            .frame(height: 48)
+        }
+    }
+
+    private var resultList: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(spacing: 2) {
                 ForEach(items) { entry in cell(entry).frame(width: 45) }
@@ -219,22 +304,44 @@ struct EmojiPanel: View {
     private var searchKeys: some View {
         VStack(spacing: 4) {
             ForEach(["qwertyuiop", "asdfghjkl", "zxcvbnm"], id: \.self) { row in
-                HStack(spacing: 4) {
-                    ForEach(Array(row), id: \.self) { letter in
-                        Button { appendQuery(String(letter)) } label: {
-                            Text(String(letter)).font(.system(size: 22, weight: .medium))
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        }
+                let inset = CGFloat(10 - row.count) * 14
+                if arrangement == .standard {
+                    searchRow(Array(row)).padding(.horizontal, inset)
+                } else {
+                    let halves = OpenKeyboard.halves(Array(row))
+                    FoldSides(.panel) {
+                        searchRow(Array(halves.left)).padding(.leading, inset)
+                        searchRow(Array(halves.right)).padding(.trailing, inset)
                     }
+                    .padding(.horizontal, -5)
                 }
-                .padding(.horizontal, CGFloat(10 - row.count) * 14)
             }
         }
     }
 
+    private func searchRow(_ letters: [Character]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(letters, id: \.self) { letter in
+                Button { appendQuery(String(letter)) } label: {
+                    Text(String(letter)).font(.system(size: 22, weight: .medium))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(KeyboardPalette.key(scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+            }
+        }
+    }
+
+    private var searchSpace: some View {
+        Button { appendQuery(" ") } label: {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(KeyboardPalette.key(scheme))
+                .frame(maxWidth: .infinity, minHeight: 42)
+        }
+        .accessibilityLabel("Space")
+    }
+
     private var footer: some View {
-        HStack(spacing: 5) {
+        row(spacing: 5) {
             Button("ABC", action: onClose)
                 .frame(width: 58, height: 44).contentShape(Rectangle())
                 .accessibilityLabel("Return to letters")
@@ -243,16 +350,13 @@ struct EmojiPanel: View {
                     .frame(width: 44, height: 44)
             }
             if query != nil {
-                Button { appendQuery(" ") } label: {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(KeyboardPalette.key(scheme))
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                }
-                .accessibilityLabel("Space")
+                searchSpace
             } else {
                 Text(group.name).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
             }
+        } trailing: {
+            if query != nil && arrangement != .standard { searchSpace }
             Button {
                 if var text = query {
                     if !text.isEmpty { text.removeLast() }

@@ -21,12 +21,12 @@ struct KeyboardGrid {
     let size: CGSize
     let pitch: CGSize
     let rows: [[Cell]]
-    /// Every letter key, including the repeats a split keyboard can have.
+    /// Every letter key, including the second G and V of a split keyboard.
     let letterCells: [Cell]
     /// The main key for each letter.
     let letters: [String: CGRect]
     let hitAreas: [String: CGRect]
-    private let halves: KeyboardSplit.Halves?
+    private let open: OpenKeyboard?
 
     func letterCell(at point: CGPoint) -> Cell? {
         letterCells.first { $0.hit.contains(point) }
@@ -46,35 +46,34 @@ struct KeyboardGrid {
     /// Whether touches that began on another grid still mean the same thing on this one.
     func matches(_ other: KeyboardGrid) -> Bool {
         pitch == other.pitch && arrangement == other.arrangement
-            && (arrangement == .full || size == other.size)
+            && (arrangement == .standard || size == other.size)
     }
 
-    static func preferredHeight(width: CGFloat, arrangement: KeyboardArrangement = .full) -> CGFloat {
+    static func preferredHeight(width: CGFloat, arrangement: KeyboardArrangement = .standard) -> CGFloat {
         guard width > 0 else { return 274 }
-        if arrangement != .full { return 280 }
+        if arrangement != .standard { return OpenKeyboard.height }
         if width > 600 { return 246 }
         return min(280, max(258, (width * 0.62).rounded()))
     }
 
-    init(layout: KeyboardLayout, size: CGSize, arrangement: KeyboardArrangement = .full) {
+    init(layout: KeyboardLayout, size: CGSize, arrangement: KeyboardArrangement = .standard) {
         let size = CGSize(width: max(1, size.width), height: max(1, size.height))
-        let step = size.height / 4
-        let capHeight = step - min(step * 0.21, min(11, size.width * 0.025))
         self.arrangement = arrangement
         self.size = size
-        if let split = arrangement.split {
-            let halves = split.halves(width: size.width)
-            self.halves = halves
-            pitch = CGSize(width: halves.pitch, height: step)
-            rows = Self.splitRows(layout, halves: halves, repeats: split.repeatsMiddleLetters,
-                                  step: step, capHeight: capHeight)
-        } else {
-            halves = nil
+        if arrangement == .standard {
+            let step = size.height / 4
+            let capHeight = step - min(step * 0.21, min(11, size.width * 0.025))
             let edge = size.width * 0.015
             let gap = min(7, size.width * 0.0135)
+            open = nil
             pitch = CGSize(width: (size.width - 2 * edge + gap) / 10, height: step)
-            rows = Self.fullRows(layout, width: size.width, edge: edge, gap: gap, pitch: pitch.width,
-                                 step: step, capHeight: capHeight)
+            rows = Self.standardRows(layout, width: size.width, edge: edge, gap: gap, pitch: pitch.width,
+                                     step: step, capHeight: capHeight)
+        } else {
+            let open = OpenKeyboard(size: size, split: arrangement == .split)
+            self.open = open
+            pitch = CGSize(width: open.pitch, height: open.rowPitch)
+            rows = Self.openRows(layout, open, height: size.height, split: arrangement == .split)
         }
         letterCells = rows.joined().filter { $0.letter != nil }
         let main = letterCells.filter { !$0.isRepeat }.compactMap { cell in cell.letter.map { ($0, cell) } }
@@ -82,10 +81,10 @@ struct KeyboardGrid {
         hitAreas = Dictionary(uniqueKeysWithValues: main.map { ($0.0, $0.1.hit) })
     }
 
-    // MARK: - Full width
+    // MARK: - Every iPhone
 
-    private static func fullRows(_ layout: KeyboardLayout, width: CGFloat, edge: CGFloat, gap: CGFloat,
-                                 pitch: CGFloat, step: CGFloat, capHeight: CGFloat) -> [[Cell]] {
+    private static func standardRows(_ layout: KeyboardLayout, width: CGFloat, edge: CGFloat, gap: CGFloat,
+                                     pitch: CGFloat, step: CGFloat, capHeight: CGFloat) -> [[Cell]] {
         let regular = pitch - gap
         return layout.rows.enumerated().map { i, row in
             var caps = [Cap]()
@@ -112,70 +111,75 @@ struct KeyboardGrid {
                 add(spaceX, width - edge - returnWidth - gap - spaceX)
                 add(width - edge - returnWidth, returnWidth)
             }
-            return cells(caps, from: 0, to: width, row: i, step: step, capHeight: capHeight)
+            let top = CGFloat(i) * step
+            return cells(caps, from: 0, to: width, faceY: top + (step - capHeight) / 2, faceHeight: capHeight,
+                         hitY: top, hitHeight: step)
         }
     }
 
-    // MARK: - Split
+    // MARK: - iPhone Duo open on its side
 
-    /// The same keys as the ordinary keyboard, cut between T and Y, G and H, V and B. Both halves
-    /// keep the ordinary stagger, so a letter sits where fingers expect it within its half.
-    private static func splitRows(_ layout: KeyboardLayout, halves: KeyboardSplit.Halves, repeats: Bool,
-                                  step: CGFloat, capHeight: CGFloat) -> [[Cell]] {
-        let rightStart = 10 - halves.rightColumns
-        return layout.rows.enumerated().map { i, row in
+    private static func openRows(_ layout: KeyboardLayout, _ open: OpenKeyboard, height: CGFloat, split: Bool) -> [[Cell]] {
+        layout.rows.enumerated().map { i, row in
             var left = [Cap](), right = [Cap]()
-            func addLeft(_ key: Key, _ column: CGFloat, _ columns: CGFloat = 1, isRepeat: Bool = false) {
-                left.append(Cap(key: key, x: halves.leftX(column), width: columns * halves.pitch - halves.gap, isRepeat: isRepeat))
-            }
-            func addRight(_ key: Key, _ column: CGFloat, _ columns: CGFloat = 1, isRepeat: Bool = false) {
-                right.append(Cap(key: key, x: halves.rightX(column), width: columns * halves.pitch - halves.gap, isRepeat: isRepeat))
-            }
-            /// Letters keep their column. `cut` is the first key of the right half.
-            func addColumns(_ keys: ArraySlice<Key>, from first: CGFloat, cut: Int) {
-                let column = { (j: Int) in first + CGFloat(j - keys.startIndex) }
-                for j in keys.startIndex..<cut { addLeft(keys[j], column(j)) }
-                if repeats {
-                    addLeft(keys[cut], column(cut), isRepeat: true)
-                    addRight(keys[cut - 1], column(cut - 1), isRepeat: true)
+            /// Letters keep the column they have from Q to P. Punctuation shares the room between Shift and Delete.
+            func add(_ keys: ArraySlice<Key>, from first: CGFloat, columns: CGFloat, onRight: Bool, isRepeat: Bool) {
+                let start = onRight ? open.rightX(first) : open.leftX(first)
+                let step = (columns * open.pitch) / CGFloat(keys.count)
+                let caps = keys.enumerated().map { n, key in
+                    Cap(key: key, x: start + CGFloat(n) * step, width: step - open.gap, isRepeat: isRepeat && n == 0)
                 }
-                for j in cut..<keys.endIndex { addRight(keys[j], column(j)) }
+                if onRight { right += caps } else { left += caps }
             }
-            /// Punctuation has no fixed column. It fills the space beside the outer key.
-            func fill(_ keys: ArraySlice<Key>, from start: CGFloat, to end: CGFloat,
-                      with add: (Key, CGFloat, CGFloat, Bool) -> Void) {
-                let columns = (end - start) / CGFloat(keys.count)
-                for (n, key) in keys.enumerated() { add(key, start + CGFloat(n) * columns, columns, false) }
+            func addKeys(_ keys: ArraySlice<Key>, from first: CGFloat, columns: CGFloat) {
+                guard split else { return add(keys, from: first, columns: columns, onRight: false, isRepeat: false) }
+                let halves = OpenKeyboard.halves(keys)
+                let shared = keys.count % 2 == 1
+                let half = (columns + (shared ? 1 : 0)) / 2
+                add(halves.left, from: first, columns: half, onRight: false, isRepeat: false)
+                add(halves.right, from: first + columns - half, columns: half, onRight: true, isRepeat: shared)
             }
-            let last = row.count - 1
+            let farEdge = open.width - open.margin
             switch i {
             case 0, 1:
-                addColumns(row[...], from: CGFloat(10 - row.count) / 2, cut: (row.count + 1) / 2)
+                addKeys(row[...], from: CGFloat(10 - row.count) / 2, columns: CGFloat(row.count))
             case 2:
-                addLeft(row[0], 0, 1.5)
-                if row.first == .shift {
-                    addColumns(row[1..<last], from: 1.5, cut: 5)
-                } else {
-                    let cut = 1 + row.count / 2
-                    fill(row[1..<cut], from: 1.5, to: halves.leftColumns, with: addLeft)
-                    fill(row[cut..<last], from: rightStart, to: 8.5, with: addRight)
-                }
-                addRight(row[last], 8.5, 1.5)
+                left.append(Cap(key: row[0], x: open.margin, width: open.side))
+                addKeys(row[1..<(row.count - 1)], from: 1.5, columns: 7)
+                right.append(Cap(key: row[row.count - 1], x: farEdge - open.side, width: open.side))
             default:
-                // A space key for each thumb, between the keys that keep their usual corners.
-                let control: CGFloat = 1.15, returnColumns: CGFloat = 1.75
-                let controls = CGFloat(row.count - 2)
-                for j in 0..<(row.count - 2) { addLeft(row[j], CGFloat(j) * control, control) }
-                addLeft(row[last - 1], controls * control, halves.leftColumns - controls * control)
-                addRight(row[last - 1], rightStart, 10 - returnColumns - rightStart)
-                addRight(row[last], 10 - returnColumns, returnColumns)
+                var end = farEdge
+                for key in row.reversed().prefix(while: { $0 != .space }) {
+                    let width = right.isEmpty ? open.corner : open.small
+                    right.insert(Cap(key: key, x: end - width, width: width), at: 0)
+                    end -= width + open.gap
+                }
+                var start = open.margin
+                for key in row.prefix(while: { $0 != .space }) {
+                    let width = left.isEmpty ? open.corner : open.small
+                    left.append(Cap(key: key, x: start, width: width))
+                    start += width + open.gap
+                }
+                // One Space for each thumb. The left one ends under T.
+                left.append(Cap(key: .space, x: start, width: (split ? open.leftX(4) + open.key : end) - start))
+                if split {
+                    right.insert(Cap(key: .space, x: end - open.rightSpace, width: open.rightSpace, isRepeat: true), at: 0)
+                }
             }
+            // Rows meet halfway between their keys. The first and last reach the edges of the key area.
+            let faceY = open.firstRow + CGFloat(i) * open.rowPitch
+            let between = (open.rowPitch - open.keyHeight) / 2
+            let top = i == 0 ? 0 : faceY - between
+            let bottom = i == layout.rows.count - 1 ? height : faceY + open.keyHeight + between
+            func cells(_ caps: [Cap], from start: CGFloat, to end: CGFloat) -> [Cell] {
+                Self.cells(caps, from: start, to: end, faceY: faceY, faceHeight: open.keyHeight,
+                           hitY: top, hitHeight: bottom - top)
+            }
+            guard split else { return cells(left + right, from: 0, to: open.width) }
             // A touch just inside the gap belongs to the key beside it. Nearer the hinge it does nothing.
-            let slack = min(26, halves.pitch * 0.45), hingeSide = KeyboardSplit.hingeClearance / 2
-            let leftEnd = min((left.last?.maxX ?? 0) + slack, halves.hinge - hingeSide)
-            let rightEnd = max((right.first?.x ?? 0) - slack, halves.hinge + hingeSide)
-            return cells(left, from: 0, to: leftEnd, row: i, step: step, capHeight: capHeight)
-                + cells(right, from: rightEnd, to: halves.width, row: i, step: step, capHeight: capHeight)
+            let slack = open.pitch * 0.45
+            return cells(left, from: 0, to: (left.last?.maxX ?? 0) + slack)
+                + cells(right, from: (right.first?.x ?? 0) - slack, to: open.width)
         }
     }
 
@@ -188,60 +192,94 @@ struct KeyboardGrid {
     }
 
     /// Divide each gap between keys at its midpoint. No dead strips or overlapping tap zones.
-    private static func cells(_ caps: [Cap], from start: CGFloat, to end: CGFloat, row: Int,
-                              step: CGFloat, capHeight: CGFloat) -> [Cell] {
-        let centerY = (CGFloat(row) + 0.5) * step
-        return caps.indices.map { j in
+    private static func cells(_ caps: [Cap], from start: CGFloat, to end: CGFloat, faceY: CGFloat,
+                              faceHeight: CGFloat, hitY: CGFloat, hitHeight: CGFloat) -> [Cell] {
+        caps.indices.map { j in
             let cap = caps[j]
             let left = j == 0 ? start : (caps[j - 1].maxX + cap.x) / 2
             let right = j == caps.count - 1 ? end : (cap.maxX + caps[j + 1].x) / 2
             return Cell(key: cap.key,
-                        face: CGRect(x: cap.x, y: centerY - capHeight / 2, width: cap.width, height: capHeight),
-                        hit: CGRect(x: left, y: CGFloat(row) * step, width: right - left, height: step),
+                        face: CGRect(x: cap.x, y: faceY, width: cap.width, height: faceHeight),
+                        hit: CGRect(x: left, y: hitY, width: right - left, height: hitHeight),
                         isRepeat: cap.isRepeat)
         }
     }
 
     // MARK: - Swipe coordinates
 
-    /// Letter centers in key widths and row heights, from A to Z. A split keyboard is measured with
-    /// its gap closed, so every word keeps the shape it has on the ordinary keyboard.
-    var swipeCenters: [CGPoint] {
-        "abcdefghijklmnopqrstuvwxyz".compactMap { letter in
-            letters[String(letter)].map { face in
-                let center = CGPoint(x: face.midX, y: face.midY)
-                guard let halves else { return scaled(center) }
-                return closed(center, halves: halves, onLeft: center.x < halves.hinge, limit: nil)
+    /// A finger's path in key widths and row heights.
+    func swipePath(_ points: [CGPoint]) -> [CGPoint] { points.map(scaled) }
+
+    /// The letter centers a path can be compared with, in the same measure. There is one set, except on
+    /// a split keyboard when the path passes both copies of G or V and either could be meant.
+    func swipeKeys(for points: [CGPoint]) -> [SwipeKeys] {
+        let main = "abcdefghijklmnopqrstuvwxyz".compactMap { letters[String($0)].map(center) }
+        guard main.count == 26, let first = points.first, let last = points.last else { return [SwipeKeys(main)] }
+        var ways = [SwipeKeys(main)]
+        for second in letterCells where second.isRepeat {
+            guard let code = second.letter?.utf8.first else { continue }
+            let index = Int(code) - 97
+            let copies = [main[index], center(second.face)]
+            func distance(_ point: CGPoint, _ copy: CGPoint) -> CGFloat {
+                let point = scaled(point)
+                return hypot(point.x - copy.x, point.y - copy.y)
+            }
+            func nearest(_ point: CGPoint) -> CGPoint { copies.min { distance(point, $0) < distance(point, $1) }! }
+            let reach = copies.map { copy in points.map { distance($0, copy) }.min()! }
+            // Both copies stay possible only when the path comes about as close to each.
+            let possible = zip(copies, reach).filter { $0.1 <= reach.min()! + 0.6 }.map(\.0)
+            ways = ways.flatMap { way in
+                possible.map { copy in
+                    var way = way
+                    way.first[index] = nearest(first)
+                    way.middle[index] = copy
+                    way.last[index] = nearest(last)
+                    return way
+                }
             }
         }
+        return ways
     }
 
-    /// The same measurement for a finger's path. Crossing the gap adds no distance, and a repeated
-    /// letter counts as the one beside it unless the whole path stays on that half.
-    func swipePath(_ points: [CGPoint]) -> [CGPoint] {
-        guard let halves, let start = points.first else { return points.map(scaled) }
-        let startsLeft = start.x < halves.hinge
-        let crosses = points.contains { startsLeft ? $0.x >= halves.rightFaceStart : $0.x <= halves.leftFaceEnd }
-        return points.map { point in
-            let onLeft = crosses ? point.x < halves.hinge : startsLeft
-            return closed(point, halves: halves, onLeft: onLeft, limit: crosses ? seam(at: point.y) : nil)
-        }
-    }
+    private func center(_ face: CGRect) -> CGPoint { scaled(CGPoint(x: face.midX, y: face.midY)) }
 
     private func scaled(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: point.x / pitch.width, y: point.y / pitch.height)
+        guard let open else { return CGPoint(x: point.x / pitch.width, y: point.y / pitch.height) }
+        return CGPoint(x: (point.x - open.margin + open.gap / 2) / open.pitch,
+                       y: (point.y - open.firstRow - open.keyHeight / 2) / open.rowPitch + 0.5)
+    }
+}
+
+/// Where each letter is for one swipe, from A to Z. A split keyboard has two copies of G and V, so a
+/// word can start on one copy and end on the other. On every other keyboard the three sets are the same.
+struct SwipeKeys: Equatable, Sendable {
+    var first: [CGPoint]
+    var middle: [CGPoint]
+    var last: [CGPoint]
+
+    init(_ centers: [CGPoint]) {
+        first = centers
+        middle = centers
+        last = centers
     }
 
-    /// The column where the halves meet: after T on the top row, half a column later below it.
-    private func seam(at y: CGFloat) -> CGFloat {
-        5 + 0.5 * min(1, max(0, y / pitch.height - 0.5))
+    var isComplete: Bool {
+        [first, middle, last].allSatisfy { $0.count == 26 && $0.allSatisfy { $0.x.isFinite && $0.y.isFinite } }
     }
 
-    private func closed(_ point: CGPoint, halves: KeyboardSplit.Halves, onLeft: Bool, limit: CGFloat?) -> CGPoint {
-        let half = halves.gap / 2
-        var column = onLeft ? (point.x - halves.leftX(0) + half) / halves.pitch
-            : (point.x - halves.rightX(0) + half) / halves.pitch
-        if let limit { column = onLeft ? min(column, limit) : max(column, limit) }
-        return CGPoint(x: column, y: point.y / pitch.height)
+    /// The center for one key of a word given as letter indices.
+    @inline(__always)
+    func center(_ word: [UInt8], _ position: Int) -> CGPoint {
+        let key = Int(word[position])
+        if position == 0 { return first[key] }
+        return position == word.count - 1 ? last[key] : middle[key]
+    }
+
+    func adjusted(by calibration: SwipeCalibration, layout: SwipeCalibration.Layout) -> SwipeKeys {
+        var keys = self
+        keys.first = calibration.adjustedCenters(first, layout: layout)
+        keys.middle = calibration.adjustedCenters(middle, layout: layout)
+        keys.last = calibration.adjustedCenters(last, layout: layout)
+        return keys
     }
 }

@@ -21,6 +21,7 @@ enum Key: Sendable, Equatable {
     case `return`(String)
     case globe
     case emoji
+    case dictation
 }
 
 struct KeyboardLayout: Sendable {
@@ -29,7 +30,8 @@ struct KeyboardLayout: Sendable {
     static func layout(
         for plane: KeyboardPlane,
         hasGlobeKey: Bool,
-        returnLabel: String = "return"
+        returnLabel: String = "return",
+        arrangement: KeyboardArrangement = .standard
     ) -> KeyboardLayout {
         let bottomRow: [Key] = {
             var keys: [Key] = []
@@ -41,6 +43,8 @@ struct KeyboardLayout: Sendable {
             if hasGlobeKey { keys.append(.globe) }
             keys.append(.emoji)
             keys.append(.space)
+            // Apple keeps its microphone beside Return there. Everywhere else it is above the keys.
+            if arrangement != .standard { keys.append(.dictation) }
             keys.append(.return(returnLabel))
             return keys
         }()
