@@ -22,8 +22,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep manual release/compatibility requests separate from PR revisions.
+  group: verify-${{ github.ref }}-${{ github.event_name }}-${{ inputs.release && 'release' || 'check' }}-${{ inputs.compatibility && 'compatibility' || 'current' }}-${{ inputs.duo && 'duo' || 'standard' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -92,6 +93,8 @@ jobs:
 
   iphone-package:
     name: Package unsigned iPhone build
+    # Do not allocate a second expensive macOS runner for a failed verification.
+    needs: verify
     if: github.event_name == 'workflow_dispatch' && inputs.release
     runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 25
