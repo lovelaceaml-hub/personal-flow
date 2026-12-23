@@ -58,14 +58,21 @@ else
   bad "Typing regression checks"
 fi
 
-# 2. Swift unit test suites across shared contracts, Mac app, KeyboardCore, and AppCore.
-for pkg in shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore; do
+# 2. Swift unit test suites. Each package has its own scratch folder, so they run side by side.
+packages=(shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore)
+suites=()
+for pkg in "${packages[@]}"; do
   name="$(basename "$pkg")"
-  if (cd "$pkg" && pf_swift "$name" test >"$LOG_DIR/$name.log" 2>&1); then
+  (cd "$pkg" && pf_swift "$name" test >"$LOG_DIR/$name.log" 2>&1) &
+  suites+=("$!")
+done
+for index in "${!packages[@]}"; do
+  pkg="${packages[$index]}"
+  name="$(basename "$pkg")"
+  if wait "${suites[$index]}"; then
     count="$(sed -nE 's/.*Test run with ([0-9]+) tests? in .* passed.*/\1/p' "$LOG_DIR/$name.log" | tail -1)"
     xctest_count="$(sed -nE 's/.*Executed ([0-9]+) tests?, with 0 failures.*/\1/p' "$LOG_DIR/$name.log" | tail -1)"
-    total=$(( ${count:-0} + ${xctest_count:-0} ))
-    ok "swift test: $pkg ($total passed)"
+    ok "swift test: $pkg ($(( ${count:-0} + ${xctest_count:-0} )) passed)"
   else
     bad "swift test: $pkg"
     # The final build lines can contain only warnings. Preserve the first
@@ -82,6 +89,14 @@ if (cd mac-app && pf_swift mac-app build --product PersonalFlowMCP) &&
   ok "Meeting MCP smoke"
 else
   bad "Meeting MCP smoke"
+fi
+
+# The family worker, against a stand-in for Cloudflare. It needs the miniflare package.
+if python3 -B family/worker/test-deploy.py >"$LOG_DIR/family-deploy.log" 2>&1; then
+  ok "Family worker deploy checks"
+else
+  bad "Family worker deploy checks"
+  tail -20 "$LOG_DIR/family-deploy.log"
 fi
 
 # 3. Build the real app and embedded extensions using the iPhone SDK.
