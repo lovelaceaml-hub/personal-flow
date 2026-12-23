@@ -141,6 +141,13 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
     }
+
+    /// Saved audio can be transcribed again after any failure. A dictation the person cancelled has
+    /// no error code and is never offered.
+    public var canRetry: Bool {
+        guard deletedAt == nil, audioRelPath != nil else { return false }
+        return state == .failedRetryable || (state == .cancelled && errorCode != nil)
+    }
 }
 
 public struct VocabEntry: Codable, Sendable, Identifiable, Equatable {

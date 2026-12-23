@@ -460,15 +460,45 @@ public final class FlowDatabase: @unchecked Sendable {
         if preservingDeletion, sqlite3_changes(db) == 0 { throw CancellationError() }
     }
 
+    private static let historyColumns = """
+        id, source, state, raw_text, polished_text, delivered_text, selection_original, \
+        audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model, \
+        polish_skipped_reason, semantic_guard_triggered, error_code, error_message, \
+        duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+        """
+
+    /// Every retained row whose text, app or failure mentions `query`, newest first.
+    public func searchHistory(_ query: String, limit: Int = 250) -> [HistoryItem] {
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return listHistory(limit: limit) }
+        let escaped = query.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
+        let pattern = "%\(escaped)%"
+        return lock.withLock {
+            let rows = (try? queryRowsLocked(
+                """
+                SELECT \(Self.historyColumns)
+                FROM history_items
+                WHERE deleted_at IS NULL AND (
+                    raw_text LIKE ? ESCAPE '\\' OR delivered_text LIKE ? ESCAPE '\\'
+                    OR polished_text LIKE ? ESCAPE '\\' OR app_name LIKE ? ESCAPE '\\'
+                    OR error_message LIKE ? ESCAPE '\\'
+                )
+                ORDER BY created_at DESC LIMIT ?
+                """,
+                params: [pattern, pattern, pattern, pattern, pattern, limit]
+            )) ?? []
+            return rows.compactMap(Self.decodeHistoryRow)
+        }
+    }
+
     public func listHistory(limit: Int = 200, includeDeleted: Bool = false) -> [HistoryItem] {
         lock.withLock {
             let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
             let rows = (try? queryRowsLocked(
                 """
-                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
-                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
-                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
-                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                SELECT \(Self.historyColumns)
                 FROM history_items \(whereClause)
                 ORDER BY created_at DESC LIMIT ?
                 """,
@@ -482,10 +512,7 @@ public final class FlowDatabase: @unchecked Sendable {
         lock.withLock {
             let rows = (try? queryRowsLocked(
                 """
-                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
-                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
-                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
-                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                SELECT \(Self.historyColumns)
                 FROM history_items
                 WHERE id = ?
                 LIMIT 1
@@ -500,10 +527,7 @@ public final class FlowDatabase: @unchecked Sendable {
         lock.withLock {
             let rows = (try? queryRowsLocked(
                 """
-                SELECT id, source, state, raw_text, polished_text, delivered_text, selection_original,
-                       audio_rel_path, app_bundle_id, app_name, tone_id, asr_model, polish_model,
-                       polish_skipped_reason, semantic_guard_triggered, error_code, error_message,
-                       duration_ms, asr_ms, polish_ms, word_count, pinned, created_at, updated_at, deleted_at
+                SELECT \(Self.historyColumns)
                 FROM history_items
                 WHERE deleted_at IS NULL AND state = 'failed_retryable' AND audio_rel_path IS NOT NULL
                 ORDER BY created_at DESC LIMIT ?
@@ -512,6 +536,43 @@ public final class FlowDatabase: @unchecked Sendable {
             )) ?? []
             return rows.compactMap(Self.decodeHistoryRow)
         }
+    }
+
+    /// Makes one unfinished row available for Retry right now, for an app that is about to be suspended.
+    func markInterrupted(id: String) throws {
+        try lock.withLock {
+            try runLocked(
+                """
+                UPDATE history_items
+                SET state = 'failed_retryable', error_code = 'interrupted', error_message = ?, updated_at = ?
+                WHERE id = ? AND state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                      AND audio_rel_path IS NOT NULL
+                """,
+                params: [Self.interruptedMessage, Date().timeIntervalSince1970, id]
+            )
+        }
+    }
+
+    static let interruptedMessage = "This dictation was interrupted before it finished. Retry to transcribe the saved audio."
+
+    /// Rows and audio files left behind by a capture that never finished become retryable.
+    /// Pass a zero grace only when nothing can be recording, such as at Mac launch.
+    public func recoverInterruptedRecordings(grace: TimeInterval = FlowDatabase.orphanRecordingGrace) throws {
+        let now = Date()
+        try lock.withLock { try recoverInterruptedRowsLocked(now: now, grace: grace) }
+        adoptOrphanRecordings(olderThan: now.addingTimeInterval(-grace))
+    }
+
+    private func recoverInterruptedRowsLocked(now: Date, grace: TimeInterval) throws {
+        try runLocked(
+            """
+            UPDATE history_items
+            SET state = 'failed_retryable', error_code = 'interrupted', error_message = ?, updated_at = ?
+            WHERE state IN ('transcribing', 'polishing') AND deleted_at IS NULL
+                  AND audio_rel_path IS NOT NULL AND updated_at <= ?
+            """,
+            params: [Self.interruptedMessage, now.timeIntervalSince1970, now.timeIntervalSince1970 - grace]
+        )
     }
 
     public func softDeleteHistory(id: String) throws {
@@ -1118,15 +1179,7 @@ public final class FlowDatabase: @unchecked Sendable {
         try lock.withLock {
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
-                try runLocked(
-                    """
-                    UPDATE history_items
-                    SET state = 'failed_retryable', error_code = 'interrupted', updated_at = ?
-                    WHERE state IN ('transcribing', 'polishing') AND deleted_at IS NULL
-                          AND audio_rel_path IS NOT NULL AND updated_at < ?
-                    """,
-                    params: [now.timeIntervalSince1970, now.timeIntervalSince1970 - Self.orphanRecordingGrace]
-                )
+                try recoverInterruptedRowsLocked(now: now, grace: Self.orphanRecordingGrace)
                 // Only a transferred database carries this local manifest. Never turn
                 // these exemptions into synced pins or apply them to later captures.
                 let hasTransfer = try queryIntLocked(
@@ -1177,7 +1230,7 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// A recording older than this with no history row is an orphan (the app or keyboard stopped mid-capture).
     /// The grace period is well past the 234 s keyboard cap plus processing, so an active capture is never eligible.
-    static let orphanRecordingGrace: TimeInterval = 15 * 60
+    public static let orphanRecordingGrace: TimeInterval = 15 * 60
     /// An orphan that could not be added to History (no usable audio) is deleted only after this long,
     /// so a crash never costs speech that could still be recovered by hand.
     static let orphanRecordingKeep: TimeInterval = 7 * 86400
@@ -1249,7 +1302,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 state: .failedRetryable,
                 audioRelPath: orphan.url.lastPathComponent,
                 errorCode: "interrupted",
-                errorMessage: "Personal Flow stopped before this dictation was finished. Retry to transcribe the saved audio.",
+                errorMessage: Self.interruptedMessage,
                 durationMS: info.durationMS,
                 createdAt: orphan.modified,
                 updatedAt: Date()

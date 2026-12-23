@@ -12,9 +12,6 @@ private final class MockKeychainBackend: KeychainBackend, @unchecked Sendable {
     func writeData(_ data: Data, service: String, account: String, accessGroup: String?) throws {
         storage["\(service)|\(account)|\(accessGroup ?? "")"] = data
     }
-    func deleteData(service: String, account: String, accessGroup: String?) throws {
-        storage.removeValue(forKey: "\(service)|\(account)|\(accessGroup ?? "")")
-    }
 }
 
 private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Sendable {

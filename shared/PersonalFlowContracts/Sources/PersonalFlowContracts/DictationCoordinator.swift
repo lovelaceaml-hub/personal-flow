@@ -42,6 +42,12 @@ public final class DictationCoordinator: Sendable {
     public let sync: EncryptedGistSync
     private let syncGate = SyncGate()
     private let activeRetries = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let interrupted = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
+
+    /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
+    public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
 
     public init(
         database: FlowDatabase,
@@ -135,8 +141,41 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
+    /// Ends processing without giving up the recording: the row becomes retryable instead of cancelled.
+    /// Call it just before cancelling the task, for a timeout or an app about to be suspended.
+    public func interrupt(requestID: String) {
+        interrupted.withLock { _ = $0.insert(requestID) }
+        try? database.markInterrupted(id: requestID)
+    }
+
+    /// Keeps speech from a capture that failed partway. The file moves into History as a retryable
+    /// item. Returns nil, leaving the file alone, when there is too little audio to be speech.
+    @discardableResult
+    public func saveForRetry(
+        requestID: String, audioURL: URL, source: AudioSourceKind,
+        code: String, message: String, context: FieldContext? = nil
+    ) throws -> HistoryItem? {
+        guard let info = WAVRepair.repairIfUnfinished(audioURL),
+              info.durationMS >= FlowDatabase.orphanMinimumAudioMS else { return nil }
+        let item = HistoryItem(
+            id: requestID, source: source, state: .failedRetryable,
+            audioRelPath: try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL),
+            appBundleID: context?.bundleID, appName: context?.appName,
+            errorCode: code, errorMessage: message, durationMS: info.durationMS
+        )
+        try database.savePipelineHistory(item)
+        return item
+    }
+
     private func markCancelled(_ item: inout HistoryItem) {
-        item.state = .cancelled
+        let id = item.id
+        if interrupted.withLock({ $0.remove(id) }) != nil {
+            item.state = .failedRetryable
+            item.errorCode = "interrupted"
+            item.errorMessage = FlowDatabase.interruptedMessage
+        } else {
+            item.state = .cancelled
+        }
         item.updatedAt = Date()
         try? database.savePipelineHistory(item)
     }
@@ -157,7 +196,10 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
-        defer { activeStreamer?.cancel() }
+        defer {
+            activeStreamer?.cancel()
+            interrupted.withLock { _ = $0.remove(requestID) }
+        }
         try Task.checkCancellation()
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
@@ -201,7 +243,8 @@ public final class DictationCoordinator: Sendable {
                 asrResult = try await transcribeSavedAudio(persistedURL, config: config, contextHint: contextHint)
             }
         } catch let cloudErr as CloudError {
-            item.state = cloudErr.retryable ? .failedRetryable : .cancelled
+            // Silence is not a failure to list, though its audio can still be retried (`canRetry`).
+            item.state = cloudErr.code == "no_speech" ? .cancelled : .failedRetryable
             item.errorCode = cloudErr.code
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
@@ -474,7 +517,7 @@ public final class DictationCoordinator: Sendable {
         }
         defer { activeRetries.withLock { _ = $0.remove(id) } }
         guard let item = database.historyItem(id: id),
-              item.state == .failedRetryable, item.deletedAt == nil,
+              item.canRetry,
               let rel = item.audioRelPath else {
             throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
         }
@@ -490,15 +533,53 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
+    /// Failed items worth sending again by themselves: a temporary cause, at most three tries this
+    /// launch, and a growing wait between them. Permanent failures wait for a tap on Retry.
+    public func automaticRetryItems(limit: Int = 10, now: Date = Date()) -> [HistoryItem] {
+        let temporary: Set<String> = [
+            "network_unreachable", "provider_unavailable", "rate_limited", "invalid_response",
+            "stream_failed", "stream_incomplete", "stream_unavailable", "interrupted", "storage_failed"
+        ]
+        let items = database.listRetryableHistory(limit: 50).filter { temporary.contains($0.errorCode ?? "") }
+        return Array(retryLog.withLock { log in
+            items.filter { item in
+                let entry = log[item.id] ?? (0, .distantPast)
+                guard entry.count < 3, now >= entry.next else { return false }
+                return true
+            }.prefix(limit).map { item in
+                let count = (log[item.id]?.count ?? 0) + 1
+                log[item.id] = (count, now.addingTimeInterval(60 * pow(5, Double(count - 1))))
+                return item
+            }
+        })
+    }
+
+    /// The reason the last background sync failed, or nil when it worked.
+    public var lastSyncError: String? { syncStatus.withLock { $0.error } }
+
+    /// Sync when an app comes to the front, but not on every glance at it.
+    public func syncIfStale(after interval: TimeInterval = 60) {
+        guard Date().timeIntervalSince(syncStatus.withLock { $0.attempted }) >= interval else { return }
+        triggerBackgroundSync()
+    }
+
     public func triggerBackgroundSync() {
         let config = vault.loadConfig()
         guard config.hasSyncConfig else { return }
         let db = self.database
         let syncClient = self.sync
         let gate = self.syncGate
+        let status = self.syncStatus
+        status.withLock { $0.attempted = Date() }
         Task.detached(priority: .utility) {
             await gate.schedule {
-                _ = try? await syncClient.syncNow(database: db, config: config)
+                do {
+                    _ = try await syncClient.syncNow(database: db, config: config)
+                    status.withLock { $0.error = nil }
+                } catch {
+                    status.withLock { $0.error = error.localizedDescription }
+                }
+                await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }
         }
     }
