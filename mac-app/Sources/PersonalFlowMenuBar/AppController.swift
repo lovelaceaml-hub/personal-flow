@@ -381,7 +381,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.showNotice(reason)
             return
         }
-        guard !machine.isBusy, !commandMachine.isBusy else { return }
+        guard !machine.isBusy, !commandMachine.isBusy else {
+            // Nothing shows over a running recording, which already says what is happening.
+            pill.showNotice("Still working on the last one. Try again in a moment.")
+            return
+        }
         captureSaveToNotes = true
         send(.quickNoteRequested(at: now()))
     }
