@@ -39,6 +39,17 @@ struct PhoneHistoryPresentationTests {
         #expect(PhoneHistoryPresentation.problem(item) == nil)
     }
 
+    @Test func aDictationCancelledOnTheMacIsNotAProblem() {
+        var item = HistoryItem(source: .macDictation, state: .cancelled, audioRelPath: "a.wav")
+        item.errorCode = "cancelled"
+        item.errorMessage = "Cancelled"
+        #expect(PhoneHistoryPresentation.problem(item) == "Cancelled")
+        #expect(item.canRetry)
+        #expect(!PhoneHistoryPresentation.needsAttention(item))
+        item.errorCode = "unauthorized"
+        #expect(PhoneHistoryPresentation.needsAttention(item))
+    }
+
     @Test func noteDraftTracksChangesAndNamesUntitledNotes() {
         let note = QuickNote(title: "Plan", body: "Call Sam", pinned: true, updatedAt: Date(timeIntervalSince1970: 1))
         var draft = NoteDraft(title: note.title, body: note.body)

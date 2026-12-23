@@ -94,7 +94,7 @@ private struct HomeIOSTab: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .flowProminent()
-                        .disabled(host.activity != .idle)
+                        .disabled(host.activity == .recording)
                     }
                     .padding(.vertical, 6)
                 }
@@ -163,17 +163,22 @@ private struct PhoneMeetingsView: View {
     @State private var archive = MeetingArchive.local()
     @State private var recording = false
     @State private var revision = 0
+    @State private var problem: String?
 
     var body: some View {
         MeetingLibraryView(archive: archive, config: host.config, revision: revision, beforeDelete: { id in
             guard MeetingCapturePanel.canDeleteMeeting(id) else { throw CocoaError(.userCancelled) }
         }) {
-            guard host.activity == .idle else { return }
-            recording = true
+            switch host.activity {
+            case .idle: recording = true
+            case .recording: problem = "Finish your note first. Then you can record a meeting."
+            case .processing: problem = "Your last note is still being transcribed. Try again in a moment."
+            }
         }
         .padding()
         .navigationTitle("Meetings")
         .navigationBarTitleDisplayMode(.inline)
+        .problemAlert($problem)
         .sheet(isPresented: $recording, onDismiss: { revision += 1 }) {
             MeetingCapturePanel(host: host, archive: archive) { revision += 1 }
         }
@@ -281,7 +286,7 @@ private struct NotesIOSTab: View {
                         Image(systemName: "mic.badge.plus")
                     }
                     .accessibilityLabel("Record Quick Note")
-                    .disabled(host.activity != .idle)
+                    .disabled(host.activity == .recording)
                 }
             }
             .refreshable { await host.syncNow() }
@@ -327,7 +332,7 @@ private struct HistoryIOSTab: View {
                     Text(visibleText)
                     if let problem = PhoneHistoryPresentation.problem(item) {
                         Text(problem)
-                            .font(.caption.weight(.medium)).foregroundStyle(FlowTheme.attention)
+                            .font(.caption.weight(.medium)).foregroundStyle(PhoneHistoryPresentation.problemStyle(item))
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
                         Button("Edit") { editTarget = item }
@@ -448,7 +453,7 @@ private struct HistoryEditor: View {
                 TextEditor(text: $draft).frame(minHeight: 140)
                     .accessibilityLabel("Editable text")
                 if let problem = PhoneHistoryPresentation.problem(item) {
-                    Text(problem).font(.footnote).foregroundStyle(FlowTheme.attention)
+                    Text(problem).font(.footnote).foregroundStyle(PhoneHistoryPresentation.problemStyle(item))
                 }
                 Button("Copy text") { UIPasteboard.general.string = draft }
                     .disabled(draft.isEmpty)

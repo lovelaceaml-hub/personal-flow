@@ -18,6 +18,12 @@ public struct DictationPipelineResult: Sendable, Equatable {
         self.polished = polished
         self.usedFallbackProvider = usedFallbackProvider
     }
+
+    /// Words already in History.
+    init(stored item: HistoryItem) {
+        self.init(item: item, text: item.deliveredText, rawText: item.rawText,
+                  polished: !item.rawText.isEmpty && item.rawText != item.deliveredText, usedFallbackProvider: false)
+    }
 }
 
 public struct CommandPipelineResult: Sendable, Equatable {
@@ -41,15 +47,19 @@ public final class DictationCoordinator: Sendable {
     private let polisher: AnthropicPolisher
     public let sync: EncryptedGistSync
     private let syncGate = SyncGate()
-    private let activeRetries = OSAllocatedUnfairLock(initialState: Set<String>())
-    private let interrupted = OSAllocatedUnfairLock(initialState: Set<String>())
+    /// Recordings this process is transcribing. The database decides between processes.
+    private let active = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let stopReasons = OSAllocatedUnfairLock(initialState: [String: FlowDatabase.StopReason]())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
+    private let lastSweep = OSAllocatedUnfairLock(initialState: Date.distantPast)
     private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
 
     private let polishLimit: @Sendable (String) -> TimeInterval
+    /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
+    private let claimWait: Duration
 
     public convenience init(
         database: FlowDatabase,
@@ -64,8 +74,10 @@ public final class DictationCoordinator: Sendable {
         database: FlowDatabase,
         vault: KeychainVault = KeychainVault(),
         transport: CloudHTTPTransport = URLSessionCloudTransport(),
-        polishLimit: @escaping @Sendable (String) -> TimeInterval
+        polishLimit: @escaping @Sendable (String) -> TimeInterval,
+        claimWait: Duration = .seconds(60)
     ) {
+        self.claimWait = claimWait
         self.polishLimit = polishLimit
         self.database = database
         self.vault = vault
@@ -156,10 +168,51 @@ public final class DictationCoordinator: Sendable {
 
     /// Ends processing without giving up the recording: the row becomes retryable instead of cancelled.
     /// Call it just before cancelling the task, for a timeout or an app about to be suspended.
-    public func interrupt(requestID: String) {
-        interrupted.withLock { _ = $0.insert(requestID) }
-        try? database.markInterrupted(id: requestID)
+    public func interrupt(requestID: String) { stop(requestID, .interrupted) }
+
+    private func stop(_ requestID: String, _ reason: FlowDatabase.StopReason) {
+        stopReasons.withLock { $0[requestID] = reason }
+        // Another process may be transcribing it while this one only waits. That attempt goes on.
+        guard active.withLock({ $0.contains(requestID) }) else { return }
+        try? database.markStopped(id: requestID, reason)
     }
+
+    /// Esc on the Mac. The recording stays in History with Retry, whether or not transcription had
+    /// started. Call it just before cancelling the task. Returns false, leaving the file alone, when
+    /// there is too little audio to be speech.
+    public func cancelKeepingRecording(
+        requestID: String, audioURL: URL, source: AudioSourceKind, context: FieldContext? = nil
+    ) throws -> Bool {
+        stop(requestID, .cancelled)
+        if database.historyItem(id: requestID) != nil { return true }
+        return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
+                        code: HistoryItem.cancelledCode, message: FlowDatabase.cancelledMessage, context: context) != nil
+    }
+
+    /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
+    /// Returns `.started` or `.settled`. The caller must release a started recording.
+    private func claim(_ item: HistoryItem) async throws -> FlowDatabase.RecordingClaim {
+        let deadline = ContinuousClock.now + claimWait
+        var waited = false
+        while true {
+            if active.withLock({ $0.insert(item.id).inserted }) {
+                var started = false
+                defer { if !started { release(item.id) } }
+                try Task.checkCancellation()
+                let claim = try database.claimRecording(item, afterWaiting: waited)
+                if case .started = claim { started = true }
+                if claim != .inProgress { return claim }
+            }
+            guard ContinuousClock.now < deadline else {
+                throw CloudError(code: "busy_timeout", message: "This dictation is still being transcribed. Look for it in History.",
+                                 retryable: true)
+            }
+            waited = true
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private func release(_ id: String) { active.withLock { _ = $0.remove(id) } }
 
     /// Keeps speech from a capture that failed partway. The file moves into History as a retryable
     /// item. Returns nil, leaving the file alone, when there is too little audio to be speech.
@@ -168,10 +221,18 @@ public final class DictationCoordinator: Sendable {
         requestID: String, audioURL: URL, source: AudioSourceKind,
         code: String, message: String, context: FieldContext? = nil
     ) throws -> HistoryItem? {
+        try save(requestID: requestID, audioURL: audioURL, source: source, state: .failedRetryable,
+                 code: code, message: message, context: context)
+    }
+
+    private func save(
+        requestID: String, audioURL: URL, source: AudioSourceKind, state: FlowRequestState,
+        code: String, message: String, context: FieldContext?
+    ) throws -> HistoryItem? {
         guard let info = WAVRepair.repairIfUnfinished(audioURL),
               info.durationMS >= FlowDatabase.orphanMinimumAudioMS else { return nil }
         let item = HistoryItem(
-            id: requestID, source: source, state: .failedRetryable,
+            id: requestID, source: source, state: state,
             audioRelPath: try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL),
             appBundleID: context?.bundleID, appName: context?.appName,
             errorCode: code, errorMessage: message, durationMS: info.durationMS
@@ -201,10 +262,10 @@ public final class DictationCoordinator: Sendable {
 
     private func markCancelled(_ item: inout HistoryItem) {
         let id = item.id
-        if interrupted.withLock({ $0.remove(id) }) != nil {
-            item.state = .failedRetryable
-            item.errorCode = "interrupted"
-            item.errorMessage = FlowDatabase.interruptedMessage
+        if let reason = stopReasons.withLock({ $0.removeValue(forKey: id) }) {
+            item.state = reason.state
+            item.errorCode = reason.code
+            item.errorMessage = reason.message
         } else {
             item.state = .cancelled
         }
@@ -228,10 +289,7 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
-        defer {
-            activeStreamer?.cancel()
-            interrupted.withLock { _ = $0.remove(requestID) }
-        }
+        defer { activeStreamer?.cancel() }
         try Task.checkCancellation()
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
@@ -249,12 +307,19 @@ public final class DictationCoordinator: Sendable {
             toneID: tone?.id,
             durationMS: durationMS
         )
-        // A retry keeps its place in History and its pin.
-        if let earlier = database.historyItem(id: requestID) {
-            item.pinned = earlier.pinned
-            item.createdAt = earlier.createdAt
+        switch try await claim(item) {
+        case .started(let claimed): item = claimed
+        case .settled(let earlier) where FlowRequestState.finished.contains(earlier.state):
+            return DictationPipelineResult(stored: earlier)
+        case .settled(let earlier):
+            throw CloudError(code: earlier.errorCode ?? "cancelled",
+                             message: earlier.errorMessage ?? "This dictation was cancelled.", retryable: true)
+        case .inProgress: throw CancellationError() // `claim` waits instead of returning this.
         }
-        try database.savePipelineHistory(item)
+        defer {
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
+            release(requestID)
+        }
 
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
@@ -536,13 +601,14 @@ public final class DictationCoordinator: Sendable {
                                      verdict: verdict, unchanged: verdict.ok ? unchanged : true)
     }
 
+    /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
+    /// words the first one stored.
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
-        guard activeRetries.withLock({ $0.insert(id).inserted }) else {
-            throw CloudError(code: "busy_timeout", message: "This dictation is already being retried.", retryable: false)
+        let stored = database.historyItem(id: id)
+        if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
+            return DictationPipelineResult(stored: stored)
         }
-        defer { activeRetries.withLock { _ = $0.remove(id) } }
-        guard let item = database.historyItem(id: id),
-              item.canRetry,
+        guard let item = stored, item.canRetry || (item.deletedAt == nil && FlowRequestState.inProgress.contains(item.state)),
               let rel = item.audioRelPath else {
             throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
         }
@@ -578,6 +644,35 @@ public final class DictationCoordinator: Sendable {
             }
         })
     }
+
+    // MARK: - Retention
+
+    /// Deletes audio and history past their limits, at launch and then once a day. Returns whether it ran.
+    @discardableResult
+    public func sweepIfDue(now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince(lastSweep.withLock { $0 }) >= 86400 else { return false }
+        // A sweep that fails is tried again at the next check.
+        guard (try? database.runRetentionSweep()) != nil else { return false }
+        lastSweep.withLock { $0 = now }
+        return true
+    }
+
+    /// Keeps the daily sweep running in an app that stays open for weeks. A check that comes while
+    /// something is being recorded waits for the next one.
+    @MainActor
+    public func sweepDaily(checkEvery interval: Duration = .seconds(3600), now: @escaping @Sendable () -> Date = { Date() },
+                           whenIdle isIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
+        Task { @MainActor [weak self] in
+            while true {
+                // This clock also runs while the device sleeps, so an overdue check comes on wake.
+                do { try await Task.sleep(for: interval, clock: .continuous) } catch { return }
+                guard let self else { return }
+                if isIdle() { sweepIfDue(now: now()) }
+            }
+        }
+    }
+
+    // MARK: - Sync
 
     /// The reason the last background sync failed, or nil when it worked.
     public var lastSyncError: String? { syncStatus.withLock { $0.error } }

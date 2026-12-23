@@ -2,6 +2,33 @@
 import AVFoundation
 import SwiftUI
 import PersonalFlowContracts
+import UIKit
+import UserNotifications
+
+/// Says on the Lock Screen that a meeting stopped recording. It never names the meeting.
+private enum MeetingAlert {
+    private static let id = "meeting-recording-stopped"
+
+    static func requestPermission() {
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+    }
+
+    static func show(_ alert: MeetingPolicy.Alert) {
+        let center = UNUserNotificationCenter.current()
+        switch alert {
+        case .none: break
+        case .recordingStopped:
+            let content = UNMutableNotificationContent()
+            content.title = "Meeting recording stopped"
+            content.body = "A call or another app took the microphone, or it stopped. Open Personal Flow to continue. Everything before that is saved."
+            content.sound = .default
+            center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        case .clear:
+            center.removePendingNotificationRequests(withIdentifiers: [id])
+            center.removeDeliveredNotifications(withIdentifiers: [id])
+        }
+    }
+}
 
 @MainActor
 private final class PhoneMeetingCapture: ObservableObject {
@@ -32,19 +59,31 @@ private final class PhoneMeetingCapture: ObservableObject {
             ObserverToken(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
                 guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                       let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
-                let options = AVAudioSession.InterruptionOptions(
-                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
-                let event: MeetingPolicy.Event = type == .began
-                    ? .interrupted : .interruptionEnded(shouldResume: options.contains(.shouldResume))
+                let event: MeetingPolicy.Event = type == .began ? .interrupted : .interruptionEnded
                 Task { @MainActor in self?.handle(event) }
             }),
             ObserverToken(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.handle(.audioReset) }
+            }),
+            // iOS may never say that an interruption ended, for example after the app was suspended.
+            ObserverToken(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handle(.becameActive) }
             })
         ]
     }
 
+    /// Runs a change and announces it if it stopped the recording.
+    private func announcing(_ change: () -> Void) {
+        let before = state
+        change()
+        MeetingAlert.show(MeetingPolicy.alert(from: before, to: state))
+    }
+
     private func handle(_ event: MeetingPolicy.Event) {
+        announcing { respond(to: event) }
+    }
+
+    private func respond(to event: MeetingPolicy.Event) {
         switch MeetingPolicy.response(to: event, in: state) {
         case .ignore: break
         case .pause: interrupt(Self.resumeHint)
@@ -58,7 +97,10 @@ private final class PhoneMeetingCapture: ObservableObject {
     }
 
     private func resumeOrExplain() {
-        do { try resume() } catch { status = Self.resumeHint }
+        do {
+            try resume()
+            status = "Recording again after an interruption"
+        } catch { status = Self.resumeHint }
     }
 
     func start(title: String) async throws {
@@ -71,6 +113,7 @@ private final class PhoneMeetingCapture: ObservableObject {
         elapsed = 0
         do {
             try beginPart(of: meeting)
+            MeetingAlert.requestPermission()
         } catch {
             current = nil
             try? meeting.remove()
@@ -90,11 +133,13 @@ private final class PhoneMeetingCapture: ObservableObject {
     func resume() throws {
         guard let current, state == .paused || state == .interrupted else { return }
         try beginPart(of: current)
+        MeetingAlert.show(.clear)
     }
 
     func pause() {
         stopPart()
-        if state == .recording { state = .paused }
+        // Also after an interruption, so nothing starts recording again behind the person's back.
+        if state != .idle { announcing { state = .paused } }
         status = "Paused"
     }
 
@@ -125,7 +170,7 @@ private final class PhoneMeetingCapture: ObservableObject {
                 let power = 20 * log10(max(recorder.takeLevel(), 0.000_001))
                 level = max(0, min(1, (power + 60) / 60))
                 if stall.isStalled(captured: elapsed, now: ProcessInfo.processInfo.systemUptime) {
-                    interrupt("The microphone stopped. Tap Resume to continue.")
+                    announcing { interrupt("The microphone stopped. Tap Resume to continue.") }
                 } else if recorder.capturedSeconds >= Self.partSeconds {
                     let next = current.newPartURL()
                     // On failure the recorder stays in the same file, and the next tick tries again.
@@ -140,7 +185,7 @@ private final class PhoneMeetingCapture: ObservableObject {
         let background = BackgroundTime("Save meeting") {} // Progress is on disk after every part.
         defer { background.end() }
         if meeting === current { stopPart() }
-        state = .idle
+        announcing { state = .idle }
         current = nil
         defer { unfinished = MeetingRecording.unfinished(in: root) }
         status = "Transcribing saved audio"
@@ -162,7 +207,7 @@ private final class PhoneMeetingCapture: ObservableObject {
             meter = nil
             recorder.cancel()
             current = nil
-            state = .idle
+            announcing { state = .idle }
         }
         try meeting.remove()
         unfinished = MeetingRecording.unfinished(in: root)

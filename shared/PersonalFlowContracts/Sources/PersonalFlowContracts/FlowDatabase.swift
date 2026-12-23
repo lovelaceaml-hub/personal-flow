@@ -397,7 +397,34 @@ public final class FlowDatabase: @unchecked Sendable {
         try lock.withLock { try upsertHistoryLocked(item, preservingDeletion: false, onlyIfNewer: onlyIfNewer) }
     }
 
-    /// Pipeline writes cannot resurrect a row deleted while transcription was running.
+    /// Who may transcribe a recording. The app and the keyboard share this file, so only it can decide.
+    enum RecordingClaim: Equatable {
+        /// The caller owns the recording now. The row keeps its place in History and its pin.
+        case started(HistoryItem)
+        case inProgress
+        /// Finished, or already tried by whoever the caller was waiting for.
+        case settled(HistoryItem)
+    }
+
+    /// Takes a recording for transcription in one step, so it is never uploaded twice at once.
+    func claimRecording(_ item: HistoryItem, afterWaiting: Bool = false) throws -> RecordingClaim {
+        try transaction {
+            var item = item
+            if let earlier = historyItem(id: item.id) {
+                if FlowRequestState.finished.contains(earlier.state), earlier.deletedAt == nil { return .settled(earlier) }
+                if FlowRequestState.inProgress.contains(earlier.state), earlier.deletedAt == nil { return .inProgress }
+                // An attempt that was cut off gave no answer, so this one takes over.
+                if afterWaiting, earlier.errorCode != "interrupted" { return .settled(earlier) }
+                item.pinned = earlier.pinned
+                item.createdAt = earlier.createdAt
+            }
+            try upsertHistoryLocked(item, preservingDeletion: true)
+            return .started(item)
+        }
+    }
+
+    /// Pipeline writes cannot resurrect a row deleted while transcription was running, or replace
+    /// words that arrived by another route with a failure.
     /// A Quick Note and its history record commit together.
     func savePipelineHistory(_ item: HistoryItem, note: QuickNote? = nil) throws {
         try transaction {
@@ -439,7 +466,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 pinned = excluded.pinned,
                 updated_at = excluded.updated_at,
                 deleted_at = excluded.deleted_at
-            WHERE (? = 0 OR history_items.deleted_at IS NULL)
+            WHERE (? = 0 OR (history_items.deleted_at IS NULL
+                   AND (history_items.state NOT IN (\(Self.finishedStates)) OR excluded.state IN (\(Self.finishedStates)))))
               AND (? = 0 OR excluded.updated_at > history_items.updated_at)
             """,
             params: [
@@ -456,6 +484,8 @@ public final class FlowDatabase: @unchecked Sendable {
         )
         if preservingDeletion, sqlite3_changes(db) == 0 { throw CancellationError() }
     }
+
+    private static let finishedStates = FlowRequestState.finished.map { "'\($0.rawValue)'" }.sorted().joined(separator: ", ")
 
     private static let historyColumns = """
         id, source, state, raw_text, polished_text, delivered_text, selection_original, \
@@ -505,6 +535,18 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// Every deletion marker still inside the retention window, however old the dictation was.
+    func listDeletedHistory(now: Date = Date()) -> [HistoryItem] {
+        let cutoff = now.addingTimeInterval(-Double(Self.historyRetentionDays) * 86400)
+        return lock.withLock {
+            let rows = (try? queryRowsLocked(
+                "SELECT \(Self.historyColumns) FROM history_items WHERE deleted_at >= ? ORDER BY created_at DESC",
+                params: [cutoff.timeIntervalSince1970]
+            )) ?? []
+            return rows.compactMap(Self.decodeHistoryRow)
+        }
+    }
+
     public func historyItem(id: String) -> HistoryItem? {
         lock.withLock {
             let rows = (try? queryRowsLocked(
@@ -535,21 +577,35 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    /// Makes one unfinished row available for Retry right now, for an app that is about to be suspended.
-    func markInterrupted(id: String) throws {
+    /// Ends one unfinished row right now with its audio kept, for an app that is about to be
+    /// suspended or a dictation the person stopped.
+    func markStopped(id: String, _ reason: StopReason) throws {
         try lock.withLock {
             try runLocked(
                 """
                 UPDATE history_items
-                SET state = 'failed_retryable', error_code = 'interrupted', error_message = ?, updated_at = ?
+                SET state = ?, error_code = ?, error_message = ?, updated_at = ?
                 WHERE id = ? AND state IN ('transcribing', 'polishing') AND deleted_at IS NULL
                       AND audio_rel_path IS NOT NULL
                 """,
-                params: [Self.interruptedMessage, Date().timeIntervalSince1970, id]
+                params: [reason.state.rawValue, reason.code, reason.message, Date().timeIntervalSince1970, id]
             )
         }
     }
 
+    /// Why processing ended early with the recording kept.
+    enum StopReason: Sendable {
+        /// A timeout, or the app closed. It is a failure, and may be tried again without asking.
+        case interrupted
+        /// The person pressed Esc. It waits in History and is never sent unasked.
+        case cancelled
+
+        var state: FlowRequestState { self == .interrupted ? .failedRetryable : .cancelled }
+        var code: String { self == .interrupted ? "interrupted" : HistoryItem.cancelledCode }
+        var message: String { self == .interrupted ? FlowDatabase.interruptedMessage : FlowDatabase.cancelledMessage }
+    }
+
+    static let cancelledMessage = "Cancelled before it finished. The Mac keeps the recording for 14 days."
     static let interruptedMessage = "This dictation was interrupted before it finished. Retry to transcribe the saved audio."
 
     /// Rows and audio files left behind by a capture that never finished become retryable.
@@ -1162,6 +1218,15 @@ public final class FlowDatabase: @unchecked Sendable {
                               estimatedMinutesSaved: Int(stats.estimatedMinutesSaved(typingWPM: 55) ?? 0),
                               streakDays: stats.streak,
                               topApps: stats.apps.prefix(5).map { (name: $0.name, count: $0.count) })
+    }
+
+    /// A deletion that arrived by sync leaves this device's own recording behind until the next sweep.
+    var hasAudioOfDeletedHistory: Bool {
+        lock.withLock {
+            ((try? queryIntLocked(
+                "SELECT EXISTS(SELECT 1 FROM history_items WHERE deleted_at IS NOT NULL AND audio_rel_path IS NOT NULL)"
+            )) ?? 0) != 0
+        }
     }
 
     public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = FlowDatabase.historyRetentionDays) throws {

@@ -40,9 +40,10 @@ public enum DictationEffect: Equatable, Sendable {
     case finalizeRecording(requestID: UUID)
     /// POST the (already closed) wav.
     case submit(requestID: UUID)
-    /// Abandon an in-flight POST. Its answer, if it still arrives, is discarded.
-    case cancelInFlight(requestID: UUID)
-    /// Delete the wav. Emitted for a deliberate cancel, or when the capture holds no speech.
+    /// Stop recording or abandon the request, and leave the wav in History with Retry. An answer
+    /// that still arrives is discarded.
+    case keepRecording(requestID: UUID)
+    /// Delete the wav. Emitted for a short cancel, or when the capture holds no speech.
     /// Any other failure keeps it, because that audio is what makes Retry possible.
     case deleteRecording(requestID: UUID)
     case paste(requestID: UUID, text: String)
@@ -123,6 +124,9 @@ public struct DictationTiming: Sendable, Equatable {
     /// A key pressed this soon after the trigger means a keyboard shortcut such as Fn+arrow.
     /// Any later and he is dictating, and a stray key must not throw the words away.
     public static let shortcutWindow: TimeInterval = 1
+    /// Esc is pressed for many other reasons. From this length on, a cancelled recording is kept in
+    /// History instead of deleted.
+    public static let keepOnCancel: TimeInterval = 3
 
     public init(holdThreshold: TimeInterval = 0.22, tapWindow: TimeInterval = 0.36, maxRecordingSeconds: TimeInterval = 1200) {
         self.holdThreshold = holdThreshold
@@ -155,6 +159,7 @@ public struct DictationStateMachine: Sendable {
     public private(set) var retryableRequestID: UUID?
 
     private var keyDownAt: Timestamp?
+    private var recordingStartedAt: Timestamp = 0
     /// Set when a key-up belongs to a gesture the machine has already consumed (the second
     /// half of a tap-tap, or the tap that stops hands-free) and must not be acted on again.
     private var ignoreNextHotkeyUp = false
@@ -229,8 +234,8 @@ public struct DictationStateMachine: Sendable {
         case .triggerUsedInShortcut(let now):
             guard case .recording(_, .hold, _) = state, let keyDownAt,
                   now - keyDownAt < DictationTiming.shortcutWindow else { return [] }
-            return escape()
-        case .escPressed: return escape()
+            return escape(now)
+        case .escPressed(let now): return escape(now)
         case .tapWindowExpired(let requestID, _): return tapWindowExpired(requestID)
         case .maxDurationReached(let requestID, _): return maxDurationReached(requestID)
         case .audioReady(let requestID, _): return audioReady(requestID)
@@ -263,6 +268,7 @@ public struct DictationStateMachine: Sendable {
             let requestID = makeRequestID()
             state = .recording(requestID: requestID, mode: .hold, awaitingSecondTap: false)
             keyDownAt = now
+            recordingStartedAt = now
             ignoreNextHotkeyUp = false
             return [
                 .startRecording(requestID: requestID),
@@ -342,20 +348,20 @@ public struct DictationStateMachine: Sendable {
         ]
     }
 
-    private mutating func escape() -> [DictationEffect] {
+    private mutating func escape(_ now: Timestamp) -> [DictationEffect] {
         switch state {
         case .recording(let requestID, _, _):
-            state = .idle
-            keyDownAt = nil
             ignoreNextHotkeyUp = true // the hotkey may still be held down
-            return [.deleteRecording(requestID: requestID)]
+            return cancelRecording(requestID, now)
 
-        case .finalizing(let requestID), .transcribing(let requestID):
+        case .finalizing(let requestID):
+            return cancelRecording(requestID, now)
+
+        case .transcribing(let requestID):
             state = .idle
             keyDownAt = nil
-            // A deliberate cancel is the one case where the wav is thrown away: he does not
-            // want this dictation, so keeping it around to retry would be clutter.
-            return [.cancelInFlight(requestID: requestID), .deleteRecording(requestID: requestID)]
+            // He finished speaking on purpose, so whatever its length these are words he wanted.
+            return [.keepRecording(requestID: requestID)]
 
         case .idle:
             return []
@@ -366,6 +372,14 @@ public struct DictationStateMachine: Sendable {
             // reasons; letting it wipe the one message explaining a failure would hide it.
             return []
         }
+    }
+
+    private mutating func cancelRecording(_ requestID: UUID, _ now: Timestamp) -> [DictationEffect] {
+        state = .idle
+        keyDownAt = nil
+        return now - recordingStartedAt >= DictationTiming.keepOnCancel
+            ? [.keepRecording(requestID: requestID)]
+            : [.deleteRecording(requestID: requestID)]
     }
 
     // MARK: - Audio

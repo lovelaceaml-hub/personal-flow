@@ -44,6 +44,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var commandInFlight: Task<Void, Never>?
     private var deadlineWork: Task<Void, Never>?
     private var commandDeadlineWork: Task<Void, Never>?
+    private var retentionWork: Task<Void, Never>?
     /// The live connections, each tied to its request so a late cleanup cannot close a newer one.
     private var liveStream: LiveStream?
     private var commandStream: LiveStream?
@@ -100,7 +101,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         try? database.recoverInterruptedRecordings(grace: 0)
         try? FileManager.default.removeItem(at: Self.commandDirectory)
         restoreLastDictation()
-        try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
+        coordinator.sweepIfDue()
+        retentionWork = coordinator.sweepDaily { [weak self] in
+            guard let self else { return false }
+            return !self.machine.isBusy && !self.recorder.isRecording
+        }
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
         hubModel.meetingArchive = meetingArchive
         hubModel.meetingCapture = meetingCapture
@@ -376,7 +381,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.showNotice(reason)
             return
         }
-        guard !machine.isBusy, !commandMachine.isBusy else { return }
+        guard !machine.isBusy, !commandMachine.isBusy else {
+            // Nothing shows over a running recording, which already says what is happening.
+            pill.showNotice("Still working on the last one. Try again in a moment.")
+            return
+        }
         captureSaveToNotes = true
         send(.quickNoteRequested(at: now()))
     }
@@ -439,12 +448,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.showProcessing("Transcribing…")
             submit(requestID)
 
-        case .cancelInFlight(let requestID):
-            deadlineWork?.cancel()
-            inFlight?.cancel()
-            inFlight = nil
-            closeLiveStream(requestID)
-            pill.hide()
+        case .keepRecording(let requestID):
+            keepCancelledRecording(requestID)
 
         case .deleteRecording(let requestID):
             if machine.currentRequestID == nil {
@@ -610,6 +615,40 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.send(.audioFailed(requestID: requestID, error: self.keepPartialRecording(requestID, error), at: self.now()))
             }
         }
+    }
+
+    /// Esc. The words wait in History in case he pressed it for something else.
+    private func keepCancelledRecording(_ requestID: UUID) {
+        tapWindowWork?.cancel()
+        maxDurationWork?.cancel()
+        deadlineWork?.cancel()
+        stopPillMeter()
+        closeLiveStream(requestID)
+        // Closes the file if it is still open. What it holds is kept even if the microphone failed.
+        _ = recorder.stopAndFinalize(requestID: requestID)
+        var notice: String? = "Cancelled. Kept in History"
+        var failed = false
+        do {
+            let kept = try coordinator.cancelKeepingRecording(
+                requestID: Self.key(requestID), audioURL: recordingURL(requestID),
+                source: captureSaveToNotes ? .macNote : .macDictation, context: captureContext
+            )
+            if !kept {
+                try? FileManager.default.removeItem(at: recordingURL(requestID))
+                notice = nil
+            }
+        } catch {
+            // The file is still in the recordings folder, and the next launch adds it to History.
+            FlowLog.failure("dictation.cancelled_not_saved", code: .cancelled, requestID: requestID)
+            notice = "Cancelled. The recording is saved but could not be added to History yet."
+            failed = true
+        }
+        inFlight?.cancel()
+        inFlight = nil
+        captureSaveToNotes = false
+        pill.hide()
+        if let notice { pill.showToast(notice, isError: failed, duration: 3) }
+        hubModel.reloadHistory()
     }
 
     /// The microphone failed partway. Whatever it heard goes into History with a Retry button.

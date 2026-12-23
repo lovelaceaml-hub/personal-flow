@@ -115,6 +115,7 @@ public enum SyncError: Error, LocalizedError, Sendable {
 
 public final class EncryptedGistSync: Sendable {
     public static let vaultFilename = "personal-flow-vault.json"
+    static let liveHistoryLimit = 200
     private let transport: CloudHTTPTransport
 
     public init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
@@ -208,6 +209,8 @@ public final class EncryptedGistSync: Sendable {
         // History past its retention is left out both ways. Otherwise the vault hands back every row
         // that a device just cleaned up.
         try database.importSnapshot(remote.withoutExpiredHistory())
+        // An item deleted on the other device takes its recording here with it now, not at the next launch.
+        if database.hasAudioOfDeletedHistory { try? database.runRetentionSweep() }
         let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote).withoutExpiredHistory()
         if !latest.contentEquals(remote) {
             try await pushRemote(latest, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
@@ -230,12 +233,17 @@ public final class EncryptedGistSync: Sendable {
             appToneMappings: mergeByID(local.appToneMappings, remote.appToneMappings, id: \.bundleID, updatedAt: \.updatedAt),
             transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt),
             notes: mergeByID(local.notes, remote.notes, id: \.id, updatedAt: \.updatedAt),
-            recentHistory: Array(
+            recentHistory: cappedHistory(
                 mergeByID(local.recentHistory, remote.recentHistory, id: \.id, updatedAt: \.updatedAt)
-                    .sorted { $0.createdAt > $1.createdAt }
-                    .prefix(200)
             )
         )
+    }
+
+    /// The newest live rows, and every deletion marker. A marker holds no words, and dropping one
+    /// leaves the deleted text on the other device.
+    private static func cappedHistory(_ items: [HistoryItem]) -> [HistoryItem] {
+        items.filter { $0.deletedAt != nil }
+            + items.filter { $0.deletedAt == nil }.sorted { $0.createdAt > $1.createdAt }.prefix(liveHistoryLimit)
     }
 
     private static func mergeByID<T>(
@@ -333,7 +341,7 @@ public final class EncryptedGistSync: Sendable {
             appToneMappings: db.listAppToneMappings(includeDeleted: true),
             transforms: db.listTransforms(includeDeleted: true),
             notes: db.listNotes(includeDeleted: true),
-            recentHistory: db.listHistory(limit: 200, includeDeleted: true)
+            recentHistory: db.listHistory(limit: Self.liveHistoryLimit) + db.listDeletedHistory()
         ).withoutLocalAudio()
     }
 }

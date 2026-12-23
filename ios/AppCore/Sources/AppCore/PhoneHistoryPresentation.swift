@@ -1,5 +1,6 @@
 import Foundation
 import PersonalFlowContracts
+import SwiftUI
 
 /// Shared display decisions for recovery and the history editor.
 enum PhoneHistoryPresentation {
@@ -13,6 +14,13 @@ enum PhoneHistoryPresentation {
         guard item.state == .failedRetryable || (item.state == .cancelled && item.errorCode != nil) else { return nil }
         if let message = item.errorMessage, !message.isEmpty { return message }
         return item.state == .failedRetryable ? "Not transcribed yet" : nil
+    }
+
+    /// Silence and a dictation cancelled on purpose keep their reason and Retry, but are not problems.
+    static func needsAttention(_ item: HistoryItem) -> Bool { needsRecovery(item) || item.needsRetry }
+
+    static func problemStyle(_ item: HistoryItem) -> AnyShapeStyle {
+        needsAttention(item) ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary)
     }
 
     static func editableText(_ item: HistoryItem) -> String {
