@@ -81,16 +81,35 @@ struct KeyboardSplitTests {
         expect(try face(.space, in: grid).width, 410, "Space width")
     }
 
+    @Test("Everything touchable is inside the 800 points iOS gives a custom keyboard")
+    func insideTheExtension() {
+        let visible: ClosedRange<CGFloat> = 75.5...875.5
+        for arrangement in Self.open {
+            for plane in KeyboardPlane.allCases {
+                for cell in grid(arrangement, plane: plane, globe: true).rows.joined() {
+                    #expect(visible.contains(cell.face.minX) && visible.contains(cell.face.maxX))
+                }
+            }
+        }
+        #if canImport(UIKit)
+        for fit in [FoldSides.Fit.keys, .panel] {
+            let sides = FoldSides.sides(fit, width: 951)
+            #expect(visible.contains(sides.left.lowerBound) && visible.contains(sides.right.upperBound))
+        }
+        #endif
+    }
+
     @Test("Rows are as tall and as far apart as Apple's")
     func rowHeights() {
         for arrangement in Self.open {
             let total = KeyboardGrid.preferredHeight(width: 951, arrangement: arrangement)
-            #expect(total == 278)
+            #expect(total == 248)
             let rows = grid(arrangement).rows
             expect(47 + rows[0][0].face.minY, 50, "row 1 top")
-            expect(total - 47 - rows[3][0].face.maxY, 19, "room below row 4")
-            #expect(rows.joined().allSatisfy { abs($0.face.height - 42) < 0.001 })
-            for i in 1..<4 { #expect(abs(rows[i][0].face.minY - rows[i - 1][0].face.minY - 55) < 0.001) }
+            // With the 16 points iOS adds below, that is the 20 Apple leaves under row 4.
+            expect(total - 47 - rows[3][0].face.maxY, 4, "room below row 4")
+            #expect(rows.joined().allSatisfy { abs($0.face.height - 38) < 0.001 })
+            for i in 1..<4 { #expect(abs(rows[i][0].face.minY - rows[i - 1][0].face.minY - 51.7) < 0.001) }
         }
     }
 
@@ -111,7 +130,7 @@ struct KeyboardSplitTests {
                                 #expect(cell.hit.minX >= x - 0.001)
                                 if cell.hit.minX > x + 0.001 { gaps.append((x, cell.hit.minX)) }
                                 #expect(cell.hit.insetBy(dx: -0.001, dy: -0.001).contains(cell.face))
-                                // Apple's rows are 55 points apart, so every key is tall enough. The narrowest are 45 wide.
+                                // Apple's rows are 51.7 points apart, so every key is tall enough. The narrowest are 45 wide.
                                 #expect(cell.hit.width >= 44 && cell.hit.height >= 44)
                                 #expect(abs(cell.hit.minY - y) < 0.001)
                                 x = cell.hit.maxX
@@ -229,7 +248,7 @@ struct KeyboardSplitTests {
             ("closed on its side", true, CGSize(width: 678, height: 466), 678, false),
             ("open upright", true, CGSize(width: 669, height: 951), 669, false),
             ("open on its side", true, CGSize(width: 951, height: 669), 951, true),
-            ("open on its side, room kept at the sides", true, CGSize(width: 951, height: 669), 833, true),
+            ("open on its side, as iOS sizes a custom keyboard", true, CGSize(width: 951, height: 669), 800, true),
             ("turning, screen still reported upright", true, CGSize(width: 669, height: 951), 951, true),
             ("folding, screen still reported open", true, CGSize(width: 951, height: 669), 466, false),
             ("folding on its side, screen still reported open", true, CGSize(width: 951, height: 669), 678, false),
@@ -256,11 +275,13 @@ struct KeyboardSplitTests {
         #expect(!posture.opensSideways)
         let steps: [(CGSize, CGFloat, Bool)] = [
             (CGSize(width: 466, height: 678), 466, false), (CGSize(width: 669, height: 951), 669, false),
-            (CGSize(width: 951, height: 669), 951, true), (CGSize(width: 678, height: 466), 678, false)
+            (CGSize(width: 951, height: 669), 800, true), (CGSize(width: 678, height: 466), 678, false)
         ]
         for (screen, width, expected) in steps {
             posture.update(keyboardWidth: width, screen: screen, isPhone: true)
             #expect(posture.opensSideways == expected)
+            // Laid out across the whole screen, not the narrower view, so keys land where Apple's do.
+            #expect(posture.openWidth == (expected ? 951 : nil))
         }
     }
 

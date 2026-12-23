@@ -219,11 +219,13 @@ public enum KeyboardPreferenceTransfer {
 
         var portrait: Layout
         var landscape: Layout
+        /// Missing until a phone has used the split keyboard.
+        var split: Layout?
     }
 
     private static func calibration(_ value: Any?) throws -> Calibration {
         let profile: Calibration = try decode(value, upTo: 16 * 1024)
-        guard profile.portrait.isValid, profile.landscape.isValid else { throw TransferError.invalidPreference }
+        guard profile.portrait.isValid, profile.landscape.isValid, profile.split?.isValid != false else { throw TransferError.invalidPreference }
         return profile
     }
 
@@ -238,7 +240,9 @@ public enum KeyboardPreferenceTransfer {
         }
         let portrait = choose(saved?.portrait ?? .empty, incoming.portrait)
         let landscape = choose(saved?.landscape ?? .empty, incoming.landscape)
-        return (Calibration(portrait: portrait, landscape: landscape), count)
+        let split = saved?.split == nil && incoming.split == nil
+            ? nil : choose(saved?.split ?? .empty, incoming.split ?? .empty)
+        return (Calibration(portrait: portrait, landscape: landscape, split: split), count)
     }
 
     private struct PracticeHistory: Codable, Equatable {

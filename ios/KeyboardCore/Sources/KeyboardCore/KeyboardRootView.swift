@@ -206,8 +206,14 @@ public struct KeyboardRootView: View {
         .environment(\.keyboardArrangement, arrangement)
         .padding(.top, 3)
         .padding(.bottom, showingEmoji ? 4 : 0)
-        .background(KeyboardPalette.tray(scheme))
+        .frame(width: posture.openWidth)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        // The open screen's keyboard is wider than this view, so a solid tray would show as a box on it.
+        // A trace of colour stays because iOS passes touches through where a keyboard draws nothing.
+        .background(KeyboardPalette.tray(scheme).opacity(posture.opensSideways ? 0.02 : 1))
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 27, topTrailingRadius: 27, style: .continuous))
+        // The safe area here is only the room below the last row, which `OpenKeyboard` already leaves.
+        .ignoresSafeArea(.container, edges: posture.opensSideways ? .bottom : [])
         .onAppear {
             if preferences.automaticCorrection || preferences.predictWords || preferences.swipeTypingEnabled {
                 prepareTyping()

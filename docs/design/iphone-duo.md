@@ -126,7 +126,7 @@ Anthony decided on December 23, 2026 that this keyboard follows Apple's.
 | --- | --- |
 | Closed, either way up | The ordinary keyboard |
 | Open and upright | The ordinary keyboard at full width |
-| Open on its side | **Full** or **Split**, 278 points tall. Full until Split is chosen, then the choice is remembered. |
+| Open on its side | **Full** or **Split**, 248 points tall, above the strip iOS adds. Full until Split is chosen, then the choice is remembered. |
 
 - **More** (•••) at the upper left offers Full, Split and Keyboard settings.
 - Split has G and V on both halves and a blank spacebar for each thumb. Number and symbol pages follow the same rule: a row with a middle key has it on both halves. Apple's own number page was not measured.
@@ -137,7 +137,11 @@ Anthony decided on December 23, 2026 that this keyboard follows Apple's.
 - Taps and swipes learned on Split are kept apart from the other layouts. The one-handed setting applies when the phone is closed or upright.
 - Emoji, settings, recording, review and message edits keep every control on one side of the hinge.
 
-Sizes were measured from a straight-on screenshot of Apple's keyboard on the 951 point screen, to about 1.5 points. `OpenKeyboard` in `KeyboardArrangement.swift` owns them and scales them with the width. The keyboard is on the open screen sideways when the window scene's screen has a short side over 560 points and the keyboard is clearly wider than that side. The closed phone on its side (678 points) is wider than the open one upright (669), so width alone cannot tell them apart.
+Sizes were measured from Apple's Full and Split keyboards in the iPhone Duo simulator, and Personal Flow's keys land within about 1 point of them. `OpenKeyboard` in `KeyboardArrangement.swift` owns them.
+
+iOS gives a custom keyboard only the middle 800 of the open screen's 951 points, draws its own background to the edges, and adds a 16 point strip below. So the keyboard is laid out across the whole screen with its blank margins cut off, and leaves its own background out there. An opaque one shows as a box.
+
+The keyboard is on the open screen sideways when the window scene's screen has a short side over 560 points and the keyboard is clearly wider than that side. The closed phone on its side (678 points) is wider than the open one upright (669), so width alone cannot tell them apart.
 
 Still to check in the simulator and on the phone: that the extension sees this screen size, the real keyboard width, and folding, turning and changing layout while typing, swiping and dictating.
 

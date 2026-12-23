@@ -20,11 +20,12 @@ public enum KeyboardLayoutPreview {
     }
 
     /// The iPhone Duo's open screen is 951 by 669 points on its side and 669 by 951 upright.
+    /// On its side iOS gives the keyboard the middle 800 points, and draws its own background around them.
     private static var shots: [Shot] {
         let draft = "See you at the "
         func open(_ name: String, split: Bool, text: String = "", actions: [KeyboardDictation.TestAction] = [],
                   phase: KeyboardDictation.Phase? = nil, globe: Bool = false, dark: Bool = false) -> Shot {
-            Shot(name: name, width: 951, split: split, opensSideways: true, text: text, actions: actions,
+            Shot(name: name, width: 800, split: split, opensSideways: true, text: text, actions: actions,
                  phase: phase, globe: globe, dark: dark)
         }
         let review = KeyboardDictation.Phase.ready(.init(text: "See you at the lake on Saturday.",
@@ -83,9 +84,14 @@ public enum KeyboardLayoutPreview {
             host.overrideUserInterfaceStyle = shot.dark ? .dark : .light
             host.safeAreaRegions = []
             parent.addChild(host)
-            host.view.frame = CGRect(x: 0, y: 0, width: shot.width,
-                                     height: KeyboardRootView.preferredHeight(for: shot.width, opensSideways: shot.opensSideways))
-            parent.view.addSubview(host.view)
+            let full = posture.openWidth ?? shot.width
+            let height = KeyboardRootView.preferredHeight(for: shot.width, opensSideways: shot.opensSideways)
+            let canvas = UIView(frame: CGRect(x: 0, y: 0, width: full, height: height))
+            canvas.backgroundColor = UIColor(KeyboardPalette.tray(shot.dark ? .dark : .light))
+            host.view.backgroundColor = .clear
+            host.view.frame = CGRect(x: (full - shot.width) / 2, y: 0, width: shot.width, height: height)
+            canvas.addSubview(host.view)
+            parent.view.addSubview(canvas)
             host.didMove(toParent: parent)
             try? await Task.sleep(for: .milliseconds(400))
             for action in shot.actions {
@@ -98,15 +104,15 @@ public enum KeyboardLayoutPreview {
             }
             let format = UIGraphicsImageRendererFormat()
             format.scale = 3
-            let image = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
-                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            let image = UIGraphicsImageRenderer(bounds: canvas.bounds, format: format).image { _ in
+                canvas.drawHierarchy(in: canvas.bounds, afterScreenUpdates: true)
             }
             if let data = image.pngData(),
                (try? data.write(to: directory.appendingPathComponent(shot.name + ".png"), options: .atomic)) != nil {
                 written.append(shot.name)
             }
             host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
+            canvas.removeFromSuperview()
             host.removeFromParent()
         }
         return written

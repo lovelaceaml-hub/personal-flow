@@ -31,9 +31,10 @@ enum KeyboardArrangement: Equatable, Sendable {
 /// Apple's keyboard on iPhone Duo, open and on its side, measured on its 951 point screen.
 /// Everything across scales with the width, and everything down with the height of the keys.
 struct OpenKeyboard: Equatable, Sendable {
-    /// The whole keyboard, of which 47 points are above the keys.
-    static let height: CGFloat = 278
-    private static let measured = CGSize(width: 951, height: 231)
+    /// The whole keyboard, of which 47 points are above the keys. iOS adds a 16 point strip below a custom
+    /// keyboard, so 4 more under the last row leave the 20 that Apple has there.
+    static let height: CGFloat = 248
+    private static let measured = CGSize(width: 951, height: 201)
 
     let width: CGFloat
     let margin: CGFloat
@@ -65,8 +66,8 @@ struct OpenKeyboard: Equatable, Sendable {
         corner = (split ? 71 : 99) * across
         small = (split ? 45 : 62) * across
         rightSpace = 137 * across
-        keyHeight = 42 * down
-        rowPitch = 55 * down
+        keyHeight = 38 * down
+        rowPitch = 51.7 * down
         firstRow = 4 * down
     }
 

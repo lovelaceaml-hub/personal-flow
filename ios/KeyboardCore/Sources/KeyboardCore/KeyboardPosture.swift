@@ -5,13 +5,18 @@ import Observation
 /// and the keyboard rearranges itself without losing what is being typed or dictated.
 @MainActor @Observable
 public final class KeyboardPosture {
-    public private(set) var opensSideways = false
+    /// The width of the open screen while the phone is held sideways, or nil in every other pose.
+    /// iOS gives a custom keyboard only the middle 800 of its 951 points. Laying the keyboard out across
+    /// the whole screen puts each key where Apple has it, and only blank margin falls outside.
+    private(set) var openWidth: CGFloat?
+    public var opensSideways: Bool { openWidth != nil }
 
     public init() {}
 
     /// `screen` is the size of the window scene's screen, or nil before the keyboard has a window.
     public func update(keyboardWidth: CGFloat, screen: CGSize?, isPhone: Bool) {
-        let now = KeyboardArrangement.opensSideways(isPhone: isPhone, screen: screen, keyboardWidth: keyboardWidth)
-        if now != opensSideways { opensSideways = now }
+        let opens = KeyboardArrangement.opensSideways(isPhone: isPhone, screen: screen, keyboardWidth: keyboardWidth)
+        let now = opens ? screen.map { max($0.width, $0.height) } : nil
+        if now != openWidth { openWidth = now }
     }
 }
