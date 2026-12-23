@@ -7,7 +7,8 @@ struct LearnedVocabulary {
     private struct Entry: Codable { var text: String; var count: Int; var order: Int }
     private struct Archive: Codable { var version: Int; var entries: [Entry] }
     private var saved: [String: Entry] = [:]
-    private var pending: [String: Int] = [:]
+    private static let pendingLimit = 512
+    private var pending: [String: Entry] = [:]
     private var sequence = 0
     private var indexed: [String: [String]] = [:]
     private static let excluded: Set<String> = ["http", "https", "www", "com", "gmail", "swift", "true", "false", "null", "nil", "todo", "api", "url", "id", "password", "token", "secret", "email", "brb", "lol"]
@@ -28,6 +29,23 @@ struct LearnedVocabulary {
         guard parts.count == words.count else { return nil }
         return parts.joined(separator: " ")
     }
+    /// Whether a word left as typed is worth remembering. An unclear spelling
+    /// counts only as a name or after its correction was rejected.
+    static func shouldObserve(_ word: String, automaticInitial: Bool, ranking: TapCorrection.Ranking?) -> Bool {
+        guard let ranking, !ranking.confident else { return true }
+        return word.first?.isUppercase == true && !automaticInitial
+    }
+
+    /// Keep a typed capital unless the same word also appears without one.
+    private static func display(_ words: [String], like previous: String?) -> String {
+        let old = previous?.split(separator: " ").map(String.init) ?? words
+        return zip(words, old).map { word, old in
+            let lower = word.lowercased()
+            if lower == "i" { return "I" }
+            return word == lower || old == lower ? lower : word
+        }.joined(separator: " ")
+    }
+
     var entries: [String] {
         saved.values.sorted { $0.count == $1.count ? $0.order > $1.order : $0.count > $1.count }.map(\.text)
     }
@@ -67,14 +85,16 @@ struct LearnedVocabulary {
         guard (1...3).contains(words.count) else { return false }
         var changed = false
         for length in 1...words.count {
-            if let key = Self.phrase(Array(words.suffix(length))) {
-                changed = record(key) || changed
-            }
+            let part = Array(words.suffix(length))
+            guard let key = Self.phrase(part) else { continue }
+            // Common words are already suggested and never corrected.
+            if length == 1, (TypingLexicon.frequency(key) ?? 0) >= 4 { continue }
+            changed = record(key, typed: part) || changed
         }
         return changed
     }
 
-    private mutating func record(_ key: String) -> Bool {
+    private mutating func record(_ key: String, typed: [String]) -> Bool {
         sequence = min(sequence + 1, 1_000_000_000)
         if var entry = saved[key] {
             // Saturate counts and persist only meaningful ranking changes.
@@ -82,13 +102,19 @@ struct LearnedVocabulary {
             guard entry.count < 100 else { return false }
             entry.count += 1
             entry.order = sequence
+            entry.text = Self.display(typed, like: entry.text)
             saved[key] = entry
             return true
         }
-        if pending.count >= 128 && pending[key] == nil { pending.removeAll(keepingCapacity: true) }
-        let count = (pending[key] ?? 0) + 1
-        if count < 3 {
-            pending[key] = count
+        let entry = Entry(text: Self.display(typed, like: pending[key]?.text),
+                          count: (pending[key]?.count ?? 0) + 1, order: sequence)
+        if entry.count < 3 {
+            // Forget the word seen longest ago, not everything at once.
+            if pending.count >= Self.pendingLimit && pending[key] == nil,
+               let oldest = pending.min(by: { $0.value.order < $1.value.order })?.key {
+                pending.removeValue(forKey: oldest)
+            }
+            pending[key] = entry
             return false
         }
         pending.removeValue(forKey: key)
@@ -96,7 +122,7 @@ struct LearnedVocabulary {
             saved.removeValue(forKey: oldest)
             removeIndex(oldest)
         }
-        saved[key] = Entry(text: key, count: 3, order: sequence)
+        saved[key] = entry
         insertIndex(key)
         return true
     }
@@ -123,6 +149,7 @@ struct LearnedVocabulary {
         for entry in matches where seenEntries.insert(entry).inserted {
             guard let stats = saved[entry] else { continue }
             let words = entry.split(separator: " ").map(String.init)
+            let typed = stats.text.split(separator: " ")
             if !phrases && words.count != 1 { continue }
             for start in 0..<words.count {
                 if p.isEmpty && start == 0 { continue }
@@ -131,7 +158,8 @@ struct LearnedVocabulary {
                       Array(context.suffix(preceding.count)) == preceding else { continue }
                 let suffix = words.dropFirst(start).joined(separator: " ")
                 guard suffix.hasPrefix(p), suffix != p else { continue }
-                let styled = prefix.first?.isUppercase == true ? suffix.prefix(1).uppercased() + suffix.dropFirst() : suffix
+                let shown = typed.dropFirst(start).joined(separator: " ")
+                let styled = prefix.first?.isUppercase == true ? shown.prefix(1).uppercased() + shown.dropFirst() : shown
                 candidates.append((styled, preceding.count, stats.count, stats.order))
             }
         }
@@ -161,10 +189,10 @@ struct LearnedVocabulary {
               archive.version == 1, archive.entries.count <= 256 else { return Self() }
         var result = Self()
         for entry in archive.entries {
-            guard let normalized = phrase(entry.text.split(separator: " ").map(String.init)),
-                  normalized == entry.text, (3...100).contains(entry.count),
+            let words = entry.text.split(separator: " ").map(String.init)
+            guard let normalized = phrase(words), normalized == entry.text.lowercased(), (3...100).contains(entry.count),
                   (0...1_000_000_000).contains(entry.order) else { continue }
-            result.saved[normalized] = entry
+            result.saved[normalized] = Entry(text: display(words, like: nil), count: entry.count, order: entry.order)
             result.sequence = max(result.sequence, entry.order)
         }
         result.rebuildIndex()
