@@ -37,6 +37,11 @@ public enum FlowRequestState: String, Codable, Sendable {
     case insertionUncertain = "insertion_uncertain"
     case failedRetryable = "failed_retryable"
     case cancelled
+
+    /// The words are stored. Nothing needs to be transcribed again.
+    static let finished: Set<FlowRequestState> = [.delivered, .savedToNotes, .insertionUncertain]
+    /// The app or the keyboard is working on it now, or stopped before it could say otherwise.
+    static let inProgress: Set<FlowRequestState> = [.transcribing, .polishing]
 }
 
 public struct FieldContext: Codable, Sendable, Equatable {

@@ -18,6 +18,12 @@ public struct DictationPipelineResult: Sendable, Equatable {
         self.polished = polished
         self.usedFallbackProvider = usedFallbackProvider
     }
+
+    /// Words already in History.
+    init(stored item: HistoryItem) {
+        self.init(item: item, text: item.deliveredText, rawText: item.rawText,
+                  polished: !item.rawText.isEmpty && item.rawText != item.deliveredText, usedFallbackProvider: false)
+    }
 }
 
 public struct CommandPipelineResult: Sendable, Equatable {
@@ -41,7 +47,8 @@ public final class DictationCoordinator: Sendable {
     private let polisher: AnthropicPolisher
     public let sync: EncryptedGistSync
     private let syncGate = SyncGate()
-    private let activeRetries = OSAllocatedUnfairLock(initialState: Set<String>())
+    /// Recordings this process is transcribing. The database decides between processes.
+    private let active = OSAllocatedUnfairLock(initialState: Set<String>())
     private let interrupted = OSAllocatedUnfairLock(initialState: Set<String>())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
     private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
@@ -50,6 +57,8 @@ public final class DictationCoordinator: Sendable {
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
 
     private let polishLimit: @Sendable (String) -> TimeInterval
+    /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
+    private let claimWait: Duration
 
     public convenience init(
         database: FlowDatabase,
@@ -64,8 +73,10 @@ public final class DictationCoordinator: Sendable {
         database: FlowDatabase,
         vault: KeychainVault = KeychainVault(),
         transport: CloudHTTPTransport = URLSessionCloudTransport(),
-        polishLimit: @escaping @Sendable (String) -> TimeInterval
+        polishLimit: @escaping @Sendable (String) -> TimeInterval,
+        claimWait: Duration = .seconds(60)
     ) {
+        self.claimWait = claimWait
         self.polishLimit = polishLimit
         self.database = database
         self.vault = vault
@@ -158,8 +169,35 @@ public final class DictationCoordinator: Sendable {
     /// Call it just before cancelling the task, for a timeout or an app about to be suspended.
     public func interrupt(requestID: String) {
         interrupted.withLock { _ = $0.insert(requestID) }
+        // Another process may be transcribing it while this one only waits. That attempt goes on.
+        guard active.withLock({ $0.contains(requestID) }) else { return }
         try? database.markInterrupted(id: requestID)
     }
+
+    /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
+    /// Returns `.started` or `.settled`. The caller must release a started recording.
+    private func claim(_ item: HistoryItem) async throws -> FlowDatabase.RecordingClaim {
+        let deadline = ContinuousClock.now + claimWait
+        var waited = false
+        while true {
+            if active.withLock({ $0.insert(item.id).inserted }) {
+                var started = false
+                defer { if !started { release(item.id) } }
+                try Task.checkCancellation()
+                let claim = try database.claimRecording(item, afterWaiting: waited)
+                if case .started = claim { started = true }
+                if claim != .inProgress { return claim }
+            }
+            guard ContinuousClock.now < deadline else {
+                throw CloudError(code: "busy_timeout", message: "This dictation is still being transcribed. Look for it in History.",
+                                 retryable: true)
+            }
+            waited = true
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private func release(_ id: String) { active.withLock { _ = $0.remove(id) } }
 
     /// Keeps speech from a capture that failed partway. The file moves into History as a retryable
     /// item. Returns nil, leaving the file alone, when there is too little audio to be speech.
@@ -228,10 +266,7 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
-        defer {
-            activeStreamer?.cancel()
-            interrupted.withLock { _ = $0.remove(requestID) }
-        }
+        defer { activeStreamer?.cancel() }
         try Task.checkCancellation()
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
@@ -249,12 +284,19 @@ public final class DictationCoordinator: Sendable {
             toneID: tone?.id,
             durationMS: durationMS
         )
-        // A retry keeps its place in History and its pin.
-        if let earlier = database.historyItem(id: requestID) {
-            item.pinned = earlier.pinned
-            item.createdAt = earlier.createdAt
+        switch try await claim(item) {
+        case .started(let claimed): item = claimed
+        case .settled(let earlier) where FlowRequestState.finished.contains(earlier.state):
+            return DictationPipelineResult(stored: earlier)
+        case .settled(let earlier):
+            throw CloudError(code: earlier.errorCode ?? "cancelled",
+                             message: earlier.errorMessage ?? "This dictation was cancelled.", retryable: true)
+        case .inProgress: throw CancellationError() // `claim` waits instead of returning this.
         }
-        try database.savePipelineHistory(item)
+        defer {
+            interrupted.withLock { _ = $0.remove(requestID) }
+            release(requestID)
+        }
 
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
@@ -536,13 +578,14 @@ public final class DictationCoordinator: Sendable {
                                      verdict: verdict, unchanged: verdict.ok ? unchanged : true)
     }
 
+    /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
+    /// words the first one stored.
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
-        guard activeRetries.withLock({ $0.insert(id).inserted }) else {
-            throw CloudError(code: "busy_timeout", message: "This dictation is already being retried.", retryable: false)
+        let stored = database.historyItem(id: id)
+        if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
+            return DictationPipelineResult(stored: stored)
         }
-        defer { activeRetries.withLock { _ = $0.remove(id) } }
-        guard let item = database.historyItem(id: id),
-              item.canRetry,
+        guard let item = stored, item.canRetry || (item.deletedAt == nil && FlowRequestState.inProgress.contains(item.state)),
               let rel = item.audioRelPath else {
             throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
         }

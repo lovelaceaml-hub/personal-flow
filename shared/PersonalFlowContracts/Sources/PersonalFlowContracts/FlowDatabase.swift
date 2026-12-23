@@ -397,7 +397,34 @@ public final class FlowDatabase: @unchecked Sendable {
         try lock.withLock { try upsertHistoryLocked(item, preservingDeletion: false, onlyIfNewer: onlyIfNewer) }
     }
 
-    /// Pipeline writes cannot resurrect a row deleted while transcription was running.
+    /// Who may transcribe a recording. The app and the keyboard share this file, so only it can decide.
+    enum RecordingClaim: Equatable {
+        /// The caller owns the recording now. The row keeps its place in History and its pin.
+        case started(HistoryItem)
+        case inProgress
+        /// Finished, or already tried by whoever the caller was waiting for.
+        case settled(HistoryItem)
+    }
+
+    /// Takes a recording for transcription in one step, so it is never uploaded twice at once.
+    func claimRecording(_ item: HistoryItem, afterWaiting: Bool = false) throws -> RecordingClaim {
+        try transaction {
+            var item = item
+            if let earlier = historyItem(id: item.id) {
+                if FlowRequestState.finished.contains(earlier.state), earlier.deletedAt == nil { return .settled(earlier) }
+                if FlowRequestState.inProgress.contains(earlier.state), earlier.deletedAt == nil { return .inProgress }
+                // An attempt that was cut off gave no answer, so this one takes over.
+                if afterWaiting, earlier.errorCode != "interrupted" { return .settled(earlier) }
+                item.pinned = earlier.pinned
+                item.createdAt = earlier.createdAt
+            }
+            try upsertHistoryLocked(item, preservingDeletion: true)
+            return .started(item)
+        }
+    }
+
+    /// Pipeline writes cannot resurrect a row deleted while transcription was running, or replace
+    /// words that arrived by another route with a failure.
     /// A Quick Note and its history record commit together.
     func savePipelineHistory(_ item: HistoryItem, note: QuickNote? = nil) throws {
         try transaction {
@@ -439,7 +466,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 pinned = excluded.pinned,
                 updated_at = excluded.updated_at,
                 deleted_at = excluded.deleted_at
-            WHERE (? = 0 OR history_items.deleted_at IS NULL)
+            WHERE (? = 0 OR (history_items.deleted_at IS NULL
+                   AND (history_items.state NOT IN (\(Self.finishedStates)) OR excluded.state IN (\(Self.finishedStates)))))
               AND (? = 0 OR excluded.updated_at > history_items.updated_at)
             """,
             params: [
@@ -456,6 +484,8 @@ public final class FlowDatabase: @unchecked Sendable {
         )
         if preservingDeletion, sqlite3_changes(db) == 0 { throw CancellationError() }
     }
+
+    private static let finishedStates = FlowRequestState.finished.map { "'\($0.rawValue)'" }.sorted().joined(separator: ", ")
 
     private static let historyColumns = """
         id, source, state, raw_text, polished_text, delivered_text, selection_original, \
