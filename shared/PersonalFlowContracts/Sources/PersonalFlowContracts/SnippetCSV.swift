@@ -61,7 +61,7 @@ public enum SnippetCSV {
         }
     }
 
-    private static func parse(_ input: String) throws -> [[String]] {
+    static func parse(_ input: String) throws -> [[String]] {
         let chars = Array(input.unicodeScalars)
         var rows: [[String]] = [], row: [String] = [], field = ""
         var quoted = false, closed = false, started = false
@@ -92,5 +92,18 @@ public enum SnippetCSV {
         guard !quoted else { throw Failure.invalid("Unclosed CSV quote.") }
         if started || !row.isEmpty || closed { row.append(field); rows.append(row) }
         return rows
+    }
+}
+
+public extension VocabEntry {
+    /// Lines of `misheard,correct`, or one term each, with an optional `wrong,correct` header.
+    static func parseCSV(_ csv: String) throws -> [VocabEntry] {
+        try SnippetCSV.parse(csv).compactMap { row in
+            let fields = row.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard fields.first?.lowercased() != "wrong" || fields.count < 2 else { return nil }
+            let correct = fields.count > 1 ? fields.dropFirst().joined(separator: ", ") : fields.first ?? ""
+            guard !correct.isEmpty else { return nil }
+            return VocabEntry(wrong: fields.count > 1 ? fields[0] : "", correct: correct)
+        }
     }
 }

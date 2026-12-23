@@ -20,10 +20,9 @@ public enum DictationState: Equatable, Sendable {
     /// The microphone is live. `awaitingSecondTap` is true for the short window after a
     /// quick tap, while the machine still does not know whether hands-free was intended.
     case recording(requestID: UUID, mode: InputMode, awaitingSecondTap: Bool)
-    /// The wav is being closed on disk. The POST is NOT issued until it is — PLAN.md:
-    /// "audio written to data/recordings/ FIRST, then POST".
+    /// The wav is being closed on disk. The file is NOT sent until it is.
     case finalizing(requestID: UUID)
-    /// The POST is in flight.
+    /// The request is in flight.
     case transcribing(requestID: UUID)
     /// Terminal. Never transitions to a paste. Cleared only by an explicit user action.
     case error(DictationError)
@@ -32,8 +31,7 @@ public enum DictationState: Equatable, Sendable {
 /// Everything the OS shell must do. The machine decides; the shell obeys and reports back.
 public enum DictationEffect: Equatable, Sendable {
     case startRecording(requestID: UUID)
-    /// Arm a timer that will feed `.maxDurationReached` — the honest auto-stop at the
-    /// `max_audio_seconds` cap (240 s in settings).
+    /// Arm a timer that will feed `.maxDurationReached`, the stop at `maxRecordingSeconds`.
     case armMaxDuration(requestID: UUID, deadline: Timestamp)
     /// Arm the tap-tap window; feed `.tapWindowExpired` when it passes.
     case armTapWindow(requestID: UUID, deadline: Timestamp)
@@ -44,13 +42,15 @@ public enum DictationEffect: Equatable, Sendable {
     case submit(requestID: UUID)
     /// Abandon an in-flight POST. Its answer, if it still arrives, is discarded.
     case cancelInFlight(requestID: UUID)
-    /// Delete the wav. Only ever emitted for a success or a deliberate cancel — never for
-    /// an error, because a failed dictation's audio is what makes Retry possible.
+    /// Delete the wav. Emitted for a deliberate cancel, or when the capture holds no speech.
+    /// Any other failure keeps it, because that audio is what makes Retry possible.
     case deleteRecording(requestID: UUID)
-    case paste(requestID: UUID, text: String, polished: Bool)
-    case replaceWithRaw(requestID: UUID, rawText: String, previousLength: Int)
+    case paste(requestID: UUID, text: String)
+    /// Paste Last. Always goes to the app in front, whatever the original dictation was for.
+    case pasteAgain(requestID: UUID, text: String)
+    case replaceWithRaw(requestID: UUID, rawText: String)
     case presentError(DictationError)
-    /// A non-error, user-visible sentence (menu-bar tooltip / notification).
+    /// A short user-visible sentence that is not an error.
     case notify(String)
 }
 
@@ -58,7 +58,8 @@ public enum DictationEvent: Sendable {
     case quickNoteRequested(at: Timestamp)
     case hotkeyDown(at: Timestamp)
     case hotkeyUp(at: Timestamp)
-    case triggerUsedInShortcut
+    /// Another key went down while the dictation key was held.
+    case triggerUsedInShortcut(at: Timestamp)
     case escPressed(at: Timestamp)
     case tapWindowExpired(requestID: UUID, at: Timestamp)
     case maxDurationReached(requestID: UUID, at: Timestamp)
@@ -71,7 +72,6 @@ public enum DictationEvent: Sendable {
     case retryRequested(at: Timestamp)
     case stopRequested(at: Timestamp)
     case pasteLastRequested(at: Timestamp)
-    case clearErrorRequested(at: Timestamp)
     case permissionsChanged(PermissionState, at: Timestamp)
 }
 
@@ -119,8 +119,10 @@ public struct DictationTiming: Sendable, Equatable {
     public var holdThreshold: TimeInterval
     /// After a tap, the second tap must BEGIN within this window to mean "hands-free".
     public var tapWindow: TimeInterval
-    /// `max_audio_seconds` from settings.
     public var maxRecordingSeconds: TimeInterval
+    /// A key pressed this soon after the trigger means a keyboard shortcut such as Fn+arrow.
+    /// Any later and he is dictating, and a stray key must not throw the words away.
+    public static let shortcutWindow: TimeInterval = 1
 
     public init(holdThreshold: TimeInterval = 0.22, tapWindow: TimeInterval = 0.36, maxRecordingSeconds: TimeInterval = 1200) {
         self.holdThreshold = holdThreshold
@@ -136,9 +138,9 @@ public struct DictationTiming: Sendable, Equatable {
 /// Hold vs hands-free, in one paragraph:
 /// the microphone starts on the FIRST key-down either way, so nothing Anthony says is ever
 /// lost while the machine works out which gesture he meant. If he holds the key longer than
-/// `holdThreshold` (250 ms) and releases, that was a hold → stop and submit. If he releases
+/// `holdThreshold` (220 ms) and releases, that was a hold → stop and submit. If he releases
 /// sooner it was a tap, and recording KEEPS RUNNING while the machine waits `tapWindow`
-/// (400 ms) for a second tap. A second tap arriving in that window means hands-free: the
+/// (360 ms) for a second tap. A second tap arriving in that window means hands-free: the
 /// key is released and recording continues until a later single tap stops it. No second tap
 /// means a stray brush of the key, and the recording is silently discarded — deliberately
 /// not submitted, because sending 200 ms of room tone would paste garbage.
@@ -224,8 +226,9 @@ public struct DictationStateMachine: Sendable {
             return effects
         case .hotkeyDown(let now): return hotkeyDown(now)
         case .hotkeyUp(let now): return hotkeyUp(now)
-        case .triggerUsedInShortcut:
-            guard case .recording(_, .hold, _) = state else { return [] }
+        case .triggerUsedInShortcut(let now):
+            guard case .recording(_, .hold, _) = state, let keyDownAt,
+                  now - keyDownAt < DictationTiming.shortcutWindow else { return [] }
             return escape()
         case .escPressed: return escape()
         case .tapWindowExpired(let requestID, _): return tapWindowExpired(requestID)
@@ -237,7 +240,6 @@ public struct DictationStateMachine: Sendable {
         case .retryRequested: return retry()
         case .stopRequested: return stopNow()
         case .pasteLastRequested(let now): return pasteLast(at: now)
-        case .clearErrorRequested: return clearError()
         case .permissionsChanged(let permissions, _):
             self.permissions = permissions
             return []
@@ -291,7 +293,7 @@ public struct DictationStateMachine: Sendable {
             // Deliberately does NOT start a second dictation: the machine tracks one request
             // at a time, and starting another here would make the in-flight answer stale and
             // silently throw away what he just said. Warm ASR makes this window very short.
-            return [.notify("Still finishing the last dictation — one moment.")]
+            return [.notify(Self.busyMessage)]
         }
     }
 
@@ -336,7 +338,7 @@ public struct DictationStateMachine: Sendable {
         let minutes = Int(timing.maxRecordingSeconds / 60)
         return [
             .finalizeRecording(requestID: requestID),
-            .notify("Reached the \(minutes)-minute limit — sending what was recorded.")
+            .notify("Reached the \(minutes)-minute limit. Sending what was recorded.")
         ]
     }
 
@@ -359,8 +361,8 @@ public struct DictationStateMachine: Sendable {
             return []
 
         case .error:
-            // An error is terminal and needs an explicit clear (menu → Dismiss, Retry, or
-            // simply starting the next dictation). Esc is pressed for a hundred other
+            // An error is terminal and needs an explicit action (Retry, or simply starting
+            // the next dictation). Esc is pressed for a hundred other
             // reasons; letting it wipe the one message explaining a failure would hide it.
             return []
         }
@@ -384,8 +386,12 @@ public struct DictationStateMachine: Sendable {
         guard currentRequestID == requestID else { return [] }
         state = .error(error)
         keyDownAt = nil
-        retryableRequestID = nil // there is no usable file to retry
-        return [.deleteRecording(requestID: requestID), .presentError(error)]
+        // The shell marks the failure retryable when the file holds speech. It is never sent
+        // or pasted by itself, because part of what he said may be missing.
+        retryableRequestID = error.retryable ? requestID : nil
+        return error.retryable
+            ? [.presentError(error)]
+            : [.deleteRecording(requestID: requestID), .presentError(error)]
     }
 
     // MARK: - Network
@@ -407,7 +413,7 @@ public struct DictationStateMachine: Sendable {
         retryableRequestID = nil
         backtrackWindow.reset()
         lastDictation = LastDictation(requestID: requestID, text: response.text, rawText: response.rawText, polished: response.polished)
-        return [.paste(requestID: requestID, text: response.text, polished: response.polished)]
+        return [.paste(requestID: requestID, text: response.text)]
     }
 
     private mutating func requestFailed(_ requestID: UUID, _ error: DictationError) -> [DictationEffect] {
@@ -419,6 +425,7 @@ public struct DictationStateMachine: Sendable {
     }
 
     private mutating func retry() -> [DictationEffect] {
+        guard !isBusy else { return [.notify(Self.busyMessage)] }
         guard case .error = state, let requestID = retryableRequestID else {
             return [.notify("There is no saved recording to retry.")]
         }
@@ -445,14 +452,15 @@ public struct DictationStateMachine: Sendable {
             return [.notify("Finish the current dictation first.")]
         }
         if last.polished && last.rawText != last.text && backtrackWindow.recordPaste(requestID: last.requestID, at: now) {
-            return [.replaceWithRaw(requestID: last.requestID, rawText: last.rawText, previousLength: last.text.count)]
+            return [.replaceWithRaw(requestID: last.requestID, rawText: last.rawText)]
         }
-        return [.paste(requestID: last.requestID, text: last.text, polished: last.polished)]
+        return [.pasteAgain(requestID: last.requestID, text: last.text)]
     }
 
-    private mutating func clearError() -> [DictationEffect] {
-        guard case .error = state else { return [] }
-        state = .idle
-        return []
+    /// Paste Last keeps working after a relaunch.
+    public mutating func restoreLast(_ last: LastDictation) {
+        if lastDictation == nil { lastDictation = last }
     }
+
+    private static let busyMessage = "Still finishing the last dictation."
 }

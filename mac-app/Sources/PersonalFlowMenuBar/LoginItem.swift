@@ -4,33 +4,14 @@ import ServiceManagement
 
 /// Start-at-login via `SMAppService`.
 ///
-/// Only works for a real, signed, installed bundle — running from `swift run` reports
-/// `.notFound`, which the menu shows honestly rather than pretending the toggle worked.
+/// Only works for a signed, installed bundle.
 enum LoginItem {
 
     static var isEnabled: Bool {
         SMAppService.mainApp.status == .enabled
     }
 
-    /// Deliberately always true. A greyed-out toggle is a dead end: it tells Anthony
-    /// something is wrong and gives him no way to find out what. The item stays clickable
-    /// and `setEnabled` reports the real reason instead (2026-08-05 — the toggle was grey
-    /// with no explanation and no way forward).
-    static var isAvailable: Bool { true }
-
-    /// The raw status, in words, shown in the menu so this is never a mystery.
-    static var statusText: String {
-        switch SMAppService.mainApp.status {
-        case .enabled: return "on"
-        case .notRegistered: return "off"
-        case .requiresApproval: return "needs your approval"
-        case .notFound: return "macOS can't see this app"
-        @unknown default: return "unknown"
-        }
-    }
-
-    /// - Returns: nil on success, or a plain-language reason to show in the menu.
-    @discardableResult
+    /// - Returns: nil on success, or a plain reason to show.
     static func setEnabled(_ enabled: Bool) -> String? {
         do {
             if enabled {

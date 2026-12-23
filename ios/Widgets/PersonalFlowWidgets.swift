@@ -32,21 +32,20 @@ struct FlowLiveActivityWidget: Widget {
 
                 Spacer()
 
-                Link(destination: URL(string: "personalflow://quick-note")!) {
-                    Image(systemName: "note.text.badge.plus")
-                        .font(.callout.weight(.semibold))
-                        .padding(8)
-                        .background(.white.opacity(0.16), in: Circle())
+                if context.state.phase == "recording" {
+                    RecordingTimer(context: context)
+                        .font(.callout.monospacedDigit())
                         .foregroundStyle(.white)
-                }
 
-                Link(destination: URL(string: "personalflow://stop-flow")!) {
-                    Text("Stop")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.red.opacity(0.85), in: Capsule())
-                        .foregroundStyle(.white)
+                    Link(destination: URL(string: "personalflow://stop-flow")!) {
+                        Text("Stop")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.red.opacity(0.85), in: Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel("Stop and save note")
                 }
             }
             .padding(14)
@@ -70,16 +69,17 @@ struct FlowLiveActivityWidget: Widget {
                         .background(.white.opacity(0.15), in: Capsule())
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack {
-                        Text("Session ends \(context.state.expiresAt, style: .relative)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Link("Quick Note", destination: URL(string: "personalflow://quick-note")!)
-                            .font(.caption.weight(.semibold))
-                        Link("Stop Flow", destination: URL(string: "personalflow://stop-flow")!)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.red)
+                    if context.state.phase == "recording" {
+                        HStack {
+                            RecordingTimer(context: context)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Link("Stop", destination: URL(string: "personalflow://stop-flow")!)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.red)
+                                .accessibilityLabel("Stop and save note")
+                        }
                     }
                 }
             } compactLeading: {
@@ -87,7 +87,7 @@ struct FlowLiveActivityWidget: Widget {
                     .foregroundStyle(context.state.phase == "recording" ? .red : .cyan)
             } compactTrailing: {
                 if context.state.phase == "recording" {
-                    Text(String(format: "%d:%02d", context.state.elapsedSeconds / 60, context.state.elapsedSeconds % 60))
+                    RecordingTimer(context: context)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.red)
                 } else {
@@ -103,12 +103,16 @@ struct FlowLiveActivityWidget: Widget {
     }
 }
 
-struct StartFlowControlIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start Personal Flow"
-    static let openAppWhenRun = true
+/// Counts by itself, so it stays right while the app is in the background.
+private struct RecordingTimer: View {
+    let context: ActivityViewContext<FlowActivityAttributes>
 
-    func perform() async throws -> some IntentResult {
-        .result()
+    var body: some View {
+        let start = context.attributes.startedAt
+        Text(timerInterval: start...max(start, context.state.expiresAt), countsDown: false)
+            .multilineTextAlignment(.trailing)
+            // Without a width this text takes all the space it is offered.
+            .frame(maxWidth: 56, alignment: .trailing)
     }
 }
 
@@ -116,10 +120,10 @@ struct StartFlowControlWidget: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "com.anthony.personalflow.control.start") {
             ControlWidgetButton(action: StartFlowControlIntent()) {
-                Label("Personal Flow", systemImage: "waveform")
+                Label("Quick Note", systemImage: "mic.badge.plus")
             }
         }
-        .displayName("Personal Flow")
-        .description("Start warm voice dictation session.")
+        .displayName("Quick Note")
+        .description("Records a voice note in Personal Flow.")
     }
 }

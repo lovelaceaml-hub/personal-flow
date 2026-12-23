@@ -6,14 +6,15 @@ import PersonalFlowContracts
 import PersonalFlowCore
 
 enum MeetingCaptureError: LocalizedError {
-    case consentRequired, microphonePermission, systemPermission, noDisplay, busy
+    case consentRequired, microphonePermission, systemPermission, noDisplay, busy, unreadableAudio
     var errorDescription: String? {
         switch self {
         case .consentRequired: "Confirm that everyone has agreed before recording."
         case .microphonePermission: "Microphone access is required."
         case .systemPermission: "Enable Screen Recording access in System Settings before capturing system audio."
         case .noDisplay: "No display is available for system audio capture."
-        case .busy: "A meeting capture is already active."
+        case .busy: "A recording is already active."
+        case .unreadableAudio: "Part of this recording cannot be read. Everything else is saved in Meetings."
         }
     }
 }
@@ -30,6 +31,8 @@ final class MeetingCaptureService: ObservableObject {
     @Published private(set) var recoverableRecords: [MeetingRecord] = []
     var canStart: (() -> Bool)?
     var isBusy: Bool { isRecording || transitioning }
+    /// Dictation can start again as soon as the microphone is free, while the transcript is still saving.
+    var holdsMicrophone: Bool { isBusy && !transcribing }
 
     private let archive: MeetingArchive
     private let coordinator: DictationCoordinator
@@ -46,6 +49,7 @@ final class MeetingCaptureService: ObservableObject {
     private var pending: [MeetingAudioChunk] = []
     private var seenChunks: Set<URL> = []
     private var transitioning = false
+    private var transcribing = false
     private var systemRequested = false
 
     init(archive: MeetingArchive, coordinator: DictationCoordinator) {
@@ -151,12 +155,14 @@ final class MeetingCaptureService: ObservableObject {
         isPaused = false
         level = 0
         status = "Saving transcript"
+        transcribing = true
+        defer { transcribing = false }
         await drain()
         do {
             if let currentRecord { try await archive.save(currentRecord) }
         } catch {
             directory = nil
-            status = "Could not save transcript. Recovery files retained."
+            status = "Could not save transcript. The audio is kept."
             refreshRecovery()
             throw error
         }
@@ -197,8 +203,7 @@ final class MeetingCaptureService: ObservableObject {
             let input = MeetingSystemAudio()
             let generation = UUID()
             inputGeneration = generation
-            do {
-                try await input.start(directory: directory, offset: elapsed, onChunk: { [weak self] chunk in
+            try await input.start(directory: directory, offset: elapsed, onChunk: { [weak self] chunk in
                     Self.persistChunk(chunk)
                     Task { @MainActor in
                         guard self?.directory?.standardizedFileURL.path == chunk.url.deletingLastPathComponent().standardizedFileURL.path else { return }
@@ -206,15 +211,14 @@ final class MeetingCaptureService: ObservableObject {
                     }
                 }, onFailure: { [weak self] in
                     Task { @MainActor in
-                        guard self?.inputGeneration == generation else { return }
-                        await self?.pause()
-                        self?.status = "System audio stopped. Partial capture retained."
+                        guard let self, self.inputGeneration == generation, let stopped = self.system else { return }
+                        // His own voice matters more than an all-or-nothing recording.
+                        self.system = nil
+                        self.status = "System audio stopped. Still recording the microphone."
+                        await stopped.stop()
                     }
                 })
-                system = input
-            } catch {
-                throw error
-            }
+            system = input
         }
         do {
             try startMicrophone(in: directory)
@@ -228,35 +232,47 @@ final class MeetingCaptureService: ObservableObject {
 
     private func startMicrophone(in directory: URL) throws {
         let recorder = AudioRecorder()
-        let url = directory.appendingPathComponent("mic-\(UUID().uuidString).wav")
+        let url = Self.microphoneURL(in: directory)
         try recorder.start(requestID: UUID(), url: url)
         microphone = recorder
         segmentURL = url
         segmentStart = elapsed
     }
 
-    @discardableResult
-    private func finishMicrophone() -> Bool {
-        guard let microphone, let url = segmentURL else { return true }
-        let elapsedDuration = max(0, elapsed - segmentStart)
+    /// Whatever was captured is kept, even when the microphone failed partway.
+    private func finishMicrophone() {
+        guard let microphone, let url = segmentURL else { return }
         let result = microphone.stopAndFinalize()
         self.microphone = nil
         segmentURL = nil
-        // Keep any nonempty closed partial WAV, even after a route failure.
-        let size = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.intValue ?? 0
-        guard size > 44 else {
-            try? FileManager.default.removeItem(at: url)
-            return false
+        if case .failure = result { status = "Microphone interrupted. Partial audio kept." }
+        let seconds = (try? result.get())?.seconds ?? WAVRepair.repairedSeconds(url) ?? 0
+        keep(AudioRecorder.Recording(url: url, seconds: seconds))
+    }
+
+    /// Start a new part every 20 seconds without closing the microphone, so no words are lost.
+    private func rotateMicrophone(in directory: URL) throws {
+        guard let microphone else { throw AudioRecorder.RecorderError.notRecording }
+        let next = Self.microphoneURL(in: directory)
+        let finished = try microphone.rotate(to: next)
+        segmentURL = next
+        keep(finished)
+        segmentStart = elapsed
+        guard finished.seconds > 0 else { throw AudioRecorder.RecorderError.emptyRecording }
+    }
+
+    private func keep(_ part: AudioRecorder.Recording) {
+        guard part.seconds > 0 else {
+            try? FileManager.default.removeItem(at: part.url)
+            return
         }
-        let audio = try? AVAudioFile(forReading: url)
-        let duration = audio.map { Double($0.length) / max(1, $0.processingFormat.sampleRate) } ?? elapsedDuration
-        guard duration > 0 else { return false }
-        if case .failure = result { status = "Microphone interrupted. Partial audio retained." }
-        let chunk = MeetingAudioChunk(url: url, source: .microphone, start: segmentStart, duration: duration)
+        let chunk = MeetingAudioChunk(url: part.url, source: .microphone, start: segmentStart, duration: part.seconds)
         Self.persistChunk(chunk)
         enqueue(chunk)
-        if case .failure = result { return false }
-        return true
+    }
+
+    private static func microphoneURL(in directory: URL) -> URL {
+        directory.appendingPathComponent("mic-\(UUID().uuidString).wav")
     }
 
     private func stopInputs() async {
@@ -293,15 +309,10 @@ final class MeetingCaptureService: ObservableObject {
                 self.updateElapsed()
                 self.level = self.microphone?.currentLevel ?? 0
                 if self.elapsed - self.segmentStart >= 20, let directory = self.directory {
-                    guard self.finishMicrophone() else {
-                        await self.pause()
-                        self.status = "Microphone interrupted. Partial audio retained."
-                        return
-                    }
-                    do { try self.startMicrophone(in: directory) }
+                    do { try self.rotateMicrophone(in: directory) }
                     catch {
                         await self.pause()
-                        self.status = "Microphone interrupted. Partial audio retained."
+                        self.status = "Microphone interrupted. Partial audio kept."
                         return
                     }
                 }
@@ -390,13 +401,19 @@ final class MeetingCaptureService: ObservableObject {
     func retryRecovery(id: UUID) async throws {
         guard !transitioning, !isRecording else { throw MeetingCaptureError.busy }
         transitioning = true
-        defer { transitioning = false; refreshRecovery() }
+        transcribing = true
+        defer { transitioning = false; transcribing = false; refreshRecovery() }
         let dir = recoveryRoot.appendingPathComponent(id.uuidString, isDirectory: true)
         let journal = dir.appendingPathComponent("record.json")
         var record = try JSONDecoder().decode(MeetingRecord.self, from: Data(contentsOf: journal))
+        // A part opened just before the app stopped can hold nothing at all.
+        for url in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        where url.pathExtension == "wav" && WAVRepair.repairedSeconds(url) == 0 {
+            try FileManager.default.removeItem(at: url)
+        }
         let scan = try MeetingRecoveryCatalog.scan(directory: dir, startedAt: record.startedAt) { url in
-            let audio = try AVAudioFile(forReading: url)
-            return Double(audio.length) / max(1, audio.processingFormat.sampleRate)
+            guard let seconds = WAVRepair.repairedSeconds(url) else { throw MeetingCaptureError.unreadableAudio }
+            return seconds
         }
         for entry in scan.entries {
             let url = entry.chunk.url
@@ -417,7 +434,7 @@ final class MeetingCaptureService: ObservableObject {
             try? FileManager.default.removeItem(at: url)
         }
         try await archive.save(record)
-        guard scan.unreadable.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        guard scan.unreadable.isEmpty else { throw MeetingCaptureError.unreadableAudio }
         try FileManager.default.removeItem(at: dir)
     }
 

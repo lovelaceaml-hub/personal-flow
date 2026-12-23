@@ -190,7 +190,8 @@ public enum TextPipeline {
             return ShieldedText(text: text, tokens: [])
         }
 
-        let sorted = active.sorted { $0.trigger.count > $1.trigger.count }
+        // Longest first. Two devices can each add the same trigger; the newest one wins.
+        let sorted = active.sorted { ($0.trigger.count, $0.updatedAt) > ($1.trigger.count, $1.updatedAt) }
         var lookup: [String: SnippetEntry] = [:]
         var alternatives: [String] = []
         for snippet in sorted {
@@ -256,11 +257,6 @@ public enum TextPipeline {
         return out as String
     }
 
-    public static func applySnippets(_ text: String, snippets: [SnippetEntry]) -> String {
-        let shielded = shieldSnippets(text, snippets: snippets)
-        return restoreSnippets(shielded.text, tokens: shielded.tokens)
-    }
-
     // MARK: - Newline Commands
 
     public static func applyNewlineCommands(_ text: String) -> String {
@@ -299,10 +295,17 @@ public enum TextPipeline {
         // 1. "scratch that" / "never mind that":
         //    (a) If preceded by sentence punctuation ("Meet at two. Scratch that."), drop the preceding sentence too.
         //    (b) Otherwise only trigger at clause boundary so literal "Please scratch that off the list." stays intact.
-        let scratchStandAlone = #"(?:^|[.!?\n]\s*)[^.!?\n]+[.!?]\s+\b(?:scratch that|never\s*mind that)\b(?=$|[.,;!?\n]|\s+)[.,;!?]*\s*"#
-        let scratchClause = #"(?:^|[.!?\n]\s*)[^.!?\n]*?\b(?:scratch that|never\s*mind that)\b(?=$|[.,;!?\n]|\s+(?:meet|let|actually|make|no|send|call|write|wait|i|we|they|he|she|it|the)\b)[.,;!?]*\s*"#
+        //    A point inside a number ("$3.50") does not end a sentence, and "never mind that it is raining"
+        //    or "scratch that spot" is ordinary speech: the cue must close its own clause.
+        let start = #"(?:^|[.!?](?=\s)\s*|\n\s*)"#
+        let inside = #"(?:[^.!?\n]|\.(?=\d))"#
+        let cue = #"\b(?i:scratch that|never\s*mind that)\b"#
+        let closes = #"(?=\s*$|\s*[.,;!?\n]|\s+[A-Z][a-z]"#
+        let scratchStandAlone = start + inside + #"+[.!?]\s+"# + cue + closes + #")[.,;!?]*\s*"#
+        let scratchClause = start + inside + "*?" + cue + closes
+            + #"|\s+(?:meet|let|actually|make|no|send|call|write|wait)\b)[.,;!?]*\s*"#
         for pat in [scratchStandAlone, scratchClause] {
-            if let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
+            if let rx = try? NSRegularExpression(pattern: pat) {
                 while true {
                     let ns = out as NSString
                     let range = NSRange(location: 0, length: ns.length)
@@ -329,16 +332,11 @@ public enum TextPipeline {
         }
 
         // 3. Explicit unambiguous spoken punctuation
-        let punctPairs: [(String, String)] = [
-            (#"\s*\bquestion\s+mark\b[.,;!?]*"#, "?"),
-            (#"\s*\bexclamation\s+(?:point|mark)\b[.,;!?]*"#, "!"),
-            (#"\s*\bfull\s+stop\b[.,;!?]*"#, "."),
-        ]
-        for (pat, sym) in punctPairs {
-            if let rx = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
-                let ns = out as NSString
-                out = rx.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: sym)
-            }
+        //    A named mark is a command only where a sentence can end, and never as a noun ("the question mark").
+        for (name, sym) in [(#"question\s+mark"#, "?"), (#"exclamation\s+(?:point|mark)"#, "!"), (#"full\s+stop"#, ".")] {
+            let pat = #"(?<!\b(?i:a|an|the|this|that|my|your|one|no|big|another))\s+(?i:"# + name
+                + #")\b(?=\s*$|\s*[.,;!?\n]|\s+[A-Z])[.,;!?]*"#
+            out = out.replacingOccurrences(of: pat, with: NSRegularExpression.escapedTemplate(for: sym), options: .regularExpression)
         }
 
         return out
@@ -354,7 +352,9 @@ public enum TextPipeline {
         guard !SmartFormatting.containsLiteral(base) else { return (base, false) }
         let commands = applySpokenFormattingCommands(base, includeBullets: false)
         let formatted = SmartFormatting.format(commands)
-        return (formatted, formatted != commands || formatted.contains("\n"))
+        // Only real layout is final. A spoken comma must not leave every "um" in a long dictation.
+        let isList = formatted.range(of: #"^(?:- |\d+\. )"#, options: .regularExpression) != nil
+        return (formatted, formatted.contains("\n") || (isList && formatted != commands))
     }
 
     public static func deterministicPass(_ text: String, vocab: [VocabEntry]) -> String {
@@ -568,10 +568,6 @@ public enum TextPipeline {
 
     // MARK: - Output Cleaning
 
-    public static func shouldSkipPolish(_ text: String) -> String? {
-        shouldSkipPolish(text, tone: nil)
-    }
-
     private static let smartCleanIssueRegexes: [NSRegularExpression] = [
         #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#,
         #"\b([a-zA-Z']+)\s+\1\b"#,
@@ -613,7 +609,11 @@ public enum TextPipeline {
             pattern: #"^\s*(here(?:'s| is)(?: the)?[^:\n]{0,40}:|cleaned(?: up)? text:|output:|sure[,!.][^\n]{0,40}:)\s*"#,
             options: [.caseInsensitive]
         )
-        if let metaRegex {
+        // "Here's my address: ..." can be the speaker's own opening.
+        let opening = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
+        let spoken = metaRegex?.firstMatch(in: opening, range: NSRange(location: 0, length: (opening as NSString).length)) != nil
+            || (opening.lowercased().hasPrefix("here") && text.lowercased().hasPrefix("here"))
+        if let metaRegex, !spoken {
             let range = NSRange(location: 0, length: (text as NSString).length)
             text = metaRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -672,26 +672,41 @@ public enum TextPipeline {
         // An explicit correction ("no wait, make that $50") may legitimately change a dollar amount.
         // That is the only relaxation: emails and URLs stay protected whatever the speaker said.
         // "i mean" is ordinary filler, so it is not a correction cue ("I mean $45" must not become $450).
-        let lowerRaw = rawDeterministic.lowercased()
-        let hasSelfCorrection = ["no wait", "no, wait", "make that", "scratch that", "never mind"]
-            .contains { lowerRaw.contains($0) }
-        let rawTokens = Set(extractProtectedTokens(from: rawDeterministic).map { $0.lowercased() })
-        let candidateTokens = Set(extractProtectedTokens(from: candidate).map { $0.lowercased() })
+        let raw = SpokenNumbers.normalize(rawDeterministic)
+        let output = SpokenNumbers.normalize(candidate)
+        let hasSelfCorrection = hasCorrectionCue(rawDeterministic)
+        let rawOrdered = extractProtectedTokens(from: raw).map { $0.lowercased() }
+        let candidateOrdered = extractProtectedTokens(from: output).map { $0.lowercased() }
+        let rawTokens = Set(rawOrdered), candidateTokens = Set(candidateOrdered)
+        let takenBack = SpokenNumbers.takenBack(in: raw)
+        // Read once: "three thirty" may be written 3:30, and "3" may be written three.
+        lazy var rawSpelled = SpokenNumbers.spelled(in: raw)
+        lazy var candidateSpelled = SpokenNumbers.spelled(in: output)
+        let listMarkers = SpokenNumbers.listMarkers(in: output)
 
         // Every protected token the speaker said must survive as a whole token (not a substring:
         // "xa@b.com" does not preserve "a@b.com").
-        for token in rawTokens {
+        for token in rawTokens where !candidateTokens.contains(token) {
             // A correction may drop a number the speaker took back. Emails and URLs are never relaxed.
-            if hasSelfCorrection && isNumericToken(token) { continue }
-            if !candidateTokens.contains(token) {
-                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
-            }
+            if isNumericToken(token), hasSelfCorrection || takenBack.contains(token) || listMarkers.contains(token)
+                || candidateSpelled.contains(SpokenNumbers.core(token)) { continue }
+            return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
         // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in candidateTokens {
-            if !rawTokens.contains(token) {
-                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
+        for token in candidateTokens where !rawTokens.contains(token) {
+            if isNumericToken(token), rawSpelled.contains(SpokenNumbers.core(token)) { continue }
+            return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
+        }
+        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
+        if !hasSelfCorrection {
+            func onceEach(_ tokens: [String], in other: [String]) -> [String] {
+                tokens.filter { token in
+                    isNumericToken(token) && tokens.filter { $0 == token }.count == 1 && other.filter { $0 == token }.count == 1
+                }
+            }
+            if onceEach(rawOrdered, in: candidateOrdered) != onceEach(candidateOrdered, in: rawOrdered) {
+                return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
             }
         }
 
@@ -699,7 +714,7 @@ public enum TextPipeline {
         let rawWords = rawDeterministic.split(whereSeparator: { $0.isWhitespace }).count
         let candidateWords = candidate.split(whereSeparator: { $0.isWhitespace }).count
         if rawWords >= 8 {
-            if Double(candidateWords) < 0.25 * Double(rawWords) {
+            if Double(candidateWords) < (hasSelfCorrection ? 0.25 : 0.4) * Double(rawWords) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "word_ratio_low")
             }
             if !allowExpansion && Double(candidateWords) > 3.0 * Double(rawWords) {
@@ -710,10 +725,16 @@ public enum TextPipeline {
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
     }
 
+    /// "No wait", "make that" and similar: the speaker replaced something they had just said.
+    static func hasCorrectionCue(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        return ["no wait", "no, wait", "make that", "scratch that", "never mind"].contains { lower.contains($0) }
+    }
+
     /// Preset rewrites may reorganize text, but must retain supplied values and addresses.
     static func protectedValuesIntact(source: String, candidate: String) -> Bool {
-        Set(extractProtectedTokens(from: source).map { $0.lowercased() })
-            == Set(extractProtectedTokens(from: candidate).map { $0.lowercased() })
+        Set(extractProtectedTokens(from: SpokenNumbers.normalize(source)).map { $0.lowercased() })
+            == Set(extractProtectedTokens(from: SpokenNumbers.normalize(candidate)).map { $0.lowercased() })
     }
 
     public static func evaluateRewrite(

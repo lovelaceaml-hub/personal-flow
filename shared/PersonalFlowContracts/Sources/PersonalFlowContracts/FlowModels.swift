@@ -142,6 +142,16 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         self.deletedAt = deletedAt
     }
 
+    /// The words in this dictation, without repeats, to pick a misheard one from.
+    public var teachableWords: [String] {
+        var seen: Set<String> = []
+        let edges = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+        return Array("\(rawText) \(deliveredText)".split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: edges) }
+            .filter { $0.count >= 2 && seen.insert($0.lowercased()).inserted }
+            .prefix(20))
+    }
+
     /// Saved audio can be transcribed again after any failure. A dictation the person cancelled has
     /// no error code and is never offered.
     public var canRetry: Bool {
@@ -374,6 +384,15 @@ public struct QuickNote: Codable, Sendable, Identifiable, Equatable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+    }
+
+    /// A deleted note is only a marker for other devices. Its words are gone.
+    func withoutDeletedText() -> QuickNote {
+        guard deletedAt != nil else { return self }
+        var copy = self
+        copy.title = ""
+        copy.body = ""
+        return copy
     }
 }
 

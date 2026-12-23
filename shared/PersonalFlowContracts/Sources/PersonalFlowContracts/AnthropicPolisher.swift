@@ -20,6 +20,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     private let lock = NSLock()
     private var anthropicDisabledUntil: Date?
+    private var groqDisabledUntil: Date?
     private var modelFallbackMap: [String: String] = [:]
 
     init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
@@ -143,6 +144,22 @@ final class AnthropicPolisher: @unchecked Sendable {
         return true
     }
 
+    /// After a failure Groq is passed over briefly, so each dictation does not wait for it to fail again.
+    private var isGroqPaused: Bool {
+        lock.withLock { groqDisabledUntil.map { Date() < $0 } ?? false }
+    }
+
+    private func pauseGroq(after error: Error) {
+        guard let code = (error as? CloudError)?.code else { return }
+        let seconds: TimeInterval
+        switch code {
+        case "unauthorized", "billing": seconds = 900
+        case "rate_limited", "provider_unavailable", "network_unreachable": seconds = 60
+        default: return
+        }
+        lock.withLock { groqDisabledUntil = Date().addingTimeInterval(seconds) }
+    }
+
     private func effectiveAnthropicModel(_ requested: String) -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -171,7 +188,7 @@ final class AnthropicPolisher: @unchecked Sendable {
     private func shouldTripCircuitBreaker(for error: Error) -> Bool {
         guard let cloud = error as? CloudError else { return false }
         // A 400 is about one request, so it never switches Claude off. A bad key or an empty balance does.
-        if cloud.code == "unauthorized" || cloud.httpStatus == 404 { return true }
+        if ["unauthorized", "billing"].contains(cloud.code) || cloud.httpStatus == 404 { return true }
         let lower = cloud.message.lowercased()
         return lower.contains("credit") || lower.contains("billing") || lower.contains("balance") || lower.contains("invalid x-api-key") || lower.contains("authentication")
     }
@@ -192,7 +209,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Groq Turbo (when enabled) runs first for fast LPU polish latency without reasoning overhead.
-        if !grq.isEmpty {
+        // A pause only matters when another service can answer instead.
+        if !grq.isEmpty && !(isGroqPaused && !(ant.isEmpty && oai.isEmpty)) {
             let groqModel = effectiveAnthropicModel("qwen/qwen3.8-27b")
             let effort = (groqModel == "qwen/qwen3.8-27b") ? "none" : "low"
             do {
@@ -227,11 +245,13 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 }
                 try Task.checkCancellation()
+                pauseGroq(after: error)
+                if ant.isEmpty && oai.isEmpty { throw error }
                 // Fall through to Anthropic / OpenAI on Groq error.
             }
         }
 
-        if !ant.isEmpty && !isAnthropicCircuitOpen {
+        if !ant.isEmpty && !(isAnthropicCircuitOpen && !oai.isEmpty) {
             let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
                 return try await callAnthropic(

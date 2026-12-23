@@ -4,8 +4,7 @@ import PersonalFlowCore
 
 /// The two grants Personal Flow cannot work without, and the exact panes that fix them.
 ///
-/// PLAN.md guardrail: "explicit missing-permission menu state". Guessing is not allowed —
-/// the app asks the system every couple of seconds and says plainly which one is missing.
+/// Guessing is not allowed: the app asks the system every couple of seconds and says plainly which one is missing.
 enum Permissions {
 
     static func microphoneGranted() -> Bool {
@@ -26,8 +25,6 @@ enum Permissions {
     /// TCC record is written, and the app is therefore absent from the System Settings
     /// list, so there is nothing to switch on. Activating makes the prompt reliable.
     /// `@MainActor` because it activates the app, and AppKit activation is main-actor work.
-    /// Phase 0B's hardware crash came from exactly this kind of isolation being left
-    /// implicit — see docs/HANDOFF.md.
     @MainActor
     static func requestMicrophone(_ completion: @escaping @Sendable (Bool) -> Void) {
         NSApp.activate(ignoringOtherApps: true)

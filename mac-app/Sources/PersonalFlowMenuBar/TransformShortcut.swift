@@ -12,14 +12,8 @@ struct TransformFocus {
     static func current() -> TransformFocus? {
         guard !IsSecureEventInputEnabled(),
               let app = NSWorkspace.shared.frontmostApplication,
-              let bundle = app.bundleIdentifier else { return nil }
-        let system = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(system, 0.5)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return TransformFocus(pid: app.processIdentifier, bundleID: bundle,
-                              element: unsafeDowncast(value as AnyObject, to: AXUIElement.self))
+              let bundle = app.bundleIdentifier, let element = AXFocus.current() else { return nil }
+        return TransformFocus(pid: app.processIdentifier, bundleID: bundle, element: element)
     }
 
     func matchesCurrent() -> Bool {
@@ -34,8 +28,6 @@ final class TransformShortcut {
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     var onInvoke: (() -> Void)?
-
-    var isRegistered: Bool { hotKey != nil }
 
     /// Register the new chord before releasing the old one. A rejected registration
     /// leaves the previous shortcut intact.

@@ -10,7 +10,8 @@ struct WritingHubView: View {
     @State private var appID: String?
     @State private var appName = "All apps"
     @State private var inherits = false
-    @State private var toneID = "work"
+    @State private var toneID = ""
+    @State private var deleting: TransformSpec?
     @State private var editing: TransformSpec?
     @State private var name = ""
     @State private var instruction = ""
@@ -66,9 +67,14 @@ struct WritingHubView: View {
                                 get: { toneID },
                                 set: { value in
                                     toneID = value
-                                    model.saveAppMapping(bundleID: appID, appName: appName, toneID: value)
+                                    if !value.isEmpty {
+                                        model.saveAppMapping(bundleID: appID, appName: appName, toneID: value)
+                                    } else if let mapping = model.appMappings.first(where: { $0.bundleID == appID }) {
+                                        model.deleteAppMapping(mapping)
+                                    }
                                 }
                             )) {
+                                Text("Default").tag("")
                                 ForEach(model.tones) { tone in Text(tone.name).tag(tone.id) }
                             }
                         }
@@ -79,7 +85,6 @@ struct WritingHubView: View {
                         }
                     }
                     .padding(8)
-                    .disabled(false)
                 } label: {
                     Text("Writing cleanup").font(.headline)
                 }
@@ -107,6 +112,8 @@ struct WritingHubView: View {
                                 }
                                 Spacer()
                                 Button("Edit") { beginEdit(spec) }
+                                Button(role: .destructive) { deleting = spec } label: { Image(systemName: "trash") }
+                                    .accessibilityLabel("Delete \(spec.name)")
                             }
                         }
                         HStack {
@@ -131,6 +138,11 @@ struct WritingHubView: View {
             .frame(maxWidth: .infinity)
         }
         .onAppear { load() }
+        .confirmationDialog("Delete this transform?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), presenting: deleting) { spec in
+            Button("Delete \(spec.name)", role: .destructive) { model.deleteTransform(spec) }
+        }
         .sheet(item: $editing) { spec in
             VStack(alignment: .leading, spacing: 12) {
                 Text("Edit transform").font(.title2.bold())
@@ -161,7 +173,7 @@ struct WritingHubView: View {
     private func load() {
         profile = db.resolveWritingProfile(forBundleID: appID)
         inherits = appID.map { db.writingProfileOverride(forBundleID: $0) == nil } ?? false
-        toneID = model.appMappings.first(where: { $0.bundleID == appID })?.toneID ?? model.tones.first?.id ?? "work"
+        toneID = model.appMappings.first(where: { $0.bundleID == appID })?.toneID ?? ""
     }
 
     private func chooseApp() {

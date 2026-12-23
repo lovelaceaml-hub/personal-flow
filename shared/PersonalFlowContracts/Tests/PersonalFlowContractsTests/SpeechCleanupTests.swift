@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+@testable import PersonalFlowContracts
+
+/// Ordinary sentences that cleanup used to damage, or correct cleanup that a guard used to throw away.
+@Suite("Speech cleanup")
+struct SpeechCleanupTests {
+    private func accepts(_ said: String, _ polished: String) -> Bool {
+        TextPipeline.protectedWritingLiteralsIntact(source: said, candidate: polished)
+            && !TextPipeline.evaluateSemanticInvariant(rawDeterministic: said, polishedCandidate: polished).triggered
+    }
+
+    @Test("Correct polish is delivered", arguments: [
+        ("meet on tuesday no wait make that wednesday for lunch", "Meet on Wednesday for lunch."),
+        ("I don't don't think so", "I don't think so."),
+        ("maybe we should go", "Maybe we should go."),
+        ("no that's fine", "No, that's fine."),
+        ("I don't think so", "I don’t think so."),
+        ("I do not think so", "I don't think so."),
+        ("open my iphone", "Open my iPhone."),
+        ("meet at 5 p.m. today", "Meet at 5 PM today."),
+        ("meet at 5pm", "Meet at 5 PM."),
+        ("he said hello", "He said \"hello.\""),
+        ("let's meet at 3, sorry, at 4 tomorrow afternoon", "Let's meet at 4 tomorrow afternoon."),
+        ("we need 3 things 1 the projector 2 the cables 3 the schedule",
+         "We need 3 things:\n1. The projector\n2. The cables\n3. The schedule"),
+        ("the call is at three thirty", "The call is at 3:30."),
+        ("we sold twenty five tickets", "We sold 25 tickets."),
+        ("I have 3 dogs", "I have three dogs."),
+        ("it costs 45 dollars and 10 percent tax", "It costs $45 and 10% tax."),
+        ("take 15 mg twice", "Take 15mg twice."),
+    ])
+    func goodPolish(_ said: String, _ polished: String) { #expect(accepts(said, polished)) }
+
+    @Test("A change of meaning is still rejected", arguments: [
+        ("do not send it to the client", "Send it to the client."),
+        ("I didn't agree to that", "I did agree to that."),
+        ("maybe we should go", "We should go."),
+        ("send 5 to Al and 9 to Bo", "Send 9 to Al and 5 to Bo."),
+        ("take 15 mg twice", "Take 50 mg twice."),
+        ("take 15 mg twice", "Take 15 mcg twice."),
+        ("I mean $45 for the ticket", "$450 for the ticket."),
+        ("meet at 3, sorry, at 4", "Meet at 5."),
+        ("sorry I am late with the 5 boxes", "Sorry I am late with the boxes."),
+        ("run --dry-run on buildCache", "Run --dry-run on buildcache."),
+        ("we talked about the budget and the hiring plan and the office move and the holiday party", "We talked about things."),
+    ])
+    func badPolish(_ said: String, _ polished: String) { #expect(!accepts(said, polished)) }
+
+    @Test("Ordinary words are not commands", arguments: [
+        "The dog sat by me. Scratch that spot behind his ears.",
+        "We can go tomorrow. Never mind that it is raining.",
+        "I told him to never mind that the food was cold",
+        "There is a question mark over the budget",
+        "The train came to a full stop.",
+        "Remove the exclamation point.",
+        "We are in a trial period.",
+        "He had colon surgery",
+        "Use comma separated values",
+        "We launched our new line today",
+        "Click each checkbox to continue",
+        "Add another bullet point about cost",
+        "First, thank you. I'll be back in a second, okay?",
+    ])
+    func proseSurvives(_ text: String) {
+        #expect(TextPipeline.formattedPass(text, vocab: [], smart: true).text == text)
+    }
+
+    @Test("Spoken commands still work", arguments: [
+        ("Pay $3.50 to Sam, scratch that, pay him four dollars", "pay him four dollars"),
+        ("Please select the red one new line then stop", "Please select the red one\nthen stop"),
+        ("Are you coming question mark I hope so", "Are you coming? I hope so"),
+        ("That is great exclamation point", "That is great!"),
+        ("Send it tomorrow period", "Send it tomorrow."),
+        ("I told her comma then we left", "I told her, then we left"),
+        ("Bring eggs comma milk and bread", "Bring eggs, milk and bread"),
+    ])
+    func commandsWork(_ said: String, _ expected: String) {
+        #expect(TextPipeline.formattedPass(said, vocab: [], smart: true).text == expected)
+    }
+
+    @Test("Spoken punctuation alone does not turn polish off")
+    func inlinePunctuationStillPolishes() {
+        #expect(!TextPipeline.formattedPass("um bring eggs comma milk and bread", vocab: [], smart: true).structured)
+        #expect(TextPipeline.formattedPass("Bullet point buy milk", vocab: [], smart: true).structured)
+    }
+
+    @Test("The speaker's own opening is kept, the model's is removed")
+    func openings() {
+        #expect(TextPipeline.cleanDictationOutput("Here's my address: 12 Main St", fallback: "here's my address 12 main st")
+                == "Here's my address: 12 Main St")
+        #expect(TextPipeline.cleanDictationOutput("Here is the cleaned text: Call Bob.", fallback: "um call bob") == "Call Bob.")
+    }
+
+    @Test func numberWords() {
+        #expect(SpokenNumbers.spelled(in: "one hundred and five people at ten oh five") == ["105", "10:05"])
+        #expect(SpokenNumbers.spelled(in: "two thousand twenty six") == ["2026"])
+        #expect(SpokenNumbers.spelled(in: "one two three").isEmpty)
+    }
+}

@@ -40,42 +40,117 @@ final class OpenAITranscriber: Sendable {
         self.transport = transport
     }
 
-    func transcribeWithConfig(
-        audioURL: URL,
-        config: CloudConfig,
-        contextHint: String = ""
-    ) async throws -> TranscriptionResult {
+    /// Sends the saved file to each configured service in turn until one answers.
+    /// No prompt is sent: a prompted transcriber can write the prompt back as speech.
+    func transcribeWithConfig(audioURL: URL, config: CloudConfig) async throws -> TranscriptionResult {
+        var attempts: [() async throws -> TranscriptionResult] = []
         if config.hasGroqKey && config.groqTurboEnabled {
-            do {
-                return try await transcribe(
-                    audioURL: audioURL,
-                    apiKey: config.groqKey,
-                    model: "whisper-large-v3-turbo",
-                    contextHint: contextHint,
-                    endpoint: groqEndpointURL,
-                    providerName: "Groq"
-                )
-            } catch {
-                try Task.checkCancellation()
-                guard config.hasASRKey, !(error is CancellationError),
-                      (error as? CloudError)?.code != "no_speech" else { throw error }
-                // Recover with the OpenAI file endpoint when Groq cannot finish.
+            attempts.append {
+                try await self.transcribe(audioURL: audioURL, apiKey: config.groqKey, model: "whisper-large-v3-turbo",
+                                          endpoint: self.groqEndpointURL, providerName: "Groq")
             }
         }
+        if config.hasASRKey || !config.hasDeepgramKey && attempts.isEmpty {
+            attempts.append {
+                try await self.transcribe(audioURL: audioURL, apiKey: config.openAIKey, model: config.openAIFileASRModel)
+            }
+        }
+        if config.hasDeepgramKey {
+            attempts.append { try await self.transcribeWithDeepgram(audioURL: audioURL, apiKey: config.deepgramKey) }
+        }
 
-        return try await transcribe(
-            audioURL: audioURL,
-            apiKey: config.openAIKey,
-            model: config.openAIFileASRModel,
-            contextHint: contextHint
-        )
+        var failure: CloudError?
+        for attempt in attempts {
+            do {
+                return try await attempt()
+            } catch let error as CloudError {
+                // The file itself is the problem, so another service would say the same.
+                if ["no_speech", "audio_invalid"].contains(error.code) { throw error }
+                // Report the failure that a later retry could still get past.
+                if failure == nil || (failure?.retryable == false && error.retryable) { failure = error }
+            }
+        }
+        throw failure ?? CloudError(code: "unauthorized", message: "No speech service is set up in Settings.", retryable: false)
+    }
+
+    private func transcribeWithDeepgram(audioURL: URL, apiKey: String) async throws -> TranscriptionResult {
+        let audio = try readAudio(audioURL)
+        var components = URLComponents(string: "https://api.deepgram.com/v1/listen")!
+        components.queryItems = [
+            URLQueryItem(name: "model", value: "nova-3"),
+            URLQueryItem(name: "smart_format", value: "true"),
+            URLQueryItem(name: "punctuate", value: "true"),
+            URLQueryItem(name: "mip_opt_out", value: "true"),
+        ]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("Token \(apiKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
+        request.setValue(MultipartFormData.mimeType(for: audioURL.lastPathComponent), forHTTPHeaderField: "Content-Type")
+        request.httpBody = audio
+        let (response, elapsed) = try await send(request, providerName: "Deepgram")
+        struct Resp: Decodable {
+            struct Results: Decodable { let channels: [Channel] }
+            struct Channel: Decodable { let alternatives: [Alternative] }
+            struct Alternative: Decodable { let transcript: String; let confidence: Double? }
+            let results: Results
+        }
+        guard let decoded = try? JSONDecoder().decode(Resp.self, from: response.data),
+              let best = decoded.results.channels.first?.alternatives.first else {
+            throw Self.unexpected("Deepgram", response)
+        }
+        return try Self.result(best.transcript, model: "nova-3", elapsed: elapsed, confidence: best.confidence)
+    }
+
+    private func readAudio(_ url: URL) throws -> Data {
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch {
+            throw CloudError(code: "audio_invalid", message: "Could not read audio file: \(error.localizedDescription)", retryable: false)
+        }
+        guard !data.isEmpty else {
+            throw CloudError(code: "audio_invalid", message: "Recording was empty.", retryable: false)
+        }
+        return data
+    }
+
+    private func send(_ request: URLRequest, providerName: String) async throws -> (HTTPResponse, Int) {
+        let started = Date()
+        let response: HTTPResponse
+        do {
+            response = try await transport.send(request)
+            try Task.checkCancellation()
+        } catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
+            throw CloudError(
+                code: "network_unreachable",
+                message: "Could not reach \(providerName) (\(error.localizedDescription)). Recording saved for retry.",
+                retryable: true
+            )
+        }
+        guard (200..<300).contains(response.statusCode) else {
+            throw mapHTTPError(status: response.statusCode, data: response.data, provider: providerName)
+        }
+        return (response, max(1, Int(Date().timeIntervalSince(started) * 1000)))
+    }
+
+    private static func unexpected(_ provider: String, _ response: HTTPResponse) -> CloudError {
+        CloudError(code: "invalid_response", message: "Unexpected response from \(provider) transcription.",
+                   retryable: true, httpStatus: response.statusCode)
+    }
+
+    private static func result(_ text: String, model: String, elapsed: Int, confidence: Double? = nil) throws -> TranscriptionResult {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false)
+        }
+        return TranscriptionResult(text: text, model: model, durationMS: elapsed, confidence: confidence)
     }
 
     func transcribe(
         audioURL: URL,
         apiKey: String,
         model: String,
-        contextHint: String = "",
         endpoint: URL? = nil,
         providerName: String = "OpenAI"
     ) async throws -> TranscriptionResult {
@@ -85,16 +160,7 @@ final class OpenAITranscriber: Sendable {
             throw CloudError(code: "unauthorized", message: "\(providerName) API key is not configured in Settings.", retryable: false)
         }
 
-        let audioData: Data
-        do {
-            audioData = try Data(contentsOf: audioURL)
-        } catch {
-            throw CloudError(code: "audio_invalid", message: "Could not read audio file: \(error.localizedDescription)", retryable: false)
-        }
-        guard !audioData.isEmpty else {
-            throw CloudError(code: "audio_invalid", message: "Recording was empty.", retryable: false)
-        }
-
+        let audioData = try readAudio(audioURL)
         var form = MultipartFormData()
         let filename = audioURL.lastPathComponent.isEmpty ? "recording.wav" : audioURL.lastPathComponent
         form.addFile(
@@ -111,10 +177,6 @@ final class OpenAITranscriber: Sendable {
             form.addField(name: "response_format", value: "json")
         }
 
-        if !contextHint.isEmpty {
-            form.addField(name: "prompt", value: "Context: " + String(contextHint.prefix(350)))
-        }
-
         var request = URLRequest(url: endpoint ?? endpointURL)
         request.httpMethod = "POST"
         request.timeoutInterval = 90
@@ -122,38 +184,13 @@ final class OpenAITranscriber: Sendable {
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = form.encoded()
 
-        let started = Date()
-        let response: HTTPResponse
-        do {
-            response = try await transport.send(request)
-            try Task.checkCancellation()
-        } catch {
-            try Task.checkCancellation()
-            if error is CancellationError { throw error }
-            throw CloudError(
-                code: "network_unreachable",
-                message: "Could not reach \(providerName) (\(error.localizedDescription)). Recording saved for retry.",
-                retryable: true
-            )
-        }
-
-        let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
-        guard (200..<300).contains(response.statusCode) else {
-            throw mapHTTPError(status: response.statusCode, data: response.data, provider: providerName)
-        }
-
+        let (response, elapsed) = try await send(request, providerName: providerName)
         struct Resp: Decodable { let text: String }
         guard let decoded = try? JSONDecoder().decode(Resp.self, from: response.data) else {
-            throw CloudError(code: "invalid_response", message: "Unexpected response from \(providerName) transcription.", retryable: true, httpStatus: response.statusCode)
+            throw Self.unexpected(providerName, response)
         }
-
-        let text = decoded.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
-            throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false, httpStatus: response.statusCode)
-        }
-        return TranscriptionResult(text: text, model: model, durationMS: elapsed)
+        return try Self.result(decoded.text, model: model, elapsed: elapsed)
     }
-
 }
 
 func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {
@@ -167,6 +204,12 @@ func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {
     switch status {
     case 401, 403:
         return CloudError(code: "unauthorized", message: "\(provider) rejected the API key\(suffix)", retryable: false, httpStatus: status)
+    case 402:
+        return CloudError(code: "billing", message: "\(provider) needs a payment or more credit\(suffix)", retryable: false, httpStatus: status)
+    case 408:
+        return CloudError(code: "provider_unavailable", message: "\(provider) took too long\(suffix)", retryable: true, httpStatus: status)
+    case 413:
+        return CloudError(code: "too_large", message: "This is too long for \(provider)\(suffix)", retryable: false, httpStatus: status)
     case 429:
         return CloudError(code: "rate_limited", message: "\(provider) rate limit reached\(suffix)", retryable: true, httpStatus: status)
     case 400...499:

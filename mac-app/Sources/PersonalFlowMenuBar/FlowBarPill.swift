@@ -8,7 +8,7 @@ final class FlowPillModel {
     enum Mode: Equatable {
         case hidden
         case recording(isHandsFree: Bool, appLabel: String, toneName: String, micName: String, elapsedSeconds: Int, maxSeconds: Int)
-        case commandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int)
+        case commandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int, maxSeconds: Int, trouble: String?)
         case processing(stage: String)
         case toast(message: String, actionTitle: String?, isError: Bool)
     }
@@ -111,7 +111,7 @@ private struct FlowPillView: View {
                     .buttonStyle(.plain)
                     .help("Cancel (Esc)")
 
-                case .commandRecording(let appLabel, let selectionPreview, let elapsed):
+                case .commandRecording(let appLabel, let selectionPreview, let elapsed, let maxSec, let trouble):
                     Image(systemName: "wand.and.stars")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.cyan)
@@ -120,8 +120,8 @@ private struct FlowPillView: View {
                         Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
-                        if !selectionPreview.isEmpty {
-                            Text("“\(selectionPreview)”")
+                        if let detail = trouble ?? (selectionPreview.isEmpty ? nil : "“\(selectionPreview)”") {
+                            Text(detail)
                                 .font(.system(size: 10))
                                 .foregroundStyle(.white.opacity(0.6))
                                 .lineLimit(1)
@@ -131,7 +131,7 @@ private struct FlowPillView: View {
 
                     WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: .cyan)
 
-                    Text(formatTime(elapsed, maxSeconds: 300))
+                    Text(formatTime(elapsed, maxSeconds: maxSec))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.75))
 
@@ -177,7 +177,9 @@ private struct FlowPillView: View {
                     Text(message)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.white)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 420, alignment: .leading)
                     if let actionTitle {
                         Button(actionTitle) {
                             model.onToastAction?()
@@ -306,10 +308,7 @@ final class FlowBarPill {
 
     func updateLiveTranscript(_ text: String) {
         model.liveTranscript = text
-        if let panel, panel.isVisible {
-            panel.layoutIfNeeded()
-            positionBottomCenter(panel)
-        }
+        if let panel, panel.isVisible { resize(panel) }
     }
 
     func showRecording(
@@ -321,7 +320,6 @@ final class FlowBarPill {
         maxSeconds: Int
     ) {
         hideWork?.cancel()
-        let wasHidden = (model.mode == .hidden)
         model.mode = .recording(
             isHandsFree: isHandsFree,
             appLabel: appLabel,
@@ -330,22 +328,19 @@ final class FlowBarPill {
             elapsedSeconds: elapsedSeconds,
             maxSeconds: maxSeconds
         )
-        if wasHidden || panel?.isVisible != true {
-            presentPanel()
-        }
+        presentPanel()
     }
 
-    func showCommandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int) {
+    func showCommandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int, maxSeconds: Int, trouble: String?) {
         hideWork?.cancel()
-        let wasHidden = (model.mode == .hidden)
         model.mode = .commandRecording(
             appLabel: appLabel,
             selectionPreview: selectionPreview,
-            elapsedSeconds: elapsedSeconds
+            elapsedSeconds: elapsedSeconds,
+            maxSeconds: maxSeconds,
+            trouble: trouble
         )
-        if wasHidden || panel?.isVisible != true {
-            presentPanel()
-        }
+        presentPanel()
     }
 
     func showProcessing(_ stage: String) {
@@ -354,8 +349,27 @@ final class FlowBarPill {
         presentPanel()
     }
 
+    /// A short remark that must not hide what is happening. A live recording keeps the pill; work
+    /// in progress comes back after the remark.
+    func showNotice(_ message: String) {
+        switch model.mode {
+        case .recording, .commandRecording:
+            return
+        case .processing(let stage):
+            showToast(message, isError: true, duration: 1.6)
+            hideWork = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(1.6))
+                guard !Task.isCancelled else { return }
+                self?.showProcessing(stage)
+            }
+        case .hidden, .toast:
+            showToast(message, isError: true, duration: 3)
+        }
+    }
+
     func showToast(_ message: String, actionTitle: String? = nil, isError: Bool = false, duration: TimeInterval = 2.4, onAction: (() -> Void)? = nil) {
         hideWork?.cancel()
+        model.liveTranscript = ""
         model.onToastAction = onAction
         model.mode = .toast(message: message, actionTitle: actionTitle, isError: isError)
         presentPanel()
@@ -379,8 +393,7 @@ final class FlowBarPill {
 
     private func presentPanel() {
         let p = ensurePanel()
-        p.layoutIfNeeded()
-        positionBottomCenter(p)
+        if p.isVisible { resize(p) } else { positionBottomCenter(p) }
         p.orderFrontRegardless()
     }
 
@@ -407,10 +420,21 @@ final class FlowBarPill {
         return p
     }
 
+    /// Grow or shrink around the bottom center, staying wherever he has dragged it.
+    private func resize(_ panel: NSPanel) {
+        panel.layoutIfNeeded()
+        let size = panel.contentView?.fittingSize ?? panel.frame.size
+        let old = panel.frame
+        guard size != old.size else { return }
+        panel.setFrame(NSRect(x: old.midX - size.width / 2, y: old.minY, width: size.width, height: size.height),
+                       display: true)
+    }
+
     private func positionBottomCenter(_ panel: NSPanel) {
         let mouseLoc = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouseLoc) } ?? NSScreen.main ?? NSScreen.screens.first
         guard let visible = screen?.visibleFrame else { return }
+        panel.layoutIfNeeded()
         let size = panel.contentView?.fittingSize ?? NSSize(width: 380, height: 60)
         panel.setContentSize(size)
         let x = visible.midX - size.width / 2

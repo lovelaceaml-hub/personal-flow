@@ -72,7 +72,23 @@ enum WebMicScripts {
     /// The page: getUserMedia -> AudioWorkletNode -> base64 chunks to native.
     static var page: String {
         pageTemplate.replacingOccurrences(of: "__WORKLET__", with: jsStringLiteral(worklet))
+            .replacingOccurrences(of: "__TEST_TONE__", with: testTone)
     }
+
+    /// Simulator tests record a synthetic tone instead of the microphone. Not in release builds.
+    #if DEBUG
+    private static let testTone = """
+        if (synthHz) {
+          s.sctx = new (window.AudioContext||window.webkitAudioContext)();
+          const osc = s.sctx.createOscillator(); osc.frequency.value = synthHz;
+          const g = s.sctx.createGain(); g.gain.value = 0.5;
+          const dest = s.sctx.createMediaStreamDestination(); osc.connect(g); g.connect(dest); osc.start();
+          s.stream = dest.stream;
+        } else
+        """
+    #else
+    private static let testTone = ""
+    #endif
 
     private static let pageTemplate = #"""
 <!doctype html><html><body><script>
@@ -118,14 +134,7 @@ enum WebMicScripts {
       const s = { gen: gen, stream: null, ctx: null, src: null, node: null, sctx: null };
       const stale = () => curGen !== gen;
       try {
-        if (synthHz) {
-          // TEST ONLY: a synthetic tone instead of the microphone (simulator tests).
-          s.sctx = new (window.AudioContext||window.webkitAudioContext)();
-          const osc = s.sctx.createOscillator(); osc.frequency.value = synthHz;
-          const g = s.sctx.createGain(); g.gain.value = 0.5;
-          const dest = s.sctx.createMediaStreamDestination(); osc.connect(g); g.connect(dest); osc.start();
-          s.stream = dest.stream;
-        } else {
+        __TEST_TONE__ {
           s.stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:true, channelCount:1}});
         }
         if (stale()) { teardown(s); return; }

@@ -103,7 +103,7 @@ struct EmojiSuggestions: Sendable {
     /// Recheck the original field, cursor, exact suffix and offered glyph before any deletion.
     func replacement(_ glyph: String, from original: KeyboardDocument, at current: KeyboardDocument,
                      beforeCursor: String?) -> Replacement? {
-        guard original.matches(current), let match = match(in: current),
+        guard original.sameInsertionPoint(as: current), let match = match(in: current),
               match.ids.prefix(3).contains(where: { entries[$0].id == glyph || entries[$0].variants.contains(glyph) }),
               let beforeCursor, beforeCursor.hasSuffix(match.trigger) else { return nil }
         // The document snapshot is bounded. A longer host context can reveal a cut-off word.

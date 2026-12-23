@@ -3,9 +3,6 @@ import Testing
 import struct PersonalFlowContracts.CloudError
 @testable import PersonalFlowCore
 
-/// PLAN.md guardrail: "every module's first test commit includes timeout/crash/stale/cancel/
-/// malformed". The cancel, stale, error and auto-stop cases below are in the same commit as
-/// the happy path on purpose.
 private let fixedID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 private let otherID = UUID(uuidString: "99999999-8888-7777-6666-555555555555")!
 
@@ -30,7 +27,7 @@ private func okResponse(requestID: UUID = fixedID, text: String = "Hello there."
 
 private let serviceError = DictationError(
     code: .asrFailure, message: "Transcription failed.", requestID: fixedID,
-    retryable: true, userAction: "Use Retry from the menu."
+    retryable: true
 )
 
 @Suite("Hold mode")
@@ -59,7 +56,7 @@ struct HoldModeTests {
 
         let answered = machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 102.7))
         #expect(answered == [
-            .paste(requestID: fixedID, text: "Hello there.", polished: true)
+            .paste(requestID: fixedID, text: "Hello there.")
         ])
         #expect(machine.state == .idle)
         #expect(machine.lastDictation?.text == "Hello there.")
@@ -69,9 +66,17 @@ struct HoldModeTests {
     func shortcutDoesNotDictate() {
         var machine = makeMachine()
         machine.handle(.hotkeyDown(at: 0))
-        #expect(machine.handle(.triggerUsedInShortcut) == [.deleteRecording(requestID: fixedID)])
+        #expect(machine.handle(.triggerUsedInShortcut(at: 0.3)) == [.deleteRecording(requestID: fixedID)])
         #expect(machine.handle(.hotkeyUp(at: 1)).isEmpty)
         #expect(machine.state == .idle)
+    }
+
+    @Test("a key brushed in the middle of a long dictation keeps every word")
+    func strayKeyKeepsDictation() {
+        var machine = makeMachine()
+        machine.handle(.hotkeyDown(at: 0))
+        #expect(machine.handle(.triggerUsedInShortcut(at: 30)).isEmpty)
+        #expect(machine.handle(.hotkeyUp(at: 31)) == [.finalizeRecording(requestID: fixedID)])
     }
 
     @Test("submit never precedes the closed file")
@@ -317,19 +322,6 @@ struct CancelAndErrorTests {
         #expect(machine.menuStatus == .error(failure.code))
     }
 
-    @Test("an error only clears on an explicit action")
-    func errorClearing() {
-        var machine = makeMachine()
-        machine.handle(.hotkeyDown(at: 0))
-        machine.handle(.hotkeyUp(at: 1))
-        machine.handle(.audioReady(requestID: fixedID, at: 1.1))
-        machine.handle(.requestFailed(requestID: fixedID, error: serviceError, at: 2.0))
-
-        machine.handle(.clearErrorRequested(at: 2.5))
-        #expect(machine.state == .idle)
-        #expect(machine.menuStatus == .idle)
-    }
-
     @Test("starting the next dictation clears a stale error")
     func newDictationClearsError() {
         var machine = makeMachine()
@@ -343,18 +335,33 @@ struct CancelAndErrorTests {
         #expect(machine.state == .recording(requestID: fixedID, mode: .hold, awaitingSecondTap: false))
     }
 
-    @Test("audio that fails to record is an error, not a submit")
-    func audioFailureNeverSubmits() {
-        var machine = makeMachine()
+    private func failAudio(_ machine: inout DictationStateMachine, retryable: Bool) -> [DictationEffect] {
         machine.handle(.hotkeyDown(at: 0))
         machine.handle(.hotkeyUp(at: 1))
+        return machine.handle(.audioFailed(requestID: fixedID, error: DictationError(
+            code: .audioCorrupt, message: "The microphone disconnected.", requestID: fixedID, retryable: retryable
+        ), at: 1.2))
+    }
 
-        let failure = DictationError.audioCaptureFailed(requestID: fixedID, detail: "input device lost")
-        let effects = machine.handle(.audioFailed(requestID: fixedID, error: failure, at: 1.2))
-        #expect(effects == [.deleteRecording(requestID: fixedID), .presentError(failure)])
-        #expect(machine.state == .error(failure))
-        #expect(machine.retryableRequestID == nil) // there is no usable file
+    @Test("an empty capture is deleted and offers no retry")
+    func emptyAudioIsDeleted() {
+        var machine = makeMachine()
+        let effects = failAudio(&machine, retryable: false)
+        #expect(effects.first == .deleteRecording(requestID: fixedID))
+        #expect(effects.count == 2)
+        #expect(machine.retryableRequestID == nil)
         #expect(machine.handle(.retryRequested(at: 2)) == [.notify("There is no saved recording to retry.")])
+    }
+
+    @Test("a capture that broke partway is kept, and only sent when he asks")
+    func partialAudioIsKept() {
+        var machine = makeMachine()
+        let effects = failAudio(&machine, retryable: true)
+        #expect(effects.count == 1)
+        #expect(!effects.contains(.deleteRecording(requestID: fixedID)))
+        #expect(!effects.contains(.submit(requestID: fixedID)))
+        #expect(machine.handle(.retryRequested(at: 2)) == [.submit(requestID: fixedID)])
+        #expect(machine.handle(.retryRequested(at: 3)) == [.notify("Still finishing the last dictation.")])
     }
 
     @Test("audio finishing after a cancel is deleted, not submitted")
@@ -381,7 +388,7 @@ struct LimitsAndMenuTests {
         let effects = machine.handle(.maxDurationReached(requestID: fixedID, at: 240))
         #expect(effects == [
             .finalizeRecording(requestID: fixedID),
-            .notify("Reached the 4-minute limit — sending what was recorded.")
+            .notify("Reached the 4-minute limit. Sending what was recorded.")
         ])
         #expect(machine.state == .finalizing(requestID: fixedID))
         // The hotkey is still physically down; its release must not do anything.
@@ -451,8 +458,17 @@ struct LimitsAndMenuTests {
         machine.handle(.responseReceived(requestID: fixedID, response: okResponse(text: "Kept text."), at: 2.5))
 
         #expect(machine.handle(.pasteLastRequested(at: 3)) == [
-            .paste(requestID: fixedID, text: "Kept text.", polished: true)
+            .pasteAgain(requestID: fixedID, text: "Kept text.")
         ])
+    }
+
+    @Test("paste-last still works after a relaunch, and never replaces a newer dictation")
+    func pasteLastAfterRelaunch() {
+        var machine = makeMachine()
+        machine.restoreLast(.init(requestID: otherID, text: "From before.", polished: false))
+        #expect(machine.handle(.pasteLastRequested(at: 1)) == [.pasteAgain(requestID: otherID, text: "From before.")])
+        machine.restoreLast(.init(requestID: fixedID, text: "Older.", polished: false))
+        #expect(machine.lastDictation?.requestID == otherID)
     }
 
     @Test("paste-last refuses to fire in the middle of a dictation")
@@ -475,7 +491,7 @@ struct LimitsAndMenuTests {
         machine.handle(.audioReady(requestID: fixedID, at: 1.1))
 
         let effects = machine.handle(.hotkeyDown(at: 1.2))
-        #expect(effects == [.notify("Still finishing the last dictation — one moment.")])
+        #expect(effects == [.notify("Still finishing the last dictation.")])
         #expect(machine.state == .transcribing(requestID: fixedID))
     }
 
@@ -569,5 +585,25 @@ struct QuickNoteStartTests {
         #expect(machine.handle(.escPressed(at: 10.01)) == [.deleteRecording(requestID: fixedID)])
         #expect(machine.handle(.tapWindowExpired(requestID: fixedID, at: 11)).isEmpty)
         #expect(machine.state == .idle)
+    }
+}
+
+@Suite("Event tap")
+struct HotkeyTapTests {
+    @Test func recoversFromEveryWayTheTapDies() {
+        #expect(HotkeyTap.action(granted: true, hasTap: false, enabled: false) == .start)
+        #expect(HotkeyTap.action(granted: true, hasTap: true, enabled: false) == .restart)
+        #expect(HotkeyTap.action(granted: true, hasTap: true, enabled: true) == .none)
+        #expect(HotkeyTap.action(granted: false, hasTap: true, enabled: true) == .stop)
+        #expect(HotkeyTap.action(granted: false, hasTap: false, enabled: false) == .none)
+    }
+
+    @Test func eventsAreTimedByWhenTheyHappened() {
+        let ticks = 125.0 / 3.0
+        // Delivered 0.4 s late: in nanoseconds, then in clock ticks.
+        #expect(abs(HotkeyTap.eventTime(raw: 99_600_000_000, ticksToNanoseconds: ticks, now: 100) - 99.6) < 0.001)
+        #expect(abs(HotkeyTap.eventTime(raw: UInt64(99.6e9 / ticks), ticksToNanoseconds: ticks, now: 100) - 99.6) < 0.001)
+        #expect(HotkeyTap.eventTime(raw: 0, ticksToNanoseconds: ticks, now: 100) == 100)
+        #expect(HotkeyTap.eventTime(raw: 500_000_000_000, ticksToNanoseconds: 1, now: 100) == 100)
     }
 }

@@ -49,11 +49,24 @@ public final class DictationCoordinator: Sendable {
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
 
-    public init(
+    private let polishLimit: @Sendable (String) -> TimeInterval
+
+    public convenience init(
         database: FlowDatabase,
         vault: KeychainVault = KeychainVault(),
         transport: CloudHTTPTransport = URLSessionCloudTransport()
     ) {
+        self.init(database: database, vault: vault, transport: transport,
+                  polishLimit: { min(20, 6 + Double($0.count) / 300) })
+    }
+
+    init(
+        database: FlowDatabase,
+        vault: KeychainVault = KeychainVault(),
+        transport: CloudHTTPTransport = URLSessionCloudTransport(),
+        polishLimit: @escaping @Sendable (String) -> TimeInterval
+    ) {
+        self.polishLimit = polishLimit
         self.database = database
         self.vault = vault
         self.transcriber = OpenAITranscriber(transport: transport)
@@ -167,6 +180,25 @@ public final class DictationCoordinator: Sendable {
         return item
     }
 
+    /// The live words, or the saved recording when the live service failed or heard nothing in audio
+    /// that does hold sound.
+    private func transcribe(
+        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig
+    ) async throws -> TranscriptionResult {
+        guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config) }
+        do {
+            let live = try await streamer.finish()
+            try Task.checkCancellation()
+            guard streamer is OpenAIRealtimeStreamer else { return live }
+            return await fullRecordingPass(live: live, audioURL: audioURL, durationMS: durationMS, config: config)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            if (error as? CloudError)?.code == "no_speech", !RecordedSound.mayHoldSpeech(audioURL) { throw error }
+            return try await transcribeSavedAudio(audioURL, config: config)
+        }
+    }
+
     private func markCancelled(_ item: inout HistoryItem) {
         let id = item.id
         if interrupted.withLock({ $0.remove(id) }) != nil {
@@ -217,32 +249,25 @@ public final class DictationCoordinator: Sendable {
             toneID: tone?.id,
             durationMS: durationMS
         )
+        // A retry keeps its place in History and its pin.
+        if let earlier = database.historyItem(id: requestID) {
+            item.pinned = earlier.pinned
+            item.createdAt = earlier.createdAt
+        }
         try database.savePipelineHistory(item)
 
         let vocab = database.listVocabulary()
         let snippets = database.listSnippets()
-        let contextHint = Self.transcriptionContext(context)
 
         let asrResult: TranscriptionResult
         do {
-            if let activeStreamer {
-                do {
-                    let live = try await activeStreamer.finish()
-                    try Task.checkCancellation()
-                    if activeStreamer is OpenAIRealtimeStreamer {
-                        asrResult = await fullRecordingPass(
-                            live: live, audioURL: persistedURL, durationMS: durationMS, config: config
-                        )
-                    } else {
-                        asrResult = live
-                    }
-                } catch let streamError as CloudError where streamError.code != "no_speech" {
-                    asrResult = try await transcribeSavedAudio(persistedURL, config: config, contextHint: contextHint)
-                }
-            } else {
-                asrResult = try await transcribeSavedAudio(persistedURL, config: config, contextHint: contextHint)
-            }
-        } catch let cloudErr as CloudError {
+            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS, config: config)
+        } catch is CancellationError {
+            markCancelled(&item)
+            throw CancellationError()
+        } catch {
+            let cloudErr = error as? CloudError
+                ?? CloudError(code: "network_unreachable", message: error.localizedDescription, retryable: true)
             // Silence is not a failure to list, though its audio can still be retried (`canRetry`).
             item.state = cloudErr.code == "no_speech" ? .cancelled : .failedRetryable
             item.errorCode = cloudErr.code
@@ -250,9 +275,6 @@ public final class DictationCoordinator: Sendable {
             item.updatedAt = Date()
             try? database.savePipelineHistory(item)
             throw cloudErr
-        } catch is CancellationError {
-            markCancelled(&item)
-            throw CancellationError()
         }
 
         item.rawText = asrResult.text
@@ -287,20 +309,23 @@ public final class DictationCoordinator: Sendable {
             item.polishSkippedReason = skipReason
         } else if config.hasPolishKey {
             do {
-                let polishOut = try await polisher.polishDictation(
-                    text: shielded.text,
-                    tone: tone,
-                    vocabularyHint: TextPipeline.vocabularyHint(
-                        vocab.filter { $0.deletedAt == nil && (
-                            !TextPipeline.relevantVocabularyHint([$0], in: shielded.text + " " + (context?.surroundingText ?? "")).isEmpty
-                            || TextPipeline.rawHasSoundAlike(of: $0, in: shielded.text)
-                        ) }
-                    ),
-                    context: context,
-                    profile: profile,
-                    structurePrompt: structurePrompt,
-                    config: config
+                let hint = TextPipeline.vocabularyHint(
+                    vocab.filter { $0.deletedAt == nil && (
+                        !TextPipeline.relevantVocabularyHint([$0], in: shielded.text + " " + (context?.surroundingText ?? "")).isEmpty
+                        || TextPipeline.rawHasSoundAlike(of: $0, in: shielded.text)
+                    ) }
                 )
+                let polisher = self.polisher
+                // The words are already known, so a slow service may not hold them back for long.
+                let polishOut = try await BoundedSend.run(
+                    timeout: structurePrompt ? 30 : polishLimit(shielded.text), timeoutCode: "timeout",
+                    timeoutMessage: "Cleanup took too long."
+                ) {
+                    try await polisher.polishDictation(
+                        text: shielded.text, tone: tone, vocabularyHint: hint, context: context,
+                        profile: profile, structurePrompt: structurePrompt, config: config
+                    )
+                }
                 if polishOut.isTruncated {
                     item.polishModel = polishOut.model
                     item.polishMS = polishOut.durationMS
@@ -345,7 +370,7 @@ public final class DictationCoordinator: Sendable {
                 markCancelled(&item)
                 throw CancellationError()
             } catch {
-                item.polishSkippedReason = "worker_error"
+                item.polishSkippedReason = "polish_" + ((error as? CloudError)?.code ?? "failed")
             }
         } else {
             item.polishSkippedReason = "disabled"
@@ -434,17 +459,9 @@ public final class DictationCoordinator: Sendable {
             } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
                 instruction = typed
             } else if let audioURL {
-                let asr: TranscriptionResult
-                if let activeStreamer {
-                    do {
-                        asr = try await activeStreamer.finish()
-                    } catch let streamError as CloudError where streamError.code != "no_speech" {
-                        asr = try await transcriber.transcribeWithConfig(audioURL: audioURL, config: config)
-                    }
-                } else {
-                    asr = try await transcriber.transcribeWithConfig(audioURL: audioURL, config: config)
-                }
-                instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
+                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config)
+                // "Add a question mark" is the instruction, not a mark to type.
+                instruction = TextPipeline.applyVocabulary(asr.text, entries: vocab)
                 item.asrModel = asr.model
                 item.asrMS = asr.durationMS
             } else {
@@ -595,20 +612,21 @@ public final class DictationCoordinator: Sendable {
 
     /// Transcribe a meeting chunk without creating dictation history or applying polish.
     public func transcribeMeetingChunk(audioURL: URL) async throws -> String {
-        try await meetingTranscriptionResult {
-            try await self.transcribeSavedAudio(audioURL, config: self.vault.loadConfig(), contextHint: "").text
+        // The last part of a meeting cut off by a crash has an unfinished header.
+        _ = WAVRepair.repairIfUnfinished(audioURL)
+        return try await meetingTranscriptionResult {
+            try await self.transcribeSavedAudio(audioURL, config: self.vault.loadConfig()).text
         }
     }
 
     private func transcribeSavedAudio(
         _ audioURL: URL,
-        config: CloudConfig,
-        contextHint: String
+        config: CloudConfig
     ) async throws -> TranscriptionResult {
         try Task.checkCancellation()
         let uploadURL = await compressIfLarge(url: audioURL)
         defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, contextHint: contextHint)
+        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config)
     }
 
     func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {

@@ -121,15 +121,6 @@ struct TapCalibration: Codable, Equatable, Sendable {
         return width > 600 ? .landscape : .portrait
     }
 
-    static func evidence(letter: String, point: CGPoint, grid: KeyboardGrid, layout: Layout? = nil) -> Evidence? {
-        guard index(letter) != nil, let face = grid.letters[letter],
-              grid.pitch.width > 0, grid.pitch.height > 0 else { return nil }
-        let x = Double((point.x - face.midX) / grid.pitch.width)
-        let y = Double((point.y - face.midY) / grid.pitch.height)
-        guard x.isFinite, y.isFinite, hypot(x, y) <= 0.38 else { return nil }
-        return Evidence(layout: layout ?? Self.layout(grid), letter: letter.lowercased(), x: x, y: y)
-    }
-
     /// Capture only normalized offsets and a single unambiguous neighboring key.
     /// This evidence lives with the current word and is never saved as calibration.
     static func touchEvidence(letter: String, point: CGPoint, grid: KeyboardGrid, layout: Layout? = nil) -> Evidence? {

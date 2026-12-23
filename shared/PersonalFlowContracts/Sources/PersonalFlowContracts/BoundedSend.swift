@@ -6,6 +6,7 @@ import Foundation
 enum BoundedSend {
     static func run<Value: Sendable>(
         timeout: TimeInterval,
+        timeoutCode: String = "stream_incomplete",
         timeoutMessage: String,
         _ operation: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
@@ -13,7 +14,7 @@ enum BoundedSend {
         // A task group would wait for an uncooperative socket before returning.
         // Wake the caller on the first result and cancel the other task without joining it.
         guard timeout > 0 else {
-            throw CloudError(code: "stream_incomplete", message: timeoutMessage, retryable: true)
+            throw CloudError(code: timeoutCode, message: timeoutMessage, retryable: true)
         }
         let deadline = ContinuousClock.now + .seconds(timeout)
         let (results, continuation) = AsyncStream.makeStream(
@@ -31,7 +32,7 @@ enum BoundedSend {
             do { try await Task.sleep(until: deadline, clock: .continuous) }
             catch { return }
             continuation.yield(.failure(CloudError(
-                code: "stream_incomplete", message: timeoutMessage, retryable: true
+                code: timeoutCode, message: timeoutMessage, retryable: true
             )))
         }
         defer {

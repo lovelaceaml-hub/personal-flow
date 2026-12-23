@@ -25,8 +25,8 @@ const mf=new Miniflare(convertV4MiniflareOptions({workers:[
         return Response.json({text:'sample',internal:'must never leak'})
       }
       const body=await req.json()
-      if(body.tools || (req.url.includes('openai.com')&&body.store!==false))return new Response(null,{status:400})
-      return Response.json({choices:[{message:{content:'sample'}}],content:[{type:'text',text:'sample'}],secret:env.TEST})
+      if(body.tools || (req.url.includes('openai.com')&&(body.store!==false||body.max_tokens||body.temperature!==undefined||!body.max_completion_tokens)))return new Response(null,{status:400})
+      return Response.json({choices:[{message:{content:'sample'},finish_reason:'length'}],content:[{type:'text',text:'sample'}],stop_reason:body.thinking?.type,secret:env.TEST})
     }}`}
 ]}))
 const post=async(path,token,body)=>mf.dispatchFetch('https://example.test/'+path,{method:'POST',headers:token?{Authorization:'Bearer '+token}:{},body})
@@ -48,7 +48,10 @@ async function run(){
   assert.equal((await post('text/openai',auth,'{}')).status,400)
   let out=await post('text/openai',auth,words)
   assert.equal(out.status,200)
-  assert.deepEqual(await out.json(),{choices:[{message:{content:'sample'}}]})
+  assert.deepEqual(await out.json(),{choices:[{message:{content:'sample'},finish_reason:'length'}]})
+  out=await post('text/anthropic',auth,JSON.stringify({model:'claude-haiku-5-5',system:'s',max_tokens:900,thinking:{type:'disabled'},messages:[{role:'user',content:'x'}]}))
+  assert.deepEqual(await out.json(),{content:[{type:'text',text:'sample'}],stop_reason:'disabled'})
+  assert.equal((await post('text/openai',auth,'x'.repeat(98305))).status,413)
   let form=new FormData()
   form.set('model','whisper-large-v3-turbo')
   form.set('file',new Blob([Buffer.alloc(32000)],{type:'audio/wav'}),'test.wav')
@@ -72,7 +75,7 @@ async function run(){
   await closed
   assert.equal((await post('text/openai',auth,words)).status,402)
   const status=await (await post('admin/status',admin)).json()
-  assert.equal(status.polishes,1)
+  assert.equal(status.polishes,2)
   assert.equal(status.dictations,2)
   assert(status.spent>0 && status.seconds>0 && status.paired)
   assert(!JSON.stringify(status).includes('sample'))
