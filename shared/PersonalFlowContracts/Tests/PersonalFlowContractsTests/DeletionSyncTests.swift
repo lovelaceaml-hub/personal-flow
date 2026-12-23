@@ -36,6 +36,7 @@ private final class FakeGist: CloudHTTPTransport, @unchecked Sendable {
 
 /// A thread of its own. Encrypting hundreds of rows is slow in a debug build, and on a machine with few
 /// cores it would hold the shared threads until the live stream tests miss their deadlines.
+@available(macOS 15.0, iOS 18.0, *)
 private final class SpareThread: TaskExecutor {
     private let queue = DispatchQueue(label: "deletion-sync-tests", qos: .utility)
 
@@ -50,6 +51,7 @@ struct DeletionSyncTests {
     private let key = EncryptedGistSync.generateAESKeyBase64()
     private var config: CloudConfig { CloudConfig(githubToken: "t", gistID: "g", gistAESKeyBase64: key) }
 
+    @available(macOS 15.0, iOS 18.0, *)
     private func withTwoDatabases(_ body: @Sendable (FlowDatabase, FlowDatabase) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-two-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -75,6 +77,7 @@ struct DeletionSyncTests {
     }
 
     @Test("Deleting a row older than the newest 200 removes its words on the other device")
+    @available(macOS 15.0, iOS 18.0, *)
     func oldRowDeletion() async throws {
         try await withTwoDatabases { a, b in
             try fill(a, b, with: rows(250))
@@ -98,6 +101,7 @@ struct DeletionSyncTests {
     }
 
     @Test("Markers do not use up the 200 places kept for live rows, and expired ones are dropped")
+    @available(macOS 15.0, iOS 18.0, *)
     func markersAreNotCounted() async throws {
         try await withTwoDatabases { a, _ in
             try fill(a, with: rows(240))
@@ -112,6 +116,7 @@ struct DeletionSyncTests {
     }
 
     @Test("A deletion made on the other device removes the recording here during the same sync")
+    @available(macOS 15.0, iOS 18.0, *)
     func deletionTakesAudio() async throws {
         try await withTwoDatabases { a, b in
             for row in rows(2) { try a.upsertHistory(row); try b.upsertHistory(row) }
@@ -134,6 +139,7 @@ struct DeletionSyncTests {
     /// Released versions keep the newest 200 rows of any kind, so they can write a vault that has
     /// lost an old marker and still holds the live row.
     @Test("A vault written by a released version cannot bring deleted words back")
+    @available(macOS 15.0, iOS 18.0, *)
     func releasedVersionVault() async throws {
         try await withTwoDatabases { a, b in
             let all = rows(250)
