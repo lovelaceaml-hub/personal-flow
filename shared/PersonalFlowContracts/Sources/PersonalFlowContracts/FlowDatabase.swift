@@ -577,21 +577,35 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    /// Makes one unfinished row available for Retry right now, for an app that is about to be suspended.
-    func markInterrupted(id: String) throws {
+    /// Ends one unfinished row right now with its audio kept, for an app that is about to be
+    /// suspended or a dictation the person stopped.
+    func markStopped(id: String, _ reason: StopReason) throws {
         try lock.withLock {
             try runLocked(
                 """
                 UPDATE history_items
-                SET state = 'failed_retryable', error_code = 'interrupted', error_message = ?, updated_at = ?
+                SET state = ?, error_code = ?, error_message = ?, updated_at = ?
                 WHERE id = ? AND state IN ('transcribing', 'polishing') AND deleted_at IS NULL
                       AND audio_rel_path IS NOT NULL
                 """,
-                params: [Self.interruptedMessage, Date().timeIntervalSince1970, id]
+                params: [reason.state.rawValue, reason.code, reason.message, Date().timeIntervalSince1970, id]
             )
         }
     }
 
+    /// Why processing ended early with the recording kept.
+    enum StopReason: Sendable {
+        /// A timeout, or the app closed. It is a failure, and may be tried again without asking.
+        case interrupted
+        /// The person pressed Esc. It waits in History and is never sent unasked.
+        case cancelled
+
+        var state: FlowRequestState { self == .interrupted ? .failedRetryable : .cancelled }
+        var code: String { self == .interrupted ? "interrupted" : HistoryItem.cancelledCode }
+        var message: String { self == .interrupted ? FlowDatabase.interruptedMessage : FlowDatabase.cancelledMessage }
+    }
+
+    static let cancelledMessage = "Cancelled before it finished. The Mac keeps the recording for 14 days."
     static let interruptedMessage = "This dictation was interrupted before it finished. Retry to transcribe the saved audio."
 
     /// Rows and audio files left behind by a capture that never finished become retryable.

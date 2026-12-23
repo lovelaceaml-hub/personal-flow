@@ -179,6 +179,57 @@ struct StabilityTests {
         }
     }
 
+    @Test("Esc keeps the recording for Retry, before and during transcription, and never sends it unasked")
+    func cancelKeepsRecording() async throws {
+        let hanging = ScriptedTransport { _ in
+            try await Task.sleep(for: .seconds(30))
+            return HTTPResponse(statusCode: 200, data: Data())
+        }
+        try await withCoordinator(CloudConfig(openAIKey: "o"), transport: hanging) { coordinator, db, audio in
+            func cancel(_ id: String, _ url: URL) throws -> Bool {
+                try coordinator.cancelKeepingRecording(requestID: id, audioURL: url, source: .macDictation)
+            }
+            try testWAV(seconds: 5, finished: false).write(to: db.recordingsDirectory.appendingPathComponent("recording.wav"))
+            #expect(try cancel("recording", db.recordingsDirectory.appendingPathComponent("recording.wav")))
+
+            let work = Task {
+                try await coordinator.processRecording(requestID: "sending", audioURL: audio, source: .macDictation, durationMS: 2000)
+            }
+            while db.historyItem(id: "sending") == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(try cancel("sending", audio))
+            work.cancel()
+            _ = await work.result
+
+            for id in ["recording", "sending"] {
+                let item = try #require(db.historyItem(id: id))
+                #expect(item.state == .cancelled)
+                #expect(item.canRetry)
+                #expect(!item.needsRetry, "He cancelled it, so it is not listed as a failure.")
+                #expect(item.errorMessage == FlowDatabase.cancelledMessage)
+                let name = try #require(item.audioRelPath)
+                #expect(FileManager.default.fileExists(atPath: db.recordingsDirectory.appendingPathComponent(name).path))
+            }
+            #expect(db.historyItem(id: "recording")?.durationMS == 5000)
+            #expect(coordinator.automaticRetryItems().isEmpty)
+
+            let tap = audio.deletingLastPathComponent().appendingPathComponent("tap.wav")
+            try testWAV(seconds: 0.1).write(to: tap)
+            #expect(try !cancel("tap", tap))
+            #expect(db.historyItem(id: "tap") == nil)
+        }
+    }
+
+    @Test("A dictation cancelled with Esc can be retried")
+    func retryAfterCancel() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, audio in
+            #expect(try coordinator.cancelKeepingRecording(requestID: "c", audioURL: audio, source: .macDictation))
+            let result = try await coordinator.retryFailedItem(id: "c")
+            #expect(result.item.state == .delivered)
+            #expect(result.item.errorCode == nil)
+        }
+    }
+
     @Test("A capture that failed partway is saved for Retry, header and all")
     func partialCaptureIsSaved() async throws {
         let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 500, data: Data()) }

@@ -161,15 +161,18 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
             .prefix(20))
     }
 
-    /// Saved audio can be transcribed again after any failure. A dictation the person cancelled has
-    /// no error code and is never offered.
+    /// The code of a Mac dictation that was cancelled with its recording kept.
+    static let cancelledCode = "cancelled"
+
+    /// Saved audio can be transcribed again after any failure, or after Esc on the Mac. A dictation
+    /// cancelled in the keyboard has no error code and is never offered.
     public var canRetry: Bool {
         guard deletedAt == nil, audioRelPath != nil else { return false }
         return state == .failedRetryable || (state == .cancelled && errorCode != nil)
     }
 
-    /// Silence can be retried too, but it is not a failure that needs attention.
-    public var needsRetry: Bool { canRetry && errorCode != "no_speech" }
+    /// Silence and a cancelled dictation can be retried too, but they are not failures that need attention.
+    public var needsRetry: Bool { canRetry && errorCode != "no_speech" && errorCode != Self.cancelledCode }
 }
 
 public struct VocabEntry: Codable, Sendable, Identifiable, Equatable {

@@ -49,7 +49,7 @@ public final class DictationCoordinator: Sendable {
     private let syncGate = SyncGate()
     /// Recordings this process is transcribing. The database decides between processes.
     private let active = OSAllocatedUnfairLock(initialState: Set<String>())
-    private let interrupted = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let stopReasons = OSAllocatedUnfairLock(initialState: [String: FlowDatabase.StopReason]())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
     private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
 
@@ -167,11 +167,25 @@ public final class DictationCoordinator: Sendable {
 
     /// Ends processing without giving up the recording: the row becomes retryable instead of cancelled.
     /// Call it just before cancelling the task, for a timeout or an app about to be suspended.
-    public func interrupt(requestID: String) {
-        interrupted.withLock { _ = $0.insert(requestID) }
+    public func interrupt(requestID: String) { stop(requestID, .interrupted) }
+
+    private func stop(_ requestID: String, _ reason: FlowDatabase.StopReason) {
+        stopReasons.withLock { $0[requestID] = reason }
         // Another process may be transcribing it while this one only waits. That attempt goes on.
         guard active.withLock({ $0.contains(requestID) }) else { return }
-        try? database.markInterrupted(id: requestID)
+        try? database.markStopped(id: requestID, reason)
+    }
+
+    /// Esc on the Mac. The recording stays in History with Retry, whether or not transcription had
+    /// started. Call it just before cancelling the task. Returns false, leaving the file alone, when
+    /// there is too little audio to be speech.
+    public func cancelKeepingRecording(
+        requestID: String, audioURL: URL, source: AudioSourceKind, context: FieldContext? = nil
+    ) throws -> Bool {
+        stop(requestID, .cancelled)
+        if database.historyItem(id: requestID) != nil { return true }
+        return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
+                        code: HistoryItem.cancelledCode, message: FlowDatabase.cancelledMessage, context: context) != nil
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
@@ -206,10 +220,18 @@ public final class DictationCoordinator: Sendable {
         requestID: String, audioURL: URL, source: AudioSourceKind,
         code: String, message: String, context: FieldContext? = nil
     ) throws -> HistoryItem? {
+        try save(requestID: requestID, audioURL: audioURL, source: source, state: .failedRetryable,
+                 code: code, message: message, context: context)
+    }
+
+    private func save(
+        requestID: String, audioURL: URL, source: AudioSourceKind, state: FlowRequestState,
+        code: String, message: String, context: FieldContext?
+    ) throws -> HistoryItem? {
         guard let info = WAVRepair.repairIfUnfinished(audioURL),
               info.durationMS >= FlowDatabase.orphanMinimumAudioMS else { return nil }
         let item = HistoryItem(
-            id: requestID, source: source, state: .failedRetryable,
+            id: requestID, source: source, state: state,
             audioRelPath: try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL),
             appBundleID: context?.bundleID, appName: context?.appName,
             errorCode: code, errorMessage: message, durationMS: info.durationMS
@@ -239,10 +261,10 @@ public final class DictationCoordinator: Sendable {
 
     private func markCancelled(_ item: inout HistoryItem) {
         let id = item.id
-        if interrupted.withLock({ $0.remove(id) }) != nil {
-            item.state = .failedRetryable
-            item.errorCode = "interrupted"
-            item.errorMessage = FlowDatabase.interruptedMessage
+        if let reason = stopReasons.withLock({ $0.removeValue(forKey: id) }) {
+            item.state = reason.state
+            item.errorCode = reason.code
+            item.errorMessage = reason.message
         } else {
             item.state = .cancelled
         }
@@ -294,7 +316,7 @@ public final class DictationCoordinator: Sendable {
         case .inProgress: throw CancellationError() // `claim` waits instead of returning this.
         }
         defer {
-            interrupted.withLock { _ = $0.remove(requestID) }
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
             release(requestID)
         }
 

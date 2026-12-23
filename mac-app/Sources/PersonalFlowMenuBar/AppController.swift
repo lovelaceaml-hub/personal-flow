@@ -439,12 +439,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.showProcessing("Transcribing…")
             submit(requestID)
 
-        case .cancelInFlight(let requestID):
-            deadlineWork?.cancel()
-            inFlight?.cancel()
-            inFlight = nil
-            closeLiveStream(requestID)
-            pill.hide()
+        case .keepRecording(let requestID):
+            keepCancelledRecording(requestID)
 
         case .deleteRecording(let requestID):
             if machine.currentRequestID == nil {
@@ -610,6 +606,38 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.send(.audioFailed(requestID: requestID, error: self.keepPartialRecording(requestID, error), at: self.now()))
             }
         }
+    }
+
+    /// Esc. The words wait in History in case he pressed it for something else.
+    private func keepCancelledRecording(_ requestID: UUID) {
+        tapWindowWork?.cancel()
+        maxDurationWork?.cancel()
+        deadlineWork?.cancel()
+        stopPillMeter()
+        closeLiveStream(requestID)
+        // Closes the file if it is still open. What it holds is kept even if the microphone failed.
+        _ = recorder.stopAndFinalize(requestID: requestID)
+        var notice: String? = "Cancelled. Kept in History"
+        do {
+            let kept = try coordinator.cancelKeepingRecording(
+                requestID: Self.key(requestID), audioURL: recordingURL(requestID),
+                source: captureSaveToNotes ? .macNote : .macDictation, context: captureContext
+            )
+            if !kept {
+                try? FileManager.default.removeItem(at: recordingURL(requestID))
+                notice = nil
+            }
+        } catch {
+            // The file is still in the recordings folder, and the next launch adds it to History.
+            FlowLog.failure("dictation.cancelled_not_saved", code: .cancelled, requestID: requestID)
+            notice = "Cancelled. The recording is saved but could not be added to History yet."
+        }
+        inFlight?.cancel()
+        inFlight = nil
+        captureSaveToNotes = false
+        pill.hide()
+        if let notice { pill.showNotice(notice) }
+        hubModel.reloadHistory()
     }
 
     /// The microphone failed partway. Whatever it heard goes into History with a Retry button.
