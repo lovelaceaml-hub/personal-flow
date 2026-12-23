@@ -11,9 +11,8 @@ public enum SelectionOutcome: Equatable, Sendable {
 
 public enum SelectionRefusal: String, Equatable, Sendable {
     /// macOS secure input is on, i.e. a password field somewhere has focus. Command Mode
-    /// does not read, does not record, and does not paste. PLAN.md: "never auto-runs on
-    /// empty/secure fields", and that gate belongs at the READ, not only at the paste —
-    /// by the time we were pasting we would already have sent a password to a model.
+    /// does not read, does not record, and does not paste. The gate belongs at the READ,
+    /// not only at the paste: by the time we were pasting we would already have sent a password to a model.
     case secureInput
     /// Nothing is frontmost, so there is no selection and nowhere to put a rewrite.
     case noFrontmostApplication
@@ -46,15 +45,13 @@ public enum CommandPasteRefusal: String, Equatable, Sendable {
 ///
 /// The AppKit half — the Accessibility read, the synthesised ⌘C, the pasteboard — is a thin
 /// shell in the executable target. Everything arguable lives here so `swift test` reaches
-/// it, exactly as `ClipboardRestorePolicy` does for Phase 1's paste.
+/// it, exactly as `ClipboardRestorePolicy` does for the paste.
 public enum SelectionCapturePolicy {
 
     /// How long to wait for a synthesised ⌘C to actually change the pasteboard.
     ///
-    /// ⌘C is asynchronous in the same way ⌘V is, and this project has already measured how
-    /// slow that can be: docs/HANDOFF.md, Phase 1 bug #3 — a COLD app took longer than
-    /// 200 ms to handle its first paste, and the fix was to allow 1.5 s. The same class of
-    /// app is exactly the one that needs this fallback (Electron, web views), so 1.2 s.
+    /// ⌘C is asynchronous. A cold app has taken longer than 200 ms to handle its first
+    /// paste, and Electron and web views are the ones that need this fallback, so 1.2 s.
     /// Erring long costs a moment before the pill says "listening"; erring short reports
     /// "nothing was selected" about text that is plainly selected.
     public static let copyFallbackTimeout: TimeInterval = 1.2

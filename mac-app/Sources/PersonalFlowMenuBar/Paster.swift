@@ -45,7 +45,7 @@ final class Paster {
         return decision
     }
 
-    /// Command Mode (Phase 4): replace the selection that is still highlighted.
+    /// Voice Edit: replace the selection that is still highlighted.
     ///
     /// A plain ⌘V is what replaces it — the selection was read, not consumed. The decision
     /// is stricter than a dictation's on purpose: a dictation only ADDS text, so pasting

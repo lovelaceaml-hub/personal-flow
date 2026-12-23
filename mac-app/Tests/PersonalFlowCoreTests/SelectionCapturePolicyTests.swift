@@ -134,7 +134,7 @@ struct SelectionReplaceTests {
     }
 }
 
-@Suite("Phase 4 review regressions")
+@Suite("Selection review regressions")
 struct Phase4ReviewRegressionTests {
 
     @Test("a different selection in the SAME app is not replaced")
@@ -183,7 +183,7 @@ struct Phase4ReviewRegressionTests {
 
     @Test("the ⌘C fallback waits as long as the paste path learned to wait")
     func copyTimeoutMatchesTheLesson() {
-        // Phase 1 bug #3: a cold app took >200 ms to handle its first paste and needed
+        // A cold app took >200 ms to handle its first paste and needed
         // 1.5 s. The apps that need this fallback are that same class, so 0.6 s reported
         // "nothing was selected" about text that was plainly selected.
         #expect(SelectionCapturePolicy.copyFallbackTimeout >= 1.0)

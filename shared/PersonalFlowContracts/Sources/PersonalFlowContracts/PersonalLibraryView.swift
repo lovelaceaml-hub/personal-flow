@@ -129,7 +129,6 @@ private struct SnippetEditor: View {
     let save: (SnippetEntry) -> Bool
     @State private var reveal = false
     @State private var testing = false
-    @State private var testText = ""
     @State private var error: String?
 
     var body: some View {

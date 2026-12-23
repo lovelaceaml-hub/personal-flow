@@ -2,9 +2,7 @@ import Foundation
 import Testing
 @testable import PersonalFlowCore
 
-/// The unit-testable half of docs/CHECKLISTS.md → "Phase 1 — Mac paste matrix". The other
-/// half (does Cmd+V actually land in Messages) can only be done by hand; these make sure the
-/// judgement behind it is right before Anthony spends a minute on the drill.
+/// The judgement behind the paste. Whether ⌘V lands in Messages can only be checked by hand.
 private func snapshot(changeCount: Int, types: [String] = ["public.utf8-plain-text"]) -> PasteboardSnapshot {
     PasteboardSnapshot(
         changeCount: changeCount,
@@ -145,7 +143,7 @@ struct ClipboardRestoreTests {
 
     @Test("a snapshot keeps EVERY item and EVERY type, not just the string")
     func snapshotIsFullFidelity() {
-        // The drill in CHECKLISTS.md: an image on the clipboard before dictation must come
+        // An image on the clipboard before dictation must come
         // back afterwards. A string-only save would silently destroy it.
         let saved = PasteboardSnapshot(changeCount: 7, items: [
             [.init(type: "public.tiff", data: Data([0x49, 0x49])), .init(type: "public.utf8-plain-text", data: Data("caption".utf8))],

@@ -314,13 +314,6 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     }
 
     @discardableResult
-    func addSnippet(trigger: String, expansion: String) -> Bool {
-        let t = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !expansion.isEmpty else { return false }
-        return saveSnippet(SnippetEntry(trigger: t, expansion: expansion))
-    }
-
-    @discardableResult
     func saveSnippet(_ entry: SnippetEntry) -> Bool {
         persist { db in
             try db.upsertSnippet(entry)

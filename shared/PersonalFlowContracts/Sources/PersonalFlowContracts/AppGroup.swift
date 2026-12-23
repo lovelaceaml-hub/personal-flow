@@ -30,8 +30,6 @@ public enum AppGroup {
         public let detail: String?
 
         public var isUsable: Bool { availability == .ok }
-        /// The error code to surface when this probe fails (docs/CONTRACTS.md taxonomy).
-        public var errorCode: String? { isUsable ? nil : "app_group_unavailable" }
 
         enum CodingKeys: String, CodingKey {
             case identifier, availability, containerPath = "container_path", detail

@@ -36,7 +36,7 @@ enum AppCheck: String {
         guard model.history.isEmpty else { throw Failure.storage }
         var note = QuickNote(title: "Notebook", body: "First draft")
         guard model.createNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
-              model.addSnippet(trigger: "insert test", expansion: "Sample"),
+              model.saveSnippet(SnippetEntry(trigger: "insert test", expansion: "Sample")),
               !model.addVocabulary(wrong: "missing spelling", correct: "   "),
               model.addVocabulary(wrong: " ", correct: "Alderwick"),
               model.addVocabulary(wrong: "", correct: "Alderwick"),

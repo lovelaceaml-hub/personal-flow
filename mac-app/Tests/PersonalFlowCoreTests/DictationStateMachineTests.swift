@@ -534,7 +534,7 @@ struct DoubleTapDetectorTests {
         #expect(detector.keyUp(at: 0.45) == false)
     }
 
-    @Test("a hold is never the first half of a double-tap — Phase 4 owns the hold gesture")
+    @Test("a hold is never the first half of a double-tap, because Voice Edit owns the hold gesture")
     func holdDoesNotArm() {
         var detector = DoubleTapDetector(holdThreshold: 0.25, window: 0.40)
         detector.keyDown(at: 0)
