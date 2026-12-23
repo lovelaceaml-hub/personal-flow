@@ -28,16 +28,7 @@ final class HotkeyManager {
     private var pasteLastDetector: DoubleTapDetector
     var isPaused = false {
         didSet {
-            if isPaused {
-                if dictateKeyDown {
-                    dictateKeyDown = false
-                    onAction?(.dictateUp, ProcessInfo.processInfo.systemUptime)
-                }
-                if commandKeyDown {
-                    commandKeyDown = false
-                    onAction?(.commandUp, ProcessInfo.processInfo.systemUptime)
-                }
-            }
+            if isPaused { releaseHeldKeys() }
         }
     }
 
@@ -49,6 +40,12 @@ final class HotkeyManager {
         static let rightShift: UInt64 = 0x0000_0004
     }
 
+    private static let ticksToNanoseconds: Double = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        return Double(info.numer) / Double(max(1, info.denom))
+    }()
+
     init(bindings: HotkeyBindings = .default, timing: DictationTiming = .default) {
         self.bindings = bindings
         self.pasteLastDetector = DoubleTapDetector(
@@ -56,12 +53,37 @@ final class HotkeyManager {
         )
     }
 
-    var currentBindings: HotkeyBindings { bindings }
-
     func updateBindings(_ newBindings: HotkeyBindings) {
-        self.bindings = newBindings
-        dictateKeyDown = false
-        commandKeyDown = false
+        // The old key's release would no longer be recognised, leaving a recording running.
+        releaseHeldKeys()
+        bindings = newBindings
+    }
+
+    private func releaseHeldKeys() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if dictateKeyDown {
+            dictateKeyDown = false
+            onAction?(.dictateUp, now)
+        }
+        if commandKeyDown {
+            commandKeyDown = false
+            onAction?(.commandUp, now)
+        }
+    }
+
+    /// Call every couple of seconds. Brings the keys back when macOS has switched them off.
+    func keepAlive(accessibilityGranted: Bool) {
+        let enabled = tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+        switch HotkeyTap.action(granted: accessibilityGranted, hasTap: tap != nil, enabled: enabled) {
+        case .none: return
+        case .start: start()
+        case .stop: stop()
+        case .restart:
+            stop()
+            start()
+            FlowLog.event("hotkey.tap_restarted")
+        }
+        resyncModifiers()
     }
 
     var isRunning: Bool { tap != nil }
@@ -106,6 +128,7 @@ final class HotkeyManager {
     func stop() {
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
         }
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
@@ -156,7 +179,10 @@ final class HotkeyManager {
 
         if isPaused { lastTypingTime = nil; return }
 
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = HotkeyTap.eventTime(
+            raw: event.timestamp, ticksToNanoseconds: Self.ticksToNanoseconds,
+            now: ProcessInfo.processInfo.systemUptime
+        )
 
         if type == .leftMouseDown || type == .otherMouseDown {
             lastTypingTime = nil
@@ -230,13 +256,25 @@ final class HotkeyManager {
     }
 }
 
-
 enum PersonalFlowInputEvent {
     private static let marker: Int64 = 0x50464C4F57
 
-    static func post(_ event: CGEvent) {
+    private static func post(_ event: CGEvent) {
         event.setIntegerValueField(.eventSourceUserData, value: marker)
         event.post(tap: .cghidEventTap)
+    }
+
+    /// ⌘ plus a key, sent to whatever is frontmost. Needs Accessibility.
+    @discardableResult
+    static func postCommand(_ key: CGKeyCode) -> Bool {
+        guard let source = CGEventSource(stateID: .combinedSessionState),
+              let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
+        down.flags = .maskCommand
+        up.flags = .maskCommand
+        post(down)
+        post(up)
+        return true
     }
 
     static func isSynthetic(_ event: CGEvent) -> Bool {

@@ -2,6 +2,12 @@ import XCTest
 @testable import KeyboardCore
 
 final class JoinedWordsTests: XCTestCase {
+    private func repair(_ source: String, before: String, after: String?, personalWords: Set<String>) -> String? {
+        let best = JoinedWords.candidates(source, before: before, after: after, personalWords: personalWords,
+                                          level: .balanced, allowEdits: false).first
+        return best?.certain == true ? best?.text : nil
+    }
+
     func testEverydayMissingSpaces() {
         let examples = [
             "thankyou": "thank you", "howareyou": "how are you",
@@ -12,47 +18,38 @@ final class JoinedWordsTests: XCTestCase {
             "ithink": "I think", "imgoing": "I'm going", "iam": "I am", "needto": "need to", "thisis": "this is"
         ]
         for (typed, expected) in examples {
-            XCTAssertEqual(JoinedWords.repair(typed, before: "Hello " + typed,
-                                               after: " ", personalWords: []), expected, typed)
+            XCTAssertEqual(repair(typed, before: "Hello " + typed, after: " ", personalWords: []), expected, typed)
         }
     }
 
     func testProtectsWordsNamesAndContexts() {
         for word in ["today", "someone", "already", "into", "everyday", "therapist",
                      "cannot", "whatever", "notebook"] {
-            XCTAssertNil(JoinedWords.repair(word, before: "Use " + word,
-                                             after: nil, personalWords: []), word)
+            XCTAssertNil(repair(word, before: "Use " + word, after: nil, personalWords: []), word)
         }
-        XCTAssertNil(JoinedWords.repair("thankyou", before: "thankyou",
-                                         after: nil, personalWords: ["thankyou"]))
+        XCTAssertNil(repair("thankyou", before: "thankyou", after: nil, personalWords: ["thankyou"]))
         for before in ["www.thankyou", "a@thankyou",
                        "foo/thankyou", "foo_thankyou", "let x = `thankyou"] {
-            XCTAssertNil(JoinedWords.repair("thankyou", before: before,
-                                             after: nil, personalWords: []), before)
+            XCTAssertNil(repair("thankyou", before: before, after: nil, personalWords: []), before)
         }
         for after in ["you", "123", "@example.com", ".com", "/path"] {
-            XCTAssertNil(JoinedWords.repair("thankyou", before: "thankyou",
-                                             after: after, personalWords: []), after)
+            XCTAssertNil(repair("thankyou", before: "thankyou", after: after, personalWords: []), after)
         }
     }
 
     func testSentenceInitialAndPunctuation() {
-        XCTAssertEqual(JoinedWords.repair("thankyou", before: "Thankyou",
-                                           after: ". ", personalWords: []), "thank you")
-        XCTAssertEqual(JoinedWords.repair("thankyou", before: "Hello Thankyou",
-                                           after: nil, personalWords: []), "thank you")
+        XCTAssertEqual(repair("thankyou", before: "Thankyou", after: ". ", personalWords: []), "thank you")
+        XCTAssertEqual(repair("thankyou", before: "Hello Thankyou", after: nil, personalWords: []), "thank you")
     }
 
     func testSingleLetterWordsArePartOfPhrases() {
         for pair in ["alittle": "a little", "havea": "have a", "afew": "a few", "witha": "with a"] {
-            XCTAssertEqual(JoinedWords.repair(pair.key, before: pair.key, after: nil, personalWords: []), pair.value)
+            XCTAssertEqual(repair(pair.key, before: pair.key, after: nil, personalWords: []), pair.value)
         }
     }
 
     func testCorpusBackedSplit() {
-        XCTAssertEqual(JoinedWords.repair("rightnow", before: "rightnow",
-                                           after: nil, personalWords: []), "right now")
-        XCTAssertEqual(JoinedWords.repair("rightnow", before: "Rightnow",
-                                           after: nil, personalWords: []), "right now")
+        XCTAssertEqual(repair("rightnow", before: "rightnow", after: nil, personalWords: []), "right now")
+        XCTAssertEqual(repair("rightnow", before: "Rightnow", after: nil, personalWords: []), "right now")
     }
 }

@@ -20,6 +20,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     private let lock = NSLock()
     private var anthropicDisabledUntil: Date?
+    private var groqDisabledUntil: Date?
     private var modelFallbackMap: [String: String] = [:]
 
     init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
@@ -114,7 +115,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         let raw = try await runWithFailover(
             system: system,
             messages: turns,
-            maxTokens: 2048,
+            maxTokens: max(2048, min(16_384, selection.count)),
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicCommandModel,
             openAIKey: config.openAIKey,
@@ -143,6 +144,22 @@ final class AnthropicPolisher: @unchecked Sendable {
         return true
     }
 
+    /// After a failure Groq is passed over briefly, so each dictation does not wait for it to fail again.
+    private var isGroqPaused: Bool {
+        lock.withLock { groqDisabledUntil.map { Date() < $0 } ?? false }
+    }
+
+    private func pauseGroq(after error: Error) {
+        guard let code = (error as? CloudError)?.code else { return }
+        let seconds: TimeInterval
+        switch code {
+        case "unauthorized", "billing": seconds = 900
+        case "rate_limited", "provider_unavailable", "network_unreachable": seconds = 60
+        default: return
+        }
+        lock.withLock { groqDisabledUntil = Date().addingTimeInterval(seconds) }
+    }
+
     private func effectiveAnthropicModel(_ requested: String) -> String {
         lock.lock()
         defer { lock.unlock() }
@@ -164,17 +181,14 @@ final class AnthropicPolisher: @unchecked Sendable {
     private func isModelNotFoundError(_ error: Error) -> Bool {
         guard let cloud = error as? CloudError else { return false }
         let lower = cloud.message.lowercased()
-        return cloud.httpStatus == 404 || cloud.code == "http_404" || lower.contains("not_found") || (cloud.code == "bad_request" && lower.contains("model"))
+        return cloud.httpStatus == 404 || lower.contains("not_found") || lower.contains("does not exist")
+            || lower.contains("decommissioned")
     }
 
     private func shouldTripCircuitBreaker(for error: Error) -> Bool {
         guard let cloud = error as? CloudError else { return false }
-        if cloud.code == "unauthorized" || cloud.code == "bad_request" {
-            return true
-        }
-        if let status = cloud.httpStatus, [400, 401, 403, 404].contains(status) {
-            return true
-        }
+        // A 400 is about one request, so it never switches Claude off. A bad key or an empty balance does.
+        if ["unauthorized", "billing"].contains(cloud.code) || cloud.httpStatus == 404 { return true }
         let lower = cloud.message.lowercased()
         return lower.contains("credit") || lower.contains("billing") || lower.contains("balance") || lower.contains("invalid x-api-key") || lower.contains("authentication")
     }
@@ -195,7 +209,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Groq Turbo (when enabled) runs first for fast LPU polish latency without reasoning overhead.
-        if !grq.isEmpty {
+        // A pause only matters when another service can answer instead.
+        if !grq.isEmpty && !(isGroqPaused && !(ant.isEmpty && oai.isEmpty)) {
             let groqModel = effectiveAnthropicModel("qwen/qwen3.8-27b")
             let effort = (groqModel == "qwen/qwen3.8-27b") ? "none" : "low"
             do {
@@ -230,11 +245,13 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 }
                 try Task.checkCancellation()
+                pauseGroq(after: error)
+                if ant.isEmpty && oai.isEmpty { throw error }
                 // Fall through to Anthropic / OpenAI on Groq error.
             }
         }
 
-        if !ant.isEmpty && !isAnthropicCircuitOpen {
+        if !ant.isEmpty && !(isAnthropicCircuitOpen && !oai.isEmpty) {
             let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
                 return try await callAnthropic(
@@ -343,18 +360,27 @@ final class AnthropicPolisher: @unchecked Sendable {
         apiKey: String,
         model: String
     ) async throws -> PolishOutput {
+        struct Thinking: Encodable { let type: String }
+        // Rewrites want speed, not reasoning, and thinking is paid from max_tokens. Each model
+        // turns it off its own way; a model that cannot gets room to think instead.
+        // Sampling fields are left out: Claude 4.7 and later reject any temperature but 1.
+        let thinking: Thinking? = switch model {
+        case "claude-sonnet-5-5": Thinking(type: "between_tools")
+        case let name where name.hasPrefix("claude-haiku-"): Thinking(type: "disabled")
+        default: nil
+        }
         struct Payload: Encodable {
             struct Msg: Encodable { let role: String; let content: String }
             let model: String
             let max_tokens: Int
-            let temperature: Double
+            let thinking: Thinking?
             let system: String
             let messages: [Msg]
         }
         let body = Payload(
             model: model,
-            max_tokens: maxTokens,
-            temperature: 0.0,
+            max_tokens: thinking == nil ? maxTokens + 4096 : maxTokens,
+            thinking: thinking,
             system: system,
             messages: messages.map { .init(role: $0.role, content: $0.content) }
         )
@@ -415,8 +441,9 @@ final class AnthropicPolisher: @unchecked Sendable {
         struct Payload: Encodable {
             struct Msg: Encodable { let role: String; let content: String }
             let model: String
-            let max_tokens: Int
-            let temperature: Double
+            let max_tokens: Int?
+            let max_completion_tokens: Int?
+            let temperature: Double?
             let messages: [Msg]
             let reasoning_effort: String?
             /// OpenAI only: never keep this completion in the project's stored logs.
@@ -431,9 +458,17 @@ final class AnthropicPolisher: @unchecked Sendable {
         request.timeoutInterval = 35
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        // OpenAI's reasoning models refuse max_tokens and temperature, and spend completion tokens
+        // on reasoning, so they get a low effort and room for it. Groq still takes the older fields.
+        let isOpenAI = endpoint == openAIChatURL
         request.httpBody = try JSONEncoder().encode(
-            Payload(model: model, max_tokens: maxTokens, temperature: 0.0, messages: chatMessages, reasoning_effort: reasoningEffort,
-                    store: endpoint == openAIChatURL ? false : nil)
+            Payload(model: model,
+                    max_tokens: isOpenAI ? nil : maxTokens,
+                    max_completion_tokens: isOpenAI ? maxTokens + 2048 : nil,
+                    temperature: isOpenAI ? nil : 0,
+                    messages: chatMessages,
+                    reasoning_effort: isOpenAI ? "low" : reasoningEffort,
+                    store: isOpenAI ? false : nil)
         )
 
         let started = Date()

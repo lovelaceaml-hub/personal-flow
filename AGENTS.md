@@ -7,11 +7,12 @@ Project instructions for Personal Flow, including linked Git worktrees.
 ## Repository Layout
 
 - `shared/PersonalFlowContracts`: Shared Swift package used by Mac and iPhone. `DictationCoordinator` owns capture processing and provider selection. The package also contains storage, sync, and extension contracts.
-- `mac-app`: Native macOS 15+ menu bar app (`PersonalFlowMenuBar`), global hotkey engine (`Fn` / Globe + `Right Option`), `FlowBarPill` Dynamic Island HUD with 3-line `LiveCaptionCard`, `AXContextReader`, `Paster` with Backtrack, and the 6-section SwiftUI Hub window.
+- `mac-app`: Native macOS 15+ menu bar app (`PersonalFlowMenuBar`), global hotkey engine (`Fn` / Globe + `Right Option`), `FlowBarPill` Dynamic Island HUD with 3-line `LiveCaptionCard`, `AXContextReader`, `Paster` with Backtrack, and the 8-section SwiftUI Hub window.
 - `ios`: Xcode project (`PersonalFlow.xcodeproj`) with three targets:
   - `PersonalFlow` (`AppCore`): Companion app for Quick Notes, QR provisioning scanner, History, Dictionary, Snippets, Styles, Transforms, and Settings.
   - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also offline swipe typing, an on-demand emoji picker, spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
-  - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and Action Button / Control Center `StartFlowControlWidget`.
+  - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and the Control Center / Lock Screen control that records a Quick Note.
+- `family/worker`: Cloudflare worker that relays speech and polishing for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH`.
 - `scripts`: Build, signing, and verification scripts (`verify.sh`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`).
 
 ## Maintenance

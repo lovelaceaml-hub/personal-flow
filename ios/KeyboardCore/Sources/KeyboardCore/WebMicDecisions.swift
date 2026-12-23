@@ -15,6 +15,24 @@ enum WebMicDecisions {
         ms >= 100
     }
 
+    /// Whether a capture holds enough speech to send or keep. Never send silence on, or a
+    /// transcriber may invent text. Judged by speech duration, not one loud sample.
+    static func hasSpeech(seconds: Double, speechSeconds: Double) -> Bool {
+        seconds >= 0.3 && speechSeconds >= 0.25
+    }
+
+    enum PageEvent { case loadFailed, startTimedOut, startRequested }
+
+    /// Whether to load the hidden mic page again. It has no other way back from a failed load or a
+    /// stuck start. A failed load retries itself once, then waits for the next tap on the mic.
+    static func reloadsPage(after event: PageEvent, ready: Bool, loading: Bool, failedLoads: Int) -> Bool {
+        switch event {
+        case .loadFailed: return failedLoads == 1
+        case .startTimedOut: return !loading
+        case .startRequested: return !ready && !loading
+        }
+    }
+
     /// Seconds of speech in a recording, from the RMS of each 100 ms chunk, judged against the
     /// room's own noise floor rather than one fixed level. On Anthony's iPhone the mic runs quiet
     /// (speech peaks near 0.05), so the old fixed 0.01 floor counted 2.5 s of a 72 s reading as

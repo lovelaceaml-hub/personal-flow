@@ -10,7 +10,7 @@ final class Paster {
 
     /// Deliver text to whatever Anthony is typing into.
     ///
-    /// Order matters, and matches docs/CHECKLISTS.md "Phase 1 — Mac paste matrix":
+    /// Order matters:
     /// 1. snapshot the FULL pasteboard (all items, all types),
     /// 2. re-read secure input and the frontmost app RIGHT NOW,
     /// 3. write our text, 4. synthesise Cmd+V, 5. restore only if nothing else wrote.
@@ -26,14 +26,18 @@ final class Paster {
     private var lastPasteElement: AXUIElement?
 
     @discardableResult
-    func deliver(text: String, requestID: UUID, startedInBundleID: String?) -> PasteDecision {
+    func deliver(text: String, requestID: UUID, startedInBundleID: String?, waited: TimeInterval) -> PasteDecision {
         let decision = ClipboardRestorePolicy.decidePaste(
             secureInputActive: IsSecureEventInputEnabled(),
             frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-            bundleIDAtCaptureStart: startedInBundleID
+            bundleIDAtCaptureStart: startedInBundleID,
+            waited: waited
         )
         if let code = decision.errorCode {
             FlowLog.failure("paste.blocked", code: code, requestID: requestID)
+        }
+        if decision.action == .copyOnly(.applicationChanged) {
+            FlowLog.event("paste.blocked_app_changed", requestID: requestID)
         }
         if let reason = put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
             return PasteDecision(action: .copyOnly(reason), frontmostAppChanged: decision.frontmostAppChanged)
@@ -41,7 +45,7 @@ final class Paster {
         return decision
     }
 
-    /// Command Mode (Phase 4): replace the selection that is still highlighted.
+    /// Voice Edit: replace the selection that is still highlighted.
     ///
     /// A plain ⌘V is what replaces it — the selection was read, not consumed. The decision
     /// is stricter than a dictation's on purpose: a dictation only ADDS text, so pasting
@@ -108,7 +112,7 @@ final class Paster {
         } else if let pending = pendingSaved, pendingChangeCount == pasteboard.changeCount {
             saved = pending
         } else {
-            saved = snapshot(pasteboard)
+            saved = PasteboardIO.snapshot(pasteboard)
         }
         restoreGeneration &+= 1
         let generation = restoreGeneration
@@ -122,7 +126,7 @@ final class Paster {
         // including the deferred second half of Backtrack.
         let valid = saved != nil && validate()
         let secure = IsSecureEventInputEnabled()
-        let canPaste = valid && !secure && postCommand(CGKeyCode(kVK_ANSI_V))
+        let canPaste = valid && !secure && PersonalFlowInputEvent.postCommand(CGKeyCode(kVK_ANSI_V))
         if paste && !canPaste {
             if secure {
                 FlowLog.failure("paste.blocked", code: .secureInputActive, requestID: requestID)
@@ -203,7 +207,7 @@ final class Paster {
         guard decision == .undoAndPasteRaw, let target else { return fallback(decision) }
         let generation = restoreGeneration
         let clipboard = NSPasteboard.general.changeCount
-        guard !IsSecureEventInputEnabled(), postCommand(CGKeyCode(kVK_ANSI_Z)) else {
+        guard !IsSecureEventInputEnabled(), PersonalFlowInputEvent.postCommand(CGKeyCode(kVK_ANSI_Z)) else {
             return fallback(.copyRawOnly(.unverifiable))
         }
         try? await Task.sleep(for: .milliseconds(80))
@@ -250,7 +254,7 @@ final class Paster {
             requestID: requestID, bundleID: bundleID,
             processID: app.processIdentifier, pastedText: text
         )
-        lastPasteElement = focusedElement(pid: app.processIdentifier)
+        lastPasteElement = AXFocus.current()
     }
 
     private func observeForBacktrack(element original: AXUIElement?, pastedLength: Int) -> BacktrackObservation {
@@ -263,24 +267,16 @@ final class Paster {
             selectionLength: nil,
             textBeforeCaret: nil
         )
-        guard !observation.secureInputActive, let app, AXIsProcessTrusted(),
+        guard !observation.secureInputActive, app != nil, AXIsProcessTrusted(),
               let then = original,
-              let element = focusedElement(pid: app.processIdentifier) else {
+              let element = AXFocus.current() else {
             return observation
         }
         observation.sameFocusedElement = CFEqual(then, element)
         guard observation.sameFocusedElement == true else { return observation }
 
-        var rangeRef: CFTypeRef?
-        var valueRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
-              let axVal = rangeRef, CFGetTypeID(axVal) == AXValueGetTypeID(),
-              AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
-              let value = valueRef as? String else {
-            return observation
-        }
-        var range = CFRange(location: 0, length: 0)
-        guard AXValueGetValue(axVal as! AXValue, .cfRange, &range) else { return observation }
+        guard let range = AXFocus.selectedRange(element),
+              let value = AXFocus.string(element, kAXValueAttribute) else { return observation }
         observation.selectionLength = range.length
         let ns = value as NSString
         let caret = range.location
@@ -297,23 +293,7 @@ final class Paster {
         return observation
     }
 
-    private func focusedElement(pid: pid_t) -> AXUIElement? {
-        guard AXIsProcessTrusted() else { return nil }
-        let appElement = AXUIElementCreateApplication(pid)
-        var ref: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &ref) == .success,
-              let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
-        return (ref as! AXUIElement)
-    }
-
     // MARK: - Pasteboard
-
-    /// Every item, every type. An image, some RTF or a list of file URLs must survive a
-    /// dictation — a string-only save would hand back a broken clipboard. Shared with
-    /// Command Mode's ⌘C fallback since Phase 4; the behaviour is unchanged.
-    private func snapshot(_ pasteboard: NSPasteboard) -> PasteboardSnapshot {
-        PasteboardIO.snapshot(pasteboard)
-    }
 
     private func restore(_ saved: PasteboardSnapshot, changeCountAfterOurWrite: Int, requestID: UUID) {
         let pasteboard = NSPasteboard.general
@@ -334,20 +314,5 @@ final class Paster {
             let count = PasteboardIO.write(saved, to: pasteboard)
             FlowLog.measurement("clipboard.restored", requestID: requestID, value: count)
         }
-    }
-
-    // MARK: - Keystroke
-
-    /// Needs Accessibility. Posted to the HID tap so it reaches whatever is frontmost.
-    private func postCommand(_ key: CGKeyCode) -> Bool {
-        guard let source = CGEventSource(stateID: .combinedSessionState),
-              let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
-        else { return false }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
-        PersonalFlowInputEvent.post(down)
-        PersonalFlowInputEvent.post(up)
-        return true
     }
 }

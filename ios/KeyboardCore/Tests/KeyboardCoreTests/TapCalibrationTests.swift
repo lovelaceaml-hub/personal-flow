@@ -50,7 +50,7 @@ struct TapCalibrationTests {
         for _ in 0..<6 { _ = profile.observe(sample("g"), intended: "g") }
         let outlier = profile.observe(sample("g", x: 0.2), intended: "g")
         #expect(!outlier)
-        #expect(TapCalibration.evidence(letter: "g", point: .zero, grid: grid()) == nil)
+        #expect(TapCalibration.touchEvidence(letter: "g", point: .zero, grid: grid()) == nil)
     }
 
     @Test func requiresRepeatedEvidenceAndKeepsGeometryOutsideKeys() {
@@ -62,7 +62,7 @@ struct TapCalibrationTests {
         #expect(profile.letter(at: edge, in: grid) == "f")
         #expect(profile.letter(at: CGPoint(x: -10, y: 10), in: grid) == nil)
         let face = grid.letters["g"]!
-        let evidence = TapCalibration.evidence(letter: "g", point: CGPoint(x: face.midX, y: face.midY), grid: grid)
+        let evidence = TapCalibration.touchEvidence(letter: "g", point: CGPoint(x: face.midX, y: face.midY), grid: grid)
         #expect(evidence?.x == 0)
         #expect(evidence?.y == 0)
     }
@@ -118,9 +118,8 @@ struct TapCalibrationTests {
         let edge = CGPoint(x: f.maxX - grid.pitch.width * 0.015, y: f.midY)
         #expect(profile.letter(at: edge, in: grid, layout: .portrait) == "f")
         #expect(profile.letter(at: edge, in: grid, layout: .landscape) == "g")
-        #expect(TapCalibration.evidence(letter: "f", point: edge, grid: grid, layout: .landscape)?.layout == nil)
         let center = CGPoint(x: f.midX, y: f.midY)
-        #expect(TapCalibration.evidence(letter: "f", point: center, grid: grid, layout: .landscape)?.layout == .landscape)
+        #expect(TapCalibration.touchEvidence(letter: "f", point: center, grid: grid, layout: .landscape)?.layout == .landscape)
     }
 
 }

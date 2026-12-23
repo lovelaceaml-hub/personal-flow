@@ -29,6 +29,26 @@ struct WebMicDecisionTests {
         #expect(WebMicDecisions.muteInterrupts(durationMS: 1000))
     }
 
+    @Test("a cut-short capture is kept only when it holds speech")
+    func keepsSpeech() {
+        #expect(WebMicDecisions.hasSpeech(seconds: 1.2, speechSeconds: 0.6))
+        #expect(!WebMicDecisions.hasSpeech(seconds: 30, speechSeconds: 0.1))
+        #expect(!WebMicDecisions.hasSpeech(seconds: 0.2, speechSeconds: 0.2))
+    }
+
+    @Test("a mic page that failed to load or start is loaded again, without a loop")
+    func pageReload() {
+        func reloads(_ event: WebMicDecisions.PageEvent, ready: Bool = false, loading: Bool = false, failed: Int = 0) -> Bool {
+            WebMicDecisions.reloadsPage(after: event, ready: ready, loading: loading, failedLoads: failed)
+        }
+        #expect(reloads(.loadFailed, failed: 1))
+        #expect(!reloads(.loadFailed, failed: 2))
+        #expect(reloads(.startRequested, failed: 2))
+        #expect(!reloads(.startRequested, loading: true))
+        #expect(!reloads(.startRequested, ready: true))
+        #expect(reloads(.startTimedOut, ready: true))
+        #expect(!reloads(.startTimedOut, loading: true))
+    }
 }
 
 @Suite("Noise-relative speech detection")

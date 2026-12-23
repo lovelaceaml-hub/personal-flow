@@ -46,10 +46,10 @@ struct LearnedVocabularyTests {
         #expect(words.suggestions(before: "blue\n", prefix: "", phrases: true).isEmpty)
         #expect(words.suggestions(before: "other ", prefix: "", phrases: true).isEmpty)
         #expect(words.suggestions(before: "other note", prefix: "note", phrases: true).contains("notebook"))
-        _ = words.observe(["unique"])
+        _ = words.observe(["zaylee"])
         words.discardPending()
-        let first = words.observe(["unique"])
-        let second = words.observe(["unique"])
+        let first = words.observe(["zaylee"])
+        let second = words.observe(["zaylee"])
         #expect(!first)
         #expect(!second)
         #expect(words.contains("notebook"))
@@ -72,18 +72,80 @@ struct LearnedVocabularyTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var words = LearnedVocabulary()
-        _ = words.observe(["unique"])
-        _ = words.observe(["repeated"])
-        _ = words.observe(["repeated"])
-        _ = words.observe(["repeated"])
+        _ = words.observe(["zaylee"])
+        _ = words.observe(["trellis"])
+        _ = words.observe(["trellis"])
+        _ = words.observe(["trellis"])
         words.saveLocal(defaults: defaults)
         var loaded = LearnedVocabulary.loadLocal(defaults: defaults)
-        #expect(loaded.contains("repeated"))
-        #expect(!loaded.contains("unique"))
-        loaded.forget("repeated")
-        #expect(!loaded.contains("repeated"))
+        #expect(loaded.contains("trellis"))
+        #expect(!loaded.contains("zaylee"))
+        loaded.forget("trellis")
+        #expect(!loaded.contains("trellis"))
         loaded.clear()
         loaded.saveLocal(defaults: defaults)
         #expect(LearnedVocabulary.loadLocal(defaults: defaults).isEmpty)
+    }
+
+    @Test func namesAreLearnedAmongOrdinaryWords() {
+        var words = LearnedVocabulary()
+        let filler = Array(TypingLexicon.completions("", limit: 200))
+        for round in 0..<3 {
+            for word in filler[(round * 50)..<(round * 50 + 50)] { words.observe([word]) }
+            words.observe(["with", "Zaylee"])
+        }
+        #expect(words.contains("zaylee"))
+        #expect(words.entries.contains("Zaylee"))
+        #expect(words.suggestions(before: "with ", prefix: "", phrases: true) == ["Zaylee"])
+        #expect(words.suggestions(before: "zay", prefix: "zay", phrases: false) == ["Zaylee"])
+        for _ in 0..<5 { words.observe(["people"]) }
+        #expect(!words.contains("people"))
+    }
+
+    @Test func pendingWordsAreForgottenOldestFirst() {
+        func name(_ i: Int) -> String {
+            "zo" + String(UnicodeScalar(UInt8(97 + i / 26))) + String(UnicodeScalar(UInt8(97 + i % 26))) + "x"
+        }
+        var words = LearnedVocabulary()
+        for i in 0..<500 { words.observe([name(i)]) }
+        for _ in 0..<2 { words.observe([name(499)]) }
+        #expect(words.contains(name(499)))
+        for i in 500..<600 { words.observe([name(i)]) }
+        for _ in 0..<2 { words.observe([name(0)]) }
+        #expect(!words.contains(name(0)))
+        for _ in 0..<2 { words.observe([name(400)]) }
+        #expect(words.contains(name(400)))
+    }
+
+    @Test func capitalsRoundTripAndOlderEntriesStillLoad() throws {
+        let suite = "test.learned-vocabulary." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var words = LearnedVocabulary()
+        for _ in 0..<3 { words.observe(["when", "i", "zaylee"]) }
+        words.observe(["Zaylee"])
+        #expect(words.entries.contains("zaylee"))
+        for _ in 0..<3 { words.observe(["Trellis"]) }
+        words.saveLocal(defaults: defaults)
+        let loaded = LearnedVocabulary.loadLocal(defaults: defaults)
+        #expect(Set(loaded.entries) == Set(words.entries))
+        #expect(loaded.entries.contains("Trellis"))
+        #expect(loaded.entries.contains("when I zaylee"))
+        defaults.set(Data(#"{"version":1,"entries":[{"text":"when i get","count":4,"order":9}]}"#.utf8),
+                     forKey: LearnedVocabulary.storageKey)
+        #expect(LearnedVocabulary.loadLocal(defaults: defaults).entries == ["when I get"])
+    }
+
+    @Test func unclearSpellingsAreLearnedOnlyAsNames() {
+        let weak = TapCorrection.Ranking(words: ["Kaylee"], confident: false)
+        func observes(_ word: String, automatic: Bool = false, _ ranking: TapCorrection.Ranking?) -> Bool {
+            LearnedVocabulary.shouldObserve(word, automaticInitial: automatic, ranking: ranking)
+        }
+        #expect(observes("zaylee", nil))
+        #expect(observes("Zaylee", weak))
+        #expect(!observes("Zaylee", automatic: true, weak))
+        #expect(!observes("zaylee", weak))
+        // A clear correction that was not applied has been rejected.
+        #expect(observes("teh", .init(words: ["the"], confident: true)))
     }
 }

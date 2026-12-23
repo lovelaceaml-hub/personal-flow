@@ -77,7 +77,18 @@ fi
 
 DEV_JSON="$(mktemp -t pf-iphone-devices)"
 XCODE_LOG="$(mktemp -t pf-iphone-build)"
-trap 'rm -f "$DEV_JSON" "$XCODE_LOG"' EXIT
+WARNING="Renewal failed. Keep your iPhone unlocked on Wi-Fi or plug it in. See ~/.personal-flow/logs/iphone-signer.log."
+# An expired profile stops the app and keyboard from opening, so every scheduled
+# failure inside the renewal window is shown with the time left.
+finish() {
+  local status=$?
+  rm -f "$DEV_JSON" "$XCODE_LOG"
+  if [ "$MODE" = "--auto" ] && [ -n "$WARNING" ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -lt 72 ]; then
+    osascript -e "display notification \"$WARNING\" with title \"Personal Flow stops opening in $REMAINING_HOURS hours\"" >/dev/null 2>&1 || true
+  fi
+  exit "$status"
+}
+trap finish EXIT
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
 if [ "$UPGRADE" = 1 ] && [ -n "${PF_IOS_DEVICE:-}" ]; then
@@ -131,9 +142,7 @@ if [ "$MODE" != "--build-only" ] && { [ -z "$DEVICE_ID" ] ||
         --timeout 15 > /dev/null 2>&1; }; then
   echo "The paired iPhone is unreachable over Wi-Fi or USB." >&2
   if [ "$MODE" = "--auto" ]; then
-    if [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -lt 48 ]; then
-      osascript -e 'display notification "Unlock your iPhone on Wi-Fi or plug it in to refresh Personal Flow." with title "Personal Flow iPhone Signing"' >/dev/null 2>&1 || true
-    fi
+    WARNING="Unlock your iPhone on Wi-Fi or plug it in."
     if [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -gt 0 ]; then exit 0; fi
   fi
   exit 1
@@ -162,10 +171,14 @@ PYINST
   APP="$PENDING"
 else
   echo "Building and signing Personal Flow..."
-  if ! xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
+  TEAM="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+  [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || { echo "Missing signing team." >&2; exit 1; }
+  if ! python3 "$ROOT/scripts/refresh_profiles.py" "$TEAM" "$TARGET_BUNDLE" \
+    xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
     -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
     -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
     echo "Personal Flow release build failed. Check signing and provisioning in Xcode." >&2
+    grep -m 5 'error:' "$XCODE_LOG" >&2 || true
     exit 1
   fi
 
@@ -244,9 +257,6 @@ sys.exit(0 if parse(sys.argv[2]) > parse(old) else 1)
 PY
   then
     echo "Xcode did not extend the profile. No reinstall performed. Next check will retry." >&2
-    if [ "$REMAINING_HOURS" -lt 24 ]; then
-      osascript -e 'display notification "Signing did not extend. Keep your iPhone connected for the next check." with title "Personal Flow iPhone Signing"' >/dev/null 2>&1 || true
-    fi
     exit 1
   fi
 fi
@@ -310,4 +320,5 @@ if app.name == "Personal Flow.app" and not app.is_symlink():
     shutil.rmtree(app)
 PYCLEAN
 fi
+WARNING=
 echo "Installed. Earliest profile expiry: $EXPIRES_AT."

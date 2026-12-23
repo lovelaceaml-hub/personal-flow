@@ -12,9 +12,6 @@ private final class MockKeychainBackend: KeychainBackend, @unchecked Sendable {
     func writeData(_ data: Data, service: String, account: String, accessGroup: String?) throws {
         storage["\(service)|\(account)|\(accessGroup ?? "")"] = data
     }
-    func deleteData(service: String, account: String, accessGroup: String?) throws {
-        storage.removeValue(forKey: "\(service)|\(account)|\(accessGroup ?? "")")
-    }
 }
 
 private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Sendable {
@@ -29,21 +26,6 @@ private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Senda
 
 @Suite("PersonalFlow v2 Shared Engine")
 struct V2EngineTests {
-    @Test func keyboardSpellingProjectionMatchesRankedTerms() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let db = try FlowDatabase(rootDirectory: root)
-        let words = (0..<300).map { VocabEntry(wrong: "old\($0)", correct: "term\($0)") }
-        try db.importVocabulary(words + [
-            VocabEntry(wrong: "z", correct: "Zion", starred: true),
-            VocabEntry(wrong: "gone", correct: "Deleted", starred: true, deletedAt: Date())
-        ])
-        let selected = db.preferredSpellings(limit: 256)
-        #expect(selected == Array(db.listVocabulary().prefix(256).map(\.correct)))
-        #expect(selected.first == "Zion")
-        #expect(db.preferredSpellings(limit: 0).isEmpty)
-    }
-
     @Test func pendingRecordingsRespectRetryStateOrderAndDeletion() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -68,7 +50,7 @@ struct V2EngineTests {
     @Test func readOnlyVaultRejectsChanges() throws {
         let config = CloudConfig(openAIKey: "fixture")
         let vault = KeychainVault(readOnly: config)
-        #expect(throws: (any Error).self) { try vault.saveConfig(CloudConfig()) }
+        #expect(throws: (any Error).self) { try vault.updateConfig { $0 = CloudConfig() } }
         #expect(try vault.loadConfigOrThrow() == config)
     }
 
@@ -246,7 +228,8 @@ struct V2EngineTests {
         #expect(!shielded.text.contains("alovelace144@gmail.com"))
         let restored = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
         #expect(restored == #"Send to alovelace144@gmail.com and Total: $5 \ per unit."#)
-        #expect(TextPipeline.applySnippets("alpha", snippets: snippets) == "beta")
+        let alpha = TextPipeline.shieldSnippets("alpha", snippets: snippets)
+        #expect(TextPipeline.restoreSnippets(alpha.text, tokens: alpha.tokens) == "beta")
     }
 
     @Test("Newline commands match fallback behavior")
@@ -294,7 +277,7 @@ struct V2EngineTests {
         let qr = try QRProvisioningPayload(from: original).encodeToString()
         let decoded = try QRProvisioningPayload.decode(from: qr)
         let applied = decoded.applying(to: CloudConfig())
-        try vault.saveConfig(applied)
+        try vault.updateConfig { $0 = applied }
         #expect(vault.loadConfig().openAIKey == "sk-oai-test")
         #expect(vault.loadConfig().anthropicKey == "sk-ant-test")
         #expect(vault.loadConfig().gistID == "gist123")
@@ -419,7 +402,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant") }
 
         let wavURL = tmpDir.appendingPathComponent("sample.wav")
         try Data("RIFFdemo".utf8).write(to: wavURL)
@@ -456,7 +439,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let database = try FlowDatabase(rootDirectory: root)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "test"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "test") }
         let recording = root.appendingPathComponent("synthetic.wav")
         try Data("RIFFdemo".utf8).write(to: recording)
 
@@ -495,7 +478,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let database = try FlowDatabase(rootDirectory: root)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "test"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "test") }
         let recording = root.appendingPathComponent("synthetic.wav")
         try Data("RIFFdemo".utf8).write(to: recording)
         let transport = MockCloudHTTPTransport { request in
@@ -720,7 +703,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "sk-oai") }
         let wavURL = tmpDir.appendingPathComponent("fallback.wav")
         try Data("RIFFdemo".utf8).write(to: wavURL)
         let transport = MockCloudHTTPTransport { req in
@@ -845,7 +828,7 @@ struct V2EngineTests {
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
         let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.saveConfig(CloudConfig(openAIKey: "sk-oai"))
+        try vault.updateConfig { $0 = CloudConfig(openAIKey: "sk-oai") }
         let wavURL = tmpDir.appendingPathComponent("trunc.wav")
         try Data("RIFFdemo".utf8).write(to: wavURL)
         let transport = MockCloudHTTPTransport { req in

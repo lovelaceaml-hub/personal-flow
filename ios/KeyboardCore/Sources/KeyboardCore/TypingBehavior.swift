@@ -59,12 +59,25 @@ public enum TypingBehavior {
         return previous.isLetter || previous.isNumber || ")]}\"'".contains(previous)
     }
 
-    /// Standalone lowercase "i" preceded by whitespace or start of field -> "I" when space/punctuation follows.
-    static func shouldCapitalizeStandaloneI(before: String?) -> Bool {
-        guard let before, before.hasSuffix("i") else { return false }
-        let prefix = before.dropLast()
-        guard let prev = prefix.last else { return true }
-        return prev.isWhitespace || prev.isNewline || "([\"'".contains(prev)
+    /// "i" and its contractions are always written with a capital.
+    static func capitalizingI(_ word: String) -> String {
+        ["i", "i'm", "i'll", "i've", "i'd"].contains(word.replacingOccurrences(of: "’", with: "'"))
+            ? "I" + word.dropFirst() : word
+    }
+
+    /// The lowercase "i" or contraction to capitalize once `boundary` follows it.
+    /// "i." waits for the next space, because it may be the start of "i.e.".
+    static func lowercaseI(before: String?, boundary: String) -> String? {
+        guard let before else { return nil }
+        let token = before.suffix(8).split(omittingEmptySubsequences: false, whereSeparator: \.isWhitespace).last ?? ""
+        let word = String(token.drop(while: { "([\"“'‘".contains($0) }))
+        if word == "i." {
+            // A line that starts with "i." is an outline marker.
+            let line = before.reversed().prefix(while: { !$0.isNewline })
+            return ".,!?".contains(boundary) || line.dropFirst(2).allSatisfy(\.isWhitespace) ? nil : word
+        }
+        if word == "i" && boundary == "." { return nil }
+        return capitalizingI(word) == word ? nil : word
     }
 
     /// Suggestions may replace a word ending at the cursor, with punctuation left intact.

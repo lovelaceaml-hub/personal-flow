@@ -54,7 +54,7 @@ struct SwipeResult {
     mutating func contextualEdit(at current: KeyboardDocument, beforeCursor: String?,
                                  protected: Set<String>) -> (edit: Edit, undo: CorrectionUndo)? {
         guard let previous, !previous.insertion.isEmpty, let next = latest.word,
-              current.matches(latest.original), current.after.first?.isWhitespace ?? true,
+              current.sameInsertionPoint(as: latest.original), current.after.first?.isWhitespace ?? true,
               let beforeCursor, beforeCursor.hasSuffix(previous.insertion),
               let alternative = SwipeContext.previousChoice(previous.automaticCandidates,
                    before: previous.original.before, next: next, protected: protected),
@@ -93,7 +93,7 @@ struct SwipeResult {
         self.document = document
         self.latest = Token(original: document, alternatives: choices)
         self.missed = missed
-        if let last = preceding, last.document.matches(document), last.expectsSpace,
+        if let last = preceding, last.document.sameInsertionPoint(as: document), last.expectsSpace,
            !last.latest.choices.isEmpty, beforeCursor?.hasSuffix(last.insertion) == true {
             previous = last.latest
         }
@@ -114,7 +114,7 @@ struct SwipeResult {
     /// Plan the exact suffix edit before making any calls to the text proxy.
     /// No cursor movement, approximate string matching, or partial deletion.
     mutating func select(_ word: String, at current: KeyboardDocument, beforeCursor: String?) -> Edit? {
-        guard !dismissed, document.matches(current), choices.contains(word) else { return nil }
+        guard !dismissed, document.sameInsertionPoint(as: current), choices.contains(word) else { return nil }
         let suffix: String
         let replacement: String
         let priorChoice: String?
@@ -155,13 +155,10 @@ struct SwipeResult {
         awaitingAcknowledgement = true
     }
 
-    /// UIKit can report our own insertion on the following run loop. Admit one
-    /// text callback only, never a selection change or a series of host edits.
-    mutating func acknowledgeInsertion(at current: KeyboardDocument, textRevision: Int?) -> Bool {
-        guard awaitingAcknowledgement, awaitingHost || !insertion.isEmpty,
-              textRevision == current.revision, current.revision == document.revision &+ 1,
-              document.sameInsertionPoint(as: current),
-              awaitingHost || current.before.hasSuffix(insertion) else { return false }
+    /// UIKit reports our own insertion on a later run loop, sometimes once for the text and
+    /// again for the selection. Follow every callback that still shows the same text.
+    mutating func acknowledge(at current: KeyboardDocument) -> Bool {
+        guard document.sameInsertionPoint(as: current) else { return false }
         awaitingAcknowledgement = false
         awaitingHost = false
         document = current
@@ -170,7 +167,6 @@ struct SwipeResult {
 
     func waitingForInsertion(_ expected: KeyboardDocument, at current: KeyboardDocument) -> Bool {
         awaitingAcknowledgement && !insertion.isEmpty && document == expected
-            && current.revision == expected.revision && original.sameInsertionPoint(as: current)
-            && !expected.sameInsertionPoint(as: current)
+            && original.sameInsertionPoint(as: current) && !expected.sameInsertionPoint(as: current)
     }
 }

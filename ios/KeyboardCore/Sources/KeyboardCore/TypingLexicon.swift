@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared offline English frequencies. Call prepare off the main thread to warm the index.
+/// Shared offline English frequencies for taps and swipes. Call prepare off the main thread to warm the index.
 enum TypingLexicon {
     // Preserve the original swipe entries and their ordering.
     static let bundledWords: [(String, Double)] = {
@@ -13,6 +13,58 @@ enum TypingLexicon {
         }
     }()
 
+    /// Everyday words missing from the bundled sample, chosen and reviewed by hand.
+    /// Taps and swipes share one weight, high enough to correct toward. Not part
+    /// of the wordfreq data.
+    static let everydayWords: [(String, Double)] = """
+        redundancy misspelled typo typos dimmer swiped swiping keyboards emoji emojis dictation
+        dictating correcting autocorrect reminders shortcut shortcuts screenshots voicemail
+        voicemails passcode passcodes usernames login logins logout signup unsubscribe unsubscribed
+        resend resending restarting restarted router routers hotspot earbuds laptops touchscreen
+        browsers inbox outbox uploads uploading attachments clipboard livestream livestreaming
+        webinar webinars podcasts playlists hashtags selfies texted
+        iMessage MacBook AirTags AirDrop AirPods FaceTime facetimed facetiming Venmo Zelle cashback
+        Costco Instacart DoorDash Lyft Hulu TikTok Airbnb Kleenex Tupperware Ziploc
+        babysit babysitter babysitting carpool carpooling carpooled daycare preschool playdate
+        playdates sleepover toddlers diaper diapers stroller strollers pacifier onesie carseat potty
+        crayons legos slime trampoline scooters skateboard recess lunchbox backpacks naps napping
+        naptime snooze snoozed oversleep overslept
+        grandma's grandpa's auntie nephews nieces stepmom stepdad fiance fiancee bridesmaid
+        bridesmaids groomsmen birthdays cookout potluck pumpkins snowman ornaments valentines
+        hangout hangouts meetup
+        copay deductible dosage pharmacist prescriptions refill refills refilled antibiotic
+        ibuprofen migraine migraines nauseous dizzy congested sinus vaccinated bandage bandages
+        checkup checkups orthodontist pediatrician dermatologist optometrist chiropractor paramedic
+        paramedics ultrasound telehealth caregiver caregivers outpatient inpatient hospice biopsy
+        invoice invoices invoiced invoicing spreadsheet spreadsheets timesheet timesheets reimburse
+        reimbursed reimbursement reimbursements refunds refunded deadlines workflow workflows
+        onboarding offboarding coworker coworkers freelancer brainstorm brainstorming deliverables
+        lanyard stapler photocopy laminate laminated notarized notary realtor
+        reschedule rescheduled rescheduling postpone canceling cancelling commuting layover
+        itinerary itineraries suitcase suitcases rideshare crosswalk pothole potholes
+        errand errands plumber electrician handyman roofer locksmith thermostat faucet plunger leaky
+        doorbell flashlight mailbox patio dryer detergent hamper vacuuming vacuumed mop mopping
+        declutter tidy tidying unpack unpacked unpacking repack rinse roommates waive waived frayed
+        brunch leftovers leftover takeout appetizer appetizers entree lasagna ramen tacos burrito
+        burritos quesadilla nachos guacamole salsa tortilla tortillas chipotle sriracha teriyaki
+        dumplings meatballs meatloaf casserole marinade shellfish tofu hummus quinoa edamame avocado
+        avocados broccoli cauliflower zucchini cilantro veggie veggies pickle pickles ketchup
+        oatmeal granola pancake waffle waffles bagel bagels croissant croissants muffin muffins
+        cupcake cupcakes brownie brownies popsicle popsicles smoothie smoothies espresso cappuccino
+        latte lattes barista creamer decaf matcha boba kombucha margarita margaritas vegans keto
+        carbs
+        reheat reheated reheating preheat simmer defrost thaw thawed microwaved skillet spatula
+        workouts treadmill cardio pilates dumbbell dumbbells jogging jogged hiked sneakers sandals
+        leggings hoodie hoodies flannel sweatshirt sweatshirts sweatpants pajamas swimsuit swimsuits
+        boardwalk
+        sunscreen toothpaste toothbrush mouthwash deodorant conditioner moisturizer mascara eyeliner
+        eyebrow manicure pedicure haircuts
+        pups kittens leash vets veterinarian hamster raccoon squirrels mosquitoes succulent
+        succulents sprinkler sprinklers
+        humid chilly breezy drizzle drizzling thunderstorm thunderstorms
+        embarrass gotcha whoops hooray hangry grumpy cranky sorta playtime lunchtime dinnertime
+        """.split(whereSeparator: \.isWhitespace).map { (String($0), 4.6) }
+
     private struct Index: Sendable {
         let frequencies: [String: Double]
         let words: [String]
@@ -22,16 +74,9 @@ enum TypingLexicon {
 
         init() {
             var frequencies: [String: Double] = [:]
-            for (word, frequency) in TypingLexicon.bundledWords {
+            for (word, frequency) in TypingLexicon.bundledWords + TypingLexicon.everydayWords {
                 let key = TypingLexicon.normalized(word)
                 frequencies[key] = max(frequencies[key] ?? -.infinity, frequency)
-            }
-            // Typing-only additions leave swipe ranking unchanged.
-            for word in ["redundancy", "enhancing", "misspelled", "typo", "typos", "obviously", "receiving",
-                         "swiped", "swiping", "keyboards", "emoji", "emojis", "dictation",
-                         "dictating", "correcting", "autocorrect", "reminders", "shortcut",
-                         "shortcuts", "voicemail", "imessage", "macbook", "airtags", "dimmer"] {
-                if frequencies[word] == nil { frequencies[word] = 4.6 }
             }
             self.frequencies = frequencies
             self.ends = WordEnds(frequencies.keys)

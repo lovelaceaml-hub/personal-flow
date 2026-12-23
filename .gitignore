@@ -9,11 +9,10 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/verify.yml
-!/PLAN.md
-!/contracts/
 !/docs/
 !/mac-app/
 !/ios/
+!/family/
 !/shared/
 !/scripts/
 !/bench/
@@ -35,12 +34,12 @@ benchmarks-local/
 *.aac
 *.mp3
 *.log
-# Spike runtime output (real mic captures + logs) — audit fix 2026-07-29.
-spikes/**/probe.wav
-spikes/**/spike-log.txt
-# Local real-voice benchmark recordings.
+# Wrangler caches the account location and network here.
+.wrangler/
+# Private voice recordings and transcripts that exist only on the Mac.
 bench/real-voice/
 bench/real-voice-wav/
+spikes/macspike/
 # Model weights, wherever they appear.
 *.safetensors
 *.npz
@@ -56,14 +55,10 @@ DerivedData/
 node_modules/
 
 # Xcode build products. `ios/<Package>/build/` appears when the project is built with
-# `-target` instead of `-scheme`; `.build-device/` is the device-build derived data used by
-# scripts/phone-gates.sh. Neither belongs in git.
+# `-target` instead of `-scheme`.
 ios/build/
 ios/*/build/
 ios/.build-device/
-# `.build-sim/` is the simulator-build derived data (about half a gigabyte). Phase 3 caught
-# it being staged by `git add -A` because the `.build/` rule above only matches that exact
-# directory name.
 ios/.build-sim/
 xcuserdata/
 *.xcuserstate

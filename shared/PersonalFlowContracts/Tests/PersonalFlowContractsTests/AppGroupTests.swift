@@ -19,10 +19,8 @@ struct AppGroupTests {
             // macOS: the sandbox-free test process really can write there. Clean up after
             // ourselves so the probe never leaves litter in the user's Library.
             let path = try #require(probe.containerPath)
-            #expect(probe.errorCode == nil)
             try? FileManager.default.removeItem(at: URL(fileURLWithPath: path))
         } else {
-            #expect(probe.errorCode == "app_group_unavailable")
             #expect(probe.detail != nil, "a failed probe must explain itself")
         }
     }
@@ -43,9 +41,7 @@ struct AppGroupTests {
                 AppGroup.Probe.self, from: try JSONEncoder().encode(probe)
             )
             #expect(decoded == probe)
-            #expect(decoded.isUsable == (decoded.errorCode == nil))
             if !decoded.isUsable {
-                #expect(decoded.errorCode == "app_group_unavailable")
                 #expect(decoded.detail != nil, "a failed probe must explain itself")
             }
         }

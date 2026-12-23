@@ -5,7 +5,7 @@ import PersonalFlowContracts
 // The bundle also carries LSUIElement=true (scripts/build-macapp.sh) so it never flashes a
 // Dock icon at launch; setting the policy here as well keeps `swift run` honest during
 // development. NOTE: all TCC-dependent behaviour must be tested on the INSTALLED signed
-// bundle, never on a `swift run` binary (PLAN.md guardrail).
+// bundle, never on a `swift run` binary.
 // Never fall through to the production controller for a preview invocation.
 if CommandLine.arguments.contains("--pf-preview-hub") {
     #if DEBUG

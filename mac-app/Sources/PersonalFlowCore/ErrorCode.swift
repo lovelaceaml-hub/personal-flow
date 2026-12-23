@@ -35,15 +35,12 @@ public struct DictationError: Error, Equatable, Sendable {
     public let message: String
     public let requestID: UUID?
     public let retryable: Bool
-    /// The one concrete next action, e.g. "Use Retry from the menu — the audio was kept."
-    public let userAction: String
 
-    public init(code: ErrorCode, message: String, requestID: UUID?, retryable: Bool, userAction: String) {
+    public init(code: ErrorCode, message: String, requestID: UUID?, retryable: Bool) {
         self.code = code
         self.message = message
         self.requestID = requestID
         self.retryable = retryable
-        self.userAction = userAction
     }
 
     // MARK: Locally generated failures
@@ -56,8 +53,7 @@ public struct DictationError: Error, Equatable, Sendable {
             code: cloud.map { ErrorCode($0.code) } ?? .asrFailure,
             message: cloud?.message ?? error.localizedDescription,
             requestID: requestID,
-            retryable: cloud?.retryable ?? true,
-            userAction: ""
+            retryable: cloud?.retryable ?? true
         )
     }
 
@@ -66,38 +62,25 @@ public struct DictationError: Error, Equatable, Sendable {
             code: .staleRequest,
             message: "The answer that came back belonged to a different dictation.",
             requestID: requestID,
-            retryable: true,
-            userAction: "Your recording was saved. Use Retry from the menu."
+            retryable: true
         )
     }
 
     public static func microphoneDenied() -> DictationError {
         DictationError(
             code: .microphoneDenied,
-            message: "Personal Flow does not have permission to use the microphone.",
+            message: "Turn on Microphone access to dictate.",
             requestID: nil,
-            retryable: false,
-            userAction: "Open the menu → Permissions → Microphone and turn Personal Flow on."
+            retryable: false
         )
     }
 
     public static func accessibilityDenied() -> DictationError {
         DictationError(
             code: .accessibilityDenied,
-            message: "Personal Flow needs Accessibility access to watch the dictation key and paste.",
+            message: "Turn on Accessibility access to use the dictation key.",
             requestID: nil,
-            retryable: false,
-            userAction: "Open the menu → Permissions → Accessibility and add Personal Flow."
-        )
-    }
-
-    public static func audioCaptureFailed(requestID: UUID?, detail: String) -> DictationError {
-        DictationError(
-            code: .audioCorrupt,
-            message: "The recording could not be saved (\(detail)).",
-            requestID: requestID,
-            retryable: false,
-            userAction: "Try dictating again. If it keeps happening, check the input device."
+            retryable: false
         )
     }
 }

@@ -1,12 +1,12 @@
 # Writing, recovery and meeting notes
 
-Applies to the 2.2 Mac and 3.1 iPhone release candidates. The [offline design preview](design/six-phases/README.md) uses sample data. The native apps use the controls below.
+Applies to Mac 2.2 and iPhone 3.1 and later.
 
 ## Dictation and writing
 
 - Use the dictation hotkey on Mac or the waveform on the keyboard. Smart Auto controls writing tone. Cleanup separately controls how far the transcription can be edited. Automatic keeps the earlier behavior. Verbatim returns the speech recognizer’s text without snippet expansion or polishing. Light and Concise request progressively more editing when the chosen provider can polish. Check the original before relying on a date, price or instruction.
 - On Mac, open **Writing & Transforms**. Choose an app or keep the global default. The optional prompt setting applies to an explicit “structure prompt” prefix followed by a colon. The selection shortcut starts disabled. If another app has claimed a shortcut, use the menu action or choose a different shortcut. Compare the proposed text before applying. Return to the same selection before replacing it.
-- On iPhone, use **Settings** for writing choices or open the keyboard gear. The keyboard transform panel works with selected text or the last available dictation. It requires a usable provider and access to the same insertion point. Private typing and secure fields disable this action. History edits can be saved separately as notes.
+- On iPhone, use **Settings → Cleanup & Prompts** for writing choices, which save as you change them, or open the keyboard gear. The keyboard transform panel works with selected text or the last available dictation. It requires a usable provider and access to the same insertion point. Private typing and secure fields disable this action. History edits can be saved separately as notes.
 - Keep provider credentials in the system credential store. Live captions need a streaming provider. Private Typing pauses keyboard personalization. It does not change how the configured speech service handles audio.
 
 ### Smart formatting and lists
@@ -40,9 +40,27 @@ Use **Insights** on Mac or **Home > Writing insights** on iPhone. The selected p
 
 1. Open **Meetings** in the Hub, or **Home > Meetings** on iPhone. Keep Quick Notes for personal memos. On Mac, optionally enable the calendar connection and opt into notices. Opening an upcoming event does not start recording.
 2. Obtain everyone's agreement before recording. Name the meeting and check the source. iPhone captures its microphone. On Mac, optional system audio can include other audio playing on the computer. Use headphones and close unrelated audio sources. Source labels distinguish microphone and system inputs, not identified individuals.
-3. Start, pause and stop explicitly. Transcription uses the configured provider and may incur usage fees. If a recording fails, reopen the capture sheet to recover or discard available chunks. Keep the app and its storage intact. Successful transcription removes the working audio. The transcript is the retained meeting record.
+3. Start, pause and stop explicitly. Transcription uses the configured provider and may incur usage fees. If system audio stops on the Mac, the microphone keeps recording. If a recording is cut off, open **Meetings** again to resume, recover or discard it. Keep the app and its storage intact. Successful transcription removes the working audio. The transcript is the retained meeting record.
 4. Search locally or use **Ask** for matching passages and time references. Review decisions and actions against the transcript. Optional AI requests require a separate action and may send transcript excerpts to a configured provider. Incomplete evidence or provider failure can return local results instead.
-5. Meeting archives are local and separate from the synchronized personal library. There is no automatic upload to a team account. [Connections and MCP](MEETING-CONNECTIONS.md) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
+5. Meeting archives are local and separate from the synchronized personal library. There is no automatic upload to a team account. [Connections](#connections) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
+
+## Connections
+
+### Calendar and reminders
+
+In Hub Settings, open Meeting connections and enable Calendar or Reminders separately. Upcoming event notices are a separate opt-in, five minutes before the event while the app is running. macOS asks for full read access because EventKit requires it for these reads. Personal Flow displays events in the next seven days and incomplete reminders from accounts already configured in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
+
+Disconnect stops reads and clears the displayed items. To remove the operating system permission, open System Settings > Privacy & Security > Calendars or Reminders and disable Personal Flow. Refresh rereads only enabled sources.
+
+With Calendar enabled, select **Notify before meetings** to opt into local notifications. Personal Flow asks for notification permission separately. While the Mac app is running, it checks the next fifteen minutes for timed events and gives one notice per occurrence, approximately five minutes before the start. The home row opens Meetings with the event title as a suggestion. Recording remains a separate manual action. Turn off meeting reminders or disconnect Calendar to stop detection and clear the row.
+
+### Local MCP
+
+In Hub Settings, choose a meeting and select Share selected meeting. Each action creates a separate local transcript snapshot for the active profile. The MCP process can read only these snapshots. Dictation history, other profiles and unshared meetings are outside its interface. Changes to a meeting require sharing it again to refresh the snapshot. Revoke removes the snapshot immediately. A client may retain content it already read.
+
+Copy MCP setup copies a configuration containing the installed executable path and profile UUID. Add the personal-flow entry to your client's MCP server configuration using that client's instructions. The executable uses standard input and output and opens no network listener. It supports list_meetings, search_meetings and read_meeting. Every local client configured for the same profile can read the same shared copies. The profile UUID is a selector. It provides no authentication. Do not expose the executable or its snapshot directory to untrusted local processes.
+
+The app bundle must include Contents/MacOS/PersonalFlowMCP. The Mac app needs NSCalendarsFullAccessUsageDescription and NSRemindersFullAccessUsageDescription in Info.plist. A sandboxed build also needs the applicable calendar entitlement and shared container design; the current file locations assume the non-sandboxed Mac app.
 
 ## Test without live services
 

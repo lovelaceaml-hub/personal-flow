@@ -72,7 +72,7 @@ final class FlowCalendarAccess: ObservableObject {
                 let now = Date()
                 let predicate = store.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 86400), calendars: nil)
                 events = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }.map {
-                    Item(id: $0.eventIdentifier ?? UUID().uuidString, title: $0.title ?? "Untitled event", date: $0.startDate)
+                    Item(id: "\($0.eventIdentifier ?? $0.title ?? "")-\($0.startDate.timeIntervalSince1970)", title: $0.title ?? "Untitled event", date: $0.startDate)
                 }
             } else {
                 disableCalendar()
@@ -141,7 +141,7 @@ struct IntegrationSettingsView: View {
                 if calendar.calendarEnabled {
                     ForEach(calendar.events.prefix(8)) { item in
                         LabeledContent(item.title) {
-                            if let date = item.date { Text(date, style: .date) }
+                            if let date = item.date { Text(date, format: .dateTime.weekday().month().day().hour().minute()) }
                         }
                     }
                     if calendar.events.isEmpty { Text("No events in the next seven days.").foregroundStyle(.secondary) }

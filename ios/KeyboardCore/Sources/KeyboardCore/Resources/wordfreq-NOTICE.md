@@ -1,6 +1,6 @@
 # Personal Flow swipe lexicon
 
-english-swipe-lexicon.tsv adapts wordfreq 3.1.1 data by Robyn Speer under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). It retains English ranked ASCII word spellings with at least two letters, optional internal apostrophes, and their Zipf scores from the first 14,000 entries. The adapted TSV is licensed under CC BY-SA 4.0. Upstream notice follows.
+english-swipe-lexicon.tsv adapts wordfreq 3.1.1 data by Robyn Speer under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). It retains English ranked ASCII word spellings with at least two letters, optional internal apostrophes, and their Zipf scores from the first 14,000 entries. The adapted TSV is licensed under CC BY-SA 4.0. The everyday words listed in TypingLexicon.swift were written by hand and are not part of that data. Upstream notice follows.
 
 wordfreq
 Copyright 2022 Robyn Speer

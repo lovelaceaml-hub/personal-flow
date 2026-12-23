@@ -44,10 +44,10 @@ final class V2MacHotkeyTests: XCTestCase {
 
         // First Paste-Last -> .paste
         let firstPaste = sm.handle(.pasteLastRequested(at: 102.0))
-        XCTAssertEqual(firstPaste, [.paste(requestID: fixedID, text: "Polished text.", polished: true)])
+        XCTAssertEqual(firstPaste, [.pasteAgain(requestID: fixedID, text: "Polished text.")])
 
         // Second Paste-Last within 4s -> .replaceWithRaw
         let backtrack = sm.handle(.pasteLastRequested(at: 104.0))
-        XCTAssertEqual(backtrack, [.replaceWithRaw(requestID: fixedID, rawText: "um polished text", previousLength: 14)])
+        XCTAssertEqual(backtrack, [.replaceWithRaw(requestID: fixedID, rawText: "um polished text")])
     }
 }

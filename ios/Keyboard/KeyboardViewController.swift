@@ -6,9 +6,8 @@ import UIKit
 /// Thin shell only — the keyboard's behaviour lives in the local `KeyboardCore` package.
 ///
 /// Nothing here may load ML, ever: a keyboard extension has the tightest memory budget in
-/// the system. Phase 3B did give it a network path — it records and uploads its own
-/// dictations, because an extension that cannot upload cannot dictate without opening the
-/// app first, which was the whole complaint. Retries still belong to the app.
+/// the system. It records and uploads its own dictations so nobody has to open the app
+/// first. Retries belong to the app.
 ///
 /// `UIInputViewAudioFeedback` is what makes `UIDevice.playInputClick()` audible at all —
 /// without the conformance the call is a silent no-op, which looks like working code.
@@ -32,8 +31,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         let dictation = KeyboardDictation(
             hasFullAccess: hasFullAccess,
             appGroup: AppGroup.probe(),
-            documentID: { [weak self] in self?.documentID },
-            documentRevision: { [weak self] in self?.documentRevision ?? 0 }
+            target: self
         )
         self.dictation = dictation
 
@@ -87,7 +85,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        heightConstraint?.constant = preferredHeight
         let changedPreferences = consumePreferenceTransfer()
         dictation?.refreshFromHost(hasFullAccess: hasFullAccess)
         if changedPreferences, let dictation {
@@ -97,7 +94,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        heightConstraint?.constant = preferredHeight
         isOnScreen = true
         dictation?.hostFieldDidChange()
     }
@@ -110,11 +106,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     /// Called when the text input object OR the selection changes — a different field, a
     /// tap elsewhere in the same field, anything that moves the cursor. Dictation uses it
-    /// to refuse auto-insert into a place he has since moved away from.
+    /// to refuse auto-insert once the cursor has been anywhere else.
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         documentRevision += 1
-        if isOnScreen { dictation?.hostFieldDidChange(textRevision: documentRevision) }
+        if isOnScreen { dictation?.hostFieldDidChange() }
     }
 
     /// Cursor moves do not always call textDidChange (a tap in the same field, for example).
@@ -123,6 +119,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         super.selectionDidChange(textInput)
         documentRevision += 1
         if isOnScreen { dictation?.hostFieldDidChange() }
+    }
+
+    /// The width is unknown until the first layout. Following it here sets the right height
+    /// before anything is drawn, instead of correcting it on screen.
+    override func viewWillLayoutSubviews() {
+        let height = preferredHeight
+        if view.bounds.width > 0, heightConstraint?.constant != height { heightConstraint?.constant = height }
+        super.viewWillLayoutSubviews()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {

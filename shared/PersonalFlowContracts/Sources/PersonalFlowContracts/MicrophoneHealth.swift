@@ -108,12 +108,4 @@ public enum MicrophoneHealth {
                           hasDropouts: hasDropouts)
         }
     }
-
-    /// Convenience for tests and offline diagnostics. Production capture should feed an
-    /// accumulator directly so raw samples need not be kept in memory.
-    public static func analyze(_ samples: [Float], sampleRate: Double) -> Report? {
-        var accumulator = Accumulator(sampleRate: sampleRate)
-        samples.withUnsafeBufferPointer { accumulator.append($0) }
-        return accumulator.report
-    }
 }

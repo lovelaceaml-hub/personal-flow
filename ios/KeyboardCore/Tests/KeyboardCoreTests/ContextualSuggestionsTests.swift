@@ -11,12 +11,12 @@ struct ContextualSuggestionsTests {
 
     @Test func repairsComeBeforeSystemGuessesAndAreLazy() {
         let words = KeyboardPredictions.suggestionWords(
-            for: "teh", before: "teh", capitalized: false, vocabulary: [], corrections: [],
+            for: "teh", before: "teh", capitalized: false, index: nil, corrections: [],
             correctionsForPrefix: { ["the", "THE"] },
             guesses: { ["teh", "ten"] }, completions: { [] })
         #expect(words == ["the", "ten"])
         let one = KeyboardPredictions.suggestionWords(
-            for: "y", before: "thank y", capitalized: false, vocabulary: [], corrections: [],
+            for: "y", before: "thank y", capitalized: false, index: nil, corrections: [],
             correctionsForPrefix: { Issue.record("Unexpected repair lookup"); return [] },
             guesses: { Issue.record("Unexpected system lookup"); return [] }, completions: { [] })
         #expect(one.first == "you")
@@ -24,7 +24,7 @@ struct ContextualSuggestionsTests {
 
     @Test func specificLibraryPrefixSurvivesMultipleSpellingGuesses() {
         let words = KeyboardPredictions.suggestionWords(
-            for: "alde", before: "alde", capitalized: false, vocabulary: ["Alderwick"], corrections: [],
+            for: "alde", before: "alde", capitalized: false, index: .init(["Alderwick"]), corrections: [],
             protected: ["alderwick"], correctionsForPrefix: { ["lade", "alee"] },
             guesses: { Issue.record("Both positions already filled"); return [] }, completions: { [] })
         #expect(words == ["Alderwick", "lade"])
@@ -32,7 +32,7 @@ struct ContextualSuggestionsTests {
 
     @Test func normalizedDuplicatesAndTypedWordAreRemoved() {
         let words = KeyboardPredictions.suggestionWords(
-            for: "don", before: "don", capitalized: false, vocabulary: [], corrections: [],
+            for: "don", before: "don", capitalized: false, index: nil, corrections: [],
             guesses: { ["DON", "don't", "don’t", "Donor"] }, completions: { [] })
         #expect(words == ["don't", "Donor"])
     }

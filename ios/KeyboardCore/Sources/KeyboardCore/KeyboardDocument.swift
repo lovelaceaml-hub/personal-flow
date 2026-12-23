@@ -18,28 +18,38 @@ struct KeyboardDocument: Equatable {
         self.hasSelection = hasSelection
     }
 
-    func matches(_ current: KeyboardDocument) -> Bool {
-        revision == current.revision && sameInsertionPoint(as: current)
-    }
-
-    func matchesSelection(_ current: KeyboardDocument, expected: String, selected: String?) -> Bool {
-        hasSelection && self == current && !expected.isEmpty && selected == expected
-    }
-
-    func matchesReplacement(_ current: KeyboardDocument, expected: String, beforeCursor: String?) -> Bool {
-        !expected.isEmpty && matches(current) && beforeCursor?.hasSuffix(expected) == true
-    }
-
-    /// A live swipe, like a tap, only inserts. A host refresh can change the
-    /// revision between touch-down and lift without changing the cursor context.
-    /// Deferred actions and replacements must still use matches(_:).
+    /// The one test for whether text we typed or read is still where we left it. The host
+    /// raises the revision for our own edits as well as the user's, so only the field and the
+    /// text around the cursor count. Anything that deletes also checks its exact live suffix.
     func sameInsertionPoint(as current: KeyboardDocument) -> Bool {
+        samePlace(as: current) && !hasSelection
+    }
+
+    /// Also true for an unchanged selection, which a dictation may replace.
+    func samePlace(as current: KeyboardDocument) -> Bool {
         id == current.id && before == current.before && after == current.after
-            && !hasSelection && !current.hasSelection
+            && hasSelection == current.hasSelection
     }
 
     func afterInserting(_ text: String, revision: Int) -> KeyboardDocument {
         KeyboardDocument(id: id, revision: revision, before: before + text, after: after, hasSelection: false)
+    }
+}
+
+/// Where a dictation belongs. Once the cursor has been seen anywhere else, similar text is not
+/// proof that it came back, so the words wait for a tap on Insert.
+struct DictationPlace {
+    private var document: KeyboardDocument?
+
+    init(_ document: KeyboardDocument? = nil) { self.document = document }
+
+    mutating func hostChanged(to current: KeyboardDocument?) {
+        if let document, let current, !document.samePlace(as: current) { self.document = nil }
+    }
+
+    func isUnchanged(at current: KeyboardDocument?) -> Bool {
+        guard let document, let current else { return false }
+        return document.samePlace(as: current)
     }
 }
 

@@ -2,13 +2,11 @@ import Foundation
 import Testing
 @testable import PersonalFlowCore
 
-/// The unit-testable half of docs/CHECKLISTS.md → "Phase 1 — Mac paste matrix". The other
-/// half (does Cmd+V actually land in Messages) can only be done by hand; these make sure the
-/// judgement behind it is right before Anthony spends a minute on the drill.
+/// The judgement behind the paste. Whether ⌘V lands in Messages can only be checked by hand.
 private func snapshot(changeCount: Int, types: [String] = ["public.utf8-plain-text"]) -> PasteboardSnapshot {
     PasteboardSnapshot(
         changeCount: changeCount,
-        items: [Dictionary(uniqueKeysWithValues: types.map { ($0, Data("x".utf8)) })]
+        items: [types.map { .init(type: $0, data: Data("x".utf8)) }]
     )
 }
 
@@ -72,6 +70,20 @@ struct PasteDecisionTests {
         #expect(decision.frontmostAppChanged)
     }
 
+    @Test("after a long wait a different app gets a copy, not a surprise paste")
+    func longWaitInAnotherAppCopies() {
+        func action(_ start: String?, _ waited: TimeInterval) -> PasteAction {
+            ClipboardRestorePolicy.decidePaste(
+                secureInputActive: false, frontmostBundleID: "com.apple.Safari",
+                bundleIDAtCaptureStart: start, waited: waited
+            ).action
+        }
+        #expect(action("com.apple.Notes", 20) == .copyOnly(.applicationChanged))
+        #expect(action("com.apple.Notes", 2) == .paste)
+        #expect(action("com.apple.Safari", 20) == .paste)
+        #expect(action(nil, 20) == .paste)
+    }
+
     @Test("secure input wins over everything else")
     func secureInputBeatsMissingApp() {
         let decision = ClipboardRestorePolicy.decidePaste(
@@ -115,7 +127,7 @@ struct ClipboardRestoreTests {
             saved: empty, changeCountAfterOurWrite: 41, changeCountNow: 41
         ) == .skipNothingSaved)
 
-        let emptyItem = PasteboardSnapshot(changeCount: 40, items: [[:]])
+        let emptyItem = PasteboardSnapshot(changeCount: 40, items: [[]])
         #expect(ClipboardRestorePolicy.decideRestore(
             saved: emptyItem, changeCountAfterOurWrite: 41, changeCountNow: 41
         ) == .skipNothingSaved)
@@ -131,11 +143,11 @@ struct ClipboardRestoreTests {
 
     @Test("a snapshot keeps EVERY item and EVERY type, not just the string")
     func snapshotIsFullFidelity() {
-        // The drill in CHECKLISTS.md: an image on the clipboard before dictation must come
+        // An image on the clipboard before dictation must come
         // back afterwards. A string-only save would silently destroy it.
         let saved = PasteboardSnapshot(changeCount: 7, items: [
-            ["public.tiff": Data([0x49, 0x49]), "public.utf8-plain-text": Data("caption".utf8)],
-            ["public.file-url": Data("file:///tmp/a.png".utf8)]
+            [.init(type: "public.tiff", data: Data([0x49, 0x49])), .init(type: "public.utf8-plain-text", data: Data("caption".utf8))],
+            [.init(type: "public.file-url", data: Data("file:///tmp/a.png".utf8))]
         ])
         #expect(saved.items.count == 2)
         #expect(saved.items[0].count == 2)

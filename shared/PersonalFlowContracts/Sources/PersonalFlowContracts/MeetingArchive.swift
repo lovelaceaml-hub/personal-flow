@@ -131,10 +131,15 @@ public actor MeetingArchive {
     public func records() throws -> [MeetingRecord] {
         try checkDirectory()
         guard files.fileExists(atPath: folder.path) else { return [] }
-        return try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "json" && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
-            .compactMap { try record(UUID(uuidString: $0.deletingPathExtension().lastPathComponent)!) }
-            .sorted { $0.startedAt > $1.startedAt }
+        // One damaged file must not hide every other meeting. It stays on disk.
+        var failure: Error?
+        let found = try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).compactMap { url -> MeetingRecord? in
+            guard url.pathExtension == "json",
+                  let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { return nil }
+            do { return try record(id) } catch { failure = error; return nil }
+        }
+        if found.isEmpty, let failure { throw failure }
+        return found.sorted { $0.startedAt > $1.startedAt }
     }
 
     public func delete(_ id: UUID) throws {

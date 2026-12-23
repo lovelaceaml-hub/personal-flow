@@ -45,6 +45,16 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         return copy
     }
 
+    func withoutExpiredHistory(now: Date = Date()) -> SyncSnapshot {
+        let cutoff = now.addingTimeInterval(-Double(FlowDatabase.historyRetentionDays) * 86400)
+        var copy = self
+        copy.recentHistory.removeAll { item in
+            if let deleted = item.deletedAt { return deleted < cutoff }
+            return !item.pinned && item.createdAt < cutoff
+        }
+        return copy
+    }
+
     public func contentEquals(_ other: SyncSnapshot?) -> Bool {
         guard let other,
               let local = try? ContractCoding.encoder.encode(sortedContent()),
@@ -133,13 +143,23 @@ public final class EncryptedGistSync: Sendable {
         guard let combined = Data(base64Encoded: envelope.ct) else {
             throw SyncError.decryptionFailed
         }
+        let plain: Data
         do {
             let box = try AES.GCM.SealedBox(combined: combined)
-            let plain = try AES.GCM.open(box, using: key)
-            return try ContractCoding.decoder.decode(SyncSnapshot.self, from: plain).withoutLocalAudio()
+            plain = try AES.GCM.open(box, using: key)
         } catch {
             throw SyncError.decryptionFailed
         }
+        // Read the version by itself first: a newer vault may not decode here, and "wrong key" would mislead.
+        struct Version: Decodable { let schemaVersion: Int }
+        if let version = try? ContractCoding.decoder.decode(Version.self, from: plain).schemaVersion,
+           version > SyncSnapshot().schemaVersion {
+            throw SyncError.unsupportedSchema(version)
+        }
+        guard let snapshot = try? ContractCoding.decoder.decode(SyncSnapshot.self, from: plain) else {
+            throw SyncError.incompleteVault
+        }
+        return snapshot.withoutLocalAudio()
     }
 
     public func createSecretGist(token: String, initialSnapshot: SyncSnapshot, keyBase64: String) async throws -> String {
@@ -180,11 +200,10 @@ public final class EncryptedGistSync: Sendable {
         guard config.hasSyncConfig else { throw SyncError.missingConfig }
 
         let remote = try await fetchRemote(gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
-        guard remote.schemaVersion <= SyncSnapshot().schemaVersion else {
-            throw SyncError.unsupportedSchema(remote.schemaVersion)
-        }
-        try importSnapshot(remote, database: database)
-        let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote)
+        // History past its retention is left out both ways. Otherwise the vault hands back every row
+        // that a device just cleaned up.
+        try database.importSnapshot(remote.withoutExpiredHistory())
+        let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote).withoutExpiredHistory()
         if !latest.contentEquals(remote) {
             try await pushRemote(latest, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
         }
@@ -253,16 +272,24 @@ public final class EncryptedGistSync: Sendable {
             struct FileItem: Decodable {
                 let content: String?
                 let truncated: Bool?
+                let raw_url: String?
             }
             let files: [String: FileItem]
         }
         let decoded = try JSONDecoder().decode(GistGet.self, from: resp.data)
-        guard let file = decoded.files[Self.vaultFilename], file.truncated != true,
-              let content = file.content,
-              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let data = content.data(using: .utf8) else {
-            throw SyncError.incompleteVault
+        guard let file = decoded.files[Self.vaultFilename] else { throw SyncError.incompleteVault }
+        let data: Data
+        if file.truncated == true {
+            // GitHub cuts a file off at 1 MB here and gives a separate address for all of it.
+            guard let raw = file.raw_url.flatMap(URL.init(string:)), raw.scheme == "https",
+                  raw.host() == "gist.githubusercontent.com" else { throw SyncError.incompleteVault }
+            let full = try await transport.send(URLRequest(url: raw, timeoutInterval: 30))
+            guard (200..<300).contains(full.statusCode) else { throw SyncError.githubError(full.statusCode, "") }
+            data = full.data
+        } else {
+            data = Data((file.content ?? "").utf8)
         }
+        guard data.contains(where: { $0 > 0x20 }) else { throw SyncError.incompleteVault }
         return try Self.decrypt(data, keyBase64: keyBase64)
     }
 
@@ -303,20 +330,5 @@ public final class EncryptedGistSync: Sendable {
             notes: db.listNotes(includeDeleted: true),
             recentHistory: db.listHistory(limit: 200, includeDeleted: true)
         ).withoutLocalAudio()
-    }
-
-    private func importSnapshot(_ snapshot: SyncSnapshot, database db: FlowDatabase) throws {
-        for v in snapshot.vocabulary { try db.upsertVocabulary(v, onlyIfNewer: true) }
-        for s in snapshot.snippets { try db.upsertSnippet(s, onlyIfNewer: true) }
-        for t in snapshot.tones { try db.upsertTone(t, onlyIfNewer: true) }
-        for m in snapshot.appToneMappings { try db.upsertAppToneMapping(m, onlyIfNewer: true) }
-        for tr in snapshot.transforms { try db.upsertTransform(tr, onlyIfNewer: true) }
-        for n in snapshot.notes { try db.upsertNote(n, onlyIfNewer: true) }
-        for h in snapshot.recentHistory { try db.upsertHistory(h, onlyIfNewer: true) }
-        let formatter = ISO8601DateFormatter()
-        if let exp = snapshot.iphoneProfileExpiresAt,
-           exp > (db.getSetting("iphone_profile_expires_at").flatMap { formatter.date(from: $0) } ?? .distantPast) {
-            try db.setSettings(["iphone_profile_expires_at": formatter.string(from: exp)])
-        }
     }
 }

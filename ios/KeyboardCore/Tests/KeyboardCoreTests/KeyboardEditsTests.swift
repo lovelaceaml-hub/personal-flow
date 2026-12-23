@@ -9,22 +9,21 @@ struct KeyboardEditsTests {
         KeyboardDocument(id: id, revision: revision, before: before, after: "next", hasSelection: selected)
     }
 
-    @Test func undoRejectsAnyEditOrSelectionAndHasAnExactDeadline() {
-        var undo = CorrectionUndo(receipt: KeyboardEditReceipt(field()), remove: "The ", restore: "Teh ", expires: 10)
+    @Test func undoRejectsAnyOtherTextFieldOrSelectionAndHasAnExactDeadline() {
+        let undo = CorrectionUndo(receipt: KeyboardEditReceipt(field()), remove: "The ", restore: "Teh ", expires: 10)
+        let returned = undo.followed(by: "\n", revision: 9)
+        #expect(returned.remove == "The \n" && returned.restore == "Teh \n" && returned.expires == 10)
+        #expect(returned.receipt.document.before == undo.receipt.document.before + "\n")
         #expect(undo.isValid(at: field(), beforeCursor: "The ", now: 9.99))
         #expect(!undo.isValid(at: field(), beforeCursor: "The ", now: 10))
         #expect(!undo.isValid(at: field(), beforeCursor: "the ", now: 9))
-        #expect(!undo.isValid(at: field(2), beforeCursor: "The ", now: 9))
+        #expect(!undo.isValid(at: field(2, before: "The x"), beforeCursor: "The ", now: 9))
         #expect(!undo.isValid(at: field(selected: true), beforeCursor: "The ", now: 9))
         let other = KeyboardDocument(id: UUID(), revision: 1, before: "The ", after: "next", hasSelection: false)
         #expect(!undo.isValid(at: other, beforeCursor: "The ", now: 9))
-        let accepted1 = !undo.receipt.reconcile(field(2), textRevision: nil)
-        #expect(accepted1)
-        let accepted2 = undo.receipt.reconcile(field(2), textRevision: 2)
-        #expect(accepted2)
+        // The host's report of the edit, once or twice, changes nothing.
         #expect(undo.isValid(at: field(2), beforeCursor: "The ", now: 9))
-        let accepted3 = !undo.receipt.reconcile(field(3), textRevision: 3)
-        #expect(accepted3)
+        #expect(undo.isValid(at: field(3), beforeCursor: "The ", now: 9))
     }
 
     @Test func evidenceRejectsWeakAutomaticInsertionAndBoosts() throws {

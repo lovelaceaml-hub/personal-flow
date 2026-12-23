@@ -99,3 +99,18 @@ extension TypedCorrectionTests {
             before: "comein zebras", after: "", boundary: " ", personalWords: []) == nil)
     }
 }
+
+extension TypedCorrectionTests {
+    @Test func returnCorrectsTheLastWord() throws {
+        let token = try taps("teh")
+        let rank = TapCorrection.Ranking(words: ["the"], confident: true)
+        func edit(after: String) -> TapCorrection.Decision? {
+            TypedCorrection(token: token, before: "teh", after: after, boundary: "\n", sentence: true,
+                            protected: [], preferences: nil, ranking: rank)?.edit
+        }
+        #expect(edit(after: "") == .init(typed: "teh", replacement: "the"))
+        #expect(edit(after: "\nnext") == nil)
+        #expect(SentenceCorrection.completed(tokens: ["your", "welcome"], before: "your welcome", after: "",
+                                             boundary: "\n", personalWords: [])?.replacement == "you're welcome")
+    }
+}

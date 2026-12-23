@@ -130,7 +130,7 @@ struct WebMicRecorderSimulatorTests {
         #expect(peak > 0.3, "peak \(peak) is too low")
         #expect(finished.peak > 0.3, "reported peak \(finished.peak) is too low")
 
-        recorder.detach()
+        recorder.cancel()
     }
 
     @Test("cancel right after start, then start again, still records")
@@ -158,7 +158,7 @@ struct WebMicRecorderSimulatorTests {
         print("WEBMIC_MEASURE restartSeconds=\(finished.seconds) restartChunks=\(sink.all.count)")
         #expect(finished.seconds > 1.0, "restarted session captured only \(finished.seconds) s")
         #expect(!sink.all.isEmpty, "restarted session delivered no chunks")
-        recorder.detach()
+        recorder.cancel()
     }
 
     @Test("finish() twice: the second returns nil and nothing crashes")
@@ -175,7 +175,7 @@ struct WebMicRecorderSimulatorTests {
 
         #expect(first != nil)
         #expect(second == nil, "second finish() returned a result")
-        recorder.detach()
+        recorder.cancel()
     }
 }
 #endif

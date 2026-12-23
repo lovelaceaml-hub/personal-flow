@@ -19,21 +19,21 @@ final class EditLearnWatcher {
         let trimmedPasted = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmedPasted.count >= 4, trimmedPasted.count <= 320 else { return }
 
-        watchTask = Task { [weak self] in
+        watchTask = Task {
             // Let the target app finish committing the Cmd+V paste.
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
 
-            guard let element = Self.focusedElement(),
-                  let baselineValue = Self.readStringValue(element) else {
+            guard let element = AXFocus.current(),
+                  let baselineValue = AXFocus.string(element, kAXValueAttribute) else {
                 return
             }
 
             // Watch for 7 seconds for a quick manual spelling fix.
             try? await Task.sleep(nanoseconds: 7_000_000_000)
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled else { return }
 
-            guard let currentValue = Self.readStringValue(element),
+            guard let currentValue = AXFocus.string(element, kAXValueAttribute),
                   currentValue != baselineValue else {
                 return
             }
@@ -51,24 +51,8 @@ final class EditLearnWatcher {
                 return
             }
 
-            _ = self
             onCorrection(correction.wrong, correction.correct)
         }
-    }
-
-    private static func focusedElement() -> AXUIElement? {
-        let sys = AXUIElementCreateSystemWide()
-        var ref: CFTypeRef?
-        let err = AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &ref)
-        guard err == .success, let ref else { return nil }
-        return unsafeDowncast(ref, to: AXUIElement.self)
-    }
-
-    private static func readStringValue(_ element: AXUIElement) -> String? {
-        var ref: CFTypeRef?
-        let err = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &ref)
-        guard err == .success else { return nil }
-        return ref as? String
     }
 
     private static func extractEditedSegment(pasted: String, baseline: String, current: String) -> String? {

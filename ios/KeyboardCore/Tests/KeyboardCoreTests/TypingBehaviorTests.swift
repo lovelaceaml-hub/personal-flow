@@ -102,7 +102,7 @@ struct SuggestionWorkTests {
     @Test func skipCompletionsWhenGuessesFillBothPositions() {
         var reads = 0
         let result = KeyboardPredictions.suggestionWords(
-            for: "sen", before: "sen", capitalized: false, vocabulary: [], corrections: [],
+            for: "sen", before: "sen", capitalized: false, index: nil, corrections: [],
             guesses: { ["sen", "send", "send", "sent"] }) {
             reads += 1
             return ["sense"]
@@ -114,7 +114,7 @@ struct SuggestionWorkTests {
     @Test func completionsOnlyFillRemainingUniquePositions() {
         var reads = 0
         let result = KeyboardPredictions.suggestionWords(
-            for: "sen", before: "sen", capitalized: false, vocabulary: [], corrections: [],
+            for: "sen", before: "sen", capitalized: false, index: nil, corrections: [],
             guesses: { ["send", "sen"] }) {
             reads += 1
             return ["send", "sen", "sense", "sent"]
@@ -134,5 +134,30 @@ struct CorrectionWordTests {
         #expect(!TypingBehavior.isCorrectionWord("3.14"))
         #expect(!TypingBehavior.isCorrectionWord("can't'"))
         #expect(!TypingBehavior.isCorrectionWord("hello-world"))
+    }
+}
+
+@Suite("Capital I")
+struct CapitalITests {
+    @Test func contractionsAndTheWordAlone() {
+        for (word, expected) in [("i", "I"), ("i'm", "I'm"), ("i’ll", "I’ll"), ("i've", "I've"), ("i'd", "I'd")] {
+            #expect(TypingBehavior.capitalizingI(word) == expected)
+            #expect(TypingBehavior.lowercaseI(before: "so " + word, boundary: " ") == word)
+            #expect(TypingBehavior.lowercaseI(before: "(" + word, boundary: ",") == word)
+        }
+        for word in ["it", "ill", "id", "in", "I'm", "hi", "wifi"] {
+            #expect(TypingBehavior.capitalizingI(word) == word)
+            #expect(TypingBehavior.lowercaseI(before: "so " + word, boundary: " ") == nil)
+        }
+    }
+
+    @Test func aPeriodWaitsBecauseItMayStartAnAbbreviation() {
+        #expect(TypingBehavior.lowercaseI(before: "big cats, i", boundary: ".") == nil)
+        #expect(TypingBehavior.lowercaseI(before: "big cats, i.e", boundary: ".") == nil)
+        #expect(TypingBehavior.lowercaseI(before: "so am i.", boundary: " ") == "i.")
+        #expect(TypingBehavior.lowercaseI(before: "so am i.", boundary: "\n") == "i.")
+        #expect(TypingBehavior.lowercaseI(before: "i.", boundary: " ") == nil)
+        #expect(TypingBehavior.lowercaseI(before: "i ", boundary: " ") == nil)
+        #expect(TypingBehavior.lowercaseI(before: nil, boundary: " ") == nil)
     }
 }

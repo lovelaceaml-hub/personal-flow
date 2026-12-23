@@ -3,231 +3,169 @@ import AVFoundation
 import SwiftUI
 import PersonalFlowContracts
 
-private struct MeetingJournal: Codable {
-    struct Chunk: Codable {
-        var filename: String
-        var start: TimeInterval
-        var duration: TimeInterval
-    }
-    var record: MeetingRecord
-    var chunks: [Chunk] = []
-    var activeFile: String?
-    var activeStart: TimeInterval = 0
-}
-
 @MainActor
 private final class PhoneMeetingCapture: ObservableObject {
-    @Published var recording = false
-    @Published var paused = false
-    @Published var elapsed: TimeInterval = 0
-    @Published var level: Float = 0
-    @Published var recoverable = false
-    @Published var busy = false
-    @Published var status = ""
-    private var journal: MeetingJournal?
-    var meetingID: UUID? { journal?.record.id }
-    private var recorder: AVAudioRecorder?
-    private var timer: Task<Void, Never>?
-    private var lastTick: Date?
+    @Published private(set) var state = MeetingPolicy.State.idle
+    @Published private(set) var elapsed: TimeInterval = 0
+    @Published private(set) var level: Float = 0
+    @Published private(set) var unfinished: [MeetingRecording] = []
+    @Published private(set) var status = ""
+    private(set) var current: MeetingRecording?
+    private let recorder = DictationRecorder()
+    private var meter: Task<Void, Never>?
+    private var observers: [ObserverToken] = []
     private let archive: MeetingArchive
     private let coordinator: DictationCoordinator
-    private let folder: URL
-    private var interruption: NSObjectProtocol?
+    private let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("PersonalFlow", isDirectory: true)
+
+    private static let partSeconds = 20.0
+    private static let resumeHint = "Paused because a call or another app took the microphone. Tap Resume to continue."
 
     init(archive: MeetingArchive, coordinator: DictationCoordinator) {
         self.archive = archive
         self.coordinator = coordinator
-        folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("PersonalFlow/MeetingCapture", isDirectory: true)
-        if let data = try? Data(contentsOf: folder.appendingPathComponent("journal.json")),
-           let saved = try? JSONDecoder().decode(MeetingJournal.self, from: data) {
-            journal = saved
-            recoverable = true
-            status = "An unfinished meeting is available."
-        }
-        interruption = NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
-        ) { [weak self] note in
-            let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            if type == AVAudioSession.InterruptionType.began.rawValue {
-                Task { @MainActor in self?.pause(interrupted: true) }
-            }
+        unfinished = MeetingRecording.unfinished(in: root)
+        recorder.onInputChange = { [weak self] in self?.handle(.inputChanged) }
+        let center = NotificationCenter.default
+        observers = [
+            ObserverToken(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+                guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                      let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+                let options = AVAudioSession.InterruptionOptions(
+                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                let event: MeetingPolicy.Event = type == .began
+                    ? .interrupted : .interruptionEnded(shouldResume: options.contains(.shouldResume))
+                Task { @MainActor in self?.handle(event) }
+            }),
+            ObserverToken(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handle(.audioReset) }
+            })
+        ]
+    }
+
+    private func handle(_ event: MeetingPolicy.Event) {
+        switch MeetingPolicy.response(to: event, in: state) {
+        case .ignore: break
+        case .pause: interrupt(Self.resumeHint)
+        case .resume: resumeOrExplain()
+        case .restart:
+            interrupt(Self.resumeHint)
+            resumeOrExplain()
+        case .rebuildInput:
+            do { try recorder.rebuildInput() } catch { interrupt("The microphone stopped. Tap Resume to continue.") }
         }
     }
 
-    private func persist() throws {
-        guard let journal else { return }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var url = folder
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? url.setResourceValues(values)
-        try JSONEncoder().encode(journal).write(to: folder.appendingPathComponent("journal.json"),
-            options: [.atomic, .completeFileProtectionUnlessOpen])
+    private func resumeOrExplain() {
+        do { try resume() } catch { status = Self.resumeHint }
     }
 
-    func start(title: String, consent: Bool) async throws {
-        guard consent, !recording, !recoverable else { throw CocoaError(.userCancelled) }
-        guard await AVAudioApplication.requestRecordPermission() else {
+    func start(title: String) async throws {
+        guard state == .idle else { throw CocoaError(.userCancelled) }
+        guard await DictationRecorder.requestMicrophone() else {
             throw NSError(domain: "MeetingCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: "Microphone permission is required."])
         }
-        journal = MeetingJournal(record: MeetingRecord(title: title))
+        let meeting = try MeetingRecording(title: title, root: root)
+        current = meeting
         elapsed = 0
-        do { try beginChunk() }
-        catch {
-            recorder?.stop()
-            recorder = nil
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            recoverable = FileManager.default.fileExists(atPath: folder.appendingPathComponent("journal.json").path)
-            if !recoverable { journal = nil }
+        do {
+            try beginPart(of: meeting)
+        } catch {
+            current = nil
+            try? meeting.remove()
             throw error
         }
-        recording = true
-        paused = false
+    }
+
+    private func beginPart(of meeting: MeetingRecording) throws {
+        let url = meeting.newPartURL()
+        try meeting.beginPart(url, at: elapsed)
+        try recorder.start(to: url, use: .meeting)
+        state = .recording
         status = "Recording microphone"
-        startTimer()
+        startMeter()
     }
 
-    private func beginChunk() throws {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP])
-        try session.setActive(true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = UUID().uuidString + ".wav"
-        journal?.activeFile = name
-        journal?.activeStart = elapsed
-        try persist()
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
-            AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false
-        ]
-        let next = try AVAudioRecorder(url: folder.appendingPathComponent(name), settings: settings)
-        next.isMeteringEnabled = true
-        guard next.record() else { throw CocoaError(.fileWriteUnknown) }
-        recorder = next
-        lastTick = Date()
+    func resume() throws {
+        guard let current, state == .paused || state == .interrupted else { return }
+        try beginPart(of: current)
     }
 
-    private func tick() {
-        if let lastTick {
-            elapsed += max(0, Date().timeIntervalSince(lastTick))
-            self.lastTick = Date()
-        }
-        recorder?.updateMeters()
-        let power = recorder?.averagePower(forChannel: 0) ?? -160
-        level = max(0, min(1, (power + 60) / 60))
+    func pause() {
+        stopPart()
+        if state == .recording { state = .paused }
+        status = "Paused"
     }
 
-    private func closeChunk() throws {
-        tick()
-        timer?.cancel()
-        timer = nil
-        recorder?.stop()
-        recorder = nil
-        lastTick = nil
+    private func interrupt(_ reason: String) {
+        stopPart()
+        state = .interrupted
+        status = reason
+    }
+
+    private func stopPart() {
+        meter?.cancel()
+        meter = nil
         level = 0
-        if let name = journal?.activeFile, let start = journal?.activeStart {
-            let url = folder.appendingPathComponent(name)
-            let size = ((try? FileManager.default.attributesOfItem(atPath: url.path)[.size]) as? NSNumber)?.intValue ?? 0
-            if size > 44 {
-                journal?.chunks.append(.init(filename: name, start: start, duration: max(0, elapsed - start)))
-            } else { try? FileManager.default.removeItem(at: url) }
-            journal?.activeFile = nil
-        }
-        try persist()
+        guard state == .recording, let current else { return }
+        let audio = recorder.finish()
+        // If this cannot be written down, the part is still on disk and named in the journal as open.
+        try? current.finishPart(audio)
+        elapsed = current.journal.activeStart
     }
 
-    private func startTimer() {
-        timer?.cancel()
-        timer = Task { [weak self] in
-            while !Task.isCancelled {
+    private func startMeter() {
+        var stall = CaptureStall(now: ProcessInfo.processInfo.systemUptime)
+        meter = Task { [weak self] in
+            while true {
                 do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                guard let self, self.recording, !self.paused else { return }
-                self.tick()
-                if self.elapsed - (self.journal?.activeStart ?? 0) >= 20 {
-                    do {
-                        try self.closeChunk()
-                        try self.beginChunk()
-                        self.startTimer()
-                    } catch {
-                        self.pause(interrupted: true)
-                        self.status = "Recording interrupted. Your audio was retained."
-                    }
-                    return
+                guard let self, let current else { return }
+                elapsed = current.journal.activeStart + recorder.capturedSeconds
+                let power = 20 * log10(max(recorder.takeLevel(), 0.000_001))
+                level = max(0, min(1, (power + 60) / 60))
+                if stall.isStalled(captured: elapsed, now: ProcessInfo.processInfo.systemUptime) {
+                    interrupt("The microphone stopped. Tap Resume to continue.")
+                } else if recorder.capturedSeconds >= Self.partSeconds {
+                    let next = current.newPartURL()
+                    // On failure the recorder stays in the same file, and the next tick tries again.
+                    if let audio = try? recorder.rotate(to: next) { try? current.finishPart(audio, next: next) }
                 }
             }
         }
     }
 
-    func pause(interrupted: Bool = false) {
-        guard recording, !paused else { return }
-        do { try closeChunk(); status = interrupted ? "Recording interrupted. Resume or save." : "Paused" }
-        catch { status = error.localizedDescription }
-        paused = true
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
-    func resume() throws {
-        guard recording, paused else { return }
-        try beginChunk()
-        paused = false
-        status = "Recording microphone"
-        startTimer()
-    }
-
-    func save() async throws {
-        busy = true
-        defer { busy = false }
-        if recording && !paused { try closeChunk() }
-        recording = false
-        paused = false
-        recoverable = true
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        // An interrupted process may leave an open WAV. Retain it as a recovery chunk.
-        if let name = journal?.activeFile, let start = journal?.activeStart {
-            let url = folder.appendingPathComponent(name)
-            let file: AVAudioFile
-            do {
-                file = try AVAudioFile(forReading: url)
-                guard file.processingFormat.sampleRate > 0 else { throw CocoaError(.fileReadCorruptFile) }
-            } catch {
-                throw NSError(domain: "MeetingCapture", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "The interrupted audio could not be read. It has been retained for recovery."
-                ])
-            }
-            let duration = Double(file.length) / file.processingFormat.sampleRate
-            journal?.chunks.append(.init(filename: name, start: start, duration: duration))
-            journal?.activeFile = nil
-            try persist()
+    /// Saves a meeting to the library and returns how many parts could not be read.
+    func save(_ meeting: MeetingRecording) async throws -> Int {
+        let background = BackgroundTime("Save meeting") {} // Progress is on disk after every part.
+        defer { background.end() }
+        if meeting === current { stopPart() }
+        state = .idle
+        current = nil
+        defer { unfinished = MeetingRecording.unfinished(in: root) }
+        status = "Transcribing saved audio"
+        do {
+            let unreadable = try await meeting.transcribe { try await coordinator.transcribeMeetingChunk(audioURL: $0) }
+            try await archive.save(meeting.journal.record)
+            try? meeting.remove()
+            status = unreadable == 0 ? "Saved" : "Saved, but \(unreadable == 1 ? "1 part" : "\(unreadable) parts") could not be read. That audio was set aside on this iPhone."
+            return unreadable
+        } catch {
+            status = "The recording is kept on this iPhone."
+            throw error
         }
-        while let chunk = journal?.chunks.first {
-            status = "Transcribing saved audio"
-            let text = try await coordinator.transcribeMeetingChunk(audioURL: folder.appendingPathComponent(chunk.filename))
-            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                journal?.record.segments.append(MeetingSegment(start: chunk.start, end: chunk.start + chunk.duration, text: text))
-            }
-            journal?.chunks.removeFirst()
-            try persist()
-            try? FileManager.default.removeItem(at: folder.appendingPathComponent(chunk.filename))
-        }
-        if let record = journal?.record { try await archive.save(record) }
-        try? FileManager.default.removeItem(at: folder)
-        journal = nil
-        recoverable = false
-        status = "Saved"
     }
 
-    func discard() throws {
-        timer?.cancel()
-        recorder?.stop()
-        recorder = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
-        journal = nil
-        recording = false
-        paused = false
-        recoverable = false
+    func discard(_ meeting: MeetingRecording) throws {
+        if meeting === current {
+            meter?.cancel()
+            meter = nil
+            recorder.cancel()
+            current = nil
+            state = .idle
+        }
+        try meeting.remove()
+        unfinished = MeetingRecording.unfinished(in: root)
         status = "Discarded"
     }
 }
@@ -241,7 +179,7 @@ public struct MeetingCapturePanel: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var consent = false
-    @State private var confirmDiscard = false
+    @State private var discarding: MeetingRecording?
     @State private var error: String?
     @State private var ownsMicrophone = false
     @State private var working = false
@@ -255,24 +193,21 @@ public struct MeetingCapturePanel: View {
     public var body: some View {
         NavigationStack {
             Form {
-                if capture.recording {
+                if let current = capture.current {
+                    let recording = capture.state == .recording
                     Section("Capture") {
-                        Label(capture.paused ? "Paused" : "Recording", systemImage: capture.paused ? "pause.circle" : "record.circle")
+                        Label(recording ? "Recording" : "Paused", systemImage: recording ? "record.circle" : "pause.circle")
+                            .foregroundStyle(capture.state == .interrupted ? .orange : .primary)
                         Text(String(format: "%02d:%02d", Int(capture.elapsed) / 60, Int(capture.elapsed) % 60))
                             .font(.title.monospacedDigit())
                         ProgressView(value: Double(capture.level)).tint(.teal).accessibilityLabel("Microphone level")
-                        Button(capture.paused ? "Resume" : "Pause") {
+                        Button(recording ? "Pause" : "Resume") {
                             do {
-                                if capture.paused { try capture.resume() } else { capture.pause() }
+                                if recording { capture.pause() } else { try capture.resume() }
                             } catch { self.error = error.localizedDescription }
                         }
-                        Button("Stop and save") { save() }
-                        Button("Discard recording", role: .destructive) { confirmDiscard = true }
-                    }
-                } else if capture.recoverable {
-                    Section("Unfinished meeting") {
-                        Button("Recover and save") { save() }
-                        Button("Discard recording", role: .destructive) { confirmDiscard = true }
+                        Button("Stop and save") { save(current) }
+                        Button("Discard recording", role: .destructive) { discarding = current }
                     }
                 } else {
                     Section {
@@ -285,8 +220,8 @@ public struct MeetingCapturePanel: View {
                                 }
                                 ownsMicrophone = true
                                 do {
-                                    try await capture.start(title: title.trimmingCharacters(in: .whitespacesAndNewlines), consent: consent)
-                                    if let id = capture.meetingID { Self.activeIDs.insert(id) }
+                                    try await capture.start(title: title.trimmingCharacters(in: .whitespacesAndNewlines))
+                                    if let id = capture.current?.id { Self.activeIDs.insert(id) }
                                 } catch {
                                     releaseMicrophone()
                                     throw error
@@ -294,50 +229,62 @@ public struct MeetingCapturePanel: View {
                             }
                         }.disabled(!consent || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     } header: { Text("Meeting details") } footer: { Text("Tell participants what will be recorded. Audio is sent to your configured transcription provider when you save.") }
+                    ForEach(capture.unfinished) { meeting in
+                        Section("Unfinished meeting") {
+                            LabeledContent(meeting.journal.record.title) {
+                                Text(meeting.journal.record.startedAt, style: .date)
+                            }
+                            Button("Recover and save") { save(meeting) }
+                            Button("Discard recording", role: .destructive) { discarding = meeting }
+                        }
+                    }
                 }
-                if !capture.status.isEmpty { Text(capture.status).foregroundStyle(.secondary) }
+                if !capture.status.isEmpty { Text(capture.status).foregroundStyle(capture.state == .interrupted ? .orange : .secondary) }
                 if let error { Text(error).foregroundStyle(.red) }
-                if capture.busy || working { ProgressView() }
+                if working { ProgressView() }
             }
-            .disabled(capture.busy || working)
+            .disabled(working)
             .navigationTitle("Record meeting")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }.disabled(capture.recording || capture.busy || working)
+                    Button("Close") { dismiss() }.disabled(capture.current != nil || working)
                 }
             }
-            .interactiveDismissDisabled(capture.recording || capture.busy || working)
+            .interactiveDismissDisabled(capture.current != nil || working)
             .onDisappear {
-                if let id = capture.meetingID { Self.activeIDs.remove(id) }
+                if let id = capture.current?.id { Self.activeIDs.remove(id) }
                 if ownsMicrophone {
-                    capture.pause(interrupted: true)
+                    capture.pause()
                     releaseMicrophone()
                 }
             }
-            .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard) {
+            .confirmationDialog("Discard this recording?", isPresented: Binding(
+                get: { discarding != nil }, set: { if !$0 { discarding = nil } }
+            ), presenting: discarding) { meeting in
                 Button("Discard recording", role: .destructive) {
-                    do { try capture.discard(); releaseMicrophone(); onChange(); dismiss() }
-                    catch { self.error = error.localizedDescription }
+                    let wasRecording = meeting === capture.current
+                    do {
+                        try capture.discard(meeting)
+                        Self.activeIDs.remove(meeting.id)
+                        onChange()
+                        if wasRecording { releaseMicrophone(); dismiss() }
+                    } catch { self.error = error.localizedDescription }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("The recorded audio will be permanently removed.") }
+            } message: { _ in Text("The recorded audio will be permanently removed.") }
         }
     }
 
-    private func save() {
+    private func save(_ meeting: MeetingRecording) {
         perform {
-            let id = capture.meetingID
-            if let id { Self.activeIDs.insert(id) }
-            defer { if let id { Self.activeIDs.remove(id) } }
-            do {
-                try await capture.save()
-                releaseMicrophone()
-                onChange()
-                dismiss()
-            } catch {
-                if !capture.recording { releaseMicrophone() }
-                throw error
-            }
+            Self.activeIDs.insert(meeting.id)
+            defer { Self.activeIDs.remove(meeting.id) }
+            // Saving stops the capture first, whether or not the transcript then works.
+            defer { releaseMicrophone() }
+            let unreadable = try await capture.save(meeting)
+            onChange()
+            // Stay open when there is something to read.
+            if unreadable == 0 { dismiss() }
         }
     }
 

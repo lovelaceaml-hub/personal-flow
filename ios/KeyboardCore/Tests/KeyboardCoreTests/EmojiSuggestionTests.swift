@@ -50,7 +50,8 @@ struct EmojiSuggestionTests {
 
     @Test func rejectsChangedOrUnrelatedEdits() {
         let original = document("I love", after: "!")
-        for other in [document("I love", after: "!", revision: 2), document("I love", after: "!", selected: true),
+        #expect(index.replacement("❤️", from: original, at: document("I love", after: "!", revision: 3), beforeCursor: "I love") != nil)
+        for other in [document("I love", after: "!", selected: true),
                       document("I love", after: "?"), document("I loved", after: "!")] {
             #expect(index.replacement("❤️", from: original, at: other, beforeCursor: other.before) == nil)
         }

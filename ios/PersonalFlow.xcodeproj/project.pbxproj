@@ -62,6 +62,16 @@
 		FF0000000000000000000034 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		FF00000000000000000000F0 /* Exceptions for "Widgets" folder in "PersonalFlow" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				QuickNoteControlIntent.swift,
+			);
+			target = FF0000000000000000000007 /* PersonalFlow */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		FF0000000000000000000005 /* App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
@@ -75,6 +85,9 @@
 		};
 		FF0000000000000000000035 /* Widgets */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				FF00000000000000000000F0 /* Exceptions for "Widgets" folder in "PersonalFlow" target */,
+			);
 			path = Widgets;
 			sourceTree = "<group>";
 		};

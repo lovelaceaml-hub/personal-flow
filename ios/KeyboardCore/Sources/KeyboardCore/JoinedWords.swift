@@ -88,11 +88,27 @@ enum JoinedWords {
                 options[phrase] = count
             }
         }
-        let ranked = options.sorted { $0.value > $1.value }
+        // Counts cannot tell a slip from a different word, so "cowork" stays as
+        // it is unless the changed key is one a finger could have hit.
+        let ranked = options.filter { isTapSlip(letters, $0.key.filter { $0 != " " }.map { $0 }) }
+            .sorted { $0.value > $1.value }
         guard let best = ranked.first else { return nil }
         let margin = ranked.count > 1 ? log1p(Double(best.value)) - log1p(Double(ranked[1].value)) : .infinity
         guard margin >= 0.35 else { return nil }
         return Result(text: best.key, certain: level != .conservative && margin >= level.automaticMargin)
+    }
+
+    /// Whether one edit from `target` to `typed` is a likely finger slip. Any
+    /// letter can be missed, but an extra or wrong key has to be a nearby one.
+    private static func isTapSlip(_ typed: [Character], _ target: [Character]) -> Bool {
+        guard typed.count >= target.count else { return true }
+        let i = target.indices.first { typed[$0] != target[$0] } ?? target.count
+        if typed.count == target.count {
+            return TapCorrection.areKeyboardNeighbors(typed[i], target[i])
+                || (i + 1 < typed.count && typed[i] == target[i + 1] && typed[i + 1] == target[i])
+        }
+        return [i - 1, i + 1].contains { typed.indices.contains($0)
+            && (typed[$0] == typed[i] || TapCorrection.areKeyboardNeighbors(typed[$0], typed[i])) }
     }
 
     struct Result {
@@ -120,13 +136,6 @@ enum JoinedWords {
 
     static func hasExplicitSpacing(_ word: String) -> Bool { certain[word] != nil }
 
-    static func repair(_ source: String, before: String, after: String?,
-                       personalWords: Set<String>) -> String? {
-        let best = candidates(source, before: before, after: after, personalWords: personalWords,
-                              level: .balanced, allowEdits: false).first
-        return best?.certain == true ? best?.text : nil
-    }
-
     /// Only explore boundaries inside a complete alphabetic token. Protect
     /// ordinary compounds and anything that could be part of a link or code.
     static func candidates(_ source: String, before: String, after: String?,
@@ -139,8 +148,7 @@ enum JoinedWords {
         guard raw.utf8.count == bytes.count, raw.lowercased() == source else { return [] }
         let prefix = before.suffix(160).dropLast(bytes.count)
         guard prefix.last?.isWhitespace != false,
-              !prefix.reversed().prefix(while: { !$0.isNewline }).contains(where: { "`{}_=<>".contains($0) })
-        else { return [] }
+              !LiteralContext.protects(before: before, after: after) else { return [] }
         if let suffix = after, let c = suffix.first, !c.isWhitespace {
             guard ".,!?;:".contains(c), suffix.dropFirst().first?.isWhitespace != false else { return [] }
         }
@@ -259,9 +267,10 @@ enum JoinedWords {
                 let gap = part(i, j)
                 if cache[gap] == nil {
                     guard cache.count < 8 else { return }
+                    let letters = Array(gap)
                     cache[gap] = TypingLexicon.nearby(gap).filter {
                         let repeatAtEnd = $0.count == 2 && gap == $0 + $0.suffix(1)
-                        return ($0.count >= 3 || repeatAtEnd) && frequency($0) >= 4.0
+                        return ($0.count >= 3 || repeatAtEnd) && frequency($0) >= 4.0 && isTapSlip(letters, Array($0))
                     }
                 }
                 for word in cache[gap] ?? [] { add(left + [word] + right, edited: true) }

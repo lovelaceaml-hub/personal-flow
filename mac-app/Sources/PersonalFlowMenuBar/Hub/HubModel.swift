@@ -1,6 +1,5 @@
 import AppKit
 import AVFoundation
-import CoreImage.CIFilterBuiltins
 import PersonalFlowContracts
 import PersonalFlowCore
 import SwiftUI
@@ -43,6 +42,9 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     }
     // Unsaved edits survive switching Hub sections and filtering the note list.
     var noteDrafts: [String: NoteDraft] = [:]
+    /// A note whose saved version changed underneath the one being edited.
+    var conflictedNoteID: String?
+    private var draftSaves: [String: Task<Void, Never>] = [:]
     var vocabulary: [VocabEntry] = []
     var snippets: [SnippetEntry] = []
     var tones: [ToneProfile] = []
@@ -54,6 +56,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var hotkeysPaused = false
     var bindings: HotkeyBindings = .default
     var launchAtLoginEnabled = false
+    var soundCuesEnabled = true
+    private(set) var retryingIDs: Set<String> = []
 
     var wisprRunning = false
     var fnEmojiPopupActive = false
@@ -98,6 +102,15 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         super.init()
         // The menu bar starts without a window. Defer fetching the Hub collections until show().
         config = coordinator.vault.loadConfig()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(syncDidFinish), name: DictationCoordinator.syncDidFinish, object: nil
+        )
+    }
+
+    @objc private func syncDidFinish() {
+        syncError = coordinator.lastSyncError
+        guard isPresented else { return }
+        reloadAll()
     }
 
     private(set) var isPresented = false
@@ -105,9 +118,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     func willShow() {
         isPresented = true
         reloadAll()
+        coordinator.syncIfStale()
     }
 
     func didClose() {
+        saveNoteDrafts()
         isPresented = false
     }
 
@@ -129,6 +144,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         transforms = db.listTransforms()
         config = coordinator.vault.loadConfig()
         contextAwarenessEnabled = db.getSettingBool("context_awareness_enabled", default: true)
+        soundCuesEnabled = db.getSettingBool("sound_cues_enabled", default: true)
         lastSyncAt = db.getSetting("last_sync_at") ?? "Never"
         if let rawBindings = db.getSetting("hotkey_bindings"),
            let data = rawBindings.data(using: .utf8),
@@ -164,13 +180,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         statusBanner = "Globe key set to Do Nothing so Fn dictation won't open Emoji."
     }
 
-    func saveConfig(_ newConfig: CloudConfig) {
+    /// Applies one change to the keys as stored now, never to a copy that may have failed to load.
+    @discardableResult
+    func updateConfig(saved message: String? = nil, _ change: (inout CloudConfig) -> Void) -> Bool {
         do {
-            try coordinator.vault.saveConfig(newConfig)
-            config = newConfig
-            statusBanner = "Keys saved securely to Keychain."
+            config = try coordinator.vault.updateConfig(change)
+            if let message { statusBanner = message }
+            return true
         } catch {
-            statusBanner = "Keychain save failed: \(error.localizedDescription)"
+            statusBanner = "Couldn’t save to Keychain. Your stored keys were not changed."
+            return false
         }
     }
 
@@ -188,6 +207,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         try? coordinator.database.setSettings(["context_awareness_enabled": enabled ? "1" : "0"])
     }
 
+    func setSoundCues(_ enabled: Bool) {
+        soundCuesEnabled = enabled
+        try? coordinator.database.setSettings(["sound_cues_enabled": enabled ? "1" : "0"])
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        if let problem = LoginItem.setEnabled(enabled) { statusBanner = problem }
+        launchAtLoginEnabled = LoginItem.isEnabled
+    }
+
     func syncNow() async {
         guard !isSyncing else { return }
         isSyncing = true
@@ -200,7 +229,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             } else {
                 lastSyncAt = coordinator.database.getSetting("last_sync_at") ?? "Never"
             }
-            statusBanner = "Encrypted Gist sync complete."
+            statusBanner = "Synced."
         } catch {
             syncError = error.localizedDescription
         }
@@ -215,10 +244,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         syncError = nil
         defer { isSyncing = false }
         do {
-            var next = config
-            if next.gistAESKeyBase64.isEmpty {
-                next.gistAESKeyBase64 = EncryptedGistSync.generateAESKeyBase64()
-            }
+            let key = config.gistAESKeyBase64.isEmpty ? EncryptedGistSync.generateAESKeyBase64() : config.gistAESKeyBase64
             let snap = SyncSnapshot(
                 vocabulary: vocabulary,
                 snippets: snippets,
@@ -229,30 +255,21 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
                 recentHistory: Array(history.prefix(200))
             )
             let gistID = try await coordinator.sync.createSecretGist(
-                token: next.githubToken,
+                token: config.githubToken,
                 initialSnapshot: snap,
-                keyBase64: next.gistAESKeyBase64
+                keyBase64: key
             )
-            next.gistID = gistID
-            saveConfig(next)
-            statusBanner = "Secret Gist created & encrypted."
+            updateConfig(saved: "Secret Gist created and encrypted.") {
+                $0.gistAESKeyBase64 = key
+                $0.gistID = gistID
+            }
         } catch {
             syncError = error.localizedDescription
         }
     }
 
     func generateQRCodeImage() -> NSImage? {
-        guard let payload = try? QRProvisioningPayload(from: config).encodeToString(),
-              let data = payload.data(using: .utf8) else { return nil }
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = data
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
-        let rep = NSCIImageRep(ciImage: scaled)
-        let img = NSImage(size: rep.size)
-        img.addRepresentation(rep)
-        return img
+        (try? QRProvisioningPayload(from: config).encodeToString()).flatMap(NSImage.qrCode)
     }
 
     // MARK: - Library & Notes CRUD
@@ -286,29 +303,14 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func importVocabularyCSV(_ csv: String) -> Int? {
-        let entries = csv.components(separatedBy: .newlines).compactMap { line -> VocabEntry? in
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("wrong,") else { return nil }
-            let parts = trimmed.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
-                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-            guard let correct = parts.last, !correct.isEmpty else { return nil }
-            let wrong = parts.count == 2 ? parts[0] : ""
-            return VocabEntry(wrong: wrong, correct: correct)
-        }
+    /// Lines of `misheard,correct` or one term each. Quoted fields may contain commas.
+    func importVocabularyCSV(_ csv: String) throws -> Int {
+        let entries = try VocabEntry.parseCSV(csv)
         guard !entries.isEmpty else { return 0 }
-        guard persist({ db in
-            try db.importVocabulary(entries)
-            vocabulary = db.listVocabulary()
-        }) else { return nil }
+        try coordinator.database.importVocabulary(entries)
+        vocabulary = coordinator.database.listVocabulary()
+        coordinator.triggerBackgroundSync()
         return entries.count
-    }
-
-    @discardableResult
-    func addSnippet(trigger: String, expansion: String) -> Bool {
-        let t = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !expansion.isEmpty else { return false }
-        return saveSnippet(SnippetEntry(trigger: t, expansion: expansion))
     }
 
     @discardableResult
@@ -345,7 +347,10 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         do {
             let saved = try db.replaceNote(copy, ifUnchanged: draft.original)
             notes = db.listNotes()
-            guard saved else { return .conflict }
+            guard saved else {
+                conflictedNoteID = copy.id
+                return .conflict
+            }
             noteDrafts[copy.id] = nil
             coordinator.triggerBackgroundSync()
             return .saved
@@ -353,6 +358,32 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             statusBanner = "Changes could not be saved. Check available storage and try again."
             return .failed
         }
+    }
+
+    /// Edits save themselves shortly after he stops typing.
+    func editNote(_ draft: NoteDraft) {
+        let id = draft.original.id
+        noteDrafts[id] = draft.edited == draft.original ? nil : draft
+        draftSaves[id]?.cancel()
+        draftSaves[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.2))
+            guard !Task.isCancelled, let self else { return }
+            self.draftSaves[id] = nil
+            guard self.conflictedNoteID != id, let draft = self.noteDrafts[id] else { return }
+            self.commitNote(draft)
+        }
+    }
+
+    /// Before the window closes or the app quits. An edit that conflicts with a newer version from
+    /// another device is kept as a separate note.
+    func saveNoteDrafts() {
+        draftSaves.values.forEach { $0.cancel() }
+        draftSaves = [:]
+        for draft in Array(noteDrafts.values) where commitNote(draft) == .conflict {
+            let copy = QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned)
+            if createNote(copy) { noteDrafts[draft.original.id] = nil }
+        }
+        conflictedNoteID = nil
     }
 
     @discardableResult
@@ -395,6 +426,46 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }
     }
 
+    func deleteAppMapping(_ mapping: AppToneMapping) {
+        var copy = mapping
+        copy.deletedAt = Date()
+        copy.updatedAt = Date()
+        persist { db in
+            try db.upsertAppToneMapping(copy)
+            appMappings = db.listAppToneMappings()
+        }
+    }
+
+    func deleteTransform(_ spec: TransformSpec) {
+        var copy = spec
+        copy.deletedAt = Date()
+        saveTransform(copy)
+    }
+
+    // MARK: - History
+
+    func retry(_ item: HistoryItem) {
+        guard retryingIDs.insert(item.id).inserted else { return }
+        Task {
+            defer { retryingIDs.remove(item.id) }
+            do {
+                _ = try await coordinator.retryFailedItem(id: item.id)
+                statusBanner = "Transcribed. The text is in History."
+            } catch { statusBanner = error.localizedDescription }
+            reloadHistory()
+        }
+    }
+
+    func deleteHistory(_ item: HistoryItem) {
+        do {
+            try coordinator.database.softDeleteHistory(id: item.id)
+            reloadHistory()
+            coordinator.triggerBackgroundSync()
+        } catch {
+            statusBanner = "Couldn’t delete the recording."
+        }
+    }
+
     @discardableResult
     func saveTransform(_ spec: TransformSpec) -> Bool {
         var copy = spec
@@ -416,7 +487,10 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }
         guard let rel = item.audioRelPath else { return }
         let url = coordinator.database.recordingsDirectory.appendingPathComponent(rel)
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            statusBanner = "The audio is no longer on this Mac. Recordings are kept for 14 days."
+            return
+        }
         do {
             let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = self

@@ -33,4 +33,15 @@ final class TypingLexiconTests: XCTestCase {
         XCTAssertEqual(TypingLexicon.completions("", limit: 1), ["the"])
         XCTAssertEqual(TypingLexicon.completions("the", limit: 0), [])
     }
+
+    func testEverydayWordsServeTapsAndSwipes() {
+        let bundled = Set(TypingLexicon.bundledWords.map { TypingLexicon.normalized($0.0) })
+        let extra = TypingLexicon.everydayWords.map { TypingLexicon.normalized($0.0) }
+        XCTAssertEqual(extra.count, Set(extra).count)
+        XCTAssertTrue(bundled.isDisjoint(with: extra))
+        for word in extra {
+            XCTAssertNotNil(TypingLexicon.frequency(word), word)
+            XCTAssertTrue(SwipeDecoder.english.containsWord(word), word)
+        }
+    }
 }

@@ -67,6 +67,7 @@ public enum KeyboardSelfTest {
         checks["detachedProxy"] = emptyID == nil && liveID == id && KeyboardField.liveDocumentID(proxy) == nil
         let target = Field()
         let input = KeyboardDictation(testing: coordinator, target: target)
+        target.onHostChange = { [weak input] in input?.hostFieldDidChange() }
         let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target))
         parent.addChild(host)
         let width = parent.view.bounds.width
@@ -407,6 +408,8 @@ public enum KeyboardSelfTest {
         let beforeChoice = target.field.text
         let manual = replaySwipe("world", in: host.view)
         let held = manual && target.field.text == beforeChoice
+        // From here the host has not reported our edits yet, so it can still show older text.
+        target.echoes = 0
         input.testAction = .acceptFirstSwipe
         checks["manualSwipe"] = await waitFor { target.field.text == expected + " help world" } && held
         input.testAction = .autoSwipe
@@ -443,7 +446,7 @@ public enum KeyboardSelfTest {
         let heldAfterTimeout = target.field.text == afterManual + " thank you world"
         target.laggingBefore = nil
         target.documentRevision += 1
-        input.hostFieldDidChange(textRevision: target.documentRevision)
+        input.hostFieldDidChange()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
         checks["lateTapChoice"] = await waitFor { target.field.text == afterManual + " thank you world good" }
@@ -458,6 +461,7 @@ public enum KeyboardSelfTest {
         target.moveCursor(by: 1)
         _ = replaySwipe("hello", in: host.view, beforeLift: { target.moveCursor(by: -1) })
         checks["staleSwipeRejected"] = target.field.text == unchanged
+        target.echoes = 2
         checks["noImplicitLearning"] = defaults.object(forKey: SwipeLearning.defaultsKey) == nil
 
         // Repeat the same word. The previous arrow must correct the first occurrence
@@ -471,7 +475,7 @@ public enum KeyboardSelfTest {
         for _ in 0..<2 {
             _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
             target.documentRevision += 1
-            input.hostFieldDidChange(textRevision: target.documentRevision)
+            input.hostFieldDidChange()
             try? await Task.sleep(for: .milliseconds(75))
         }
         let repeated = target.field.text == "Hello hello"
@@ -559,6 +563,14 @@ public enum KeyboardSelfTest {
         checks["manualInsert"] = await waitFor {
             target.field.text == "Hell blue notebook. o" && input.phase == .warmIdle
         }
+        // Hiding the keyboard mid-sentence keeps the speech in History and types nothing.
+        let beforeHide = target.field.text
+        input.startDictation()
+        _ = await waitFor { input.isMicrophoneReady || !input.phase.isBusy }
+        try? await Task.sleep(for: .milliseconds(1_200))
+        input.keyboardDidHide()
+        checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
+            && input.phase == .warmIdle && target.field.text == beforeHide
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
@@ -612,18 +624,48 @@ public enum KeyboardSelfTest {
         preview("correction")
         input.testAction = .undoCorrection
         checks["typedUndo"] = await waitFor { target.field.text == "teh " }
+        // An undone word stays as typed until the keyboard closes, so each check uses its own.
         await freshField()
-        input.testAction = .typeTypo
-        _ = await waitFor { target.field.text == "the " }
+        input.testAction = .typeExample("ovbiously ")
+        _ = await waitFor { target.field.text == "obviously " }
+        try? await Task.sleep(for: .milliseconds(150))
         target.moveCursor(by: -1)
+        try? await Task.sleep(for: .milliseconds(60))
         target.moveCursor(by: 1)
         input.testAction = .undoCorrection
         try? await Task.sleep(for: .milliseconds(120))
-        checks["undoCursorSafe"] = target.field.text == "the "
+        checks["undoCursorSafe"] = target.field.text == "obviously "
+        // Spacing decisions must outlive the host's own report of the edit, however many it sends.
+        var echoesKept = true
+        for echoes in [1, 2] {
+            target.echoes = echoes
+            func afterEcho(_ action: KeyboardDictation.TestAction, gives text: String) async {
+                try? await Task.sleep(for: .milliseconds(90))
+                input.testAction = action
+                if !(await waitFor { target.field.text == text }) {
+                    fputs("Host echo check \(echoes): wanted [\(text)] got [\(target.field.text ?? "")]\n", stderr)
+                    echoesKept = false
+                }
+            }
+            await freshField()
+            await afterEcho(.typeExample("hi "), gives: "hi ")
+            await afterEcho(.typeSpace, gives: "hi. ")
+            await freshField()
+            await afterEcho(.typeLove, gives: "I love")
+            _ = await waitFor { input.firstEmojiSuggestion == "❤️" }
+            await afterEcho(.chooseHeart, gives: "I ❤️")
+            await afterEcho(.typeNext, gives: "I ❤️ a")
+            await freshField()
+            await afterEcho(.typeThank, gives: "Thank ")
+            await afterEcho(.chooseYou, gives: "Thank you ")
+            await afterEcho(.typeSpace, gives: "Thank you ")
+            await afterEcho(.typePeriod, gives: "Thank you.")
+        }
+        checks["hostEchoes"] = echoesKept
         await freshField()
         target.field.autocorrectionType = .no
-        input.testAction = .typeTypo
-        checks["fieldOptOut"] = await waitFor { target.field.text == "teh " }
+        input.testAction = .typeExample("ovbiously ")
+        checks["fieldOptOut"] = await waitFor { target.field.text == "ovbiously " }
         target.field.autocorrectionType = .default
 
         await freshField()
@@ -637,8 +679,8 @@ public enum KeyboardSelfTest {
         input.testAction = .typeExample("\u{8}")
         checks["combinedBackspace"] = await waitFor { target.field.text == "The light ssyill" }
         await freshField()
-        input.testAction = .typeExample("Ssyill here.")
-        checks["initialCorrection"] = await waitFor { target.field.text == "Still here." }
+        input.testAction = .typeExample("Reducndancy here.")
+        checks["initialCorrection"] = await waitFor { target.field.text == "Redundancy here." }
         await freshField()
         visibleWords = []
         inspectWords = { visibleWords = $0 }
@@ -668,7 +710,7 @@ public enum KeyboardSelfTest {
         input.testAction = .typeExample("canyou")
         _ = await waitFor { target.field.text == "canyou" }
         target.documentRevision += 1
-        input.hostFieldDidChange(textRevision: target.documentRevision)
+        input.hostFieldDidChange()
         try? await Task.sleep(for: .milliseconds(90))
         target.documentRevision += 1
         input.hostFieldDidChange()
@@ -690,19 +732,16 @@ public enum KeyboardSelfTest {
         input.testAction = .typeExample("to ")
         checks["contextualPasteSafe"] = await waitFor { target.field.text == "your going to " }
 
-        var undos = true
-        for _ in 0..<2 {
-            await freshField()
-            input.testAction = .typeExample("taht ")
-            let fixed = await waitFor { target.field.text == "that " }
-            input.testAction = .undoCorrection
-            let original = await waitFor { target.field.text == "taht " }
-            undos = undos && fixed && original
-        }
+        await freshField()
+        input.testAction = .typeExample("taht ")
+        let fixed = await waitFor { target.field.text == "that " }
+        input.testAction = .undoCorrection
+        let original = await waitFor { target.field.text == "taht " }
         await freshField()
         input.testAction = .typeExample("taht ")
         let kept = await waitFor { target.field.text == "taht " }
-        checks["repeatedUndo"] = undos && kept && CorrectionPreferences.loadLocal().suppresses(
+        // One Undo holds until the keyboard closes. Two are remembered.
+        checks["repeatedUndo"] = fixed && original && kept && !CorrectionPreferences.loadLocal().suppresses(
             typed: "taht", replacement: "that")
         await freshField()
         input.testAction = .typeExample("taht")
@@ -721,6 +760,11 @@ public enum KeyboardSelfTest {
         input.testAction = .typeSpace
         let typed = await waitFor { target.field.text?.lowercased() == "hello " }
         checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
+        await freshField()
+        _ = replaySwipe("g", in: host.view, beforeLift: { target.documentID = UUID() })
+        let heldTapDiscarded = target.field.text.isEmpty
+        _ = replaySwipe("g", in: host.view)
+        checks["tapFieldChangeSafe"] = heldTapDiscarded && target.field.text.lowercased() == "g"
         input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(240))
         input.testAction = .showTyping
@@ -738,6 +782,12 @@ public enum KeyboardSelfTest {
         checks["backspaceReversal"] = await waitFor { target.field.text == "What else thank you goodmornign" }
         input.testAction = .typeSpace
         checks["noReapply"] = await waitFor { target.field.text == "What else thank you goodmornign " }
+        await freshField()
+        // Return must reach the app by itself, even right after a fix.
+        input.testAction = .typeExample("recieve\n")
+        let returned = await waitFor { target.field.text == "receive\n" } && target.lastInsert == "\n"
+        input.testAction = .undoCorrection
+        checks["returnAfterCorrection"] = await waitFor { target.field.text == "recieve\n" } && returned
         await freshField()
         input.testAction = .typeExample("Hello ,world!next")
         checks["smartPunctuation"] = await waitFor { target.field.text == "Hello, world! Next" }
@@ -791,7 +841,7 @@ public enum KeyboardSelfTest {
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
         target.documentRevision += 1
-        input.hostFieldDidChange(textRevision: target.documentRevision)
+        input.hostFieldDidChange()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
         try? await Task.sleep(for: .milliseconds(80))
@@ -867,17 +917,33 @@ public enum KeyboardSelfTest {
         }
         var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
 
-        func insertText(_ text: String) {
-            field.insertText(text)
+        /// Like a real host, report every edit on a later run loop: the text, then the selection.
+        var onHostChange: (() -> Void)?
+        var echoes = 2
+        private func edited() {
             documentRevision += 1
+            Task { [weak self] in
+                for _ in 0..<(self?.echoes ?? 0) {
+                    self?.documentRevision += 1
+                    self?.onHostChange?()
+                    await Task.yield()
+                }
+            }
+        }
+
+        private(set) var lastInsert = ""
+        func insertText(_ text: String) {
+            lastInsert = text
+            field.insertText(text)
+            edited()
         }
         func deleteBackward() {
             field.deleteBackward()
-            documentRevision += 1
+            edited()
         }
         func moveCursor(by offset: Int) {
             field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
-            documentRevision += 1
+            edited()
         }
         func advanceToNextInputMode() {}
         func playClick() {}

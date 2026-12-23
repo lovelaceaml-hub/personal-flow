@@ -4,7 +4,7 @@ import Testing
 struct PredictionCompetitionTests {
     @Test func repairCompetesWithContextInsteadOfBeingHidden() {
         let words = KeyboardPredictions.suggestionWords(
-            for: "mo", before: "good mo", capitalized: false, vocabulary: [],
+            for: "mo", before: "good mo", capitalized: false, index: nil,
             corrections: [], correctionsForPrefix: { ["more"] },
             guesses: { ["month"] }, completions: { [] })
         #expect(words.contains("more"))

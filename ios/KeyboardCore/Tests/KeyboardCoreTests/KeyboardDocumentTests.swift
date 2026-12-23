@@ -45,15 +45,6 @@ struct KeyboardDocumentTests {
         #expect(next.removingLast(at: end, result: snapshot(id: UUID(), before: "a")) == nil)
     }
 
-    @Test func correctionsRequireTheSameFieldCursorAndSelection() {
-        let original = snapshot()
-        #expect(original.matches(snapshot()))
-        #expect(!original.matches(snapshot(id: UUID())))
-        #expect(!original.matches(snapshot(before: "please")))
-        #expect(!original.matches(snapshot(after: "!")))
-        #expect(!original.matches(snapshot(selected: true)))
-    }
-
     @Test func twoPendingTapsKeepTheOriginalDeadlineAndRequireLiveTextForEdits() throws {
         let start = snapshot(before: "")
         let first = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
@@ -88,22 +79,6 @@ struct KeyboardDocumentTests {
         }
     }
 
-    @Test func rewritesRequireExactSelectionAndField() {
-        let original = snapshot(selected: true)
-        #expect(original.matchesSelection(snapshot(selected: true), expected: "draft", selected: "draft"))
-        #expect(!original.matchesSelection(snapshot(selected: true), expected: "draft", selected: "other"))
-        #expect(!original.matchesSelection(snapshot(id: UUID(), selected: true), expected: "draft", selected: "draft"))
-        #expect(!original.matchesSelection(snapshot(revision: 2, selected: true), expected: "draft", selected: "draft"))
-    }
-
-    @Test func replacementUndoRequiresUnchangedCursorAndFullSuffix() {
-        let original = snapshot(before: "hello world", after: "")
-        #expect(original.matchesReplacement(original, expected: "world", beforeCursor: "hello world"))
-        #expect(!original.matchesReplacement(original, expected: "world", beforeCursor: "hello wor"))
-        #expect(!original.matchesReplacement(snapshot(revision: 2, before: "hello world", after: ""), expected: "world", beforeCursor: "hello world"))
-        #expect(!original.matchesReplacement(original, expected: "", beforeCursor: "hello world"))
-    }
-
     @Test func liveSwipeAcceptsOnlyARefreshOfTheSameInsertionPoint() {
         let original = snapshot()
         #expect(original.sameInsertionPoint(as: snapshot(revision: 2)))
@@ -114,19 +89,14 @@ struct KeyboardDocumentTests {
         #expect(!snapshot(selected: true).sameInsertionPoint(as: snapshot()))
     }
 
-    @Test func deferredEditsRejectMovementToAnIdenticalContext() {
-        let original = snapshot()
-        #expect(!original.matches(snapshot(revision: 2)))
-    }
-
     @Test func projectedInsertionCanBeCheckedAfterTheHostUpdatesItsContext() {
         let original = snapshot(before: nil, after: nil, selected: true)
         let inserted = String(repeating: "text ", count: 12)
         let projected = original.afterInserting(inserted, revision: 2)
-        #expect(projected.matches(snapshot(revision: 2, before: inserted, after: "")))
-        #expect(!projected.matches(snapshot(id: UUID(), revision: 2, before: inserted, after: "")))
-        #expect(!projected.matches(snapshot(revision: 3, before: inserted, after: "")))
-        #expect(!projected.matches(snapshot(revision: 2, before: inserted + "x", after: "")))
+        #expect(projected.sameInsertionPoint(as: snapshot(revision: 2, before: inserted, after: "")))
+        #expect(projected.sameInsertionPoint(as: snapshot(revision: 4, before: inserted, after: "")))
+        #expect(!projected.sameInsertionPoint(as: snapshot(id: UUID(), revision: 2, before: inserted, after: "")))
+        #expect(!projected.sameInsertionPoint(as: snapshot(revision: 2, before: inserted + "x", after: "")))
     }
 
     @Test func suggestionsRespectWordBoundariesAndPreserveTrailingText() {

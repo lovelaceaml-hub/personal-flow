@@ -35,7 +35,52 @@ public struct PersonalFlowView: View {
         }
         // SessionHost already loaded the initial state. Refresh on later returns to the app.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { host.reloadAll() }
+            if phase == .active { host.becameActive() }
+        }
+    }
+}
+
+// MARK: - Recording controls
+
+/// The running note, with Cancel and Done.
+private struct RecordingControls: View {
+    @Bindable var host: SessionHost
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if host.activity == .recording {
+                Circle().fill(.red).frame(width: 8, height: 8)
+                Text("Recording Quick Note…")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Text(String(format: "%d:%02d", Int(host.recordedSeconds) / 60, Int(host.recordedSeconds) % 60))
+                    .font(.subheadline.monospacedDigit())
+                Button(role: .cancel) { host.cancelQuickNote() } label: {
+                    Image(systemName: "xmark.circle")
+                }
+                .accessibilityLabel("Cancel recording")
+                .buttonStyle(.borderless)
+                Button("Done") { host.finishQuickNote() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                ProgressView()
+                Text("Transcribing & Polishing…")
+                    .font(.subheadline)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// Keeps Cancel and Done in reach on pages that cover Home.
+    func recordingBar(_ host: SessionHost) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if host.activity != .idle {
+                RecordingControls(host: host)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(.bar)
+            }
         }
     }
 }
@@ -44,6 +89,7 @@ public struct PersonalFlowView: View {
 
 private struct HomeIOSTab: View {
     @Bindable var host: SessionHost
+    @State private var editTarget: HistoryItem?
 
     var body: some View {
         NavigationStack {
@@ -67,75 +113,40 @@ private struct HomeIOSTab: View {
 
                 Section {
                     VStack(spacing: 14) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Dictation")
-                                    .font(.headline)
-                                Text(host.isSessionWarm
-                                     ? "The app is holding the mic. Tap Release Mic when you are done so other audio plays normally."
-                                     : host.config.hasAnyTranscriptionKey
-                                        ? "Switch to the Personal Flow keyboard and tap Dictate."
-                                        : "Open Settings to connect a transcription provider.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Circle()
-                                .fill(host.isSessionWarm ? Color.green : Color.secondary.opacity(0.3))
-                                .frame(width: 10, height: 10)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Dictation")
+                                .font(.headline)
+                            Text(host.keysUnavailable
+                                 ? "Your saved keys can’t be read right now. Reopen Personal Flow and try again."
+                                 : host.config.hasAnyTranscriptionKey
+                                    ? "Switch to the Personal Flow keyboard and tap Dictate."
+                                    : "Open Settings to connect a transcription provider.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if host.activity != .idle {
-                            HStack(spacing: 10) {
-                                if case .recording(let isNote) = host.activity {
-                                    Circle().fill(.red).frame(width: 8, height: 8)
-                                    Text(isNote ? "Recording Quick Note…" : "Listening…")
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    Text(String(format: "%d:%02d", Int(host.recordedSeconds) / 60, Int(host.recordedSeconds) % 60))
-                                        .font(.subheadline.monospacedDigit())
-                                    Button(role: .cancel) { host.cancelRecording() } label: {
-                                        Image(systemName: "xmark.circle")
-                                    }
-                                    .accessibilityLabel("Cancel recording")
-                                    .buttonStyle(.borderless)
-                                    Button("Done") { host.stopInAppRecording() }
-                                        .buttonStyle(.borderedProminent)
-                                } else {
-                                    ProgressView()
-                                    Text("Transcribing & Polishing…")
-                                        .font(.subheadline)
-                                }
+                        if host.activity == .idle {
+                            Button {
+                                Task { await host.startQuickNote() }
+                            } label: {
+                                Label("Quick Note", systemImage: "mic.badge.plus")
+                                    .frame(maxWidth: .infinity)
                             }
-                            .padding(.vertical, 4)
+                            .buttonStyle(.borderedProminent)
                         } else {
-                            HStack(spacing: 10) {
-                                // The keyboard records on its own now; the app only holds the mic for a
-                                // Quick Note. Release Mic appears only while it is holding it.
-                                if host.isSessionWarm {
-                                    Button {
-                                        host.stopFlowSession()
-                                    } label: {
-                                        Label("Release Mic", systemImage: "mic.slash")
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(.red)
-                                }
-
-                                Button {
-                                    Task { await host.startInAppRecording(saveToNotes: true) }
-                                } label: {
-                                    Label("Quick Note", systemImage: "mic.badge.plus")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
+                            RecordingControls(host: host)
+                                .padding(.vertical, 4)
                         }
                     }
                     .padding(.vertical, 6)
                 }
 
+                if let syncError = host.syncError {
+                    Section {
+                        Text("Sync: \(syncError)").font(.callout).foregroundStyle(.red)
+                    }
+                }
                 if let msg = host.statusMessage {
                     Section {
                         Text(msg).font(.callout).foregroundStyle(.blue)
@@ -150,27 +161,29 @@ private struct HomeIOSTab: View {
                 if !host.recoveryItems.isEmpty {
                     Section("Recording recovery") {
                         ForEach(host.recoveryItems) { item in
-                            NavigationLink {
-                                HistoryEditor(host: host, item: item)
-                            } label: {
+                            Button { editTarget = item } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.rawText.isEmpty ? "Saved recording" : String(item.rawText.prefix(80)))
+                                    if let problem = PhoneHistoryPresentation.problem(item) {
+                                        Text(problem).font(.caption).foregroundStyle(.orange)
+                                    }
                                     Text(item.createdAt, style: .relative)
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
+                            .tint(.primary)
                         }
                     }
                 }
 
                 Section {
                     NavigationLink {
-                        PhoneMeetingsView(host: host)
+                        PhoneMeetingsView(host: host).recordingBar(host)
                     } label: {
                         Label("Meetings", systemImage: "waveform")
                     }
                     NavigationLink {
-                        FlowInsightsView(database: host.database)
+                        FlowInsightsView(database: host.database).recordingBar(host)
                     } label: {
                         Label("Writing insights", systemImage: "chart.bar.xaxis")
                     }
@@ -194,6 +207,9 @@ private struct HomeIOSTab: View {
             }
             .navigationTitle("Personal Flow")
             .refreshable { await host.syncNow() }
+            .sheet(item: $editTarget) { item in
+                NavigationStack { HistoryEditor(host: host, item: item) }
+            }
         }
     }
 }
@@ -250,6 +266,8 @@ private struct StatusRow: View {
 private struct NotesIOSTab: View {
     @Bindable var host: SessionHost
     @State private var query = ""
+    @State private var editTarget: QuickNote?
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
@@ -286,8 +304,12 @@ private struct NotesIOSTab: View {
                                     Text("Copy").frame(minWidth: 44, minHeight: 44)
                                 }
                                 .font(.subheadline)
+                                Button { editTarget = note } label: {
+                                    Text("Edit").frame(minWidth: 44, minHeight: 44)
+                                }
+                                .font(.subheadline)
                                 Button {
-                                    host.toggleNotePin(note)
+                                    problem = host.toggleNotePin(note)
                                 } label: {
                                     Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin")
                                         .frame(minWidth: 44, minHeight: 44)
@@ -303,13 +325,18 @@ private struct NotesIOSTab: View {
             }
             .navigationTitle("Quick Notes")
             .searchable(text: $query, prompt: "Search titles and notes")
+            .problemAlert($problem)
+            .sheet(item: $editTarget) { note in
+                NavigationStack { NoteEditor(host: host, note: note) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await host.startInAppRecording(saveToNotes: true) }
+                        Task { await host.startQuickNote() }
                     } label: {
                         Image(systemName: "mic.badge.plus")
                     }
+                    .accessibilityLabel("Record Quick Note")
                 }
             }
             .refreshable { await host.syncNow() }
@@ -328,17 +355,18 @@ private struct HistoryIOSTab: View {
     @State private var teachWrong = ""
     @State private var teachCorrect = ""
     @State private var saveFailed = false
+    @State private var problem: String?
 
-    var filtered: [HistoryItem] {
-        guard !query.isEmpty else { return host.history }
-        return host.history.filter {
-            $0.deliveredText.localizedCaseInsensitiveContains(query) || $0.rawText.localizedCaseInsensitiveContains(query)
-        }
+    @State private var matches: [HistoryItem]?
+
+    private struct Search: Equatable {
+        var query: String
+        var revision: Int
     }
 
     var body: some View {
         NavigationStack {
-            List(filtered) { item in
+            List(matches ?? host.history) { item in
                 let showRaw = rawIDs.contains(item.id)
                 let visibleText = showRaw || item.deliveredText.isEmpty ? item.rawText : item.deliveredText
                 VStack(alignment: .leading, spacing: 6) {
@@ -352,8 +380,8 @@ private struct HistoryIOSTab: View {
                             .foregroundStyle(.tertiary)
                     }
                     Text(visibleText)
-                    if item.state == .failedRetryable || item.state == .insertionUncertain {
-                        Text(item.state == .failedRetryable ? "Needs recovery" : "Insertion uncertain")
+                    if let problem = PhoneHistoryPresentation.problem(item) {
+                        Text(problem)
                             .font(.caption.weight(.medium)).foregroundStyle(.orange)
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
@@ -369,12 +397,12 @@ private struct HistoryIOSTab: View {
                         }
                         if item.audioRelPath != nil {
                             Button(host.playingHistoryID == item.id ? "Stop" : "Play") {
-                                host.toggleAudioPlayback(for: item)
+                                problem = host.togglePlayback(for: item)
                             }
                         }
-                        if item.state == .failedRetryable && item.audioRelPath != nil {
+                        if item.canRetry {
                             Button("Retry") {
-                                Task { await host.retryRecording(id: item.id) }
+                                Task { problem = await host.retryRecording(id: item.id) }
                             }
                         }
                         Button("+ Dictionary") {
@@ -389,7 +417,18 @@ private struct HistoryIOSTab: View {
                 .padding(.vertical, 4)
             }
             .searchable(text: $query)
+            .task(id: Search(query: query, revision: host.historyRevision)) {
+                guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { matches = nil; return }
+                // Wait for a pause in typing.
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                let found = await host.searchHistory(query)
+                if !Task.isCancelled { matches = found }
+            }
+            .overlay {
+                if matches?.isEmpty == true { ContentUnavailableView.search(text: query) }
+            }
             .navigationTitle("History")
+            .problemAlert($problem)
             .refreshable { await host.syncNow() }
             .sheet(item: $editTarget) { item in
                 NavigationStack { HistoryEditor(host: host, item: item) }
@@ -397,7 +436,7 @@ private struct HistoryIOSTab: View {
             .sheet(item: $teachTarget) { item in
                 NavigationStack {
                     Form {
-                        let candidates = Self.candidateWords(from: item)
+                        let candidates = item.teachableWords
                         if !candidates.isEmpty {
                             Section("Tap a misheard word") {
                                 ScrollView(.horizontal, showsIndicators: false) {
@@ -442,21 +481,6 @@ private struct HistoryIOSTab: View {
             }
         }
     }
-
-    private static func candidateWords(from item: HistoryItem) -> [String] {
-        let combined = "\(item.rawText) \(item.deliveredText)"
-        var seen: Set<String> = []
-        var result: [String] = []
-        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
-        for token in combined.split(whereSeparator: { $0.isWhitespace }) {
-            let cleaned = String(token).trimmingCharacters(in: trimChars)
-            if cleaned.count >= 2 && seen.insert(cleaned.lowercased()).inserted {
-                result.append(cleaned)
-                if result.count >= 20 { break }
-            }
-        }
-        return result
-    }
 }
 
 // Editing keeps the original history entry available for recovery.
@@ -480,6 +504,9 @@ private struct HistoryEditor: View {
             Section("Text") {
                 TextEditor(text: $draft).frame(minHeight: 140)
                     .accessibilityLabel("Editable text")
+                if let problem = PhoneHistoryPresentation.problem(item) {
+                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                }
                 Button("Copy text") { UIPasteboard.general.string = draft }
                     .disabled(draft.isEmpty)
             }
@@ -503,7 +530,7 @@ private struct HistoryEditor: View {
             if item.audioRelPath != nil {
                 Section("Recording") {
                     Button(host.playingHistoryID == item.id ? "Stop playback" : "Play recording") {
-                        host.toggleAudioPlayback(for: item)
+                        message = host.togglePlayback(for: item)
                     }
                 }
             }
@@ -511,14 +538,13 @@ private struct HistoryEditor: View {
                 Text("Check the destination before copying to avoid a duplicate.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if item.state == .failedRetryable && item.audioRelPath != nil {
+            if item.canRetry {
                 Section {
                     Button("Retry recording") {
                         busy = true
                         Task {
-                            await host.retryRecording(id: item.id)
+                            message = await host.retryRecording(id: item.id) ?? "Recording recovered. Check History for the result."
                             busy = false
-                            message = host.lastError ?? "Recording recovered. Check History for the result."
                         }
                     }.disabled(busy)
                 }
@@ -526,10 +552,13 @@ private struct HistoryEditor: View {
             if busy { ProgressView("Processing…") }
             if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
         }
-        .navigationTitle("Edit history")
+        .navigationTitle("Edit Text")
+        .navigationBarTitleDisplayMode(.inline)
+        .recordingBar(host)
+        .editorCancel(unsaved: draft != PhoneHistoryPresentation.editableText(item), busy: busy)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save copy") {
+                Button("Save as Note") {
                     if host.saveEditedNote(draft) { dismiss() }
                     else { message = "Couldn’t save the note. Your text is still here." }
                 }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
@@ -558,6 +587,18 @@ private struct HistoryEditor: View {
 
 // MARK: - Library
 
+extension View {
+    /// Explains why an action did not work, on the page where it was tapped.
+    func problemAlert(_ problem: Binding<String?>) -> some View {
+        alert(problem.wrappedValue ?? "", isPresented: Binding(
+            get: { problem.wrappedValue != nil },
+            set: { if !$0 { problem.wrappedValue = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+}
+
 private extension View {
     func librarySaveAlert(_ failed: Binding<Bool>) -> some View {
         alert("Couldn’t save your entry", isPresented: failed) {
@@ -573,9 +614,6 @@ private struct LibraryIOSTab: View {
     @State private var tab = 0
     @State private var search = ""
     @State private var addingWord = false
-    @State private var trigger = ""
-    @State private var expansion = ""
-    @State private var saveFailed = false
 
     private var matchingWords: [VocabEntry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -637,7 +675,6 @@ private struct LibraryIOSTab: View {
                     search = ""
                 }
             }
-            .librarySaveAlert($saveFailed)
             .refreshable {
                 host.reloadVocabulary()
                 await host.syncNow()
@@ -679,8 +716,6 @@ private struct LibraryIOSTab: View {
                  : "Words are saved on this iPhone.")
         }
     }
-
-
 }
 
 private struct LibraryWordLabel: View {

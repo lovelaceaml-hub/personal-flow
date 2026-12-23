@@ -1,8 +1,10 @@
 #if os(iOS)
 import AVFoundation
-import Foundation
 
-/// Records in-app voice notes and converts microphone input to 16 kHz PCM WAV.
+/// Records Quick Notes and meetings from the iPhone microphone to 16 kHz PCM WAV.
+///
+/// Each recording gets a new engine, and the microphone is released when it ends, so no stale
+/// format or audio session outlives a note.
 @MainActor
 final class DictationRecorder {
 
@@ -23,54 +25,33 @@ final class DictationRecorder {
         }
     }
 
-    /// Sample rate used for transcription.
-    nonisolated static var targetSampleRate: Double { DictationAudioFormat.sampleRate }
+    enum Use {
+        case note, meeting
 
-    private let engine = AVAudioEngine()
+        var mode: AVAudioSession.Mode { self == .note ? .measurement : .default }
+        var options: AVAudioSession.CategoryOptions {
+            self == .note
+                ? [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers]
+                : [.allowBluetoothHFP, .defaultToSpeaker]
+        }
+    }
+
+    /// The input format changed or its engine stopped, for example when AirPods connect. Call
+    /// `rebuildInput` to continue in the same file.
+    var onInputChange: (() -> Void)?
+
+    private var engine: AVAudioEngine?
+    private var installedFormat: AVAudioFormat?
+    private var inputObserver: ObserverToken?
     private var writer: RecordingWriter?
-    private var tapInstalled = false
+    /// Holds the writer for the realtime thread. A plain property on this @MainActor class
+    /// could not be read from an audio tap without either an isolation trap or an unchecked
+    /// escape hatch; a small locked box is the honest version of the same thing.
+    private let writerBox = WriterBox()
 
-    private var isEngineRunning = false
-    private var isRecording = false
-
-    /// What the hardware says, not what we last set. An audio interruption (a call, Siri,
-    /// another app taking the mic) stops the engine without telling `isEngineRunning`.
-    private var isEngineLive: Bool { isEngineRunning && engine.isRunning }
-
-    /// Loudest sample (0...1) in the last finished recording. Near zero means the mic
-    /// delivered silence, and nothing should be sent to a transcriber (which would invent
-    /// text from a vocabulary prompt rather than return nothing).
-    private(set) var lastRecordingPeak: Float = 0
-
-    private var installedFormat: (rate: Double, channels: AVAudioChannelCount)?
-
-    /// Rebuilds a stale tap after the input format changes. During a recording, keep the
-    /// existing format so a single WAV never contains audio captured at different rates.
-    func refreshTapIfRouteChanged() {
-        guard isEngineLive, !isRecording, let installed = installedFormat else { return }
-        let format = engine.inputNode.inputFormat(forBus: 0)
-        guard format.sampleRate > 0,
-              format.sampleRate != installed.rate || format.channelCount != installed.channels else { return }
-
-        engine.stop()
-        do {
-            try installTap()
-            engine.prepare()
-            try engine.start()
-        } catch {
-            removeTap()
-            isEngineRunning = false
-        }
-    }
-
-    /// Brings a stopped engine back. Safe to call when it is already live.
-    func restartEngineIfNeeded() throws {
-        if isEngineLive { return }
-        if isEngineRunning || tapInstalled {
-            stopEngine(deactivateSession: false)
-        }
-        try startEngine()
-    }
+    /// Audio written to the current file. It stops when the microphone does, unlike a clock.
+    var capturedSeconds: Double { writer?.seconds ?? 0 }
+    func takeLevel() -> Float { writer?.takeLevel() ?? 0 }
 
     // MARK: - Permission
 
@@ -83,54 +64,93 @@ final class DictationRecorder {
         await AVAudioApplication.requestRecordPermission()
     }
 
-    // MARK: - Engine
+    // MARK: - Recording
 
-    /// Starts the app's audio session and installs its recording tap.
-    private func startEngine() throws {
-        guard !isEngineRunning else { return }
+    func start(to url: URL, use: Use, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
         guard Self.microphoneStatus() == .granted else { throw RecorderError.microphoneDenied }
+        _ = finish()
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement,
-                                    options: [.allowBluetoothHFP, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers])
+            try session.setCategory(.playAndRecord, mode: use.mode, options: use.options)
             try session.setActive(true)
         } catch {
             throw RecorderError.sessionFailed(error.localizedDescription)
         }
 
+        let engine = AVAudioEngine()
+        self.engine = engine
         do {
-            try installTap()
+            let writer = try RecordingWriter(url: url, onPCM16Chunk: onPCM16Chunk)
+            self.writer = writer
+            writerBox.set(writer)
+            try installTap(on: engine)
             engine.prepare()
             try engine.start()
         } catch {
-            removeTap()
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-            throw RecorderError.engineFailed(error.localizedDescription)
+            cancel()
+            throw error is RecorderError ? error : RecorderError.engineFailed(error.localizedDescription)
         }
-        isEngineRunning = true
+        inputObserver = ObserverToken(NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.onInputChange?() }
+        })
     }
 
-    func stopEngine(deactivateSession: Bool = true) {
-        if isEngineRunning || tapInstalled {
-            finishWriter()
-            removeTap()
-            engine.stop()
-            isEngineRunning = false
-            isRecording = false
-        }
-        if deactivateSession {
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    /// Reconnects the tap after the input changed. The file stays open, so the recording continues.
+    func rebuildInput() throws {
+        guard let engine, writer != nil else { return }
+        if engine.isRunning, engine.inputNode.inputFormat(forBus: 0) == installedFormat { return }
+        engine.stop()
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+            try installTap(on: engine)
+            engine.prepare()
+            try engine.start()
+        } catch {
+            throw RecorderError.engineFailed(error.localizedDescription)
         }
     }
+
+    /// Finishes the current file and keeps recording into `url` with no gap.
+    func rotate(to url: URL) throws -> CapturedAudio? { try writer?.rotate(to: url) }
+
+    /// Closes the file, releases the microphone and reports what was captured. Returns nil when
+    /// nothing was being recorded.
+    @discardableResult
+    func finish() -> CapturedAudio? {
+        // Detach the tap from the writer BEFORE closing it. The other order leaves the
+        // realtime thread still handing buffers to a writer that has already been marked
+        // closed, and those buffers are dropped — up to one buffer period (~85 ms) of the
+        // end of the sentence.
+        writerBox.set(nil)
+        let captured = writer?.close()
+        writer = nil
+        guard let engine else { return captured }
+        inputObserver = nil
+        removeTap(from: engine)
+        engine.stop()
+        self.engine = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        return captured
+    }
+
+    /// Throws the recording away — the file is deleted, not left half-written for someone
+    /// to find and upload later.
+    func cancel() {
+        if let captured = finish() { try? FileManager.default.removeItem(at: captured.url) }
+    }
+
+    // MARK: - Tap
 
     /// On real hardware (never in the simulator) `inputFormat(forBus:)` can report
     /// 0 channels / 0 Hz for a moment after the session activates, while the route settles.
     /// Calling `installTap` with that format raises an **Objective-C exception**, which
     /// `try`/`catch` cannot stop and which kills the app instantly with no log line. So the
     /// format is validated before `installTap` is ever reached, and a brief retry beats a
-    /// crash. (First hit on real hardware 2026-08-05, Phase 0B.)
-    private func installTap() throws {
+    /// crash. (First hit on real hardware 2026-08-05.)
+    private func installTap(on engine: AVAudioEngine) throws {
         let input = engine.inputNode
         var format = input.inputFormat(forBus: 0)
         var attempt = 0
@@ -143,8 +163,8 @@ final class DictationRecorder {
             throw RecorderError.formatUnavailable("\(format.sampleRate) Hz / \(format.channelCount) ch")
         }
 
-        removeTap()
-        // Two things here are load-bearing, and both come from the Phase 0B crash.
+        removeTap(from: engine)
+        // Two things here are load-bearing, and both come from that crash.
         //
         // `@Sendable`: written inside a method of a @MainActor class, Swift otherwise
         // infers MainActor isolation for this closure and inserts a runtime queue check.
@@ -159,73 +179,13 @@ final class DictationRecorder {
             // work, no file IO, and above all no main-actor hop.
             writerBox.append(buffer)
         }
-        tapInstalled = true
-        installedFormat = (format.sampleRate, format.channelCount)
+        installedFormat = format
     }
 
-    /// Holds the writer for the realtime thread. A plain property on this @MainActor class
-    /// could not be read from an audio tap without either an isolation trap or an unchecked
-    /// escape hatch; a small locked box is the honest version of the same thing.
-    private let writerBox = WriterBox()
-
-    private func removeTap() {
-        guard tapInstalled else { return }
+    private func removeTap(from engine: AVAudioEngine) {
+        guard installedFormat != nil else { return }
         engine.inputNode.removeTap(onBus: 0)
-        tapInstalled = false
-    }
-
-    // MARK: - Recording
-
-    /// Opens `url` and starts writing to it. The engine must already be running; a caller
-    /// that has not started it gets an honest error rather than a silent empty file.
-    func beginRecording(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
-        guard isEngineRunning else { throw RecorderError.engineFailed("The audio engine is not running.") }
-        finishWriter()
-
-        let sourceFormat = engine.inputNode.inputFormat(forBus: 0)
-        do {
-            let writer = try RecordingWriter(url: url, sourceFormat: sourceFormat, onPCM16Chunk: onPCM16Chunk)
-            self.writer = writer
-            writerBox.set(writer)
-            isRecording = true
-        } catch {
-            throw RecorderError.engineFailed(error.localizedDescription)
-        }
-    }
-
-    /// Closes the file and reports how much audio it holds. Returns `nil` when nothing was
-    /// being recorded — the caller must treat that as a failure, never as silence.
-    @discardableResult
-    func finishRecording() -> (url: URL, seconds: Double, complete: Bool)? {
-        guard let writer, isRecording else { return nil }
-        isRecording = false
-        // Detach the tap from the writer BEFORE closing it. The other order leaves the
-        // realtime thread still handing buffers to a writer that has already been marked
-        // closed, and those buffers are dropped — up to one buffer period (~85 ms) of the
-        // end of the sentence. Found by the Phase 3 review.
-        writerBox.set(nil)
-        let summary = writer.close()
-        lastRecordingPeak = writer.maxPeak
-        self.writer = nil
-        return summary
-    }
-
-    /// Throws the recording away — the file is deleted, not left half-written for someone
-    /// to find and upload later.
-    func cancelRecording() {
-        guard let writer else { return }
-        isRecording = false
-        writerBox.set(nil)
-        let summary = writer.close()
-        self.writer = nil
-        try? FileManager.default.removeItem(at: summary.url)
-    }
-
-    private func finishWriter() {
-        guard let writer else { return }
-        writerBox.set(nil)
-        _ = writer.close()
-        self.writer = nil
+        installedFormat = nil
     }
 }
 
@@ -244,159 +204,10 @@ private final class WriterBox: @unchecked Sendable {
     }
 }
 
-// MARK: - Writer
-
-/// Converts realtime buffers to 16 kHz mono PCM16 and writes them to a WAV.
-///
-/// Deliberately not an actor: an actor hop is not allowed inside an audio tap. Buffers are
-/// copied on the realtime thread (cheap, no locks held across IO) and converted plus
-/// written on a private serial queue, so disk latency can never stall Core Audio.
-final class RecordingWriter: @unchecked Sendable {
-
-    private let queue = DispatchQueue(label: "com.anthony.personalflow.recording-writer", qos: .userInitiated)
-    private let lock = NSLock()
-    private let file: AVAudioFile
-    private let converter: AVAudioConverter
-    private let targetFormat: AVAudioFormat
-    private let sourceFormat: AVAudioFormat
-    private let url: URL
-    private let onPCM16Chunk: (@Sendable (Data) -> Void)?
-
-    private var framesWritten: AVAudioFramePosition = 0
-    private var peakSeen: Float = 0
-    private var failed = false
-
-    // This owns a deep copy. The tap never mutates it after handing it to the serial queue.
-    private struct OwnedBuffer: @unchecked Sendable {
-        let audio: AVAudioPCMBuffer
-    }
-
-    init(url: URL, sourceFormat: AVAudioFormat, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
-        guard let targetFormat = DictationAudioFormat.processingFormat() else {
-            throw DictationRecorder.RecorderError.formatUnavailable("could not build the 16 kHz mono target format")
-        }
-        guard let converter = AVAudioConverter(from: sourceFormat, to: targetFormat) else {
-            throw DictationRecorder.RecorderError.formatUnavailable(
-                "no conversion from \(sourceFormat.sampleRate) Hz / \(sourceFormat.channelCount) ch to 16 kHz mono"
-            )
-        }
-        try? FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        // The settings decide what lands on disk; commonFormat decides what `write` accepts.
-        // Both are Int16 mono 16 kHz, so no second conversion happens inside AVAudioFile.
-        self.file = try AVAudioFile(
-            forWriting: url,
-            settings: DictationAudioFormat.fileSettings,
-            commonFormat: .pcmFormatInt16,
-            interleaved: false
-        )
-        self.converter = converter
-        self.targetFormat = targetFormat
-        self.sourceFormat = sourceFormat
-        self.url = url
-        self.onPCM16Chunk = onPCM16Chunk
-    }
-
-    var seconds: Double {
-        lock.withLock { Double(framesWritten) / DictationRecorder.targetSampleRate }
-    }
-
-    var maxPeak: Float {
-        lock.withLock { peakSeen }
-    }
-
-    /// Called on the realtime audio thread.
-    func append(_ buffer: AVAudioPCMBuffer) {
-        guard buffer.frameLength > 0 else { return }
-        guard buffer.format.sampleRate == sourceFormat.sampleRate,
-              buffer.format.channelCount == sourceFormat.channelCount,
-              buffer.format.commonFormat == sourceFormat.commonFormat,
-              buffer.format.isInterleaved == sourceFormat.isInterleaved,
-              let copy = buffer.deepCopy() else {
-            lock.withLock { failed = true }
-            return
-        }
-        let owned = OwnedBuffer(audio: copy)
-        queue.async { [weak self] in self?.convertAndWrite(owned.audio) }
-    }
-
-    private func convertAndWrite(_ buffer: AVAudioPCMBuffer) {
-        guard !lock.withLock({ failed }) else { return }
-
-        let ratio = targetFormat.sampleRate / sourceFormat.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard capacity > 0,
-              let output = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: capacity)
-        else {
-            lock.withLock { failed = true }
-            return
-        }
-
-        var consumed = false
-        var conversionError: NSError?
-        // The input block is called until the converter has what it needs. Handing the same
-        // buffer twice would duplicate audio, so the second call reports "no data" — that
-        // is what `consumed` is for.
-        let status = converter.convert(to: output, error: &conversionError) { _, outStatus in
-            if consumed {
-                outStatus.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            outStatus.pointee = .haveData
-            return buffer
-        }
-
-        guard status != .error, conversionError == nil else {
-            lock.withLock { failed = true }
-            return
-        }
-        guard output.frameLength > 0, let ptr = output.int16ChannelData?[0] else { return }
-        do {
-            try file.write(from: output)
-            var peak: Float = 0
-            for index in 0..<Int(output.frameLength) { peak = max(peak, abs(Float(ptr[index]))) }
-            lock.withLock {
-                framesWritten += AVAudioFramePosition(output.frameLength)
-                peakSeen = max(peakSeen, peak / 32_768)
-            }
-            if let onPCM16Chunk {
-                let pcmData = Data(bytes: ptr, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
-                onPCM16Chunk(pcmData)
-            }
-        } catch {
-            lock.withLock { failed = true }
-        }
-    }
-
-    /// Blocks until every queued buffer has been written, so the file on disk really does
-    /// contain everything he said. Anything less would silently clip the end of a dictation.
-    func close() -> (url: URL, seconds: Double, complete: Bool) {
-        // WriterBox has already detached and finished enqueuing the last tap.
-        queue.sync { file.close() }
-        return (url, seconds, lock.withLock { !failed })
-    }
-}
-
-private extension AVAudioPCMBuffer {
-    /// The tap's buffer is only valid for the duration of the callback, so anything handed
-    /// to another queue has to be a copy. Without this the writer would be reading memory
-    /// Core Audio has already reused — which is silent corruption, not a crash.
-    func deepCopy() -> AVAudioPCMBuffer? {
-        guard let copy = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameLength) else { return nil }
-        copy.frameLength = frameLength
-        // Interleaved stereo has one buffer holding both channels. Planar stereo has two.
-        let sources = UnsafeMutableAudioBufferListPointer(mutableAudioBufferList)
-        let destinations = UnsafeMutableAudioBufferListPointer(copy.mutableAudioBufferList)
-        guard sources.count == destinations.count else { return nil }
-        for index in sources.indices {
-            let bytes = Int(sources[index].mDataByteSize)
-            guard bytes == Int(destinations[index].mDataByteSize),
-                  let source = sources[index].mData, let destination = destinations[index].mData else { return nil }
-            destination.copyMemory(from: source, byteCount: bytes)
-        }
-        return copy
-    }
+/// Removes a block-based observer when its owner goes away.
+final class ObserverToken: @unchecked Sendable {
+    private let token: any NSObjectProtocol
+    init(_ token: any NSObjectProtocol) { self.token = token }
+    deinit { NotificationCenter.default.removeObserver(token) }
 }
 #endif

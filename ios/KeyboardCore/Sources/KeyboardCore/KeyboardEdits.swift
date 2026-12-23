@@ -1,23 +1,5 @@
 import Foundation
 
-/// A single keyboard edit can be acknowledged by the host once. Selection
-/// events and even identical text in another field invalidate the edit.
-struct KeyboardEditReceipt {
-    private(set) var document: KeyboardDocument
-    private var acknowledged = false
-
-    init(_ document: KeyboardDocument) { self.document = document }
-
-    mutating func reconcile(_ current: KeyboardDocument, textRevision: Int?) -> Bool {
-        if document.matches(current) { return true }
-        guard !acknowledged, current.revision == document.revision &+ 1,
-              textRevision == current.revision, document.sameInsertionPoint(as: current) else { return false }
-        acknowledged = true
-        document = current
-        return true
-    }
-}
-
 /// A sentence edit may include two untouched words needed to prove intent.
 /// Only its changed word participates in Undo learning.
 struct TypedCorrection {
@@ -73,9 +55,17 @@ struct CorrectionUndo {
     var learning: SwipeLearning?
     var expires = ProcessInfo.processInfo.systemUptime + 6
 
+    /// The same Undo once more text has been typed straight after the edit.
+    func followed(by text: String, revision: Int) -> CorrectionUndo {
+        CorrectionUndo(receipt: KeyboardEditReceipt(receipt.document.afterInserting(text, revision: revision)),
+                       remove: remove + text, restore: restore + text, automaticPair: automaticPair,
+                       backspaceRestore: backspaceRestore, previous: previous, calibration: calibration,
+                       learning: learning, expires: expires)
+    }
+
     func isValid(at current: KeyboardDocument, beforeCursor: String?,
                  now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        now < expires && !remove.isEmpty && receipt.document.matches(current)
+        now < expires && !remove.isEmpty && receipt.isCurrent(at: current)
             && beforeCursor?.hasSuffix(remove) == true
     }
 }

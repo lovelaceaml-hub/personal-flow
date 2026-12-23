@@ -59,3 +59,11 @@ struct MicrophoneHealthTests {
         #expect(invalid.report == nil)
     }
 }
+
+private extension MicrophoneHealth {
+    static func analyze(_ samples: [Float], sampleRate: Double) -> Report? {
+        var accumulator = Accumulator(sampleRate: sampleRate)
+        samples.withUnsafeBufferPointer { accumulator.append($0) }
+        return accumulator.report
+    }
+}

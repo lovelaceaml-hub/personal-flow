@@ -36,7 +36,7 @@ struct KeyboardLearningTests {
         let pair = TapCorrection.Decision(typed: "teh", replacement: "the")
         for _ in 0..<2 {
             state.observeTaps([.init(layout: .portrait, letter: "e", x: 0.1, y: 0)])
-            state.reject(pair)
+            state.reject(pair, remember: true)
         }
         #expect(!state.taps.isEmpty)
         #expect(state.corrections.suppresses(typed: "teh", replacement: "the"))
@@ -44,5 +44,18 @@ struct KeyboardLearningTests {
         state.flush()
         #expect(TapCalibration.loadLocal(defaults: defaults).isEmpty)
         #expect(CorrectionPreferences.loadLocal(defaults: defaults).isEmpty)
+    }
+
+    @Test func oneUndoStopsACorrectionWithoutSavingIt() throws {
+        let name = "keyboard.synthetic." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let state = KeyboardLearning(defaults: defaults)
+        state.reject(.init(typed: "teh", replacement: "the"), remember: false)
+        #expect(state.corrections.suppresses(typed: "teh", replacement: "the"))
+        #expect(defaults.object(forKey: CorrectionPreferences.storageKey) == nil)
+        #expect(!KeyboardLearning(defaults: defaults).corrections.suppresses(typed: "teh", replacement: "the"))
+        state.accept("teh", as: "the", remember: false)
+        #expect(!state.corrections.suppresses(typed: "teh", replacement: "the"))
     }
 }

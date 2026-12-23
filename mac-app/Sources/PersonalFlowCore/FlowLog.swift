@@ -1,10 +1,11 @@
 import Foundation
 import os
 
-/// Logging with the contract's privacy rule built into the API shape.
+/// Logging with the privacy rule built into the API shape. Entries use `notice`, which macOS
+/// keeps on disk, so a problem can still be explained hours later.
 ///
-/// docs/CONTRACTS.md: "Logs carry request IDs and error codes — never transcript text,
-/// tokens, or clipboard contents." So there is deliberately no `log(_ message: String)`
+/// Logs carry request IDs and error codes, never transcript text, tokens or clipboard
+/// contents. So there is deliberately no `log(_ message: String)`
 /// that takes free text: every entry is a fixed event name plus a request id, an error
 /// code, and integers. If a future change needs to log something new, it has to add a typed
 /// parameter here — which is exactly the moment to notice it would leak.
@@ -13,7 +14,7 @@ public enum FlowLog {
 
     /// A lifecycle event. `event` must be a compile-time constant, never interpolated text.
     public static func event(_ event: StaticString, requestID: UUID? = nil) {
-        logger.info("\(String(describing: event), privacy: .public) id=\(shortID(requestID), privacy: .public)")
+        logger.notice("\(String(describing: event), privacy: .public) id=\(shortID(requestID), privacy: .public)")
     }
 
     public static func failure(_ event: StaticString, code: ErrorCode, requestID: UUID? = nil) {
@@ -25,7 +26,7 @@ public enum FlowLog {
 
     /// Measurements only: durations, byte counts, item counts.
     public static func measurement(_ event: StaticString, requestID: UUID? = nil, value: Int) {
-        logger.info("""
+        logger.notice("""
         \(String(describing: event), privacy: .public) \
         id=\(shortID(requestID), privacy: .public) value=\(value, privacy: .public)
         """)
@@ -34,7 +35,7 @@ public enum FlowLog {
     /// Bundle identifiers are app names, not user content, and "it pasted into the wrong
     /// app" is undiagnosable without them.
     public static func paste(_ event: StaticString, requestID: UUID?, bundleID: String?, characters: Int) {
-        logger.info("""
+        logger.notice("""
         \(String(describing: event), privacy: .public) \
         id=\(shortID(requestID), privacy: .public) \
         app=\(bundleID ?? "none", privacy: .public) chars=\(characters, privacy: .public)

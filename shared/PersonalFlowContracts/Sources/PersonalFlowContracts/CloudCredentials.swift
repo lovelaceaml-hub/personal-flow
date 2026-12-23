@@ -200,12 +200,15 @@ public enum KeychainVaultError: Error, LocalizedError, Sendable {
     case encodingFailed
     case invalidQRPayload
     case osStatus(OSStatus)
+    /// The stored keys could not be read, so saving now would replace them with blanks.
+    case readFailed
 
     public var errorDescription: String? {
         switch self {
         case .encodingFailed: return "Could not encode provisioning payload."
         case .invalidQRPayload: return "Invalid Personal Flow QR code."
         case .osStatus(let status): return "Keychain operation failed (status \(status))."
+        case .readFailed: return "Your saved keys can't be read right now, so nothing was changed. Reopen Personal Flow and try again."
         }
     }
 }
@@ -213,7 +216,6 @@ public enum KeychainVaultError: Error, LocalizedError, Sendable {
 public protocol KeychainBackend: Sendable {
     func readData(service: String, account: String, accessGroup: String?) throws -> Data?
     func writeData(_ data: Data, service: String, account: String, accessGroup: String?) throws
-    func deleteData(service: String, account: String, accessGroup: String?) throws
 }
 
 /// Isolated configuration for diagnostics. Never reads or modifies a user's Keychain item.
@@ -225,10 +227,6 @@ private struct ReadOnlyConfig: KeychainBackend {
     }
 
     func writeData(_ data: Data, service: String, account: String, accessGroup: String?) throws {
-        throw CocoaError(.fileWriteNoPermission)
-    }
-
-    func deleteData(service: String, account: String, accessGroup: String?) throws {
         throw CocoaError(.fileWriteNoPermission)
     }
 }
@@ -282,21 +280,6 @@ public struct SystemKeychainBackend: KeychainBackend {
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
         guard addStatus == errSecSuccess else { throw KeychainVaultError.osStatus(addStatus) }
     }
-
-    public func deleteData(service: String, account: String, accessGroup: String?) throws {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        if let accessGroup {
-            query[kSecAttrAccessGroup as String] = accessGroup
-        }
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw KeychainVaultError.osStatus(status)
-        }
-    }
 }
 
 /// Thread-safe Keychain vault for Personal Flow cloud keys and sync secrets.
@@ -312,6 +295,7 @@ public final class KeychainVault: @unchecked Sendable {
     private let lock = NSLock()
     private var cachedConfig: CloudConfig?
     private var hasLoadedCache = false
+    private var readFailed = false
 
     public init(
         backend: KeychainBackend = SystemKeychainBackend(),
@@ -343,17 +327,50 @@ public final class KeychainVault: @unchecked Sendable {
         #endif
     }
 
+    /// True after the Keychain refused a read. The stored keys still exist; this app just cannot see them.
+    public var isUnavailable: Bool { lock.withLock { readFailed } }
+
     public func loadConfigOrThrow() throws -> CloudConfig {
+        try lock.withLock { try readLocked() }
+    }
+
+    /// Changes stored settings without ever replacing keys that could not be read.
+    /// Every setter goes through here: it reads strictly, applies one change, and saves.
+    @discardableResult
+    public func updateConfig(_ change: (inout CloudConfig) -> Void) throws -> CloudConfig {
         try lock.withLock {
-            guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
-                cachedConfig = nil
-                return CloudConfig()
-            }
-            let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
-            cachedConfig = decoded
-            hasLoadedCache = true
-            return decoded
+            var config = try readLocked()
+            change(&config)
+            try writeLocked(config)
+            return config
         }
+    }
+
+    private func readLocked() throws -> CloudConfig {
+        let data: Data?
+        do {
+            data = try backend.readData(service: service, account: account, accessGroup: accessGroup)
+        } catch {
+            readFailed = true
+            throw error
+        }
+        readFailed = false
+        guard let data else {
+            cachedConfig = nil
+            return CloudConfig()
+        }
+        let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
+        cachedConfig = decoded
+        hasLoadedCache = true
+        return decoded
+    }
+
+    private func writeLocked(_ config: CloudConfig) throws {
+        guard !readFailed else { throw KeychainVaultError.readFailed }
+        let data = try JSONEncoder().encode(config)
+        try backend.writeData(data, service: service, account: account, accessGroup: accessGroup)
+        cachedConfig = config
+        hasLoadedCache = true
     }
 
     public func loadConfig() -> CloudConfig {
@@ -362,13 +379,7 @@ public final class KeychainVault: @unchecked Sendable {
                 return cachedConfig
             }
             do {
-                guard let data = try backend.readData(service: service, account: account, accessGroup: accessGroup) else {
-                    return CloudConfig()
-                }
-                let decoded = try JSONDecoder().decode(CloudConfig.self, from: data)
-                cachedConfig = decoded
-                hasLoadedCache = true
-                return decoded
+                return try readLocked()
             } catch {
                 // Cache empty for this session so Keychain ACL denials never trigger an endless prompt loop.
                 let empty = CloudConfig()
@@ -376,23 +387,6 @@ public final class KeychainVault: @unchecked Sendable {
                 hasLoadedCache = true
                 return empty
             }
-        }
-    }
-
-    public func saveConfig(_ config: CloudConfig) throws {
-        let data = try JSONEncoder().encode(config)
-        try lock.withLock {
-            try backend.writeData(data, service: service, account: account, accessGroup: accessGroup)
-            cachedConfig = config
-            hasLoadedCache = true
-        }
-    }
-
-    public func clear() throws {
-        try lock.withLock {
-            try backend.deleteData(service: service, account: account, accessGroup: accessGroup)
-            cachedConfig = nil
-            hasLoadedCache = true
         }
     }
 }
