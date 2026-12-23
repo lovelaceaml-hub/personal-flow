@@ -681,7 +681,7 @@ public enum TextPipeline {
             return evaluateSemanticInvariant(rawDeterministic: source, polishedCandidate: candidate, allowExpansion: allowExpansion)
         }
         let layout = FormattedDocument(layout: source)
-        guard layout.isKept(in: written) else { return rejected("layout_changed") }
+        guard layout.isKept(in: written), !layout.hasMovedWords(in: written) else { return rejected("layout_changed") }
         // Item by item, so a number cannot move to another item or be dropped because it was said twice:
         // the 1 of "1 Corinthians" is not excused by the 1 of "1 Peter".
         for (said, kept) in zip(layout.itemTexts, written.itemTexts) {

@@ -156,6 +156,30 @@ struct FormattedDocument: Equatable {
         blocks.flatMap { block in if case .list(let items) = block.content { items.map(\.text) } else { [String]() } }
     }
 
+    /// True when a word left one item, or the sentences around the list, and turned up in another.
+    /// That is how swapped steps look. Articles and "and" come and go in ordinary cleanup.
+    func hasMovedWords(in other: FormattedDocument) -> Bool {
+        func parts(_ document: FormattedDocument) -> [[String: Int]] {
+            let prose = document.blocks.compactMap { block in
+                switch block.content {
+                case .text(let text), .heading(let text): text
+                case .list: nil
+                }
+            }.joined(separator: " ")
+            return (document.itemTexts + [prose]).map { text in
+                let words = text.lowercased().replacingOccurrences(of: "’", with: "'")
+                    .split { !$0.isLetter && !$0.isNumber && $0 != "'" }.map(String.init)
+                return Dictionary(words.filter { !["a", "an", "the", "and"].contains($0) }.map { ($0, 1) }, uniquingKeysWith: +)
+            }
+        }
+        var gained: Set<String> = [], lost: Set<String> = []
+        for (said, kept) in zip(parts(self), parts(other)) {
+            gained.formUnion(kept.filter { $0.value > said[$0.key, default: 0] }.keys)
+            lost.formUnion(said.filter { $0.value > kept[$0.key, default: 0] }.keys)
+        }
+        return !gained.isDisjoint(with: lost)
+    }
+
     /// True when `other` keeps every list, item and paragraph of this text. It may add paragraph
     /// breaks to prose, but a list item may not be merged, split, dropped, renumbered or re-nested.
     func isKept(in other: FormattedDocument) -> Bool {
