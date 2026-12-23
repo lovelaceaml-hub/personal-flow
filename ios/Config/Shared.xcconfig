@@ -1,5 +1,5 @@
 // Every signing setting for the iOS project lives HERE, never in the pbxproj.
-// The pbxproj is created once and frozen (PLAN.md guardrail "pbxproj churn"); signing
+// The pbxproj is created once and frozen so it does not churn; signing
 // changes are config edits, reviewable as a one-line diff.
 
 DEVELOPMENT_TEAM = U68DJQ225F

@@ -3,19 +3,19 @@
 | Review item | Version | Decision | Date |
 | --- | --- | --- | --- |
 | Default | Waveform v1 | Original five-bar artwork retained as the default source | 2026-12-16 |
-| Dark | Midnight v1 | Pending appearance review | 2026-12-16 |
-| Clear Light and Clear Dark | Waveform Mono v1 | Pending appearance review | 2026-12-16 |
-| Tinted Light and Tinted Dark | Waveform Mono v1 | Pending appearance review | 2026-12-16 |
+| Dark | Midnight v1 | Approved on the owner iPhone | 2026-12-16 |
+| Clear Light and Clear Dark | Waveform Mono v1 | Approved on the owner iPhone | 2026-12-16 |
+| Tinted Light and Tinted Dark | Waveform Mono v1 | Approved on the owner iPhone | 2026-12-16 |
 
 Five turquoise bars connect the Home Screen icon to the proposed dictation control. The Midnight appearance lowers the glare with a darker field and a softer mint. Clear and Tinted use the same five-bar silhouette, with the material and color set by iOS. The preview’s violet tint is one example. [Apple Home Screen appearance settings](https://support.apple.com/en-gb/guide/iphone/iph385473442/26/ios/26)
 
 ## Implementation and verification
 
 - The iPhone companion app uses [AppIcon.icon](../../ios/App/AppIcon.icon) in the app target’s synchronized group. App.xcconfig selects `AppIcon`, and the previous single-image asset catalog was removed. [Apple Icon Composer documentation](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer)
-- [The comparison sheet](./icon-themes.png) shows Apple Icon Composer’s iOS 26 renders at 20, 40 and 60 pt using 3× samples. Five distinct bars remain visible in every sample.
+- The [private comparison](https://drive.google.com/file/d/1r5qe0KEFKJ6rn_SeWVI7k_4sN14eHcj_/view) shows Apple Icon Composer’s iOS 26 renders at 20, 40 and 60 pt using 3× samples. Five distinct bars remain visible in every sample.
 - The packaged Default artwork matches the original opaque 1024 × 1024 sRGB PNG byte for byte. SHA-256 `f7bc742e3fa06e62bda2fcfc829d53cb1b5ca890f204360ebe1b6ca9592b903e`. [Private original PNG](https://drive.google.com/file/d/192HbzJ-YQYDPHpe3HnpYrtRcocOAhAMX/view)
 - The asset compiler emitted no warnings or notices for the device and simulator. Both compiled catalogs passed catalog validation and identified `AppIcon` as the primary icon.
-- Full cloud verification, physical iPhone appearance checks, and device rollout are tracked by the review coordinator. [Private comparison](https://drive.google.com/file/d/1r5qe0KEFKJ6rn_SeWVI7k_4sN14eHcj_/view) · [Editable package](https://drive.google.com/file/d/1alwef6ngCTtmx1ankYQOf2SYHvyXW_eu/view)
+- [Editable package](https://drive.google.com/file/d/1alwef6ngCTtmx1ankYQOf2SYHvyXW_eu/view)
 
 ## Artwork generation
 

@@ -2,7 +2,7 @@
 
 December 16, 2026 · Private owner installation · iPhone 16 Pro Max replacement
 
-Use the approved owner build 19 from [PR #11](https://github.com/lovelaceaml-hub/personal-flow/pull/11), merged at `b60f994`, with the existing owner signing identity and Xcode 27.2. Follow the [actual installation record](../HANDOFF.md) before repeating any step. Keep the iPhone 16 Pro Max available until the Duo passes the folded keyboard, data, and signing checks below. A rebuild with the newer SDK enables Duo layouts and can expose layout regressions, even when the source, marketing version and build number match an existing owner build.
+Use the approved owner build 19 from [PR #11](https://github.com/lovelaceaml-hub/personal-flow/pull/11), merged at `b60f994`, with the existing owner signing identity and Xcode 27.2. Check the [installed versions](../HANDOFF.md) before repeating any step. Keep the iPhone 16 Pro Max available until the Duo passes the folded keyboard, data, and signing checks below. A rebuild with the newer SDK enables Duo layouts and can expose layout regressions, even when the source, marketing version and build number match an existing owner build.
 
 ## Today’s checklist
 
@@ -63,7 +63,7 @@ Scanning the QR saves the configuration and immediately requests a sync. With a 
 | Skye’s family iPhone, 3.0 build 18 | Archive tag `archive/iphone-family-cloud-2026-12-16` resolves to `98097ad` and descends from `158a3e1`. Its distinct bundle, App Group, renewal script, status directory, Apple Account setup and Cloudflare flow are in the archive. Run 49913361505 verified the archive’s build and synthetic suite. | Family deployment requires separate OAuth and an invitation. Leave its Mac panel, service, credentials, pairing and renewal alone during owner migration. The family signer filters for a previously installed family build 18 and excludes the owner ID read from the owner record. |
 | Owner Duo, 3.0 build 19 | [Xcode 27.2 release](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49947017594), checked against the merged source. | The temporary migration executable is distinct from the standard build. Check the installation and keyboard receipts separately. |
 
-[Owner build handoff](../HANDOFF.md) · [Build 16 source](https://github.com/lovelaceaml-hub/personal-flow/commit/c20583daba7668086ef404eab69f76aad6876bd0) · [Owner build 19](https://github.com/lovelaceaml-hub/personal-flow/commit/b60f994) · [Family runbook](https://github.com/lovelaceaml-hub/personal-flow/blob/archive/iphone-family-cloud-2026-12-16/family/README.md) · [Family verification](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49913361505)
+[Installed versions](../HANDOFF.md) · [Build 16 source](https://github.com/lovelaceaml-hub/personal-flow/commit/c20583daba7668086ef404eab69f76aad6876bd0) · [Owner build 19](https://github.com/lovelaceaml-hub/personal-flow/commit/b60f994) · [Family runbook](https://github.com/lovelaceaml-hub/personal-flow/blob/archive/iphone-family-cloud-2026-12-16/family/README.md) · [Family verification](https://github.com/lovelaceaml-hub/personal-flow/actions/runs/49913361505)
 
 ### Owner signer routing
 

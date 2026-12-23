@@ -2,7 +2,7 @@
 
 ## 1. Mac Setup
 
-1. Launch `/Applications/Personal Flow.app` (already installed and running).
+1. Launch `/Applications/Personal Flow.app` .
 2. Grant **Microphone** and **Accessibility** permissions when macOS prompts.
 3. Open **Settings** in the Personal Flow Hub:
    - If `Fn` / Globe opens the Emoji picker, click the 1-click **Set Fn to Do Nothing** button in Home or Settings.
@@ -21,7 +21,7 @@ If it keeps happening, close any password prompts, click into a blank TextEdit d
 2. Click **Refresh iPhone Now** in Mac Settings (or run `bash scripts/resign-iphone.sh --force`).
 3. On iPhone:
    - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
-   - Open **Personal Flow**, tap **Scan Mac Setup QR Code** in **Settings**, and scan the QR code shown in Mac Settings.
+   - Open **Personal Flow**, tap **Set Up from Mac** in **Settings**, and scan the QR code shown in Mac Settings.
    - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
 4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap the microphone at the upper right and wait for **Listening**. Choose a writing style under **Gear > Writing tone**. Open the companion app when you want to record a Quick Note.
 
