@@ -90,9 +90,9 @@ struct Panes<Side: View, Main: View>: View {
                         }
                 }
                 .recordingBar(host)
-                if arrangement != .single {
-                    NavigationStack { main(arrangement).page(insets.main).toolbarVisibility(.hidden, for: .navigationBar) }
-                }
+                // No stack of its own: a second one that appears while the phone unfolds is given the whole
+                // height as its bottom inset, and then the hinge is no longer reported.
+                if arrangement != .single { main(arrangement).page(insets.main) }
             }
         }
         .background(Color(.systemGroupedBackground))
