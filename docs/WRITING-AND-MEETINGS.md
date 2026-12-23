@@ -31,7 +31,7 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **
 
 **What stays as sentences.** A list needs a clear cue, because a wrong list is harder to fix than a missing one. “We need milk, eggs and bread” and a story told with “first” and “then” stay as written. So do amounts such as “two boxes”. “Make a list of milk, eggs and bread” stays too, because it may be a request to somebody else. Say “Make a bulleted list of …” to format it.
 
-**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. Search and address fields get everything on one line. With the Email writing tone, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
+**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. On the Mac this needs Context Awareness, which lets the app see where the cursor is. Search and address fields get everything on one line. With the Email writing tone, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
 
 **Cleanup.** Formatting runs on your device after transcription. If the words also need cleaning, such as removing “um”, the usual cleanup request follows. Its result is used only if it keeps every list item, line break and number. Otherwise you get the text formatted on your device.
 

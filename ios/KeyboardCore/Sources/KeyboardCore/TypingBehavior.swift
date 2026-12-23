@@ -137,8 +137,8 @@ public enum TypingBehavior {
 
     /// Adds a leading space when inserting dictated text right after a word/punctuation without trailing space.
     /// A list gets a line of its own instead.
-    static func smartInsertionText(_ text: String, before: String?, after: String?) -> String {
-        var result = SmartFormatting.placed(text, before: before, after: after)
+    static func smartInsertionText(_ text: String, before: String?, after: String?, isSingleLine: Bool = false) -> String {
+        var result = SmartFormatting.placed(text, before: before, after: after, isSingleLine: isSingleLine)
         if let before, let last = before.last, !last.isWhitespace && !last.isNewline && !"([\"'“".contains(last) {
             if !result.hasPrefix(" ") && !result.hasPrefix("\n") {
                 result = " " + result

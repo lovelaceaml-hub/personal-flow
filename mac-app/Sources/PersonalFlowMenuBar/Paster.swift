@@ -27,7 +27,8 @@ final class Paster {
     private var lastPasteElement: AXUIElement?
 
     @discardableResult
-    func deliver(text: String, requestID: UUID, startedInBundleID: String?, waited: TimeInterval) -> PasteDecision {
+    func deliver(text: String, requestID: UUID, startedInBundleID: String?, waited: TimeInterval,
+                 mayReadField: Bool) -> PasteDecision {
         let decision = ClipboardRestorePolicy.decidePaste(
             secureInputActive: IsSecureEventInputEnabled(),
             frontmostBundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
@@ -40,14 +41,15 @@ final class Paster {
         if decision.action == .copyOnly(.applicationChanged) {
             FlowLog.event("paste.blocked_app_changed", requestID: requestID)
         }
-        let text = decision.shouldPaste ? placedAtCursor(text) : text
+        let text = decision.shouldPaste && mayReadField ? placedAtCursor(text) : text
         if let reason = put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
             return PasteDecision(action: .copyOnly(reason), frontmostAppChanged: decision.frontmostAppChanged)
         }
         return decision
     }
 
-    /// A list starts on its own line. The field is read only for text that a line break could change.
+    /// A list starts on its own line. The field is read only for text that a line break could change,
+    /// and never while Context Awareness is off.
     private func placedAtCursor(_ text: String) -> String {
         guard SmartFormatting.placed(text, before: "x", after: "x") != text, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
               !AXContextReader.isPrivate(NSWorkspace.shared.frontmostApplication?.bundleIdentifier),

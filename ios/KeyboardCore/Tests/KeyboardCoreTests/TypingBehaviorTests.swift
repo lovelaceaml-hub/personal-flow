@@ -172,6 +172,7 @@ struct DictationInsertionTests {
         ] as [(String, String?, String?, String)] {
             #expect(TypingBehavior.smartInsertionText(text, before: before, after: after) == expected)
         }
+        #expect(TypingBehavior.smartInsertionText("- Milk", before: "Buy", after: "now", isSingleLine: true) == " - Milk ")
     }
 
     @Test("Undo and Use Raw remove exactly what was inserted", arguments: [("Buy", "now"), ("Buy ", ""), ("Hi.\n", "\nBye"), ("", "now")])
