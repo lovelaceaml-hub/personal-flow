@@ -166,7 +166,7 @@ struct KeyboardGrid {
                     right.insert(Cap(key: .space, x: end - open.rightSpace, width: open.rightSpace, isRepeat: true), at: 0)
                 }
             }
-            // Rows meet halfway between their keys. The first and last reach the edges of the key area.
+            // Rows meet halfway between their keys. The first and last reach the top and bottom of the key area.
             let faceY = open.firstRow + CGFloat(i) * open.rowPitch
             let between = (open.rowPitch - open.keyHeight) / 2
             let top = i == 0 ? 0 : faceY - between
@@ -175,11 +175,11 @@ struct KeyboardGrid {
                 Self.cells(caps, from: start, to: end, faceY: faceY, faceHeight: open.keyHeight,
                            hitY: top, hitHeight: bottom - top)
             }
-            guard split else { return cells(left + right, from: 0, to: open.width) }
-            // A touch just inside the gap belongs to the key beside it. Nearer the hinge it does nothing.
-            let slack = open.pitch * 0.45
-            return cells(left, from: 0, to: (left.last?.maxX ?? 0) + slack)
-                + cells(right, from: (right.first?.x ?? 0) - slack, to: open.width)
+            // Every row starts and ends at the same place, however far in its first key is.
+            let start = open.margin - open.slack, end = farEdge + open.slack
+            guard split else { return cells(left + right, from: start, to: end) }
+            return cells(left, from: start, to: (left.last?.maxX ?? 0) + open.slack)
+                + cells(right, from: (right.first?.x ?? 0) - open.slack, to: end)
         }
     }
 
@@ -191,7 +191,7 @@ struct KeyboardGrid {
         var maxX: CGFloat { x + width }
     }
 
-    /// Divide each gap between keys at its midpoint. No dead strips or overlapping tap zones.
+    /// Divide each gap between keys at its midpoint. No dead strips between keys or overlapping tap zones.
     private static func cells(_ caps: [Cap], from start: CGFloat, to end: CGFloat, faceY: CGFloat,
                               faceHeight: CGFloat, hitY: CGFloat, hitHeight: CGFloat) -> [Cell] {
         caps.indices.map { j in

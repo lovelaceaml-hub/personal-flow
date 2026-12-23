@@ -133,6 +133,7 @@ Anthony decided on December 23, 2026 that this keyboard follows Apple's.
 - Clean and Format sit beside More. Suggestions, swipe choices, Undo and messages sit over the right half and never cross the hinge. Full uses the same places, so nothing moves when the choice changes.
 - The waveform is a key between Space and Return. It dims while dictation is unavailable.
 - Swiping works across the gap. A path is compared with the keys where they are drawn, and either G or V can start, end or join a word.
+- Touches count up to 26 points past the outer keys and past the inner keys beside the hinge, scaled with the width. The rest of the 86 point side margins does nothing, so a hand holding the phone types nothing. A swipe or cursor drag that has already started may pass through. Other screens keep keys that reach their edges.
 - Taps and swipes learned on Split are kept apart from the other layouts. The one-handed setting applies when the phone is closed or upright.
 - Emoji, settings, recording, review and message edits keep every control on one side of the hinge.
 

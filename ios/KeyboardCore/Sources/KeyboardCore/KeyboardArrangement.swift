@@ -37,6 +37,9 @@ struct OpenKeyboard: Equatable, Sendable {
 
     let width: CGFloat
     let margin: CGFloat
+    /// How far past the outer and inner keys a touch still counts. Beyond it, a hand holding the
+    /// phone or resting near the hinge does nothing.
+    let slack: CGFloat
     /// A letter key, and the distance from one letter to the next.
     let key: CGFloat
     let pitch: CGFloat
@@ -54,6 +57,7 @@ struct OpenKeyboard: Equatable, Sendable {
         let across = size.width / Self.measured.width, down = size.height / Self.measured.height
         width = size.width
         margin = 86 * across
+        slack = 26 * across
         key = (split ? 45 : 67.5) * across
         // Q to P fills the width between the margins on the Full keyboard.
         pitch = split ? 57 * across : (width - 2 * margin - key) / 9

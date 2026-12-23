@@ -94,16 +94,19 @@ struct KeyboardSplitTests {
         }
     }
 
-    @Test("Keys never overlap, and only the gap at the hinge does nothing")
+    @Test("Keys never overlap, and only the side margins and the gap at the hinge do nothing")
     func touchAreas() throws {
         for arrangement in Self.open {
             for width in Self.widths {
                 for plane in KeyboardPlane.allCases {
                     for globe in [false, true] {
                         let grid = grid(arrangement, width: width, plane: plane, globe: globe)
+                        // 26 points outside the 86 point margins on the 951 point screen.
+                        let edge = 60 * width / 951
                         var y: CGFloat = 0
                         for row in grid.rows {
-                            var x: CGFloat = 0, gaps = [(CGFloat, CGFloat)]()
+                            var x = edge, gaps = [(CGFloat, CGFloat)]()
+                            #expect(abs(row[0].hit.minX - edge) < 0.001)
                             for cell in row {
                                 #expect(cell.hit.minX >= x - 0.001)
                                 if cell.hit.minX > x + 0.001 { gaps.append((x, cell.hit.minX)) }
@@ -113,7 +116,7 @@ struct KeyboardSplitTests {
                                 #expect(abs(cell.hit.minY - y) < 0.001)
                                 x = cell.hit.maxX
                             }
-                            #expect(abs(x - width) < 0.001)
+                            #expect(abs(x - (width - edge)) < 0.001)
                             y = row[0].hit.maxY
                             if arrangement == .split {
                                 #expect(gaps.count == 1)
@@ -127,6 +130,67 @@ struct KeyboardSplitTests {
                     }
                 }
             }
+        }
+    }
+
+    @Test("A hand resting on the side margins types, swipes and teaches nothing")
+    func restingHand() throws {
+        for arrangement in Self.open {
+            for width in Self.widths {
+                let grid = grid(arrangement, width: width)
+                let layout = TapCalibration.layout(grid), edge = 60 * width / 951
+                // Keys learned as far toward the edge as they can be must not reach out either.
+                var learned = TapCalibration()
+                for letter in ["q", "a", "p", "l"] {
+                    let x = letter == "q" || letter == "a" ? -0.2 : 0.2
+                    for _ in 0..<16 { _ = learned.observe(.init(layout: layout, letter: letter, x: x, y: 0), intended: letter) }
+                }
+                for row in grid.rows {
+                    let y = row[0].face.midY
+                    for x in [0, 20, edge - 1, width - edge + 1, width - 20, width - 0.5] {
+                        let point = CGPoint(x: x, y: y)
+                        #expect(!grid.rows.joined().contains { $0.hit.contains(point) })
+                        #expect(grid.letter(at: point) == nil && grid.letterCell(at: point) == nil)
+                        #expect(learned.letter(at: point, in: grid) == nil)
+                        for letter in ["q", "a", "p", "l"] {
+                            #expect(TapCalibration.touchEvidence(letter: letter, point: point, grid: grid) == nil)
+                        }
+                    }
+                }
+                // Just inside the limit, A and L own the space beside them as Q and P do.
+                for (letter, x) in [("q", edge + 1), ("a", edge + 1), ("p", width - edge - 1), ("l", width - edge - 1)] as [(Character, CGFloat)] {
+                    let point = CGPoint(x: x, y: try face(letter, in: grid).midY)
+                    #expect(grid.letter(at: point) == String(letter))
+                    #expect(learned.letter(at: point, in: grid) == String(letter))
+                }
+            }
+        }
+    }
+
+    @Test("A swipe already under way may pass through a margin or lift just inside it")
+    func swipeThroughMargin() throws {
+        let document = KeyboardDocument(id: UUID(), revision: 1, before: "", after: "", hasSelection: false)
+        for arrangement in Self.open {
+            let grid = grid(arrangement)
+            let s = center(try face("s", in: grid)), q = center(try face("q", in: grid))
+            let outside = CGPoint(x: 40, y: (s.y + q.y) / 2)
+            func stroke(_ stops: [CGPoint]) throws -> SwipeStroke {
+                var stroke = SwipeStroke(letter: "s", document: document, start: s, hit: try #require(grid.hitAreas["s"]),
+                                         pitch: grid.pitch, overlapped: false, allowsGlide: true)
+                for (a, b) in zip(stops, stops.dropFirst()) {
+                    for step in 1...24 {
+                        let t = CGFloat(step) / 24
+                        stroke.advance(to: CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+                    }
+                }
+                return stroke
+            }
+            let through = try stroke([s, outside, q])
+            let whole = try #require(through.pathForDecoding(in: grid, lift: q))
+            #expect(whole == through.points && whole.contains { $0.x < 60 })
+            // Lifting in the margin ends the word at the last point over the letters.
+            let kept = try #require(try stroke([s, outside]).pathForDecoding(in: grid, lift: outside))
+            #expect(try grid.letter(at: #require(kept.last)) != nil)
         }
     }
 
