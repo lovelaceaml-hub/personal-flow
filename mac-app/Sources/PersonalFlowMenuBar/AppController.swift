@@ -627,6 +627,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Closes the file if it is still open. What it holds is kept even if the microphone failed.
         _ = recorder.stopAndFinalize(requestID: requestID)
         var notice: String? = "Cancelled. Kept in History"
+        var failed = false
         do {
             let kept = try coordinator.cancelKeepingRecording(
                 requestID: Self.key(requestID), audioURL: recordingURL(requestID),
@@ -640,12 +641,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // The file is still in the recordings folder, and the next launch adds it to History.
             FlowLog.failure("dictation.cancelled_not_saved", code: .cancelled, requestID: requestID)
             notice = "Cancelled. The recording is saved but could not be added to History yet."
+            failed = true
         }
         inFlight?.cancel()
         inFlight = nil
         captureSaveToNotes = false
         pill.hide()
-        if let notice { pill.showNotice(notice) }
+        if let notice { pill.showToast(notice, isError: failed, duration: 3) }
         hubModel.reloadHistory()
     }
 
