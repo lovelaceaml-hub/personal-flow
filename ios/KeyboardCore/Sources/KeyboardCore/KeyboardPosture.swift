@@ -10,6 +10,7 @@ public final class KeyboardPosture {
     /// the whole screen puts each key where Apple has it, and only blank margin falls outside.
     private(set) var openWidth: CGFloat?
     public var opensSideways: Bool { openWidth != nil }
+    private(set) var opensUpright = false
 
     public init() {}
 
@@ -18,5 +19,7 @@ public final class KeyboardPosture {
         let opens = KeyboardArrangement.opensSideways(isPhone: isPhone, screen: screen, keyboardWidth: keyboardWidth)
         let now = opens ? screen.map { max($0.width, $0.height) } : nil
         if now != openWidth { openWidth = now }
+        let upright = !opens && isPhone && screen.map { $0.height > $0.width && KeyboardArrangement.isOpen($0) } == true
+        if upright != opensUpright { opensUpright = upright }
     }
 }

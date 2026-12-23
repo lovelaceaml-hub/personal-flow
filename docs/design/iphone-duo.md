@@ -125,7 +125,7 @@ Anthony decided on December 23, 2026 that this keyboard follows Apple's.
 | Pose | Keyboard |
 | --- | --- |
 | Closed, either way up | The ordinary keyboard |
-| Open and upright | The ordinary keyboard at full width |
+| Open and upright | The ordinary keyboard at full width, 287 points tall with rows as far apart as Apple's |
 | Open on its side | **Full** or **Split**, 248 points tall, above the strip iOS adds. Full until Split is chosen, then the choice is remembered. |
 
 - **More** (•••) at the upper left offers Full, Split and Keyboard settings.

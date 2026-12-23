@@ -49,10 +49,12 @@ struct KeyboardGrid {
             && (arrangement == .standard || size == other.size)
     }
 
-    static func preferredHeight(width: CGFloat, arrangement: KeyboardArrangement = .standard) -> CGFloat {
+    static func preferredHeight(width: CGFloat, arrangement: KeyboardArrangement = .standard,
+                                tallScreen: Bool = false) -> CGFloat {
         guard width > 0 else { return 274 }
         if arrangement != .standard { return OpenKeyboard.height }
-        if width > 600 { return 246 }
+        // Rows on the upright open iPhone Duo are 60 points apart, as Apple's are. Other wide screens are short.
+        if width > 600 { return tallScreen ? 287 : 246 }
         return min(280, max(258, (width * 0.62).rounded()))
     }
 

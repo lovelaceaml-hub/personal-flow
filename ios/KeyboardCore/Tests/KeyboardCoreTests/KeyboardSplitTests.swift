@@ -81,6 +81,17 @@ struct KeyboardSplitTests {
         expect(try face(.space, in: grid).width, 410, "Space width")
     }
 
+    @Test("Open and upright, rows are as far apart as Apple's")
+    func uprightRows() {
+        let height = KeyboardGrid.preferredHeight(width: 669, tallScreen: true)
+        let rows = KeyboardGrid(layout: .layout(for: .letters, hasGlobeKey: true),
+                                size: CGSize(width: 669, height: height - 47)).rows
+        for i in 1..<4 { expect(rows[i][0].face.minY - rows[i - 1][0].face.minY, 60, "row \(i + 1) spacing") }
+        // An iPhone on its side is as wide but much shorter.
+        #expect(KeyboardGrid.preferredHeight(width: 678) == 246)
+        #expect(KeyboardGrid.preferredHeight(width: 402, tallScreen: true) == KeyboardGrid.preferredHeight(width: 402))
+    }
+
     @Test("Everything touchable is inside the 800 points iOS gives a custom keyboard")
     func insideTheExtension() {
         let visible: ClosedRange<CGFloat> = 75.5...875.5
@@ -282,6 +293,7 @@ struct KeyboardSplitTests {
             #expect(posture.opensSideways == expected)
             // Laid out across the whole screen, not the narrower view, so keys land where Apple's do.
             #expect(posture.openWidth == (expected ? 951 : nil))
+            #expect(posture.opensUpright == (width == 669))
         }
     }
 

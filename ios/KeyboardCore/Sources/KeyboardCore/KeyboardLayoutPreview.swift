@@ -79,13 +79,15 @@ public enum KeyboardLayoutPreview {
             let posture = KeyboardPosture()
             if shot.opensSideways {
                 posture.update(keyboardWidth: shot.width, screen: CGSize(width: 951, height: 669), isPhone: true)
+            } else if shot.width == 669 {
+                posture.update(keyboardWidth: shot.width, screen: CGSize(width: 669, height: 951), isPhone: true)
             }
             let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target, posture: posture))
             host.overrideUserInterfaceStyle = shot.dark ? .dark : .light
             host.safeAreaRegions = []
             parent.addChild(host)
             let full = posture.openWidth ?? shot.width
-            let height = KeyboardRootView.preferredHeight(for: shot.width, opensSideways: shot.opensSideways)
+            let height = KeyboardRootView.preferredHeight(for: shot.width, posture: posture)
             let canvas = UIView(frame: CGRect(x: 0, y: 0, width: full, height: height))
             canvas.backgroundColor = UIColor(KeyboardPalette.tray(shot.dark ? .dark : .light))
             host.view.backgroundColor = .clear

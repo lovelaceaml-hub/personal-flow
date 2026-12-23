@@ -21,11 +21,12 @@ enum KeyboardArrangement: Equatable, Sendable {
     /// The closed Duo on its side is as wide as the open one upright, so width alone cannot tell.
     static func opensSideways(isPhone: Bool, screen: CGSize?, keyboardWidth: CGFloat) -> Bool {
         guard isPhone, let screen else { return false }
-        let shortSide = min(screen.width, screen.height)
-        // The open screen's short side is 669 points. The closed Duo's is 466, other iPhones' 440 or less.
         // The margin on the width also rejects the closed Duo while its new screen is still being reported.
-        return shortSide > 560 && keyboardWidth > shortSide * 1.1
+        return isOpen(screen) && keyboardWidth > min(screen.width, screen.height) * 1.1
     }
+
+    /// The open screen's short side is 669 points. The closed Duo's is 466, other iPhones' 440 or less.
+    static func isOpen(_ screen: CGSize) -> Bool { min(screen.width, screen.height) > 560 }
 }
 
 /// Apple's keyboard on iPhone Duo, open and on its side, measured on its 951 point screen.

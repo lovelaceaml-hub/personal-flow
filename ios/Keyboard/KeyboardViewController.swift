@@ -141,7 +141,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     private func fitHeight(to width: CGFloat) -> CGFloat {
         posture.update(keyboardWidth: width, screen: view.window?.windowScene?.screen.bounds.size,
                        isPhone: traitCollection.userInterfaceIdiom == .phone)
-        return KeyboardRootView.preferredHeight(for: width, opensSideways: posture.opensSideways)
+        return KeyboardRootView.preferredHeight(for: width, posture: posture)
     }
 
     // MARK: - KeyboardTextTarget

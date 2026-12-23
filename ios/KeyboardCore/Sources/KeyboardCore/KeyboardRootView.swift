@@ -78,8 +78,9 @@ enum KeyboardPalette {
 
 public struct KeyboardRootView: View {
     /// Full and Split are equally tall, so choosing one never moves the text above the keyboard.
-    public static func preferredHeight(for width: CGFloat, opensSideways: Bool = false) -> CGFloat {
-        KeyboardGrid.preferredHeight(width: width, arrangement: opensSideways ? .wide : .standard)
+    public static func preferredHeight(for width: CGFloat, posture: KeyboardPosture? = nil) -> CGFloat {
+        KeyboardGrid.preferredHeight(width: width, arrangement: posture?.opensSideways == true ? .wide : .standard,
+                                     tallScreen: posture?.opensUpright == true)
     }
 
     @Environment(\.colorScheme) private var scheme
@@ -208,10 +209,10 @@ public struct KeyboardRootView: View {
         .padding(.bottom, showingEmoji ? 4 : 0)
         .frame(width: posture.openWidth)
         .frame(minWidth: 0, maxWidth: .infinity)
-        // The open screen's keyboard is wider than this view, so a solid tray would show as a box on it.
+        // iOS draws the keyboard's background, past the edges of this view, so a solid tray would show as a box.
         // A trace of colour stays because iOS passes touches through where a keyboard draws nothing.
-        .background(KeyboardPalette.tray(scheme).opacity(posture.opensSideways ? 0.02 : 1))
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 27, topTrailingRadius: 27, style: .continuous))
+        .background(KeyboardPalette.tray(scheme).opacity(0.02))
+        .clipped()
         // The safe area here is only the room below the last row, which `OpenKeyboard` already leaves.
         .ignoresSafeArea(.container, edges: posture.opensSideways ? .bottom : [])
         .onAppear {
