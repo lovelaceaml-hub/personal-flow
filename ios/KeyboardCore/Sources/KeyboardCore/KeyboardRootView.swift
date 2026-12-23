@@ -696,7 +696,8 @@ public struct KeyboardRootView: View {
                 surroundingText: ReferenceContextPolicy.keyboardWindow(
                     before: target?.textBeforeCursor,
                     after: target?.textAfterCursor
-                )
+                ),
+                isSingleLine: (target as? UIInputViewController)?.textDocumentProxy.isSingleLineField == true
             ))
         } label: {
             HStack(spacing: 2.5) {
