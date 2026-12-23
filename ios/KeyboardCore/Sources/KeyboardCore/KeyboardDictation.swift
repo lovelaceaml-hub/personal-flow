@@ -253,6 +253,7 @@ public final class KeyboardDictation {
         case typeSnippet, typeQuickText, undoReplacement
     }
     var testGridSize = CGSize.zero
+    var testArrangement = KeyboardArrangement.full
     var firstEmojiSuggestion: String?
     var emojiPanelReady = false
     var emojiMatchReady = false

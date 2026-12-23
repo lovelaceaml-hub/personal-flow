@@ -76,7 +76,7 @@ struct TouchSequence<ID: Hashable> {
     var isGliding: Bool { touches.contains { $0.stroke.startedGliding } }
     var isEmpty: Bool { touches.isEmpty }
     /// Letters under a finger, including ones already typed, for the pressed highlight.
-    var heldLetters: [String] { touches.filter { !$0.stroke.startedGliding }.map(\.stroke.letter) }
+    var held: [SwipeStroke] { touches.filter { !$0.stroke.startedGliding }.map(\.stroke) }
 
     subscript(id: ID) -> SwipeStroke? { touches.first { $0.id == id }?.stroke }
 

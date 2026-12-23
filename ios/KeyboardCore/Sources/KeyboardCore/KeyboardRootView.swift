@@ -640,6 +640,8 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
+        case .suggestions where arrangement.split != nil:
+            splitSuggestions
         case .suggestions:
             HStack(spacing: 0) {
                 keyboardSettings
@@ -652,6 +654,35 @@ public struct KeyboardRootView: View {
                     QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
                 }
                 dictationButton
+            }
+            .padding(.horizontal, 4)
+        }
+    }
+
+    /// Words sit over the left half and actions over the right, so nothing lands on the hinge.
+    private var splitSuggestions: some View {
+        GeometryReader { geo in
+            // The bar is inset by 6 points on each side of the keys, and its controls by 4 more.
+            let halves = arrangement.split?.halves(width: geo.size.width + 12)
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    keyboardSettings
+                    suggestionChips(limit: 2)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: halves.map { $0.leftFaceEnd - 10 })
+                Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    if editPlacement == .typing {
+                        Spacer(minLength: 0)
+                        QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
+                    } else {
+                        suggestionChips(limit: 1, after: 2)
+                        Spacer(minLength: 0)
+                    }
+                    dictationButton
+                }
+                .frame(width: halves.map { $0.width - $0.rightFaceStart - 10 })
             }
             .padding(.horizontal, 4)
         }
@@ -758,11 +789,12 @@ public struct KeyboardRootView: View {
     }
 
     @ViewBuilder
-    private func suggestionChips(limit: Int) -> some View {
-        if let suggestions, !suggestions.words.isEmpty {
+    private func suggestionChips(limit: Int, after skipped: Int = 0) -> some View {
+        if let suggestions, suggestions.words.count > skipped {
+            let words = suggestions.words.dropFirst(skipped).prefix(limit)
             HStack(spacing: 0) {
-                ForEach(suggestions.words.prefix(limit), id: \.self) { word in
-                    if word != suggestions.words.first { suggestionDivider }
+                ForEach(words, id: \.self) { word in
+                    if word != words.first { suggestionDivider }
                     Button {
                         acceptSuggestion(word)
                     } label: {
@@ -898,10 +930,19 @@ public struct KeyboardRootView: View {
 
     // MARK: - Keyboard Rows
 
+    /// Only the simulator previews can split the keyboard until a layout is approved.
+    private var arrangement: KeyboardArrangement {
+        #if DEBUG
+        dictation.testArrangement
+        #else
+        .full
+        #endif
+    }
+
     private var keyboardRows: some View {
         GeometryReader { geo in
             let width = geo.size.width
-            let inset = preferences.keyboardAlignment == 0 || width < 342 ? 0 : min(width - 300, max(42, width * 0.16))
+            let inset = arrangement != .full || preferences.keyboardAlignment == 0 || width < 342 ? 0 : min(width - 300, max(42, width * 0.16))
             HStack(spacing: 0) {
                 if inset > 0 && preferences.keyboardAlignment > 0 { sideControl.frame(width: inset) }
                 keyGrid.frame(width: width - inset)
@@ -924,7 +965,7 @@ public struct KeyboardRootView: View {
             returnLabel: target?.returnKeyLabel ?? "return"
         )
         return GeometryReader { geo in
-            let grid = KeyboardGrid(layout: layout, size: geo.size)
+            let grid = KeyboardGrid(layout: layout, size: geo.size, arrangement: arrangement)
             ZStack(alignment: .topLeading) {
                 ForEach(grid.rows.indices, id: \.self) { i in
                     ForEach(grid.rows[i].indices, id: \.self) { j in
@@ -940,7 +981,8 @@ public struct KeyboardRootView: View {
             #endif
             .overlay {
                 if plane == .letters && (preferences.swipeTypingEnabled || personalizingTaps) {
-                    let geometry = SwipeGeometry(grid, landscape: sizeClass == .compact || geo.size.width > 600,
+                    let landscape = sizeClass == .compact || geo.size.width > 600
+                    let geometry = SwipeGeometry(grid, landscape: landscape,
                                                  profile: calibrating ? calibration : nil)
                     SwipeTouchSurface(grid: grid, canTrack: {
                         canUseSwipeResults && target?.canInsert == true && target?.documentID != nil
@@ -950,7 +992,7 @@ public struct KeyboardRootView: View {
                         cancelPendingLift()
                         return spaced ?? swipeStartDocument
                     }, swiping: preferences.swipeTypingEnabled, calibration: personalizingTaps ? adaptation.taps : nil,
-                    typingLayout: sizeClass == .compact || geo.size.width > 600 ? .landscape : .portrait,
+                    typingLayout: arrangement != .full ? .split : (landscape ? .landscape : .portrait),
                     link: letterTouches,
                     onTap: { letter, evidence, source in
                         // A key held across a change of field must not type into the new one.
@@ -1937,21 +1979,16 @@ public struct KeyboardRootView: View {
     /// Build both coordinate tables with the visible grid. The touch surface
     /// uses the visible layout. Tap adjustment is independent of swipe calibration.
     private struct SwipeGeometry {
-        let pitch: CGSize
+        let grid: KeyboardGrid
         let layout: SwipeCalibration.Layout
         let centers: [CGPoint]
         let adjusted: [CGPoint]
 
         init(_ grid: KeyboardGrid, landscape: Bool, profile: SwipeCalibration?) {
-            pitch = grid.pitch
-            layout = landscape ? .landscape : .portrait
-            let points = "abcdefghijklmnopqrstuvwxyz".compactMap { key in
-                grid.letters[String(key)].map {
-                    CGPoint(x: $0.midX / grid.pitch.width, y: $0.midY / grid.pitch.height)
-                }
-            }
-            centers = points
-            adjusted = profile?.adjustedCenters(points, layout: layout) ?? points
+            self.grid = grid
+            layout = grid.arrangement != .full ? .split : (landscape ? .landscape : .portrait)
+            centers = grid.swipeCenters
+            adjusted = profile?.adjustedCenters(centers, layout: layout) ?? centers
         }
     }
 
@@ -2013,7 +2050,7 @@ public struct KeyboardRootView: View {
 
     private func decodeSwipe(_ points: [CGPoint], grid: SwipeGeometry, at current: KeyboardDocument,
                              awaitingHost: Bool) {
-        let path = points.map { CGPoint(x: $0.x / grid.pitch.width, y: $0.y / grid.pitch.height) }
+        let path = grid.grid.swipePath(points)
         let followsSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.sameInsertionPoint(as: current) == true
         let context = nextPredictions(current.before + (followsSwipe ? " " : ""), forDecoder: true)
         let rawCandidates = SwipeDecoder.english.candidates(

@@ -5,7 +5,7 @@ import Foundation
 /// Only a confirmed literal word should supply evidence. No text or touch paths are saved.
 struct TapCalibration: Codable, Equatable, Sendable {
     enum Layout: String, Codable, Sendable {
-        case portrait, landscape
+        case portrait, landscape, split
     }
 
     struct Evidence: Equatable, Sendable {
@@ -52,6 +52,17 @@ struct TapCalibration: Codable, Equatable, Sendable {
     )
     private var portrait = Array(repeating: Sample(), count: 26)
     private var landscape = Array(repeating: Sample(), count: 26)
+    /// Thumbs land differently on two halves, so a split keyboard learns on its own.
+    /// Optional because calibration saved before it existed has no entry for it.
+    private var split: [Sample]?
+
+    private func samples(for layout: Layout) -> [Sample] {
+        switch layout {
+        case .portrait: portrait
+        case .landscape: landscape
+        case .split: split ?? Array(repeating: Sample(), count: 26)
+        }
+    }
 
     private static func index(_ letter: String) -> Int? {
         guard letter.utf8.count == 1 else { return nil }
@@ -65,25 +76,30 @@ struct TapCalibration: Codable, Equatable, Sendable {
         switch evidence.layout {
         case .portrait: return portrait[index].add(evidence)
         case .landscape: return landscape[index].add(evidence)
+        case .split:
+            var learned = samples(for: .split)
+            guard learned[index].add(evidence) else { return false }
+            split = learned
+            return true
         }
     }
 
     /// Shift candidate centers only after repeated consistent taps. The shift
     /// never exceeds 8% of a key pitch, and only applies near a shared boundary.
     func letter(at point: CGPoint, in grid: KeyboardGrid, layout requestedLayout: Layout? = nil) -> String? {
-        guard let literal = grid.letter(at: point),
-              let face = grid.letters[literal] else { return nil }
+        guard let touched = grid.letterCell(at: point), let literal = touched.letter else { return nil }
+        let face = touched.face
         let pitch = grid.pitch
         guard pitch.width > 0, pitch.height > 0 else { return literal }
         let layout = requestedLayout ?? Self.layout(grid)
-        let samples = layout == .portrait ? portrait : landscape
+        let samples = samples(for: layout)
         guard samples.count == 26 else { return literal }
 
         // Compare the learned score with the unadjusted score. The grid's
         // literal hit area remains authoritative when the geometry alone
         // favors a neighboring center on a staggered row.
-        func distances(_ letter: String) -> (plain: CGFloat, learned: CGFloat, trained: Bool)? {
-            guard let i = Self.index(letter), let frame = grid.letters[letter], samples[i].valid else { return nil }
+        func distances(_ letter: String, _ frame: CGRect) -> (plain: CGFloat, learned: CGFloat, trained: Bool)? {
+            guard let i = Self.index(letter), samples[i].valid else { return nil }
             let sample = samples[i]
             let trained = sample.count >= 6
             let weight = trained ? min(1, Double(sample.count - 5) / 8) : 0
@@ -97,13 +113,15 @@ struct TapCalibration: Codable, Equatable, Sendable {
         }
         guard abs(point.x - face.midX) / pitch.width > 0.33 ||
                 abs(point.y - face.midY) / pitch.height > 0.33,
-              let baseline = distances(literal) else { return literal }
+              let baseline = distances(literal, face) else { return literal }
         var best = literal
         var score = baseline.learned
-        for (letter, frame) in grid.letters where letter != literal {
+        for cell in grid.letterCells {
+            guard let letter = cell.letter, letter != literal else { continue }
+            let frame = cell.face
             guard abs(frame.midX - face.midX) <= pitch.width * 1.05,
                   abs(frame.midY - face.midY) <= pitch.height * 1.05,
-                  let candidate = distances(letter), baseline.trained || candidate.trained else { continue }
+                  let candidate = distances(letter, frame), baseline.trained || candidate.trained else { continue }
             let learnedAdvantage = baseline.learned - candidate.learned
             let plainAdvantage = baseline.plain - candidate.plain
             // A correction needs positive evidence from a trained local key
@@ -117,6 +135,7 @@ struct TapCalibration: Codable, Equatable, Sendable {
     }
 
     static func layout(_ grid: KeyboardGrid) -> Layout {
+        if grid.arrangement != .full { return .split }
         let width = grid.rows.first?.last?.hit.maxX ?? 0
         return width > 600 ? .landscape : .portrait
     }
@@ -124,10 +143,10 @@ struct TapCalibration: Codable, Equatable, Sendable {
     /// Capture only normalized offsets and a single unambiguous neighboring key.
     /// This evidence lives with the current word and is never saved as calibration.
     static func touchEvidence(letter: String, point: CGPoint, grid: KeyboardGrid, layout: Layout? = nil) -> Evidence? {
-        guard index(letter) != nil, let face = grid.letters[letter],
-              let hit = grid.hitAreas[letter], grid.letter(at: point) != nil,
+        guard index(letter) != nil, let cell = grid.cell(for: letter, near: point), grid.letter(at: point) != nil,
               grid.pitch.width.isFinite, grid.pitch.height.isFinite,
               grid.pitch.width > 0, grid.pitch.height > 0 else { return nil }
+        let face = cell.face, hit = cell.hit
         // A trained key may differ slightly from the literal hit at a boundary.
         guard hit.insetBy(dx: -grid.pitch.width * 0.08, dy: -grid.pitch.height * 0.08).contains(point) else { return nil }
         let x = Double((point.x - face.midX) / grid.pitch.width)
@@ -136,8 +155,9 @@ struct TapCalibration: Codable, Equatable, Sendable {
         var result = Evidence(layout: layout ?? Self.layout(grid), letter: letter, x: x, y: y)
         guard abs(x) >= 0.31 || abs(y) >= 0.31 else { return result }
         let baseline = x*x + y*y
-        let nearby = grid.letters.compactMap { key, frame -> (String, Double)? in
-            guard key != letter, index(key) != nil else { return nil }
+        let nearby = grid.letterCells.compactMap { cell -> (String, Double)? in
+            guard let key = cell.letter, key != letter, index(key) != nil else { return nil }
+            let frame = cell.face
             let offsetX = Double((frame.midX - face.midX) / grid.pitch.width)
             let offsetY = Double((frame.midY - face.midY) / grid.pitch.height)
             guard hypot(offsetX, offsetY) <= 1.18 else { return nil }
@@ -193,7 +213,7 @@ struct TapCalibration: Codable, Equatable, Sendable {
         guard let data = defaults.data(forKey: storageKey), data.count < 32_768,
               let value = try? JSONDecoder().decode(Self.self, from: data),
               value.portrait.count == 26, value.landscape.count == 26,
-              (value.portrait + value.landscape).allSatisfy(\.valid) else { return Self() }
+              value.split == nil || value.split?.count == 26, value.all.allSatisfy(\.valid) else { return Self() }
         return value
     }
 
@@ -206,8 +226,10 @@ struct TapCalibration: Codable, Equatable, Sendable {
         defaults.set(data, forKey: Self.storageKey)
     }
 
+    private var all: [Sample] { portrait + landscape + (split ?? []) }
+
     var isEmpty: Bool {
-        (portrait + landscape).allSatisfy { $0.count == 0 }
+        all.allSatisfy { $0.count == 0 }
     }
 
     mutating func clear() { self = Self() }

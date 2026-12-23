@@ -29,7 +29,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TouchView, context: Context) {
-        if view.surface?.grid.pitch != grid.pitch || view.surface?.swiping != swiping { view.resetTouches() }
+        if view.surface?.grid.matches(grid) != true || view.surface?.swiping != swiping { view.resetTouches() }
         view.surface = self
     }
 
@@ -123,7 +123,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         func beginStroke(at point: CGPoint) -> SwipeStroke? {
             guard let surface, surface.canTrack(), let letter = letter(at: point),
-                  let hit = surface.grid.hitAreas[surface.grid.letter(at: point) ?? letter], let document = surface.onStart() else { return nil }
+                  let hit = surface.grid.letterCell(at: point)?.hit, let document = surface.onStart() else { return nil }
             return SwipeStroke(letter: letter, document: document, start: point, hit: hit,
                                pitch: surface.grid.pitch, overlapped: !touches.isEmpty,
                                allowsGlide: surface.swiping)
@@ -159,8 +159,8 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         private func highlightTouches() {
             let path = UIBezierPath()
-            for letter in touches.heldLetters {
-                if let frame = surface?.grid.letters[letter] {
+            for stroke in touches.held {
+                if let frame = surface?.grid.cell(for: stroke.letter, near: stroke.points[0])?.face {
                     path.append(UIBezierPath(roundedRect: frame, cornerRadius: min(10, frame.height * 0.215)))
                 }
             }

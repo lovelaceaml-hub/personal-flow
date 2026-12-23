@@ -7,6 +7,7 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
     enum Layout: String, Codable, CaseIterable, Sendable {
         case portrait
         case landscape
+        case split
     }
 
     struct Anchor: Equatable, Sendable {
@@ -85,6 +86,8 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
 
     private var portrait = LayoutProfile()
     private var landscape = LayoutProfile()
+    /// Optional because calibration saved before the split keyboard has no entry for it.
+    private var split: LayoutProfile?
 
     /// Extract ordered key residuals and collapse repeated letters to one
     /// observation per key for this gesture.
@@ -156,6 +159,11 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
             return Self.add(anchors, weight: weight, to: &portrait)
         case .landscape:
             return Self.add(anchors, weight: weight, to: &landscape)
+        case .split:
+            var learned = profile(for: .split)
+            guard Self.add(anchors, weight: weight, to: &learned) else { return false }
+            split = learned
+            return true
         }
     }
 
@@ -181,15 +189,17 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
     mutating func clear(from defaults: UserDefaults = .standard) {
         portrait = LayoutProfile()
         landscape = LayoutProfile()
+        split = nil
         defaults.removeObject(forKey: Self.defaultsKey)
     }
 
-    private var isValid: Bool { portrait.isValid && landscape.isValid }
+    private var isValid: Bool { portrait.isValid && landscape.isValid && split?.isValid != false }
 
     private func profile(for layout: Layout) -> LayoutProfile {
         switch layout {
         case .portrait: portrait
         case .landscape: landscape
+        case .split: split ?? LayoutProfile()
         }
     }
 
