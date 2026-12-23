@@ -672,7 +672,16 @@ public enum TextPipeline {
         // An explicit correction ("no wait, make that $50") may legitimately change a dollar amount.
         // That is the only relaxation: emails and URLs stay protected whatever the speaker said.
         // "i mean" is ordinary filler, so it is not a correction cue ("I mean $45" must not become $450).
-        let normalRaw = SpokenNumbers.normalize(rawDeterministic), normalOutput = SpokenNumbers.normalize(candidate)
+        // Emails and URLs must match exactly as written, so they are set aside before numbers are tidied.
+        let (rawAddresses, rawText) = separatingAddresses(rawDeterministic)
+        let (outputAddresses, outputText) = separatingAddresses(candidate)
+        if !rawAddresses.isSubset(of: outputAddresses) {
+            return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
+        }
+        if !outputAddresses.isSubset(of: rawAddresses) {
+            return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
+        }
+        let normalRaw = SpokenNumbers.normalize(rawText), normalOutput = SpokenNumbers.normalize(outputText)
         let raw = SpokenNumbers.withoutListMarkers(normalRaw, comparedTo: normalOutput)
         let output = SpokenNumbers.withoutListMarkers(normalOutput, comparedTo: normalRaw)
         let hasSelfCorrection = hasCorrectionCue(rawDeterministic)
@@ -682,28 +691,25 @@ public enum TextPipeline {
         let rawValues = inOrder(rawTokens + SpokenNumbers.spelled(in: raw))
         let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
 
-        // Every protected token the speaker said must survive as a whole token (not a substring:
-        // "xa@b.com" does not preserve "a@b.com").
+        // Every number the speaker gave in digits must survive.
         for (_, token) in rawTokens where !outputValues.contains(token) {
-            // A correction may drop a number the speaker took back. Emails and URLs are never relaxed.
-            if isNumericToken(token), hasSelfCorrection || takenBack.contains(token) { continue }
+            // A correction may drop a number the speaker took back.
+            if hasSelfCorrection || takenBack.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
-        // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
-        // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
+        // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
         for token in outputValues where !rawValues.contains(token) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
         if !hasSelfCorrection {
-            let said = rawValues.filter(isNumericToken), written = outputValues.filter(isNumericToken)
             func onceEach(_ tokens: [String], in other: [String]) -> [String] {
                 tokens.filter { token in
                     tokens.filter { $0 == token }.count == 1 && other.filter { $0 == token }.count == 1
                 }
             }
-            if onceEach(said, in: written) != onceEach(written, in: said)
-                || (said != written && said.sorted() == written.sorted()) {
+            if onceEach(rawValues, in: outputValues) != onceEach(outputValues, in: rawValues)
+                || (rawValues != outputValues && rawValues.sorted() == outputValues.sorted()) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
             }
         }
@@ -731,7 +737,10 @@ public enum TextPipeline {
 
     /// Preset rewrites may reorganize text, but must retain supplied values and addresses.
     static func protectedValuesIntact(source: String, candidate: String) -> Bool {
-        let source = SpokenNumbers.normalize(source), candidate = SpokenNumbers.normalize(candidate)
+        let (sourceAddresses, sourceText) = separatingAddresses(source)
+        let (candidateAddresses, candidateText) = separatingAddresses(candidate)
+        guard sourceAddresses == candidateAddresses else { return false }
+        let source = SpokenNumbers.normalize(sourceText), candidate = SpokenNumbers.normalize(candidateText)
         func values(_ text: String, _ other: String) -> Set<String> {
             Set(locatedTokens(in: SpokenNumbers.withoutListMarkers(text, comparedTo: other)).map(\.value))
         }
@@ -774,12 +783,22 @@ public enum TextPipeline {
         tokens.sorted { $0.location < $1.location }.map(\.value)
     }
 
-    /// Emails, URLs, amounts and numbers written in digits. Lowercased, with where each one starts.
+    /// Takes emails and URLs out of the text. Each is a whole address: "xa@b.com" does not keep "a@b.com".
+    private static func separatingAddresses(_ text: String) -> (addresses: Set<String>, rest: String) {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"https?://[^\s]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .caseInsensitive
+        ) else { return ([], text) }
+        let ns = text as NSString, range = NSRange(location: 0, length: ns.length)
+        let addresses = regex.matches(in: text, range: range).map {
+            ns.substring(with: $0.range).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?")).lowercased()
+        }
+        return (Set(addresses), regex.stringByReplacingMatches(in: text, range: range, withTemplate: "@"))
+    }
+
+    /// Amounts and numbers written in digits. Lowercased, with where each one starts.
     private static func locatedTokens(in text: String) -> [(location: Int, value: String)] {
         var tokens: [(location: Int, value: String)] = []
         let patterns = [
-            #"https?://[^\s]+"#,
-            #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
             // A minus sign belongs to the amount, but the hyphen in "$5-$10" does not.
             #"(?:(?<![A-Za-z0-9])-)?\$\d[\d,]*(?:\.\d+)?"#,
             // Any number: doses, dates, percentages, invoice numbers, with its sign, a leading
@@ -796,9 +815,7 @@ public enum TextPipeline {
                     var tok = ns.substring(with: m.range)
                     while let last = tok.unicodeScalars.last, trailingPunct.contains(last) { tok.removeLast() }
                     // "1,000" and "1000" are the same amount.
-                    if tok.contains(where: { $0.isNumber }) && !tok.contains("@") && !tok.hasPrefix("http") {
-                        tok = tok.replacingOccurrences(of: ",", with: "")
-                    }
+                    tok = tok.replacingOccurrences(of: ",", with: "")
                     if !tok.isEmpty { tokens.append((m.range.location, tok.lowercased())) }
                 }
             }
@@ -807,10 +824,6 @@ public enum TextPipeline {
     }
 
     /// A protected token that is a number or amount (dollars, doses, dates), not an email or URL.
-    private static func isNumericToken(_ token: String) -> Bool {
-        !token.contains("@") && !token.hasPrefix("http") && token.contains(where: { $0.isNumber })
-    }
-
     /// True only when every shielded snippet placeholder appears exactly once in the polished output,
     /// and the output has no other placeholder. A polish that drops, duplicates or invents one would
     /// paste the wrong text, so the caller falls back to the deterministic text.
