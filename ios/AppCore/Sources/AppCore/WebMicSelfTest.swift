@@ -153,7 +153,7 @@ public enum WebMicSelfTest {
             let url = directory.appendingPathComponent("writer-\(UUID().uuidString).wav")
             defer { try? FileManager.default.removeItem(at: url) }
             buffer.frameLength = buffer.frameCapacity
-            let writer = try RecordingWriter(url: url, sourceFormat: format)
+            let writer = try RecordingWriter(url: url)
             let buffers = UnsafeMutableAudioBufferListPointer(buffer.mutableAudioBufferList)
             for index in 0..<6 {
                 for channel in buffers {
@@ -172,13 +172,13 @@ public enum WebMicSelfTest {
             }
             let summary = writer.close()
             let file = try AVAudioFile(forReading: url)
-            guard summary.complete, (0.58...0.61).contains(summary.seconds), writer.maxPeak > 0.1,
+            guard summary.complete, (0.58...0.61).contains(summary.seconds), summary.peak > 0.1,
                   file.fileFormat.channelCount == 1, file.fileFormat.sampleRate == 16_000,
                   file.length == Int64((summary.seconds * 16_000).rounded()) else { return false }
-            let mismatch = try RecordingWriter(url: directory.appendingPathComponent("mismatch-\(UUID().uuidString).wav"),
-                                               sourceFormat: file.processingFormat)
-            mismatch.append(buffer)
-            let failure = mismatch.close()
+            let broken = try RecordingWriter(url: directory.appendingPathComponent("broken-\(UUID().uuidString).wav"),
+                                             makeConverter: { _, _ in nil })
+            broken.append(buffer)
+            let failure = broken.close()
             try? FileManager.default.removeItem(at: failure.url)
             if failure.complete { return false }
         }

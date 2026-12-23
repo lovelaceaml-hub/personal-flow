@@ -26,7 +26,6 @@ struct SettingsIOSTab: View {
             syncConfigured: host.config.hasSyncConfig,
             lastSyncAt: host.lastSyncAt,
             isSyncing: host.isSyncing,
-            idleTimeout: $host.idleTimeoutMinutes,
             startSetup: { showScanner = true },
             syncNow: { Task { await host.syncNow() } }
         ) {
@@ -92,11 +91,10 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
 
     @Binding var liveStreaming: Bool
     var provider: StreamingProvider?
-    var writingDatabase: FlowDatabase? = nil
+    var writingDatabase: FlowDatabase
     var syncConfigured: Bool
     var lastSyncAt: String
     var isSyncing: Bool
-    @Binding var idleTimeout: Int
     var startSetup: () -> Void
     var syncNow: () -> Void
     @ViewBuilder var keyboard: () -> Keyboard
@@ -144,13 +142,11 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if let writingDatabase {
-                    Section("Writing") {
-                        NavigationLink {
-                            WritingSettingsView(database: writingDatabase)
-                        } label: {
-                            Label("Cleanup & Prompts", systemImage: "text.badge.checkmark")
-                        }
+                Section("Writing") {
+                    NavigationLink {
+                        WritingSettingsView(database: writingDatabase)
+                    } label: {
+                        Label("Cleanup & Prompts", systemImage: "text.badge.checkmark")
                     }
                 }
 
@@ -160,14 +156,6 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                     }
                     NavigationLink(destination: microphone) {
                         Label("Microphone Check", systemImage: "waveform")
-                    }
-                    Picker(selection: $idleTimeout) {
-                        Text("15 minutes").tag(15)
-                        Text("30 minutes").tag(30)
-                        Text("1 hour").tag(60)
-                        Text("2 hours").tag(120)
-                    } label: {
-                        Label("Idle Timeout", systemImage: "timer")
                     }
                 }
 
@@ -438,71 +426,4 @@ private struct ProviderKeyEditor: View {
     }
 }
 
-#if DEBUG && targetEnvironment(simulator)
-/// Uses the production settings layout with in-memory state and no SessionHost side effects.
-@MainActor
-public enum SettingsDesignFixture {
-    public static func makeViewController(
-        liveStreaming: Bool = true,
-        providerConfigured: Bool = true,
-        colorScheme: ColorScheme = .light,
-        dynamicTypeSize: DynamicTypeSize = .large
-    ) -> UIViewController {
-        let controller = UIHostingController(rootView: SettingsFixtureView(
-            liveStreaming: liveStreaming,
-            providerConfigured: providerConfigured
-        )
-        .environment(\.colorScheme, colorScheme)
-        .environment(\.dynamicTypeSize, dynamicTypeSize))
-        controller.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
-        controller.preferredContentSize = CGSize(width: 375, height: 812)
-        return controller
-    }
-}
-
-private struct SettingsFixtureView: View {
-    @State var liveStreaming: Bool
-    var providerConfigured: Bool
-    @State private var idleTimeout = 60
-
-    var body: some View {
-        TabView(selection: .constant("Settings")) {
-            ForEach(["Home", "Notes", "History", "Library"], id: \.self) { name in
-                Color.clear
-                    .tabItem { Label(name, systemImage: tabIcon(name)) }
-                    .tag(name)
-            }
-
-            SettingsScreen(
-                liveStreaming: $liveStreaming,
-                provider: providerConfigured ? .deepgram : nil,
-                syncConfigured: true,
-                lastSyncAt: "Today at 9:41 AM",
-                isSyncing: false,
-                idleTimeout: $idleTimeout,
-                startSetup: {},
-                syncNow: {}
-            ) {
-                KeyboardSetupView(sharedStorageAvailable: true)
-            } microphone: {
-                ContentUnavailableView("Microphone Check", systemImage: "waveform")
-                    .navigationTitle("Microphone Check")
-            } providers: {
-                ProviderKeysView(savedProviders: providerConfigured ? [.deepgram] : []) { _, _ in false }
-            }
-            .tabItem { Label("Settings", systemImage: "gearshape.fill") }
-            .tag("Settings")
-        }
-    }
-
-    private func tabIcon(_ tab: String) -> String {
-        switch tab {
-        case "Home": "waveform.circle.fill"
-        case "Notes": "note.text"
-        case "History": "clock.arrow.circlepath"
-        default: "character.book.closed.fill"
-        }
-    }
-}
-#endif
 #endif

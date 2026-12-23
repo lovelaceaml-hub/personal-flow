@@ -35,7 +35,52 @@ public struct PersonalFlowView: View {
         }
         // SessionHost already loaded the initial state. Refresh on later returns to the app.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { host.reloadAll() }
+            if phase == .active { host.becameActive() }
+        }
+    }
+}
+
+// MARK: - Recording controls
+
+/// The running note, with Cancel and Done.
+private struct RecordingControls: View {
+    @Bindable var host: SessionHost
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if host.activity == .recording {
+                Circle().fill(.red).frame(width: 8, height: 8)
+                Text("Recording Quick Note…")
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Text(String(format: "%d:%02d", Int(host.recordedSeconds) / 60, Int(host.recordedSeconds) % 60))
+                    .font(.subheadline.monospacedDigit())
+                Button(role: .cancel) { host.cancelQuickNote() } label: {
+                    Image(systemName: "xmark.circle")
+                }
+                .accessibilityLabel("Cancel recording")
+                .buttonStyle(.borderless)
+                Button("Done") { host.finishQuickNote() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                ProgressView()
+                Text("Transcribing & Polishing…")
+                    .font(.subheadline)
+            }
+        }
+    }
+}
+
+private extension View {
+    /// Keeps Cancel and Done in reach on pages that cover Home.
+    func recordingBar(_ host: SessionHost) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if host.activity != .idle {
+                RecordingControls(host: host)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(.bar)
+            }
         }
     }
 }
@@ -67,70 +112,28 @@ private struct HomeIOSTab: View {
 
                 Section {
                     VStack(spacing: 14) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Dictation")
-                                    .font(.headline)
-                                Text(host.isSessionWarm
-                                     ? "The app is holding the mic. Tap Release Mic when you are done so other audio plays normally."
-                                     : host.config.hasAnyTranscriptionKey
-                                        ? "Switch to the Personal Flow keyboard and tap Dictate."
-                                        : "Open Settings to connect a transcription provider.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Circle()
-                                .fill(host.isSessionWarm ? Color.green : Color.secondary.opacity(0.3))
-                                .frame(width: 10, height: 10)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Dictation")
+                                .font(.headline)
+                            Text(host.config.hasAnyTranscriptionKey
+                                 ? "Switch to the Personal Flow keyboard and tap Dictate."
+                                 : "Open Settings to connect a transcription provider.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if host.activity != .idle {
-                            HStack(spacing: 10) {
-                                if case .recording(let isNote) = host.activity {
-                                    Circle().fill(.red).frame(width: 8, height: 8)
-                                    Text(isNote ? "Recording Quick Note…" : "Listening…")
-                                        .font(.subheadline.weight(.medium))
-                                    Spacer()
-                                    Text(String(format: "%d:%02d", Int(host.recordedSeconds) / 60, Int(host.recordedSeconds) % 60))
-                                        .font(.subheadline.monospacedDigit())
-                                    Button(role: .cancel) { host.cancelRecording() } label: {
-                                        Image(systemName: "xmark.circle")
-                                    }
-                                    .accessibilityLabel("Cancel recording")
-                                    .buttonStyle(.borderless)
-                                    Button("Done") { host.stopInAppRecording() }
-                                        .buttonStyle(.borderedProminent)
-                                } else {
-                                    ProgressView()
-                                    Text("Transcribing & Polishing…")
-                                        .font(.subheadline)
-                                }
+                        if host.activity == .idle {
+                            Button {
+                                Task { await host.startQuickNote() }
+                            } label: {
+                                Label("Quick Note", systemImage: "mic.badge.plus")
+                                    .frame(maxWidth: .infinity)
                             }
-                            .padding(.vertical, 4)
+                            .buttonStyle(.borderedProminent)
                         } else {
-                            HStack(spacing: 10) {
-                                // The keyboard records on its own now; the app only holds the mic for a
-                                // Quick Note. Release Mic appears only while it is holding it.
-                                if host.isSessionWarm {
-                                    Button {
-                                        host.stopFlowSession()
-                                    } label: {
-                                        Label("Release Mic", systemImage: "mic.slash")
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(.red)
-                                }
-
-                                Button {
-                                    Task { await host.startInAppRecording(saveToNotes: true) }
-                                } label: {
-                                    Label("Quick Note", systemImage: "mic.badge.plus")
-                                        .frame(maxWidth: .infinity)
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
+                            RecordingControls(host: host)
+                                .padding(.vertical, 4)
                         }
                     }
                     .padding(.vertical, 6)
@@ -165,12 +168,12 @@ private struct HomeIOSTab: View {
 
                 Section {
                     NavigationLink {
-                        PhoneMeetingsView(host: host)
+                        PhoneMeetingsView(host: host).recordingBar(host)
                     } label: {
                         Label("Meetings", systemImage: "waveform")
                     }
                     NavigationLink {
-                        FlowInsightsView(database: host.database)
+                        FlowInsightsView(database: host.database).recordingBar(host)
                     } label: {
                         Label("Writing insights", systemImage: "chart.bar.xaxis")
                     }
@@ -306,10 +309,11 @@ private struct NotesIOSTab: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await host.startInAppRecording(saveToNotes: true) }
+                        Task { await host.startQuickNote() }
                     } label: {
                         Image(systemName: "mic.badge.plus")
                     }
+                    .accessibilityLabel("Record Quick Note")
                 }
             }
             .refreshable { await host.syncNow() }
@@ -328,6 +332,7 @@ private struct HistoryIOSTab: View {
     @State private var teachWrong = ""
     @State private var teachCorrect = ""
     @State private var saveFailed = false
+    @State private var problem: String?
 
     var filtered: [HistoryItem] {
         guard !query.isEmpty else { return host.history }
@@ -369,12 +374,12 @@ private struct HistoryIOSTab: View {
                         }
                         if item.audioRelPath != nil {
                             Button(host.playingHistoryID == item.id ? "Stop" : "Play") {
-                                host.toggleAudioPlayback(for: item)
+                                problem = host.togglePlayback(for: item)
                             }
                         }
                         if item.state == .failedRetryable && item.audioRelPath != nil {
                             Button("Retry") {
-                                Task { await host.retryRecording(id: item.id) }
+                                Task { problem = await host.retryRecording(id: item.id) }
                             }
                         }
                         Button("+ Dictionary") {
@@ -390,6 +395,7 @@ private struct HistoryIOSTab: View {
             }
             .searchable(text: $query)
             .navigationTitle("History")
+            .problemAlert($problem)
             .refreshable { await host.syncNow() }
             .sheet(item: $editTarget) { item in
                 NavigationStack { HistoryEditor(host: host, item: item) }
@@ -503,7 +509,7 @@ private struct HistoryEditor: View {
             if item.audioRelPath != nil {
                 Section("Recording") {
                     Button(host.playingHistoryID == item.id ? "Stop playback" : "Play recording") {
-                        host.toggleAudioPlayback(for: item)
+                        message = host.togglePlayback(for: item)
                     }
                 }
             }
@@ -516,9 +522,8 @@ private struct HistoryEditor: View {
                     Button("Retry recording") {
                         busy = true
                         Task {
-                            await host.retryRecording(id: item.id)
+                            message = await host.retryRecording(id: item.id) ?? "Recording recovered. Check History for the result."
                             busy = false
-                            message = host.lastError ?? "Recording recovered. Check History for the result."
                         }
                     }.disabled(busy)
                 }
@@ -557,6 +562,18 @@ private struct HistoryEditor: View {
 }
 
 // MARK: - Library
+
+extension View {
+    /// Explains why an action did not work, on the page where it was tapped.
+    func problemAlert(_ problem: Binding<String?>) -> some View {
+        alert(problem.wrappedValue ?? "", isPresented: Binding(
+            get: { problem.wrappedValue != nil },
+            set: { if !$0 { problem.wrappedValue = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+}
 
 private extension View {
     func librarySaveAlert(_ failed: Binding<Bool>) -> some View {

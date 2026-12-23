@@ -16,9 +16,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private(set) var appGroup: AppGroup.Probe
     private(set) var microphone: AVAudioApplication.recordPermission
-    private(set) var isSessionWarm = false
-    private(set) var sessionExpiresAt: Date?
-    private let activeToneID = "auto"
     private(set) var activity: ActivityState = .idle
     private(set) var recordedSeconds: Double = 0
     private(set) var lastError: String?
@@ -30,7 +27,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private(set) var vocabulary: [VocabEntry] = []
     private(set) var snippets: [SnippetEntry] = []
     private(set) var tones: [ToneProfile] = []
-    private(set) var transforms: [TransformSpec] = []
     private(set) var config = CloudConfig()
     private(set) var lastSyncAt: String = "Never"
     private(set) var isSyncing = false
@@ -38,13 +34,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private(set) var playingHistoryID: String?
     /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
     var selectedTab: AppTab = .home
-    var idleTimeoutMinutes: Int = 60 {
-        didSet { try? database.setSettings(["ios_idle_timeout_minutes": "\(idleTimeoutMinutes)"]) }
-    }
-
     enum ActivityState: Equatable, Sendable {
         case idle
-        case recording(isQuickNote: Bool)
+        case recording
         case processing
     }
 
@@ -57,21 +49,15 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private let pathMonitor = NWPathMonitor()
     private var liveActivity: Activity<FlowActivityAttributes>?
     private var audioPlayer: AVAudioPlayer?
-    private var meterTimer: Timer?
-    private var idleTimer: Timer?
+    private var meter: Task<Void, Never>?
     private var activeRequestID: String?
-    private var activeSource: AudioSourceKind = .iPhoneApp
-    private var activeSaveToNotes = false
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
-    private var releaseMicAfterRecording = false
     private(set) var meetingCaptureActive = false
     private var startingRecording = false
     private var checkingMicrophone = false
     private var retryingOffline = false
 
-    static let maxRecordingSeconds: Double = 1200 // 20 minutes
-    /// Peak sample below this (about -40 dBFS) for a whole recording is treated as silence.
-    static let silencePeakThreshold: Float = 0.01
+    private static let toneID = "auto"
 
     public static func open() throws -> SessionHost {
         try SessionHost(database: FlowDatabase.defaultDatabase())
@@ -84,7 +70,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         self.microphone = DictationRecorder.microphoneStatus()
         super.init()
 
-        idleTimeoutMinutes = db.getSettingInt("ios_idle_timeout_minutes", default: 60)
         if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             do {
                 if try OwnerQuickText.consumeIfRequested(in: db, directory: cache) {
@@ -95,30 +80,18 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         try? db.runRetentionSweep(audioDays: 14, historyDays: 30)
         reloadAll()
 
-        NotificationCenter.default.addObserver(forName: .personalFlowStartSession, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.startFlowSession() }
-        }
         NotificationCenter.default.addObserver(forName: .personalFlowStartQuickNote, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in await self?.startInAppRecording(saveToNotes: true) }
+            Task { @MainActor in await self?.startQuickNote() }
         }
-
-        // A call, Siri, or another app's audio stops the warm engine. When iOS hands the
-        // session back, restart it right away (allowed for a background-audio app at that
-        // moment) so the warm session can resume.
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-            guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
-            Task { @MainActor in self?.recoverWarmEngine() }
-        }
-        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, !self.checkingMicrophone, self.isSessionWarm, self.activity == .idle else { return }
-                self.recorder.refreshTapIfRouteChanged()
-            }
+            guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+            Task { @MainActor in self?.handle(.interrupted) }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.recoverWarmEngine() }
+            Task { @MainActor in self?.handle(.audioReset) }
         }
+        recorder.onInputChange = { [weak self] in self?.handle(.inputChanged) }
 
         pathMonitor.pathUpdateHandler = { [weak self] path in
             if path.status == .satisfied {
@@ -129,7 +102,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
         pathMonitor.start(queue: DispatchQueue.global(qos: .utility))
 
-        Task { await Self.endAllActivities() }
+        // Read now, so a note that starts right after launch keeps its own activity.
+        let stale = Activity<FlowActivityAttributes>.activities.map(\.id)
+        Task { await Self.endActivities(stale) }
 
         if config.hasSyncConfig {
             Task { await syncNow() }
@@ -168,10 +143,18 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         reloadVocabulary()
         snippets = database.listSnippets()
         tones = database.listTones()
-        transforms = database.listTransforms()
         lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         profileExpiresAt = Self.installedProfileExpiry
             ?? database.getSetting("iphone_profile_expires_at").flatMap { ISO8601DateFormatter().date(from: $0) }
+    }
+
+    /// Runs each time the person returns to the app.
+    func becameActive() {
+        // Rows left unfinished by an earlier launch. The 15 minute grace protects a dictation the
+        // keyboard may be running right now.
+        if activity == .idle { try? database.recoverInterruptedRecordings() }
+        reloadAll()
+        Task { await retryOfflinePending() }
     }
 
     // Signing changes replace the app bundle. Read it once for this process.
@@ -189,44 +172,35 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             return
         }
         switch url.host {
-        case "start-flow":
-            Task { await startFlowSession() }
         case "stop-flow":
-            stopFlowSession()
+            selectedTab = .home
+            handle(.stopLink)
         case "quick-note":
-            Task { await startInAppRecording(saveToNotes: true) }
+            Task { await startQuickNote() }
         default:
             break
         }
     }
 
-    // MARK: - 1-Hour Warm Flow Session + Live Activity
+    // MARK: - Microphone ownership
 
     func beginMicrophoneCheck() -> Bool {
         guard !meetingCaptureActive, !checkingMicrophone, !startingRecording, activity == .idle,
-              activeRequestID == nil, audioPlayer?.isPlaying != true else { return false }
+              audioPlayer?.isPlaying != true else { return false }
         checkingMicrophone = true
-        if isSessionWarm { recorder.stopEngine() }
         return true
     }
 
     func endMicrophoneCheck() {
-        guard checkingMicrophone else { return }
         checkingMicrophone = false
         microphone = DictationRecorder.microphoneStatus()
-        // Preserve the existing expiry. A six-second test must not start a warm session.
-        if isSessionWarm {
-            if let expiry = sessionExpiresAt, expiry <= Date() { stopFlowSession() }
-            else { recoverWarmEngine() }
-        }
     }
 
-    /// Reserves the microphone for meeting capture after any warm session is released.
+    /// Reserves the microphone for meeting capture.
     func beginMeetingCapture() -> Bool {
         guard !meetingCaptureActive, !startingRecording, !checkingMicrophone, activity == .idle else { return false }
-        if audioPlayer?.isPlaying == true { audioPlayer?.stop(); playingHistoryID = nil }
+        stopPlayback()
         meetingCaptureActive = true
-        if isSessionWarm { stopFlowSession() }
         return true
     }
 
@@ -234,234 +208,176 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         meetingCaptureActive = false
     }
 
-    func startFlowSession() async {
-        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
+    // MARK: - Quick Note recording
+
+    func startQuickNote() async {
+        guard !meetingCaptureActive, !checkingMicrophone else { return }
+        // Done and Cancel live on Home, wherever the recording was started.
+        selectedTab = .home
+        // A second URL or widget action may arrive while permission is being asked.
+        guard activity == .idle, !startingRecording else { return }
+        startingRecording = true
+        defer { startingRecording = false }
         lastError = nil
-        if microphone != .granted {
-            await requestMicrophone()
-        }
-        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
+        statusMessage = nil
+        if microphone != .granted { await requestMicrophone() }
         guard microphone == .granted else {
             lastError = "Microphone permission is required."
             return
         }
+        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
+        stopPlayback()
+        beginRecording()
+    }
 
+    func finishQuickNote() { finishRecording(.asked) }
+
+    func cancelQuickNote() {
+        guard activeRequestID != nil else { return }
+        endCapture()?.cancel()
+        recorder.cancel()
+        activity = .idle
+        endLiveActivity()
+    }
+
+    private func handle(_ event: RecordingPolicy.Event) {
+        switch RecordingPolicy.response(to: event, isRecording: activity == .recording) {
+        case .ignore: break
+        case .finish(let reason): finishRecording(reason)
+        case .rebuildInput:
+            do { try recorder.rebuildInput() } catch { finishRecording(.inputLost) }
+        }
+    }
+
+    private func recordingURL(_ requestID: String) -> URL {
+        database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
+    }
+
+    private func beginRecording() {
+        let requestID = UUID().uuidString.lowercased()
+        let streamer = coordinator.startStreamingSession()
         do {
-            try recorder.restartEngineIfNeeded()
+            try recorder.start(to: recordingURL(requestID), use: .note) { streamer?.enqueuePCM16_16kHz($0) }
         } catch {
-            lastError = "Audio session failed: \(error.localizedDescription)"
+            streamer?.cancel()
+            lastError = "Mic start failed: \(error.localizedDescription)"
             return
         }
-
-        isSessionWarm = true
-        refreshIdleExpiry()
-        statusMessage = nil
-        await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready for Keyboard", elapsed: 0)
-    }
-
-    func stopFlowSession() {
-        if activity == .recording(isQuickNote: false) || activity == .recording(isQuickNote: true) {
-            cancelRecording()
-        }
-        idleTimer?.invalidate()
-        idleTimer = nil
-        isSessionWarm = false
-        sessionExpiresAt = nil
-        if !checkingMicrophone { recorder.stopEngine() }
-        Task { await endLiveActivity() }
-        statusMessage = nil
-    }
-
-    private func recoverWarmEngine() {
-        guard !checkingMicrophone, isSessionWarm, activity == .idle else { return }
-        do {
-            try recorder.restartEngineIfNeeded()
-        } catch {
-            // A later in-app recording reports whether the session can restart.
-        }
-    }
-
-    private func releaseMicIfOnlyForThisRecording() {
-        guard releaseMicAfterRecording else { return }
-        releaseMicAfterRecording = false
-        stopFlowSession()
-    }
-
-    private func refreshIdleExpiry() {
-        guard isSessionWarm, activity == .idle else { return }
-        let exp = Date().addingTimeInterval(TimeInterval(idleTimeoutMinutes) * 60)
-        sessionExpiresAt = exp
-        idleTimer?.invalidate()
-        let t = Timer.scheduledTimer(withTimeInterval: TimeInterval(idleTimeoutMinutes) * 60, repeats: false) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.sessionExpiresAt == exp, self.activity == .idle else { return }
-                self.stopFlowSession()
-            }
-        }
-        RunLoop.main.add(t, forMode: .common)
-        idleTimer = t
-    }
-
-    // MARK: - In-app recording
-
-    func startInAppRecording(saveToNotes: Bool) async {
-        // A second URL or widget action may arrive while permissions or Live Activity start.
-        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle, !startingRecording else { return }
-        startingRecording = true
-        defer { startingRecording = false }
-        if !isSessionWarm {
-            await startFlowSession()
-            // Started only for this recording: release the mic when it is done, so other apps'
-            // audio is not left quieter for the next hour.
-            releaseMicAfterRecording = isSessionWarm
-        }
-        guard isSessionWarm else { return }
-        let reqID = UUID().uuidString.lowercased()
-        beginRecording(requestID: reqID, source: saveToNotes ? .iPhoneNote : .iPhoneApp, saveToNotes: saveToNotes)
-    }
-
-    func stopInAppRecording() {
-        guard let reqID = activeRequestID else { return }
-        finishRecording(requestID: reqID)
-    }
-
-    func cancelRecording() {
-        guard activeRequestID != nil else { return }
-        activeRequestID = nil
-        activeStreamer?.cancel()
-        activeStreamer = nil
-        meterTimer?.invalidate()
-        meterTimer = nil
-        recorder.cancelRecording()
-        activity = .idle
-        recordedSeconds = 0
-        releaseMicIfOnlyForThisRecording()
-        refreshIdleExpiry()
-        Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
-    }
-
-    private func beginRecording(requestID: String, source: AudioSourceKind, saveToNotes: Bool) {
-        guard activity == .idle else { return }
         activeRequestID = requestID
-        activeSource = source
-        activeSaveToNotes = saveToNotes
+        activeStreamer = streamer
         recordedSeconds = 0
+        activity = .recording
+        startMeter()
+        startLiveActivity()
+    }
+
+    /// Clears the state of the current capture and returns its live stream.
+    private func endCapture() -> (any RealtimeTranscriptionStreamer)? {
+        defer { activeStreamer = nil }
+        meter?.cancel()
+        meter = nil
+        activeRequestID = nil
+        return activeStreamer
+    }
+
+    private func finishRecording(_ reason: RecordingPolicy.EndReason) {
+        guard let requestID = activeRequestID else { return }
+        let streamer = endCapture()
+        let captured = recorder.finish()
+        let audioURL = recordingURL(requestID)
         lastError = nil
 
-        let streamer = coordinator.startStreamingSession()
-        activeStreamer = streamer
-
-        let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
-        do {
-            // Never re-set the category on a live session: changing options while in the
-            // background is what iOS rejects with '!int' (OSStatus 560557684).
-            try recorder.restartEngineIfNeeded()
-            recorder.refreshTapIfRouteChanged()
-            try recorder.beginRecording(to: audioURL) { pcmChunk in
-                streamer?.enqueuePCM16_16kHz(pcmChunk)
-            }
-        } catch {
-            activeStreamer?.cancel()
-            activeStreamer = nil
-            activeRequestID = nil
-            if UIApplication.shared.applicationState != .active {
-                // iOS cannot restart this microphone session from the background.
-                lastError = "The microphone session was interrupted. Open Personal Flow and try again."
-                releaseMicAfterRecording = false
-                stopFlowSession()
-                return
-            }
-            lastError = "Mic start failed: \(error.localizedDescription)"
-            releaseMicIfOnlyForThisRecording()
+        let kept: Bool
+        switch RecordingPolicy.outcome(of: captured) {
+        case .transcribe:
+            statusMessage = reason.notice
+            transcribe(requestID, audioURL: audioURL, seconds: captured?.seconds ?? 0, streamer: streamer)
             return
+        case .keepForRetry(let code, let message):
+            kept = keepForRetry(requestID, audioURL: audioURL, code: code, message: message)
+        case .discard:
+            kept = false
         }
-
-        // An old idle deadline must never cancel a recording already in progress.
-        idleTimer?.invalidate()
-        idleTimer = nil
-        sessionExpiresAt = nil
-        activity = .recording(isQuickNote: saveToNotes)
-        startMetering(requestID: requestID)
-        Task { await startOrUpdateLiveActivity(phase: "recording", statusText: saveToNotes ? "Recording Note…" : "Listening…", elapsed: 0) }
-    }
-
-    private func finishRecording(requestID: String) {
-        guard activeRequestID == requestID else { return }
-        meterTimer?.invalidate()
-        meterTimer = nil
-
-        let audioURL = database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
-        let summary = recorder.finishRecording()
-        let durationMS = max(200, Int((summary?.seconds ?? recordedSeconds) * 1000))
-
-        // Silence guard: if the mic delivered no audio, or only near-silence, paste nothing.
-        // Sending silence on to a transcriber is how invented sentences get pasted.
-        let capturedSeconds = summary?.seconds ?? 0
-        let incomplete = summary?.complete != true
-        if incomplete || capturedSeconds < 0.3 || recorder.lastRecordingPeak < Self.silencePeakThreshold {
-            activeStreamer?.cancel()
-            activeStreamer = nil
-            activeRequestID = nil
+        streamer?.cancel()
+        if kept {
+            statusMessage = reason.notice
+        } else {
             try? FileManager.default.removeItem(at: audioURL)
-            activity = .idle
-            let message = capturedSeconds < 0.3
-                ? "The mic didn't pick up any audio. Nothing was pasted. If this repeats, tap Stop Flow, then Start Flow."
-                : "Didn't hear any speech. Nothing was pasted."
-            lastError = incomplete ? "The recording could not be saved completely. Please record again." : message
-            Task { await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0) }
-            releaseMicIfOnlyForThisRecording()
-            refreshIdleExpiry()
-            return
+            lastError = "The microphone didn’t pick up any audio, so no note was saved. Try again."
         }
+        activity = .idle
+        endLiveActivity()
+    }
 
+    /// Returns false when there was too little audio to be speech.
+    private func keepForRetry(_ requestID: String, audioURL: URL, code: String, message: String) -> Bool {
+        do {
+            guard try coordinator.saveForRetry(requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
+                                               code: code, message: message) != nil else { return false }
+            lastError = message
+            reloadHistory()
+        } catch {
+            // The file stays on disk, and the recovery sweep adds it to History later.
+            lastError = "The recording is on this iPhone but could not be added to History. Check available storage."
+        }
+        return true
+    }
+
+    private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
+                            streamer: (any RealtimeTranscriptionStreamer)?) {
         activity = .processing
-        Task { await startOrUpdateLiveActivity(phase: "processing", statusText: "Polishing…", elapsed: Int(recordedSeconds)) }
-
-        let src = activeSource
-        let isNote = activeSaveToNotes
-        let tone = activeToneID
-        let streamer = activeStreamer
-        activeStreamer = nil
-        activeRequestID = nil
-        releaseMicIfOnlyForThisRecording()
-
+        updateLiveActivity(phase: "processing", statusText: "Polishing…")
         Task {
-            do {
-                _ = try await coordinator.processRecording(
-                    requestID: requestID,
-                    audioURL: audioURL,
-                    source: src,
-                    durationMS: durationMS,
-                    toneOverrideID: tone,
-                    saveToNotes: isNote,
-                    activeStreamer: streamer
+            let result = await finishInBackground(requestID) { [coordinator] in
+                try await coordinator.processRecording(
+                    requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
+                    durationMS: max(200, Int(seconds * 1000)), toneOverrideID: Self.toneID,
+                    saveToNotes: true, activeStreamer: streamer
                 )
-                lastError = nil
-            } catch {
-                lastError = error.localizedDescription
             }
-            reloadHistory(includeNotes: isNote)
+            var tryAgain = true
+            switch result {
+            case .success: lastError = nil
+            case .failure(is CancellationError): break // Kept for Retry, which starts below.
+            case .failure(let error):
+                lastError = error.localizedDescription
+                tryAgain = false
+            }
+            reloadHistory()
             activity = .idle
-            refreshIdleExpiry()
-            await startOrUpdateLiveActivity(phase: "warm", statusText: "Flow Ready", elapsed: 0)
+            endLiveActivity()
+            if tryAgain { await retryOfflinePending() }
         }
     }
 
-    private func startMetering(requestID: String) {
-        meterTimer?.invalidate()
-        // Only whole seconds are shown. Audio delivery and file duration use the recorder's frames.
-        let started = ProcessInfo.processInfo.systemUptime
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.activeRequestID == requestID else { return }
-                self.recordedSeconds = ProcessInfo.processInfo.systemUptime - started
-                if self.recordedSeconds >= Self.maxRecordingSeconds {
-                    self.finishRecording(requestID: requestID)
+    /// Keeps processing after the person leaves the app. If iOS runs out of patience first, the
+    /// recording becomes retryable instead of staying "transcribing".
+    private func finishInBackground(
+        _ requestID: String, _ operation: @escaping @Sendable () async throws -> DictationPipelineResult
+    ) async -> Result<DictationPipelineResult, any Error> {
+        let work = Task { try await operation() }
+        let background = BackgroundTime("Finish dictation") { [coordinator] in
+            coordinator.interrupt(requestID: requestID)
+            work.cancel()
+        }
+        defer { background.end() }
+        return await work.result
+    }
+
+    private func startMeter() {
+        var stall = CaptureStall(now: ProcessInfo.processInfo.systemUptime)
+        meter = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self else { return }
+                recordedSeconds = recorder.capturedSeconds
+                if recordedSeconds >= RecordingPolicy.maxSeconds {
+                    finishRecording(.limit)
+                } else if stall.isStalled(captured: recordedSeconds, now: ProcessInfo.processInfo.systemUptime) {
+                    finishRecording(.inputLost)
                 }
             }
         }
-        RunLoop.main.add(t, forMode: .common)
-        meterTimer = t
     }
 
     // MARK: - Sync & Keychain Actions
@@ -498,23 +414,28 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func retryRecording(id: String) async {
-        do {
-            _ = try await coordinator.retryFailedItem(id: id)
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
-        }
+    /// Returns the reason when the recording still could not be transcribed.
+    func retryRecording(id: String) async -> String? {
+        let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id) }
         reloadHistory()
+        switch result {
+        case .success:
+            lastError = nil
+            return nil
+        case .failure(is CancellationError):
+            return "Personal Flow closed before this finished. The recording is saved. Try again."
+        case .failure(let error):
+            return error.localizedDescription
+        }
     }
 
     func retryOfflinePending() async {
-        guard !retryingOffline else { return }
+        guard !retryingOffline, activity == .idle else { return }
         retryingOffline = true
         defer { retryingOffline = false }
-        let failed = database.listRetryableHistory(limit: 50)
+        let failed = coordinator.automaticRetryItems()
         for item in failed {
-            _ = try? await coordinator.retryFailedItem(id: item.id)
+            _ = await finishInBackground(item.id) { [coordinator] in try await coordinator.retryFailedItem(id: item.id) }
         }
         if !failed.isEmpty { reloadHistory() }
     }
@@ -543,19 +464,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         try database.removeLibraryEntry(entry)
         reloadVocabulary()
         coordinator.triggerBackgroundSync()
-    }
-
-    func addSnippet(trigger: String, expansion: String) -> Bool {
-        let trigger = trigger.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trigger.isEmpty, !expansion.isEmpty else { return false }
-        do {
-            try database.upsertSnippet(SnippetEntry(trigger: trigger, expansion: expansion))
-            snippets = database.listSnippets()
-        } catch {
-            return false
-        }
-        coordinator.triggerBackgroundSync()
-        return true
     }
 
     var recoveryItems: [HistoryItem] {
@@ -593,60 +501,86 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         if !saveSnippet(removed) { lastError = "The snippet couldn’t be removed. Try again." }
     }
 
-    func toggleAudioPlayback(for item: HistoryItem) {
-        guard !meetingCaptureActive, !checkingMicrophone else { return }
+    /// Plays or stops a saved recording. Returns the reason when it cannot play.
+    func togglePlayback(for item: HistoryItem) -> String? {
         if playingHistoryID == item.id {
-            audioPlayer?.stop()
-            playingHistoryID = nil
-            return
+            stopPlayback()
+            return nil
         }
-        guard let rel = item.audioRelPath else { return }
-        let url = database.recordingsDirectory.appendingPathComponent(rel)
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        if let player = try? AVAudioPlayer(contentsOf: url) {
+        guard !meetingCaptureActive, !checkingMicrophone, !startingRecording, activity != .recording else {
+            return "Finish recording first."
+        }
+        stopPlayback()
+        guard let name = item.audioRelPath,
+              case let url = database.recordingsDirectory.appendingPathComponent(name),
+              FileManager.default.fileExists(atPath: url.path) else {
+            return "This recording is no longer on this iPhone. Audio is kept for 14 days."
+        }
+        do {
+            // The default category follows the Silent switch, so Play could be mute.
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback)
+            try session.setActive(true)
+            let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = self
-            player.play()
+            guard player.play() else { throw CocoaError(.fileReadCorruptFile) }
             audioPlayer = player
             playingHistoryID = item.id
+            return nil
+        } catch {
+            stopPlayback()
+            return "This recording couldn’t be played."
         }
+    }
+
+    private func stopPlayback() {
+        guard let player = audioPlayer else { return }
+        player.stop()
+        audioPlayer = nil
+        playingHistoryID = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
     nonisolated public func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.playingHistoryID = nil }
-    }
-
-    private func startOrUpdateLiveActivity(phase: String, statusText: String, elapsed: Int) async {
-        // No session holding the mic (e.g. it was released after a Quick Note): no Live Activity.
-        guard isSessionWarm, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let toneName = tones.first(where: { $0.id == activeToneID })?.name ?? "Smart Auto"
-        let state = FlowActivityAttributes.ContentState(
-            phase: phase,
-            statusText: statusText,
-            toneName: toneName,
-            elapsedSeconds: elapsed,
-            expiresAt: sessionExpiresAt ?? Date().addingTimeInterval(3600)
-        )
-        let content = ActivityContent(state: state, staleDate: sessionExpiresAt)
-        if let existing = liveActivity ?? Activity<FlowActivityAttributes>.activities.first {
-            liveActivity = existing
-            let targetID = existing.id
-            await Self.updateActivity(id: targetID, content: content)
-        } else {
-            do {
-                liveActivity = try Activity.request(
-                    attributes: FlowActivityAttributes(),
-                    content: content,
-                    pushType: nil
-                )
-            } catch {
-                // Non-fatal on simulator or if user disabled Live Activities.
-            }
+        let finished = ObjectIdentifier(player)
+        Task { @MainActor in
+            if audioPlayer.map(ObjectIdentifier.init) == finished { stopPlayback() }
         }
     }
 
-    private func endLiveActivity() async {
-        await Self.endAllActivities()
+    // MARK: - Live Activity
+
+    private func activityContent(phase: String, statusText: String, startedAt: Date) -> ActivityContent<FlowActivityAttributes.ContentState> {
+        let end = startedAt.addingTimeInterval(RecordingPolicy.maxSeconds)
+        let tone = tones.first { $0.id == Self.toneID }?.name ?? "Smart Auto"
+        return ActivityContent(
+            state: .init(phase: phase, statusText: statusText, toneName: tone, expiresAt: end),
+            staleDate: end
+        )
+    }
+
+    private func startLiveActivity() {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let startedAt = Date()
+        // Non-fatal on simulator or if the person turned Live Activities off.
+        liveActivity = try? Activity.request(
+            attributes: FlowActivityAttributes(startedAt: startedAt),
+            content: activityContent(phase: "recording", statusText: "Recording Note…", startedAt: startedAt),
+            pushType: nil
+        )
+    }
+
+    private func updateLiveActivity(phase: String, statusText: String) {
+        guard let liveActivity else { return }
+        let id = liveActivity.id
+        let content = activityContent(phase: phase, statusText: statusText, startedAt: liveActivity.attributes.startedAt)
+        Task { await Self.updateActivity(id: id, content: content) }
+    }
+
+    private func endLiveActivity() {
+        guard let id = liveActivity?.id else { return }
         liveActivity = nil
+        Task { await Self.endActivities([id]) }
     }
 
     private nonisolated static func updateActivity(id: String, content: ActivityContent<FlowActivityAttributes.ContentState>) async {
@@ -655,8 +589,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    private nonisolated static func endAllActivities() async {
-        for act in Activity<FlowActivityAttributes>.activities {
+    private nonisolated static func endActivities(_ ids: [String]) async {
+        for act in Activity<FlowActivityAttributes>.activities where ids.contains(act.id) {
             await act.end(nil, dismissalPolicy: .immediate)
         }
     }
