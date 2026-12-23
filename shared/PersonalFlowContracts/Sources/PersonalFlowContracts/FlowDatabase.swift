@@ -661,10 +661,6 @@ public final class FlowDatabase: @unchecked Sendable {
         return words
     }
 
-    public func preferredSpellings(limit: Int) -> [String] {
-        personalWords(limit: limit)
-    }
-
     public func listVocabulary(includeDeleted: Bool = false) -> [VocabEntry] {
         let entries = lock.withLock { (try? vocabularyLocked()) ?? [] }
         // Preserve legacy IDs in snapshots. A newer deletion also hides older copies

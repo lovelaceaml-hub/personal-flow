@@ -444,7 +444,8 @@ public final class DictationCoordinator: Sendable {
                 } else {
                     asr = try await transcriber.transcribeWithConfig(audioURL: audioURL, config: config)
                 }
-                instruction = TextPipeline.deterministicPass(asr.text, vocab: vocab)
+                // "Add a question mark" is the instruction, not a mark to type.
+                instruction = TextPipeline.applyVocabulary(asr.text, entries: vocab)
                 item.asrModel = asr.model
                 item.asrMS = asr.durationMS
             } else {

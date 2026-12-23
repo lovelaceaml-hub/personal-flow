@@ -84,30 +84,53 @@ public enum WritingTransformPreset: String, CaseIterable, Sendable {
 }
 
 extension TextPipeline {
-    /// Conservative checks for content that must survive optional cleanup exactly.
+    private static let literalPatterns = [
+        #"`[^`\n]+`"#,
+        #""[^"\n]+""#,
+        #"https?://[^\s]+"#,
+        #"(?<!\w)(?:--[A-Za-z][\w-]*|[A-Za-z_]+_[A-Za-z_\d]+|[a-z]+[A-Z][A-Za-z\d]*|[\w-]+\.[A-Za-z][A-Za-z0-9]{0,5}\b|(?:[A-Za-z]:)?/[\w./-]+)"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+    private static let meaningWords = try! NSRegularExpression(
+        pattern: #"(?i)\b(?:not|never|no|cannot|\w+n't|without|maybe|perhaps|possibly|probably|might|may|uncertain|unsure)\b"#)
+
+    /// Content that must survive optional cleanup: code, paths, links, quoted text, and every word that
+    /// says "no" or "maybe". Case, curly quotes, a repeated word and a correction the speaker made
+    /// ("no wait") are cleanup, not a change of meaning.
     static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
-        let patterns = [
-            #"`[^`\n]+`"#,
-            #""[^"\n]+""#,
-            #"https?://[^\s]+"#,
-            #"(?<!\w)(?:--[A-Za-z][\w-]*|[A-Za-z_]+_[A-Za-z_\d]+|[a-z]+[A-Z][A-Za-z\d]*|[\w-]+\.[A-Za-z][A-Za-z0-9]{0,5}\b|(?:[A-Za-z]:)?/[\w./-]+)"#,
-            #"(?i)\b(?:not|never|no|cannot|can['’]t|don['’]t|won['’]t|without|maybe|perhaps|possibly|probably|might|may|uncertain|unsure)\b"#
-        ]
-        func literals(_ text: String, _ regex: NSRegularExpression) -> [String: Int] {
+        func plain(_ text: String) -> String {
+            text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
+                .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
+                .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
+        }
+        func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
             let ns = text as NSString
+            return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+        }
+        let said = plain(source), written = plain(candidate)
+        let saidLower = said.lowercased()
+        for regex in literalPatterns {
+            guard matches(regex, said).allSatisfy(written.contains) else { return false }
+            // Quoting or capitalizing something that was said is fine. Adding something is not.
+            guard matches(regex, written).allSatisfy({
+                saidLower.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "`\".,;:!?")))
+            }) else { return false }
+        }
+
+        func meaning(_ text: String) -> [String: Int] {
+            let text = text.lowercased()
+                .replacingOccurrences(of: #"\bno,?\s+wait\b"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\b(\w+(?:'\w+)?)(?:[\s,]+\1\b)+"#, with: "$1", options: .regularExpression)
             var counts: [String: Int] = [:]
-            for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                counts[ns.substring(with: match.range), default: 0] += 1
+            for word in matches(meaningWords, text) {
+                // "do not" and "don't" say the same thing.
+                counts[word == "cannot" || word.hasSuffix("n't") ? "not" : word, default: 0] += 1
             }
             return counts
         }
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            let original = literals(source, regex)
-            let output = literals(candidate, regex)
-            guard original == output else { return false }
-        }
-        return true
+        let before = meaning(said), after = meaning(written)
+        guard hasCorrectionCue(said) else { return before == after }
+        // A correction may take back a word like these. It never adds one.
+        return after.allSatisfy { $1 <= before[$0, default: 0] }
     }
 }
 

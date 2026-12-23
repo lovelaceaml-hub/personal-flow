@@ -3,8 +3,13 @@ import Foundation
 /// Local formatting of spoken layout cues.
 public enum SmartFormatting {
     private static let literal = try! NSRegularExpression(
-        pattern: #"\b(?:(?:let|var|const)\s+\w+\s*=|(?:func|def|SELECT|curl|sudo)\s+)|https?://|\b\S+@\S+|[\x60“”"{}]|\b\w+_\w+"#,
-        options: [.caseInsensitive])
+        // Case matters: "SELECT name" is code, "please select the red one" is speech.
+        pattern: #"\b(?:(?:let|var|const)\s+\w+\s*=|(?:func|def)\s+\w+\(|(?:SELECT|curl|sudo)\s+)|https?://|\b\S+@\S+|[\x60“”"{}]|\b\w+_\w+"#)
+
+    /// Words that make the next word a noun: "our new line", "each checkbox". Words that can also end
+    /// a phrase ("the red one", "call her", "do that") are left out, so a cue after them still works.
+    private static let determiners = "a|an|the|my|your|our|their|each|every|another"
+    private static let determinerSet = Set(determiners.split(separator: "|").map(String.init) + ["this", "that", "his", "her", "its"])
 
     static func containsLiteral(_ text: String) -> Bool {
         let inspected = text.replacingOccurrences(of: #"\[\[PF_SNIP_\d+\]\]"#, with: "", options: .regularExpression)
@@ -26,18 +31,18 @@ public enum SmartFormatting {
         // Explicit spoken punctuation. Keep mentions of a punctuation mark
         // intact when it is the subject or object of the sentence.
         for (name, mark) in [("comma", ","), ("semicolon", ";"), ("colon", ":")] {
-            let cue = #"(?i)(?<!\ba)(?<!\bthe)(?<!\ban)(?<!\bword)(?<!\btype)(?<!\bsay)[ \t]+\b"# +
-                name + #"\b(?![ \t]+(?:is|means|before|after|cancer|mark)\b)[,.:;]?(?=[ \t]|$)"#
+            let cue = #"(?i)(?<!\b(?:"# + determiners + #"|word|type|say|use|add|remove))[ \t]+\b"# +
+                name + #"\b(?![ \t]+(?:is|means|before|after|mark|key|sign|separated|delimited|splices?|cancer|surgery|cleanse|health|screening|polyps?)\b)[,.:;]?(?=[ \t]|$)"#
             replace(cue, mark)
         }
-        replace(#"(?i)(?<!\ba)(?<!\bthe)[ \t]+\bperiod\b[.]?(?=$|[ \t]+(?:new line|new paragraph|next|then)\b)"#, ".")
+        replace(#"(?i)(?<!\b(?:"# + determiners + #"|trial|waiting|time|grace|notice|cooling|billing|pay|rest|recovery|review|holding|transition|probation|probationary|first|second|third|last|next|same|long|short|brief|entire|whole|class|free|busy))[ \t]+\bperiod\b[.]?(?=$|[ \t]+(?:new line|new paragraph|next|then)\b)"#, ".")
         // Split only clear topic transitions in longer passages.
         if result.count >= 180 {
             replace(#"([.!?])[ \t]+(?=(?:on another note|moving on to|separately,|in summary,|as for the|next topic))"#, "$1\n\n")
         }
         // Skip common uses of the words as ordinary prose.
-        replace(#"(?i)(?:^|(?<!\ba)(?<!\bthe)[ \t]+)(?:new paragraph|paragraph break)\b(?!\s+of\b)[,.]?[ \t]*"#, "\n\n")
-        replace(#"(?i)(?:^|(?<!\ba)(?<!\bthe)[ \t]+)(?:new line|line break)\b(?!\s+of\b)[,.]?[ \t]*"#, "\n")
+        replace(#"(?i)(?:^|(?<!\b(?:"# + determiners + #"))[ \t]+)(?:new paragraph|paragraph break)\b(?!\s+of\b)[,.]?[ \t]*"#, "\n\n")
+        replace(#"(?i)(?:^|(?<!\b(?:"# + determiners + #"))[ \t]+)(?:new line|line break)\b(?!\s+(?:of|items?|cooks?)\b)[,.]?[ \t]*"#, "\n")
         if result != text { result = result.trimmingCharacters(in: .whitespacesAndNewlines) }
         func convertMarkers(_ pattern: String, marker: (Int) -> String) {
             let re = try! NSRegularExpression(pattern: pattern, options: .caseInsensitive)
@@ -50,7 +55,7 @@ public enum SmartFormatting {
                 let end = NSMaxRange(hit.range)
                 let tail = ns.substring(with: NSRange(location: end, length: min(12, ns.length - end))).lowercased()
                 let previous = prior.lowercased().split(whereSeparator: \.isWhitespace).last.map(String.init) ?? ""
-                if ["a", "an", "the", "this", "that"].contains(previous) ||
+                if determinerSet.contains(previous) ||
                     ["is ", "are ", "of ", "means "].contains(where: { tail.hasPrefix($0) }) { continue }
                 let boundary = ns.substring(with: hit.range(at: 1)).trimmingCharacters(in: .whitespaces)
                 let separator = prior.isEmpty || prior.hasSuffix("\n") ? "" : "\n"
@@ -148,6 +153,14 @@ public enum SmartFormatting {
             let explicit = hits.allSatisfy { $0.range(at: 2).location != NSNotFound }
             let marked = hits.allSatisfy { $0.range(at: 4).length > 0 }
             guard title.isEmpty || !header.isEmpty || introduced || explicit else { continue }
+            // "Back in a second" is not step two. Two steps without "number" must each start a sentence.
+            guard hits.dropFirst().allSatisfy({ hit in
+                let before = ns.substring(to: hit.range.location).split(whereSeparator: \.isWhitespace).last
+                return !determinerSet.contains(before.map { $0.lowercased() } ?? "")
+            }) else { continue }
+            guard explicit || hits.count > 2 || hits.dropFirst().allSatisfy({
+                !ns.substring(with: $0.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }) else { continue }
             guard marked || explicit || (hits.count >= 3 && (terms == ordinal || introduced || header == ":")) else { continue }
             // Refuse empty steps and numeric series such as “one, two, three”.
             var items = [String]()
