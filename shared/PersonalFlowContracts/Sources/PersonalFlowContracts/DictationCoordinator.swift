@@ -209,7 +209,7 @@ public final class DictationCoordinator: Sendable {
                 if claim != .inProgress { return claim }
             }
             guard ContinuousClock.now < deadline else {
-                throw CloudError(code: "busy_timeout", message: "This dictation is still being transcribed. Look for it in History.",
+                throw CloudError(code: "busy_timeout", message: "This dictation is still being transcribed. It will be in Personal Flow when it is done.",
                                  retryable: true)
             }
             waited = true

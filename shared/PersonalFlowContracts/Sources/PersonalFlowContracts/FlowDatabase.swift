@@ -498,23 +498,24 @@ public final class FlowDatabase: @unchecked Sendable {
     public func searchHistory(_ query: String, limit: Int = 250) -> [HistoryItem] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return listHistory(limit: limit) }
-        let escaped = query.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let pattern = "%\(escaped)%"
+        // Every word has to be somewhere in the item, in any order, as in the search of notes.
+        let patterns = query.split(whereSeparator: \.isWhitespace).map { word in
+            "%" + word.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_") + "%"
+        }
+        let columns = ["raw_text", "delivered_text", "polished_text", "app_name", "error_message"]
+        let match = "(" + columns.map { "\($0) LIKE ? ESCAPE '\\'" }.joined(separator: " OR ") + ")"
+        let params: [Any?] = patterns.flatMap { Array(repeating: $0, count: columns.count) } + [limit]
         return lock.withLock {
             let rows = (try? queryRowsLocked(
                 """
                 SELECT \(Self.historyColumns)
                 FROM history_items
-                WHERE deleted_at IS NULL AND (
-                    raw_text LIKE ? ESCAPE '\\' OR delivered_text LIKE ? ESCAPE '\\'
-                    OR polished_text LIKE ? ESCAPE '\\' OR app_name LIKE ? ESCAPE '\\'
-                    OR error_message LIKE ? ESCAPE '\\'
-                )
+                WHERE deleted_at IS NULL AND \(patterns.map { _ in match }.joined(separator: " AND "))
                 ORDER BY created_at DESC LIMIT ?
                 """,
-                params: [pattern, pattern, pattern, pattern, pattern, limit]
+                params: params
             )) ?? []
             return rows.compactMap(Self.decodeHistoryRow)
         }
@@ -544,6 +545,19 @@ public final class FlowDatabase: @unchecked Sendable {
                 params: [cutoff.timeIntervalSince1970]
             )) ?? []
             return rows.compactMap(Self.decodeHistoryRow)
+        }
+    }
+
+    /// Every recording that waits for the person, however old.
+    public func historyNeedingAttention() -> [HistoryItem] {
+        lock.withLock {
+            ((try? queryRowsLocked(
+                """
+                SELECT \(Self.historyColumns) FROM history_items
+                WHERE deleted_at IS NULL AND state IN (?, ?) ORDER BY created_at DESC
+                """,
+                params: [FlowRequestState.failedRetryable.rawValue, FlowRequestState.insertionUncertain.rawValue]
+            )) ?? []).compactMap(Self.decodeHistoryRow)
         }
     }
 
@@ -1126,6 +1140,15 @@ public final class FlowDatabase: @unchecked Sendable {
         let end = calendar.date(byAdding: .day, value: 1, to: today) ?? now
         let dates = (0..<span).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
         return try loadInsights(start: start, end: end, dates: dates, today: today, calendar: calendar)
+    }
+
+    /// The same number of days just before those, up to the same time of day, so a day that is not over yet
+    /// is compared fairly. `nil` when some of it is older than the history that is kept.
+    public func earlierInsights(days: Int, now: Date = Date(), calendar: Calendar = .current) throws -> FlowInsights? {
+        guard days > 0, days * 2 <= Self.historyRetentionDays,
+              let end = calendar.date(byAdding: .day, value: -days, to: now),
+              let start = calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: end)) else { return nil }
+        return try loadInsights(start: start, end: end, dates: [], today: calendar.startOfDay(for: end), calendar: calendar)
     }
 
     private func loadInsights(start: Date, end: Date, dates: [Date], today: Date,

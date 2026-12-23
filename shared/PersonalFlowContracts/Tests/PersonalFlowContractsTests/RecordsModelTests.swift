@@ -1,0 +1,307 @@
+import Foundation
+import Testing
+@testable import PersonalFlowContracts
+
+@MainActor
+@Suite("Records model")
+struct RecordsModelTests {
+    @MainActor
+    private final class Actions: RecordActions {
+        var playingHistoryID: String?
+        var retried: [String] = []
+        var failure: String?
+        var copied: String?
+        func togglePlayback(for item: HistoryItem) -> String? {
+            playingHistoryID = playingHistoryID == item.id ? nil : item.id
+            return nil
+        }
+        func retryRecording(id: String) async -> String? { retried.append(id); return failure }
+        func copyText(_ text: String) { copied = text }
+    }
+
+    /// Autosave and Undo never run out unless a test asks for it, so a slow machine cannot change a result.
+    private func withModel(pageSize: Int = 250, autosave: Duration = .seconds(600), undo: Duration = .seconds(600),
+                           _ body: (RecordsModel, FlowDatabase, Actions) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-records-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        let vault = KeychainVault(backend: FlakyKeychain(CloudConfig()), accessGroup: nil)
+        let coordinator = DictationCoordinator(database: database, vault: vault, transport: ScriptedTransport { _ in
+            throw URLError(.notConnectedToInternet)
+        })
+        let model = RecordsModel(coordinator: coordinator, archive: MeetingArchive(directory: root, profileID: UUID()),
+                                 pageSize: pageSize, autosaveDelay: autosave, undoTime: undo)
+        let actions = Actions()
+        model.actions = actions
+        try await body(model, database, actions)
+    }
+
+    private func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<2000 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition())
+    }
+
+    private func add(_ database: FlowDatabase, _ id: String, _ text: String = "Words", audio: String? = nil, ago: Double = 0,
+                     state: FlowRequestState = .delivered) throws {
+        try database.upsertHistory(HistoryItem(id: id, source: .iPhoneKeyboard, state: state, rawText: text, deliveredText: text,
+                                               audioRelPath: audio, createdAt: Date().addingTimeInterval(-ago)))
+    }
+
+    @Test func oneSearchCoversNotesDictationsAndMeetings() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d", "The porch needs paint")
+            try add(database, "x", "Something else")
+            try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "Two lamps, no paint"))
+            let segment = MeetingSegment(start: 0, end: 5, text: "Hello")
+            let passage = MeetingSegment(start: 60, end: 65, text: "Paint the porch after the rain")
+            let meeting = MeetingRecord(title: "Repairs", segments: [segment, passage])
+            try await model.archive.save(meeting)
+            model.reload()
+            await model.reloadMeetings()
+            #expect(model.rows.count == 4)
+
+            model.query = " paint porch "
+            try await until { !model.isSearching && model.rows.count == 3 }
+            #expect(Set(model.rows.map(\.id)) == [.dictation("d"), .note("n"), .meeting(meeting.id)])
+            model.filter = .meetings
+            #expect(model.rows.map(\.id) == [.meeting(meeting.id)])
+            model.open(.meeting(meeting.id))
+            #expect(model.startPassage(of: meeting.id) == passage.id, "Opens where the words were said")
+
+            // A sync while searching keeps the search.
+            model.reload()
+            try await until { !model.isSearching }
+            #expect(model.rows.map(\.id) == [.meeting(meeting.id)])
+            model.query = ""
+            model.filter = .all
+            #expect(model.rows.count == 4)
+        }
+    }
+
+    @Test func aLongListLoadsInPagesAndStillOpensAnOldItem() async throws {
+        try await withModel(pageSize: 10) { model, database, _ in
+            for index in 0..<25 { try add(database, "h\(index)", ago: Double(index) * 60) }
+            model.reload()
+            #expect(model.rows.count == 10 && model.hasMore)
+            model.open(.dictation("h24"))
+            #expect(model.opened?.id == .dictation("h24"))
+            model.loadMore()
+            model.loadMore()
+            #expect(model.rows.count == 25 && !model.hasMore)
+        }
+    }
+
+    @Test func undoBringsBackADictationWithItsRecording() async throws {
+        try await withModel { model, database, actions in
+            let audio = database.recordingsDirectory.appendingPathComponent("a.wav")
+            try testWAV(seconds: 1).write(to: audio)
+            try add(database, "a", audio: "a.wav")
+            model.reload()
+            model.open(.dictation("a"))
+            let record = try #require(model.opened)
+            actions.playingHistoryID = "a"
+            model.delete(record)
+            #expect(model.rows.isEmpty && model.recent.isEmpty && model.selection == nil)
+            #expect(actions.playingHistoryID == nil)
+            model.reload()
+            #expect(model.rows.isEmpty, "Hidden while Undo is offered, also after a sync")
+            model.undoDelete()
+            #expect(model.rows.map(\.id) == [.dictation("a")])
+            #expect(database.historyItem(id: "a")?.deletedAt == nil && FileManager.default.fileExists(atPath: audio.path))
+
+            model.delete(record)
+            model.saveEverything() // The app leaves the screen.
+            #expect(model.pendingDelete == nil && model.rows.isEmpty)
+            #expect(database.listHistory().isEmpty && !FileManager.default.fileExists(atPath: audio.path))
+        }
+    }
+
+    @Test func aDeleteFinishesByItselfAndASecondOneFinishesTheFirst() async throws {
+        try await withModel(undo: .milliseconds(30)) { model, database, _ in
+            try database.upsertNote(QuickNote(id: "a", title: "A", body: "One"))
+            try database.upsertNote(QuickNote(id: "b", title: "B", body: "Two"))
+            model.reload()
+            let (first, second) = (model.rows[0], model.rows[1])
+            model.delete(first)
+            model.delete(second)
+            #expect(database.listNotes().count == 1)
+            try await until { model.pendingDelete == nil }
+            #expect(database.listNotes().isEmpty)
+        }
+    }
+
+    @Test func deletingANoteKeepsItsRecordingUnderDictations() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "v", "Two lamps", audio: "v.wav", state: .savedToNotes)
+            try database.upsertNote(QuickNote(id: "v", title: "Lamps", body: "Two lamps"))
+            model.reload()
+            model.open(.note("v"))
+            #expect(model.openedRecording?.id == "v")
+            model.delete(try #require(model.opened))
+            model.commitDelete()
+            #expect(model.rows.isEmpty)
+            model.filter = .dictations
+            #expect(model.rows.map(\.id) == [.dictation("v")])
+        }
+    }
+
+    @Test func aNoteIsSavedWhileTypingAndWhenLeavingIt() async throws {
+        try await withModel(autosave: .milliseconds(30)) { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "One two"
+            model.editNote(draft)
+            try await until { database.listNotes().first?.body == "One two" }
+            #expect(model.noteDrafts.isEmpty && model.selection == .note("n"))
+        }
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.title = "Plan B"
+            model.editNote(draft)
+            #expect(database.listNotes().first?.title == "Plan")
+            model.close()
+            #expect(database.listNotes().first?.title == "Plan B")
+        }
+    }
+
+    @Test func aNewNoteIsKeptOnlyOnceItHasWords() async throws {
+        try await withModel { model, database, _ in
+            model.newNote()
+            #expect(model.opened?.title == "New note")
+            model.close()
+            #expect(database.listNotes().isEmpty && model.noteDrafts.isEmpty)
+            model.newNote()
+            guard case .note(let note)? = model.opened else { Issue.record("No new note"); return }
+            var draft = model.draft(of: note)
+            draft.edited.body = "Buy lamps"
+            model.editNote(draft)
+            model.reload() // A sync while typing.
+            #expect(model.selection == .note(note.id))
+            model.close()
+            #expect(database.listNotes().map(\.body) == ["Buy lamps"])
+        }
+    }
+
+    @Test func anEditNeverOverwritesANewerVersion() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Mine"
+            model.editNote(draft)
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "From the Mac", updatedAt: Date().addingTimeInterval(60)))
+            #expect(model.commit(draft) == .conflict)
+            #expect(model.conflictedNoteID == "n")
+            #expect(database.listNotes().map(\.body) == ["From the Mac"])
+            model.saveAsCopy("n")
+            #expect(Set(database.listNotes().map(\.body)) == ["Mine", "From the Mac"])
+            #expect(model.conflictedNoteID == nil && model.selection != .note("n"))
+        }
+    }
+
+    @Test func leavingTheAppKeepsAConflictingEditAsACopy() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Mine"
+            model.editNote(draft)
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "Theirs", updatedAt: Date().addingTimeInterval(60)))
+            model.saveEverything()
+            #expect(Set(database.listNotes().map(\.body)) == ["Mine", "Theirs"])
+            #expect(model.noteDrafts.isEmpty)
+        }
+    }
+
+    @Test func pinningKeepsWordsStillBeingTyped() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            let note = model.notes[0]
+            var draft = model.draft(of: note)
+            draft.edited.body = "One two"
+            model.editNote(draft)
+            model.togglePin(note)
+            #expect(database.listNotes().first?.pinned == true)
+            #expect(model.draft(of: model.notes[0]).edited.body == "One two")
+            model.saveEverything()
+            #expect(database.listNotes().map(\.body) == ["One two"] && database.listNotes()[0].pinned)
+        }
+    }
+
+    @Test func editedWordsWaitUntilTheyAreSavedAsANote() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d", "Hello there")
+            model.reload()
+            model.open(.dictation("d"))
+            let item = model.history[0]
+            model.edit(item, "Hello you")
+            model.close()
+            #expect(model.text(of: item) == "Hello you")
+            #expect(database.historyItem(id: "d")?.deliveredText == "Hello there")
+            model.saveAsNote(item)
+            #expect(database.listNotes().map(\.body) == ["Hello you"])
+            #expect(model.selection == .note(database.listNotes()[0].id) && !model.isEdited(item))
+        }
+    }
+
+    @Test func attentionListsWhatWaitsHoweverOldAndRetryReportsWhy() async throws {
+        try await withModel(pageSize: 5) { model, database, actions in
+            for index in 0..<8 { try add(database, "h\(index)", ago: Double(index)) }
+            try add(database, "old", "", audio: "old.wav", ago: 9000, state: .failedRetryable)
+            model.reload()
+            #expect(model.attention.map(\.id) == ["old"] && model.recent.count == 5)
+            model.showAttention()
+            #expect(model.selection == .dictation("old"), "The only one opens at once")
+            actions.failure = "Still offline."
+            await model.retry(model.attention[0])
+            #expect(actions.retried == ["old"] && model.outcome?.text == "Still offline." && model.retryingIDs.isEmpty)
+
+            try add(database, "older", "", audio: "older.wav", ago: 9900, state: .insertionUncertain)
+            model.reload()
+            model.showAttention()
+            #expect(model.rows.map(\.id) == [.dictation("old"), .dictation("older")] && model.selection == nil)
+            model.filter = .notes
+            #expect(!model.showsAttention && model.rows.isEmpty)
+        }
+    }
+
+    @Test func aMeetingStillBeingRecordedCannotBeDeleted() async throws {
+        try await withModel { model, _, _ in
+            let meeting = MeetingRecord(title: "Club")
+            try await model.archive.save(meeting)
+            await model.reloadMeetings()
+            model.delete(.meeting(model.meetings[0]))
+            #expect(model.pendingDelete == nil && model.rows.count == 1)
+            model.beforeMeetingDelete = { _ in throw CocoaError(.userCancelled) }
+            await #expect(throws: CocoaError.self) { try await model.deleteMeeting(meeting.id) }
+            #expect(model.meetings.count == 1)
+            model.beforeMeetingDelete = { _ in }
+            model.open(.meeting(meeting.id))
+            try await model.deleteMeeting(meeting.id)
+            #expect(model.rows.isEmpty && model.selection == nil)
+        }
+    }
+
+    @Test func aLinkShowsOneKindFromTheTop() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d")
+            model.reload()
+            model.query = "nothing"
+            model.open(.dictation("d"))
+            model.show(.meetings)
+            #expect(model.query.isEmpty && model.filter == .meetings && model.page == nil && model.rows.isEmpty)
+            model.ask()
+            #expect(model.page == .ask)
+            model.open(.dictation("d"))
+            #expect(!model.asking)
+        }
+    }
+}

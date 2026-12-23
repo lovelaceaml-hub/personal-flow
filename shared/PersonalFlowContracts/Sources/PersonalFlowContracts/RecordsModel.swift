@@ -1,0 +1,608 @@
+import Foundation
+import Observation
+
+/// What each app does in its own way for a record.
+@MainActor
+public protocol RecordActions: AnyObject {
+    var playingHistoryID: String? { get }
+    /// Plays or stops a saved recording. Returns the reason when it cannot play.
+    func togglePlayback(for item: HistoryItem) -> String?
+    /// Returns the reason when the recording still could not be transcribed.
+    func retryRecording(id: String) async -> String?
+    func copyText(_ text: String)
+}
+
+/// A Quick Note while it is being edited.
+public struct NoteDraft: Equatable, Sendable {
+    public let original: QuickNote
+    public var edited: QuickNote
+    /// Not in the database yet. It is saved once it has words.
+    public var isNew = false
+
+    var isChanged: Bool { isNew || edited != original }
+    var isBlank: Bool { (edited.title + edited.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// Records on one device: the list, its search and filter, the open item and everything not saved yet.
+/// Views come and go when a phone folds or a window closes. Nothing the person typed lives in them.
+@MainActor
+@Observable
+public final class RecordsModel {
+    // MARK: List
+
+    public var filter: RecordFilter = .all {
+        didSet {
+            guard filter != oldValue else { return }
+            showsAttention = false
+            rebuild()
+        }
+    }
+    public var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            if !query.isEmpty { showsAttention = false }
+            search(after: .milliseconds(200))
+        }
+    }
+    public private(set) var rows: [FlowRecord] = []
+    public private(set) var history: [HistoryItem] = []
+    public private(set) var notes: [QuickNote] = []
+    public private(set) var meetings: [MeetingListing] = []
+    /// Kept whole for search and Ask.
+    public private(set) var meetingRecords: [MeetingRecord] = []
+    public private(set) var meetingsLoaded = false
+    public private(set) var meetingsProblem: String?
+    /// Older dictations are still in the database.
+    public private(set) var hasMore = false
+    public private(set) var isSearching = false
+    /// Recordings that wait for the person, however old.
+    public private(set) var attention: [HistoryItem] = []
+    /// Lists only those, until the person asks for everything again.
+    public private(set) var showsAttention = false
+    /// The newest items for Home, without those it already lists as needing attention.
+    public private(set) var recent: [FlowRecord] = []
+    /// Changes whenever history is read again.
+    public private(set) var historyRevision = 0
+
+    // MARK: Open item
+
+    public var selection: FlowRecord.ID? {
+        didSet {
+            guard selection != oldValue else { return }
+            asking = false
+            if let oldValue { leave(oldValue) }
+            refreshOpened()
+        }
+    }
+    public private(set) var opened: FlowRecord?
+    /// The recording a voice note came from, for Play and Original.
+    public private(set) var openedRecording: HistoryItem?
+    /// Records whose original words are on screen instead of the polished ones.
+    public var showingOriginal: Set<FlowRecord.ID> = []
+    /// Ask about meetings is on screen in place of an item.
+    public private(set) var asking = false
+    public var question = MeetingQuestion()
+
+    /// What the page beside or over the list shows.
+    public enum Page: Equatable, Sendable { case ask, record(FlowRecord) }
+
+    public var page: Page? { asking ? .ask : opened.map(Page.record) }
+
+    // MARK: Not saved yet
+
+    public private(set) var noteDrafts: [String: NoteDraft] = [:]
+    /// A note whose saved version changed underneath the one being edited.
+    public var conflictedNoteID: String?
+    /// Edited words of a dictation. The dictation itself never changes.
+    public private(set) var textDrafts: [String: String] = [:]
+    public var instruction = ""
+    public var teaching: Teaching?
+    /// AI summaries cost money, so one is kept while the app runs.
+    public var summaries: [UUID: MeetingSummary] = [:]
+    public private(set) var pendingDelete: FlowRecord?
+
+    public private(set) var retryingIDs: Set<String> = []
+    public private(set) var rewritingID: String?
+    /// The outcome of the last action, shown with its record.
+    public private(set) var outcome: Outcome?
+    /// Something that could not be saved or removed.
+    public var problem: String?
+
+    #if os(iOS)
+    /// Where the person was typing, so the same place has the cursor after the phone folds.
+    public var typing: Typing?
+
+    public struct Typing: Equatable, Sendable {
+        public enum Field: Hashable, Sendable { case title, body }
+        public var record: FlowRecord.ID
+        public var field: Field
+        public var caret: Range<Int>?
+    }
+    #endif
+
+    public struct Outcome: Equatable, Sendable {
+        public let recordID: FlowRecord.ID
+        public let text: String
+        public let isProblem: Bool
+    }
+
+    public struct Teaching: Equatable, Sendable {
+        public let itemID: String
+        public var heard = ""
+        public var correct = ""
+
+        public init(itemID: String) { self.itemID = itemID }
+
+        var canSave: Bool { ![heard, correct].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    }
+
+    public struct MeetingQuestion: Equatable, Sendable {
+        public var text = ""
+        public var answer: MeetingAnswer?
+        public var isAsking = false
+        public init() {}
+    }
+
+    // MARK: Collaborators
+
+    public let database: FlowDatabase
+    public let archive: MeetingArchive
+    @ObservationIgnored public weak var actions: (any RecordActions)?
+    /// A meeting still being recorded or recovered cannot be deleted. Throws to refuse.
+    @ObservationIgnored public var beforeMeetingDelete: @MainActor (UUID) async throws -> Void = { _ in }
+    /// Runs after a change is written, for example to sync it.
+    @ObservationIgnored public var onChange: () -> Void = {}
+
+    private let coordinator: DictationCoordinator
+    private let pageSize: Int
+    private let autosaveDelay: Duration
+    private let undoTime: Duration
+    private var limit: Int
+    private var found: Found?
+    private var meetingHits: [UUID: UUID] = [:]
+    private var searching: Task<Void, Never>?
+    private var draftSaves: [String: Task<Void, Never>] = [:]
+    private var deletion: Task<Void, Never>?
+
+    private struct Found {
+        var query: String
+        var history: [HistoryItem]
+        var hits: [UUID: UUID]
+    }
+
+    public init(coordinator: DictationCoordinator, archive: MeetingArchive, pageSize: Int = 250,
+                autosaveDelay: Duration = .seconds(1.2), undoTime: Duration = .seconds(8)) {
+        self.coordinator = coordinator
+        self.database = coordinator.database
+        self.archive = archive
+        self.pageSize = pageSize
+        self.autosaveDelay = autosaveDelay
+        self.undoTime = undoTime
+        limit = pageSize
+    }
+
+    // MARK: - Loading
+
+    public func reload() {
+        history = database.listHistory(limit: limit)
+        hasMore = history.count == limit
+        notes = database.listNotes()
+        attention = database.historyNeedingAttention()
+        if attention.isEmpty { showsAttention = false }
+        historyRevision += 1
+        if found == nil { rebuild() } else { search(after: .zero) }
+        refreshOpened()
+    }
+
+    /// Reads the next older dictations. Called when the end of the list is near.
+    public func loadMore() {
+        guard hasMore, query.isEmpty else { return }
+        limit += pageSize
+        reload()
+    }
+
+    public func reloadMeetings() async {
+        do {
+            let records = try await archive.records()
+            if records != meetingRecords || !meetingsLoaded {
+                let listings = await Task.detached { records.map(MeetingListing.init) }.value
+                meetingRecords = records
+                meetings = listings
+            }
+            meetingsProblem = nil
+        } catch { meetingsProblem = error.localizedDescription }
+        meetingsLoaded = true
+        if found == nil { rebuild() } else { search(after: .zero) }
+        refreshOpened()
+    }
+
+    private func search(after pause: Duration) {
+        searching?.cancel()
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            found = nil
+            isSearching = false
+            rebuild()
+            return
+        }
+        isSearching = true
+        let database = database
+        let records = meetingRecords
+        searching = Task { [weak self] in
+            // Wait for a pause in typing.
+            if pause > .zero { do { try await Task.sleep(for: pause) } catch { return } }
+            let result = await Task.detached {
+                Found(query: text, history: database.searchHistory(text), hits: Self.hits(text, in: records))
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            found = result
+            isSearching = false
+            rebuild()
+        }
+    }
+
+    /// Meetings with every word of the query, and the first passage that has one of them.
+    nonisolated static func hits(_ query: String, in records: [MeetingRecord]) -> [UUID: UUID] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        return records.reduce(into: [:]) { hits, record in
+            let texts = record.segments.map { [$0.speaker, $0.text].compactMap(\.self).joined(separator: " ") }
+            guard words.allSatisfy({ word in
+                record.title.localizedStandardContains(word) || texts.contains { $0.localizedStandardContains(word) }
+            }) else { return }
+            let first = texts.firstIndex { text in words.contains { text.localizedStandardContains($0) } }
+            // A match in the title alone opens at the top.
+            hits[record.id] = first.map { record.segments[$0].id } ?? record.id
+        }
+    }
+
+    private func rebuild() {
+        let hidden = pendingDelete?.id
+        recent = Array(RecordList.rows(filter: .all, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
+            .lazy.filter { $0.id != hidden && !$0.needsRecovery }.prefix(5))
+        let next: [FlowRecord]
+        if showsAttention {
+            next = attention.map(FlowRecord.dictation)
+        } else if let found {
+            next = RecordList.results(filter: filter, query: found.query, notes: notes, dictations: found.history,
+                                      meetings: meetings.filter { found.hits[$0.id] != nil })
+        } else {
+            next = RecordList.rows(filter: filter, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
+        }
+        let visible = hidden == nil ? next : next.filter { $0.id != hidden }
+        if visible != rows { rows = visible }
+    }
+
+    // MARK: - Opening
+
+    public func open(_ id: FlowRecord.ID) {
+        if case .meeting(let meeting) = id { meetingHits = found?.hits[meeting].map { [meeting: $0] } ?? [:] }
+        selection = id
+    }
+
+    /// Opens a meeting at one passage.
+    public func open(meeting: UUID, at segment: UUID) {
+        selection = .meeting(meeting)
+        meetingHits = [meeting: segment]
+    }
+
+    public func startPassage(of meeting: UUID) -> UUID? { meetingHits[meeting] }
+
+    public func ask() {
+        selection = nil
+        asking = true
+    }
+
+    public func close() {
+        selection = nil
+        asking = false
+    }
+
+    /// Shows one kind of record from the top, for a link or a shortcut.
+    public func show(_ filter: RecordFilter) {
+        query = ""
+        self.filter = filter
+        showsAttention = false
+        rebuild()
+        close()
+    }
+
+    /// Lists the recordings that wait, or opens the only one.
+    public func showAttention() {
+        show(.all)
+        guard !attention.isEmpty else { return }
+        if attention.count == 1 { return open(.dictation(attention[0].id)) }
+        showsAttention = true
+        rebuild()
+    }
+
+    public func showEverything() {
+        showsAttention = false
+        rebuild()
+    }
+
+    private func refreshOpened() {
+        let next: FlowRecord? = switch selection {
+        case nil: nil
+        case .note(let id): (notes.first { $0.id == id } ?? noteDrafts[id]?.original).map(FlowRecord.note)
+        case .dictation(let id):
+            (history.first { $0.id == id } ?? database.historyItem(id: id)).flatMap { $0.deletedAt == nil ? .dictation($0) : nil }
+        case .meeting(let id): meetings.first { $0.id == id }.map(FlowRecord.meeting)
+        }
+        if next != opened { opened = next }
+        var recording: HistoryItem?
+        if case .note(let id) = selection, next != nil {
+            recording = history.first { $0.id == id } ?? database.historyItem(id: id)
+            if recording?.deletedAt != nil { recording = nil }
+        }
+        if recording != openedRecording { openedRecording = recording }
+        // It was deleted, here or on another device.
+        if selection != nil, next == nil { selection = nil }
+    }
+
+    private func leave(_ id: FlowRecord.ID) {
+        if outcome?.recordID == id { outcome = nil }
+        teaching = nil
+        instruction = ""
+        #if os(iOS)
+        typing = nil
+        #endif
+        guard case .note(let note) = id, let draft = noteDrafts[note] else { return }
+        if draft.isNew && draft.isBlank { noteDrafts[note] = nil } else { saveDraft(note) }
+    }
+
+    // MARK: - Notes
+
+    public func newNote() {
+        let note = QuickNote(title: "", body: "")
+        noteDrafts[note.id] = NoteDraft(original: note, edited: note, isNew: true)
+        selection = .note(note.id)
+        #if os(iOS)
+        typing = Typing(record: .note(note.id), field: .body)
+        #endif
+    }
+
+    public func draft(of note: QuickNote) -> NoteDraft {
+        if let draft = noteDrafts[note.id] { return draft }
+        let saved = notes.first { $0.id == note.id } ?? note
+        return NoteDraft(original: saved, edited: saved)
+    }
+
+    /// Edits save themselves shortly after the person stops typing.
+    public func editNote(_ draft: NoteDraft) {
+        let id = draft.original.id
+        noteDrafts[id] = draft.isChanged ? draft : nil
+        draftSaves[id]?.cancel()
+        draftSaves[id] = Task { [weak self, autosaveDelay] in
+            do { try await Task.sleep(for: autosaveDelay) } catch { return }
+            guard let self, conflictedNoteID != id else { return }
+            saveDraft(id)
+        }
+    }
+
+    private func saveDraft(_ id: String) {
+        draftSaves[id]?.cancel()
+        draftSaves[id] = nil
+        guard let draft = noteDrafts[id], !draft.isBlank else { return }
+        commit(draft)
+    }
+
+    public enum NoteResult: Equatable, Sendable { case saved, conflict, failed }
+
+    @discardableResult
+    func commit(_ draft: NoteDraft) -> NoteResult {
+        var note = draft.edited
+        note.updatedAt = Date()
+        do {
+            if draft.isNew {
+                try database.upsertNote(note)
+            } else if try !database.replaceNote(note, ifUnchanged: draft.original) {
+                conflictedNoteID = note.id
+                reload()
+                return .conflict
+            }
+            noteDrafts[note.id] = nil
+            reload()
+            onChange()
+            return .saved
+        } catch {
+            problem = Self.storageProblem
+            return .failed
+        }
+    }
+
+    /// Before the app leaves the screen or a window closes. An edit that conflicts with a newer version
+    /// from another device is kept as a separate note.
+    public func saveEverything() {
+        commitDelete()
+        for id in Array(noteDrafts.keys) {
+            draftSaves[id]?.cancel()
+            draftSaves[id] = nil
+            guard let draft = noteDrafts[id], !draft.isBlank, commit(draft) == .conflict else { continue }
+            saveAsCopy(id)
+        }
+    }
+
+    /// Keeps the edited words as a new note, for one that changed somewhere else.
+    public func saveAsCopy(_ id: String) {
+        guard let draft = noteDrafts[id] else { return }
+        let copy = QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned)
+        guard save(copy) else { return }
+        noteDrafts[id] = nil
+        conflictedNoteID = nil
+        if selection == .note(id) { selection = .note(copy.id) }
+    }
+
+    public func discardDraft(_ id: String) {
+        draftSaves[id]?.cancel()
+        noteDrafts[id] = nil
+        conflictedNoteID = nil
+        refreshOpened()
+    }
+
+    public func togglePin(_ note: QuickNote) {
+        guard var current = notes.first(where: { $0.id == note.id }) else { return }
+        let original = current
+        current.pinned.toggle()
+        current.updatedAt = Date()
+        do {
+            guard try database.replaceNote(current, ifUnchanged: original) else {
+                conflictedNoteID = noteDrafts[note.id] == nil ? nil : note.id
+                problem = conflictedNoteID == nil ? Self.changedElsewhere : nil
+                reload()
+                return
+            }
+            reload()
+            // An edit still being typed continues from the pinned version.
+            if let draft = noteDrafts[note.id], let saved = notes.first(where: { $0.id == note.id }) {
+                var edited = draft.edited
+                edited.pinned = saved.pinned
+                noteDrafts[note.id] = NoteDraft(original: saved, edited: edited)
+            }
+            onChange()
+        } catch { problem = Self.storageProblem }
+    }
+
+    @discardableResult
+    private func save(_ note: QuickNote) -> Bool {
+        do {
+            try database.upsertNote(note)
+            reload()
+            onChange()
+            return true
+        } catch {
+            problem = Self.storageProblem
+            return false
+        }
+    }
+
+    // MARK: - Dictations
+
+    public func text(of item: HistoryItem) -> String { textDrafts[item.id] ?? item.bestText }
+    public func isEdited(_ item: HistoryItem) -> Bool { textDrafts[item.id] != nil }
+
+    /// `nil` goes back to the words as they were.
+    public func edit(_ item: HistoryItem, _ text: String?) {
+        textDrafts[item.id] = text == item.bestText ? nil : text
+    }
+
+    public func saveAsNote(_ item: HistoryItem) {
+        let text = text(of: item).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let note = QuickNote(title: "", body: text)
+        guard save(note) else { return }
+        textDrafts[item.id] = nil
+        selection = .note(note.id)
+        outcome = Outcome(recordID: .note(note.id), text: "Saved as a note.", isProblem: false)
+    }
+
+    public func rewrite(_ item: HistoryItem, with transform: TransformSpec?, instruction: String = "") async {
+        let source = text(of: item)
+        let id = FlowRecord.ID.dictation(item.id)
+        guard rewritingID == nil, !source.isEmpty else { return }
+        rewritingID = item.id
+        outcome = nil
+        defer { rewritingID = nil }
+        do {
+            let result = try await coordinator.rewriteSelection(
+                selection: source, instruction: instruction, transform: transform,
+                source: item.source.isMac ? .macCommand : .iPhoneApp
+            )
+            // Words typed while it worked are never replaced.
+            guard text(of: item) == source else {
+                outcome = Outcome(recordID: id, text: "The text changed while it was being rewritten, so nothing was replaced.", isProblem: true)
+                return
+            }
+            edit(item, result.rewrittenText)
+            showingOriginal.remove(id)
+            outcome = Outcome(recordID: id, text: result.unchanged ? "Nothing needed changing." : "Rewritten. Check it before you copy.", isProblem: false)
+        } catch {
+            outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
+        }
+        reload()
+    }
+
+    public func retry(_ item: HistoryItem) async {
+        guard let actions, retryingIDs.insert(item.id).inserted else { return }
+        let reason = await actions.retryRecording(id: item.id)
+        retryingIDs.remove(item.id)
+        if let reason {
+            outcome = Outcome(recordID: .dictation(item.id), text: reason, isProblem: true)
+            if selection != .dictation(item.id) { problem = reason }
+        }
+        reload()
+    }
+
+    public func play(_ item: HistoryItem) { problem = actions?.togglePlayback(for: item) }
+
+    public func startTeaching(_ item: HistoryItem) {
+        open(.dictation(item.id))
+        teaching = Teaching(itemID: item.id)
+    }
+
+    public func saveTeaching() {
+        guard let teaching, teaching.canSave else { return }
+        do {
+            try database.saveLibraryWord(teaching.correct, replacing: teaching.heard)
+            self.teaching = nil
+            outcome = Outcome(recordID: .dictation(teaching.itemID), text: "Saved to your words.", isProblem: false)
+            onChange()
+        } catch { problem = Self.storageProblem }
+    }
+
+    // MARK: - Delete
+
+    /// Hides a note or dictation now and removes it a little later, so Undo brings back everything,
+    /// with its recording. Meetings ask first instead, because their transcript is only here.
+    public func delete(_ record: FlowRecord) {
+        if case .meeting = record { return }
+        commitDelete()
+        if case .dictation(let item) = record, actions?.playingHistoryID == item.id { _ = actions?.togglePlayback(for: item) }
+        pendingDelete = record
+        if selection == record.id { selection = nil }
+        rebuild()
+        deletion = Task { [weak self, undoTime] in
+            do { try await Task.sleep(for: undoTime) } catch { return }
+            self?.commitDelete()
+        }
+    }
+
+    public func undoDelete() {
+        deletion?.cancel()
+        pendingDelete = nil
+        rebuild()
+    }
+
+    public func commitDelete() {
+        deletion?.cancel()
+        guard let record = pendingDelete else { return }
+        pendingDelete = nil
+        do {
+            switch record {
+            case .note(let shown):
+                noteDrafts[shown.id] = nil
+                if let current = database.listNotes().first(where: { $0.id == shown.id }) {
+                    var note = current
+                    note.updatedAt = Date()
+                    note.deletedAt = note.updatedAt
+                    if try !database.replaceNote(note, ifUnchanged: current) { problem = Self.changedElsewhere }
+                }
+            case .dictation(let item):
+                textDrafts[item.id] = nil
+                try database.softDeleteHistory(id: item.id)
+            case .meeting: break
+            }
+            onChange()
+        } catch { problem = "It could not be deleted. Try again." }
+        reload()
+    }
+
+    public func deleteMeeting(_ id: UUID) async throws {
+        try await beforeMeetingDelete(id)
+        try await archive.delete(id)
+        summaries[id] = nil
+        await reloadMeetings()
+    }
+
+    private static let storageProblem = "Your change could not be saved. Check available storage and try again."
+    private static let changedElsewhere = "This note changed on another device. Look at it again before you change it."
+}

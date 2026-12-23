@@ -83,6 +83,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var meetingCapture: MeetingCaptureService?
 
     let coordinator: DictationCoordinator
+    let insights: InsightsModel
     let isPreview: Bool
     var onBindingsChanged: ((HotkeyBindings) -> Void)?
     var onTogglePause: ((Bool) -> Void)?
@@ -101,6 +102,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     init(coordinator: DictationCoordinator, isPreview: Bool = false) {
         self.isPreview = isPreview
         self.coordinator = coordinator
+        insights = InsightsModel(database: coordinator.database)
         super.init()
         // The menu bar starts without a window. Defer fetching the Hub collections until show().
         config = coordinator.vault.loadConfig()

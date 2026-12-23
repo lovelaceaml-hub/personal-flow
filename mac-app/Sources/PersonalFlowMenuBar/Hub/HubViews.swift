@@ -77,7 +77,7 @@ struct HubRootView: View {
                     } else {
                         ContentUnavailableView("Meetings unavailable", systemImage: "person.2.wave.2")
                     }
-                case .insights: FlowInsightsView(database: model.coordinator.database).onAppear { onSectionShown?(.insights) }
+                case .insights: FlowInsightsView(model: model.insights) { model.selectedSection = .history }.onAppear { onSectionShown?(.insights) }
                 case .settings: SettingsHubView(model: model).onAppear { onSectionShown?(.settings) }
                 }
             }
@@ -602,6 +602,7 @@ private struct LibraryHubView: View {
     @State private var showImport = false
     @State private var csvText = ""
     @State private var importError: String?
+    @State private var snippet: SnippetEntry?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -615,6 +616,8 @@ private struct LibraryHubView: View {
                 Spacer()
                 if tab == 0 {
                     Button("Import CSV") { showImport = true }
+                } else {
+                    Button("Add Snippet") { snippet = SnippetEntry(trigger: "", expansion: "") }
                 }
             }
             .padding([.top, .horizontal])
@@ -647,19 +650,26 @@ private struct LibraryHubView: View {
                     }
                 }
             } else {
-                ScrollView {
-                    PersonalLibraryView(
-                        database: model.coordinator.database,
-                        entries: model.snippets,
-                        save: model.saveSnippet,
-                        delete: model.deleteSnippet,
-                        reload: {
-                            model.snippets = model.coordinator.database.listSnippets()
-                            model.coordinator.triggerBackgroundSync()
-                        }
-                    )
-                    .padding(20)
-                }
+                PersonalLibraryView(
+                    database: model.coordinator.database,
+                    entries: model.snippets,
+                    save: model.saveSnippet,
+                    delete: model.deleteSnippet,
+                    reload: {
+                        model.snippets = model.coordinator.database.listSnippets()
+                        model.coordinator.triggerBackgroundSync()
+                    },
+                    edit: { snippet = $0 }
+                )
+            }
+        }
+        .sheet(isPresented: Binding(get: { snippet != nil }, set: { if !$0 { snippet = nil } })) {
+            if let shown = snippet {
+                SnippetEditorView(entry: Binding(get: { snippet ?? shown }, set: { if snippet != nil { snippet = $0 } }),
+                                  existing: model.snippets, save: model.saveSnippet, delete: model.deleteSnippet,
+                                  close: { snippet = nil })
+                    .formStyle(.grouped)
+                    .frame(width: 460, height: 520)
             }
         }
         .sheet(isPresented: $showImport) {

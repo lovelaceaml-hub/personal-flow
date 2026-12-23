@@ -4,24 +4,27 @@ import SwiftUI
 public struct PersonalLibraryView: View {
     private let database: FlowDatabase
     private let entries: [SnippetEntry]
+    private let selected: String?
     private let save: (SnippetEntry) -> Bool
     private let delete: (SnippetEntry) -> Void
     private let reload: () -> Void
+    private let edit: (SnippetEntry) -> Void
     @State private var query = ""
     @State private var favorites = false
-    @State private var editor: SnippetEntry?
     @State private var importing = false
-    @State private var deleting: SnippetEntry?
     @State private var typedEnabled = false
     @State private var message: String?
 
-    public init(database: FlowDatabase, entries: [SnippetEntry], save: @escaping (SnippetEntry) -> Bool,
-                delete: @escaping (SnippetEntry) -> Void, reload: @escaping () -> Void) {
+    /// `edit` opens a snippet in the caller's own page. `selected` marks the one open beside the list.
+    public init(database: FlowDatabase, entries: [SnippetEntry], selected: String? = nil, save: @escaping (SnippetEntry) -> Bool,
+                delete: @escaping (SnippetEntry) -> Void, reload: @escaping () -> Void, edit: @escaping (SnippetEntry) -> Void) {
         self.database = database
         self.entries = entries
+        self.selected = selected
         self.save = save
         self.delete = delete
         self.reload = reload
+        self.edit = edit
     }
 
     private var filtered: [SnippetEntry] {
@@ -36,159 +39,177 @@ public struct PersonalLibraryView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Personal snippets").font(.title2.bold())
-                Spacer()
-                Button("Add", systemImage: "plus") { editor = SnippetEntry(trigger: "", expansion: "") }
+        List {
+            if !entries.isEmpty {
+                HStack {
+                    TextField("Find a snippet", text: $query)
+                    Toggle("Favorites", isOn: $favorites).toggleStyle(.button).controlSize(.small)
+                }
             }
-            HStack {
-                TextField("Search snippets", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                Toggle("Favorites", isOn: $favorites).toggleStyle(.button)
+            Section {
+                if filtered.isEmpty {
+                    Text(entries.isEmpty ? "A snippet turns a short trigger into longer text." : "No matching snippets.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(filtered) { entry in
+                    HStack(spacing: 0) {
+                        Button { edit(entry) } label: { label(entry) }.buttonStyle(.plain)
+                        Button { star(entry) } label: {
+                            Image(systemName: entry.starred ? "star.fill" : "star")
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
+                    }
+                    .selectedRow(selected == entry.id)
+                    .swipeActions { Button("Delete", role: .destructive) { delete(entry) } }
+                    .contextMenu {
+                        Button("Edit") { edit(entry) }
+                        Button("Delete", role: .destructive) { delete(entry) }
+                    }
+                }
+            } footer: {
+                #if os(macOS)
+                Text("Say a trigger while you dictate. Verbatim cleanup keeps the spoken words.")
+                #endif
             }
             #if os(iOS)
-            Toggle("Typed expansion", isOn: Binding(get: { typedEnabled }, set: { value in
-                do {
-                    try database.setSettings([SnippetExpansion.typedEnabledSetting: value ? "true" : "false"])
-                    typedEnabled = value
-                } catch { message = "Could not save the typed expansion setting." }
-            }))
-            Text("Type ;trigger followed by a space to expand. One-letter triggers require the same prefix.")
-                .font(.caption).foregroundStyle(.secondary)
-            #else
-            Text("Speak a trigger during dictation. Verbatim mode keeps the spoken phrase unchanged.")
-                .font(.caption).foregroundStyle(.secondary)
+            Section {
+                Toggle("Expand while typing", isOn: Binding(get: { typedEnabled }, set: { value in
+                    do {
+                        try database.setSettings([SnippetExpansion.typedEnabledSetting: value ? "true" : "false"])
+                        typedEnabled = value
+                    } catch { message = "This setting could not be saved." }
+                }))
+            } footer: {
+                Text("Type ; and the trigger, then a space.")
+            }
             #endif
-            if filtered.isEmpty {
-                Text(query.isEmpty && !favorites ? "No snippets yet." : "No matching snippets.")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(filtered) { entry in
-                HStack(alignment: .top, spacing: 12) {
-                    Button {
-                        var copy = entry
-                        copy.starred.toggle()
-                        copy.updatedAt = Date()
-                        if !save(copy) { message = "Could not update favorite." }
-                    } label: {
-                        Image(systemName: entry.starred ? "star.fill" : "star")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
-                    Button { editor = entry } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(entry.trigger).font(.headline)
-                                if entry.quickText == true {
-                                    Text("Quick Text").font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Text(entry.sensitive == true ? "••••••••" : entry.expansion)
-                                .font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain)
-                    Button(role: .destructive) { deleting = entry } label: {
-                        Image(systemName: "trash")
-                    }.buttonStyle(.borderless).accessibilityLabel("Delete \(entry.trigger)")
-                }
-                Divider()
-            }
-            Button("Preview CSV import") { importing = true }
+            Section { Button("Import from CSV") { importing = true } }
         }
         .onAppear { typedEnabled = database.getSettingBool(SnippetExpansion.typedEnabledSetting, default: false) }
-        .sheet(item: $editor) { entry in
-            SnippetEditor(entry: entry, existing: entries) { updated in
-                if save(updated) { editor = nil; return true }
-                message = "Could not save the snippet."
-                return false
-            }
-        }
         .sheet(isPresented: $importing) {
             SnippetImportView(database: database) { reload(); importing = false }
         }
-        .confirmationDialog("Delete this snippet?", isPresented: Binding(
-            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
-        ), titleVisibility: .visible) {
-            if let entry = deleting {
-                Button("Delete \(entry.trigger)", role: .destructive) { delete(entry); deleting = nil }
-            }
-            Button("Cancel", role: .cancel) { deleting = nil }
+        .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK", role: .cancel) {}
         }
-        .alert("Personal snippets", isPresented: Binding(
-            get: { message != nil }, set: { if !$0 { message = nil } }
-        )) { Button("OK") { message = nil } } message: { Text(message ?? "") }
+    }
+
+    private func label(_ entry: SnippetEntry) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(entry.trigger).fontWeight(.semibold)
+                if entry.quickText == true {
+                    Text("Quick Text").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Text(entry.sensitive == true ? "••••••••" : entry.expansion)
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private func star(_ entry: SnippetEntry) {
+        var copy = entry
+        copy.starred.toggle()
+        copy.updatedAt = Date()
+        if !save(copy) { message = "The favorite could not be saved." }
     }
 }
 
-private struct SnippetEditor: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var entry: SnippetEntry
-    let existing: [SnippetEntry]
-    let save: (SnippetEntry) -> Bool
+/// Edits one snippet on the caller's page. The caller owns the draft, so it survives a change of layout.
+public struct SnippetEditorView: View {
+    @Binding private var entry: SnippetEntry
+    private let existing: [SnippetEntry]
+    private let save: (SnippetEntry) -> Bool
+    private let delete: (SnippetEntry) -> Void
+    private let close: () -> Void
     @State private var reveal = false
     @State private var testing = false
+    @State private var confirmDelete = false
     @State private var error: String?
 
-    var body: some View {
-        NavigationStack {
-            Form {
+    public init(entry: Binding<SnippetEntry>, existing: [SnippetEntry], save: @escaping (SnippetEntry) -> Bool,
+                delete: @escaping (SnippetEntry) -> Void, close: @escaping () -> Void) {
+        _entry = entry
+        self.existing = existing
+        self.save = save
+        self.delete = delete
+        self.close = close
+    }
+
+    private var isSaved: Bool { existing.contains { $0.id == entry.id } }
+
+    public var body: some View {
+        Form {
+            Section {
                 TextField("Trigger", text: $entry.trigger)
-                Toggle("Sensitive content", isOn: Binding(get: { entry.sensitive == true }, set: {
-                    entry.sensitive = $0; reveal = false
-                }))
                 if entry.sensitive == true && !reveal {
-                    SecureField("Expansion", text: $entry.expansion)
+                    SecureField("Text", text: $entry.expansion)
                 } else {
-                    TextField("Expansion", text: $entry.expansion, axis: .vertical)
-                        .lineLimit(3...10)
+                    TextField("Text", text: $entry.expansion, axis: .vertical).lineLimit(3...10)
                 }
                 if entry.sensitive == true {
-                    Button(reveal ? "Hide content" : "Reveal content") { reveal.toggle() }
+                    Button(reveal ? "Hide text" : "Show text") { reveal.toggle() }
                 }
-                Toggle("Quick Text", isOn: Binding(get: { entry.quickText == true }, set: { entry.quickText = $0 }))
-                Text("Expand this trigger when typed as a standalone word followed by a space or punctuation. Use at least two letters or numbers.")
-                    .font(.caption).foregroundStyle(.secondary)
+            } footer: {
+                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
+            }
+            Section {
+                Toggle("Hide the text in lists", isOn: Binding(get: { entry.sensitive == true }, set: {
+                    entry.sensitive = $0; reveal = false
+                }))
                 Toggle("Favorite", isOn: $entry.starred)
-                Toggle("Date and time helpers", isOn: Binding(get: { entry.templatesEnabled == true },
-                                                            set: { entry.templatesEnabled = $0 }))
-                if entry.templatesEnabled == true {
-                    Text("Use {{date}}, {{time}} or {{datetime}}. Other text stays unchanged.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Button(testing ? "Hide test" : "Test expansion") { testing.toggle() }
+                Toggle("Quick Text", isOn: Binding(get: { entry.quickText == true }, set: { entry.quickText = $0 }))
+            } footer: {
+                Text("Quick Text expands the trigger when you type it as a word of its own. It needs at least two letters or numbers.")
+            }
+            Section {
+                Toggle("Fill in dates and times", isOn: Binding(get: { entry.templatesEnabled == true },
+                                                              set: { entry.templatesEnabled = $0 }))
+                Button(testing ? "Hide test" : "Test") { testing.toggle() }
                 if testing {
                     if entry.sensitive == true && !reveal {
-                        Text("Reveal content to preview this expansion.").foregroundStyle(.secondary)
+                        Text("Show the text to test it.").foregroundStyle(.secondary)
                     } else {
                         Text(SnippetExpansion.render(entry)).textSelection(.enabled)
                     }
                 }
-                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
+            } footer: {
+                if entry.templatesEnabled == true { Text("Use {{date}}, {{time}} or {{datetime}}.") }
             }
-            .navigationTitle("Edit snippet")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        var updated = entry
-                        updated.trigger = updated.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let key = SnippetCSV.normalizedTrigger(updated.trigger)
-                        guard !key.isEmpty, !updated.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                            error = "Enter a trigger and expansion."; return
-                        }
-                        guard updated.quickText != true || SnippetExpansion.isQuickTextTrigger(updated.trigger) else {
-                            error = "Quick Text needs at least two letters or numbers with no spaces or symbols."; return
-                        }
-                        guard !existing.contains(where: { $0.id != updated.id && SnippetCSV.normalizedTrigger($0.trigger) == key }) else {
-                            error = "This trigger already exists."; return
-                        }
-                        updated.updatedAt = Date()
-                        _ = save(updated)
-                    }
-                }
+            Section {
+                Button("Save", action: commit).disabled(entry.trigger.isEmpty || entry.expansion.isEmpty)
+                Button("Cancel", action: close)
+                if isSaved { Button("Delete Snippet", role: .destructive) { confirmDelete = true } }
             }
         }
+        .confirmationDialog("Delete this snippet?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete Snippet", role: .destructive) {
+                delete(entry)
+                close()
+            }
+        }
+    }
+
+    private func commit() {
+        var updated = entry
+        updated.trigger = updated.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = SnippetCSV.normalizedTrigger(updated.trigger)
+        guard !key.isEmpty, !updated.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            error = "Enter a trigger and its text."; return
+        }
+        guard updated.quickText != true || SnippetExpansion.isQuickTextTrigger(updated.trigger) else {
+            error = "Quick Text needs at least two letters or numbers with no spaces or symbols."; return
+        }
+        guard !existing.contains(where: { $0.id != updated.id && SnippetCSV.normalizedTrigger($0.trigger) == key }) else {
+            error = "This trigger already exists."; return
+        }
+        updated.updatedAt = Date()
+        if save(updated) { close() } else { error = "The snippet could not be saved. Try again." }
     }
 }
 

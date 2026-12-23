@@ -6,6 +6,8 @@ public enum FlowTheme {
     /// Flow Wave teal.
     public static let accent = FlowColor(light: Color(red: 0, green: 109 / 255, blue: 112 / 255),
                                          dark: Color(red: 98 / 255, green: 216 / 255, blue: 208 / 255))
+    /// Behind the white icon of a swipe action, in light and dark.
+    public static let swipe = accent.light
     /// Words on a filled accent.
     public static let onAccent = FlowColor(light: .white, dark: .black)
     /// Something to fix. Always beside words, never colour alone.
@@ -28,11 +30,37 @@ public struct FlowColor: ShapeStyle {
     }
 }
 
+extension EnvironmentValues {
+    /// The fill of a card. Each app sets the one that suits its page background.
+    @Entry public var flowCard = AnyShapeStyle(.background.secondary)
+}
+
 extension View {
+    /// Words, numbers or a form group on the page's card colour.
+    func flowCard(padding: CGFloat = 12) -> some View { modifier(FlowCard(padding: padding)) }
+
     public func flowTint() -> some View { modifier(FlowTint()) }
 
     /// The one main action on a screen. Its label stays readable on the light teal used in dark mode.
     public func flowProminent() -> some View { modifier(FlowProminent()) }
+}
+
+private struct FlowCard: ViewModifier {
+    /// Close to the system's own lists on each device.
+    #if os(iOS)
+    private static let radius: CGFloat = 20
+    #else
+    private static let radius: CGFloat = 10
+    #endif
+    @Environment(\.flowCard) private var fill
+    let padding: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(fill, in: RoundedRectangle(cornerRadius: Self.radius))
+    }
 }
 
 private struct FlowTint: ViewModifier {

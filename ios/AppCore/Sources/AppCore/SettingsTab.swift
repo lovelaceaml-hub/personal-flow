@@ -1,0 +1,253 @@
+#if os(iOS)
+import MicrophoneDiagnostics
+import PersonalFlowContracts
+import SwiftUI
+import UIKit
+
+/// Every setting on one page, each row with its state, so nothing has to be opened to check it.
+struct SettingsTab: View {
+    @Bindable var host: SessionHost
+    @State private var scanning = false
+    @State private var problem: String?
+    @State private var newKey = ""
+
+    var body: some View {
+        Panes(host: host, showsMain: Binding(
+            get: { host.settingsPage != nil }, set: { if !$0 { host.settingsPage = nil } }
+        )) { arrangement in
+            let open = arrangement == .single ? nil : host.settingsPage ?? .keyboard
+            List {
+                Section {
+                    Toggle(isOn: liveTranscription) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Live transcription")
+                            Text(liveStatus).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                Section {
+                    row("Keyboard", host.appGroup.isUsable ? nil : "Not connected", page: .keyboard, open: open,
+                        needsAttention: !host.appGroup.isUsable)
+                    row("Microphone", microphone, page: .microphone, open: open, needsAttention: host.microphone == .denied)
+                    row("Sync", sync, page: .sync, open: open, needsAttention: host.syncError != nil)
+                    Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", value: "Scan code") }
+                        .buttonStyle(.plain)
+                    row("Typing and swipe practice", nil, page: .practice, open: open)
+                } header: {
+                    Text("This iPhone")
+                } footer: {
+                    if let expires = host.profileExpiresAt {
+                        Text("Works until \(expires.formatted(date: .abbreviated, time: .shortened)). It renews by itself near your Mac on the same Wi-Fi.")
+                    }
+                }
+                Section {
+                    ForEach(ProviderKey.allCases) { provider in
+                        let saved = provider.isSaved(in: host.config)
+                        row(provider.rawValue, host.keysUnavailable ? nil : saved ? "Key saved" : "Add a key",
+                            page: .provider(provider), open: open)
+                    }
+                } header: {
+                    Text("Providers")
+                } footer: {
+                    if host.keysUnavailable {
+                        Text("Your saved keys can’t be read right now. Close Personal Flow and open it again.").foregroundStyle(FlowTheme.attention)
+                    }
+                }
+            }
+            .paneList()
+            .navigationTitle("Settings")
+        } main: { arrangement in
+            Lingering(value: host.settingsPage ?? (arrangement == .single ? nil : .keyboard), isOn: arrangement == .single) { page in
+                if let page {
+                    detail(page) { if arrangement == .single { host.settingsPage = nil } }
+                }
+            }
+            .paneList()
+        }
+        .onChange(of: host.settingsPage) { newKey = "" }
+        .sheet(isPresented: $scanning) {
+            QRScannerView(
+                onScanned: { code in
+                    scanning = false
+                    do { try host.applyQRCode(code) } catch {
+                        problem = "Setup couldn’t be completed. Scan a fresh setup code from your Mac."
+                    }
+                },
+                onCancel: { scanning = false }
+            )
+        }
+        .problemAlert($problem)
+    }
+
+    // MARK: State of each row
+
+    private var liveTranscription: Binding<Bool> {
+        Binding(get: { host.config.realtimeStreamingEnabled }, set: { enabled in
+            problem = host.updateConfig { $0.realtimeStreamingEnabled = enabled }
+        })
+    }
+
+    private var liveStatus: String {
+        guard host.config.realtimeStreamingEnabled else { return "Off. Words appear after you tap Done." }
+        // The same order the dictation coordinator uses.
+        if host.config.hasDeepgramKey { return "On · Deepgram" }
+        return host.config.hasASRKey ? "On · OpenAI" : "Needs a Deepgram or OpenAI key"
+    }
+
+    private var microphone: String {
+        switch host.microphone {
+        case .granted: "Allowed"
+        case .denied: "Not allowed"
+        default: "Not asked yet"
+        }
+    }
+
+    private var sync: String {
+        guard host.config.hasSyncConfig else { return "Off" }
+        if host.isSyncing { return "Syncing…" }
+        return host.syncError == nil ? FlowWords.syncAge(host.lastSyncAt) : "Did not finish"
+    }
+
+    private func row(_ title: String, _ value: String?, page: SettingsPage, open: SettingsPage?, needsAttention: Bool = false) -> some View {
+        Button { host.settingsPage = page } label: {
+            SettingsRow(title: title, value: value, needsAttention: needsAttention)
+        }
+        .buttonStyle(.plain)
+        .selectedRow(open == page)
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder private func detail(_ page: SettingsPage, done: @escaping () -> Void) -> some View {
+        switch page {
+        case .keyboard:
+            KeyboardPage().navigationTitle("Keyboard")
+        case .microphone:
+            ScrollView { MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck) }
+                .background(Color(.systemGroupedBackground))
+                .navigationTitle("Microphone")
+        case .sync:
+            SyncPage(host: host).navigationTitle("Sync")
+        case .practice:
+            SwipePracticeView()
+        case .provider(let provider):
+            ProviderPage(provider: provider, isSaved: provider.isSaved(in: host.config), key: $newKey) { value in
+                problem = host.updateConfig { $0[keyPath: provider.keyPath] = value }
+                guard problem == nil else { return }
+                newKey = ""
+                done()
+            }
+            .id(provider)
+            .navigationTitle(provider.rawValue)
+        }
+    }
+}
+
+private struct SettingsRow: View {
+    let title: String
+    let value: String?
+    var needsAttention = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Text(title).fixedSize()
+                    Spacer(minLength: 8)
+                    status.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    status
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+        }
+        .frame(minHeight: 24)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var status: some View {
+        if let value {
+            Text(value).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+        }
+    }
+}
+
+private struct SyncPage: View {
+    let host: SessionHost
+
+    var body: some View {
+        Form {
+            if host.config.hasSyncConfig {
+                Section {
+                    LabeledContent("Last synced", value: FlowWords.syncAge(host.lastSyncAt))
+                    Button(host.isSyncing ? "Syncing…" : "Sync Now") { Task { await host.syncNow() } }.disabled(host.isSyncing)
+                } footer: {
+                    if let error = host.syncError { Text(error).foregroundStyle(FlowTheme.failure) }
+                }
+            } else {
+                Text("Scan a setup code from your Mac to turn on sync.").foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct KeyboardPage: View {
+    @Environment(\.openURL) private var openURL
+    @State private var practice = ""
+
+    var body: some View {
+        Form {
+            Section("Turn it on") {
+                Text("1. In iPhone Settings, open General, Keyboard, Keyboards.")
+                Text("2. Tap Add New Keyboard and choose Personal Flow.")
+                Text("3. Tap Personal Flow and turn on Allow Full Access.")
+                Button("Open iPhone Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            }
+            Section("Try it") {
+                TextField("Hold the globe key, choose Personal Flow", text: $practice, axis: .vertical)
+                    .lineLimit(2...4)
+                    .accessibilityLabel("Keyboard practice")
+                if !practice.isEmpty { Button("Clear") { practice = "" } }
+            }
+        }
+    }
+}
+
+private struct ProviderPage: View {
+    let provider: ProviderKey
+    let isSaved: Bool
+    @Binding var key: String
+    let save: (String) -> Void
+    @State private var confirming = false
+
+    private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField(isSaved ? "New key" : "Key", text: $key)
+                    .textContentType(nil)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button("Save Key") { save(trimmed) }.disabled(trimmed.isEmpty)
+            } header: {
+                Text(provider.purpose)
+            } footer: {
+                Text("Stays in this iPhone’s Keychain. The keyboard uses it too.")
+            }
+            if isSaved {
+                Button("Remove Key", role: .destructive) { confirming = true }
+                    .confirmationDialog("Remove the \(provider.rawValue) key?", isPresented: $confirming, titleVisibility: .visible) {
+                        Button("Remove Key", role: .destructive) { save("") }
+                    }
+            }
+        }
+    }
+}
+#endif

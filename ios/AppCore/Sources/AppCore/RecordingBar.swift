@@ -8,11 +8,14 @@ enum RecordingBarState: Equatable {
     case transcribing
     case problem(String)
     case notice(String)
+    /// Something was deleted and can still come back.
+    case deleted(String)
 
-    init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?) {
+    init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?, deleted: String? = nil) {
         if isRecording { self = .recording(seconds: seconds) }
         else if isTranscribing { self = .transcribing }
         else if let problem { self = .problem(problem) }
+        else if let deleted { self = .deleted(deleted) }
         else if let notice { self = .notice(notice) }
         else { self = .hidden }
     }
@@ -30,7 +33,7 @@ struct RecordingMessages: Equatable {
         var recordingID: String?
     }
 
-    static let cancelled = "Cancelled. Kept in History."
+    static let cancelled = "Cancelled. Kept in Records."
 
     private(set) var problem: Message?
     private(set) var notice: Message?
@@ -81,7 +84,8 @@ private struct RecordingBarInset: ViewModifier {
         if let sample = RecordingBarPreview.state { return sample }
         #endif
         return RecordingBarState(isRecording: host.activity == .recording, isTranscribing: host.activity == .processing,
-                                 seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text)
+                                 seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text,
+                                 deleted: host.records.pendingDelete.map { "\($0.isTitled ? "Note" : "Dictation") deleted" })
     }
 
     func body(content: Content) -> some View {
@@ -90,10 +94,7 @@ private struct RecordingBarInset: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if state != .hidden {
                     RecordingBar(host: host, state: state)
-                        // Keeps the bar on one side of the hinge when the Duo is open on its side.
-                        .frame(maxWidth: 440)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .scenePadding(.horizontal)
+                        .padding(.horizontal, 16) // In line with the cards.
                         .padding(.vertical, 8)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
@@ -144,7 +145,7 @@ private struct RecordingBar: View {
         .accessibilityElement(children: .contain)
         .onChange(of: state, initial: true) { _, next in
             switch next {
-            case .problem(let text), .notice(let text): AccessibilityNotification.Announcement(text).post()
+            case .problem(let text), .notice(let text), .deleted(let text): AccessibilityNotification.Announcement(text).post()
             case .hidden, .recording, .transcribing: break
             }
         }
@@ -152,13 +153,13 @@ private struct RecordingBar: View {
 
     private var hasMainAction: Bool {
         switch state {
-        case .recording: true
+        case .recording, .deleted: true
         case .problem(let text): text == SessionHost.microphoneOff || retryID != nil
         case .hidden, .transcribing, .notice: false
         }
     }
 
-    private var retryID: String? { host.messages.retryID(in: host.history) }
+    private var retryID: String? { host.messages.retryID(in: host.records.history) }
 
     @ViewBuilder private var status: some View {
         switch state {
@@ -181,6 +182,8 @@ private struct RecordingBar: View {
             message(text, symbol: "exclamationmark.triangle.fill", style: FlowTheme.attention)
         case .notice(let text):
             message(text, symbol: "info.circle", style: .secondary)
+        case .deleted(let text):
+            message(text, symbol: "trash", style: .secondary)
         }
     }
 
@@ -222,6 +225,8 @@ private struct RecordingBar: View {
             }
         case .notice:
             closeButton("Dismiss") { host.dismissMessage() }
+        case .deleted:
+            fix("Undo") { host.records.undoDelete() }
         }
     }
 
