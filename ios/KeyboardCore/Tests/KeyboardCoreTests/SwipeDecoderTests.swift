@@ -27,27 +27,27 @@ struct SwipeDecoderTests {
 
     @Test func ranksCommonWordsFromBundledLexicon() {
         for word in ["hello", "swift", "keyboard", "today", "message", "quick", "love", "thank"] {
-            let result = SwipeDecoder.english.candidates(for: path(word), centers: centers)
+            let result = SwipeDecoder.english.candidates(for: path(word), centers: SwipeKeys(centers))
             #expect(result.first?.word == word, "Expected \(word), got \(result.map(\.word))")
         }
     }
 
     @Test func ranksNearbyThumbTraces() {
         for word in ["hello", "keyboard", "today", "message", "quick", "love"] {
-            let result = SwipeDecoder.english.candidates(for: path(word, offset: 0.16), centers: centers)
+            let result = SwipeDecoder.english.candidates(for: path(word, offset: 0.16), centers: SwipeKeys(centers))
             #expect(result.first?.word == word, "Expected \(word), got \(result.map(\.word))")
         }
     }
 
     @Test func choosesContractionsAndDoubleLettersFromOnePass() {
         let decoder = SwipeDecoder(words: [("can't", 6), ("better", 6)])
-        #expect(decoder.candidates(for: path("cant"), centers: centers).first?.word == "can't")
-        #expect(decoder.candidates(for: path("beter"), centers: centers).first?.word == "better")
+        #expect(decoder.candidates(for: path("cant"), centers: SwipeKeys(centers)).first?.word == "can't")
+        #expect(decoder.candidates(for: path("beter"), centers: SwipeKeys(centers)).first?.word == "better")
     }
 
     @Test func retainsPersonalSpellingWithoutCandidateDuplicates() {
         let decoder = SwipeDecoder(words: [("personalflow", 3)])
-        let result = decoder.candidates(for: path("personalflow"), centers: centers,
+        let result = decoder.candidates(for: path("personalflow"), centers: SwipeKeys(centers),
                                         personal: SwipeDecoder(personalWords: ["PersonalFlow", "Ignored phrase", "PersonalFlow"]))
         #expect(result.map(\.word) == ["PersonalFlow"])
     }
@@ -56,7 +56,7 @@ struct SwipeDecoderTests {
         let decoder = SwipeDecoder(words: [("better", 4), ("keyboard", 4), ("can\'t", 4)])
         for word in ["better", "keyboard", "cant"] {
             let trace = path(word).flatMap { [$0, $0, $0] }
-            let results = decoder.candidates(for: trace, centers: centers)
+            let results = decoder.candidates(for: trace, centers: SwipeKeys(centers))
             #expect(results.first?.word.replacingOccurrences(of: "'", with: "") == word)
             #expect(abs(results.first?.score ?? 1) < 1e-9)
         }
@@ -67,28 +67,28 @@ struct SwipeDecoderTests {
         for dx in [-1.7, -1.3, 1.3, 1.7] {
             var loose = path("morning")
             loose[loose.count - 1].x += dx
-            #expect(model.candidates(for: loose, centers: centers).first?.word == "morning")
+            #expect(model.candidates(for: loose, centers: SwipeKeys(centers)).first?.word == "morning")
         }
         var offGrid = path("morning")
         offGrid[offGrid.count - 1].x += 10
-        #expect(model.candidates(for: offGrid, centers: centers).isEmpty)
+        #expect(model.candidates(for: offGrid, centers: SwipeKeys(centers)).isEmpty)
 
         // A start just beyond the narrow endpoint radius must still reach the
         // wider recovery pass rather than returning before it runs.
         var looseStart = path("morning")
         looseStart[0].x += 1.3
-        #expect(model.candidates(for: looseStart, centers: centers).first?.word == "morning")
+        #expect(model.candidates(for: looseStart, centers: SwipeKeys(centers)).first?.word == "morning")
 
         // Recovery must still reject a path whose start is outside its radius.
         var offGridStart = path("morning")
         offGridStart[0].x += 10
-        #expect(model.candidates(for: offGridStart, centers: centers).isEmpty)
+        #expect(model.candidates(for: offGridStart, centers: SwipeKeys(centers)).isEmpty)
     }
 
     @Test func noisyLetterGridGlidesAlwaysOfferAChoiceAndKeepTheListBounded() {
         let model = SwipeDecoder.english
         for spelling in ["qxobza", "zplkhb", "mnbczp", "azplmokn", "goplkg", "oplqa", "pmlqaz"] {
-            let options = model.candidates(for: path(spelling), centers: centers)
+            let options = model.candidates(for: path(spelling), centers: SwipeKeys(centers))
             #expect((1...3).contains(options.count))
             #expect(options.allSatisfy { $0.score.isFinite })
         }
@@ -96,14 +96,14 @@ struct SwipeDecoderTests {
 
     @Test func rejectsTapAndUnrelatedGeometry() {
         let decoder = SwipeDecoder(words: [("hello", 6), ("help", 6)])
-        #expect(decoder.candidates(for: path("hh"), centers: centers).isEmpty)
-        #expect(decoder.candidates(for: path("qxobza"), centers: centers).isEmpty)
-        #expect(decoder.candidates(for: path("hello"), centers: []).isEmpty)
+        #expect(decoder.candidates(for: path("hh"), centers: SwipeKeys(centers)).isEmpty)
+        #expect(decoder.candidates(for: path("qxobza"), centers: SwipeKeys(centers)).isEmpty)
+        #expect(decoder.candidates(for: path("hello"), centers: SwipeKeys([])).isEmpty)
     }
 
     @Test func everydayPhoneWordsCanBeSwipedOffline() {
         for word in ["swiping", "emoji", "emojis", "keyboards", "dictation", "voicemail"] {
-            let candidates = SwipeDecoder.english.candidates(for: path(word), centers: centers)
+            let candidates = SwipeDecoder.english.candidates(for: path(word), centers: SwipeKeys(centers))
             #expect(candidates.first?.word == word)
         }
     }
@@ -111,7 +111,7 @@ struct SwipeDecoderTests {
     @Test func closeMatchesKeepTheBestWordAndAlternatives() throws {
         for (word, alternative) in [("hello", "help"), ("good", "god"), ("words", "woods")] {
             let offset = path(word).map { CGPoint(x: $0.x + 0.30, y: $0.y + 0.23) }
-            let matches = SwipeDecoder.english.candidates(for: offset, centers: centers)
+            let matches = SwipeDecoder.english.candidates(for: offset, centers: SwipeKeys(centers))
             let best = try #require(matches.first)
             #expect(best.word == word)
             #expect(matches.dropFirst().contains { $0.word == alternative })
@@ -120,9 +120,9 @@ struct SwipeDecoderTests {
 
     @Test func contextCanResolveTheSamePathWithoutForcingAnUnrelatedWord() {
         let model = SwipeDecoder(words: [("were", 5), ("we're", 5), ("hello", 6)])
-        let likely = model.candidates(for: path("were"), centers: centers, context: ["we're"])
+        let likely = model.candidates(for: path("were"), centers: SwipeKeys(centers), context: ["we're"])
         #expect(likely.first?.word == "we're")
-        let unrelated = model.candidates(for: path("hello"), centers: centers, context: ["were"])
+        let unrelated = model.candidates(for: path("hello"), centers: SwipeKeys(centers), context: ["were"])
         #expect(unrelated.first?.word == "hello")
     }
 
@@ -132,7 +132,7 @@ struct SwipeDecoderTests {
             .init(x: 7.838, y: -0.158), .init(x: 7.772, y: -0.134), .init(x: 7.569, y: -0.095),
             .init(x: 2.258, y: 0.839)
         ]
-        let results = SwipeDecoder.english.candidates(for: trace, centers: centers)
+        let results = SwipeDecoder.english.candidates(for: trace, centers: SwipeKeys(centers))
         #expect(results.first?.word == "wood")
         #expect(results.dropFirst().contains { $0.word == "word" })
     }
@@ -144,7 +144,7 @@ struct SwipeDecoderTests {
             .init(x: 3.16, y: 0.75), .init(x: 3.35, y: 0.84), .init(x: 3.51, y: 0.87),
             .init(x: 3.63, y: 0.84), .init(x: 3.72, y: 0.75), .init(x: 4.09, y: 0.11)
         ]
-        let result = SwipeDecoder.english.candidates(for: trace, centers: centers)
+        let result = SwipeDecoder.english.candidates(for: trace, centers: SwipeKeys(centers))
         #expect(result.first?.word == "left")
         #expect(result.dropFirst().contains { $0.word == "let" })
     }
@@ -161,7 +161,7 @@ struct SwipeDecoderTests {
                 }
             }
             thumb.append(points[points.count - 1])
-            let matches = SwipeDecoder.english.candidates(for: thumb, centers: centers)
+            let matches = SwipeDecoder.english.candidates(for: thumb, centers: SwipeKeys(centers))
             #expect(matches.contains { $0.word == word })
         }
     }

@@ -12,7 +12,12 @@ import SwiftUI
 @MainActor
 public enum WebMicSelfTest {
     public static var isRequested: Bool {
-        ProcessInfo.processInfo.arguments.contains("-pfWebMicSelfTest")
+        ProcessInfo.processInfo.arguments.contains("-pfWebMicSelfTest") || onlyDrawsLayouts
+    }
+
+    /// `-pfKeyboardLayouts` draws the keyboard arrangements to Documents and tests nothing.
+    private static var onlyDrawsLayouts: Bool {
+        ProcessInfo.processInfo.arguments.contains("-pfKeyboardLayouts")
     }
 
     // A shell-originated URL prompts for confirmation on a new simulator.
@@ -64,6 +69,12 @@ public enum WebMicSelfTest {
     public static func run(in view: UIView) async {
         var out: [String: Any] = ["started": ISO8601DateFormatter().string(from: Date())]
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if onlyDrawsLayouts {
+            guard let window = view as? UIWindow else { return }
+            let names = await KeyboardLayoutPreview.render(in: window, to: docs)
+            try? JSONSerialization.data(withJSONObject: names).write(to: docs.appendingPathComponent("layouts.json"))
+            return
+        }
         defer {
             if let data = try? JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: docs.appendingPathComponent("webmic-selftest.json"), options: .atomic)

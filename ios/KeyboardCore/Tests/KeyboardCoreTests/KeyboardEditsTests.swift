@@ -30,7 +30,7 @@ struct KeyboardEditsTests {
         let centers = (0..<26).map { CGPoint(x: Double($0), y: 0) }
         let path = [CGPoint(x: 0.1, y: 0), CGPoint(x: 1.1, y: 0)]
         func evidence(_ score: Double, _ next: Double, _ recovery: Bool = false, _ boost: Bool = false) -> SwipeEvidence? {
-            SwipeEvidence(path: path, centers: centers, layout: .portrait, candidates: [
+            SwipeEvidence(path: path, centers: SwipeKeys(centers), layout: .portrait, candidates: [
                 .init(word: "ab", score: score, usedRecovery: recovery, usedWordBoost: boost),
                 .init(word: "abb", score: next)
             ], inserted: "Ab", passive: true)

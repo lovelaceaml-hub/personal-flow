@@ -1,0 +1,149 @@
+#if DEBUG && os(iOS)
+import PersonalFlowContracts
+import SwiftUI
+import UIKit
+
+/// Renders the real keyboard at chosen sizes and arrangements, for review.
+/// Debug builds only. Synthetic text, no microphone, no provider and nothing saved but the images.
+@MainActor
+public enum KeyboardLayoutPreview {
+    private struct Shot {
+        let name: String
+        let width: CGFloat
+        var split = false
+        var opensSideways = false
+        var text = ""
+        var actions = [KeyboardDictation.TestAction]()
+        var phase: KeyboardDictation.Phase?
+        var globe = false
+        var dark = false
+    }
+
+    /// The iPhone Duo's open screen is 951 by 669 points on its side and 669 by 951 upright.
+    /// On its side iOS gives the keyboard the middle 800 points, and draws its own background around them.
+    private static var shots: [Shot] {
+        let draft = "See you at the "
+        func open(_ name: String, split: Bool, text: String = "", actions: [KeyboardDictation.TestAction] = [],
+                  phase: KeyboardDictation.Phase? = nil, globe: Bool = false, dark: Bool = false) -> Shot {
+            Shot(name: name, width: 800, split: split, opensSideways: true, text: text, actions: actions,
+                 phase: phase, globe: globe, dark: dark)
+        }
+        let review = KeyboardDictation.Phase.ready(.init(text: "See you at the lake on Saturday.",
+                                                         rawText: "see you at the lake on saturday", mayAutoInsert: false))
+        var result = [
+            open("split-light", split: true, text: draft),
+            open("split-dark", split: true, text: draft, dark: true),
+            open("full-light", split: false, text: draft),
+            open("full-dark", split: false, text: draft, dark: true),
+            open("split-numbers", split: true, text: draft, actions: [.numbers]),
+            open("split-symbols-globe", split: true, actions: [.symbols], globe: true),
+            open("full-numbers", split: false, actions: [.numbers]),
+            open("split-more", split: true, text: draft, actions: [.openMore]),
+            open("full-more-dark", split: false, text: draft, actions: [.openMore], dark: true),
+            open("split-recording", split: true, phase: .recording),
+            open("split-review", split: true, phase: review),
+            open("split-failed", split: true, text: draft, phase: .failed(DictationFailure(.service, "Could not reach the speech service"))),
+            open("split-emoji", split: true, actions: [.openEmoji]),
+            open("split-emoji-search", split: true, actions: [.openEmoji, .searchEmoji]),
+            open("split-settings", split: true, actions: [.showSettings]),
+            open("split-settings-dark", split: true, actions: [.showSettings, .showPrivacy], dark: true),
+            open("split-format", split: true, text: "Bring water. Pack lunch. Call Sam.", actions: [.openFormat]),
+            open("split-edit", split: true, text: String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside.",
+                 actions: [.quickClean]),
+            Shot(name: "upright-light", width: 669, split: true, text: draft),
+            Shot(name: "upright-dark", width: 669, split: true, text: draft, dark: true)
+        ]
+        // The ordinary phone sizes, for comparing one revision with another.
+        for width in [320, 390, 440, 466, 678] as [CGFloat] {
+            result.append(Shot(name: "phone-\(Int(width))", width: width, text: draft))
+            result.append(Shot(name: "phone-\(Int(width))-dark-symbols", width: width, actions: [.symbols], dark: true))
+            result.append(Shot(name: "phone-\(Int(width))-emoji", width: width, actions: [.openEmoji]))
+        }
+        return result
+    }
+
+    public static func render(in window: UIWindow, to directory: URL) async -> [String] {
+        guard let parent = window.rootViewController else { return [] }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        guard let database = try? FlowDatabase(rootDirectory: root) else { return [] }
+        let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: CloudConfig(openAIKey: "fixture")),
+                                               transport: NoNetwork())
+        let saved = UserDefaults.standard.object(forKey: KeyboardArrangement.splitKey)
+        defer { UserDefaults.standard.set(saved, forKey: KeyboardArrangement.splitKey) }
+        var written = [String]()
+        for shot in shots {
+            UserDefaults.standard.set(shot.split, forKey: KeyboardArrangement.splitKey)
+            let target = Field(text: shot.text, globe: shot.globe)
+            let input = KeyboardDictation(testing: coordinator, target: target)
+            let posture = KeyboardPosture()
+            if shot.opensSideways {
+                posture.update(keyboardWidth: shot.width, screen: CGSize(width: 951, height: 669), isPhone: true)
+            } else if shot.width == 669 {
+                posture.update(keyboardWidth: shot.width, screen: CGSize(width: 669, height: 951), isPhone: true)
+            }
+            let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target, posture: posture))
+            host.overrideUserInterfaceStyle = shot.dark ? .dark : .light
+            host.safeAreaRegions = []
+            parent.addChild(host)
+            let full = posture.openWidth ?? shot.width
+            let height = KeyboardRootView.preferredHeight(for: shot.width, posture: posture)
+            let canvas = UIView(frame: CGRect(x: 0, y: 0, width: full, height: height))
+            canvas.backgroundColor = UIColor(KeyboardPalette.tray(shot.dark ? .dark : .light))
+            host.view.backgroundColor = .clear
+            host.view.frame = CGRect(x: (full - shot.width) / 2, y: 0, width: shot.width, height: height)
+            canvas.addSubview(host.view)
+            parent.view.addSubview(canvas)
+            host.didMove(toParent: parent)
+            try? await Task.sleep(for: .milliseconds(400))
+            for action in shot.actions {
+                input.testAction = action
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            if let phase = shot.phase {
+                input.preview(phase, seconds: 7, caption: "See you at the lake")
+                try? await Task.sleep(for: .milliseconds(1200))
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            let image = UIGraphicsImageRenderer(bounds: canvas.bounds, format: format).image { _ in
+                canvas.drawHierarchy(in: canvas.bounds, afterScreenUpdates: true)
+            }
+            if let data = image.pngData(),
+               (try? data.write(to: directory.appendingPathComponent(shot.name + ".png"), options: .atomic)) != nil {
+                written.append(shot.name)
+            }
+            host.willMove(toParent: nil)
+            canvas.removeFromSuperview()
+            host.removeFromParent()
+        }
+        return written
+    }
+
+    private struct NoNetwork: CloudHTTPTransport {
+        func send(_ request: URLRequest) async throws -> HTTPResponse { throw URLError(.notConnectedToInternet) }
+    }
+
+    @MainActor
+    private final class Field: KeyboardTextTarget {
+        private var text: String
+        init(text: String, globe: Bool) { self.text = text; needsGlobeKey = globe }
+        let documentID: UUID? = UUID()
+        private(set) var documentRevision = 0
+        let needsGlobeKey: Bool
+        let allowsSwipeTyping = true
+        let allowsSpellingCorrections = true
+        let autocapitalization = TypingBehavior.Autocapitalization.sentences
+        let returnKeyLabel = "return"
+        let canInsert = true
+        let hasSelection = false
+        var textBeforeCursor: String? { text }
+        var textAfterCursor: String? { "" }
+        func insertText(_ added: String) { text += added; documentRevision += 1 }
+        func deleteBackward() { text = String(text.dropLast()); documentRevision += 1 }
+        func moveCursor(by offset: Int) {}
+        func advanceToNextInputMode() {}
+        func playClick() {}
+    }
+}
+#endif

@@ -7,6 +7,7 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
     enum Layout: String, Codable, CaseIterable, Sendable {
         case portrait
         case landscape
+        case split
     }
 
     struct Anchor: Equatable, Sendable {
@@ -85,12 +86,13 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
 
     private var portrait = LayoutProfile()
     private var landscape = LayoutProfile()
+    /// Optional because calibration saved before the split keyboard has no entry for it.
+    private var split: LayoutProfile?
 
     /// Extract ordered key residuals and collapse repeated letters to one
     /// observation per key for this gesture.
-    static func anchors(path: [CGPoint], word: String, centers: [CGPoint]) -> [Anchor]? {
-        guard centers.count == 26,
-              centers.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
+    static func anchors(path: [CGPoint], word: String, centers: SwipeKeys) -> [Anchor]? {
+        guard centers.isComplete,
               let keys = keySequence(for: word),
               path.count >= 2, path.allSatisfy({ $0.x.isFinite && $0.y.isFinite }),
               let total = pathLength(keys: keys, centers: centers), total.isFinite, total > 0 else { return nil }
@@ -107,7 +109,7 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
         var byKey: [Int: (x: Double, y: Double, count: Int)] = [:]
         for index in keys.indices {
             if index > 0 {
-                cumulative += distance(centers[Int(keys[index - 1])], centers[Int(keys[index])])
+                cumulative += distance(centers.center(keys, index - 1), centers.center(keys, index))
             }
             let fraction = cumulative / total
             let position = min(length, max(0, fraction * length))
@@ -117,7 +119,7 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
             let blend = span > 0 ? CGFloat((position - offsets[segment - 1]) / span) : 1
             let observed = CGPoint(x: a.x + (b.x - a.x) * blend, y: a.y + (b.y - a.y) * blend)
             let key = Int(keys[index])
-            let center = centers[key]
+            let center = centers.center(keys, index)
             let dx = Double(observed.x - center.x)
             let dy = Double(observed.y - center.y)
             let residual = hypot(dx, dy)
@@ -156,6 +158,11 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
             return Self.add(anchors, weight: weight, to: &portrait)
         case .landscape:
             return Self.add(anchors, weight: weight, to: &landscape)
+        case .split:
+            var learned = profile(for: .split)
+            guard Self.add(anchors, weight: weight, to: &learned) else { return false }
+            split = learned
+            return true
         }
     }
 
@@ -181,15 +188,17 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
     mutating func clear(from defaults: UserDefaults = .standard) {
         portrait = LayoutProfile()
         landscape = LayoutProfile()
+        split = nil
         defaults.removeObject(forKey: Self.defaultsKey)
     }
 
-    private var isValid: Bool { portrait.isValid && landscape.isValid }
+    private var isValid: Bool { portrait.isValid && landscape.isValid && split?.isValid != false }
 
     private func profile(for layout: Layout) -> LayoutProfile {
         switch layout {
         case .portrait: portrait
         case .landscape: landscape
+        case .split: split ?? LayoutProfile()
         }
     }
 
@@ -208,10 +217,10 @@ struct SwipeCalibration: Codable, Equatable, Sendable {
         return bytes.map { $0 - 97 }
     }
 
-    private static func pathLength(keys: [UInt8], centers: [CGPoint]) -> Double? {
+    private static func pathLength(keys: [UInt8], centers: SwipeKeys) -> Double? {
         guard keys.count > 1 else { return nil }
-        return zip(keys, keys.dropFirst()).reduce(0.0) { sum, pair in
-            sum + distance(centers[Int(pair.0)], centers[Int(pair.1)])
+        return keys.indices.dropFirst().reduce(0.0) { sum, index in
+            sum + distance(centers.center(keys, index - 1), centers.center(keys, index))
         }
     }
 

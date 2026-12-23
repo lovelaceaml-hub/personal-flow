@@ -28,19 +28,19 @@ struct SwipeCalibrationTests {
     private func learn(_ calibration: inout SwipeCalibration, word: String = "hello",
                        dx: CGFloat = 0.08, dy: CGFloat = -0.04,
                        layout: SwipeCalibration.Layout = .portrait, weight: Int = 4) -> Bool {
-        let evidence = SwipeEvidence(path: path(word, dx: dx, dy: dy), centers: centers, layout: layout,
+        let evidence = SwipeEvidence(path: path(word, dx: dx, dy: dy), centers: SwipeKeys(centers), layout: layout,
                                      candidates: [.init(word: word, score: 0.2)], inserted: word, passive: true)
         return evidence?.apply(to: &calibration, correction: weight == 4 ? word : nil) == true
     }
 
     @Test func anchorsAreOrderedNumericAndRejectInvalidInputs() throws {
         let anchors = try #require(SwipeCalibration.anchors(path: path("hello", dx: 0.1, dy: -0.05),
-                                                            word: "hello", centers: centers))
+                                                            word: "hello", centers: SwipeKeys(centers)))
         #expect(anchors.map(\.key) == Array(Set("hello".utf8.map { Int($0 - 97) })).sorted())
         #expect(anchors.allSatisfy { abs($0.dx - 0.1) < 0.01 && abs($0.dy + 0.05) < 0.01 })
-        #expect(SwipeCalibration.anchors(path: [], word: "hello", centers: centers) == nil)
-        #expect(SwipeCalibration.anchors(path: path("hello"), word: "héllo", centers: centers) == nil)
-        #expect(SwipeCalibration.anchors(path: path("hello"), word: "hello", centers: []) == nil)
+        #expect(SwipeCalibration.anchors(path: [], word: "hello", centers: SwipeKeys(centers)) == nil)
+        #expect(SwipeCalibration.anchors(path: path("hello"), word: "héllo", centers: SwipeKeys(centers)) == nil)
+        #expect(SwipeCalibration.anchors(path: path("hello"), word: "hello", centers: SwipeKeys([])) == nil)
     }
 
     @Test func offsetsRequireRepeatedEvidenceAndStaySeparateByOrientation() {
@@ -82,7 +82,7 @@ struct SwipeCalibrationTests {
     @Test func recoveryBoostAndBadConfidenceCannotTeachButAmbiguousFirstPassCan() throws {
         typealias Candidate = SwipeDecoder.Candidate
         func evidence(_ candidates: [Candidate]) -> SwipeEvidence? {
-            SwipeEvidence(path: path("hello", dx: 0.06), centers: centers, layout: .portrait,
+            SwipeEvidence(path: path("hello", dx: 0.06), centers: SwipeKeys(centers), layout: .portrait,
                           candidates: candidates, inserted: "hello", passive: true)
         }
         #expect(evidence([.init(word: "hello", score: 0.2, usedRecovery: true)]) == nil)

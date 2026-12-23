@@ -27,6 +27,8 @@ struct KeyboardPreferences: DynamicProperty {
     @AppStorage("continueLists") var continueLists = true
     @AppStorage("learnFrequentWords") var learnFrequentWords = false
     @AppStorage("keyboardAlignment") var keyboardAlignment = 0
+    /// Apple's Full or Split keyboard on iPhone Duo, open and on its side. Full until Split is chosen.
+    @AppStorage(KeyboardArrangement.splitKey) var splitKeyboard = false
     @AppStorage("autoCapitalize") var autoCapitalize = true
     @AppStorage("doubleSpacePeriod") var doubleSpacePeriod = true
     @AppStorage("learnSwipeCorrections") var learnSwipeCorrections = false
@@ -47,6 +49,7 @@ struct KeyboardSettingsPanel: View {
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.keyboardArrangement) private var arrangement
     private var preferences = KeyboardPreferences()
     private var adaptation: KeyboardLearning { dictation.adaptation }
     @State private var resettingTyping = false
@@ -86,13 +89,97 @@ struct KeyboardSettingsPanel: View {
     }
 
     var body: some View {
+        if arrangement == .standard { panel } else { openPanel }
+    }
+
+    /// The categories stay on the left and the chosen one is on the right.
+    private var openPanel: some View {
+        let page = settingsPage ?? .typing
+        return VStack(spacing: 0) {
+            FoldSides(.panel) {
+                HStack(spacing: 0) {
+                    globe
+                    Text("Keyboard settings").font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.leading, 4)
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 44)
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    appLink
+                    doneButton
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if let hint = dictation.appLaunch.hint {
+                FoldSides(.panel) {
+                    KeyboardLaunchHint(message: hint, dismiss: dictation.appLaunch.reset)
+                    Color.clear.frame(height: 1)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            FoldSides(.panel) {
+                openColumn(nil).id("categories")
+                openColumn(page).id(page)
+            }
+        }
+        .tint(settingsAccent)
+    }
+
+    private func openColumn(_ page: SettingsPage?) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if let page { pageTitle(page) }
+                settingsContents(for: page)
+            }
+            .font(.subheadline)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func pageTitle(_ page: SettingsPage) -> some View {
+        Text(page.rawValue)
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder
+    private var globe: some View {
+        if target?.needsGlobeKey == true {
+            KeyboardGlobe(controller: target as? UIInputViewController,
+                          fallback: { target?.advanceToNextInputMode() })
+                .frame(width: 44, height: 44)
+        }
+    }
+
+    private var appLink: some View {
+        KeyboardAppLink(dictation: dictation)
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+    }
+
+    private var doneButton: some View {
+        Button {
+            close()
+        } label: {
+            Text("Done")
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 8)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(settingsAccent)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private var panel: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                if target?.needsGlobeKey == true {
-                    KeyboardGlobe(controller: target as? UIInputViewController,
-                                  fallback: { target?.advanceToNextInputMode() })
-                        .frame(width: 44, height: 44)
-                }
+                globe
                 if settingsPage != nil {
                     Button {
                         clearSettingsReview()
@@ -117,23 +204,8 @@ struct KeyboardSettingsPanel: View {
                     .padding(.leading, 4)
                 }
                 Spacer(minLength: 4)
-                if settingsPage == nil {
-                    KeyboardAppLink(dictation: dictation)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
-                }
-                Button {
-                    close()
-                } label: {
-                    Text("Done")
-                        .font(.body.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(settingsAccent)
-                .fixedSize(horizontal: true, vertical: false)
+                if settingsPage == nil { appLink }
+                doneButton
             }
             .padding(.horizontal, 10)
             Divider()
@@ -144,17 +216,14 @@ struct KeyboardSettingsPanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let page = settingsPage {
-                        Text(page.rawValue)
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                            .padding(.horizontal, 4)
+                        pageTitle(page)
                     } else if dynamicTypeSize.isAccessibilitySize {
                         Text("Keyboard settings")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, 4)
                     }
-                    settingsContents
+                    settingsContents(for: settingsPage)
                 }
                 .font(.subheadline)
                 .frame(maxWidth: 520)
@@ -168,8 +237,8 @@ struct KeyboardSettingsPanel: View {
     }
 
     @ViewBuilder
-    private var settingsContents: some View {
-        switch settingsPage {
+    private func settingsContents(for page: SettingsPage?) -> some View {
+        switch page {
         case nil:
             settingsCard {
                 let tone = ToneProfile.builtInDefaults.first { $0.id == dictation.activeToneID }
@@ -304,6 +373,10 @@ struct KeyboardSettingsPanel: View {
                         Text("Right").tag(1)
                     }
                 }
+                if arrangement != .standard {
+                    Text("Used when iPhone is closed or upright.")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
+                }
                 Divider()
                 settingsToggle("Keyboard haptics", isOn: preferences.$keyboardHaptics)
             }
@@ -339,7 +412,11 @@ struct KeyboardSettingsPanel: View {
     }
 
     private func settingsCategoryButton(_ page: SettingsPage, compact: Bool) -> some View {
-        Button {
+        // Only the open screen shows a category beside the page it opened.
+        let selected = arrangement != .standard && page == settingsPage ?? .typing
+        return Button {
+            if selected { return }
+            clearSettingsReview()
             settingsPage = page
         } label: {
             HStack(spacing: 8) {
@@ -361,10 +438,17 @@ struct KeyboardSettingsPanel: View {
             .padding(.horizontal, compact ? 10 : 0)
             .padding(.vertical, 4)
             .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 13).strokeBorder(settingsAccent, lineWidth: 1.5)
+                        .padding(.horizontal, compact ? 0 : -8)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(page.rawValue))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func settingsCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {

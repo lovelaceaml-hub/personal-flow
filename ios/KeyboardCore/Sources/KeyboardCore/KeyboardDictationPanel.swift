@@ -13,72 +13,66 @@ struct KeyboardDictationPanel: View {
     let confirm: () -> Void
     var nextKeyboard: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.keyboardArrangement) private var arrangement
 
     var body: some View {
+        if arrangement == .standard { panel } else { openPanel }
+    }
+
+    /// Cancel and the state are under the left hand, Done and the words under the right.
+    private var openPanel: some View {
+        FoldSides(.panel) {
+            VStack(alignment: .leading, spacing: 10) {
+                cancelButton
+                switch content {
+                case .recording(let ready, _, let levels, _, _):
+                    recordingState(ready: ready, levels: levels).frame(maxWidth: .infinity)
+                case .review(_, let insertFailed):
+                    reviewTitle(insertFailed: insertFailed).padding(.horizontal, 12)
+                }
+                Spacer(minLength: 0)
+                if let nextKeyboard { globeButton(nextKeyboard) }
+            }
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    confirmControls
+                }
+                switch content {
+                case .recording(_, _, _, let caption, let afterStop):
+                    recordingWords(caption, afterStop: afterStop)
+                    Spacer(minLength: 0)
+                case .review(let text, _):
+                    reviewText(text)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var panel: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Button(action: cancel) {
-                    Label(cancelTitle, systemImage: "xmark")
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.plain)
-
+                cancelButton
                 Spacer(minLength: 0)
-
-                switch content {
-                case .recording(let ready, let seconds, _, _, _):
-                    recordingTime(seconds, ready: ready)
-                    actionButton("Done", icon: "checkmark", enabled: ready)
-                case .review:
-                    actionButton("Insert", icon: "arrow.down.to.line", enabled: true)
-                }
+                confirmControls
             }
             .padding(.horizontal, 10)
 
             switch content {
             case .recording(let ready, _, let levels, let caption, let afterStop):
                 VStack(spacing: 8) {
-                    if ready {
-                        Text("Listening")
-                            .font(.headline)
-                        waveform(levels)
-                    } else {
-                        Text("Starting microphone")
-                            .font(.headline)
-                        Image(systemName: "waveform")
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(height: 30)
-                            .accessibilityHidden(true)
-                    }
-                    if afterStop && caption.isEmpty {
-                        Text("Words appear after you tap Done")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    } else {
-                        recordingCaption(caption)
-                    }
+                    recordingState(ready: ready, levels: levels)
+                    recordingWords(caption, afterStop: afterStop)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
             case .review(let text, let insertFailed):
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(insertFailed ? "Tap a text field, then Insert" : "Review dictation")
-                        .font(.headline)
-                        .accessibilityAddTraits(.isHeader)
-                    ScrollView {
-                        Text(text)
-                            .font(.body)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-                            .accessibilityIdentifier("dictation-review-transcript")
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    reviewTitle(insertFailed: insertFailed)
+                    reviewText(text)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 16)
@@ -87,13 +81,7 @@ struct KeyboardDictationPanel: View {
 
             if let nextKeyboard {
                 HStack {
-                    Button(action: nextKeyboard) {
-                        Image(systemName: "globe")
-                            .font(.system(size: 17, weight: .medium))
-                            .frame(width: 44, height: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Next keyboard")
+                    globeButton(nextKeyboard)
                     Spacer()
                 }
                 .padding(.horizontal, 6)
@@ -101,6 +89,83 @@ struct KeyboardDictationPanel: View {
         }
         .padding(.top, 4)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var cancelButton: some View {
+        Button(action: cancel) {
+            Label(cancelTitle, systemImage: "xmark")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var confirmControls: some View {
+        switch content {
+        case .recording(let ready, let seconds, _, _, _):
+            recordingTime(seconds, ready: ready)
+            actionButton("Done", icon: "checkmark", enabled: ready)
+        case .review:
+            actionButton("Insert", icon: "arrow.down.to.line", enabled: true)
+        }
+    }
+
+    private func recordingState(ready: Bool, levels: [Float]) -> some View {
+        VStack(spacing: 8) {
+            Text(ready ? "Listening" : "Starting microphone")
+                .font(.headline)
+            if ready {
+                waveform(levels)
+            } else {
+                Image(systemName: "waveform")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(height: 30)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func recordingWords(_ caption: String, afterStop: Bool) -> some View {
+        if afterStop && caption.isEmpty {
+            Text("Words appear after you tap Done")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        } else {
+            recordingCaption(caption)
+        }
+    }
+
+    private func reviewTitle(insertFailed: Bool) -> some View {
+        Text(insertFailed ? "Tap a text field, then Insert" : "Review dictation")
+            .font(.headline)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func reviewText(_ text: String) -> some View {
+        ScrollView {
+            Text(text)
+                .font(.body)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityIdentifier("dictation-review-transcript")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func globeButton(_ nextKeyboard: @escaping () -> Void) -> some View {
+        Button(action: nextKeyboard) {
+            Image(systemName: "globe")
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Next keyboard")
     }
 
     private var cancelTitle: String {

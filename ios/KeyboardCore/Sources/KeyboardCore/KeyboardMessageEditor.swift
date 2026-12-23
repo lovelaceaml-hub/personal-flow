@@ -176,29 +176,126 @@ struct MessageEditPanel: View {
     let apply: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.keyboardArrangement) private var arrangement
 
     var body: some View {
+        Group {
+            if arrangement == .standard { panel } else { openPanel }
+        }
+        .padding(.bottom, 6)
+        .tint(KeyboardPalette.accent(scheme))
+    }
+
+    private var showsChoices: Bool { editor.proposed == nil && !editor.busy && !editor.invalid }
+
+    private var title: some View {
+        Text(editor.proposed == nil ? "Format" : "Preview")
+            .font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    private var closeButton: some View {
+        Button(editor.busy ? "Cancel" : "Close", action: editor.close)
+            .frame(minWidth: 56, minHeight: 44)
+    }
+
+    /// The original is on the left and the result on the right, or the choices are shared by both sides.
+    private var openPanel: some View {
+        FoldSides(.panel) {
+            VStack(alignment: .leading, spacing: 8) {
+                title.frame(minHeight: 44)
+                status
+                if editor.proposed != nil {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Original").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            Text(editor.source?.text ?? "")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if editor.source?.needsSelection != true { backButton }
+                } else if showsChoices {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            format("Paragraphs", .paragraphs, "text.alignleft")
+                            format("Bullets", .bullets, "list.bullet")
+                            format("Numbered", .numbered, "list.number")
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack { Spacer(); closeButton }
+                if let result = editor.proposed {
+                    ScrollView { Text(result).frame(maxWidth: .infinity, alignment: .leading) }
+                    if editor.source?.needsSelection == true { selectionHint } else { replaceButton }
+                } else if showsChoices {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            format("Checklist", .checklist, "checklist")
+                            format("Clean up", .cleanUp, "wand.and.stars")
+                            if canUseService { moreTools }
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if editor.busy {
+            ProgressView("Preparing edit…")
+        } else if !editor.feedback.isEmpty {
+            Text(editor.feedback).font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private var selectionHint: some View {
+        Text("Select the full message to replace a long draft.").font(.footnote)
+    }
+
+    private var backButton: some View {
+        Button("Back", action: editor.compareAgain).frame(minWidth: 60, minHeight: 44)
+    }
+
+    private var replaceButton: some View {
+        Button("Replace text", action: apply)
+            .fontWeight(.semibold)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .foregroundStyle(.white)
+            .background(KeyboardPalette.teal, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var moreTools: some View {
+        DisclosureGroup("More writing tools") {
+            Text("Choosing a style sends this text to your configured writing service for a preview.")
+                .font(.footnote).foregroundStyle(.secondary)
+            ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
+                Button(preset.displayName) { rewrite(preset) }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }
+        }
+        .frame(minHeight: 44)
+    }
+
+    private var panel: some View {
         VStack(spacing: 4) {
             HStack {
-                Text(editor.proposed == nil ? "Format" : "Preview")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
+                title
                 Spacer()
-                Button(editor.busy ? "Cancel" : "Close", action: editor.close)
-                    .frame(minWidth: 56, minHeight: 44)
+                closeButton
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    if editor.busy {
-                        ProgressView("Preparing edit…")
-                    } else if !editor.feedback.isEmpty {
-                        Text(editor.feedback).font(.subheadline).foregroundStyle(.secondary)
-                    }
+                    status
                     if let result = editor.proposed {
                         Text(result).frame(maxWidth: .infinity, alignment: .leading)
                         Divider()
                         Text("Original").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         Text(editor.source?.text ?? "")
-                    } else if !editor.busy && !editor.invalid {
+                    } else if showsChoices {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 8) {
                             format("Paragraphs", .paragraphs, "text.alignleft")
                             format("Bullets", .bullets, "list.bullet")
@@ -206,39 +303,23 @@ struct MessageEditPanel: View {
                             format("Checklist", .checklist, "checklist")
                         }
                         format("Clean up", .cleanUp, "wand.and.stars")
-                        if canUseService {
-                            DisclosureGroup("More writing tools") {
-                                Text("Choosing a style sends this text to your configured writing service for a preview.")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                                ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
-                                    Button(preset.displayName) { rewrite(preset) }
-                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                }
-                            }
-                            .frame(minHeight: 44)
-                        }
+                        if canUseService { moreTools }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             if editor.proposed != nil {
                 if editor.source?.needsSelection == true {
-                    Text("Select the full message to replace a long draft.").font(.footnote)
+                    selectionHint
                 } else {
                     HStack {
-                        Button("Back", action: editor.compareAgain).frame(minWidth: 60, minHeight: 44)
-                        Button("Replace text", action: apply)
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .foregroundStyle(.white)
-                            .background(KeyboardPalette.teal, in: RoundedRectangle(cornerRadius: 10))
+                        backButton
+                        replaceButton
                     }
                 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
-        .tint(KeyboardPalette.accent(scheme))
     }
 
     private func format(_ title: LocalizedStringKey, _ kind: QuickTextEdit, _ symbol: String) -> some View {

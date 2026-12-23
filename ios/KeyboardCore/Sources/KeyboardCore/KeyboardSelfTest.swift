@@ -46,7 +46,7 @@ public enum KeyboardSelfTest {
         let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
                     "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
                     "personalizeTaps", "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
-                    "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords"]
+                    "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords", KeyboardArrangement.splitKey]
         let saved = keys.map { defaults.object(forKey: $0) }
         keys.forEach { defaults.removeObject(forKey: $0) }
         defer { for (key, value) in zip(keys, saved) { defaults.set(value, forKey: key) } }

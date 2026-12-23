@@ -38,7 +38,8 @@ files = [
 ]
 with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
     work = Path(folder)
-    optional = ["KeyboardLayout", "KeyboardGrid", "TapCalibration", "SentenceCorrection", "LiteralContext"]
+    optional = ["KeyboardLayout", "KeyboardArrangement", "KeyboardGrid", "SwipeCalibration", "TapCalibration",
+                "SentenceCorrection", "LiteralContext"]
     for name in files + [name for name in optional if exists(keyboard / (name + ".swift"))]:
         data = source(keyboard / (name + ".swift"))
         # Compile only the pure engines together. SmartFormatting is normally in the shared module.

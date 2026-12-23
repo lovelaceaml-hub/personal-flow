@@ -38,14 +38,16 @@ public final class KeyboardDictation {
         case appGroupUnavailable
         case notProvisioned
 
-        var message: String {
+        /// On the open iPhone Duo the gear's place is taken by the More button, whose menu has settings.
+        func message(fromMenu: Bool) -> String {
             switch self {
             case .fullAccessOff:
                 return "Turn on Full Access in Settings › Personal Flow"
             case .appGroupUnavailable:
                 return "Shared storage unavailable"
             case .notProvisioned:
-                return "Tap the gear, then Open App to finish setup."
+                return fromMenu ? "Tap More, Keyboard settings, then Open App to finish setup."
+                    : "Tap the gear, then Open App to finish setup."
             }
         }
     }
@@ -250,7 +252,7 @@ public final class KeyboardDictation {
         case typeDigits, typeSpace, typePeriod, showSettings, closeSettings, typeThank, chooseYou
         case manualSwipe, acceptFirstSwipe, autoSwipe, correctLastSwipe, typeWorld
         case previousSwipe, learnOn, learnOff, chooseGod, typeTypo, undoCorrection
-        case typeSnippet, typeQuickText, undoReplacement
+        case typeSnippet, typeQuickText, undoReplacement, openMore
     }
     var testGridSize = CGSize.zero
     var firstEmojiSuggestion: String?
@@ -267,6 +269,14 @@ public final class KeyboardDictation {
         self.coordinator = coordinator
         self.recorder = WebMicRecorder()
         self.recorder.syntheticToneHz = 440
+    }
+
+    /// Shows a dictation surface with made-up words, without a microphone or a provider.
+    func preview(_ phase: Phase, seconds: Double = 0, caption: String = "") {
+        isMicrophoneReady = phase == .recording
+        recordedSeconds = seconds
+        partialTranscript = caption
+        self.phase = phase
     }
     #endif
 
