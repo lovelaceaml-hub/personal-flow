@@ -5,7 +5,7 @@ import SwiftUI
 struct KeyboardDictationPanel: View {
     enum Content {
         case recording(ready: Bool, seconds: TimeInterval, levels: [Float], caption: String, afterStop: Bool)
-        case review(text: String)
+        case review(text: String, insertFailed: Bool)
     }
 
     let content: Content
@@ -65,9 +65,9 @@ struct KeyboardDictationPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
-            case .review(let text):
+            case .review(let text, let insertFailed):
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Review dictation")
+                    Text(insertFailed ? "Tap a text field, then Insert" : "Review dictation")
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     ScrollView {

@@ -16,12 +16,14 @@ public final class KeyboardDictation {
         case recording
         case processing
         case ready(Ready)
-        case failed(message: String)
+        case failed(DictationFailure)
 
         struct Ready: Equatable, Sendable {
             let text: String
             let rawText: String
             var mayAutoInsert: Bool
+            /// Set when Insert found no field to type into, so the tap is never silent.
+            var insertFailed = false
         }
         var isBusy: Bool {
             switch self {
@@ -33,7 +35,7 @@ public final class KeyboardDictation {
 
     enum Blocker: Equatable, Sendable {
         case fullAccessOff
-        case appGroupUnavailable(String)
+        case appGroupUnavailable
         case notProvisioned
 
         var message: String {
@@ -49,10 +51,8 @@ public final class KeyboardDictation {
     }
 
     private(set) var hostRevision = 0
-    private(set) var hostTextRevision: Int?
-    public func hostFieldDidChange(textRevision: Int? = nil) {
+    public func hostFieldDidChange() {
         if appLaunch.hint != nil { appLaunch.reset() }
-        hostTextRevision = textRevision
         hostRevision &+= 1
     }
 
@@ -74,8 +74,6 @@ public final class KeyboardDictation {
     private var database: FlowDatabase?
     private var coordinator: DictationCoordinator?
     private let recorder: WebMicRecorder
-    /// A capture that never reaches this much speech (in seconds) is treated as silence.
-    static let minimumSpeechSeconds: Double = 0.25
     /// Processing that has not produced a result by this point is failed, so the keyboard can never wedge.
     static let processingDeadline: Duration = .seconds(120)
 
@@ -87,9 +85,10 @@ public final class KeyboardDictation {
     private var captionTask: Task<Void, Never>?
     private var processingTask: Task<Void, Never>?
     private var processingWatchdog: Task<Void, Never>?
-    private var documentAtStart: (id: UUID?, revision: Int)?
-    private let documentID: @MainActor () -> UUID?
-    private let documentRevision: @MainActor () -> Int
+    /// The request being processed sends a saved recording again.
+    private var isRetry = false
+    private var documentAtStart: KeyboardDocument?
+    private weak var target: (any KeyboardTextTarget)?
 
     private(set) var swipeWords: [String] = []
     private(set) var vocabularyIndex = KeyboardPredictions.VocabularyIndex([])
@@ -225,15 +224,13 @@ public final class KeyboardDictation {
         hasFullAccess: Bool,
         appGroup: AppGroup.Probe,
         credentials: KeychainVault = KeychainVault(),
-        documentID: @escaping @MainActor () -> UUID?,
-        documentRevision: @escaping @MainActor () -> Int
+        target: any KeyboardTextTarget
     ) {
         self.recorder = WebMicRecorder()
         self.hasFullAccess = hasFullAccess
         self.appGroupProbe = appGroup
         self.credentials = credentials
-        self.documentID = documentID
-        self.documentRevision = documentRevision
+        self.target = target
         self.database = hasFullAccess && appGroup.isUsable ? (try? FlowDatabase.defaultDatabase()) : nil
         self.coordinator = database.map { DictationCoordinator(database: $0, vault: credentials) }
 
@@ -264,8 +261,7 @@ public final class KeyboardDictation {
         self.hasFullAccess = true
         self.appGroupProbe = AppGroup.probe()
         self.credentials = coordinator.vault
-        self.documentID = { [weak target] in target?.documentID }
-        self.documentRevision = { [weak target] in target?.documentRevision ?? 0 }
+        self.target = target
         self.database = coordinator.database
         self.coordinator = coordinator
         self.recorder = WebMicRecorder()
@@ -278,15 +274,44 @@ public final class KeyboardDictation {
         recorder.attach(to: view)
     }
 
-    /// A capture is discarded when the keyboard hides. Processing can finish in the background.
+    /// Speech already heard is kept in History when the keyboard hides, and never inserted.
+    /// Processing can finish in the background.
     public func keyboardDidHide() {
         appLaunch.reset()
-        if phase == .recording { cancelDictation() }
+        clearFailure()
+        guard phase == .recording else { return }
+        saveUnfinishedCapture()
+        cancelDictation()
+    }
+
+    /// Keeps the speech of a capture that cannot finish. Returns its History ID if it was kept.
+    @discardableResult
+    private func saveUnfinishedCapture() -> String? {
+        guard let reqID = activeRequestID, let summary = recorder.finishNow() else { return nil }
+        return save(summary, reqID: reqID)
+    }
+
+    private func save(_ summary: WebMicRecorder.CaptureSummary, reqID: String) -> String? {
+        do {
+            if WebMicDecisions.hasSpeech(seconds: summary.seconds, speechSeconds: summary.speechSeconds),
+               let saved = try coordinator?.saveForRetry(
+                requestID: reqID, audioURL: summary.url, source: .iPhoneKeyboard, code: "interrupted",
+                message: "The recording was cut short. Retry to transcribe the saved audio.") { return saved.id }
+            try? FileManager.default.removeItem(at: summary.url)
+        } catch {
+            // Leave the file in place. The app recovers recordings that have no History row.
+        }
+        return nil
+    }
+
+    private static func interruptedFailure(savedID: String?) -> DictationFailure {
+        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in History.",
+                         retryID: savedID)
     }
 
     func canAutoInsertNow() -> Bool {
-        guard let documentAtStart, let id = documentAtStart.id else { return false }
-        return documentID() == id && documentRevision() == documentAtStart.revision
+        guard let documentAtStart, let current = target?.document else { return false }
+        return documentAtStart.samePlace(as: current)
     }
 
     public func refreshFromHost(hasFullAccess access: Bool? = nil) {
@@ -321,7 +346,7 @@ public final class KeyboardDictation {
         if !hasFullAccess {
             blocker = .fullAccessOff
         } else if !appGroupProbe.isUsable || database == nil {
-            blocker = .appGroupUnavailable(appGroupProbe.detail ?? appGroupProbe.availability.rawValue)
+            blocker = .appGroupUnavailable
         } else if !provisioned {
             blocker = .notProvisioned
         } else {
@@ -336,7 +361,7 @@ public final class KeyboardDictation {
         // An undelivered result stays visible until the user inserts or dismisses it.
         if case .ready = phase { return }
         guard let database, let coordinator else {
-            phase = .failed(message: "Shared storage unavailable.")
+            phase = .failed(DictationFailure(.service, "Shared storage unavailable"))
             return
         }
 
@@ -344,7 +369,7 @@ public final class KeyboardDictation {
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(reqID).wav")
         activeRequestID = reqID
         activeContext = context
-        documentAtStart = (documentID(), documentRevision())
+        documentAtStart = target?.document
         lastInsertedUndoInfo = nil
         resetCapturePresentation()
         phase = .recording
@@ -384,7 +409,7 @@ public final class KeyboardDictation {
                     return
                 }
                 self.cancelDictation()
-                self.phase = .failed(message: "Mic start failed: \(error.localizedDescription)")
+                self.phase = .failed(DictationFailure(.microphone, error.localizedDescription))
                 return
             }
 
@@ -400,8 +425,9 @@ public final class KeyboardDictation {
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
                 guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
                 if self.recorder.wasInterrupted {
-                    self.cancelDictation(recordStats: true)
-                    self.phase = .failed(message: "The mic was interrupted. Nothing was pasted.")
+                    let saved = self.saveUnfinishedCapture()
+                    self.cancelDictation()
+                    self.phase = .failed(Self.interruptedFailure(savedID: saved))
                     return
                 }
                 self.inputLevel = self.recorder.inputLevel
@@ -440,30 +466,27 @@ public final class KeyboardDictation {
             }
             guard let coordinator = self.coordinator, let summary else {
                 streamer?.cancel()
-                self.endProcessing(reqID: reqID, phase: .failed(message: "Recording unavailable."))
+                self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(.microphone, "Recording unavailable")))
                 return
             }
             // An interrupted capture is never transcribed or pasted.
             if summary.interrupted {
                 streamer?.cancel()
-                try? FileManager.default.removeItem(at: summary.url)
-                self.endProcessing(reqID: reqID, phase: .failed(message: "The mic was interrupted. Nothing was pasted."))
+                self.endProcessing(reqID: reqID, phase: .failed(Self.interruptedFailure(savedID: self.save(summary, reqID: reqID))))
                 return
             }
-            // Silence guard: never send silence on, or a transcriber may invent text. Judged by
-            // speech duration (frames above a noise floor), not one loud sample.
-            if summary.seconds < 0.3 || summary.speechSeconds < Self.minimumSpeechSeconds {
+            guard WebMicDecisions.hasSpeech(seconds: summary.seconds, speechSeconds: summary.speechSeconds) else {
                 streamer?.cancel()
                 try? FileManager.default.removeItem(at: summary.url)
-                self.endProcessing(reqID: reqID, phase: .failed(message: summary.seconds < 0.3
-                    ? "The mic didn't pick up any audio. Nothing was pasted."
-                    : "Didn't hear any speech. Nothing was pasted."))
+                self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(.microphone, summary.seconds < 0.3
+                    ? "The mic picked up no audio" : "Didn't hear any speech")))
                 return
             }
             let audioURL = summary.url
             let durationMS = max(200, Int(summary.seconds * 1000))
-            do {
-                let res = try await coordinator.processRecording(
+            // A capture cut short (not acknowledged, or a write failed) is shown, not auto-pasted.
+            await self.deliver(reqID: reqID, complete: summary.complete) {
+                try await coordinator.processRecording(
                     requestID: reqID,
                     audioURL: audioURL,
                     source: .iPhoneKeyboard,
@@ -473,25 +496,54 @@ public final class KeyboardDictation {
                     saveToNotes: false,
                     activeStreamer: streamer
                 )
-                guard !Task.isCancelled else { return }
-                // A capture cut short (not acknowledged, or a write failed) is shown, not auto-pasted.
-                let mayAuto = self.canAutoInsertNow() && summary.complete
-                self.endProcessing(reqID: reqID, phase: .ready(.init(text: res.text, rawText: res.rawText, mayAutoInsert: mayAuto)))
-            } catch {
-                guard !Task.isCancelled else { return }
-                let message = error is CancellationError ? "Transcription was interrupted. Check History." : error.localizedDescription
-                self.endProcessing(reqID: reqID, phase: .failed(message: message))
             }
         }
+        startWatchdog(reqID: reqID)
+    }
 
-        // Watchdog: a transcription that never answers must not leave the keyboard busy forever.
+    /// Sends the failed recording again. The text goes where the cursor is now.
+    func retryFailedDictation() {
+        guard case .failed(let failure) = phase, let reqID = failure.retryID, let coordinator else { return }
+        activeRequestID = reqID
+        isRetry = true
+        documentAtStart = target?.document
+        phase = .processing
+        processingTask?.cancel()
+        processingTask = Task { @MainActor [weak self] in
+            await self?.deliver(reqID: reqID, complete: true) { try await coordinator.retryFailedItem(id: reqID) }
+        }
+        startWatchdog(reqID: reqID)
+    }
+
+    private func deliver(reqID: String, complete: Bool,
+                         _ transcribe: () async throws -> DictationPipelineResult) async {
+        do {
+            let result = try await transcribe()
+            guard !Task.isCancelled else { return }
+            endProcessing(reqID: reqID, phase: .ready(.init(text: result.text, rawText: result.rawText,
+                                                            mayAutoInsert: canAutoInsertNow() && complete)))
+        } catch {
+            guard !Task.isCancelled else { return }
+            endProcessing(reqID: reqID, phase: .failed(DictationFailure(error, retryID: retryable(reqID))))
+        }
+    }
+
+    private func retryable(_ id: String) -> String? {
+        database?.historyItem(id: id)?.canRetry == true ? id : nil
+    }
+
+    /// A transcription that never answers must not leave the keyboard busy forever.
+    private func startWatchdog(reqID: String) {
         processingWatchdog?.cancel()
         processingWatchdog = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: Self.processingDeadline) } catch { return }
             guard let self, self.activeRequestID == reqID, self.phase == .processing else { return }
+            self.coordinator?.interrupt(requestID: reqID)
             self.processingTask?.cancel()
             self.activeStreamer?.cancel()
-            self.endProcessing(reqID: reqID, phase: .failed(message: "Transcription took too long. Check History."))
+            let saved = self.retryable(reqID)
+            self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(
+                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in History.", retryID: saved)))
         }
     }
 
@@ -503,15 +555,15 @@ public final class KeyboardDictation {
         processingTask = nil
         activeStreamer = nil
         activeRequestID = nil
+        isRetry = false
         resetCapturePresentation()
         phase = next
     }
 
     func cancelDictation() {
-        cancelDictation(recordStats: false)
-    }
-
-    private func cancelDictation(recordStats: Bool) {
+        // Cancelling a retry stops this attempt. The recording stays in History.
+        if isRetry, let activeRequestID { coordinator?.interrupt(requestID: activeRequestID) }
+        isRetry = false
         captureTask?.cancel()
         captureTask = nil
         captionTask?.cancel()
@@ -525,7 +577,7 @@ public final class KeyboardDictation {
         activeRequestID = nil
         activeContext = nil
         documentAtStart = nil
-        recorder.cancel(recordStats: recordStats)
+        recorder.cancel()
         resetCapturePresentation()
         phase = .warmIdle
     }
@@ -594,8 +646,21 @@ public final class KeyboardDictation {
         phase = .ready(ready)
     }
 
+    /// Insert found no field. Keep the text and say so.
+    func insertionFailed() {
+        guard case .ready(var ready) = phase else { return }
+        ready.mayAutoInsert = false
+        ready.insertFailed = true
+        phase = .ready(ready)
+    }
+
     func clearUndoBanner() {
         lastInsertedUndoInfo = nil
+    }
+
+    /// A failure stays until it is seen: typing, editing or hiding the keyboard clears it.
+    func clearFailure() {
+        if case .failed = phase { phase = .warmIdle }
     }
 
     func dismissResult() {

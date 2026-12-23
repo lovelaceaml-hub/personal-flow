@@ -54,7 +54,7 @@ struct LayoutTests {
 
         shift.tapped(withinDoubleTapWindow: false)
         #expect(shift == .oneShot)
-        #expect(shift.producesUppercase)
+        #expect(shift != .off)
         shift.consumedByCharacter()
         #expect(shift == .off, "one-shot shift must fall away after a single character")
 
@@ -66,7 +66,7 @@ struct LayoutTests {
 
         shift.tapped(withinDoubleTapWindow: false)
         #expect(shift == .off)
-        #expect(!shift.producesUppercase)
+        #expect(shift == .off)
     }
 
     @Test("punctuation lives on the 123 plane, not around the space bar")

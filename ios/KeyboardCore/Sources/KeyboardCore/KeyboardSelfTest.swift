@@ -67,6 +67,7 @@ public enum KeyboardSelfTest {
         checks["detachedProxy"] = emptyID == nil && liveID == id && KeyboardField.liveDocumentID(proxy) == nil
         let target = Field()
         let input = KeyboardDictation(testing: coordinator, target: target)
+        target.onHostChange = { [weak input] in input?.hostFieldDidChange() }
         let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target))
         parent.addChild(host)
         let width = parent.view.bounds.width
@@ -443,7 +444,7 @@ public enum KeyboardSelfTest {
         let heldAfterTimeout = target.field.text == afterManual + " thank you world"
         target.laggingBefore = nil
         target.documentRevision += 1
-        input.hostFieldDidChange(textRevision: target.documentRevision)
+        input.hostFieldDidChange()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
         checks["lateTapChoice"] = await waitFor { target.field.text == afterManual + " thank you world good" }
@@ -471,7 +472,7 @@ public enum KeyboardSelfTest {
         for _ in 0..<2 {
             _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
             target.documentRevision += 1
-            input.hostFieldDidChange(textRevision: target.documentRevision)
+            input.hostFieldDidChange()
             try? await Task.sleep(for: .milliseconds(75))
         }
         let repeated = target.field.text == "Hello hello"
@@ -559,6 +560,14 @@ public enum KeyboardSelfTest {
         checks["manualInsert"] = await waitFor {
             target.field.text == "Hell blue notebook. o" && input.phase == .warmIdle
         }
+        // Hiding the keyboard mid-sentence keeps the speech in History and types nothing.
+        let beforeHide = target.field.text
+        input.startDictation()
+        _ = await waitFor { input.isMicrophoneReady || !input.phase.isBusy }
+        try? await Task.sleep(for: .milliseconds(1_200))
+        input.keyboardDidHide()
+        checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
+            && input.phase == .warmIdle && target.field.text == beforeHide
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
@@ -615,11 +624,37 @@ public enum KeyboardSelfTest {
         await freshField()
         input.testAction = .typeTypo
         _ = await waitFor { target.field.text == "the " }
+        try? await Task.sleep(for: .milliseconds(150))
         target.moveCursor(by: -1)
+        try? await Task.sleep(for: .milliseconds(60))
         target.moveCursor(by: 1)
         input.testAction = .undoCorrection
         try? await Task.sleep(for: .milliseconds(120))
         checks["undoCursorSafe"] = target.field.text == "the "
+        // Spacing decisions must outlive the host's own report of the edit, however many it sends.
+        var echoesKept = true
+        for echoes in [1, 2] {
+            target.echoes = echoes
+            func afterEcho(_ action: KeyboardDictation.TestAction, gives text: String) async {
+                try? await Task.sleep(for: .milliseconds(90))
+                input.testAction = action
+                if !(await waitFor { target.field.text == text }) { echoesKept = false }
+            }
+            await freshField()
+            await afterEcho(.typeExample("hi "), gives: "hi ")
+            await afterEcho(.typeSpace, gives: "hi. ")
+            await freshField()
+            await afterEcho(.typeLove, gives: "I love")
+            _ = await waitFor { input.firstEmojiSuggestion == "❤️" }
+            await afterEcho(.chooseHeart, gives: "I ❤️")
+            await afterEcho(.typeNext, gives: "I ❤️ a")
+            await freshField()
+            await afterEcho(.typeThank, gives: "Thank ")
+            await afterEcho(.chooseYou, gives: "Thank you ")
+            await afterEcho(.typeSpace, gives: "Thank you ")
+            await afterEcho(.typePeriod, gives: "Thank you.")
+        }
+        checks["hostEchoes"] = echoesKept
         await freshField()
         target.field.autocorrectionType = .no
         input.testAction = .typeTypo
@@ -668,7 +703,7 @@ public enum KeyboardSelfTest {
         input.testAction = .typeExample("canyou")
         _ = await waitFor { target.field.text == "canyou" }
         target.documentRevision += 1
-        input.hostFieldDidChange(textRevision: target.documentRevision)
+        input.hostFieldDidChange()
         try? await Task.sleep(for: .milliseconds(90))
         target.documentRevision += 1
         input.hostFieldDidChange()
@@ -721,6 +756,11 @@ public enum KeyboardSelfTest {
         input.testAction = .typeSpace
         let typed = await waitFor { target.field.text?.lowercased() == "hello " }
         checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
+        await freshField()
+        _ = replaySwipe("g", in: host.view, beforeLift: { target.documentID = UUID() })
+        let heldTapDiscarded = target.field.text.isEmpty
+        _ = replaySwipe("g", in: host.view)
+        checks["tapFieldChangeSafe"] = heldTapDiscarded && target.field.text.lowercased() == "g"
         input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(240))
         input.testAction = .showTyping
@@ -791,7 +831,7 @@ public enum KeyboardSelfTest {
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
         target.documentRevision += 1
-        input.hostFieldDidChange(textRevision: target.documentRevision)
+        input.hostFieldDidChange()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
         try? await Task.sleep(for: .milliseconds(80))
@@ -867,17 +907,31 @@ public enum KeyboardSelfTest {
         }
         var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
 
+        /// Like a real host, report every edit on a later run loop: the text, then the selection.
+        var onHostChange: (() -> Void)?
+        var echoes = 2
+        private func edited() {
+            documentRevision += 1
+            Task { [weak self] in
+                for _ in 0..<(self?.echoes ?? 0) {
+                    self?.documentRevision += 1
+                    self?.onHostChange?()
+                    await Task.yield()
+                }
+            }
+        }
+
         func insertText(_ text: String) {
             field.insertText(text)
-            documentRevision += 1
+            edited()
         }
         func deleteBackward() {
             field.deleteBackward()
-            documentRevision += 1
+            edited()
         }
         func moveCursor(by offset: Int) {
             field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
-            documentRevision += 1
+            edited()
         }
         func advanceToNextInputMode() {}
         func playClick() {}

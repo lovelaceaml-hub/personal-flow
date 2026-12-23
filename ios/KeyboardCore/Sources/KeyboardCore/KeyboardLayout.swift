@@ -88,6 +88,4 @@ enum ShiftState: Sendable, Equatable {
     mutating func consumedByCharacter() {
         if self == .oneShot { self = .off }
     }
-
-    var producesUppercase: Bool { self != .off }
 }
