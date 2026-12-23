@@ -13,6 +13,9 @@ enum AXContextReader {
         "com.lastpass.LastPass",
     ]
 
+    /// Password managers. Their fields are never read.
+    static func isPrivate(_ bundleID: String?) -> Bool { bundleID.map(privateApps.contains) ?? false }
+
     static func captureContext(enabled: Bool) -> FieldContext {
         guard let app = NSWorkspace.shared.frontmostApplication else {
             return FieldContext(isEditableField: false)
@@ -24,7 +27,7 @@ enum AXContextReader {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
-        if privateApps.contains(bundleID) {
+        if isPrivate(bundleID) {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
@@ -43,8 +46,7 @@ enum AXContextReader {
         }
 
         let role = AXFocus.string(element, kAXRoleAttribute) ?? ""
-        let subrole = AXFocus.string(element, kAXSubroleAttribute)
-        if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
+        if role == "AXSecureTextField" || AXFocus.string(element, kAXSubroleAttribute) == "AXSecureTextField" {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
@@ -64,8 +66,7 @@ enum AXContextReader {
             windowTitle: windowTitle,
             surroundingText: surrounding,
             isEditableField: true,
-            // Only a search field is sure to hold one line. A plain text field may wrap or be a message box.
-            isSingleLine: subrole == (kAXSearchFieldSubrole as String)
+            isSingleLine: AXFocus.isSingleLine(element)
         )
     }
 }

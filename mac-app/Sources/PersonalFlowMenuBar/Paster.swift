@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import PersonalFlowContracts
 import PersonalFlowCore
 
 /// The AppKit half of the paste. All the judgement lives in `ClipboardRestorePolicy`
@@ -39,10 +40,20 @@ final class Paster {
         if decision.action == .copyOnly(.applicationChanged) {
             FlowLog.event("paste.blocked_app_changed", requestID: requestID)
         }
+        let text = decision.shouldPaste ? placedAtCursor(text) : text
         if let reason = put(text: text, requestID: requestID, paste: decision.shouldPaste), decision.shouldPaste {
             return PasteDecision(action: .copyOnly(reason), frontmostAppChanged: decision.frontmostAppChanged)
         }
         return decision
+    }
+
+    /// A list starts on its own line. The field is read only for text that a line break could change.
+    private func placedAtCursor(_ text: String) -> String {
+        guard SmartFormatting.placed(text, before: "x", after: "x") != text, AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              !AXContextReader.isPrivate(NSWorkspace.shared.frontmostApplication?.bundleIdentifier),
+              let element = AXFocus.current(), let selection = AXFocus.selectedRange(element),
+              let field = AXFocus.string(element, kAXValueAttribute) else { return text }
+        return SmartFormatting.placed(text, in: field, selection: selection, isSingleLine: AXFocus.isSingleLine(element))
     }
 
     /// Voice Edit: replace the selection that is still highlighted.

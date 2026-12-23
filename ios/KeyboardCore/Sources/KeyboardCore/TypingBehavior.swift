@@ -1,4 +1,23 @@
 import Foundation
+import PersonalFlowContracts
+#if canImport(UIKit)
+import UIKit
+
+extension UITextInputTraits {
+    /// The host's field cannot hold a line break. Message boxes with a Send key hold several lines, and
+    /// Done and Next appear on both kinds, so those do not count.
+    @MainActor var isSingleLineField: Bool {
+        switch returnKeyType ?? .default {
+        case .go, .google, .join, .route, .search, .yahoo: return true
+        default: break
+        }
+        switch keyboardType ?? .default {
+        case .URL, .webSearch: return true
+        default: return false
+        }
+    }
+}
+#endif
 
 /// The small habits that decide whether a keyboard feels like a keyboard.
 ///
@@ -117,8 +136,9 @@ public enum TypingBehavior {
     }
 
     /// Adds a leading space when inserting dictated text right after a word/punctuation without trailing space.
+    /// A list gets a line of its own instead.
     static func smartInsertionText(_ text: String, before: String?, after: String?) -> String {
-        var result = text
+        var result = SmartFormatting.placed(text, before: before, after: after)
         if let before, let last = before.last, !last.isWhitespace && !last.isNewline && !"([\"'“".contains(last) {
             if !result.hasPrefix(" ") && !result.hasPrefix("\n") {
                 result = " " + result
