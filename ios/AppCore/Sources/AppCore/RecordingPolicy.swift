@@ -1,4 +1,5 @@
 import Foundation
+import PersonalFlowContracts
 
 /// What one finished capture holds.
 struct CapturedAudio: Equatable, Sendable {
@@ -11,7 +12,8 @@ struct CapturedAudio: Equatable, Sendable {
 }
 
 /// Decides what happens to a Quick Note when something outside the app touches the microphone,
-/// and what to keep when it ends. A recording is deleted only when it holds no speech at all.
+/// and what to keep when it ends. A recording is deleted only when it holds no speech, or when the
+/// person cancels it within its first seconds.
 enum RecordingPolicy {
     static let maxSeconds: Double = 1200 // 20 minutes
     /// A whole recording below this (about -40 dBFS) is too quiet to transcribe unasked. Silence
@@ -73,6 +75,28 @@ enum RecordingPolicy {
                                  message: "This recording is very quiet. It is saved. Tap Retry to transcribe it anyway.")
         }
         return .transcribe
+    }
+
+    enum Cancelled: Equatable, Sendable {
+        case dropped, kept
+        /// Kept as a file that could not be added to History.
+        case unsaved
+    }
+
+    /// Cancel sits beside Done, so it follows the same rule as Esc on the Mac: a longer recording waits
+    /// in History with Retry, and nothing sends it unasked.
+    static func cancel(_ audio: CapturedAudio?, requestID: String, coordinator: DictationCoordinator) -> Cancelled {
+        guard let audio else { return .dropped }
+        do {
+            if audio.seconds >= DictationCoordinator.keepOnCancel,
+               try coordinator.cancelKeepingRecording(requestID: requestID, audioURL: audio.url, source: .iPhoneNote) {
+                return .kept
+            }
+        } catch {
+            return .unsaved
+        }
+        try? FileManager.default.removeItem(at: audio.url)
+        return .dropped
     }
 }
 

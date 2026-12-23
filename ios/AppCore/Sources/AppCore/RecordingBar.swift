@@ -17,13 +17,47 @@ enum RecordingBarState: Equatable {
         else { self = .hidden }
     }
 
-    /// The saved recording a problem is about, so the bar can offer Retry.
-    static func retryID(for problem: String, in history: [HistoryItem]) -> String? {
-        history.first { $0.canRetry && $0.errorMessage == problem }?.id
-    }
-
     static func timer(_ seconds: Double) -> String {
         String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
+}
+
+/// What the bar has to say when nothing is being recorded. Each message knows its recording, because a
+/// newer note can finish while an earlier one is still being tried again.
+struct RecordingMessages: Equatable {
+    struct Message: Equatable {
+        var text: String
+        var recordingID: String?
+    }
+
+    static let cancelled = "Cancelled. Kept in History."
+
+    private(set) var problem: Message?
+    private(set) var notice: Message?
+
+    mutating func showProblem(_ text: String, recordingID: String? = nil) { problem = Message(text: text, recordingID: recordingID) }
+    mutating func showNotice(_ text: String, recordingID: String? = nil) { notice = Message(text: text, recordingID: recordingID) }
+
+    /// The result of a Retry. It replaces only what the bar says about that recording.
+    mutating func retried(_ id: String, stillFailing reason: String?) {
+        if notice?.recordingID == id { notice = nil }
+        if problem?.recordingID == id { problem = reason.map { Message(text: $0, recordingID: id) } }
+    }
+
+    /// Closes the message on screen, so one that was waiting behind it is still seen.
+    mutating func dismiss() {
+        guard let shown = problem else { notice = nil; return }
+        problem = nil
+        if let id = shown.recordingID, notice?.recordingID == id { notice = nil }
+    }
+
+    mutating func clear() { self = RecordingMessages() }
+    mutating func clearNotice(_ text: String) { if notice?.text == text { notice = nil } }
+
+    /// The recording to try again, when the problem has one that is still saved.
+    func retryID(in history: [HistoryItem]) -> String? {
+        guard let id = problem?.recordingID else { return nil }
+        return history.first { $0.id == id && $0.canRetry }?.id
     }
 }
 
@@ -47,7 +81,7 @@ private struct RecordingBarInset: ViewModifier {
         if let sample = RecordingBarPreview.state { return sample }
         #endif
         return RecordingBarState(isRecording: host.activity == .recording, isTranscribing: host.activity == .processing,
-                                 seconds: host.recordedSeconds, problem: host.lastError, notice: host.statusMessage)
+                                 seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text)
     }
 
     func body(content: Content) -> some View {
@@ -72,7 +106,7 @@ private struct RecordingBar: View {
     @Environment(\.openURL) private var openURL
     let host: SessionHost
     let state: RecordingBarState
-    @State private var retrying = false
+    @State private var retryingID: String?
 
     var body: some View {
         Group {
@@ -109,21 +143,22 @@ private struct RecordingBar: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
         .onChange(of: state, initial: true) { _, next in
-            if case .problem(let text) = next { AccessibilityNotification.Announcement(text).post() }
+            switch next {
+            case .problem(let text), .notice(let text): AccessibilityNotification.Announcement(text).post()
+            case .hidden, .recording, .transcribing: break
+            }
         }
     }
 
     private var hasMainAction: Bool {
         switch state {
         case .recording: true
-        case .problem(let text): text == SessionHost.microphoneOff || retryID(text) != nil
+        case .problem(let text): text == SessionHost.microphoneOff || retryID != nil
         case .hidden, .transcribing, .notice: false
         }
     }
 
-    private func retryID(_ problem: String) -> String? {
-        RecordingBarState.retryID(for: problem, in: host.history)
-    }
+    private var retryID: String? { host.messages.retryID(in: host.history) }
 
     @ViewBuilder private var status: some View {
         switch state {
@@ -167,26 +202,26 @@ private struct RecordingBar: View {
             }
             .flowProminent()
         case .problem(let text):
-            if retrying {
+            if let retryingID, host.messages.problem?.recordingID == retryingID {
                 ProgressView().frame(width: 44, height: 44).accessibilityLabel("Trying again")
             } else {
                 if text == SessionHost.microphoneOff {
                     fix("Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                     }
-                } else if let id = retryID(text) {
+                } else if let id = retryID {
                     fix("Retry") {
-                        retrying = true
+                        retryingID = id
                         Task {
-                            host.showProblem(await host.retryRecording(id: id))
-                            retrying = false
+                            await host.retryFromBar(id: id)
+                            retryingID = nil
                         }
                     }
                 }
-                closeButton("Dismiss") { host.showProblem(nil) }
+                closeButton("Dismiss") { host.dismissMessage() }
             }
         case .notice:
-            closeButton("Dismiss") { host.showProblem(nil) }
+            closeButton("Dismiss") { host.dismissMessage() }
         }
     }
 
@@ -214,6 +249,7 @@ private enum RecordingBarPreview {
     static let state: RecordingBarState? = switch UserDefaults.standard.string(forKey: "pfRecordingBar") {
     case "recording": .recording(seconds: 74)
     case "transcribing": .transcribing
+    case "cancelled": .notice(RecordingMessages.cancelled)
     default: nil
     }
 }

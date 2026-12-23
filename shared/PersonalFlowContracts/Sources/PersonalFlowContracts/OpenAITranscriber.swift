@@ -193,6 +193,7 @@ final class OpenAITranscriber: Sendable {
     }
 }
 
+/// Used for transcription, cleanup and transforms, so the words must be true for all of them.
 func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {
     struct ErrEnvelope: Decodable {
         struct Inner: Decodable { let message: String? }
@@ -213,7 +214,7 @@ func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {
     case 429:
         return CloudError(code: "rate_limited", message: "\(provider) is busy. Try again in a minute\(suffix)", retryable: true, httpStatus: status)
     case 400...499:
-        return CloudError(code: "bad_request", message: "\(provider) could not use this recording (\(status))\(suffix)", retryable: false, httpStatus: status)
+        return CloudError(code: "bad_request", message: "\(provider) did not accept this request (\(status))\(suffix)", retryable: false, httpStatus: status)
     default:
         return CloudError(code: "provider_unavailable", message: "\(provider) is having trouble (\(status)). Try again later.", retryable: true, httpStatus: status)
     }

@@ -141,6 +141,49 @@ struct RecordingTests {
         }
     }
 
+    @Test("Cancel keeps a note of 3 seconds or more for Retry, sends nothing, and leaves an earlier note alone")
+    func cancelKeepsLongerNotes() throws {
+        try withFolder { folder in
+            let database = try FlowDatabase(rootDirectory: folder)
+            let coordinator = DictationCoordinator(database: database, vault: KeychainVault(backend: EmptyKeychain(), accessGroup: nil))
+            try database.upsertHistory(HistoryItem(id: "earlier", source: .iPhoneNote, state: .transcribing, audioRelPath: "earlier.wav"))
+            var activity = NoteActivity()
+            activity.startRecording("earlier")
+            activity.stopRecording(transcribing: true)
+
+            func cancel(_ id: String, tenths: Int) throws -> (RecordingPolicy.Cancelled, URL) {
+                activity.startRecording(id)
+                let url = database.recordingsDirectory.appendingPathComponent("\(id).wav")
+                let writer = try RecordingWriter(url: url)
+                for _ in 0..<tenths { writer.append(try buffer(rate: 48_000, frames: 4_800)) }
+                let result = RecordingPolicy.cancel(writer.close(), requestID: id, coordinator: coordinator)
+                activity.stopRecording(transcribing: false)
+                return (result, url)
+            }
+
+            let (long, longURL) = try cancel("long", tenths: 40)
+            #expect(long == .kept)
+            let item = try #require(database.historyItem(id: "long"))
+            #expect(item.state == .cancelled && item.source == .iPhoneNote)
+            #expect(item.canRetry && !item.needsRetry)
+            #expect(item.errorMessage?.contains("The iPhone keeps the recording") == true)
+            #expect(FileManager.default.fileExists(atPath: longURL.path))
+            #expect(!PhoneHistoryPresentation.needsRecovery(item) && !PhoneHistoryPresentation.needsAttention(item))
+            #expect(coordinator.automaticRetryItems().isEmpty)
+
+            let (short, shortURL) = try cancel("short", tenths: 20)
+            #expect(short == .dropped)
+            #expect(database.historyItem(id: "short") == nil)
+            #expect(!FileManager.default.fileExists(atPath: shortURL.path))
+
+            #expect(database.historyItem(id: "earlier")?.state == .transcribing)
+            #expect(activity.state == .processing)
+            activity.finishTranscribing("earlier")
+            #expect(activity.state == .idle)
+            #expect(RecordingPolicy.cancel(nil, requestID: "none", coordinator: coordinator) == .dropped)
+        }
+    }
+
     @Test("Changing files mid-recording does not miss a sample")
     func rotation() throws {
         try withFolder { folder in

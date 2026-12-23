@@ -19,8 +19,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var noteActivity = NoteActivity()
     var activity: NoteActivity.State { noteActivity.state }
     private(set) var recordedSeconds: Double = 0
-    private(set) var lastError: String?
-    private(set) var statusMessage: String?
+    /// What the recording bar says.
+    private(set) var messages = RecordingMessages()
 
     private(set) var stats = DictationStats()
     private(set) var history: [HistoryItem] = []
@@ -76,9 +76,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             do {
                 if try OwnerQuickText.consumeIfRequested(in: db, directory: cache) {
-                    statusMessage = "Quick Text is ready in Library."
+                    messages.showNotice("Quick Text is ready in Library.")
                 }
-            } catch { lastError = "Check the Quick Text shortcut for conflicts in Library." }
+            } catch { messages.showProblem("Check the Quick Text shortcut for conflicts in Library.") }
         }
         coordinator.sweepIfDue()
         reloadAll()
@@ -229,17 +229,18 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         meetingCaptureActive = false
     }
 
-    /// Replaces what the recording bar says. Nil clears it.
-    func showProblem(_ problem: String?) {
-        lastError = problem
-        statusMessage = nil
+    func dismissMessage() { messages.dismiss() }
+
+    func retryFromBar(id: String) async {
+        guard let reason = await retryRecording(id: id) else { return }
+        messages.retried(id, stillFailing: reason)
     }
 
     // MARK: - Quick Note recording
 
     func startQuickNote() async {
         if let reason = NoteActivity.refusal(meeting: meetingCaptureActive, microphoneCheck: checkingMicrophone) {
-            lastError = reason
+            messages.showProblem(reason)
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             return
         }
@@ -248,11 +249,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         guard noteActivity.canRecord, !startingRecording else { return }
         startingRecording = true
         defer { startingRecording = false }
-        lastError = nil
-        statusMessage = nil
+        messages.clear()
         if microphone != .granted { await requestMicrophone() }
         guard microphone == .granted else {
-            lastError = Self.microphoneOff
+            messages.showProblem(Self.microphoneOff)
             return
         }
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else { return }
@@ -263,9 +263,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     func finishQuickNote() { finishRecording(.asked) }
 
     func cancelQuickNote() {
-        guard !noteActivity.canRecord else { return }
+        guard let requestID = noteActivity.recording else { return }
         endCapture()?.cancel()
-        recorder.cancel()
+        switch RecordingPolicy.cancel(recorder.finish(), requestID: requestID, coordinator: coordinator) {
+        case .dropped: break
+        case .kept:
+            messages.showNotice(RecordingMessages.cancelled, recordingID: requestID)
+            reloadHistory()
+        case .unsaved:
+            messages.showProblem("Cancelled. The recording is saved but could not be added to History yet.")
+        }
         noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
     }
@@ -290,7 +297,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             try recorder.start(to: recordingURL(requestID), use: .note) { streamer?.enqueuePCM16_16kHz($0) }
         } catch {
             streamer?.cancel()
-            lastError = "The microphone could not start. Close other apps that use it, then try again."
+            messages.showProblem("The microphone could not start. Close other apps that use it, then try again.")
             return
         }
         activeStreamer = streamer
@@ -317,7 +324,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let kept: Bool
         switch RecordingPolicy.outcome(of: captured) {
         case .transcribe:
-            statusMessage = reason.notice
+            if let notice = reason.notice { messages.showNotice(notice, recordingID: requestID) }
             transcribe(requestID, audioURL: audioURL, seconds: captured?.seconds ?? 0, streamer: streamer)
             return
         case .keepForRetry(let code, let message):
@@ -327,10 +334,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
         streamer?.cancel()
         if kept {
-            statusMessage = reason.notice
+            if let notice = reason.notice { messages.showNotice(notice, recordingID: requestID) }
         } else {
             try? FileManager.default.removeItem(at: audioURL)
-            lastError = "The microphone didn’t pick up any audio, so no note was saved. Try again."
+            messages.showProblem("The microphone didn’t pick up any audio, so no note was saved. Try again.")
         }
         noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
@@ -341,11 +348,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         do {
             guard try coordinator.saveForRetry(requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
                                                code: code, message: message) != nil else { return false }
-            lastError = message
+            messages.showProblem(message, recordingID: requestID)
             reloadHistory()
         } catch {
             // The file stays on disk, and the recovery sweep adds it to History later.
-            lastError = "The recording is on this iPhone but could not be added to History. Check available storage."
+            messages.showProblem("The recording is on this iPhone but could not be added to History. Check available storage.")
         }
         return true
     }
@@ -368,7 +375,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             case .success: break
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
-                lastError = error.localizedDescription
+                messages.showProblem(error.localizedDescription, recordingID: requestID)
                 tryAgain = false
             }
             reloadHistory()
@@ -415,7 +422,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let payload = try QRProvisioningPayload.decode(from: qrString)
         try vault.updateConfig { $0 = payload.applying(to: $0) }
         reloadAll()
-        statusMessage = Self.setupMessage
+        messages.showNotice(Self.setupMessage)
         Task { await syncNow() }
     }
 
@@ -445,7 +452,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private func syncFinished(error: String?) {
         syncError = error
-        if statusMessage == Self.setupMessage { statusMessage = nil }
+        messages.clearNotice(Self.setupMessage)
         if error == nil { reloadAll() }
     }
 
@@ -455,7 +462,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         reloadHistory()
         switch result {
         case .success:
-            lastError = nil
+            messages.retried(id, stillFailing: nil)
             return nil
         case .failure(is CancellationError):
             return "Personal Flow closed before this finished. The recording is saved. Try again."
@@ -533,7 +540,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         var removed = entry
         removed.deletedAt = Date()
         removed.updatedAt = Date()
-        if !saveSnippet(removed) { lastError = "The snippet couldn’t be removed. Try again." }
+        if !saveSnippet(removed) { messages.showProblem("The snippet couldn’t be removed. Try again.") }
     }
 
     /// Plays or stops a saved recording. Returns the reason when it cannot play.

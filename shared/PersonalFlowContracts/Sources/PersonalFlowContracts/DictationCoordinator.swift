@@ -177,16 +177,21 @@ public final class DictationCoordinator: Sendable {
         try? database.markStopped(id: requestID, reason)
     }
 
-    /// Esc on the Mac. The recording stays in History with Retry, whether or not transcription had
-    /// started. Call it just before cancelling the task. Returns false, leaving the file alone, when
-    /// there is too little audio to be speech.
+    /// Cancel is often pressed by mistake or for something else. From this length on, both apps keep a
+    /// cancelled recording in History instead of deleting it.
+    public static let keepOnCancel: TimeInterval = 3
+
+    /// Esc on the Mac, or Cancel on an iPhone note. The recording stays in History with Retry, whether
+    /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
+    /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
         requestID: String, audioURL: URL, source: AudioSourceKind, context: FieldContext? = nil
     ) throws -> Bool {
-        stop(requestID, .cancelled)
+        let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
+        stop(requestID, reason)
         if database.historyItem(id: requestID) != nil { return true }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
-                        code: HistoryItem.cancelledCode, message: FlowDatabase.cancelledMessage, context: context) != nil
+                        code: reason.code, message: reason.message, context: context) != nil
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
