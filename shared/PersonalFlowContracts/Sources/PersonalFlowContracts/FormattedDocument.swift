@@ -182,7 +182,7 @@ struct FormattedDocument: Equatable {
     }
 
     /// True when `other` keeps every list, item and paragraph of this text. It may add paragraph
-    /// breaks to prose, but a list item may not be merged, split, dropped, renumbered or re-nested.
+    /// breaks, but may not remove one, and a list item may not be merged, split, dropped, renumbered or re-nested.
     func isKept(in other: FormattedDocument) -> Bool {
         func markers(_ document: FormattedDocument) -> [[String]] {
             document.blocks.compactMap { block in
@@ -190,7 +190,11 @@ struct FormattedDocument: Equatable {
                 return items.map { "\($0.level) \($0.marker)" }
             }
         }
-        guard markers(self) == markers(other) else { return false }
+        /// Whether a blank line comes before each list.
+        func breaks(_ document: FormattedDocument) -> [Bool] {
+            document.blocks.compactMap { if case .list = $0.content { $0.isSeparate } else { nil } }
+        }
+        guard markers(self) == markers(other), zip(breaks(self), breaks(other)).allSatisfy({ !$0 || $1 }) else { return false }
         // Prose between two lists must stay between them.
         func prose(_ document: FormattedDocument) -> [(lines: Int, separate: Int)] {
             var runs = [(lines: 0, separate: 0)]

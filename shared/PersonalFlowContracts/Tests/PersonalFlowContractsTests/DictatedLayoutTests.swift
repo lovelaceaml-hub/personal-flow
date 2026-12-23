@@ -734,6 +734,8 @@ struct DictatedLayoutTests {
         ("- um their going to the meating\n- Its at the hall", "- They're going to the meeting\n- It's at the hall"),
         ("- um 1 Corinthians 5:7\n- 1 Peter 5:8", "- 1 Corinthians 5:7\n- 1 Peter 5:8"),
         ("1. 1 Corinthians 5:7\n2. um 2 Timothy 3:16", "1. 1 Corinthians 5:7\n2. 2 Timothy 3:16"),
+        ("um for tomorrow:\n- Milk\n- Eggs", "For tomorrow:\n\n- Milk\n- Eggs"),
+        ("um for tomorrow\n\n- Milk\n- Eggs", "For tomorrow:\n\n- Milk\n- Eggs"),
         ("so um we met. we agreed.\n\nthen we left", "So we met.\n\nWe agreed.\n\nThen we left."),
     ])
     func layoutKept(_ local: String, _ cleaned: String) {
@@ -756,6 +758,8 @@ struct DictatedLayoutTests {
         ("- um call Sam\n- Buy milk\n\nThen email Ann.", "- Call Sam\n- Buy milk and email Ann\n\nThen."),
         ("- Milk\n- Eggs\n\nSee you at 5.", "- Milk\n- Eggs. See you at 5."),
         ("Hello.\n\nThanks.", "Hello. Thanks."),
+        ("um for tomorrow\n\n- Milk\n- Eggs", "For tomorrow:\n- Milk\n- Eggs"),
+        ("- um milk\n\n- Eggs", "- Milk\n- Eggs"),
         ("1. Take 5 mg\n2. Take 10 mg", "1. Take 10 mg\n2. Take 5 mg"),
         ("1. Take 5 mg\n2. Take 10 mg", "1. Take 5 mg\n2. Take 10"),
         ("- 1 van\n- 2 boxes", "- Van\n- 2 boxes"),
