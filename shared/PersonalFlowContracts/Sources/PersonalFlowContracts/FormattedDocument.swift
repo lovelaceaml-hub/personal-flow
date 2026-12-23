@@ -134,7 +134,8 @@ struct FormattedDocument: Equatable {
                 }
             } else {
                 blocks.append(Block(content: .text(line), isSeparate: isSeparate))
-                parents = []
+                // An indented line carries on the item above it, so the list goes on after it.
+                if line.first?.isWhitespace != true { parents = [] }
             }
             isSeparate = false
         }

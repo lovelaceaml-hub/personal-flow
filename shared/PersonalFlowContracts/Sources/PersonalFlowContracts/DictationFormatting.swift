@@ -22,11 +22,21 @@ extension SmartFormatting {
         // Implied lists have nowhere to go in a one-line field, so the sentence is left alone.
         if options.destination == .singleLine { options.infersStructure = false; options.isEmail = false }
 
+        let parser = DictationParser(options: options)
         let given = FormattedDocument(layout: spoken)
-        // A list the recognizer already laid out is kept as it is.
-        let isLaidOut = given.hasList && (spoken.contains("\n") || options.destination == .singleLine)
-        let document = isLaidOut ? given : DictationParser(options: options).document(from: spoken)
-        let layout = document.text(for: options.destination)
+        let layout: String
+        if given.hasList, options.destination == .singleLine {
+            layout = given.text(for: .singleLine)
+        } else if given.hasList, spoken.contains("\n") {
+            // A list the recognizer already laid out is kept as it is, apart from items run together on a line.
+            layout = spoken.components(separatedBy: "\n").map { line in
+                guard line.first?.isNumber == true, case let found = parser.document(from: line), found.blocks.count == 1,
+                      case .list(let items)? = found.blocks.first?.content, items.count > 1 else { return line }
+                return found.text()
+            }.joined(separator: "\n")
+        } else {
+            layout = parser.document(from: spoken).text(for: options.destination)
+        }
         let result = masked.restore(layout)
         guard layout != spoken else { return result }
         // Last check: a layout that lost or swapped a number is not used.
