@@ -1220,6 +1220,15 @@ public final class FlowDatabase: @unchecked Sendable {
                               topApps: stats.apps.prefix(5).map { (name: $0.name, count: $0.count) })
     }
 
+    /// A deletion that arrived by sync leaves this device's own recording behind until the next sweep.
+    var hasAudioOfDeletedHistory: Bool {
+        lock.withLock {
+            ((try? queryIntLocked(
+                "SELECT EXISTS(SELECT 1 FROM history_items WHERE deleted_at IS NOT NULL AND audio_rel_path IS NOT NULL)"
+            )) ?? 0) != 0
+        }
+    }
+
     public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = FlowDatabase.historyRetentionDays) throws {
         let now = Date()
         let audioCutoff = now.addingTimeInterval(-Double(audioDays) * 86400).timeIntervalSince1970

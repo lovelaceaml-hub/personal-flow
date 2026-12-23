@@ -55,6 +55,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var liveActivity: Activity<FlowActivityAttributes>?
     private var audioPlayer: AVAudioPlayer?
     private var meter: Task<Void, Never>?
+    private var retentionWork: Task<Void, Never>?
     private var activeRequestID: String?
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private(set) var meetingCaptureActive = false
@@ -83,8 +84,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                 }
             } catch { lastError = "Check the Quick Text shortcut for conflicts in Library." }
         }
-        try? db.runRetentionSweep(audioDays: 14, historyDays: 30)
+        coordinator.sweepIfDue()
         reloadAll()
+        retentionWork = coordinator.sweepDaily { [weak self] in self?.activity == .idle }
 
         NotificationCenter.default.addObserver(forName: .personalFlowStartQuickNote, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.startQuickNote() }
@@ -172,7 +174,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     func becameActive() {
         // Rows left unfinished by an earlier launch. The 15 minute grace protects a dictation the
         // keyboard may be running right now.
-        if activity == .idle { try? database.recoverInterruptedRecordings() }
+        if activity == .idle {
+            try? database.recoverInterruptedRecordings()
+            coordinator.sweepIfDue()
+        }
         reloadAll()
         coordinator.syncIfStale()
         Task { await retryOfflinePending() }

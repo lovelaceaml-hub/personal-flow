@@ -44,6 +44,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var commandInFlight: Task<Void, Never>?
     private var deadlineWork: Task<Void, Never>?
     private var commandDeadlineWork: Task<Void, Never>?
+    private var retentionWork: Task<Void, Never>?
     /// The live connections, each tied to its request so a late cleanup cannot close a newer one.
     private var liveStream: LiveStream?
     private var commandStream: LiveStream?
@@ -100,7 +101,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         try? database.recoverInterruptedRecordings(grace: 0)
         try? FileManager.default.removeItem(at: Self.commandDirectory)
         restoreLastDictation()
-        try? database.runRetentionSweep(audioDays: 14, historyDays: 30)
+        coordinator.sweepIfDue()
+        retentionWork = coordinator.sweepDaily { [weak self] in
+            guard let self else { return false }
+            return !self.machine.isBusy && !self.recorder.isRecording
+        }
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
         hubModel.meetingArchive = meetingArchive
         hubModel.meetingCapture = meetingCapture

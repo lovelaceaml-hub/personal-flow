@@ -51,6 +51,7 @@ public final class DictationCoordinator: Sendable {
     private let active = OSAllocatedUnfairLock(initialState: Set<String>())
     private let stopReasons = OSAllocatedUnfairLock(initialState: [String: FlowDatabase.StopReason]())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
+    private let lastSweep = OSAllocatedUnfairLock(initialState: Date.distantPast)
     private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
@@ -643,6 +644,35 @@ public final class DictationCoordinator: Sendable {
             }
         })
     }
+
+    // MARK: - Retention
+
+    /// Deletes audio and history past their limits, at launch and then once a day. Returns whether it ran.
+    @discardableResult
+    public func sweepIfDue(now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince(lastSweep.withLock { $0 }) >= 86400 else { return false }
+        // A sweep that fails is tried again at the next check.
+        guard (try? database.runRetentionSweep()) != nil else { return false }
+        lastSweep.withLock { $0 = now }
+        return true
+    }
+
+    /// Keeps the daily sweep running in an app that stays open for weeks. A check that comes while
+    /// something is being recorded waits for the next one.
+    @MainActor
+    public func sweepDaily(checkEvery interval: Duration = .seconds(3600), now: @escaping @Sendable () -> Date = { Date() },
+                           whenIdle isIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
+        Task { @MainActor [weak self] in
+            while true {
+                // This clock also runs while the device sleeps, so an overdue check comes on wake.
+                do { try await Task.sleep(for: interval, clock: .continuous) } catch { return }
+                guard let self else { return }
+                if isIdle() { sweepIfDue(now: now()) }
+            }
+        }
+    }
+
+    // MARK: - Sync
 
     /// The reason the last background sync failed, or nil when it worked.
     public var lastSyncError: String? { syncStatus.withLock { $0.error } }

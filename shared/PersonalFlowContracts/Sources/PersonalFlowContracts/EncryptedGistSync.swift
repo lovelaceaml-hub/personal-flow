@@ -204,6 +204,8 @@ public final class EncryptedGistSync: Sendable {
         // History past its retention is left out both ways. Otherwise the vault hands back every row
         // that a device just cleaned up.
         try database.importSnapshot(remote.withoutExpiredHistory())
+        // An item deleted on the other device takes its recording here with it now, not at the next launch.
+        if database.hasAudioOfDeletedHistory { try? database.runRetentionSweep() }
         let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote).withoutExpiredHistory()
         if !latest.contentEquals(remote) {
             try await pushRemote(latest, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
