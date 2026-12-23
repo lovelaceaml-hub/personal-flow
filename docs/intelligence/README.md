@@ -9,24 +9,24 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Work | State | Done when |
 | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | active | Merged, installed on the iPhone and tried with two thumbs |
-| W-7 | Same five places on Mac and iPhone, two panes on the open Duo | needs anthony | Anthony approves the before and after pictures, then it is built and checked on each screen |
+| W-6 | Recording bar on every page, one color, plain errors | active | Checked on a small phone, large text, dark mode and the Duo |
+| W-7 | Same five places on Mac and iPhone, two panes on the open Duo | active | Built, checked on each screen and released |
 | W-2 | Safe iPhone renewal | planned | An older or unfinished build is refused, and each failure names its real cause |
 | W-3 | Stop losing recordings and deletions | planned | Each has a test that failed before the fix |
 | W-4 | Measurement ledger | planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count |
 | W-5 | Faster and steadier providers | planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync |
-| W-6 | Recording bar on every page, one color, plain errors | planned | Checked on a small phone, large text, dark mode and the Duo |
 | W-8 | Analyst and strategist inside the app | planned | Every suggestion shows its count and can be undone |
 | W-9 | Pull requests test the real iPhone screens | planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails |
 
 ```mermaid
 flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
+  W6["W-6 Recording bar on every page, one color, plain errors"]
   W7["W-7 Same five places on Mac and iPhone, two panes on the open Duo"]
   W2["W-2 Safe iPhone renewal"]
   W3["W-3 Stop losing recordings and deletions"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
-  W6["W-6 Recording bar on every page, one color, plain errors"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
   W6 --> W7
@@ -34,11 +34,6 @@ flowchart LR
   W3 --> W5
   W4 --> W8
 ```
-
-## Waiting for Anthony
-
-- **W-7** Same five places on Mac and iPhone, two panes on the open Duo. Notes, History and Meetings become Records. It changes where things are, so Anthony sees it first.
-- **D-5** Text is pasted into whichever app is in front within 5 seconds. ClipboardRestorePolicy pastes unless the app changed and more than longWait passed. The handoff guide says otherwise
 
 ## Objectives
 
@@ -67,7 +62,6 @@ flowchart LR
 | D-2 | Renewal failures name the wrong cause or say nothing | reported | W-2 |
 | D-3 | Esc deletes a long hands-free recording on the Mac | verified | W-3 |
 | D-4 | An iPhone meeting recording often does not resume after an interruption | verified | W-3 |
-| D-5 | Text is pasted into whichever app is in front within 5 seconds | verified |  |
 | D-6 | Deleting an older History item never reaches the other device | verified | W-3 |
 | D-7 | A provider that stalls is never skipped | reported | W-5 |
 | D-8 | Every dictation uploads the whole encrypted vault | reported | W-5 |
@@ -106,9 +100,15 @@ flowchart LR
 - **C-1** Measurements never contain dictated text. Counts and sizes answer every question that leads to a change, and the 30-day promise for text stays true.
 - **C-2** Learning suggests. It does not act alone on cost, privacy or layout. A wrong automatic step loses trust faster than a good one earns it.
 - **C-3** The open Duo keyboard copies Apple's measured sizes. Anthony asked for it, and hands already know those positions.
+- **C-4** Five places on both devices: Home, Records, Library, Insights, Settings. Anthony approved the before and after pictures on December 23, 2026.
+- **C-5** On the Mac, text pastes into the app in front for 5 seconds after speaking. Anthony was asked whether it should still paste after switching apps, and said yes. After 5 seconds it goes to the clipboard.
 
 ## Lessons
 
 - **L-1** Look at the real keyboard, not only a drawing of it. Check a keyboard change in a running app on each Duo screen before release.
 - **L-2** Measure Apple's keys from a running screen. Measure pixels from a simulator screenshot and write the numbers in the design note.
 - **L-3** Merge before installing on the iPhone. Merge, update the main checkout, then install.
+
+## Finished
+
+- **D-5** Text is pasted into whichever app is in front within 5 seconds. Anthony kept the current behaviour (C-5). The handoff guide now describes it correctly
