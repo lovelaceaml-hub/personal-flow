@@ -408,6 +408,8 @@ public enum KeyboardSelfTest {
         let beforeChoice = target.field.text
         let manual = replaySwipe("world", in: host.view)
         let held = manual && target.field.text == beforeChoice
+        // From here the host has not reported our edits yet, so it can still show older text.
+        target.echoes = 0
         input.testAction = .acceptFirstSwipe
         checks["manualSwipe"] = await waitFor { target.field.text == expected + " help world" } && held
         input.testAction = .autoSwipe
@@ -459,6 +461,7 @@ public enum KeyboardSelfTest {
         target.moveCursor(by: 1)
         _ = replaySwipe("hello", in: host.view, beforeLift: { target.moveCursor(by: -1) })
         checks["staleSwipeRejected"] = target.field.text == unchanged
+        target.echoes = 2
         checks["noImplicitLearning"] = defaults.object(forKey: SwipeLearning.defaultsKey) == nil
 
         // Repeat the same word. The previous arrow must correct the first occurrence

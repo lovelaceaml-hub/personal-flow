@@ -123,7 +123,7 @@ final class DictationRecorder {
         // Detach the tap from the writer BEFORE closing it. The other order leaves the
         // realtime thread still handing buffers to a writer that has already been marked
         // closed, and those buffers are dropped — up to one buffer period (~85 ms) of the
-        // end of the sentence. Found by the Phase 3 review.
+        // end of the sentence.
         writerBox.set(nil)
         let captured = writer?.close()
         writer = nil
@@ -149,7 +149,7 @@ final class DictationRecorder {
     /// Calling `installTap` with that format raises an **Objective-C exception**, which
     /// `try`/`catch` cannot stop and which kills the app instantly with no log line. So the
     /// format is validated before `installTap` is ever reached, and a brief retry beats a
-    /// crash. (First hit on real hardware 2026-08-05, Phase 0B.)
+    /// crash. (First hit on real hardware 2026-08-05.)
     private func installTap(on engine: AVAudioEngine) throws {
         let input = engine.inputNode
         var format = input.inputFormat(forBus: 0)
@@ -164,7 +164,7 @@ final class DictationRecorder {
         }
 
         removeTap(from: engine)
-        // Two things here are load-bearing, and both come from the Phase 0B crash.
+        // Two things here are load-bearing, and both come from that crash.
         //
         // `@Sendable`: written inside a method of a @MainActor class, Swift otherwise
         // infers MainActor isolation for this closure and inserts a runtime queue check.

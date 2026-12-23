@@ -5,13 +5,13 @@ public enum AppGroup {
     public static let identifier = "group.com.anthony.personalflow"
 
     /// `nil` when the App Group is unavailable — which on a free Apple Developer team is
-    /// a real, expected possibility (Phase 0B hard gate). Callers must surface
+    /// a real possibility. Callers must surface
     /// `app_group_unavailable` honestly rather than pretending the channel works.
     public static func containerURL(identifier: String = AppGroup.identifier) -> URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
     }
 
-    /// Whether the App Group channel actually WORKS — the Phase 0B hard gate.
+    /// Whether the App Group channel actually works.
     ///
     /// `containerURL` alone is not proof. On iOS an unentitled group id returns nil, but on
     /// macOS the same call happily hands back a `~/Library/Group Containers/<id>` path for a

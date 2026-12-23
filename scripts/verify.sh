@@ -91,7 +91,8 @@ else
   bad "Meeting MCP smoke"
 fi
 
-# The family worker, against a stand-in for Cloudflare. It needs the miniflare package.
+# The family worker's deploy script, against a stand-in for Cloudflare. test-worker.mjs
+# covers the worker itself and needs the miniflare package, so it runs by hand.
 if python3 -B family/worker/test-deploy.py >"$LOG_DIR/family-deploy.log" 2>&1; then
   ok "Family worker deploy checks"
 else

@@ -6,9 +6,8 @@ import UIKit
 /// Thin shell only — the keyboard's behaviour lives in the local `KeyboardCore` package.
 ///
 /// Nothing here may load ML, ever: a keyboard extension has the tightest memory budget in
-/// the system. Phase 3B did give it a network path — it records and uploads its own
-/// dictations, because an extension that cannot upload cannot dictate without opening the
-/// app first, which was the whole complaint. Retries still belong to the app.
+/// the system. It records and uploads its own dictations so nobody has to open the app
+/// first. Retries belong to the app.
 ///
 /// `UIInputViewAudioFeedback` is what makes `UIDevice.playInputClick()` audible at all —
 /// without the conformance the call is a silent no-op, which looks like working code.

@@ -436,7 +436,7 @@ private struct HistoryIOSTab: View {
             .sheet(item: $teachTarget) { item in
                 NavigationStack {
                     Form {
-                        let candidates = Self.candidateWords(from: item)
+                        let candidates = item.teachableWords
                         if !candidates.isEmpty {
                             Section("Tap a misheard word") {
                                 ScrollView(.horizontal, showsIndicators: false) {
@@ -480,21 +480,6 @@ private struct HistoryIOSTab: View {
                 .presentationDetents([.medium])
             }
         }
-    }
-
-    private static func candidateWords(from item: HistoryItem) -> [String] {
-        let combined = "\(item.rawText) \(item.deliveredText)"
-        var seen: Set<String> = []
-        var result: [String] = []
-        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
-        for token in combined.split(whereSeparator: { $0.isWhitespace }) {
-            let cleaned = String(token).trimmingCharacters(in: trimChars)
-            if cleaned.count >= 2 && seen.insert(cleaned.lowercased()).inserted {
-                result.append(cleaned)
-                if result.count >= 20 { break }
-            }
-        }
-        return result
     }
 }
 

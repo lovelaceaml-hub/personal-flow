@@ -2,9 +2,8 @@ import Foundation
 
 /// The English QWERTY layout, built directly on Apple's keyboard APIs.
 ///
-/// This is the Phase 0B consequence of the KeyboardKit licence verdict
-/// (`spikes/keyboardkit-license/VERDICT.md`): no third-party keyboard dependency, so the
-/// layout is ours. Pure data with no UIKit import, which is what makes it testable on the
+/// There is no third-party keyboard dependency because of the KeyboardKit licence
+/// (`spikes/keyboardkit-license/VERDICT.md`), so the layout is ours. Pure data with no UIKit import, which is what makes it testable on the
 /// Mac with `swift test` — no simulator needed.
 enum KeyboardPlane: String, Sendable, CaseIterable {
     case letters, numbers, symbols
