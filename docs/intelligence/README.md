@@ -11,7 +11,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | active | Merged, installed on the iPhone and tried with two thumbs |
 | W-6 | Recording bar on every page, one color, plain errors | active | Checked on a small phone, large text, dark mode and the Duo |
 | W-7 | Same five places on Mac and iPhone, two panes on the open Duo | active | Built, checked on each screen and released |
-| W-3 | Stop losing recordings and deletions | planned | Each has a test that failed before the fix |
 | W-4 | Measurement ledger | planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count |
 | W-5 | Faster and steadier providers | planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync |
 | W-8 | Analyst and strategist inside the app | planned | Every suggestion shows its count and can be undone |
@@ -22,14 +21,11 @@ flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W6["W-6 Recording bar on every page, one color, plain errors"]
   W7["W-7 Same five places on Mac and iPhone, two panes on the open Duo"]
-  W3["W-3 Stop losing recordings and deletions"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
   W6 --> W7
-  W3 --> W4
-  W3 --> W5
   W4 --> W8
 ```
 
@@ -56,15 +52,9 @@ flowchart LR
 
 |  | Defect | Checked | Fixed by |
 | --- | --- | --- | --- |
-| D-3 | Esc deletes a long hands-free recording on the Mac | verified | W-3 |
-| D-4 | An iPhone meeting recording often does not resume after an interruption | verified | W-3 |
-| D-6 | Deleting an older History item never reaches the other device | verified | W-3 |
 | D-7 | A provider that stalls is never skipped | reported | W-5 |
 | D-8 | Every dictation uploads the whole encrypted vault | reported | W-5 |
-| D-9 | A Quick Note asked for while another is processing is dropped silently | verified | W-3 |
 | D-10 | Backtrack leaves the cleaned text and adds the raw text | reported |  |
-| D-11 | Retry is not safe across the app and the keyboard | reported | W-3 |
-| D-12 | Old audio and remote deletions are cleared only at launch | reported |  |
 | D-14 | The correction watcher ignores the Context Awareness setting | reported |  |
 | D-16 | The pull request check never runs most iPhone code | reported | W-9 |
 
@@ -104,10 +94,18 @@ flowchart LR
 - **L-1** Look at the real keyboard, not only a drawing of it. Check a keyboard change in a running app on each Duo screen before release.
 - **L-2** Measure Apple's keys from a running screen. Measure pixels from a simulator screenshot and write the numbers in the design note.
 - **L-3** Merge before installing on the iPhone. Merge, update the main checkout, then install.
+- **L-4** Heavy test work can make unrelated live stream tests miss their deadlines. Give slow synchronous test work its own thread. Reproduce with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 on an idle Mac.
 
 ## Finished
 
 - **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 21 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen
+- **W-3** Stop losing recordings and deletions. Six defects fixed in pull request 31, each with a test that fails without the fix. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app
 - **D-1** A renewal can install an older or unfinished app. Older builds are refused in every mode, and scheduled runs need a clean main checkout
 - **D-2** Renewal failures name the wrong cause or say nothing. Each kind of failure has its own notice. The wording that recognises Apple's errors has not met a real one yet
+- **D-3** Esc deletes a long hands-free recording on the Mac. From 3 seconds on, Esc keeps the recording in History with Retry. CancelAndErrorTests and StabilityTests
+- **D-4** An iPhone meeting recording often does not resume after an interruption. Resumes after any end of an interruption and when the app becomes active, never after a chosen Pause. MeetingRecordingTests cover the rules, not a real call
 - **D-5** Text is pasted into whichever app is in front within 5 seconds. Anthony kept the current behaviour (C-5). The handoff guide now describes it correctly
+- **D-6** Deleting an older History item never reaches the other device. Every deletion marker inside 30 days syncs, and only live rows are capped at 200. DeletionSyncTests
+- **D-9** A Quick Note asked for while another is processing is dropped silently. iPhone records a new note while the last one is transcribed. The Mac says it is busy. RecordingTests cover the rules
+- **D-11** Retry is not safe across the app and the keyboard. A recording is claimed in the shared database before upload, and the second Retry gets the stored words. SharedRetryTests
+- **D-12** Old audio and remote deletions are cleared only at launch. The sweep also runs daily and after a sync that brings a deletion. DailyRetentionTests and DeletionSyncTests

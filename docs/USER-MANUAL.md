@@ -8,6 +8,7 @@ Choose **Record Quick Note** in the menu bar or Hub to start hands-free immediat
 
 - **Hold `Fn` / Globe:** Dictate into the active text field with live streaming transcription (Deepgram Nova-3 / OpenAI Realtime) shown in the 3-line `LiveCaptionCard` above the `FlowBar` pill. Release to finish and paste.
 - **Double-tap `Fn` / Globe:** Lock hands-free dictation (up to 20 minutes). Tap `Fn` again to finish, or press `Esc` to cancel.
+- **After `Esc`:** A recording of 3 seconds or more, or one that was already being transcribed, stays in History with **Retry** for 14 days. Shorter ones are deleted.
 - **Hold `Right Option` (with text selected):** Command Mode. Speak an instruction (for example, "make this shorter and friendlier") to rewrite the selected text in place.
 - **Double-tap `Right Option` (when idle):** Paste the last dictation. This also works after you reopen the app.
 - For Backtrack, double-tap **Right Option** again within four seconds. Personal Flow checks that the previous paste is still at the cursor. After Undo, it checks the field, cursor and text length again before pasting the raw transcript. If the app cannot verify the change, check the text and use the clipboard to paste manually.

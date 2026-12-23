@@ -16,7 +16,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private(set) var appGroup: AppGroup.Probe
     private(set) var microphone: AVAudioApplication.recordPermission
-    private(set) var activity: ActivityState = .idle
+    private var noteActivity = NoteActivity()
+    var activity: NoteActivity.State { noteActivity.state }
     private(set) var recordedSeconds: Double = 0
     private(set) var lastError: String?
     private(set) var statusMessage: String?
@@ -39,11 +40,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private(set) var playingHistoryID: String?
     /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
     var selectedTab: AppTab = .home
-    enum ActivityState: Equatable, Sendable {
-        case idle
-        case recording
-        case processing
-    }
 
     // MARK: - Collaborators
 
@@ -55,7 +51,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var liveActivity: Activity<FlowActivityAttributes>?
     private var audioPlayer: AVAudioPlayer?
     private var meter: Task<Void, Never>?
-    private var activeRequestID: String?
+    private var retentionWork: Task<Void, Never>?
     private var activeStreamer: (any RealtimeTranscriptionStreamer)?
     private(set) var meetingCaptureActive = false
     private var startingRecording = false
@@ -83,8 +79,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                 }
             } catch { lastError = "Check the Quick Text shortcut for conflicts in Library." }
         }
-        try? db.runRetentionSweep(audioDays: 14, historyDays: 30)
+        coordinator.sweepIfDue()
         reloadAll()
+        retentionWork = coordinator.sweepDaily { [weak self] in self?.activity == .idle }
 
         NotificationCenter.default.addObserver(forName: .personalFlowStartQuickNote, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.startQuickNote() }
@@ -172,7 +169,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     func becameActive() {
         // Rows left unfinished by an earlier launch. The 15 minute grace protects a dictation the
         // keyboard may be running right now.
-        if activity == .idle { try? database.recoverInterruptedRecordings() }
+        if activity == .idle {
+            try? database.recoverInterruptedRecordings()
+            coordinator.sweepIfDue()
+        }
         reloadAll()
         coordinator.syncIfStale()
         Task { await retryOfflinePending() }
@@ -232,11 +232,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     // MARK: - Quick Note recording
 
     func startQuickNote() async {
-        guard !meetingCaptureActive, !checkingMicrophone else { return }
+        if let reason = NoteActivity.refusal(meeting: meetingCaptureActive, microphoneCheck: checkingMicrophone) {
+            lastError = reason
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            return
+        }
         // Done and Cancel live on Home, wherever the recording was started.
         selectedTab = .home
-        // A second URL or widget action may arrive while permission is being asked.
-        guard activity == .idle, !startingRecording else { return }
+        // A second URL or widget action may arrive while permission is being asked. An earlier note
+        // that is still being transcribed does not need the microphone.
+        guard noteActivity.canRecord, !startingRecording else { return }
         startingRecording = true
         defer { startingRecording = false }
         lastError = nil
@@ -246,7 +251,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             lastError = "Microphone permission is required."
             return
         }
-        guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
+        guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else { return }
         stopPlayback()
         beginRecording()
     }
@@ -254,10 +259,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     func finishQuickNote() { finishRecording(.asked) }
 
     func cancelQuickNote() {
-        guard activeRequestID != nil else { return }
+        guard !noteActivity.canRecord else { return }
         endCapture()?.cancel()
         recorder.cancel()
-        activity = .idle
+        noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
     }
 
@@ -284,10 +289,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             lastError = "Mic start failed: \(error.localizedDescription)"
             return
         }
-        activeRequestID = requestID
         activeStreamer = streamer
         recordedSeconds = 0
-        activity = .recording
+        noteActivity.startRecording(requestID)
         startMeter()
         startLiveActivity()
     }
@@ -297,12 +301,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         defer { activeStreamer = nil }
         meter?.cancel()
         meter = nil
-        activeRequestID = nil
         return activeStreamer
     }
 
     private func finishRecording(_ reason: RecordingPolicy.EndReason) {
-        guard let requestID = activeRequestID else { return }
+        guard let requestID = noteActivity.recording else { return }
         let streamer = endCapture()
         let captured = recorder.finish()
         let audioURL = recordingURL(requestID)
@@ -326,7 +329,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             try? FileManager.default.removeItem(at: audioURL)
             lastError = "The microphone didn’t pick up any audio, so no note was saved. Try again."
         }
-        activity = .idle
+        noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
     }
 
@@ -346,8 +349,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
-        activity = .processing
+        noteActivity.stopRecording(transcribing: true)
         updateLiveActivity(phase: "processing", statusText: "Polishing…")
+        let shownActivity = liveActivity?.id
         Task {
             let result = await finishInBackground(requestID) { [coordinator] in
                 try await coordinator.processRecording(
@@ -358,15 +362,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             }
             var tryAgain = true
             switch result {
-            case .success: lastError = nil
+            case .success: break
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
                 lastError = error.localizedDescription
                 tryAgain = false
             }
             reloadHistory()
-            activity = .idle
-            endLiveActivity()
+            noteActivity.finishTranscribing(requestID)
+            // A newer note may be on the Lock Screen by now.
+            if liveActivity?.id == shownActivity { endLiveActivity() }
             if tryAgain { await retryOfflinePending() }
         }
     }
@@ -587,6 +592,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     private func startLiveActivity() {
+        endLiveActivity() // An earlier note that is still being transcribed. Its Stop link would end this one.
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let startedAt = Date()
         // Non-fatal on simulator or if the person turned Live Activities off.
@@ -639,6 +645,37 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 }
 #endif
+
+/// What Quick Notes are doing. Only recording needs the microphone, so a new note can start while
+/// earlier ones are transcribed.
+struct NoteActivity: Equatable, Sendable {
+    enum State: Equatable, Sendable {
+        case idle, recording, processing
+    }
+
+    /// The note being recorded now.
+    private(set) var recording: String?
+    private var transcribing: Set<String> = []
+
+    var state: State { recording != nil ? .recording : transcribing.isEmpty ? .idle : .processing }
+    var canRecord: Bool { recording == nil }
+
+    mutating func startRecording(_ id: String) { recording = id }
+
+    mutating func stopRecording(transcribing continues: Bool) {
+        if continues, let recording { transcribing.insert(recording) }
+        recording = nil
+    }
+
+    mutating func finishTranscribing(_ id: String) { transcribing.remove(id) }
+
+    /// Why a new note cannot start, so a request is never ignored without a word.
+    static func refusal(meeting: Bool, microphoneCheck: Bool) -> String? {
+        if meeting { return "No note was recorded. Finish the meeting recording first." }
+        if microphoneCheck { return "No note was recorded. Finish the microphone check first." }
+        return nil
+    }
+}
 
 /// The app's tabs, so a URL can pick one.
 enum AppTab: Hashable, Sendable {

@@ -52,6 +52,36 @@ struct RecordingTests {
         #expect(results == [false, false, false, true])
     }
 
+    @Test("A new note can be recorded while earlier ones are transcribed")
+    func overlappingNotes() {
+        var notes = NoteActivity()
+        #expect(notes.state == .idle && notes.canRecord)
+        notes.startRecording("one")
+        #expect(notes.state == .recording && !notes.canRecord)
+        notes.stopRecording(transcribing: true)
+        #expect(notes.state == .processing && notes.canRecord)
+
+        notes.startRecording("two")
+        #expect(notes.recording == "two")
+        // The first note's answer must not end the second recording.
+        notes.finishTranscribing("one")
+        #expect(notes.state == .recording && notes.recording == "two")
+        notes.stopRecording(transcribing: true)
+        notes.finishTranscribing("two")
+        #expect(notes.state == .idle)
+
+        notes.startRecording("cancelled")
+        notes.stopRecording(transcribing: false)
+        #expect(notes.state == .idle)
+    }
+
+    @Test("A note that cannot start says why")
+    func refusedNotes() {
+        #expect(NoteActivity.refusal(meeting: false, microphoneCheck: false) == nil)
+        #expect(NoteActivity.refusal(meeting: true, microphoneCheck: false)?.contains("meeting") == true)
+        #expect(NoteActivity.refusal(meeting: false, microphoneCheck: true)?.contains("microphone check") == true)
+    }
+
     // MARK: Files
 
     private func buffer(rate: Double, channels: AVAudioChannelCount = 1, frames: AVAudioFrameCount) throws -> AVAudioPCMBuffer {

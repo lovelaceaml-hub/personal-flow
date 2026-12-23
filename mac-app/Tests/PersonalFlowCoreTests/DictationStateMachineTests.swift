@@ -191,7 +191,7 @@ struct HandsFreeTests {
 @Suite("Cancel, stale results and errors")
 struct CancelAndErrorTests {
 
-    @Test("Esc while recording throws the audio away and pastes nothing")
+    @Test("Esc soon after starting throws the audio away and pastes nothing")
     func escCancelsRecording() {
         var machine = makeMachine()
         machine.handle(.hotkeyDown(at: 0))
@@ -204,7 +204,35 @@ struct CancelAndErrorTests {
         #expect(machine.state == .idle)
     }
 
-    @Test("Esc mid-flight cancels the request, and a late answer is DISCARDED")
+    @Test("Esc during a longer recording keeps it", arguments: [InputMode.hold, .handsFree])
+    func escKeepsLongerRecording(mode: InputMode) {
+        for (length, expected) in [(2.9, DictationEffect.deleteRecording(requestID: fixedID)),
+                                   (3.0, .keepRecording(requestID: fixedID)),
+                                   (200, .keepRecording(requestID: fixedID))] {
+            var machine = makeMachine()
+            machine.handle(.hotkeyDown(at: 10))
+            if mode == .handsFree {
+                machine.handle(.hotkeyUp(at: 10.1))
+                machine.handle(.hotkeyDown(at: 10.3))
+                machine.handle(.hotkeyUp(at: 10.4))
+            }
+            #expect(machine.handle(.escPressed(at: 10 + length)) == [expected])
+            #expect(machine.state == .idle)
+        }
+    }
+
+    @Test("Esc in a Quick Note, or while its file is closing, keeps the note too")
+    func escKeepsQuickNote() {
+        var machine = makeMachine()
+        machine.handle(.quickNoteRequested(at: 10))
+        #expect(machine.handle(.escPressed(at: 15)) == [.keepRecording(requestID: fixedID)])
+
+        machine.handle(.quickNoteRequested(at: 20))
+        machine.handle(.stopRequested(at: 30))
+        #expect(machine.handle(.escPressed(at: 30.1)) == [.keepRecording(requestID: fixedID)])
+    }
+
+    @Test("Esc mid-flight keeps the recording, and a late answer is DISCARDED")
     func escCancelsInFlightAndRejectsStaleResult() {
         var machine = makeMachine()
         machine.handle(.hotkeyDown(at: 0))
@@ -212,7 +240,7 @@ struct CancelAndErrorTests {
         machine.handle(.audioReady(requestID: fixedID, at: 1.1))
 
         let cancel = machine.handle(.escPressed(at: 1.2))
-        #expect(cancel == [.cancelInFlight(requestID: fixedID), .deleteRecording(requestID: fixedID)])
+        #expect(cancel == [.keepRecording(requestID: fixedID)])
         #expect(machine.state == .idle)
 
         // The daemon answers anyway. Nothing may be pasted.

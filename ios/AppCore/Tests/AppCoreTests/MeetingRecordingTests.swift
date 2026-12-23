@@ -139,11 +139,27 @@ struct MeetingRecordingTests {
     func interruptions() {
         #expect(MeetingPolicy.response(to: .interrupted, in: .recording) == .pause)
         #expect(MeetingPolicy.response(to: .interrupted, in: .paused) == .ignore)
-        #expect(MeetingPolicy.response(to: .interruptionEnded(shouldResume: true), in: .interrupted) == .resume)
-        #expect(MeetingPolicy.response(to: .interruptionEnded(shouldResume: false), in: .interrupted) == .ignore)
-        #expect(MeetingPolicy.response(to: .interruptionEnded(shouldResume: true), in: .paused) == .ignore)
+        // iOS often leaves out its advice to resume, or never reports the end.
+        for event in [MeetingPolicy.Event.interruptionEnded, .becameActive] {
+            #expect(MeetingPolicy.response(to: event, in: .interrupted) == .resume)
+            for state in [MeetingPolicy.State.idle, .recording, .paused] {
+                #expect(MeetingPolicy.response(to: event, in: state) == .ignore)
+            }
+        }
         #expect(MeetingPolicy.response(to: .audioReset, in: .recording) == .restart)
         #expect(MeetingPolicy.response(to: .inputChanged, in: .recording) == .rebuildInput)
         #expect(MeetingPolicy.response(to: .inputChanged, in: .idle) == .ignore)
+    }
+
+    @Test("A recording that stops by itself is announced once, and the notice goes away when it no longer applies")
+    func alerts() {
+        #expect(MeetingPolicy.alert(from: .recording, to: .interrupted) == .recordingStopped)
+        #expect(MeetingPolicy.alert(from: .interrupted, to: .interrupted) == .none)
+        #expect(MeetingPolicy.alert(from: .interrupted, to: .recording) == .clear)
+        #expect(MeetingPolicy.alert(from: .interrupted, to: .idle) == .clear)
+        // The person's own Pause and Stop, and a restart that worked.
+        #expect(MeetingPolicy.alert(from: .recording, to: .paused) == .none)
+        #expect(MeetingPolicy.alert(from: .recording, to: .idle) == .none)
+        #expect(MeetingPolicy.alert(from: .recording, to: .recording) == .none)
     }
 }

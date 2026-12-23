@@ -163,7 +163,9 @@ final class MeetingRecording: Identifiable {
 enum MeetingPolicy {
     enum Event: Equatable, Sendable {
         case interrupted
-        case interruptionEnded(shouldResume: Bool)
+        /// iOS often says "ended" without its advice to resume, or says nothing at all.
+        case interruptionEnded
+        case becameActive
         case audioReset
         /// AirPods connected or removed, or another change to the input format.
         case inputChanged
@@ -182,10 +184,25 @@ enum MeetingPolicy {
     static func response(to event: Event, in state: State) -> Response {
         switch (event, state) {
         case (.interrupted, .recording): .pause
-        case (.interruptionEnded(shouldResume: true), .interrupted): .resume
+        case (.interruptionEnded, .interrupted), (.becameActive, .interrupted): .resume
         case (.audioReset, .recording): .restart
         case (.inputChanged, .recording): .rebuildInput
         default: .ignore
+        }
+    }
+
+    enum Alert: Equatable, Sendable {
+        case none, recordingStopped, clear
+    }
+
+    /// The phone is usually locked or in another app during a meeting, so a recording that stops by
+    /// itself is announced, and the notice goes away once it no longer applies.
+    static func alert(from old: State, to new: State) -> Alert {
+        switch (old, new) {
+        case (.interrupted, .interrupted): .none
+        case (_, .interrupted): .recordingStopped
+        case (.interrupted, _): .clear
+        default: .none
         }
     }
 }
