@@ -774,7 +774,8 @@ public enum TextPipeline {
         let patterns = [
             #"https?://[^\s]+"#,
             #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#,
-            #"\$\d[\d,]*(?:\.\d+)?"#,
+            // A minus sign belongs to the amount, but the hyphen in "$5-$10" does not.
+            #"(?:(?<![A-Za-z0-9])-)?\$\d[\d,]*(?:\.\d+)?"#,
             // Any number: doses, dates, percentages, invoice numbers, with its sign, a leading
             // decimal point and a glued unit, so "15 mg"->"50 mg", ".5 mg"->"5 mg", "-15"->"15"
             // and "15mg"->"50mg" are all caught.

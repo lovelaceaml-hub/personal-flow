@@ -11,6 +11,8 @@ enum SpokenNumbers {
         "lb": ["lb", "lbs", "pound", "pounds"], "oz": ["oz", "ounce", "ounces"],
         "ml": ["ml", "milliliter", "milliliters"], "cm": ["cm", "centimeter", "centimeters"],
         "mm": ["mm", "millimeter", "millimeters"], "km": ["km", "kilometer", "kilometers"],
+        "cc": ["cc"], "meq": ["meq", "milliequivalent", "milliequivalents"],
+        "unit": ["unit", "units"], "ct": ["cent", "cents"],
         "gb": ["gb", "gigabyte", "gigabytes"], "mb": ["mb", "megabyte", "megabytes"],
     ]
     private static let unitByName = Dictionary(uniqueKeysWithValues: unitNames.flatMap { unit, names in names.map { ($0, unit) } })
@@ -26,7 +28,9 @@ enum SpokenNumbers {
         for (pattern, template) in [
             (#"(?i)(\d)[ \t]*([ap])\.?[ \t]?m\b\.?"#, "$1$2m"),
             (#"(?i)(\d):00([ap]m)\b"#, "$1$2"),
-            (#"(?i)\b(?:minus|negative)[ \t]+(\d)"#, "-$1"),
+            (#"(\d)[ \t]*¢"#, "$1ct"),
+            (#"(?i)\b(?:minus|negative)[ \t]+(\$?\d)"#, "-$1"),
+            (#"\$-(\d)"#, "-\\$$1"),
             (#"(?i)(?<![$\d.,])(\d[\d,]*(?:\.\d+)?)[ \t]+(?:dollars|bucks)\b"#, "\\$$1"),
         ] {
             out = out.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
@@ -93,7 +97,7 @@ enum SpokenNumbers {
             let sign = start > 0 && ["minus", "negative"].contains(words[start - 1]) ? "-" : ""
             for value in values {
                 if ["dollar", "dollars", "bucks"].contains(next) {
-                    found.insert("$" + value)
+                    found.insert(sign + "$" + value)
                 } else if ["am", "pm"].contains(next) {
                     found.insert(value + next)
                 } else if ["a", "p"].contains(next), index + 1 < words.count, words[index + 1] == "m" {

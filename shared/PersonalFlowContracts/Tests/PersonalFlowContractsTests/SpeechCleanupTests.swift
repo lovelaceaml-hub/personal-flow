@@ -40,6 +40,12 @@ struct SpeechCleanupTests {
         ("meet at three thirty p.m.", "Meet at 3:30 PM."),
         ("it was minus five outside", "It was -5 outside."),
         ("seven minus two is five", "7 minus 2 is 5."),
+        ("the balance is negative five dollars", "The balance is -$5."),
+        ("the balance is minus $5", "The balance is negative five dollars."),
+        ("the balance is -5 dollars", "The balance is $-5."),
+        ("it costs $5-$10", "It costs $5 to $10."),
+        ("it costs fifty cents", "It costs 50¢."),
+        ("give ten units now", "Give 10 units now."),
     ])
     func goodPolish(_ said: String, _ polished: String) { #expect(accepts(said, polished)) }
 
@@ -59,6 +65,12 @@ struct SpeechCleanupTests {
         ("pay five", "Pay $5."),
         ("meet at five pm", "Meet at 5 AM."),
         ("it was minus five outside", "It was 5 outside."),
+        ("the balance is negative five dollars", "The balance is $5."),
+        ("the balance is $5", "The balance is negative five dollars."),
+        ("the balance is -$5", "The balance is $5."),
+        ("it costs fifty cents", "It costs $50."),
+        ("it costs 50 cents", "It costs fifty."),
+        ("give 10 units now", "Give ten now."),
         ("I mean $45 for the ticket", "$450 for the ticket."),
         ("meet at 3, sorry, at 4", "Meet at 5."),
         ("sorry I am late with the 5 boxes", "Sorry I am late with the boxes."),
