@@ -101,6 +101,8 @@ extension TextPipeline {
             text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
                 .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
                 .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
+                // Writers put a comma or period inside the closing quote, whoever said it.
+                .replacingOccurrences(of: #"[.,]"(?=[\s.,;:!?)]|$)"#, with: "\"", options: .regularExpression)
         }
         func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
             let ns = text as NSString
@@ -109,7 +111,10 @@ extension TextPipeline {
         let said = plain(source), written = plain(candidate)
         let saidLower = said.lowercased()
         for regex in literalPatterns {
-            guard matches(regex, said).allSatisfy(written.contains) else { return false }
+            guard matches(regex, said).allSatisfy({ literal in
+                // A quotation may start with a capital: he said "Are you coming?"
+                written.contains(literal) || literal.first == "\"" && written.contains("\"" + literal.dropFirst().prefix(1).uppercased() + literal.dropFirst(2))
+            }) else { return false }
             // Quoting or capitalizing something that was said is fine. Adding something is not.
             guard matches(regex, written).allSatisfy({
                 saidLower.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "`\".,;:!?")))

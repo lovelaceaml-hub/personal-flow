@@ -45,19 +45,23 @@ public struct FieldContext: Codable, Sendable, Equatable {
     public let windowTitle: String
     public let surroundingText: String
     public let isEditableField: Bool
+    /// The field cannot hold a line break, such as a search box.
+    public let isSingleLine: Bool
 
     public init(
         appName: String = "",
         bundleID: String = "",
         windowTitle: String = "",
         surroundingText: String = "",
-        isEditableField: Bool = true
+        isEditableField: Bool = true,
+        isSingleLine: Bool = false
     ) {
         self.appName = appName
         self.bundleID = bundleID
         self.windowTitle = windowTitle
         self.surroundingText = String(surroundingText.prefix(600))
         self.isEditableField = isEditableField
+        self.isSingleLine = isSingleLine
     }
 }
 

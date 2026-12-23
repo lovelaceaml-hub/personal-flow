@@ -38,6 +38,11 @@ enum AXFocus {
         attribute(element, name) as? String
     }
 
+    /// Only a search field is sure to hold one line. A plain text field may wrap or be a message box.
+    static func isSingleLine(_ element: AXUIElement) -> Bool {
+        string(element, kAXSubroleAttribute) == (kAXSearchFieldSubrole as String)
+    }
+
     static func selectedRange(_ element: AXUIElement) -> NSRange? {
         guard let value = attribute(element, kAXSelectedTextRangeAttribute),
               CFGetTypeID(value) == AXValueGetTypeID() else { return nil }

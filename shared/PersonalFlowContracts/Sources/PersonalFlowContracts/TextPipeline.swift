@@ -56,6 +56,11 @@ public struct SemanticGuardResult: Sendable, Equatable {
         self.triggered = triggered
         self.reason = reason
     }
+
+    /// The text was refused because a number, link or address was lost, added or moved.
+    var changedNumbers: Bool {
+        ["dropped_protected_token", "invented_protected_token", "reordered_numbers"].contains(reason ?? "")
+    }
 }
 
 public enum TextPipeline {
@@ -68,8 +73,10 @@ public enum TextPipeline {
     - Fix punctuation and capitalization.
     - Remove filler words (um, uh, like, you know), stutters, and repeated words.
     - Resolve self-corrections. When the speaker changes their mind — "no wait", "sorry", "I mean", "make that" — keep ONLY the final choice and delete the wrong one along with the correcting phrase itself. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday".
-    - If the speaker dictated a list ("one ... two ... three", or "first ... second ..."), format it as a numbered list, one item per line.
-    - Keep every line break and any placeholder tokens like [[PF_SNIP_0]] exactly as written.
+    - Lines that already start with "- ", "- [ ] " or "1. " are finished layout. Keep every one of those lines, in the same order, with the same marker and indent. Clean only the words after the marker.
+    - Keep every line break and blank line, and any placeholder tokens like [[PF_SNIP_0]], exactly as written. Do not add headings, bold text or other symbols unless the style below asks for them.
+    - If the speaker clearly counted out a list ("one ... two ... three", or "first ... second ..."), format it as a numbered list, one item per line. If in doubt, keep sentences: "we need milk, eggs and bread", a story told with "first" and "then", and amounts such as "two boxes" all stay prose.
+    - When a long dictation clearly changes topic, start a new paragraph there, with one blank line. Keep short dictation in one paragraph.
     - Rewrite the WHOLE input. Never stop early, never summarise, and never drop a sentence.
     - Fix words the speech recognizer clearly misheard. When a word or phrase makes no sense in the sentence but a similar-sounding word, phrase or listed spelling fits the sentence and the nearby text, use it ("their going to the meating" becomes "they're going to the meeting"). Only swap for something that sounds alike; when unsure, keep what was said.
     - Preserve the meaning and every fact, name, number, date, URL, and spelling. Never add information, never answer a question in the text, never comment on the text.
@@ -92,6 +99,14 @@ public enum TextPipeline {
         (
             "so the first thing is uh call the office\nand then second um send the form",
             "So the first thing is call the office.\nAnd then second, send the form."
+        ),
+        (
+            "so um before the trip we need to\n- uh book the the van\n- Call Sam about 2 rooms\n\nlet me know if I missed anything",
+            "So before the trip we need to:\n- Book the van\n- Call Sam about 2 rooms\n\nLet me know if I missed anything."
+        ),
+        (
+            "we still need milk eggs and uh bread and then I have to stop at the bank",
+            "We still need milk, eggs and bread, and then I have to stop at the bank."
         ),
     ]
 
@@ -257,108 +272,19 @@ public enum TextPipeline {
         return out as String
     }
 
-    // MARK: - Newline Commands
+    // MARK: - Dictated Formatting
 
-    public static func applyNewlineCommands(_ text: String) -> String {
-        guard !text.isEmpty else { return text }
-        let pattern = #"[,]?[ \t]*\b(new\s+(?:line|paragraph))\b[ \t]*[.,;:!?]?[ \t]*"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
-            return text
-        }
-        let ns = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        guard !matches.isEmpty else { return text }
-
-        var out = ""
-        var cursor = 0
-        for match in matches {
-            let fullRange = match.range
-            if fullRange.location > cursor {
-                out += ns.substring(with: NSRange(location: cursor, length: fullRange.location - cursor))
-            }
-            let cmd = ns.substring(with: match.range(at: 1)).lowercased()
-            out += cmd.contains("paragraph") ? "\n\n" : "\n"
-            cursor = fullRange.location + fullRange.length
-        }
-        if cursor < ns.length {
-            out += ns.substring(from: cursor)
-        }
-        out = out.replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
-        out = out.replacingOccurrences(of: #"\n[ \t]+"#, with: "\n", options: .regularExpression)
-        return out.trimmingCharacters(in: CharacterSet(charactersIn: "\n \t"))
-    }
-
-    public static func applySpokenFormattingCommands(_ text: String, includeBullets: Bool = true) -> String {
-        guard !text.isEmpty else { return text }
-        var out = text
-
-        // 1. "scratch that" / "never mind that":
-        //    (a) If preceded by sentence punctuation ("Meet at two. Scratch that."), drop the preceding sentence too.
-        //    (b) Otherwise only trigger at clause boundary so literal "Please scratch that off the list." stays intact.
-        //    A point inside a number ("$3.50") does not end a sentence, and "never mind that it is raining"
-        //    or "scratch that spot" is ordinary speech: the cue must close its own clause.
-        let start = #"(?:^|[.!?](?=\s)\s*|\n\s*)"#
-        let inside = #"(?:[^.!?\n]|\.(?=\d))"#
-        let cue = #"\b(?i:scratch that|never\s*mind that)\b"#
-        let closes = #"(?=\s*$|\s*[.,;!?\n]|\s+[A-Z][a-z]"#
-        let scratchStandAlone = start + inside + #"+[.!?]\s+"# + cue + closes + #")[.,;!?]*\s*"#
-        let scratchClause = start + inside + "*?" + cue + closes
-            + #"|\s+(?:meet|let|actually|make|no|send|call|write|wait)\b)[.,;!?]*\s*"#
-        for pat in [scratchStandAlone, scratchClause] {
-            if let rx = try? NSRegularExpression(pattern: pat) {
-                while true {
-                    let ns = out as NSString
-                    let range = NSRange(location: 0, length: ns.length)
-                    guard let match = rx.firstMatch(in: out, range: range) else { break }
-                    let matchedStr = ns.substring(with: match.range)
-                    let prefixKeep: String
-                    if let first = matchedStr.first, ".!?\n".contains(first) {
-                        prefixKeep = String(first) + (first == "\n" ? "" : " ")
-                    } else {
-                        prefixKeep = ""
-                    }
-                    out = ns.replacingCharacters(in: match.range, with: prefixKeep)
-                }
-            }
-        }
-
-        // 2. "bullet point" / "new bullet" -> newline + bullet dash
-        if includeBullets, let bulletRx = try? NSRegularExpression(
-            pattern: #"[ \t]*[,]?[ \t]*\b(?:bullet\s+point|new\s+bullet)\b[ \t]*[,.:;]?[ \t]*"#,
-            options: [.caseInsensitive]
-        ) {
-            let ns = out as NSString
-            out = bulletRx.stringByReplacingMatches(in: out, range: NSRange(location: 0, length: ns.length), withTemplate: "\n- ")
-        }
-
-        // 3. Explicit unambiguous spoken punctuation
-        //    A named mark is a command only where a sentence can end, and never as a noun ("the question mark").
-        for (name, sym) in [(#"question\s+mark"#, "?"), (#"exclamation\s+(?:point|mark)"#, "!"), (#"full\s+stop"#, ".")] {
-            let pat = #"(?<!\b(?i:a|an|the|this|that|my|your|one|no|big|another))\s+(?i:"# + name
-                + #")\b(?=\s*$|\s*[.,;!?\n]|\s+[A-Z])[.,;!?]*"#
-            out = out.replacingOccurrences(of: pat, with: NSRegularExpression.escapedTemplate(for: sym), options: .regularExpression)
-        }
-
-        return out
-            .replacingOccurrences(of: #"[ \t]+\n"#, with: "\n", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: " \t\n"))
-    }
-
-    /// Preserve snippet placeholders while applying the optional layout formatter.
-    /// The legacy command pass still owns spoken punctuation and backtracking.
-    static func formattedPass(_ text: String, vocab: [VocabEntry], smart: Bool) -> (text: String, structured: Bool) {
-        guard smart else { return (deterministicPass(text, vocab: vocab), false) }
-        let base = applyVocabulary(text, entries: vocab)
-        guard !SmartFormatting.containsLiteral(base) else { return (base, false) }
-        let commands = applySpokenFormattingCommands(base, includeBullets: false)
-        let formatted = SmartFormatting.format(commands)
-        // Only real layout is final. A spoken comma must not leave every "um" in a long dictation.
-        let isList = formatted.range(of: #"^(?:- |\d+\. )"#, options: .regularExpression) != nil
-        return (formatted, formatted.contains("\n") || (isList && formatted != commands))
-    }
-
-    public static func deterministicPass(_ text: String, vocab: [VocabEntry]) -> String {
-        applySpokenFormattingCommands(applyNewlineCommands(applyVocabulary(text, entries: vocab)))
+    /// Dictionary spellings, spoken commands and layout, all local. `structured` means the result has
+    /// layout that cleanup must keep. With `smart` off only cues said on purpose apply.
+    static func formattedPass(
+        _ text: String, vocab: [VocabEntry], smart: Bool, isEmail: Bool = false,
+        destination: FormattingDestination = .plain
+    ) -> (text: String, structured: Bool) {
+        let formatted = SmartFormatting.format(
+            applyVocabulary(text, entries: vocab),
+            options: .init(infersStructure: smart, isEmail: smart && isEmail, destination: destination)
+        )
+        return (formatted, FormattedDocument(layout: formatted).hasLayout)
     }
 
     /// Detects a clean single-word substitution or 2-to-1 compound word merge after a user edits pasted text.
@@ -572,10 +498,13 @@ public enum TextPipeline {
         #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#,
         #"\b([a-zA-Z']+)\s+\1\b"#,
         #"\b(no,?\s+wait|make\s+that|scratch\s+that|sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
-        #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
-    public static func shouldSkipPolish(_ text: String, tone: ToneProfile?) -> String? {
+    /// Counting that was not formatted locally may still be a list the cleanup service can recognize.
+    private static let countingRegex = try! NSRegularExpression(
+        pattern: #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#, options: [.caseInsensitive])
+
+    public static func shouldSkipPolish(_ text: String, tone: ToneProfile?, structured: Bool = false) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
         let isLightTone = (tone == nil || tone?.id == "auto" || tone?.id == "casual" || tone?.id == "technical")
@@ -585,18 +514,28 @@ public enum TextPipeline {
         // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto, Casual,
         // or Technical with proper capitalization, terminal punctuation, and zero
         // fillers/stutters can paste immediately in 0 ms without waiting for an LLM pass.
-        if isLightTone, words.count <= 22, !trimmed.contains("\n") {
-            if let first = trimmed.first, (first.isUppercase || first.isNumber),
-               let last = trimmed.last, ".?!".contains(last) {
-                let ns = trimmed as NSString
-                let fullRange = NSRange(location: 0, length: ns.length)
-                let hasIssues = smartCleanIssueRegexes.contains {
-                    $0.firstMatch(in: trimmed, range: fullRange) != nil
-                }
-                if !hasIssues {
-                    return "already_clean"
+        func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
+            regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+        }
+        func isCrisp(_ text: String, endings: String) -> Bool {
+            guard let first = text.first, let last = text.last else { return false }
+            return (first.isUppercase || first.isNumber) && endings.contains(last)
+                && text.split(whereSeparator: \.isWhitespace).count <= 22
+                && !smartCleanIssueRegexes.contains { matches($0, text) }
+        }
+        if structured {
+            // The layout is finished. Cleanup is only worth a request when the words need it.
+            let isClean = isLightTone && FormattedDocument(layout: trimmed).blocks.allSatisfy { block in
+                switch block.content {
+                case .text(let text): isCrisp(text, endings: ".?!:,") || text.split(separator: " ").count <= 4
+                case .heading: true
+                case .list(let items): items.allSatisfy { item in !smartCleanIssueRegexes.contains { matches($0, item.text) } }
                 }
             }
+            return isClean ? "structured_formatting" : nil
+        }
+        if isLightTone, !trimmed.contains("\n"), isCrisp(trimmed, endings: ".?!"), !matches(countingRegex, trimmed) {
+            return "already_clean"
         }
         return nil
     }
@@ -692,23 +631,22 @@ public enum TextPipeline {
         let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
 
         // Every number the speaker gave in digits must survive.
-        for (_, token) in rawTokens where !outputValues.contains(token) {
+        let said = Set(rawValues), written = Set(outputValues)
+        for (_, token) in rawTokens where !written.contains(token) {
             // A correction may drop a number the speaker took back.
             if hasSelfCorrection || takenBack.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !rawValues.contains(token) {
+        for token in outputValues where !said.contains(token) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
         if !hasSelfCorrection {
-            func onceEach(_ tokens: [String], in other: [String]) -> [String] {
-                tokens.filter { token in
-                    tokens.filter { $0 == token }.count == 1 && other.filter { $0 == token }.count == 1
-                }
-            }
-            if onceEach(rawValues, in: outputValues) != onceEach(outputValues, in: rawValues)
+            let rawCounts = Dictionary(rawValues.map { ($0, 1) }, uniquingKeysWith: +)
+            let outputCounts = Dictionary(outputValues.map { ($0, 1) }, uniquingKeysWith: +)
+            let onceEach = { (token: String) in rawCounts[token] == 1 && outputCounts[token] == 1 }
+            if rawValues.filter(onceEach) != outputValues.filter(onceEach)
                 || (rawValues != outputValues && rawValues.sorted() == outputValues.sorted()) {
                 return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "reordered_numbers")
             }
@@ -727,6 +665,40 @@ public enum TextPipeline {
         }
 
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
+    }
+
+    /// Everything a cleanup result must keep: its layout, then its values and words. A rejected result
+    /// carries the local text, which already has its layout.
+    static func evaluatePolish(
+        source: String, candidate: String, structured: Bool, mayAddLists: Bool = true, allowExpansion: Bool = false
+    ) -> SemanticGuardResult {
+        func rejected(_ reason: String) -> SemanticGuardResult {
+            SemanticGuardResult(safeText: source, triggered: true, reason: reason)
+        }
+        let written = FormattedDocument(layout: candidate.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard structured else {
+            if !mayAddLists, written.hasList, !matchesListCue(source) { return rejected("invented_list") }
+            return evaluateSemanticInvariant(rawDeterministic: source, polishedCandidate: candidate, allowExpansion: allowExpansion)
+        }
+        let layout = FormattedDocument(layout: source)
+        guard layout.isKept(in: written), !layout.hasMovedWords(in: written) else { return rejected("layout_changed") }
+        // Item by item, so a number cannot move to another item or be dropped because it was said twice:
+        // the 1 of "1 Corinthians" is not excused by the 1 of "1 Peter".
+        for (said, kept) in zip(layout.itemTexts, written.itemTexts) {
+            let item = evaluateSemanticInvariant(rawDeterministic: said, polishedCandidate: kept, allowExpansion: true)
+            if item.changedNumbers { return rejected(item.reason ?? "layout_changed") }
+        }
+        // The item numbers are the same on both sides, so only what was said is left to compare.
+        let words = evaluateSemanticInvariant(rawDeterministic: layout.words, polishedCandidate: written.words, allowExpansion: allowExpansion)
+        return words.triggered
+            ? rejected(words.reason ?? "layout_changed")
+            : SemanticGuardResult(safeText: candidate.trimmingCharacters(in: .whitespacesAndNewlines), triggered: false, reason: nil)
+    }
+
+    /// Words that count, order or announce. Without any of them, a list in the result was invented.
+    private static func matchesListCue(_ text: String) -> Bool {
+        text.range(of: #"(?i)\b(?:first|firstly|second|one|two|1|2|number|step|steps|list|bullets?|points?|items?|things|following|next|then|also|finally|lastly)\b|[:;\n]"#,
+                   options: .regularExpression) != nil
     }
 
     /// "No wait", "make that" and similar: the speaker replaced something they had just said.

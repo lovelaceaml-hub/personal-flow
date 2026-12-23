@@ -13,12 +13,29 @@ Applies to Mac 2.2 and iPhone 3.1 and later.
 
 Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **Smart formatting and lists** in writing settings or **Smart dictation formatting** on the keyboard. Existing writing profiles default to on. Verbatim keeps the original transcription.
 
-- Say “Shopping list colon apples comma pears comma and milk” for a titled list.
-- Say “First, pack the bags. Second, check the tickets.” for numbered steps.
-- Say “Checklist item call Sam. Checklist item buy milk.” for a checklist.
-- Use “new line” and “new paragraph” to choose where the text breaks.
+| To get | Say |
+| --- | --- |
+| Line or paragraph break | “new line” or “new paragraph” |
+| Bullets | “Bullet point milk. Bullet point eggs.” You can also say “next bullet”. |
+| Numbered list | “Number one, pack the bags. Number two, check the tickets.” “Step one” and “First, … Second, …” work too. |
+| Checklist | “Checkbox call Sam. Checkbox buy milk.” or “Create a checklist: call Sam, send notes and get milk.” |
+| Titled list | “Shopping list: apples, pears and milk.” or “Here are the verses: John 3:16, Romans 8:28 and 1 Corinthians 5:7.” |
+| Work list | “Action items: Kiana will call the venue, Skye will order shirts, and I'll book the band.” “Next steps”, “Decisions”, “Reminders” and “Goals” take full sentences too. |
+| Untitled list | “Make a list: milk, eggs, bread.” Pause after “list”. |
+| Nested bullets | “Bullet point fruit. Sub bullet apples. Sub bullet pears. Bullet point bread.” |
+| Back to normal text | “End list.” or “New paragraph.” |
+| Drop the last item | “Scratch that.” Only the current item goes. |
+| Heading | “Heading: Budget. We spent $4,000.” or “New heading Budget.” |
+| Quotation | “She said quote we are ready end quote.” |
+| Parentheses and marks | “open paren … close paren”, “question mark”, “exclamation point”, “colon” |
 
-Formatting runs locally after transcription. A structured result skips the extra polishing request. Review the output before sending. Ambiguous prose, addresses and quoted text may stay unchanged. The feature uses the selected speech service and does not require another provider.
+**What stays as sentences.** A list needs a clear cue, because a wrong list is harder to fix than a missing one. “We need milk, eggs and bread” and a story told with “first” and “then” stay as written. So do amounts such as “two boxes”. “Make a list of milk, eggs and bread” stays too, because it may be a request to somebody else. Say “Make a bulleted list of …” to format it.
+
+**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. On the Mac this needs Context Awareness, which lets the app see where the cursor is. Search and address fields get everything on one line. With the Email writing tone, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
+
+**Cleanup.** Formatting runs on your device after transcription. If the words also need cleaning, such as removing “um”, the usual cleanup request follows. Its result is used only if it keeps every list item, line break and number. Otherwise you get the text formatted on your device.
+
+With the setting off, only line breaks, bullets, checkboxes and spoken punctuation apply. Text that looks like code is left alone. Review the output before sending.
 
 ## Recover text
 

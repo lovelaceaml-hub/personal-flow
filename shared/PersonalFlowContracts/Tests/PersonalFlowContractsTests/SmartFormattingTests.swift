@@ -1,59 +1,38 @@
+import Foundation
 import Testing
 @testable import PersonalFlowContracts
 
 struct SmartFormattingTests {
-    @Test func spokenLists() {
-        let cases = [
-            ("One, pack bags. Two, check tickets.", "1. pack bags.\n2. check tickets."),
-            ("My list: number one pack bags number two check tickets", "My list:\n1. pack bags\n2. check tickets"),
-            ("Shopping list colon apples comma pears comma and milk.", "Shopping list:\n- apples\n- pears\n- milk."),
-            ("First call Sam. Second send notes. Third buy milk.", "1. call Sam.\n2. send notes.\n3. buy milk."),
-            ("Shopping list: apples, bananas and milk.", "Shopping list:\n- apples\n- bananas\n- milk."),
-            ("Make a numbered list apples; bananas; milk.", "1. apples\n2. bananas\n3. milk."),
-            ("First buy milk second call Sam third go home", "1. buy milk\n2. call Sam\n3. go home"),
-            ("Hello new line Thanks", "Hello\nThanks"),
-            ("Shopping list: 3.14 pies, milk, and bread.", "Shopping list:\n- 3.14 pies\n- milk\n- bread."),
-            ("Make a bulleted list [[PF_SNIP_0]]; milk", "- [[PF_SNIP_0]]\n- milk"),
-            ("Bullet point call Sam. Bullet point buy milk.", "- call Sam.\n- buy milk."),
-            ("Checklist item call Sam. Checklist item buy milk.", "- [ ] call Sam.\n- [ ] buy milk."),
-            ("First, buy milk. Second, call Sam. Third, go home.", "1. buy milk.\n2. call Sam.\n3. go home."),
-            ("Hello. New paragraph Thanks again.", "Hello.\n\nThanks again.")
-        ]
-        for (input, expected) in cases {
-            let formatted = SmartFormatting.format(input)
-            #expect(formatted == expected)
-            #expect(SmartFormatting.format(formatted) == formatted)
+    @Test func listsGetTheirOwnLines() {
+        let list = "- Milk\n- Eggs"
+        for (text, before, after, expected) in [
+            (list, nil, nil, list), (list, "", "", list),
+            (list, "Buy", nil, "\n" + list), (list, "Buy ", "", "\n" + list),
+            (list, "Hi.\n", nil, list), (list, "Hi.\n  ", "\nBye", list),
+            (list, "Hi.\nBuy ", "now", "\n" + list + "\n"), (list, nil, " now", list + "\n"),
+            ("1. Milk\n2. Eggs", "Buy ", nil, "\n1. Milk\n2. Eggs"), ("- [ ] Milk", "Buy ", nil, "\n- [ ] Milk"),
+            // The list is only at one end, so only that end changes.
+            ("Buy:\n- Milk\n- Eggs", "Hi. ", "Bye", "Buy:\n- Milk\n- Eggs\n"),
+            ("- Milk\n- Eggs\n\nThanks.", "Hi. ", "Bye", "\n- Milk\n- Eggs\n\nThanks."),
+            // Not lists.
+            ("Hello there", "Hi. ", "Bye", "Hello there"), ("1. Main Street", "Go to ", "now", "1. Main Street"),
+            ("1. Milk; 2. Eggs", "Buy ", "now", "1. Milk; 2. Eggs"),
+        ] as [(String, String?, String?, String)] {
+            #expect(SmartFormatting.placed(text, before: before, after: after) == expected)
+            #expect(SmartFormatting.placed(text, before: before, after: after, isSingleLine: true) == text)
         }
     }
 
-    @Test func inlineNumberedListsAndExplicitHeadings() {
-        let examples = [
-            ("1. get milk 2. call Sam 3. read notes", "1. get milk\n2. call Sam\n3. read notes"),
-            ("Steps: 1) get milk 2) call Sam", "Steps: 1) get milk\n2) call Sam"),
-            ("Heading: Shopping. Buy milk.", "Shopping\n\nBuy milk."),
-            ("Version 1. 2. Release notes.", "Version 1. 2. Release notes."),
-            ("1. Already formatted\n2. Second item", "1. Already formatted\n2. Second item")
-        ]
-        for (source, expected) in examples {
-            #expect(SmartFormatting.format(source) == expected)
+    @Test func placementReadsTheFieldAroundTheSelection() {
+        let list = "- Milk\n- Eggs"
+        func placed(_ field: String, _ location: Int, _ length: Int = 0) -> String {
+            SmartFormatting.placed(list, in: field, selection: NSRange(location: location, length: length))
         }
-    }
-
-    @Test func protectsLiteralText() {
-        for input in [
-            "I need a new line of credit.",
-            "One cup and two spoons.",
-            "I came first and my friend came second today.",
-            "Use a comma before the next word.",
-            "A bullet point is useful.",
-            "First, think carefully.",
-            "Send to user@example.com. New line Thanks.",
-            "Say \"bullet point\" in the example.",
-            "let value = new line",
-            "- apples\n- bananas"
-        ] {
-            #expect(SmartFormatting.format(input) == input)
-        }
+        #expect(placed("", 0) == list)
+        #expect(placed("Buy now", 4) == "\n" + list + "\n")
+        #expect(placed("Buy this", 4, 4) == "\n" + list, "The selection is replaced, so nothing follows.")
+        #expect(placed("🙂\nnow", 3) == list + "\n", "Offsets are in UTF-16 units.")
+        #expect(placed("Buy", 9) == list, "A field that changed is not guessed at.")
     }
 
     @Test func continuesAndEndsLists() {
@@ -63,6 +42,8 @@ struct SmartFormattingTests {
         #expect(SmartFormatting.nextListPrefix(for: "9) item") == "10) ")
         #expect(SmartFormatting.nextListPrefix(for: "* item") == "* ")
         #expect(SmartFormatting.nextListPrefix(for: "[ ] item") == "[ ] ")
+        #expect(SmartFormatting.nextListPrefix(for: "  - nested") == "  - ")
+        #expect(SmartFormatting.nextListPrefix(for: "   2. nested") == "   3. ")
         for marker in ["-", "- ", "• ", "* ", "[ ] ", "- [x] ", "1.", "2) "] {
             #expect(SmartFormatting.emptyListMarker(marker))
             #expect(SmartFormatting.nextListPrefix(for: marker) == nil)
