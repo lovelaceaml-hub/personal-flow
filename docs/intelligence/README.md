@@ -11,7 +11,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | active | Merged, installed on the iPhone and tried with two thumbs |
 | W-6 | Recording bar on every page, one color, plain errors | active | Checked on a small phone, large text, dark mode and the Duo |
 | W-7 | Same five places on Mac and iPhone, two panes on the open Duo | active | Built, checked on each screen and released |
-| W-2 | Safe iPhone renewal | planned | An older or unfinished build is refused, and each failure names its real cause |
 | W-3 | Stop losing recordings and deletions | planned | Each has a test that failed before the fix |
 | W-4 | Measurement ledger | planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count |
 | W-5 | Faster and steadier providers | planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync |
@@ -23,7 +22,6 @@ flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W6["W-6 Recording bar on every page, one color, plain errors"]
   W7["W-7 Same five places on Mac and iPhone, two panes on the open Duo"]
-  W2["W-2 Safe iPhone renewal"]
   W3["W-3 Stop losing recordings and deletions"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
@@ -58,8 +56,6 @@ flowchart LR
 
 |  | Defect | Checked | Fixed by |
 | --- | --- | --- | --- |
-| D-1 | A renewal can install an older or unfinished app | verified | W-2 |
-| D-2 | Renewal failures name the wrong cause or say nothing | reported | W-2 |
 | D-3 | Esc deletes a long hands-free recording on the Mac | verified | W-3 |
 | D-4 | An iPhone meeting recording often does not resume after an interruption | verified | W-3 |
 | D-6 | Deleting an older History item never reaches the other device | verified | W-3 |
@@ -111,4 +107,7 @@ flowchart LR
 
 ## Finished
 
+- **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 21 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen
+- **D-1** A renewal can install an older or unfinished app. Older builds are refused in every mode, and scheduled runs need a clean main checkout
+- **D-2** Renewal failures name the wrong cause or say nothing. Each kind of failure has its own notice. The wording that recognises Apple's errors has not met a real one yet
 - **D-5** Text is pasted into whichever app is in front within 5 seconds. Anthony kept the current behaviour (C-5). The handoff guide now describes it correctly
