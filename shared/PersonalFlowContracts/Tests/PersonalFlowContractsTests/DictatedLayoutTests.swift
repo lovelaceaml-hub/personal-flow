@@ -169,6 +169,7 @@ struct DictatedLayoutTests {
         ("First, buy milk.\nSecond, call Sam.\nThird, go home.", "1. Buy milk\n2. Call Sam\n3. Go home"),
         ("First, buy milk.\n\nSecond, call Sam.", "1. Buy milk\n2. Call Sam"),
         ("We met today.\n\nFirst, call Sam.\nSecond, email Ann.\n\nSee you.", "We met today.\n\n1. Call Sam\n2. Email Ann\n\nSee you."),
+        ("First, buy milk.\nSecond, call Sam.\n\nFirst, pack bags.\nSecond, lock up.", "1. Buy milk\n2. Call Sam\n\n1. Pack bags\n2. Lock up"),
         ("First, buy milk\nSecond, call Sam", "1. Buy milk\n2. Call Sam"),
         ("Hello team.\nFirst, buy milk.\nThen call Sam.\nFinally, go home.\nThanks.", "Hello team.\n1. Buy milk\n2. Call Sam\n3. Go home\nThanks."),
         ("Here are the updates.\nFirst, we hired Ann.\nSecond, we moved.", "Here are the updates:\n1. We hired Ann\n2. We moved"),
