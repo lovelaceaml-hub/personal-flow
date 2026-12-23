@@ -505,6 +505,18 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// Every deletion marker still inside the retention window, however old the dictation was.
+    func listDeletedHistory(now: Date = Date()) -> [HistoryItem] {
+        let cutoff = now.addingTimeInterval(-Double(Self.historyRetentionDays) * 86400)
+        return lock.withLock {
+            let rows = (try? queryRowsLocked(
+                "SELECT \(Self.historyColumns) FROM history_items WHERE deleted_at >= ? ORDER BY created_at DESC",
+                params: [cutoff.timeIntervalSince1970]
+            )) ?? []
+            return rows.compactMap(Self.decodeHistoryRow)
+        }
+    }
+
     public func historyItem(id: String) -> HistoryItem? {
         lock.withLock {
             let rows = (try? queryRowsLocked(
