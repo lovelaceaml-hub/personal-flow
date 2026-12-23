@@ -53,6 +53,7 @@ public final class KeyboardDictation {
     private(set) var hostRevision = 0
     public func hostFieldDidChange() {
         if appLaunch.hint != nil { appLaunch.reset() }
+        place.hostChanged(to: target?.document)
         hostRevision &+= 1
     }
 
@@ -87,7 +88,7 @@ public final class KeyboardDictation {
     private var processingWatchdog: Task<Void, Never>?
     /// The request being processed sends a saved recording again.
     private var isRetry = false
-    private var documentAtStart: KeyboardDocument?
+    private var place = DictationPlace()
     private weak var target: (any KeyboardTextTarget)?
 
     private(set) var swipeWords: [String] = []
@@ -310,8 +311,7 @@ public final class KeyboardDictation {
     }
 
     func canAutoInsertNow() -> Bool {
-        guard let documentAtStart, let current = target?.document else { return false }
-        return documentAtStart.samePlace(as: current)
+        place.isUnchanged(at: target?.document)
     }
 
     public func refreshFromHost(hasFullAccess access: Bool? = nil) {
@@ -369,7 +369,7 @@ public final class KeyboardDictation {
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(reqID).wav")
         activeRequestID = reqID
         activeContext = context
-        documentAtStart = target?.document
+        place = DictationPlace(target?.document)
         lastInsertedUndoInfo = nil
         resetCapturePresentation()
         phase = .recording
@@ -506,7 +506,7 @@ public final class KeyboardDictation {
         guard case .failed(let failure) = phase, let reqID = failure.retryID, let coordinator else { return }
         activeRequestID = reqID
         isRetry = true
-        documentAtStart = target?.document
+        place = DictationPlace(target?.document)
         phase = .processing
         processingTask?.cancel()
         processingTask = Task { @MainActor [weak self] in
@@ -576,7 +576,7 @@ public final class KeyboardDictation {
         activeStreamer = nil
         activeRequestID = nil
         activeContext = nil
-        documentAtStart = nil
+        place = DictationPlace()
         recorder.cancel()
         resetCapturePresentation()
         phase = .warmIdle
@@ -633,7 +633,7 @@ public final class KeyboardDictation {
     }
 
     func markInserted(text: String, rawText: String) {
-        documentAtStart = nil
+        place = DictationPlace()
         lastInsertedUndoInfo = (text, rawText)
         phase = .warmIdle
     }
@@ -664,7 +664,7 @@ public final class KeyboardDictation {
     }
 
     func dismissResult() {
-        documentAtStart = nil
+        place = DictationPlace()
         phase = .warmIdle
     }
 }

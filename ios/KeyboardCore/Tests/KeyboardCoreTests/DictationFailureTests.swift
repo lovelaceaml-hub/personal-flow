@@ -66,5 +66,14 @@ struct DictationFailureTests {
         #expect(field("Hi ", 1, selected: true).samePlace(as: field("Hi ", 3, selected: true)))
         #expect(!field("Hi ", 1).samePlace(as: field("Hi", 1)))
         #expect(!field("Hi ", 1, selected: true).samePlace(as: field("Hi ", 1)))
+
+        var place = DictationPlace(field("", 1))
+        place.hostChanged(to: field("", 2))
+        place.hostChanged(to: nil)
+        #expect(place.isUnchanged(at: field("", 3)))
+        #expect(!place.isUnchanged(at: nil))
+        // Seen elsewhere, then on another blank line that looks the same.
+        place.hostChanged(to: field("Hi ", 4))
+        #expect(!place.isUnchanged(at: field("", 5)))
     }
 }

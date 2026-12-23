@@ -36,6 +36,23 @@ struct KeyboardDocument: Equatable {
     }
 }
 
+/// Where a dictation belongs. Once the cursor has been seen anywhere else, similar text is not
+/// proof that it came back, so the words wait for a tap on Insert.
+struct DictationPlace {
+    private var document: KeyboardDocument?
+
+    init(_ document: KeyboardDocument? = nil) { self.document = document }
+
+    mutating func hostChanged(to current: KeyboardDocument?) {
+        if let document, let current, !document.samePlace(as: current) { self.document = nil }
+    }
+
+    func isUnchanged(at current: KeyboardDocument?) -> Bool {
+        guard let document, let current else { return false }
+        return document.samePlace(as: current)
+    }
+}
+
 /// Only adjacent, unchanged literal taps may authorize a sentence repair.
 /// Pasting the same words into a new field never carries this evidence over.
 struct TypedContext {

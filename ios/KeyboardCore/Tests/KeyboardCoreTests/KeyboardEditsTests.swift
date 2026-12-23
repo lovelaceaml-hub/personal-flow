@@ -11,6 +11,9 @@ struct KeyboardEditsTests {
 
     @Test func undoRejectsAnyOtherTextFieldOrSelectionAndHasAnExactDeadline() {
         let undo = CorrectionUndo(receipt: KeyboardEditReceipt(field()), remove: "The ", restore: "Teh ", expires: 10)
+        let returned = undo.followed(by: "\n", revision: 9)
+        #expect(returned.remove == "The \n" && returned.restore == "Teh \n" && returned.expires == 10)
+        #expect(returned.receipt.document.before == undo.receipt.document.before + "\n")
         #expect(undo.isValid(at: field(), beforeCursor: "The ", now: 9.99))
         #expect(!undo.isValid(at: field(), beforeCursor: "The ", now: 10))
         #expect(!undo.isValid(at: field(), beforeCursor: "the ", now: 9))

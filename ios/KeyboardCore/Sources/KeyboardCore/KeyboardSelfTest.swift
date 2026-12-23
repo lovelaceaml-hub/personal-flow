@@ -642,7 +642,10 @@ public enum KeyboardSelfTest {
             func afterEcho(_ action: KeyboardDictation.TestAction, gives text: String) async {
                 try? await Task.sleep(for: .milliseconds(90))
                 input.testAction = action
-                if !(await waitFor { target.field.text == text }) { echoesKept = false }
+                if !(await waitFor { target.field.text == text }) {
+                    fputs("Host echo check \(echoes): wanted [\(text)] got [\(target.field.text ?? "")]\n", stderr)
+                    echoesKept = false
+                }
             }
             await freshField()
             await afterEcho(.typeExample("hi "), gives: "hi ")
@@ -779,6 +782,12 @@ public enum KeyboardSelfTest {
         checks["backspaceReversal"] = await waitFor { target.field.text == "What else thank you goodmornign" }
         input.testAction = .typeSpace
         checks["noReapply"] = await waitFor { target.field.text == "What else thank you goodmornign " }
+        await freshField()
+        // Return must reach the app by itself, even right after a fix.
+        input.testAction = .typeExample("recieve\n")
+        let returned = await waitFor { target.field.text == "receive\n" } && target.lastInsert == "\n"
+        input.testAction = .undoCorrection
+        checks["returnAfterCorrection"] = await waitFor { target.field.text == "recieve\n" } && returned
         await freshField()
         input.testAction = .typeExample("Hello ,world!next")
         checks["smartPunctuation"] = await waitFor { target.field.text == "Hello, world! Next" }
@@ -922,7 +931,9 @@ public enum KeyboardSelfTest {
             }
         }
 
+        private(set) var lastInsert = ""
         func insertText(_ text: String) {
+            lastInsert = text
             field.insertText(text)
             edited()
         }

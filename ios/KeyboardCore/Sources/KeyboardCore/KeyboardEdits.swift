@@ -55,6 +55,14 @@ struct CorrectionUndo {
     var learning: SwipeLearning?
     var expires = ProcessInfo.processInfo.systemUptime + 6
 
+    /// The same Undo once more text has been typed straight after the edit.
+    func followed(by text: String, revision: Int) -> CorrectionUndo {
+        CorrectionUndo(receipt: KeyboardEditReceipt(receipt.document.afterInserting(text, revision: revision)),
+                       remove: remove + text, restore: restore + text, automaticPair: automaticPair,
+                       backspaceRestore: backspaceRestore, previous: previous, calibration: calibration,
+                       learning: learning, expires: expires)
+    }
+
     func isValid(at current: KeyboardDocument, beforeCursor: String?,
                  now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         now < expires && !remove.isEmpty && receipt.isCurrent(at: current)

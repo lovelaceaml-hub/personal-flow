@@ -72,6 +72,23 @@ struct PendingEditsTests {
         #expect(!moved)
     }
 
+    @Test("Space over a suggestion's space is absorbed once, and punctuation still closes it up")
+    func absorbedSpace() {
+        var edits = everything("you ", at: 10)
+        let live = field("you ", revision: 3)
+        let first = edits.absorbSpace(at: live)
+        let kept = edits
+        let second = edits.absorbSpace(at: live)
+        #expect(first && !second && edits.suggestedSpace == nil)
+        edits = kept
+        let punctuated = edits.takeSuggestedSpace(at: live)
+        #expect(punctuated)
+        edits = kept
+        edits.suggestedSpace = KeyboardEditReceipt(live)
+        let next = edits.absorbSpace(at: live)
+        #expect(next, "A new suggestion starts over.")
+    }
+
     @Test("Capitals follow the text the host is about to show")
     func projectedText() {
         var edits = PendingEdits()

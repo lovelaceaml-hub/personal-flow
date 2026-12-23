@@ -106,7 +106,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     /// Called when the text input object OR the selection changes — a different field, a
     /// tap elsewhere in the same field, anything that moves the cursor. Dictation uses it
-    /// to refuse auto-insert into a place he has since moved away from.
+    /// to refuse auto-insert once the cursor has been anywhere else.
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         documentRevision += 1

@@ -946,9 +946,9 @@ public struct KeyboardRootView: View {
                         canUseSwipeResults && target?.canInsert == true && target?.documentID != nil
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
                     }, onStart: {
-                        typeHeldSpace()
+                        let spaced = typeHeldSpace()
                         cancelPendingLift()
-                        return swipeStartDocument
+                        return spaced ?? swipeStartDocument
                     }, swiping: preferences.swipeTypingEnabled, calibration: personalizingTaps ? adaptation.taps : nil,
                     typingLayout: sizeClass == .compact || geo.size.width > 600 ? .landscape : .portrait,
                     link: letterTouches,
@@ -1308,7 +1308,7 @@ public struct KeyboardRootView: View {
     /// before this boundary. A swipe, paste or Undo cannot trigger a second fix.
     /// `inserting` replaces the boundary when the caller adds its own.
     private func correctTappedWord(boundary: String, inserting: String? = nil,
-                                   deferSplit: ((String) -> Void)? = nil) -> Bool {
+                                   deferSplit: ((String) -> Void)? = nil) -> KeyboardEditReceipt? {
         defer {
             typedToken = nil
             typedContext = nil
@@ -1319,7 +1319,7 @@ public struct KeyboardRootView: View {
               target.allowsSwipeTyping, let current = currentDocument, let before = target.textBeforeCursor,
               token.matches(current, beforeCursor: before),
               let word = TypingBehavior.suggestionWord(before: before, after: current.after),
-              token.literal == word else { return false }
+              token.literal == word else { return nil }
         let protected = protection(for: word)
         let ranking = preferences.automaticCorrection ? spelling.ranking(
             for: word, before: before, document: current, automaticInitial: token.automaticInitial,
@@ -1355,12 +1355,12 @@ public struct KeyboardRootView: View {
             if personalizingTaps, !token.evidence.isEmpty, TypingLexicon.frequency(word) != nil {
                 adaptation.observeTaps(token.evidence)
             }
-            return false
+            return nil
         }
         let edit = choice.edit
         let ending = inserting ?? boundary
         let replacement = edit.replacement + ending
-        guard let receipt = replaceSuffix(edit.typed, with: replacement) else { return false }
+        guard let receipt = replaceSuffix(edit.typed, with: replacement) else { return nil }
         correctionRetype = CorrectionRetype(edit, before: before, in: current.id)
         offerUndo(CorrectionUndo(receipt: receipt, remove: replacement,
                                  restore: edit.typed + ending, automaticPair: choice.pair,
@@ -1370,7 +1370,7 @@ public struct KeyboardRootView: View {
         if boundary == " " { plane = .letters }
         shift.consumedByCharacter()
         refreshAfterEdit()
-        return true
+        return receipt
     }
 
     private func tapCharacter(_ ch: String, evidence: TapCalibration.Evidence? = nil) {
@@ -1378,7 +1378,7 @@ public struct KeyboardRootView: View {
         keyClick()
         let punctuation = ".!?,;:".contains(ch)
         if punctuation && expandQuickText(boundary: ch) { return }
-        if punctuation && correctTappedWord(boundary: ch) { return }
+        if punctuation && correctTappedWord(boundary: ch) != nil { return }
         let before = currentDocument
         let adjustment = punctuationEdit(for: ch, in: before)
         let removeSuggestionSpace = pending.takeSuggestedSpace(at: before) && (punctuation || ch == "'")
@@ -1460,13 +1460,12 @@ public struct KeyboardRootView: View {
     private func tapReturn() {
         guard let target else { return }
         let marker = pending.listMarker
+        var corrected = false
         acceptPending()
         clearUndo()
         keyClick()
         if target.returnKeyLabel == "return" {
-            let line = String((target.textBeforeCursor ?? "").reversed().prefix { !$0.isNewline }.reversed())
-            let list = preferences.continueLists && SmartFormatting.nextListPrefix(for: line) != nil
-            if correctTappedWord(boundary: "\n", inserting: list ? "" : nil), !list { return }
+            corrected = correctTappedWord(boundary: "\n", inserting: "") != nil
             capitalizeStandaloneI(boundary: "\n")
         }
         forgetTap()
@@ -1477,14 +1476,14 @@ public struct KeyboardRootView: View {
         guard preferences.continueLists, target.returnKeyLabel == "return", target.allowsSwipeTyping,
               target.allowsSpellingCorrections, let doc = currentDocument, !doc.hasSelection,
               doc.after.isEmpty || doc.after.first?.isNewline == true,
-              let before = target.textBeforeCursor else { target.insertText("\n"); return }
+              let before = target.textBeforeCursor else { insertReturn(afterCorrection: corrected); return }
         let line = String(before.reversed().prefix { !$0.isNewline }.reversed())
         if marker?.isCurrent(at: doc) == true, SmartFormatting.emptyListMarker(line) {
             _ = replaceSuffix(line, with: "")
             return
         }
         guard let next = SmartFormatting.nextListPrefix(for: line) else {
-            target.insertText("\n")
+            insertReturn(afterCorrection: corrected)
             return
         }
         let insertion = "\n" + next
@@ -1493,6 +1492,15 @@ public struct KeyboardRootView: View {
         pending.listMarker = receipt
         offerUndo(CorrectionUndo(receipt: receipt, remove: next, restore: "", backspaceRestore: ""))
         plane = .letters
+    }
+
+    /// Apps submit, move on or dismiss only when Return arrives by itself.
+    private func insertReturn(afterCorrection corrected: Bool) {
+        guard let target else { return }
+        target.insertText("\n")
+        if corrected {
+            pending.correction = pending.correction?.followed(by: "\n", revision: target.documentRevision)
+        }
     }
 
     private func tapShift() {
@@ -1511,7 +1519,7 @@ public struct KeyboardRootView: View {
     private func finishTappedWord(before document: KeyboardDocument) -> KeyboardDocument {
         guard swipeResult?.expectsSpace != true, document.before.last?.isWhitespace == false else { return document }
         // The host may not show the change yet, so use the text the edit left.
-        if correctTappedWord(boundary: " ", inserting: "") { return pending.correction?.receipt.document ?? document }
+        if let receipt = correctTappedWord(boundary: " ", inserting: "") { return receipt.document }
         return capitalizeStandaloneI(boundary: " ")?.document ?? document
     }
 
@@ -1521,7 +1529,7 @@ public struct KeyboardRootView: View {
         clearUndo()
         keyClick()
         let now = ProcessInfo.processInfo.systemUptime
-        if pending.takeSuggestedSpace(at: currentDocument) {
+        if pending.absorbSpace(at: currentDocument) {
             // The suggestion already typed this space. Another press can still end the sentence.
             pending.space = currentDocument.map { (now, KeyboardEditReceipt($0)) }
             return
@@ -1531,7 +1539,7 @@ public struct KeyboardRootView: View {
         let literal = ((preferences.automaticCorrection && preferences.sentenceCorrections) || learningWords) && target.allowsSpellingCorrections
             && target.allowsSwipeTyping ? typedToken : nil
         var proposedSplit: String?
-        if correctTappedWord(boundary: " ", deferSplit: { proposedSplit = $0 }) { return }
+        if correctTappedWord(boundary: " ", deferSplit: { proposedSplit = $0 }) != nil { return }
         acceptPending()
         swipeResult = nil
         pending.emoji = nil
@@ -1618,9 +1626,13 @@ public struct KeyboardRootView: View {
     }
 
     /// The next letter landed before the thumb left the space bar. Type the space first.
-    private func typeHeldSpace() {
-        guard spacePress?.takeSpace() == true else { return }
+    /// Returns the text with that space when the host does not show it yet.
+    @discardableResult
+    private func typeHeldSpace() -> KeyboardDocument? {
+        guard spacePress?.takeSpace() == true else { return nil }
         tapSpace()
+        guard let space = pending.space?.receipt, let live = currentDocument, !space.isCurrent(at: live) else { return nil }
+        return space.document
     }
 
     private func endSpacePress() {

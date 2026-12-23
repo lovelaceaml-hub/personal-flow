@@ -38,7 +38,9 @@ struct PendingEdits {
     /// The last typed space. A second one ends the sentence, and punctuation closes it up.
     var space: (at: TimeInterval, receipt: KeyboardEditReceipt)?
     /// The space a suggestion brought with it.
-    var suggestedSpace: KeyboardEditReceipt?
+    var suggestedSpace: KeyboardEditReceipt? { didSet { suggestedSpacePressed = false } }
+    /// Space was pressed over that one. Punctuation still closes it up, but another press counts.
+    private var suggestedSpacePressed = false
     /// An emoji that needs a space before the next word.
     var emoji: KeyboardEditReceipt?
     var punctuation: KeyboardEditReceipt?
@@ -76,11 +78,20 @@ struct PendingEdits {
         listMarker = nil
     }
 
-    /// True when the space being typed is already there because a suggestion added it.
+    /// True when the space before the cursor is one a suggestion added.
     mutating func takeSuggestedSpace(at live: KeyboardDocument?) -> Bool {
         defer { suggestedSpace = nil }
         guard let live, let suggestedSpace else { return false }
         return suggestedSpace.isCurrent(at: live) && live.before.last == " "
+    }
+
+    /// True for the first Space press after a suggestion, whose space is already there.
+    mutating func absorbSpace(at live: KeyboardDocument?) -> Bool {
+        let receipt = suggestedSpace, pressed = suggestedSpacePressed
+        guard takeSuggestedSpace(at: live), !pressed else { return false }
+        suggestedSpace = receipt
+        suggestedSpacePressed = true
+        return true
     }
 
     /// The text before the cursor once a lagging host catches up with the latest key.
