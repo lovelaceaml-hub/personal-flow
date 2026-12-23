@@ -43,7 +43,8 @@ enum AXContextReader {
         }
 
         let role = AXFocus.string(element, kAXRoleAttribute) ?? ""
-        if role == "AXSecureTextField" || AXFocus.string(element, kAXSubroleAttribute) == "AXSecureTextField" {
+        let subrole = AXFocus.string(element, kAXSubroleAttribute)
+        if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
@@ -62,7 +63,9 @@ enum AXContextReader {
             bundleID: bundleID,
             windowTitle: windowTitle,
             surroundingText: surrounding,
-            isEditableField: true
+            isEditableField: true,
+            // Only a search field is sure to hold one line. A plain text field may wrap or be a message box.
+            isSingleLine: subrole == (kAXSearchFieldSubrole as String)
         )
     }
 }
