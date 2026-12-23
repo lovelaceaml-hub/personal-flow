@@ -59,7 +59,7 @@ private struct RecordingBarInset: ViewModifier {
                         // Keeps the bar on one side of the hinge when the Duo is open on its side.
                         .frame(maxWidth: 440)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
+                        .scenePadding(.horizontal)
                         .padding(.vertical, 8)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }

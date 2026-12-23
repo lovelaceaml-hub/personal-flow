@@ -9,7 +9,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Work | State | Done when |
 | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | active | Merged, installed on the iPhone and tried with two thumbs |
-| W-6 | Recording bar on every page, one color, plain errors | active | Checked on a small phone, large text, dark mode and the Duo |
 | W-7 | Same five places on Mac and iPhone, two panes on the open Duo | active | Built, checked on each screen and released |
 | W-4 | Measurement ledger | planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count |
 | W-5 | Faster and steadier providers | planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync |
@@ -19,13 +18,11 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 ```mermaid
 flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
-  W6["W-6 Recording bar on every page, one color, plain errors"]
   W7["W-7 Same five places on Mac and iPhone, two panes on the open Duo"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
-  W6 --> W7
   W4 --> W8
 ```
 
@@ -95,11 +92,13 @@ flowchart LR
 - **L-2** Measure Apple's keys from a running screen. Measure pixels from a simulator screenshot and write the numbers in the design note.
 - **L-3** Merge before installing on the iPhone. Merge, update the main checkout, then install.
 - **L-4** Heavy test work can make unrelated live stream tests miss their deadlines. Give slow synchronous test work its own thread. Reproduce with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 on an idle Mac.
+- **L-5** The open Duo turns the app sideways without a landscape setting. Leave Info.plist alone for the two-pane layout, so closed and ordinary iPhones keep their rotation.
 
 ## Finished
 
 - **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 21 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen
 - **W-3** Stop losing recordings and deletions. Six defects fixed in pull request 31, each with a test that fails without the fix. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app
+- **W-6** Recording bar on every page, one color, plain errors. Step 1 of the approved layout. One bar shows recording, transcribing, problems and Retry on every tab and page. Checked in the simulator on iPhone 17e in light, dark and the largest text, and on the Duo closed, open both ways, and folded with a draft open. Not checked with a real microphone or on the real iPhone.
 - **D-1** A renewal can install an older or unfinished app. Older builds are refused in every mode, and scheduled runs need a clean main checkout
 - **D-2** Renewal failures name the wrong cause or say nothing. Each kind of failure has its own notice. The wording that recognises Apple's errors has not met a real one yet
 - **D-3** Esc deletes a long hands-free recording on the Mac. From 3 seconds on, Esc keeps the recording in History with Retry. CancelAndErrorTests and StabilityTests
