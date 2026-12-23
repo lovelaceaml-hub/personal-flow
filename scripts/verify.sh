@@ -58,6 +58,9 @@ else
   bad "Typing regression checks"
 fi
 
+# The register behind docs/intelligence. Passed review dates are printed and never fail.
+if python3 -B scripts/project_intelligence.py check; then ok "project register"; else bad "project register"; fi
+
 # 2. Swift unit test suites. Each package has its own scratch folder, so they run side by side.
 packages=(shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore)
 suites=()
