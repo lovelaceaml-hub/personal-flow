@@ -91,7 +91,7 @@ flowchart LR
 - **L-1** Look at the real keyboard, not only a drawing of it. Check a keyboard change in a running app on each Duo screen before release.
 - **L-2** Measure Apple's keys from a running screen. Measure pixels from a simulator screenshot and write the numbers in the design note.
 - **L-3** Merge before installing on the iPhone. Merge, update the main checkout, then install.
-- **L-4** Heavy test work can make unrelated live stream tests miss their deadlines. Give slow synchronous test work its own thread. Reproduce with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 on an idle Mac.
+- **L-4** Tests with deadlines must not share the processor with heavy work. verify.sh compiles every package first, and pf_swift runs tests one at a time. Reproduce with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 and side by side tests.
 - **L-5** The open Duo turns the app sideways without a landscape setting. Leave Info.plist alone for the two-pane layout, so closed and ordinary iPhones keep their rotation.
 
 ## Finished

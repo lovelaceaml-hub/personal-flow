@@ -62,11 +62,28 @@ fi
 if python3 -B scripts/project_intelligence.py check; then ok "project register"; else bad "project register"; fi
 
 # 2. Swift unit test suites. Each package has its own scratch folder, so they run side by side.
+# All of them compile first, because compiling takes the processor time that timed tests need.
 packages=(shared/PersonalFlowContracts mac-app ios/KeyboardCore ios/AppCore)
-suites=()
+builds=()
 for pkg in "${packages[@]}"; do
   name="$(basename "$pkg")"
-  (cd "$pkg" && pf_swift "$name" test >"$LOG_DIR/$name.log" 2>&1) &
+  (cd "$pkg" && pf_swift "$name" build --build-tests >"$LOG_DIR/$name.log" 2>&1) &
+  builds+=("$!")
+done
+built=()
+for pid in "${builds[@]}"; do
+  if wait "$pid"; then built+=(yes); else built+=(no); fi
+done
+suites=()
+for index in "${!packages[@]}"; do
+  pkg="${packages[$index]}"
+  name="$(basename "$pkg")"
+  # A package that did not compile keeps its build log, and never runs an older build of its tests.
+  if [ "${built[$index]}" = yes ]; then
+    (cd "$pkg" && pf_swift "$name" test --skip-build >"$LOG_DIR/$name.log" 2>&1) &
+  else
+    false &
+  fi
   suites+=("$!")
 done
 for index in "${!packages[@]}"; do
