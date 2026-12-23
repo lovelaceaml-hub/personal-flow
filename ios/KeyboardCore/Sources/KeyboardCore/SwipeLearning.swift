@@ -107,14 +107,14 @@ struct SwipeLearning: Codable, Sendable, Equatable {
     }
 
     private static func canonical(_ value: String) -> String? {
-        let word = value.lowercased()
+        let word = TypingLexicon.normalized(value)
         return isValid(word) ? word : nil
     }
 
     private static func isValid(_ word: String) -> Bool {
-        (2...maximumWordLength).contains(word.count) && word.unicodeScalars.allSatisfy {
-            CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz").contains($0)
-        }
+        // "we're" and "were" share a path, so contractions need learning most.
+        word.count <= maximumWordLength && word == word.lowercased()
+            && TypingBehavior.isCorrectionWord(word, minimumLength: 2)
     }
 
     private static func unique(_ records: [Record]) -> [Record] {

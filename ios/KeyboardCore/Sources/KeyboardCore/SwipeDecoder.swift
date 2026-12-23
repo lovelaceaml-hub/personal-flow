@@ -45,14 +45,7 @@ struct SwipeDecoder: Sendable {
         var bucket: Int { Int(keys[0]) * 26 + Int(keys[keys.count - 1]) }
     }
 
-    static let english: SwipeDecoder = {
-        let words = TypingLexicon.bundledWords
-        // Everyday phone vocabulary absent from the bundled frequency sample.
-        let extra = ["swiped", "swiping", "keyboards", "emoji", "emojis", "dictation", "dictating",
-                     "correcting", "autocorrect", "reminders", "shortcut", "shortcuts", "voicemail",
-                     "iMessage", "MacBook", "AirTags"]
-        return SwipeDecoder(words: words + extra.map { ($0, 4.2) })
-    }()
+    static let english = SwipeDecoder(words: TypingLexicon.bundledWords + TypingLexicon.everydayWords)
 
     private let entries: [Int: [Entry]]
 
