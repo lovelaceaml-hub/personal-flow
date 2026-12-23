@@ -89,6 +89,7 @@ private extension View {
 
 private struct HomeIOSTab: View {
     @Bindable var host: SessionHost
+    @State private var editTarget: HistoryItem?
 
     var body: some View {
         NavigationStack {
@@ -115,9 +116,11 @@ private struct HomeIOSTab: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Dictation")
                                 .font(.headline)
-                            Text(host.config.hasAnyTranscriptionKey
-                                 ? "Switch to the Personal Flow keyboard and tap Dictate."
-                                 : "Open Settings to connect a transcription provider.")
+                            Text(host.keysUnavailable
+                                 ? "Your saved keys can’t be read right now. Reopen Personal Flow and try again."
+                                 : host.config.hasAnyTranscriptionKey
+                                    ? "Switch to the Personal Flow keyboard and tap Dictate."
+                                    : "Open Settings to connect a transcription provider.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -139,6 +142,11 @@ private struct HomeIOSTab: View {
                     .padding(.vertical, 6)
                 }
 
+                if let syncError = host.syncError {
+                    Section {
+                        Text("Sync: \(syncError)").font(.callout).foregroundStyle(.red)
+                    }
+                }
                 if let msg = host.statusMessage {
                     Section {
                         Text(msg).font(.callout).foregroundStyle(.blue)
@@ -153,15 +161,17 @@ private struct HomeIOSTab: View {
                 if !host.recoveryItems.isEmpty {
                     Section("Recording recovery") {
                         ForEach(host.recoveryItems) { item in
-                            NavigationLink {
-                                HistoryEditor(host: host, item: item)
-                            } label: {
+                            Button { editTarget = item } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.rawText.isEmpty ? "Saved recording" : String(item.rawText.prefix(80)))
+                                    if let problem = PhoneHistoryPresentation.problem(item) {
+                                        Text(problem).font(.caption).foregroundStyle(.orange)
+                                    }
                                     Text(item.createdAt, style: .relative)
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                             }
+                            .tint(.primary)
                         }
                     }
                 }
@@ -197,6 +207,9 @@ private struct HomeIOSTab: View {
             }
             .navigationTitle("Personal Flow")
             .refreshable { await host.syncNow() }
+            .sheet(item: $editTarget) { item in
+                NavigationStack { HistoryEditor(host: host, item: item) }
+            }
         }
     }
 }
@@ -253,6 +266,8 @@ private struct StatusRow: View {
 private struct NotesIOSTab: View {
     @Bindable var host: SessionHost
     @State private var query = ""
+    @State private var editTarget: QuickNote?
+    @State private var problem: String?
 
     var body: some View {
         NavigationStack {
@@ -289,8 +304,12 @@ private struct NotesIOSTab: View {
                                     Text("Copy").frame(minWidth: 44, minHeight: 44)
                                 }
                                 .font(.subheadline)
+                                Button { editTarget = note } label: {
+                                    Text("Edit").frame(minWidth: 44, minHeight: 44)
+                                }
+                                .font(.subheadline)
                                 Button {
-                                    host.toggleNotePin(note)
+                                    problem = host.toggleNotePin(note)
                                 } label: {
                                     Label(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin")
                                         .frame(minWidth: 44, minHeight: 44)
@@ -306,6 +325,10 @@ private struct NotesIOSTab: View {
             }
             .navigationTitle("Quick Notes")
             .searchable(text: $query, prompt: "Search titles and notes")
+            .problemAlert($problem)
+            .sheet(item: $editTarget) { note in
+                NavigationStack { NoteEditor(host: host, note: note) }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -334,16 +357,16 @@ private struct HistoryIOSTab: View {
     @State private var saveFailed = false
     @State private var problem: String?
 
-    var filtered: [HistoryItem] {
-        guard !query.isEmpty else { return host.history }
-        return host.history.filter {
-            $0.deliveredText.localizedCaseInsensitiveContains(query) || $0.rawText.localizedCaseInsensitiveContains(query)
-        }
+    @State private var matches: [HistoryItem]?
+
+    private struct Search: Equatable {
+        var query: String
+        var revision: Int
     }
 
     var body: some View {
         NavigationStack {
-            List(filtered) { item in
+            List(matches ?? host.history) { item in
                 let showRaw = rawIDs.contains(item.id)
                 let visibleText = showRaw || item.deliveredText.isEmpty ? item.rawText : item.deliveredText
                 VStack(alignment: .leading, spacing: 6) {
@@ -357,8 +380,8 @@ private struct HistoryIOSTab: View {
                             .foregroundStyle(.tertiary)
                     }
                     Text(visibleText)
-                    if item.state == .failedRetryable || item.state == .insertionUncertain {
-                        Text(item.state == .failedRetryable ? "Needs recovery" : "Insertion uncertain")
+                    if let problem = PhoneHistoryPresentation.problem(item) {
+                        Text(problem)
                             .font(.caption.weight(.medium)).foregroundStyle(.orange)
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
@@ -377,7 +400,7 @@ private struct HistoryIOSTab: View {
                                 problem = host.togglePlayback(for: item)
                             }
                         }
-                        if item.state == .failedRetryable && item.audioRelPath != nil {
+                        if item.canRetry {
                             Button("Retry") {
                                 Task { problem = await host.retryRecording(id: item.id) }
                             }
@@ -394,6 +417,16 @@ private struct HistoryIOSTab: View {
                 .padding(.vertical, 4)
             }
             .searchable(text: $query)
+            .task(id: Search(query: query, revision: host.historyRevision)) {
+                guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { matches = nil; return }
+                // Wait for a pause in typing.
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                let found = await host.searchHistory(query)
+                if !Task.isCancelled { matches = found }
+            }
+            .overlay {
+                if matches?.isEmpty == true { ContentUnavailableView.search(text: query) }
+            }
             .navigationTitle("History")
             .problemAlert($problem)
             .refreshable { await host.syncNow() }
@@ -486,6 +519,9 @@ private struct HistoryEditor: View {
             Section("Text") {
                 TextEditor(text: $draft).frame(minHeight: 140)
                     .accessibilityLabel("Editable text")
+                if let problem = PhoneHistoryPresentation.problem(item) {
+                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                }
                 Button("Copy text") { UIPasteboard.general.string = draft }
                     .disabled(draft.isEmpty)
             }
@@ -517,7 +553,7 @@ private struct HistoryEditor: View {
                 Text("Check the destination before copying to avoid a duplicate.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if item.state == .failedRetryable && item.audioRelPath != nil {
+            if item.canRetry {
                 Section {
                     Button("Retry recording") {
                         busy = true
@@ -531,10 +567,13 @@ private struct HistoryEditor: View {
             if busy { ProgressView("Processing…") }
             if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
         }
-        .navigationTitle("Edit history")
+        .navigationTitle("Edit Text")
+        .navigationBarTitleDisplayMode(.inline)
+        .recordingBar(host)
+        .editorCancel(unsaved: draft != PhoneHistoryPresentation.editableText(item), busy: busy)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save copy") {
+                Button("Save as Note") {
                     if host.saveEditedNote(draft) { dismiss() }
                     else { message = "Couldn’t save the note. Your text is still here." }
                 }.disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
@@ -590,9 +629,6 @@ private struct LibraryIOSTab: View {
     @State private var tab = 0
     @State private var search = ""
     @State private var addingWord = false
-    @State private var trigger = ""
-    @State private var expansion = ""
-    @State private var saveFailed = false
 
     private var matchingWords: [VocabEntry] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -654,7 +690,6 @@ private struct LibraryIOSTab: View {
                     search = ""
                 }
             }
-            .librarySaveAlert($saveFailed)
             .refreshable {
                 host.reloadVocabulary()
                 await host.syncNow()
@@ -696,8 +731,6 @@ private struct LibraryIOSTab: View {
                  : "Words are saved on this iPhone.")
         }
     }
-
-
 }
 
 private struct LibraryWordLabel: View {

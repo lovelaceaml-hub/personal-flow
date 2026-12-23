@@ -23,13 +23,18 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private(set) var stats = DictationStats()
     private(set) var history: [HistoryItem] = []
+    /// Changes whenever History is read again, so a search on screen can refresh too.
+    private(set) var historyRevision = 0
     private(set) var notes: [QuickNote] = []
     private(set) var vocabulary: [VocabEntry] = []
     private(set) var snippets: [SnippetEntry] = []
     private(set) var tones: [ToneProfile] = []
     private(set) var config = CloudConfig()
+    /// The Keychain refused a read. The keys still exist, so nothing should ask for new ones.
+    private(set) var keysUnavailable = false
     private(set) var lastSyncAt: String = "Never"
     private(set) var isSyncing = false
+    private(set) var syncError: String?
     private(set) var profileExpiresAt: Date?
     private(set) var playingHistoryID: String?
     /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
@@ -58,6 +63,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var retryingOffline = false
 
     private static let toneID = "auto"
+    private static let setupMessage = "Set up from Mac. Syncing your library…"
 
     public static func open() throws -> SessionHost {
         try SessionHost(database: FlowDatabase.defaultDatabase())
@@ -106,40 +112,54 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         let stale = Activity<FlowActivityAttributes>.activities.map(\.id)
         Task { await Self.endActivities(stale) }
 
-        if config.hasSyncConfig {
-            Task { await syncNow() }
+        NotificationCenter.default.addObserver(forName: DictationCoordinator.syncDidFinish, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.syncFinished(error: self.coordinator.lastSyncError)
+            }
+        }
+        coordinator.syncIfStale()
+    }
+
+    private func reloadHistory() {
+        stats = database.computeStats()
+        history = database.listHistory(limit: 250)
+        historyRevision += 1
+        notes = database.listNotes()
+    }
+
+    /// Every retained item, not only the ones loaded for the list.
+    func searchHistory(_ query: String) async -> [HistoryItem] {
+        await Task.detached { [database] in database.searchHistory(query) }.value
+    }
+
+    /// Saves a changed or deleted note unless it changed since `original` was shown. Returns the
+    /// reason when nothing was saved.
+    func replaceNote(_ note: QuickNote, ifUnchanged original: QuickNote) -> String? {
+        do {
+            let saved = try database.replaceNote(note, ifUnchanged: original)
+            notes = database.listNotes()
+            guard saved else { return "This note changed on another device. Copy any text you need, then open it again." }
+            coordinator.triggerBackgroundSync()
+            return nil
+        } catch {
+            return "The note could not be saved. Try again."
         }
     }
 
-    private func reloadHistory(includeNotes: Bool = true) {
-        stats = database.computeStats()
-        history = database.listHistory(limit: 250)
-        if includeNotes { notes = database.listNotes() }
-    }
-
-    @discardableResult
-    func toggleNotePin(_ current: QuickNote) -> Bool {
+    func toggleNotePin(_ current: QuickNote) -> String? {
         var note = current
         note.pinned.toggle()
         note.updatedAt = Date()
-        do {
-            guard try database.replaceNote(note, ifUnchanged: current) else {
-                notes = database.listNotes()
-                lastError = "This note changed elsewhere. Refresh and try again."
-                return false
-            }
-            notes = database.listNotes()
-            coordinator.triggerBackgroundSync()
-            return true
-        } catch {
-            lastError = "The note could not be updated. Try again."
-            return false
-        }
+        return replaceNote(note, ifUnchanged: current)
     }
 
     func reloadAll() {
         reloadHistory()
         config = vault.loadConfig()
+        // A failed read stays cached. iPhone never prompts for the Keychain, so asking again is safe.
+        if vault.isUnavailable, let stored = try? vault.loadConfigOrThrow() { config = stored }
+        keysUnavailable = vault.isUnavailable
         reloadVocabulary()
         snippets = database.listSnippets()
         tones = database.listTones()
@@ -154,6 +174,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         // keyboard may be running right now.
         if activity == .idle { try? database.recoverInterruptedRecordings() }
         reloadAll()
+        coordinator.syncIfStale()
         Task { await retryOfflinePending() }
     }
 
@@ -384,21 +405,21 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     func applyQRCode(_ qrString: String) throws {
         let payload = try QRProvisioningPayload.decode(from: qrString)
-        let current = try vault.loadConfigOrThrow()
-        let next = payload.applying(to: current)
-        try vault.saveConfig(next)
+        try vault.updateConfig { $0 = payload.applying(to: $0) }
         reloadAll()
-        statusMessage = "Provisioned from Mac! Syncing your library…"
+        statusMessage = Self.setupMessage
         Task { await syncNow() }
     }
 
-    func saveConfig(_ newConfig: CloudConfig) {
+    /// Changes stored settings. Returns the reason when nothing was saved.
+    func updateConfig(_ change: (inout CloudConfig) -> Void) -> String? {
         do {
-            try vault.saveConfig(newConfig)
-            config = newConfig
-            lastError = nil
+            config = try vault.updateConfig(change)
+            keysUnavailable = false
+            return nil
         } catch {
-            lastError = "Could not save settings. \(error.localizedDescription)"
+            keysUnavailable = vault.isUnavailable
+            return error.localizedDescription
         }
     }
 
@@ -408,10 +429,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         defer { isSyncing = false }
         do {
             _ = try await coordinator.sync.syncNow(database: database, config: config)
-            reloadAll()
+            syncFinished(error: nil)
         } catch {
-            lastError = "Sync: \(error.localizedDescription)"
+            syncFinished(error: error.localizedDescription)
         }
+    }
+
+    private func syncFinished(error: String?) {
+        syncError = error
+        if statusMessage == Self.setupMessage { statusMessage = nil }
+        if error == nil { reloadAll() }
     }
 
     /// Returns the reason when the recording still could not be transcribed.
@@ -471,10 +498,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     func saveEditedNote(_ text: String) -> Bool {
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty else { return false }
+        let draft = NoteDraft(body: text)
+        guard draft.canSave else { return false }
         do {
-            try database.upsertNote(QuickNote(title: String(body.prefix(60)), body: body))
+            try database.upsertNote(draft.applied(to: QuickNote(title: "", body: "")))
             reloadHistory()
             coordinator.triggerBackgroundSync()
             return true

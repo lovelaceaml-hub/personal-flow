@@ -14,11 +14,8 @@ struct SettingsIOSTab: View {
             liveStreaming: Binding(
                 get: { host.config.realtimeStreamingEnabled },
                 set: {
-                    var next = host.config
-                    next.realtimeStreamingEnabled = $0
-                    if !save(next) {
-                        settingsError = "Your live transcription preference couldn’t be saved. Try again."
-                    }
+                    let enabled = $0
+                    settingsError = host.updateConfig { $0.realtimeStreamingEnabled = enabled }
                 }
             ),
             provider: StreamingProvider(config: host.config),
@@ -26,6 +23,7 @@ struct SettingsIOSTab: View {
             syncConfigured: host.config.hasSyncConfig,
             lastSyncAt: host.lastSyncAt,
             isSyncing: host.isSyncing,
+            syncError: host.syncError,
             startSetup: { showScanner = true },
             syncNow: { Task { await host.syncNow() } }
         ) {
@@ -38,9 +36,7 @@ struct SettingsIOSTab: View {
             .navigationBarTitleDisplayMode(.inline)
         } providers: {
             ProviderKeysView(savedProviders: Set(ProviderKey.allCases.filter { $0.isSaved(in: host.config) })) { provider, replacement in
-                var next = host.config
-                next[keyPath: provider.keyPath] = replacement
-                return save(next)
+                host.updateConfig { $0[keyPath: provider.keyPath] = replacement }
             }
         }
         .sheet(isPresented: $showScanner) {
@@ -56,19 +52,7 @@ struct SettingsIOSTab: View {
                 onCancel: { showScanner = false }
             )
         }
-        .alert("Settings", isPresented: Binding(
-            get: { settingsError != nil },
-            set: { if !$0 { settingsError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(settingsError ?? "")
-        }
-    }
-
-    private func save(_ config: CloudConfig) -> Bool {
-        host.saveConfig(config)
-        return host.lastError == nil
+        .problemAlert($settingsError)
     }
 }
 
@@ -95,6 +79,7 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
     var syncConfigured: Bool
     var lastSyncAt: String
     var isSyncing: Bool
+    var syncError: String?
     var startSetup: () -> Void
     var syncNow: () -> Void
     @ViewBuilder var keyboard: () -> Keyboard
@@ -171,6 +156,9 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                             Section {
                                 if syncConfigured {
                                     LabeledContent("Last Synced", value: lastSyncAt)
+                                    if let syncError {
+                                        Text(syncError).font(.footnote).foregroundStyle(.red)
+                                    }
                                     Button(isSyncing ? "Syncing…" : "Sync Now", action: syncNow)
                                         .disabled(isSyncing)
                                 } else {
@@ -222,8 +210,16 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
 
 private struct WritingSettingsView: View {
     let database: FlowDatabase
-    @State private var profile = WritingProfile()
-    @State private var failure: String?
+    @State private var profile: WritingProfile
+    @State private var saved: WritingProfile
+    @State private var problem: String?
+
+    init(database: FlowDatabase) {
+        self.database = database
+        let current = database.resolveWritingProfile(forBundleID: nil)
+        _profile = State(initialValue: current)
+        _saved = State(initialValue: current)
+    }
 
     var body: some View {
         Form {
@@ -238,27 +234,23 @@ private struct WritingSettingsView: View {
                 Text("Say “new paragraph,” “bullet point” or “checklist item” to format dictation. Verbatim keeps the original text.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Toggle("Structure spoken prompts", isOn: $profile.structurePrompts)
-                Button("Save writing settings") {
-                    do {
-                        try database.setWritingProfile(profile)
-                        failure = "Writing settings saved."
-                    } catch {
-                        failure = "Your writing settings couldn’t be saved."
-                    }
-                }
             } footer: {
                 Text("These settings apply to new dictation. Verbatim preserves wording, Light corrects punctuation and grammar, and Concise removes redundant filler.")
             }
         }
         .navigationTitle("Writing")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { profile = database.resolveWritingProfile(forBundleID: nil) }
-        .alert("Writing settings", isPresented: Binding(
-            get: { failure != nil },
-            set: { if !$0 { failure = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(failure ?? "") }
+        .onChange(of: profile) { _, next in
+            guard next != saved else { return }
+            do {
+                try database.setWritingProfile(next)
+                saved = next
+            } catch {
+                profile = saved
+                problem = "Your writing settings couldn’t be saved."
+            }
+        }
+        .problemAlert($problem)
     }
 }
 
@@ -348,7 +340,7 @@ private enum ProviderKey: String, CaseIterable, Identifiable {
 
 private struct ProviderKeysView: View {
     var savedProviders: Set<ProviderKey>
-    var save: (ProviderKey, String) -> Bool
+    var save: (ProviderKey, String) -> String?
 
     var body: some View {
         Form {
@@ -379,11 +371,11 @@ private struct ProviderKeyEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var replacement = ""
     @State private var confirmRemove = false
-    @State private var saveFailed = false
+    @State private var problem: String?
 
     var provider: ProviderKey
     var isSaved: Bool
-    var save: (ProviderKey, String) -> Bool
+    var save: (ProviderKey, String) -> String?
 
     var body: some View {
         Form {
@@ -409,19 +401,14 @@ private struct ProviderKeyEditor: View {
         .confirmationDialog("Remove the \(provider.rawValue) key?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove Key", role: .destructive) { setKey("") }
         }
-        .alert("Key couldn’t be saved", isPresented: $saveFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Try again.")
-        }
+        .problemAlert($problem)
     }
 
     private func setKey(_ value: String) {
-        if save(provider, value) {
+        problem = save(provider, value)
+        if problem == nil {
             replacement = ""
             dismiss()
-        } else {
-            saveFailed = true
         }
     }
 }
