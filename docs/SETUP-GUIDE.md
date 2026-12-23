@@ -33,4 +33,24 @@ Type `I love` and tap ❤️ in the suggestion bar to get `I ❤️`. Choose a h
 
 The Mac checks at 10:15 AM and 8:15 PM. With fewer than 72 hours left, it checks the paired phone, builds the optimized release, and verifies all three signatures and profiles. It only records a successful install after the phone reports the expected app version and build.
 
-If Xcode returns the same expiration date, the automatic check skips the reinstall and reports that renewal is still pending. The next scheduled check tries again. A reminder appears if the phone is unreachable with under 48 hours left or if Xcode has not extended a profile with under 24 hours left. Unlock the phone and use **Refresh iPhone Now** to run a manual install. Check the displayed expiration date afterwards.
+A scheduled renewal stops, installs nothing and says why when:
+
+- The Mac checkout holds an older build than the iPhone or the last signing receipt. Update the checkout.
+- The checkout is not on `main`, or `ios`, `shared` or the signing scripts have uncommitted changes. This is checked again after the build.
+- Apple returns a profile that ends no later than the current one. The next check tries again.
+
+With fewer than 72 hours left, every scheduled run that fails sends one Mac notice. The title gives the time left and the text gives the cause:
+
+| Notice | What to do |
+| --- | --- |
+| The iPhone app did not build | Fix the build on `main`. The phone is not the problem. |
+| Apple account or signing failed | Check the account in Xcode Settings. |
+| Apple did not extend the 7-day profile | Wait for the next check. If it repeats, open Xcode Settings and check the account. |
+| Your iPhone is locked or away | Unlock it on Wi-Fi or plug it in. |
+| Another renewal is still running | Look for an open prompt on the Mac. Do not stop the other run. It may be waiting for the keychain. |
+
+The full output is in `~/.personal-flow/logs/iphone-signer.log`.
+
+**Refresh iPhone Now** and `--force` install from the checkout as it is, even with uncommitted changes or on another branch. They still refuse an older build. To go back to one on purpose, run `bash scripts/resign-iphone.sh --force --allow-older`. An older app may not read newer data, so back up first. Until the checkout catches up with the phone, scheduled renewals keep refusing.
+
+`~/.personal-flow/iphone-signing-status.json` records the installed version, build, expiry and source commit. `source_dirty` is true when the build included uncommitted changes. Older receipts and staged updates have no source commit.

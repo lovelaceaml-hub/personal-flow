@@ -47,7 +47,7 @@ For the hardware and host app checks, use disposable text.
 
 ## iPhone
 
-1. Run `bash scripts/resign-iphone.sh --force`. Confirm the installed version in Settings or with `devicectl`. The installer checks the app, keyboard, and widget provisioning profiles.
+1. Run `bash scripts/resign-iphone.sh --force`. Confirm the installed version in Settings or with `devicectl`. The installer checks the app, keyboard, and widget provisioning profiles. Install a release from an updated `main` checkout, because scheduled renewals build from there and refuse a build older than the phone's.
 2. In a disposable text field, mix taps and swipes. Correct a word via its suggestions, use the spacebar cursor gesture, and switch keyboards using the globe. Try common-word swipes with Full Access disabled. Move between two identical paragraphs and confirm an older suggestion or Undo cannot change the second paragraph.
 3. With Full Access enabled, dictate a short quiet sentence and a longer passage. Confirm one insertion per result, silence inserts nothing, and the mic stops when dismissed.
 4. Cancel while starting, while listening, and while processing. Verify a new recording starts after each cancellation. Move the cursor while processing and verify **Review dictation** offers manual insertion.
