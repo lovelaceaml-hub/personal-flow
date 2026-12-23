@@ -32,8 +32,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         let dictation = KeyboardDictation(
             hasFullAccess: hasFullAccess,
             appGroup: AppGroup.probe(),
-            documentID: { [weak self] in self?.documentID },
-            documentRevision: { [weak self] in self?.documentRevision ?? 0 }
+            target: self
         )
         self.dictation = dictation
 

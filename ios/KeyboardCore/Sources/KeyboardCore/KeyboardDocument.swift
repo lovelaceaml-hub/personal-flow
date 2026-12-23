@@ -22,8 +22,13 @@ struct KeyboardDocument: Equatable {
     /// raises the revision for our own edits as well as the user's, so only the field and the
     /// text around the cursor count. Anything that deletes also checks its exact live suffix.
     func sameInsertionPoint(as current: KeyboardDocument) -> Bool {
+        samePlace(as: current) && !hasSelection
+    }
+
+    /// Also true for an unchanged selection, which a dictation may replace.
+    func samePlace(as current: KeyboardDocument) -> Bool {
         id == current.id && before == current.before && after == current.after
-            && !hasSelection && !current.hasSelection
+            && hasSelection == current.hasSelection
     }
 
     func afterInserting(_ text: String, revision: Int) -> KeyboardDocument {

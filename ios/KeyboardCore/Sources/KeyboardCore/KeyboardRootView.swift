@@ -30,6 +30,13 @@ extension KeyboardTextTarget {
     public var selectedText: String? { nil }
     public var allowsQuickText: Bool { allowsSwipeTyping }
     public var allowsWordLearning: Bool { allowsQuickText && allowsSpellingCorrections }
+
+    /// The field as it is now, or nil when nothing can be typed into it.
+    var document: KeyboardDocument? {
+        guard canInsert, let id = documentID else { return nil }
+        return KeyboardDocument(id: id, revision: documentRevision, before: textBeforeCursor,
+                                after: textAfterCursor, hasSelection: hasSelection)
+    }
 }
 
 /// Swiping is direct text entry. Host autocorrection preferences only govern
@@ -148,7 +155,7 @@ public struct KeyboardRootView: View {
                 .padding(.horizontal, 6)
             case .ready(let result) where !result.mayAutoInsert:
                 KeyboardDictationPanel(
-                    content: .review(text: result.text),
+                    content: .review(text: result.text, insertFailed: result.insertFailed),
                     cancel: { dictation.dismissResult() },
                     confirm: { insertSmart(result.text, rawText: result.rawText) },
                     nextKeyboard: panelKeyboardSwitch
@@ -261,7 +268,9 @@ public struct KeyboardRootView: View {
             forgetTap()
             if !showingSettings && !showingEmoji && !isTrackpadActive { refreshAfterEdit() }
         }
-        .onChange(of: dictation.phase) { _, phase in
+        .onChange(of: dictation.phase) { old, phase in
+            // The key that cleared a failure has already updated the bar and the swipe choices.
+            if case .failed = old, phase == .warmIdle { return }
             cancelPendingLift()
             refreshed = nil
             if phase.isBusy {
@@ -386,17 +395,42 @@ public struct KeyboardRootView: View {
 
     // MARK: - Top Flow Bar
 
+    private func topBar(hasEmoji: Bool) -> TopBar {
+        var now = TopBar.Conditions()
+        now.typing = canUseSwipeResults
+        if case .failed = dictation.phase { now.failed = true }
+        now.processing = dictation.phase == .processing
+        now.blocked = dictation.blocker != nil
+        now.editing = editor.busy
+        now.editMessage = !editor.feedback.isEmpty
+        now.selection = editPlacement == .selected
+            && (editor.undo == nil || target?.selectedText != editor.undo?.replacement)
+        now.editUndo = editor.undo != nil
+        now.replacementUndo = pending.replacement != nil
+        now.correction = pending.correction != nil
+        now.swipeMissed = swipeResult?.missed == true
+        now.swipeChoices = swipeResult?.showsChoices == true
+        now.finishedMessage = editPlacement == .ready
+        now.emoji = hasEmoji
+        now.typingMessage = editPlacement == .typing
+        now.dictationUndo = dictation.lastInsertedUndoInfo != nil
+        return TopBar.showing(now)
+    }
+
     @ViewBuilder
     private var topFlowBar: some View {
         let matches = suggestedEmoji
-        if editor.busy && canUseSwipeResults {
+        switch topBar(hasEmoji: !matches.isEmpty) {
+        case .failed:
+            if case .failed(let failure) = dictation.phase { failureBar(failure) }
+        case .editing:
             HStack {
                 ProgressView().controlSize(.small)
                 Text("Editing…").font(.subheadline)
                 Spacer()
                 Button("Cancel", action: editor.close).frame(minHeight: 44)
             }.padding(.horizontal, 12)
-        } else if !editor.feedback.isEmpty && canUseSwipeResults {
+        case .editMessage:
             HStack {
                 Text(editor.feedback).font(.caption).lineLimit(2)
                 Spacer(minLength: 2)
@@ -404,9 +438,9 @@ public struct KeyboardRootView: View {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }.accessibilityLabel("Dismiss message")
             }.padding(.horizontal, 12)
-        } else if editPlacement == .selected && canUseSwipeResults && (editor.undo == nil || target?.selectedText != editor.undo?.replacement) {
+        case .selection, .finishedMessage:
             messageActions
-        } else if editor.undo != nil && canUseSwipeResults {
+        case .editUndo:
             HStack(spacing: 2) {
                 keyboardSettings
                 Button("Undo", action: undoMessageEdit).frame(minWidth: 52, minHeight: 44)
@@ -417,7 +451,7 @@ public struct KeyboardRootView: View {
                 }.accessibilityLabel("Dismiss edit")
                 if dictation.blocker == nil { dictationButton }
             }.padding(.horizontal, 4)
-        } else if pending.replacement != nil, canUseSwipeResults {
+        case .replacementUndo:
             HStack {
                 keyboardSettings
                 Text("Text replaced").font(.caption)
@@ -427,7 +461,7 @@ public struct KeyboardRootView: View {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }.accessibilityLabel("Dismiss replacement")
             }
-        } else if pending.correction != nil, swipeResult?.showsChoices != true, canUseSwipeResults {
+        case .correction:
             HStack(spacing: 0) {
                 keyboardSettings
                 correctionButton
@@ -435,7 +469,7 @@ public struct KeyboardRootView: View {
                 Spacer(minLength: 0)
                 if dictation.blocker == nil { dictationButton }
             }
-        } else if swipeResult?.missed == true, canUseSwipeResults {
+        case .swipeMissed:
             HStack(spacing: 0) {
                 keyboardSettings
                 Text("No match. Swipe again")
@@ -453,7 +487,8 @@ public struct KeyboardRootView: View {
                 if dictation.blocker == nil { dictationButton }
             }
             .padding(.horizontal, 4)
-        } else if let result = swipeResult, result.showsChoices, canUseSwipeResults {
+        case .swipeChoices:
+            if let result = swipeResult {
             HStack(spacing: 0) {
                 keyboardSettings
                 if let earlier = result.previousWord, !result.insertion.isEmpty {
@@ -519,9 +554,9 @@ public struct KeyboardRootView: View {
                 }
             }
             .padding(.horizontal, 4)
-        } else if editPlacement == .ready, canUseSwipeResults, dictation.lastInsertedUndoInfo == nil {
-            messageActions
-        } else if let document = emojiDocument, !matches.isEmpty {
+            }
+        case .emoji:
+            if let document = emojiDocument {
             HStack(spacing: 0) {
                 keyboardSettings
                 suggestionChips(limit: 2)
@@ -544,7 +579,8 @@ public struct KeyboardRootView: View {
                 }
             }
             .padding(.horizontal, 4)
-        } else if dictation.blocker != nil && editPlacement == .typing && canUseSwipeResults {
+            }
+        case .blockedTyping:
             HStack(spacing: 0) {
                 keyboardSettings
                 if suggestions?.words.isEmpty == false {
@@ -554,13 +590,13 @@ public struct KeyboardRootView: View {
                     QuickEditButtons(clean: cleanMessage, format: openRewrite)
                 }
             }.padding(.horizontal, 4)
-        } else if let blocker = dictation.blocker {
+        case .blocked:
             HStack(spacing: 8) {
                 keyboardSettings
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.caption)
-                Text(blocker.message)
+                Text(dictation.blocker?.message ?? "")
                     .font(.caption.weight(.medium))
                     .lineLimit(2)
                 Spacer()
@@ -568,12 +604,12 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
-        } else if let undo = dictation.lastInsertedUndoInfo {
+        case .dictationUndo:
             HStack(spacing: 0) {
                 keyboardSettings
                 QuickEditButtons(compact: true, clean: cleanMessage, format: openRewrite)
                 Spacer(minLength: 0)
-                if undo.rawText != undo.insertedText {
+                if let undo = dictation.lastInsertedUndoInfo, undo.rawText != undo.insertedText {
                     Button("Use Raw") { replaceLastInserted(with: undo.rawText) }
                         .font(.caption.weight(.medium)).frame(minWidth: 56, minHeight: 44)
                 }
@@ -582,7 +618,7 @@ public struct KeyboardRootView: View {
                 }.accessibilityLabel("Undo dictation")
                 dictationButton
             }.padding(.horizontal, 4)
-        } else if dictation.phase == .processing {
+        case .processing:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Transcribing & Polishing…")
@@ -595,18 +631,7 @@ public struct KeyboardRootView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial, in: Capsule())
-        } else if case .failed(let message) = dictation.phase {
-            HStack(spacing: 8) {
-                Image(systemName: "wifi.slash").foregroundStyle(.orange).font(.caption)
-                Text(message).font(.caption).lineLimit(1)
-                Spacer()
-                Button("Dismiss") { dictation.dismissResult() }
-                    .font(.caption.weight(.semibold))
-            }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.ultraThinMaterial, in: Capsule())
-        } else {
+        case .suggestions:
             HStack(spacing: 0) {
                 keyboardSettings
                 if suggestions?.words.isEmpty == false {
@@ -621,6 +646,27 @@ public struct KeyboardRootView: View {
             }
             .padding(.horizontal, 4)
         }
+    }
+
+    private func failureBar(_ failure: DictationFailure) -> some View {
+        HStack(spacing: 4) {
+            keyboardSettings
+            Image(systemName: failure.symbol).foregroundStyle(.orange).font(.caption).accessibilityHidden(true)
+            Text(failure.message).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if failure.retryID != nil {
+                Button("Retry") { dictation.retryFailedDictation() }
+                    .font(.caption.weight(.semibold)).frame(minWidth: 48, minHeight: 44)
+            } else {
+                Button { dictation.clearFailure() } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss message")
+            }
+            if dictation.blocker == nil { dictationButton }
+        }
+        .padding(.horizontal, 4)
     }
 
     private var messageActions: some View {
@@ -735,6 +781,7 @@ public struct KeyboardRootView: View {
 
     private func startEdit(showOptions: Bool) {
         letterTouches.flushPendingTaps()
+        dictation.clearFailure()
         if showingSettings { setSettingsPanel(false) }
         guard let target, target.allowsSwipeTyping, let document = currentDocument else {
             editor.begin(nil, present: false)
@@ -1799,12 +1846,7 @@ public struct KeyboardRootView: View {
         }
     }
 
-    private var currentDocument: KeyboardDocument? {
-        guard let target, target.canInsert, let id = target.documentID else { return nil }
-        return KeyboardDocument(id: id, revision: target.documentRevision,
-                                before: target.textBeforeCursor, after: target.textAfterCursor,
-                                hasSelection: target.hasSelection)
-    }
+    private var currentDocument: KeyboardDocument? { target?.document }
 
     private var swipeStartDocument: KeyboardDocument? {
         guard let current = currentDocument, !current.hasSelection else { return nil }
@@ -1863,6 +1905,7 @@ public struct KeyboardRootView: View {
     private func finishSwipe(_ points: [CGPoint], grid: SwipeGeometry, document: KeyboardDocument) {
         guard canUseSwipeResults, preferences.swipeTypingEnabled, target?.allowsSwipeTyping == true,
               let current = currentDocument else { return }
+        dictation.clearFailure()
         guard document.sameInsertionPoint(as: current) else {
             // Wait only for our own immediately preceding insertion. Never queue
             // across gestures, a moved cursor, a new field or a different edit.
@@ -2038,7 +2081,10 @@ public struct KeyboardRootView: View {
     }
 
     private func insertSmart(_ text: String, rawText: String) {
-        guard let target, let document = currentDocument else { return }
+        guard let target, let document = currentDocument else {
+            dictation.insertionFailed()
+            return
+        }
         let before = target.textBeforeCursor
         let after = target.textAfterCursor
         let formatted = TypingBehavior.smartInsertionText(text, before: before, after: after)
@@ -2069,6 +2115,7 @@ public struct KeyboardRootView: View {
 
     private func clearUndo() {
         dictation.appLaunch.reset()
+        dictation.clearFailure()
         editor.close()
         editor.dismissUndo()
         lastDictation = nil

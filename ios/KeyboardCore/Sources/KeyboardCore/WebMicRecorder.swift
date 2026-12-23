@@ -20,11 +20,12 @@ import WebKit
 public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate {
 
     enum RecorderError: LocalizedError {
-        case notAttached, pageNotReady, denied(String), fileFailed(String)
+        case notAttached, pageNotReady, startTimedOut, denied(String), fileFailed(String)
         var errorDescription: String? {
             switch self {
             case .notAttached: return "Keyboard mic is not ready yet. Try again."
             case .pageNotReady: return "Keyboard mic is still starting. Try again."
+            case .startTimedOut: return "The mic did not start. Try again."
             case .denied(let why): return "Microphone unavailable: \(why)"
             case .fileFailed(let why): return "Could not save audio: \(why)"
             }
@@ -51,6 +52,9 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var webView: WKWebView?
     private weak var host: UIView?
     private var pageReady = false
+    private var pageLoad: WKNavigation?
+    private var pageLoading = false
+    private var failedLoads = 0
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private var readyTimeout: Task<Void, Never>?
     private var startContinuation: CheckedContinuation<Void, Error>?
@@ -111,8 +115,18 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         web.navigationDelegate = self
         view.addSubview(web)
         webView = web
+        loadPage()
+    }
+
+    private func loadPage() {
         pageReady = false
-        web.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
+        pageLoading = true
+        pageLoad = webView?.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
+    }
+
+    private func reloadPage(after event: WebMicDecisions.PageEvent) {
+        if WebMicDecisions.reloadsPage(after: event, ready: pageReady, loading: pageLoading,
+                                       failedLoads: failedLoads) { loadPage() }
     }
 
     func detach() {
@@ -133,12 +147,14 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         generation += 1
         let gen = generation
 
+        reloadPage(after: .startRequested)
         if !pageReady {
             await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
                 readyWaiters.append(cont)
                 readyTimeout?.cancel()
                 readyTimeout = Task { @MainActor [weak self] in
                     do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                    self?.pageLoading = false   // stuck: the next start loads it again
                     self?.resumeReadyWaiters()
                 }
             }
@@ -184,7 +200,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 startTimeout?.cancel()
                 startTimeout = Task { @MainActor [weak self] in
                     do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                    self?.settleStart(RecorderError.denied("the microphone did not start in time"), gen: gen)
+                    self?.settleStart(RecorderError.startTimedOut, gen: gen)
                 }
                 let hz = syntheticToneHz.map { String($0) } ?? "null"
                 // Trailing `void 0`: startMic is async, and returning its Promise makes WebKit report
@@ -206,6 +222,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 closeFile()
                 fileURL = nil
                 if let failed { try? FileManager.default.removeItem(at: failed) }
+                if case RecorderError.startTimedOut = error { reloadPage(after: .startTimedOut) }
             }
             throw error
         }
@@ -218,12 +235,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// nothing to hand back. Safe to call once; a second call while a stop is pending returns nil.
     public func finish() async -> CaptureSummary? {
         guard let url = fileURL else { return nil }
-        // A mute still open at stop never got its unmute event: it still interrupted the capture.
-        if let since = muteStartedAt {
-            let ms = Int(Date().timeIntervalSince(since) * 1000)
-            if WebMicDecisions.muteInterrupts(durationMS: ms) { interrupted = true }
-            if WebMicDecisions.muteNeedsReview(durationMS: ms) { shortMute = true }
-        }
+        closeOpenMute()
         if lostMidRecording {
             // The web process died mid-capture. The file was finalized then; hand back what exists.
             lostMidRecording = false
@@ -257,12 +269,32 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         return conclude(url: url, complete: flushed && !writeFailed)
     }
 
-    /// `recordStats`: log the capture-health row first (used when a capture is abandoned because the
-    /// mic was interrupted, so the device stats still show why).
-    public func cancel(recordStats: Bool = false) {
-        if recordStats, fileURL != nil {
-            writeStats(wall: Date().timeIntervalSince(startedAt), audio: Double(bytesWritten) / 32_000.0, complete: false)
+    /// Ends a running capture at once and keeps the audio written so far. For when there is no time
+    /// to wait for the page's last chunk: the keyboard is hiding, or the mic was taken away.
+    /// Returns nil, discarding the file, when the mic had not started.
+    func finishNow() -> CaptureSummary? {
+        guard let url = fileURL, isRecording || lostMidRecording, stopContinuation == nil else {
+            cancel()
+            return nil
         }
+        closeOpenMute()
+        if !lostMidRecording { webView?.evaluateJavaScript("stopMic(\(generation))", completionHandler: nil) }
+        generation += 1
+        isRecording = false
+        closeFile()
+        defer { lostMidRecording = false }
+        return conclude(url: url, complete: false)
+    }
+
+    /// A mute still open at stop never got its unmute event: it still interrupted the capture.
+    private func closeOpenMute() {
+        guard let since = muteStartedAt else { return }
+        let ms = Int(Date().timeIntervalSince(since) * 1000)
+        if WebMicDecisions.muteInterrupts(durationMS: ms) { interrupted = true }
+        if WebMicDecisions.muteNeedsReview(durationMS: ms) { shortMute = true }
+    }
+
+    public func cancel() {
         let active = isRecording || fileHandle != nil || startContinuation != nil
             || stopContinuation != nil || fileURL != nil || lostMidRecording || !readyWaiters.isEmpty
         guard active else { return }
@@ -427,18 +459,34 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard isCurrent(navigation) else { return }
+        pageLoading = false
         pageReady = true
+        failedLoads = 0
         resumeReadyWaiters()
     }
 
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        pageReady = false
-        resumeReadyWaiters()
+        loadFailed(navigation)
     }
 
     public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        loadFailed(navigation)
+    }
+
+    /// Loading the page again cancels the load before it, which also reports a failure.
+    private func isCurrent(_ navigation: WKNavigation?) -> Bool {
+        pageLoad == nil || navigation == nil || navigation === pageLoad
+    }
+
+    private func loadFailed(_ navigation: WKNavigation?) {
+        guard isCurrent(navigation) else { return }
+        pageLoading = false
         pageReady = false
-        resumeReadyWaiters()
+        failedLoads += 1
+        reloadPage(after: .loadFailed)
+        // A start waiting for the page keeps waiting while it loads again.
+        if !pageLoading { resumeReadyWaiters() }
     }
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -454,7 +502,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             resumeStop(flushed: false)
         }
         resumeReadyWaiters()
-        webView.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
+        loadPage()
     }
 
     public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {

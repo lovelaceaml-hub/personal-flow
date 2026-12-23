@@ -560,6 +560,14 @@ public enum KeyboardSelfTest {
         checks["manualInsert"] = await waitFor {
             target.field.text == "Hell blue notebook. o" && input.phase == .warmIdle
         }
+        // Hiding the keyboard mid-sentence keeps the speech in History and types nothing.
+        let beforeHide = target.field.text
+        input.startDictation()
+        _ = await waitFor { input.isMicrophoneReady || !input.phase.isBusy }
+        try? await Task.sleep(for: .milliseconds(1_200))
+        input.keyboardDidHide()
+        checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
+            && input.phase == .warmIdle && target.field.text == beforeHide
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
