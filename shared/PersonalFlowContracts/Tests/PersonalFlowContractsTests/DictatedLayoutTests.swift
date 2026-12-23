@@ -164,6 +164,14 @@ struct DictatedLayoutTests {
         ("1. Call Sam 2. Send notes\nThanks for helping.", "1. Call Sam\n2. Send notes\nThanks for helping."),
         ("Here is the plan.\n1. Call Sam 2. Send 3 notes 3. Rest\n\nThanks.", "Here is the plan.\n1. Call Sam\n2. Send 3 notes\n3. Rest\n\nThanks."),
         ("1. Take 2. 5 mg is too much\n2. Rest", "1. Take 2. 5 mg is too much\n2. Rest"),
+        ("Action items: buy milk (whole, not skim), call Sam, and send the report.", "Action items:\n- Buy milk (whole, not skim)\n- Call Sam\n- Send the report"),
+        ("Shopping list: milk, eggs, and bread (white and brown).", "Shopping list:\n- Milk\n- Eggs\n- Bread (white and brown)"),
+        ("First, buy milk.\nSecond, call Sam.\nThird, go home.", "1. Buy milk\n2. Call Sam\n3. Go home"),
+        ("First, buy milk.\n\nSecond, call Sam.", "1. Buy milk\n2. Call Sam"),
+        ("We met today.\n\nFirst, call Sam.\nSecond, email Ann.\n\nSee you.", "We met today.\n\n1. Call Sam\n2. Email Ann\n\nSee you."),
+        ("First, buy milk\nSecond, call Sam", "1. Buy milk\n2. Call Sam"),
+        ("Hello team.\nFirst, buy milk.\nThen call Sam.\nFinally, go home.\nThanks.", "Hello team.\n1. Buy milk\n2. Call Sam\n3. Go home\nThanks."),
+        ("Here are the updates.\nFirst, we hired Ann.\nSecond, we moved.", "Here are the updates:\n1. We hired Ann\n2. We moved"),
         ("1. Root\n   1. Child\n      - Grandchild\n2. Next", "1. Root\n   1. Child\n      - Grandchild\n2. Next"),
         ("Bullet point one egg. Bullet point two cups of flour. Bullet point three tablespoons of sugar.",
          "- One egg\n- Two cups of flour\n- Three tablespoons of sugar"),
@@ -408,6 +416,9 @@ struct DictatedLayoutTests {
     }
 
     @Test("Prose stays prose", arguments: [
+        "First, I want to thank everyone.\nSecond, I want to say sorry.",
+        "First, buy milk.\nWe can talk later.\nSecond, call Sam.",
+        "Action items: buy milk (whole, call Sam, and go.",
         "Hi Sam, thanks for the report. I'll review it tonight. Best, Anthony",
         "We need milk, eggs and bread.",
         "First we go to the bank, then we pick up lunch, and finally we head home.",

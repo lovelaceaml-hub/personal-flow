@@ -25,6 +25,7 @@ struct DictationParser {
     private func blocks(in text: String) -> [Block] {
         var blocks = blocksFromCues(in: text)
         if options.infersStructure {
+            blocks = joiningCountedLines(blocks)
             blocks = blocks.enumerated().flatMap { index, block -> [Block] in
                 guard case .text(let text) = block.content else { return [block] }
                 // The line that introduces a spoken list is not a list of its own.
@@ -35,6 +36,49 @@ struct DictationParser {
             }
         }
         return finished(blocks)
+    }
+
+    /// "First, …", "Second, …" on lines of their own are one list. Each line must open with its marker
+    /// and become exactly one item. Otherwise the lines stay as they were.
+    private func joiningCountedLines(_ blocks: [Block]) -> [Block] {
+        func line(_ index: Int) -> String? {
+            guard blocks.indices.contains(index), case .text(let text) = blocks[index].content else { return nil }
+            return text
+        }
+        func opens(_ regex: NSRegularExpression, _ text: String) -> Bool {
+            regex.firstMatch(in: text, options: .anchored, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+        }
+        func isMarked(_ text: String) -> Bool {
+            [Self.ordinalMarker, Self.cardinalMarker, Self.firstStep, Self.laterStep, Self.lastStep].contains { opens($0, text) }
+        }
+        var out: [Block] = []
+        var index = 0
+        while index < blocks.count {
+            var end = index
+            while let text = line(end), isMarked(text) { end += 1 }
+            guard end - index >= 2 else {
+                out.append(blocks[index])
+                index += 1
+                continue
+            }
+            let lines = (index..<end).compactMap(line).map { $0.last.map(Self.isWordCharacter) == true ? $0 + "." : $0 }
+            // The line before may announce the list: "Here are the updates."
+            var introduction: String?
+            if !blocks[index].isSeparate, case .text(let text)? = out.last?.content { introduction = text }
+            let found = impliedBlocks(in: ([introduction].compactMap { $0 } + lines).joined(separator: " "), using: impliedLists[...])
+            let position = introduction == nil ? 0 : 1
+            if found.indices.contains(position), case .list(let items) = found[position].content, items.count == lines.count,
+               position == 0 || found[0].content == .text(introduction ?? "") {
+                var list = found[position]
+                list.isSeparate = blocks[index].isSeparate
+                out.append(list)
+                out += found[(position + 1)...]
+            } else {
+                out += blocks[index..<end]
+            }
+            index = end
+        }
+        return out
     }
 
     // MARK: - Spoken cues
@@ -426,9 +470,15 @@ struct DictationParser {
         let body = text.substring(with: sentence).trimmingCharacters(in: .whitespacesAndNewlines)
         let hasSemicolons = body.contains(";")
         let ns = body as NSString
+        // "Buy milk (whole, not skim)" is one item.
+        guard let asides = Self.parentheses(in: ns) else { return nil }
+        func isAside(_ match: NSTextCheckingResult, from offset: Int = 0) -> Bool {
+            asides.contains { NSLocationInRange(match.range.location + offset, $0) }
+        }
         var parts: [String] = []
         var position = 0
-        for comma in (hasSemicolons ? Self.semicolon : Self.itemComma).matches(in: body, range: NSRange(location: 0, length: ns.length)) {
+        for comma in (hasSemicolons ? Self.semicolon : Self.itemComma).matches(in: body, range: NSRange(location: 0, length: ns.length))
+        where !isAside(comma) {
             parts.append(ns.substring(with: NSRange(location: position, length: comma.range.location - position)))
             position = NSMaxRange(comma.range)
         }
@@ -441,7 +491,8 @@ struct DictationParser {
             // "Monday, Tuesday or Friday" asks for one of them. Only a list of options says so in its title.
             guard dropsOr else { return nil }
             parts[parts.count - 1] = String(last.dropFirst(3))
-        } else if !hasSemicolons, let and = Self.itemAnd.matches(in: last, range: NSRange(location: 0, length: (last as NSString).length)).last {
+        } else if !hasSemicolons, let and = Self.itemAnd.matches(in: last, range: NSRange(location: 0, length: (last as NSString).length))
+            .last(where: { !isAside($0, from: ns.length - (last as NSString).length) }) {
             parts[parts.count - 1] = (last as NSString).substring(to: and.range.location)
             parts.append((last as NSString).substring(from: NSMaxRange(and.range)))
         }
@@ -452,6 +503,21 @@ struct DictationParser {
         }
         guard (2...30).contains(parts.count), parts.allSatisfy({ $0.count <= 100 && $0.contains(where: Self.isWordCharacter) }) else { return nil }
         return (parts, NSMaxRange(sentence), hasSemicolons)
+    }
+
+    /// The text in parentheses, or nil when they do not pair up.
+    private static func parentheses(in ns: NSString) -> [NSRange]? {
+        var ranges: [NSRange] = [], open: [Int] = []
+        for index in 0..<ns.length {
+            switch ns.character(at: index) {
+            case 0x28: open.append(index)
+            case 0x29:
+                guard let start = open.popLast() else { return nil }
+                ranges.append(NSRange(location: start, length: index - start))
+            default: break
+            }
+        }
+        return open.isEmpty ? ranges : nil
     }
 
     private static let semicolon = regex(#";[ \t]*"#)
