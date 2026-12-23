@@ -49,10 +49,8 @@ public final class KeyboardDictation {
     }
 
     private(set) var hostRevision = 0
-    private(set) var hostTextRevision: Int?
-    public func hostFieldDidChange(textRevision: Int? = nil) {
+    public func hostFieldDidChange() {
         if appLaunch.hint != nil { appLaunch.reset() }
-        hostTextRevision = textRevision
         hostRevision &+= 1
     }
 

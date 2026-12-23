@@ -114,7 +114,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         documentRevision += 1
-        if isOnScreen { dictation?.hostFieldDidChange(textRevision: documentRevision) }
+        if isOnScreen { dictation?.hostFieldDidChange() }
     }
 
     /// Cursor moves do not always call textDidChange (a tap in the same field, for example).

@@ -66,8 +66,6 @@ struct SwipeResultTests {
         latest.didInsert(revision: 3)
 
         latest.switchWord()
-        #expect(latest.select("alternate", at: document(revision: 4, before: "We hello world"),
-                              beforeCursor: "We hello world") == nil)
         #expect(latest.select("alternate", at: document(revision: 3, before: "We hello world",
                                                          selected: true),
                               beforeCursor: "We hello world") == nil)
@@ -105,13 +103,18 @@ struct SwipeResultTests {
         #expect(dismissed.select("hello", at: original, beforeCursor: original.before) == nil)
     }
 
-    @Test func historyDoesNotAdoptAStaleOrNonWordPredecessor() {
+    @Test func historyFollowsTheTextNotTheRevision() {
         let firstOriginal = document(before: "We", after: " ")
         let older = inserted("hello", in: firstOriginal, revision: 2)
 
-        let stale = document(revision: 3, before: "We hello", after: " ")
-        let withoutStaleHistory = SwipeResult(document: stale, choices: ["world"],
-                                              preceding: older, beforeCursor: stale.before)
+        let echoed = document(revision: 4, before: "We hello", after: " ")
+        let withHistory = SwipeResult(document: echoed, choices: ["world"],
+                                      preceding: older, beforeCursor: echoed.before)
+        #expect(withHistory.previousWord == "hello")
+
+        let edited = document(revision: 3, before: "We help", after: " ")
+        let withoutStaleHistory = SwipeResult(document: edited, choices: ["world"],
+                                              preceding: older, beforeCursor: edited.before)
         #expect(withoutStaleHistory.previousWord == nil)
 
         let differentField = document(revision: 2, before: "We hello", after: " ", id: UUID())
@@ -120,7 +123,7 @@ struct SwipeResultTests {
         #expect(withoutForeignHistory.previousWord == nil)
     }
 
-    @Test func onlyOneMatchingTextAcknowledgementKeepsAlternatives() {
+    @Test func everyCallbackWithTheSameTextKeepsAlternatives() {
         let start = document(before: "We")
         var result = inserted("hello", in: start, revision: 2)
         let confirmation = document(revision: 3, before: "We hello")
@@ -128,15 +131,17 @@ struct SwipeResultTests {
         #expect(result.waitingForInsertion(result.document, at: lagging))
         #expect(!result.waitingForInsertion(result.document, at: document(revision: 2, before: "You")))
         #expect(!result.waitingForInsertion(result.document, at: result.document))
-        let selection = result.acknowledgeInsertion(at: confirmation, textRevision: nil)
-        let changed = result.acknowledgeInsertion(at: document(revision: 3, before: "My hello"), textRevision: 3)
-        let skipped = result.acknowledgeInsertion(at: document(revision: 4, before: "We hello"), textRevision: 4)
-        #expect(!selection && !changed && !skipped)
-        let accepted = result.acknowledgeInsertion(at: confirmation, textRevision: 3)
-        #expect(accepted)
-        #expect(result.document == confirmation)
-        let second = result.acknowledgeInsertion(at: document(revision: 4, before: "We hello"), textRevision: 4)
-        #expect(!second)
+        #expect(result.waitingForInsertion(result.document, at: document(revision: 3, before: "We")))
+        let changed = result.acknowledge(at: document(revision: 3, before: "My hello"))
+        let selected = result.acknowledge(at: document(revision: 3, before: "We hello", selected: true))
+        let elsewhere = result.acknowledge(at: document(revision: 3, before: "We hello", id: UUID()))
+        #expect(!changed && !selected && !elsewhere)
+        let text = result.acknowledge(at: confirmation)
+        let selection = result.acknowledge(at: document(revision: 4, before: "We hello"))
+        #expect(text && selection)
+        #expect(result.document.revision == 4)
+        #expect(!result.waitingForInsertion(result.document, at: lagging))
+        #expect(result.expectsSpace)
         #expect(result.select("alternate", at: confirmation, beforeCursor: confirmation.before)?.insert == " alternate")
     }
 

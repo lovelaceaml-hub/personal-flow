@@ -18,21 +18,9 @@ struct KeyboardDocument: Equatable {
         self.hasSelection = hasSelection
     }
 
-    func matches(_ current: KeyboardDocument) -> Bool {
-        revision == current.revision && sameInsertionPoint(as: current)
-    }
-
-    func matchesSelection(_ current: KeyboardDocument, expected: String, selected: String?) -> Bool {
-        hasSelection && self == current && !expected.isEmpty && selected == expected
-    }
-
-    func matchesReplacement(_ current: KeyboardDocument, expected: String, beforeCursor: String?) -> Bool {
-        !expected.isEmpty && matches(current) && beforeCursor?.hasSuffix(expected) == true
-    }
-
-    /// A live swipe, like a tap, only inserts. A host refresh can change the
-    /// revision between touch-down and lift without changing the cursor context.
-    /// Deferred actions and replacements must still use matches(_:).
+    /// The one test for whether text we typed or read is still where we left it. The host
+    /// raises the revision for our own edits as well as the user's, so only the field and the
+    /// text around the cursor count. Anything that deletes also checks its exact live suffix.
     func sameInsertionPoint(as current: KeyboardDocument) -> Bool {
         id == current.id && before == current.before && after == current.after
             && !hasSelection && !current.hasSelection
