@@ -378,7 +378,7 @@ struct DictationParser {
     private static let ordinalMarker = regex(#"(?:^|(?<=\s))(?:and then |and |then )?("# + ordinals.joined(separator: "|")
         + #")(?:ly| of all)?([.,:]?)(?:[ \t]+|$)"#)
     private static let cardinalMarker = regex(#"(?:^|(?<=\s))("# + SmartFormatting.numberWords.joined(separator: "|") + #"|\d{1,2})([.,:)]?)(?:[ \t]+|$)"#)
-    private static let introduces = regex(#"\b(?:list|things|steps|items|reasons|points|tasks|questions|options|goals|ideas|following|things to \w+)[ \t]*[:.,]?$"#)
+    private static let introduces = regex(#"\b(?:list|things|steps|items|reasons|points|tasks|questions|options|goals|ideas|updates|following|things to \w+)[ \t]*[:.,]?$"#)
     private static let lastly = regex(#"(?<=[.!?]\s)(?:and )?(?:finally|lastly|last)\b,?[ \t]+"#)
 
     private func countedList(in text: String) -> FoundList? {
@@ -427,8 +427,9 @@ struct DictationParser {
             items[items.count - 1] = last.substring(to: match.range.location).trimmingCharacters(in: .whitespaces)
             items.append(last.substring(from: NSMaxRange(match.range)))
         }
-        // An argument told in full sentences ("First, I want to thank…") reads better as prose.
-        if isOrdinal, items.contains(where: Self.startsWithClause) { return nil }
+        // An argument told in full sentences ("First, I want to thank…") reads better as prose, unless
+        // the speaker announced a list: "Here are the updates. First, we hired Ann."
+        if isOrdinal, !isIntroduced, items.contains(where: Self.startsWithClause) { return nil }
         guard items.allSatisfy({ $0.contains(where: Self.isWordCharacter) }),
               items.dropLast().allSatisfy({ Self.sentences(in: $0).count <= 2 }) else { return nil }
         return FoundList(before: ns.substring(to: markers[0].range.location),
