@@ -788,7 +788,7 @@ struct DictatedLayoutTests {
 
     // MARK: Speed
 
-    @Test("Long dictation is read in time that grows with its length", arguments: [
+    @Test("Long dictation is read in time that grows with its length", .serialized, arguments: [
         "one two three and then first second third ",
         "number one buy milk number two call Sam ",
         "Next steps: call Sam, email Ann, and wait. ",
@@ -797,13 +797,17 @@ struct DictatedLayoutTests {
         "First, call Sam. Then email Ann. Finally, wait. ",
         "a bullet point is useful and take 5 mg at 3:30 ",
     ])
-    func longDictation(_ said: String) {
+    func longDictation(_ said: String) async {
         // About 20 minutes of speech. It takes about 0.2 seconds in release and must never take many.
         func seconds(_ characters: Int) -> Double {
             let text = String(repeating: said, count: characters / said.count)
             return ContinuousClock().measure { _ = format(text) } / .seconds(1)
         }
-        let short = seconds(8_400), long = seconds(33_600)
+        // One case at a time and off the shared threads, or the tests of live streams miss their deadlines
+        // on a machine with few cores.
+        let (short, long) = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async { done.resume(returning: (seconds(8_400), seconds(33_600))) }
+        }
         #expect(long < 10)
         // Four times the text. Reading it all again for every cue would take about sixteen times as long.
         #expect(long < max(1, short * 10))
