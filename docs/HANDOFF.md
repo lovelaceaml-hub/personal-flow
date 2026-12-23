@@ -6,7 +6,7 @@ What is installed, what still needs a person, and which providers need watching.
 
 | Device | Version | Notes |
 | --- | --- | --- |
-| Owner iPhone | 3.3 build 32 | Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
+| Owner iPhone | 3.4 build 33 | Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
 | Mac | 2.4 build 17 | `/Applications/Personal Flow.app` |
 | Family iPhone | Its own build and renewal job | Lives on the `codex/family-*` branches. Its library is local and never joins the owner's vault. |
 
