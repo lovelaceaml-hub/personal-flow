@@ -55,7 +55,8 @@ struct DictationParser {
         var index = 0
         while index < blocks.count {
             var end = index
-            while let text = line(end), isMarked(text) { end += 1 }
+            // Another "First" starts the next list.
+            while let text = line(end), isMarked(text), end == index || !opens(Self.firstMarker, text) { end += 1 }
             guard end - index >= 2 else {
                 out.append(blocks[index])
                 index += 1
@@ -531,6 +532,7 @@ struct DictationParser {
     private static let ordinalMarker = regex(#"(?:^|(?<=\s))(?:and then |and |then )?("# + ordinals.joined(separator: "|")
         + #")(?:ly| of all)?([.,:]?)(?:[ \t]+|$)"#)
     private static let cardinalMarker = regex(#"(?:^|(?<=\s))("# + SmartFormatting.numberWords.joined(separator: "|") + #"|\d{1,2})([.,:)]?)(?:[ \t]+|$)"#)
+    private static let firstMarker = regex(#"^(?:first|one|1)\b"#)
     private static let introduces = regex(#"\b(?:list|things|steps|items|reasons|points|tasks|questions|options|goals|ideas|updates|following|things to \w+)[ \t]*[:.,]?$"#)
     private static let lastly = regex(#"(?<=[.!?]\s)(?:and )?(?:finally|lastly|last)\b,?[ \t]+"#)
     /// Markers further apart than this do not count the same list.
