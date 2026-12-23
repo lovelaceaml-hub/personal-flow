@@ -323,7 +323,7 @@ struct DictationParser {
             + namedLists + #"|to-?do|punch|task) )list|checklist|list|ingredients|supplies|((?:(?:main|top|key|open|new|other) )?(?:action items|to-?dos?|to dos?|tasks|next steps|follow[- ]?ups|reminders|goals|priorities|decisions|deliverables|assignments|takeaways|announcements|updates|highlights|questions|issues|talking points|agenda(?: items)?))|things to (?:do|buy|bring|pack|get|fix|discuss)(?: [\w']+){0,3}|(two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) (?:things|items|steps|reasons|points|questions|tasks|options|goals|ideas))(?:[ \t]+(?:for|from|this|before|after)[ \t]+[^:.,;\n]{1,40}(?=[ \t]*:))?)[ \t]*([:.,])[ \t]+"#)
     /// "Here are the verses: …". Anything can be announced this way, so the items must be short.
     private static let announcement = regex(
-        #"(?:^|(?<=[.!?]\s))((?:here are|these are) (?:the|my|our|your|his|her|their|some|a few|today's) [^:.,;!?\n]{1,60}?)[ \t]*:[ \t]+"#)
+        #"(?:^|(?<=[.!?]\s))(here are (?:the|my|our|your|his|her|their|some|a few|today's) [^:.,;!?\n]{1,60}?)[ \t]*:[ \t]+"#)
 
     private func commaLists(in text: String) -> [FoundList] {
         let ns = text as NSString
