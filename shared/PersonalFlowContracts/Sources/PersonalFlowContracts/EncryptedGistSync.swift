@@ -98,12 +98,17 @@ public enum SyncError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .missingConfig: return "GitHub Gist sync is not configured."
-        case .invalidAESKey: return "Invalid AES-256 encryption key."
-        case .unsupportedSchema(let version): return "This vault uses schema \(version). Update Personal Flow before syncing."
-        case .incompleteVault: return "The encrypted vault is missing or incomplete. No changes were uploaded."
-        case .decryptionFailed: return "Could not decrypt Gist vault (key mismatch or tampered data)."
-        case .githubError(let code, let msg): return "GitHub Gist error (\(code)): \(msg)"
+        case .missingConfig: return "Sync is not set up yet."
+        case .invalidAESKey: return "The saved sync key is not valid. Set up this device from your Mac again."
+        case .unsupportedSchema: return "Your other device has a newer Personal Flow. Update this one to sync."
+        case .incompleteVault: return "Your synced data could not be read completely. Nothing was changed."
+        case .decryptionFailed: return "Your synced data could not be unlocked. Set up this device from your Mac again."
+        case .githubError(let code, _):
+            switch code {
+            case 401: return "GitHub did not accept the sync token. Add a new one in Settings on your Mac."
+            case 404: return "Your synced data was not found on GitHub. Check sync in Settings on your Mac."
+            default: return "GitHub could not sync right now (\(code)). Try again later."
+            }
         }
     }
 }

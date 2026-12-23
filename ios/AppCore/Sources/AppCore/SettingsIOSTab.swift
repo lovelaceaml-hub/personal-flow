@@ -70,7 +70,6 @@ private enum StreamingProvider: String {
 }
 
 private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .title3) private var iconSize = 44.0
 
     @Binding var liveStreaming: Bool
@@ -86,22 +85,16 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
     @ViewBuilder var microphone: () -> Microphone
     @ViewBuilder var providers: () -> Providers
 
-    private var accent: Color {
-        colorScheme == .dark
-            ? Color(red: 98/255, green: 216/255, blue: 208/255)
-            : Color(red: 0, green: 109/255, blue: 112/255)
-    }
-
     private var liveStatus: String {
         guard liveStreaming else { return "Off" }
-        guard let provider else { return "Provider needed" }
-        return "Configured with \(provider.rawValue)"
+        guard let provider else { return "Add a key to use this" }
+        return "On · \(provider.rawValue)"
     }
 
     private var liveDescription: String {
-        guard liveStreaming else { return "Transcription starts after you stop recording." }
+        guard liveStreaming else { return "Words appear after you tap Done." }
         guard provider != nil else { return "Add a Deepgram or OpenAI key under Provider Keys." }
-        return "Preview words on the keyboard while you speak. The preview can change before insertion."
+        return "The preview can change before the text is inserted."
     }
 
     var body: some View {
@@ -120,7 +113,7 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                     }
                     .padding(.vertical, 10)
 
-                    Toggle("Stream while recording", isOn: $liveStreaming)
+                    Toggle("Show words while I speak", isOn: $liveStreaming)
                     Text(liveDescription)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -131,7 +124,7 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                     NavigationLink {
                         WritingSettingsView(database: writingDatabase)
                     } label: {
-                        Label("Cleanup & Prompts", systemImage: "text.badge.checkmark")
+                        Label("Cleanup and prompts", systemImage: "text.badge.checkmark")
                     }
                 }
 
@@ -155,33 +148,32 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                         Form {
                             Section {
                                 if syncConfigured {
-                                    LabeledContent("Last Synced", value: lastSyncAt)
+                                    LabeledContent("Last synced", value: FlowWords.syncAge(lastSyncAt))
                                     if let syncError {
-                                        Text(syncError).font(.footnote).foregroundStyle(.red)
+                                        Text(syncError).font(.footnote).foregroundStyle(FlowTheme.failure)
                                     }
                                     Button(isSyncing ? "Syncing…" : "Sync Now", action: syncNow)
                                         .disabled(isSyncing)
                                 } else {
-                                    Text("Scan a setup code from your Mac to connect encrypted sync.")
+                                    Text("Scan a setup code from your Mac to turn on sync.")
                                         .foregroundStyle(.secondary)
                                 }
                             }
                         }
-                        .navigationTitle("Encrypted Sync")
+                        .navigationTitle("Sync")
                         .navigationBarTitleDisplayMode(.inline)
                     } label: {
-                        Label("Encrypted Sync", systemImage: "arrow.trianglehead.clockwise.rotate.90")
+                        Label("Sync", systemImage: "arrow.trianglehead.clockwise.rotate.90")
                     }
                 }
             }
             .navigationTitle("Settings")
-            .tint(accent)
         }
     }
 
     private var waveform: some View {
         RoundedRectangle(cornerRadius: 14)
-            .fill(accent)
+            .fill(.tint)
             .overlay {
                 let heights = [0.24, 0.42, 0.58, 0.42, 0.24]
                 HStack(spacing: 3) {
@@ -189,7 +181,7 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                         Capsule().frame(width: iconSize * 0.07, height: iconSize * heights[index])
                     }
                 }
-                .foregroundStyle(colorScheme == .dark ? .black : .white)
+                .foregroundStyle(FlowTheme.onAccent)
             }
             .frame(width: iconSize, height: iconSize)
             .accessibilityHidden(true)
@@ -202,7 +194,7 @@ private struct SettingsScreen<Keyboard: View, Microphone: View, Providers: View>
                 .accessibilityAddTraits(.isHeader)
             Text(liveStatus)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(liveStreaming && provider != nil ? accent : Color.secondary)
+                .foregroundStyle(liveStreaming && provider != nil ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         }
         .accessibilityElement(children: .combine)
     }
@@ -264,7 +256,7 @@ private struct KeyboardSetupView: View {
             Section("Add Personal Flow") {
                 Text("1. Open iPhone Settings → General → Keyboard → Keyboards.")
                 Text("2. Tap Add New Keyboard and choose Personal Flow.")
-                Text("3. Tap Personal Flow and turn on Allow Full Access for cloud dictation.")
+                Text("3. Tap Personal Flow and turn on Allow Full Access to dictate.")
                 Text("4. In a text field, hold the globe key and choose Personal Flow.")
             }
 
@@ -287,12 +279,12 @@ private struct KeyboardSetupView: View {
             }
 
             Section {
-                LabeledContent("App Shared Storage", value: sharedStorageAvailable ? "Available" : "Unavailable")
+                LabeledContent("Keyboard connection", value: sharedStorageAvailable ? "Ready" : "Not available")
                 Button("Open Personal Flow in iPhone Settings") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
             } header: {
-                Text("Diagnostics")
+                Text("Check")
             } footer: {
                 Text("Confirm Allow Full Access under Keyboards in iPhone Settings. Use Microphone Check for the app’s audio input.")
             }
@@ -330,10 +322,10 @@ private enum ProviderKey: String, CaseIterable, Identifiable {
 
     var purpose: String {
         switch self {
-        case .openAI: "Transcription and text cleanup"
-        case .anthropic: "Text cleanup"
-        case .groq: "Optional Turbo provider"
-        case .deepgram: "Live transcription when streaming is enabled"
+        case .openAI: "Transcription and cleanup"
+        case .anthropic: "Cleanup"
+        case .groq: "Faster transcription and cleanup"
+        case .deepgram: "Live transcription"
         }
     }
 }
@@ -359,7 +351,7 @@ private struct ProviderKeysView: View {
                     }
                 }
             } footer: {
-                Text("Provider keys are stored in Keychain and shared with the Personal Flow keyboard.")
+                Text("Keys stay in this iPhone’s Keychain. The Personal Flow keyboard uses them too.")
             }
         }
         .navigationTitle("Provider Keys")
@@ -380,7 +372,7 @@ private struct ProviderKeyEditor: View {
     var body: some View {
         Form {
             Section {
-                SecureField(isSaved ? "Replacement API key" : "API key", text: $replacement)
+                SecureField(isSaved ? "New key" : "Key", text: $replacement)
                     .textContentType(nil)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

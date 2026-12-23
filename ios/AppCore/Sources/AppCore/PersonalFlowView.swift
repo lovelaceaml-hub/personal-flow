@@ -14,73 +14,34 @@ public struct PersonalFlowView: View {
     public var body: some View {
         TabView(selection: $host.selectedTab) {
             HomeIOSTab(host: host)
+                .recordingBar(host)
                 .tabItem { Label("Home", systemImage: "waveform.circle.fill") }
                 .tag(AppTab.home)
 
             NotesIOSTab(host: host)
+                .recordingBar(host)
                 .tabItem { Label("Notes", systemImage: "note.text") }
                 .tag(AppTab.notes)
 
             HistoryIOSTab(host: host)
+                .recordingBar(host)
                 .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
                 .tag(AppTab.history)
 
             LibraryIOSTab(host: host)
+                .recordingBar(host)
                 .tabItem { Label("Library", systemImage: "character.book.closed.fill") }
                 .tag(AppTab.library)
 
             SettingsIOSTab(host: host)
+                .recordingBar(host)
                 .tabItem { Label("Settings", systemImage: "gearshape.fill") }
                 .tag(AppTab.settings)
         }
+        .flowTint()
         // SessionHost already loaded the initial state. Refresh on later returns to the app.
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { host.becameActive() }
-        }
-    }
-}
-
-// MARK: - Recording controls
-
-/// The running note, with Cancel and Done.
-private struct RecordingControls: View {
-    @Bindable var host: SessionHost
-
-    var body: some View {
-        HStack(spacing: 10) {
-            if host.activity == .recording {
-                Circle().fill(.red).frame(width: 8, height: 8)
-                Text("Recording Quick Note…")
-                    .font(.subheadline.weight(.medium))
-                Spacer()
-                Text(String(format: "%d:%02d", Int(host.recordedSeconds) / 60, Int(host.recordedSeconds) % 60))
-                    .font(.subheadline.monospacedDigit())
-                Button(role: .cancel) { host.cancelQuickNote() } label: {
-                    Image(systemName: "xmark.circle")
-                }
-                .accessibilityLabel("Cancel recording")
-                .buttonStyle(.borderless)
-                Button("Done") { host.finishQuickNote() }
-                    .buttonStyle(.borderedProminent)
-            } else {
-                ProgressView()
-                Text("Transcribing & Polishing…")
-                    .font(.subheadline)
-            }
-        }
-    }
-}
-
-private extension View {
-    /// Keeps Cancel and Done in reach on pages that cover Home.
-    func recordingBar(_ host: SessionHost) -> some View {
-        safeAreaInset(edge: .bottom, spacing: 0) {
-            if host.activity != .idle {
-                RecordingControls(host: host)
-                    .frame(maxWidth: .infinity)
-                    .padding()
-                    .background(.bar)
-            }
         }
     }
 }
@@ -99,11 +60,11 @@ private struct HomeIOSTab: View {
                     Section {
                         HStack(spacing: 12) {
                             Image(systemName: hoursLeft < 48 ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
-                                .foregroundStyle(hoursLeft < 48 ? .orange : .green)
+                                .foregroundStyle(hoursLeft < 48 ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.green))
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(hoursLeft < 48 ? "iPhone Profile Expiring Soon" : "Free Signing Active")
+                                Text(hoursLeft < 48 ? "Personal Flow needs renewing" : "Personal Flow renews by itself")
                                     .font(.subheadline.weight(.semibold))
-                                Text("Refreshes automatically when near your Mac on Wi-Fi · Expires \(exp, style: .relative)")
+                                Text("It needs your Mac on the same Wi-Fi. Time left: \(exp, style: .relative)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -126,46 +87,31 @@ private struct HomeIOSTab: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
 
-                        if host.activity == .idle {
-                            Button {
-                                Task { await host.startQuickNote() }
-                            } label: {
-                                Label("Quick Note", systemImage: "mic.badge.plus")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                        } else {
-                            RecordingControls(host: host)
-                                .padding(.vertical, 4)
+                        Button {
+                            Task { await host.startQuickNote() }
+                        } label: {
+                            Label("Quick Note", systemImage: "waveform")
+                                .frame(maxWidth: .infinity)
                         }
+                        .flowProminent()
+                        .disabled(host.activity != .idle)
                     }
                     .padding(.vertical, 6)
                 }
 
                 if let syncError = host.syncError {
                     Section {
-                        Text("Sync: \(syncError)").font(.callout).foregroundStyle(.red)
+                        Text(syncError).font(.callout).foregroundStyle(FlowTheme.failure)
                     }
                 }
-                if let msg = host.statusMessage {
-                    Section {
-                        Text(msg).font(.callout).foregroundStyle(.blue)
-                    }
-                }
-                if let err = host.lastError {
-                    Section {
-                        Text(err).font(.callout).foregroundStyle(.red)
-                    }
-                }
-
                 if !host.recoveryItems.isEmpty {
-                    Section("Recording recovery") {
+                    Section("Recordings to recover") {
                         ForEach(host.recoveryItems) { item in
                             Button { editTarget = item } label: {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(item.rawText.isEmpty ? "Saved recording" : String(item.rawText.prefix(80)))
                                     if let problem = PhoneHistoryPresentation.problem(item) {
-                                        Text(problem).font(.caption).foregroundStyle(.orange)
+                                        Text(problem).font(.caption).foregroundStyle(FlowTheme.attention)
                                     }
                                     Text(item.createdAt, style: .relative)
                                         .font(.caption).foregroundStyle(.secondary)
@@ -178,12 +124,12 @@ private struct HomeIOSTab: View {
 
                 Section {
                     NavigationLink {
-                        PhoneMeetingsView(host: host).recordingBar(host)
+                        PhoneMeetingsView(host: host)
                     } label: {
                         Label("Meetings", systemImage: "waveform")
                     }
                     NavigationLink {
-                        FlowInsightsView(database: host.database).recordingBar(host)
+                        FlowInsightsView(database: host.database)
                     } label: {
                         Label("Writing insights", systemImage: "chart.bar.xaxis")
                     }
@@ -192,24 +138,22 @@ private struct HomeIOSTab: View {
                 Section("Your Stats") {
                     HStack {
                         StatTile(label: "Words", value: "\(host.stats.totalWords)")
-                        StatTile(label: "Speed", value: "\(host.stats.averageWPM) WPM")
+                        StatTile(label: "Speed", value: "\(host.stats.averageWPM)/min")
                         StatTile(label: "Saved", value: "\(host.stats.estimatedMinutesSaved)m")
                         StatTile(label: "Streak", value: "\(host.stats.streakDays)d")
                     }
                 }
 
-                Section("Setup Checklist") {
-                    StatusRow(title: "Cloud Keys Provisioned", ok: host.config.hasASRKey)
-                    StatusRow(title: "Encrypted Gist Sync", ok: host.config.hasSyncConfig)
-                    StatusRow(title: "Microphone Access", ok: host.microphone == .granted)
-                    StatusRow(title: "Shared App Group", ok: host.appGroup.isUsable)
+                Section("Setup") {
+                    StatusRow(title: "Transcription key", ok: host.config.hasASRKey)
+                    StatusRow(title: "Sync with your Mac", ok: host.config.hasSyncConfig)
+                    StatusRow(title: "Microphone", ok: host.microphone == .granted)
+                    StatusRow(title: "Keyboard connection", ok: host.appGroup.isUsable)
                 }
             }
             .navigationTitle("Personal Flow")
             .refreshable { await host.syncNow() }
-            .sheet(item: $editTarget) { item in
-                NavigationStack { HistoryEditor(host: host, item: item) }
-            }
+            .navigationDestination(item: $editTarget) { HistoryEditor(host: host, item: $0) }
         }
     }
 }
@@ -256,8 +200,10 @@ private struct StatusRow: View {
             Text(title)
             Spacer()
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundStyle(ok ? .green : .orange)
+                .foregroundStyle(ok ? AnyShapeStyle(.green) : AnyShapeStyle(FlowTheme.attention))
+                .accessibilityLabel(ok ? "Ready" : "Not set up")
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -326,9 +272,7 @@ private struct NotesIOSTab: View {
             .navigationTitle("Quick Notes")
             .searchable(text: $query, prompt: "Search titles and notes")
             .problemAlert($problem)
-            .sheet(item: $editTarget) { note in
-                NavigationStack { NoteEditor(host: host, note: note) }
-            }
+            .navigationDestination(item: $editTarget) { NoteEditor(host: host, note: $0) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -337,6 +281,7 @@ private struct NotesIOSTab: View {
                         Image(systemName: "mic.badge.plus")
                     }
                     .accessibilityLabel("Record Quick Note")
+                    .disabled(host.activity != .idle)
                 }
             }
             .refreshable { await host.syncNow() }
@@ -382,7 +327,7 @@ private struct HistoryIOSTab: View {
                     Text(visibleText)
                     if let problem = PhoneHistoryPresentation.problem(item) {
                         Text(problem)
-                            .font(.caption.weight(.medium)).foregroundStyle(.orange)
+                            .font(.caption.weight(.medium)).foregroundStyle(FlowTheme.attention)
                     }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), alignment: .leading)], alignment: .leading, spacing: 0) {
                         Button("Edit") { editTarget = item }
@@ -391,7 +336,7 @@ private struct HistoryIOSTab: View {
                         }
                         .disabled(visibleText.isEmpty)
                         if !item.rawText.isEmpty && !item.deliveredText.isEmpty && item.rawText != item.deliveredText {
-                            Button(showRaw ? "Polished" : "Raw") {
+                            Button(showRaw ? "Polished" : "Original") {
                                 if showRaw { rawIDs.remove(item.id) } else { rawIDs.insert(item.id) }
                             }
                         }
@@ -405,7 +350,7 @@ private struct HistoryIOSTab: View {
                                 Task { problem = await host.retryRecording(id: item.id) }
                             }
                         }
-                        Button("+ Dictionary") {
+                        Button("Teach word") {
                             teachWrong = ""
                             teachCorrect = ""
                             teachTarget = item
@@ -430,9 +375,7 @@ private struct HistoryIOSTab: View {
             .navigationTitle("History")
             .problemAlert($problem)
             .refreshable { await host.syncNow() }
-            .sheet(item: $editTarget) { item in
-                NavigationStack { HistoryEditor(host: host, item: item) }
-            }
+            .navigationDestination(item: $editTarget) { HistoryEditor(host: host, item: $0) }
             .sheet(item: $teachTarget) { item in
                 NavigationStack {
                     Form {
@@ -459,7 +402,7 @@ private struct HistoryIOSTab: View {
                             TextField("Correct spelling", text: $teachCorrect)
                         }
                     }
-                    .navigationTitle("Teach Dictionary")
+                    .navigationTitle("Teach word")
                     .librarySaveAlert($saveFailed)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
@@ -505,7 +448,7 @@ private struct HistoryEditor: View {
                 TextEditor(text: $draft).frame(minHeight: 140)
                     .accessibilityLabel("Editable text")
                 if let problem = PhoneHistoryPresentation.problem(item) {
-                    Text(problem).font(.footnote).foregroundStyle(.orange)
+                    Text(problem).font(.footnote).foregroundStyle(FlowTheme.attention)
                 }
                 Button("Copy text") { UIPasteboard.general.string = draft }
                     .disabled(draft.isEmpty)
@@ -543,7 +486,7 @@ private struct HistoryEditor: View {
                     Button("Retry recording") {
                         busy = true
                         Task {
-                            message = await host.retryRecording(id: item.id) ?? "Recording recovered. Check History for the result."
+                            message = await host.retryRecording(id: item.id) ?? "Transcribed. The text is in History."
                             busy = false
                         }
                     }.disabled(busy)
@@ -554,8 +497,7 @@ private struct HistoryEditor: View {
         }
         .navigationTitle("Edit Text")
         .navigationBarTitleDisplayMode(.inline)
-        .recordingBar(host)
-        .editorCancel(unsaved: draft != PhoneHistoryPresentation.editableText(item), busy: busy)
+        .editorCancel(unsaved: draft != PhoneHistoryPresentation.editableText(item))
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save as Note") {
@@ -576,7 +518,7 @@ private struct HistoryEditor: View {
                     selection: source, instruction: instruction, transform: spec, source: .iPhoneApp
                 )
                 if draft == source { draft = result.rewrittenText }
-                message = result.unchanged ? "Text unchanged." : "Transform complete. Review before copying."
+                message = result.unchanged ? "Nothing needed changing." : "Rewritten. Check it before you copy."
                 host.reloadAll()
             } catch {
                 message = error.localizedDescription

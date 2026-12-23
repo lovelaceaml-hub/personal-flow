@@ -106,7 +106,7 @@ final class QRScannerController: UIViewController, @preconcurrency AVCaptureMeta
         }, for: .touchUpInside)
 
         let label = UILabel()
-        label.text = "Point at the QR code in Personal Flow on your Mac"
+        label.text = "Point at the setup code on your Mac"
         label.textColor = .white
         label.font = .preferredFont(forTextStyle: .callout)
         label.textAlignment = .center

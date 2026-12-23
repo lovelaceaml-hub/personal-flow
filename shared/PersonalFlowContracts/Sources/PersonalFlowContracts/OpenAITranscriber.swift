@@ -105,10 +105,10 @@ final class OpenAITranscriber: Sendable {
     private func readAudio(_ url: URL) throws -> Data {
         let data: Data
         do { data = try Data(contentsOf: url) } catch {
-            throw CloudError(code: "audio_invalid", message: "Could not read audio file: \(error.localizedDescription)", retryable: false)
+            throw CloudError(code: "audio_invalid", message: "This recording could not be read.", retryable: false)
         }
         guard !data.isEmpty else {
-            throw CloudError(code: "audio_invalid", message: "Recording was empty.", retryable: false)
+            throw CloudError(code: "audio_invalid", message: "This recording is empty.", retryable: false)
         }
         return data
     }
@@ -124,7 +124,7 @@ final class OpenAITranscriber: Sendable {
             if error is CancellationError { throw error }
             throw CloudError(
                 code: "network_unreachable",
-                message: "Could not reach \(providerName) (\(error.localizedDescription)). Recording saved for retry.",
+                message: "Could not reach \(providerName). The recording is saved, so you can retry.",
                 retryable: true
             )
         }
@@ -135,14 +135,14 @@ final class OpenAITranscriber: Sendable {
     }
 
     private static func unexpected(_ provider: String, _ response: HTTPResponse) -> CloudError {
-        CloudError(code: "invalid_response", message: "Unexpected response from \(provider) transcription.",
+        CloudError(code: "invalid_response", message: "\(provider) sent an answer that could not be read.",
                    retryable: true, httpStatus: response.statusCode)
     }
 
     private static func result(_ text: String, model: String, elapsed: Int, confidence: Double? = nil) throws -> TranscriptionResult {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false)
+            throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
         }
         return TranscriptionResult(text: text, model: model, durationMS: elapsed, confidence: confidence)
     }
@@ -157,7 +157,7 @@ final class OpenAITranscriber: Sendable {
         try Task.checkCancellation()
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
-            throw CloudError(code: "unauthorized", message: "\(providerName) API key is not configured in Settings.", retryable: false)
+            throw CloudError(code: "unauthorized", message: "Add your \(providerName) key in Settings.", retryable: false)
         }
 
         let audioData = try readAudio(audioURL)
@@ -199,22 +199,22 @@ func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {
         let error: Inner?
     }
     let detail = (try? JSONDecoder().decode(ErrEnvelope.self, from: data))?.error?.message
-    let suffix = detail.map { ": \($0)" } ?? ""
+    let suffix = detail.map { ": \($0)" } ?? "."
 
     switch status {
     case 401, 403:
-        return CloudError(code: "unauthorized", message: "\(provider) rejected the API key\(suffix)", retryable: false, httpStatus: status)
+        return CloudError(code: "unauthorized", message: "\(provider) did not accept the key. Check it in Settings.", retryable: false, httpStatus: status)
     case 402:
-        return CloudError(code: "billing", message: "\(provider) needs a payment or more credit\(suffix)", retryable: false, httpStatus: status)
+        return CloudError(code: "billing", message: "\(provider) needs a payment or more credit.", retryable: false, httpStatus: status)
     case 408:
-        return CloudError(code: "provider_unavailable", message: "\(provider) took too long\(suffix)", retryable: true, httpStatus: status)
+        return CloudError(code: "provider_unavailable", message: "\(provider) took too long.", retryable: true, httpStatus: status)
     case 413:
-        return CloudError(code: "too_large", message: "This is too long for \(provider)\(suffix)", retryable: false, httpStatus: status)
+        return CloudError(code: "too_large", message: "This is too long for \(provider).", retryable: false, httpStatus: status)
     case 429:
-        return CloudError(code: "rate_limited", message: "\(provider) rate limit reached\(suffix)", retryable: true, httpStatus: status)
+        return CloudError(code: "rate_limited", message: "\(provider) is busy. Try again in a minute\(suffix)", retryable: true, httpStatus: status)
     case 400...499:
-        return CloudError(code: "bad_request", message: "\(provider) refused request (HTTP \(status))\(suffix)", retryable: false, httpStatus: status)
+        return CloudError(code: "bad_request", message: "\(provider) could not use this recording (\(status))\(suffix)", retryable: false, httpStatus: status)
     default:
-        return CloudError(code: "provider_unavailable", message: "\(provider) temporary error (HTTP \(status))\(suffix)", retryable: true, httpStatus: status)
+        return CloudError(code: "provider_unavailable", message: "\(provider) is having trouble (\(status)). Try again later.", retryable: true, httpStatus: status)
     }
 }

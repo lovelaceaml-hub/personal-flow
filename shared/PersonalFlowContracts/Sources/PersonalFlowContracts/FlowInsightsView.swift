@@ -8,14 +8,13 @@ public struct FlowInsightsView: View {
     @State private var result: FlowInsights?
     @State private var failed = false
     @State private var refresh = 0
-    private let teal = Color(red: 0.12, green: 0.65, blue: 0.61)
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 10) {
                     Image(systemName: "waveform.path")
-                        .font(.title2).foregroundStyle(teal)
+                        .font(.title2).foregroundStyle(.tint)
                     Text("Insights").font(.title.bold())
                     Spacer()
                     Button { refresh += 1 } label: { Image(systemName: "arrow.clockwise") }
@@ -38,7 +37,7 @@ public struct FlowInsightsView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
                         metric("Words", stats.words.formatted())
                         metric("Dictations", stats.dictations.formatted())
-                        metric("Speech speed", stats.speechWPM.map { "\($0) WPM" } ?? "Unavailable")
+                        metric("Words per minute", stats.speechWPM.map { $0.formatted() } ?? "Not enough data")
                         metric("Current streak", "\(stats.streak) days")
                     }
                     VStack(alignment: .leading, spacing: 10) {
@@ -50,7 +49,7 @@ public struct FlowInsightsView: View {
                                     VStack {
                                         Spacer(minLength: 0)
                                         RoundedRectangle(cornerRadius: 3)
-                                            .fill(teal.opacity(day.dictations == 0 ? 0.15 : 0.9))
+                                            .fill(.tint.opacity(day.dictations == 0 ? 0.15 : 0.9))
                                             .frame(height: max(2, geo.size.height * CGFloat(day.dictations) / CGFloat(peak)))
                                     }
                                 }
@@ -77,26 +76,26 @@ public struct FlowInsightsView: View {
                         Text("Estimated time saved").font(.headline)
                         Text(stats.estimatedMinutesSaved(typingWPM: typingWPM).map {
                             "\($0.formatted(.number.precision(.fractionLength(1)))) min"
-                        } ?? "Unavailable").font(.title2.bold()).foregroundStyle(teal)
-                        Stepper("Typing baseline: \(typingWPM) WPM", value: $typingWPM, in: 20...120, step: 5)
-                        Text("Compares typing with speaking time for timed dictations.")
+                        } ?? "Not enough data").font(.title2.bold()).foregroundStyle(.tint)
+                        Stepper("My typing speed: \(typingWPM) words per minute", value: $typingWPM, in: 20...120, step: 5)
+                        Text("Compares speaking with typing the same words.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     groups("Sources", stats.sources)
                     groups("Apps", stats.apps)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Processing").font(.headline)
-                        row("Average processing", stats.averageProcessingSeconds.map {
+                        Text("Results").font(.headline)
+                        row("Average wait after speaking", stats.averageProcessingSeconds.map {
                             "\($0.formatted(.number.precision(.fractionLength(1)))) s"
-                        } ?? "Unavailable")
-                        row("Polish skipped", stats.skippedPolish.formatted())
-                        row("Safety guard triggered", stats.guarded.formatted())
-                        row("Retryable failures", stats.failures.formatted())
-                        row("Uncertain insertions", stats.uncertain.formatted())
+                        } ?? "Not enough data")
+                        row("Used without cleanup", stats.skippedPolish.formatted())
+                        row("Kept your exact words for safety", stats.guarded.formatted())
+                        row("Recordings to retry", stats.failures.formatted())
+                        row("May not have reached the text field", stats.uncertain.formatted())
                         row("Saved notes", stats.notes.formatted())
-                        row("Completed edits", stats.edits.formatted())
+                        row("Voice edits", stats.edits.formatted())
                     }
-                    Text("Notes and edits are counted separately. Streak uses retained dictation history. Processing time combines recorded transcription and polish time.")
+                    Text("Notes and voice edits are counted separately. The streak covers the dictations still kept on this device.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     ProgressView("Loading insights")

@@ -84,11 +84,11 @@ struct HubRootView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ultraThinMaterial)
         }
-        .tint(.teal)
+        .flowTint()
         .safeAreaInset(edge: .bottom) {
             if let banner = model.statusBanner {
                 HStack {
-                    Image(systemName: "info.circle.fill").foregroundStyle(.blue)
+                    Image(systemName: "info.circle.fill").foregroundStyle(.tint)
                     Text(banner).font(.callout)
                     Spacer()
                     Button("Dismiss") { model.statusBanner = nil }.buttonStyle(.borderless)
@@ -123,7 +123,7 @@ private struct HomeHubView: View {
                     } label: {
                         Label("Record Quick Note", systemImage: "mic.badge.plus")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
                 }
 
                 if !model.isPreview {
@@ -136,8 +136,8 @@ private struct HomeHubView: View {
                 if model.fnEmojiPopupActive && model.bindings.dictate == .fnGlobe {
                     HStack {
                         Image(systemName: "globe")
-                            .foregroundStyle(.orange)
-                        Text("macOS Globe key currently opens Emoji & Symbols when tapped.")
+                            .foregroundStyle(FlowTheme.attention)
+                        Text("Tapping Globe opens Emoji & Symbols, which interrupts dictation.")
                         Spacer()
                         Button("Set Globe to Do Nothing") {
                             model.disableMacOSFnEmojiPopup()
@@ -145,14 +145,14 @@ private struct HomeHubView: View {
                         .buttonStyle(.bordered)
                     }
                     .padding(12)
-                    .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    .background(FlowTheme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
                 }
 
                 if model.wisprRunning {
                     HStack {
                         Image(systemName: "arrow.triangle.2.circlepath")
-                            .foregroundStyle(.blue)
-                        Text("Wispr Flow is also running. You can pause Personal Flow hotkeys anytime from the menu bar.")
+                            .foregroundStyle(.tint)
+                        Text("Wispr Flow is also running and may use the same keys.")
                         Spacer()
                         Toggle("Pause Hotkeys", isOn: Binding(
                             get: { model.hotkeysPaused },
@@ -164,7 +164,7 @@ private struct HomeHubView: View {
                         .toggleStyle(.switch)
                     }
                     .padding(12)
-                    .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                    .background(.tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
                 }
 
                 let recoverable = model.history.filter(\.needsRetry)
@@ -186,12 +186,12 @@ private struct HomeHubView: View {
                         }
                     }
                     .padding(14)
-                    .background(.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+                    .background(FlowTheme.attention.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
                 }
                 HStack {
                     Label(model.hotkeysPaused ? "Hotkeys paused" : "Hotkeys active", systemImage: model.hotkeysPaused ? "pause.circle" : "waveform")
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(model.hotkeysPaused ? Color.secondary : Color.teal)
+                        .foregroundStyle(model.hotkeysPaused ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
                     Spacer()
                     Button(model.hotkeysPaused ? "Resume Hotkeys" : "Pause Hotkeys") {
                         model.hotkeysPaused.toggle()
@@ -340,7 +340,7 @@ private struct HistoryHubView: View {
                             Text(app).font(.caption).foregroundStyle(.secondary)
                         }
                         if item.needsRetry {
-                            Text("Needs Retry").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2).background(.orange.opacity(0.2), in: Capsule())
+                            Text("Needs retry").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2).background(FlowTheme.attention.opacity(0.2), in: Capsule())
                         }
                         Spacer()
                         Text(item.createdAt, format: .dateTime.month().day().hour().minute())
@@ -361,7 +361,7 @@ private struct HistoryHubView: View {
                         }
                         .disabled(visibleText.isEmpty)
                         if !item.rawText.isEmpty && !item.deliveredText.isEmpty && item.rawText != item.deliveredText {
-                            Button(showingRaw ? "Show Polished" : "Show Raw") {
+                            Button(showingRaw ? "Polished" : "Original") {
                                 if showingRaw { showRawIDs.remove(item.id) } else { showRawIDs.insert(item.id) }
                             }
                         }
@@ -369,11 +369,11 @@ private struct HistoryHubView: View {
                             Button {
                                 model.toggleAudioPlayback(for: item)
                             } label: {
-                                Label(model.playingHistoryID == item.id ? "Stop" : "Play Audio", systemImage: model.playingHistoryID == item.id ? "stop.circle" : "play.circle")
+                                Label(model.playingHistoryID == item.id ? "Stop" : "Play", systemImage: model.playingHistoryID == item.id ? "stop.circle" : "play.circle")
                             }
                         }
                         if item.canRetry { RetryButton(model: model, item: item) }
-                        Button("+ Dictionary") {
+                        Button("Teach word") {
                             teachWrong = ""
                             teachCorrect = ""
                             teachTarget = item
@@ -395,7 +395,7 @@ private struct HistoryHubView: View {
         } message: { _ in Text("It is removed from all your devices.") }
         .sheet(item: $teachTarget) { item in
             VStack(alignment: .leading, spacing: 12) {
-                Text("Teach Personal Dictionary").font(.headline)
+                Text("Teach word").font(.headline)
                 let candidates = item.teachableWords
                 if !candidates.isEmpty {
                     Text("Tap a misheard word:").font(.caption).foregroundStyle(.secondary)
@@ -421,7 +421,7 @@ private struct HistoryHubView: View {
                         model.addVocabulary(wrong: teachWrong, correct: teachCorrect)
                         teachTarget = nil
                     }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
                     .disabled(teachWrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || teachCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -622,14 +622,14 @@ private struct LibraryHubView: View {
             if tab == 0 {
                 HStack {
                     TextField("Word or phrase", text: $newCorrect).textFieldStyle(.roundedBorder)
-                    TextField("Misheard as (optional)", text: $newWrong).textFieldStyle(.roundedBorder)
+                    TextField("Heard as (optional)", text: $newWrong).textFieldStyle(.roundedBorder)
                     Button("Add") {
                         if model.addVocabulary(wrong: newWrong, correct: newCorrect) {
                             newWrong = ""
                             newCorrect = ""
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
                     .disabled(newCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal)
@@ -664,9 +664,9 @@ private struct LibraryHubView: View {
         }
         .sheet(isPresented: $showImport) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Import Wispr / Custom Dictionary CSV").font(.headline)
-                Text("Paste lines as `wrong,correct` or one term per line.").font(.caption).foregroundStyle(.secondary)
-                if let importError { Text(importError).foregroundStyle(.red) }
+                Text("Import words from CSV").font(.headline)
+                Text("Paste one word per line, or `heard as,correct`.").font(.caption).foregroundStyle(.secondary)
+                if let importError { Text(importError).foregroundStyle(FlowTheme.failure) }
                 TextEditor(text: $csvText).frame(height: 180).border(Color.secondary.opacity(0.3))
                 HStack {
                     Spacer()
@@ -678,15 +678,15 @@ private struct LibraryHubView: View {
                             return
                         }
                         guard count > 0 else {
-                            importError = "Paste at least one term to import."
+                            importError = "Paste at least one word to import."
                             return
                         }
                         importError = nil
-                        model.statusBanner = "Imported \(count) dictionary terms."
+                        model.statusBanner = "Imported \(count) words."
                         csvText = ""
                         showImport = false
                     }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
                 }
             }
             .padding(20)
@@ -724,44 +724,44 @@ private struct SettingsHubView: View {
                 Button("Cleanup, app tones and transforms…") { model.selectedSection = .tones }
             }
 
-            Section("Meeting connections") {
-                Button("Calendar, reminders and MCP sharing…") { showConnections = true }
+            Section("Meetings") {
+                Button("Calendar, reminders and sharing with AI apps…") { showConnections = true }
             }
 
-            Section("Cloud AI Keys (Keychain)") {
-                SecureField("OpenAI API Key (gpt-4o-transcribe / gpt-6-luna)", text: $draft.typed.openAIKey)
-                SecureField("Anthropic API Key (Claude Haiku 5.5 / Sonnet 5.5)", text: $draft.typed.anthropicKey)
-                SecureField("Groq API Key (Optional Turbo ASR & Polish)", text: $draft.typed.groqKey)
-                SecureField("Deepgram API Key (Nova-3 Sub-300ms Live STT)", text: $draft.typed.deepgramKey)
-                Picker("Anthropic Polish Model", selection: Binding(
+            Section("Provider keys") {
+                SecureField("OpenAI (transcription and cleanup)", text: $draft.typed.openAIKey)
+                SecureField("Anthropic (cleanup)", text: $draft.typed.anthropicKey)
+                SecureField("Groq (faster transcription and cleanup, optional)", text: $draft.typed.groqKey)
+                SecureField("Deepgram (live transcription)", text: $draft.typed.deepgramKey)
+                Picker("Claude model for cleanup", selection: Binding(
                     get: { model.config.anthropicPolishModel },
                     set: { value in model.updateConfig { $0.anthropicPolishModel = value } }
                 )) {
-                    Text("Claude Haiku 5.5 (Default)").tag("claude-haiku-5-5")
+                    Text("Claude Haiku 5.5 (default)").tag("claude-haiku-5-5")
                     Text("Claude Haiku 4.5").tag("claude-haiku-4-5")
                 }
                 HStack {
-                    Button("Save API Keys") {
-                        save(ConfigDraft.apiKeys, message: "Keys saved to Keychain.")
+                    Button("Save Keys") {
+                        save(ConfigDraft.apiKeys, message: "Keys saved.")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
                     Spacer()
                     Text(providerSummary(for: model.config))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Toggle("Live Realtime Streaming (Sub-Second Paste)", isOn: Binding(
+                Toggle("Live transcription", isOn: Binding(
                     get: { model.config.realtimeStreamingEnabled },
                     set: { value in model.updateConfig { $0.realtimeStreamingEnabled = value } }
                 ))
-                Toggle("Groq Turbo (when Groq key is set)", isOn: Binding(
+                Toggle("Use Groq first when its key is saved", isOn: Binding(
                     get: { model.config.groqTurboEnabled },
                     set: { value in model.updateConfig { $0.groqTurboEnabled = value } }
                 ))
             }
 
-            Section("Encrypted GitHub Gist Sync & iPhone QR Setup") {
-                SecureField("GitHub Token (gist scope)", text: $draft.typed.githubToken)
-                TextField("Secret Gist ID", text: $draft.typed.gistID)
+            Section("Sync and iPhone setup") {
+                SecureField("GitHub token (needs the gist permission)", text: $draft.typed.githubToken)
+                TextField("Private gist ID", text: $draft.typed.gistID)
                 HStack {
                     Button("Save & Sync Now") {
                         guard save(ConfigDraft.sync) else { return }
@@ -772,7 +772,7 @@ private struct SettingsHubView: View {
                     }
                     .disabled(draft.typed.gistID.isEmpty || draft.typed.githubToken.isEmpty || model.isSyncing)
                     if draft.typed.gistID.isEmpty && !draft.typed.githubToken.isEmpty {
-                        Button("Create Secret Gist") {
+                        Button("Create Private Gist") {
                             guard save([\.githubToken]) else { return }
                             Task { await model.createSecretGistIfNeeded() }
                         }
@@ -782,40 +782,43 @@ private struct SettingsHubView: View {
                     Button {
                         showQRSheet = true
                     } label: {
-                        Label("Show iPhone Setup QR", systemImage: "qrcode")
+                        Label("Show Setup Code", systemImage: "qrcode")
                     }
                     .disabled(!model.config.hasASRKey)
                 }
                 if let err = model.syncError {
-                    Text(err).font(.caption).foregroundStyle(.red)
+                    Text(err).font(.caption).foregroundStyle(FlowTheme.failure)
                 } else {
-                    Text("Last synced: \(model.lastSyncAt)").font(.caption).foregroundStyle(.secondary)
+                    Text("Last synced: \(FlowWords.syncAge(model.lastSyncAt))").font(.caption).foregroundStyle(.secondary)
                 }
             }
 
-            Section("iPhone 7-Day Free Signing") {
+            Section("iPhone app renewal") {
                 HStack {
                     if let exp = model.iphoneProfileExpiresAt {
-                        Text("Profile expires \(exp, style: .relative) (\(exp.formatted(date: .abbreviated, time: .shortened)))")
+                        Text("The iPhone app runs until \(exp.formatted(date: .abbreviated, time: .shortened))")
                     } else {
                         Text("No iPhone install recorded yet.")
                     }
                     Spacer()
-                    Button(model.isResigning ? "Refreshing…" : "Refresh iPhone Now") {
+                    Button(model.isResigning ? "Renewing…" : "Renew Now") {
                         Task { await model.triggerIPhoneResign() }
                     }
                     .disabled(model.isResigning)
                 }
+                if let result = model.resignResult { Text(result).font(.callout) }
                 if !model.resignOutput.isEmpty {
-                    Text(model.resignOutput)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(6)
+                    DisclosureGroup("Details") {
+                        Text(model.resignOutput)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
             }
 
-            Section("Hotkeys & Privacy") {
-                Picker("Dictation Key", selection: Binding(
+            Section("Keys, sounds and privacy") {
+                Picker("Dictation key", selection: Binding(
                     get: { model.bindings.dictate },
                     set: { var b = model.bindings; b.dictate = $0; model.saveBindings(b) }
                 )) {
@@ -823,7 +826,7 @@ private struct SettingsHubView: View {
                                current: model.bindings.dictate, taken: model.bindings.commandAndPaste)
                 }
 
-                Picker("Voice Edit & Paste-Last Key", selection: Binding(
+                Picker("Voice edit and paste last key", selection: Binding(
                     get: { model.bindings.commandAndPaste },
                     set: { var b = model.bindings; b.commandAndPaste = $0; model.saveBindings(b) }
                 )) {
@@ -832,18 +835,18 @@ private struct SettingsHubView: View {
                 }
                 if model.bindings.dictate == model.bindings.commandAndPaste {
                     Text("Both actions use the same key. Choose a different key for one of them.")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(FlowTheme.attention)
                 }
 
-                Toggle("Context Awareness (Accessibility)", isOn: Binding(
+                Toggle("Use the text around the cursor to improve accuracy", isOn: Binding(
                     get: { model.contextAwarenessEnabled },
                     set: { model.setContextAwareness($0) }
                 ))
-                Toggle("Sound Cues (Start / Stop / Paste)", isOn: Binding(
+                Toggle("Sounds for start, stop and paste", isOn: Binding(
                     get: { model.soundCuesEnabled },
                     set: { model.setSoundCues($0) }
                 ))
-                Toggle("Launch at Login", isOn: Binding(
+                Toggle("Open at login", isOn: Binding(
                     get: { model.launchAtLoginEnabled },
                     set: { model.setLaunchAtLogin($0) }
                 ))
@@ -875,7 +878,7 @@ private struct SettingsHubView: View {
             VStack(spacing: 14) {
                 Text("Scan in Personal Flow on iPhone")
                     .font(.headline)
-                Text("Open Personal Flow → Settings → Set Up from Mac. Transfers your encrypted sync key and API keys directly over camera.")
+                Text("On your iPhone, open Settings > Set Up from Mac. This code holds your keys, so show it only to your own phone.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -887,10 +890,10 @@ private struct SettingsHubView: View {
                         .padding(12)
                         .background(.white, in: RoundedRectangle(cornerRadius: 12))
                 } else {
-                    Text("Could not generate QR code.")
+                    Text("The setup code could not be made. Check that your keys are saved.")
                 }
                 Button("Done") { showQRSheet = false }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
             }
             .padding(24)
             .frame(width: 360)
@@ -908,10 +911,10 @@ private struct SettingsHubView: View {
     }
 
     private func providerSummary(for config: CloudConfig) -> String {
-        let asr = config.hasDeepgramKey ? "Deepgram Nova-3" : (config.hasASRKey ? "OpenAI" : "None")
+        let asr = config.hasDeepgramKey ? "Deepgram" : (config.hasASRKey ? "OpenAI" : "None")
         let polish: String
         if config.hasGroqKey && config.groqTurboEnabled {
-            polish = "Groq Turbo"
+            polish = "Groq"
         } else if config.hasAnthropicKey {
             polish = "Claude"
         } else if config.hasASRKey {
@@ -919,6 +922,6 @@ private struct SettingsHubView: View {
         } else {
             polish = "None"
         }
-        return "ASR: \(asr) · Polish: \(polish)"
+        return "Transcription: \(asr) · Cleanup: \(polish)"
     }
 }

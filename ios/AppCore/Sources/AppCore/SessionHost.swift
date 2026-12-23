@@ -64,6 +64,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     private static let toneID = "auto"
     private static let setupMessage = "Set up from Mac. Syncing your library…"
+    static let microphoneOff = "Personal Flow can’t use the microphone. Allow it in iPhone Settings."
 
     public static func open() throws -> SessionHost {
         try SessionHost(database: FlowDatabase.defaultDatabase())
@@ -194,7 +195,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         }
         switch url.host {
         case "stop-flow":
-            selectedTab = .home
             handle(.stopLink)
         case "quick-note":
             Task { await startQuickNote() }
@@ -229,12 +229,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         meetingCaptureActive = false
     }
 
+    /// Replaces what the recording bar says. Nil clears it.
+    func showProblem(_ problem: String?) {
+        lastError = problem
+        statusMessage = nil
+    }
+
     // MARK: - Quick Note recording
 
     func startQuickNote() async {
         guard !meetingCaptureActive, !checkingMicrophone else { return }
-        // Done and Cancel live on Home, wherever the recording was started.
-        selectedTab = .home
         // A second URL or widget action may arrive while permission is being asked.
         guard activity == .idle, !startingRecording else { return }
         startingRecording = true
@@ -243,7 +247,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         statusMessage = nil
         if microphone != .granted { await requestMicrophone() }
         guard microphone == .granted else {
-            lastError = "Microphone permission is required."
+            lastError = Self.microphoneOff
             return
         }
         guard !meetingCaptureActive, !checkingMicrophone, activity == .idle else { return }
@@ -281,7 +285,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             try recorder.start(to: recordingURL(requestID), use: .note) { streamer?.enqueuePCM16_16kHz($0) }
         } catch {
             streamer?.cancel()
-            lastError = "Mic start failed: \(error.localizedDescription)"
+            lastError = "The microphone could not start. Close other apps that use it, then try again."
             return
         }
         activeRequestID = requestID
@@ -347,7 +351,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
         activity = .processing
-        updateLiveActivity(phase: "processing", statusText: "Polishing…")
+        updateLiveActivity(phase: "processing", statusText: "Transcribing…")
         Task {
             let result = await finishInBackground(requestID) { [coordinator] in
                 try await coordinator.processRecording(
@@ -592,7 +596,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         // Non-fatal on simulator or if the person turned Live Activities off.
         liveActivity = try? Activity.request(
             attributes: FlowActivityAttributes(startedAt: startedAt),
-            content: activityContent(phase: "recording", statusText: "Recording Note…", startedAt: startedAt),
+            content: activityContent(phase: "recording", statusText: "Recording note", startedAt: startedAt),
             pushType: nil
         )
     }

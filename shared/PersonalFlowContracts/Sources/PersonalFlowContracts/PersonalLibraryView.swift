@@ -96,7 +96,6 @@ public struct PersonalLibraryView: View {
             }
             Button("Preview CSV import") { importing = true }
         }
-        .tint(.teal)
         .onAppear { typedEnabled = database.getSettingBool(SnippetExpansion.typedEnabledSetting, default: false) }
         .sheet(item: $editor) { entry in
             SnippetEditor(entry: entry, existing: entries) { updated in
@@ -165,7 +164,7 @@ private struct SnippetEditor: View {
                         Text(SnippetExpansion.render(entry)).textSelection(.enabled)
                     }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
             }
             .navigationTitle("Edit snippet")
             .toolbar {
@@ -190,7 +189,6 @@ private struct SnippetEditor: View {
                 }
             }
         }
-        .tint(.teal)
     }
 }
 
@@ -253,11 +251,10 @@ private struct SnippetImportView: View {
                         .disabled(!rows.contains { $0.status == .add || replacements.contains($0.id) })
                     }
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
             }
             .navigationTitle("Import snippets")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { csv = ""; dismiss() } } }
         }
-        .tint(.teal)
     }
 }

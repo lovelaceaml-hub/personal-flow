@@ -25,7 +25,7 @@ struct PhoneHistoryPresentationTests {
 
     @Test func failuresShowTheirReason() {
         var item = HistoryItem(source: .iPhoneNote, state: .failedRetryable, audioRelPath: "a.wav")
-        #expect(PhoneHistoryPresentation.problem(item) == "Needs recovery")
+        #expect(PhoneHistoryPresentation.problem(item) == "Not transcribed yet")
         item.errorCode = "unauthorized"
         item.errorMessage = "OpenAI rejected the API key"
         #expect(PhoneHistoryPresentation.problem(item) == "OpenAI rejected the API key")

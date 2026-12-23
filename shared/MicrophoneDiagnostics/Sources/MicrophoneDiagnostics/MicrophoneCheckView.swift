@@ -58,7 +58,7 @@ public struct MicrophoneCheckView: View {
                 Button("Cancel") { cancel() }
             } else {
                 Button("Start microphone check") { start() }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
             }
             if let message { Text(message).foregroundStyle(.secondary) }
             if let report { result(report) }

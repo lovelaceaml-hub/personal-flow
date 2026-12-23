@@ -9,7 +9,7 @@ protocol RealtimeWebSocketConnection: Sendable {
 
 extension RealtimeWebSocketConnection {
     func sendData(_ data: Data) async throws {
-        throw CloudError(code: "unsupported", message: "Binary WebSocket frames unsupported.", retryable: false)
+        throw CloudError(code: "unsupported", message: "Live transcription sent something that could not be read.", retryable: false)
     }
 }
 
@@ -185,7 +185,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
     func start() async {
         guard !isClosed, connection == nil else { return }
         guard !apiKey.isEmpty else {
-            terminalError = CloudError(code: "unauthorized", message: "OpenAI API key is empty.", retryable: false)
+            terminalError = CloudError(code: "unauthorized", message: "Add your OpenAI key in Settings.", retryable: false)
             return
         }
 
@@ -255,7 +255,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             if !isClosed {
                 terminalError = CloudError(
                     code: "stream_failed",
-                    message: "Realtime connection failed: \(error.localizedDescription)",
+                    message: "Could not connect to OpenAI.",
                     retryable: true
                 )
                 closeInternal()
@@ -270,7 +270,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         if pending24kBytes.count + upsampled.count > Self.maxPending24kBytes {
             terminalError = CloudError(
                 code: "stream_overflow",
-                message: "Realtime handshake stalled; falling back to saved recording.",
+                message: "Live transcription was slow to start. Using the saved recording.",
                 retryable: true
             )
             closeInternal()
@@ -310,7 +310,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             if !ingestDone && terminalError == nil {
                 terminalError = CloudError(
                     code: "stream_incomplete",
-                    message: "Realtime audio did not finish sending in time; falling back to saved recording.",
+                    message: "Live transcription was too slow. Using the saved recording.",
                     retryable: true
                 )
             }
@@ -326,7 +326,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
         guard isReady, let conn = connection else {
             closeInternal()
-            throw CloudError(code: "stream_failed", message: "Realtime stream was not ready.", retryable: true)
+            throw CloudError(code: "stream_failed", message: "Live transcription was not ready.", retryable: true)
         }
 
         await flushPendingChunks(force: true, deadline: deadline)
@@ -357,7 +357,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
             } catch {
                 closeInternal()
                 try Task.checkCancellation()
-                throw CloudError(code: "stream_incomplete", message: "Realtime commit failed.", retryable: true)
+                throw CloudError(code: "stream_incomplete", message: "Live transcription did not finish.", retryable: true)
             }
         }
 
@@ -407,12 +407,12 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         if stillWaitingAck || !orderedItemIDs.allSatisfy({ completed[$0] != nil }) {
             throw CloudError(
                 code: "stream_incomplete",
-                message: "Realtime stream timed out; falling back to saved recording.",
+                message: "Live transcription took too long. Using the saved recording.",
                 retryable: true
             )
         }
 
-        throw CloudError(code: "no_speech", message: "No speech detected in recording.", retryable: false)
+        throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
     }
 
     nonisolated func cancel() {
@@ -446,7 +446,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
                 guard !isClosed, terminalError == nil else { return }
                 terminalError = CloudError(
                     code: "stream_failed",
-                    message: "Realtime send failed: \(error.localizedDescription)",
+                    message: "The connection to OpenAI dropped.",
                     retryable: true
                 )
                 closeInternal()
@@ -505,7 +505,7 @@ actor OpenAIRealtimeStreamer: RealtimeTranscriptionStreamer {
         guard !isClosed, terminalError == nil else { return }
         terminalError = CloudError(
             code: "stream_disconnected",
-            message: "Realtime stream disconnected: \(error.localizedDescription)",
+            message: "The connection to OpenAI dropped.",
             retryable: true
         )
         closeInternal()

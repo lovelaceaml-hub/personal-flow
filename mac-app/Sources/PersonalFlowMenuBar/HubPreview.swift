@@ -114,7 +114,7 @@ enum HubPreview {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.ultraThinMaterial)
                 }
-                .tint(.teal)
+                .flowTint()
             } else {
                 HubRootView(model: model, onSectionShown: nil)
             }
