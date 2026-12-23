@@ -375,6 +375,15 @@ public struct QuickNote: Codable, Sendable, Identifiable, Equatable {
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
     }
+
+    /// A deleted note is only a marker for other devices. Its words are gone.
+    func withoutDeletedText() -> QuickNote {
+        guard deletedAt != nil else { return self }
+        var copy = self
+        copy.title = ""
+        copy.body = ""
+        return copy
+    }
 }
 
 extension QuickNote {

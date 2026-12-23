@@ -190,7 +190,8 @@ public enum TextPipeline {
             return ShieldedText(text: text, tokens: [])
         }
 
-        let sorted = active.sorted { $0.trigger.count > $1.trigger.count }
+        // Longest first. Two devices can each add the same trigger; the newest one wins.
+        let sorted = active.sorted { ($0.trigger.count, $0.updatedAt) > ($1.trigger.count, $1.updatedAt) }
         var lookup: [String: SnippetEntry] = [:]
         var alternatives: [String] = []
         for snippet in sorted {

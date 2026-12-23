@@ -23,7 +23,7 @@ public final class FlowDatabase: @unchecked Sendable {
     public let rootDirectory: URL
     public let databaseURL: URL
     public let recordingsDirectory: URL
-    private let lock = NSLock()
+    private let lock = NSRecursiveLock()
     private var db: OpaquePointer?
 
     public static func defaultMacRootDirectory() -> URL {
@@ -107,6 +107,21 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     // MARK: - Schema & Legacy Migration
+
+    /// Every write inside `body` lands together or not at all, with one disk commit.
+    private func transaction<Value>(_ body: () throws -> Value) throws -> Value {
+        try lock.withLock {
+            try exec("BEGIN IMMEDIATE TRANSACTION;")
+            do {
+                let result = try body()
+                try exec("COMMIT;")
+                return result
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
+        }
+    }
 
     private func migrateSchema() throws {
         try lock.withLock {
@@ -323,7 +338,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     private func seedDefaultsIfNeeded() throws {
-        try lock.withLock {
+        try transaction {
             for tone in ToneProfile.builtInDefaults {
                 try runLocked(
                     "INSERT OR IGNORE INTO tone_profiles (id, name, instructions, is_built_in, updated_at) VALUES (?, ?, ?, 1, ?)",
@@ -365,16 +380,9 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func setSettings(_ pairs: [String: String]) throws {
-        try lock.withLock {
-            try exec("BEGIN IMMEDIATE TRANSACTION;")
-            do {
-                for (k, v) in pairs {
-                    try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [k, v])
-                }
-                try exec("COMMIT;")
-            } catch {
-                try? exec("ROLLBACK;")
-                throw error
+        try transaction {
+            for (k, v) in pairs {
+                try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [k, v])
             }
         }
     }
@@ -392,20 +400,9 @@ public final class FlowDatabase: @unchecked Sendable {
     /// Pipeline writes cannot resurrect a row deleted while transcription was running.
     /// A Quick Note and its history record commit together.
     func savePipelineHistory(_ item: HistoryItem, note: QuickNote? = nil) throws {
-        try lock.withLock {
-            guard let note else {
-                try upsertHistoryLocked(item, preservingDeletion: true)
-                return
-            }
-            try exec("BEGIN IMMEDIATE TRANSACTION;")
-            do {
-                try upsertHistoryLocked(item, preservingDeletion: true)
-                try upsertNoteLocked(note)
-                try exec("COMMIT;")
-            } catch {
-                try? exec("ROLLBACK;")
-                throw error
-            }
+        try transaction {
+            try upsertHistoryLocked(item, preservingDeletion: true)
+            if let note { try upsertNoteLocked(note) }
         }
     }
 
@@ -581,7 +578,15 @@ public final class FlowDatabase: @unchecked Sendable {
         try lock.withLock {
             let rows = try queryRowsLocked("SELECT audio_rel_path FROM history_items WHERE id = ?", params: [id])
             audioRel = rows.first?.first as? String
-            try runLocked("UPDATE history_items SET deleted_at = ?, updated_at = ?, audio_rel_path = NULL WHERE id = ?", params: [now, now, id])
+            // What is left is only a marker that tells other devices to delete it too.
+            try runLocked(
+                """
+                UPDATE history_items SET deleted_at = ?, updated_at = MAX(?, updated_at + 0.001), audio_rel_path = NULL,
+                    raw_text = '', polished_text = '', delivered_text = '', selection_original = NULL, error_message = NULL
+                WHERE id = ?
+                """,
+                params: [now, now, id]
+            )
         }
         if let audioRel {
             try? FileManager.default.removeItem(at: recordingsDirectory.appendingPathComponent(audioRel))
@@ -613,7 +618,7 @@ public final class FlowDatabase: @unchecked Sendable {
         let heard = wrong.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spelling.isEmpty else { throw FlowDatabaseError.stepFailed("Enter a spelling.") }
         let key = Self.libraryKey(wrong: heard, correct: spelling)
-        return try vocabularyTransaction {
+        return try transaction {
             let entries = try vocabularyLocked()
             if migrating && entries.contains(where: {
                 $0.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == spelling.lowercased()
@@ -636,7 +641,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func removeLibraryEntry(_ entry: VocabEntry) throws {
-        try vocabularyTransaction {
+        try transaction {
             guard var current = Self.activeVocabulary(try vocabularyLocked()).first(where: { $0.id == entry.id }),
                   current == entry else {
                 throw FlowDatabaseError.stepFailed("This word changed. Refresh the library and try again.")
@@ -708,22 +713,8 @@ public final class FlowDatabase: @unchecked Sendable {
     /// One disk commit per import. A failed batch leaves no partial rows to duplicate on retry.
     public func importVocabulary(_ entries: [VocabEntry]) throws {
         guard !entries.isEmpty else { return }
-        try vocabularyTransaction {
+        try transaction {
             for entry in entries { try upsertVocabularyLocked(entry, onlyIfNewer: false) }
-        }
-    }
-
-    private func vocabularyTransaction<Value>(_ body: () throws -> Value) throws -> Value {
-        try lock.withLock {
-            try exec("BEGIN IMMEDIATE TRANSACTION;")
-            do {
-                let result = try body()
-                try exec("COMMIT;")
-                return result
-            } catch {
-                try? exec("ROLLBACK;")
-                throw error
-            }
         }
     }
 
@@ -734,12 +725,12 @@ public final class FlowDatabase: @unchecked Sendable {
             VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 wrong = excluded.wrong, correct = excluded.correct, phonetic_hint = excluded.phonetic_hint,
-                starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                starred = excluded.starred, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE vocabulary_items.updated_at + 0.001 END), deleted_at = excluded.deleted_at
             WHERE ? = 0 OR excluded.updated_at > vocabulary_items.updated_at
                OR (excluded.updated_at = vocabulary_items.updated_at AND excluded.deleted_at IS NOT NULL
                    AND vocabulary_items.deleted_at IS NULL)
             """,
-            params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+            params: [entry.id, entry.wrong, entry.correct, entry.phoneticHint, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
         )
     }
 
@@ -749,19 +740,7 @@ public final class FlowDatabase: @unchecked Sendable {
             let rows = (try? queryRowsLocked(
                 "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
             )) ?? []
-            return rows.map { r in
-                SnippetEntry(
-                    id: r[0] as? String ?? "",
-                    trigger: r[1] as? String ?? "",
-                    expansion: r[2] as? String ?? "",
-                    starred: (r[3] as? Int64 ?? 0) != 0,
-                    updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
-                    deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) },
-                    sensitive: (r[6] as? Int64 ?? 0) != 0,
-                    templatesEnabled: (r[7] as? Int64 ?? 0) != 0,
-                    quickText: (r[8] as? Int64 ?? 0) != 0
-                )
-            }
+            return rows.map(Self.snippetFromRow)
         }
     }
 
@@ -803,41 +782,34 @@ public final class FlowDatabase: @unchecked Sendable {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     trigger_phrase = excluded.trigger_phrase, expansion = excluded.expansion,
-                    starred = excluded.starred, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at,
+                    starred = excluded.starred, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE snippet_items.updated_at + 0.001 END), deleted_at = excluded.deleted_at,
                     sensitive = excluded.sensitive, templates_enabled = excluded.templates_enabled, quick_text = excluded.quick_text,
                     trigger_key = excluded.trigger_key
                 WHERE ? = 0 OR excluded.updated_at > snippet_items.updated_at
                 """,
-                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, entry.quickText == true ? 1 : 0, SnippetCSV.normalizedTrigger(entry.trigger), onlyIfNewer ? 1 : 0]
+                params: [entry.id, entry.trigger, entry.expansion, entry.starred ? 1 : 0, entry.updatedAt.timeIntervalSince1970, entry.deletedAt?.timeIntervalSince1970, entry.sensitive == true ? 1 : 0, entry.templatesEnabled == true ? 1 : 0, entry.quickText == true ? 1 : 0, SnippetCSV.normalizedTrigger(entry.trigger), onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
     }
 
     /// Commit a reviewed import as one transaction. Reject stale previews and trigger collisions.
     public func importSnippets(_ entries: [SnippetEntry], expected: [SnippetEntry]) throws {
         guard !entries.isEmpty else { return }
-        try lock.withLock {
-            try exec("BEGIN IMMEDIATE TRANSACTION;")
-            do {
-                let rows = try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items WHERE deleted_at IS NULL")
-                let current = rows.map(Self.snippetFromRow)
-                let before = Dictionary(uniqueKeysWithValues: expected.filter { $0.deletedAt == nil }.map { ($0.id, $0) })
-                let actual = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
-                guard before == actual else { throw FlowDatabaseError.stepFailed("Library changed. Preview the import again.") }
-                var final = actual
-                for entry in entries { final[entry.id] = entry }
-                for entry in entries {
-                    let trigger = SnippetCSV.normalizedTrigger(entry.trigger)
-                    guard !trigger.isEmpty, !entry.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          !final.values.contains(where: { $0.id != entry.id && SnippetCSV.normalizedTrigger($0.trigger) == trigger }) else {
-                        throw FlowDatabaseError.stepFailed("Import contains an invalid or duplicate trigger.")
-                    }
+        try transaction {
+            let rows = try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items WHERE deleted_at IS NULL")
+            let current = rows.map(Self.snippetFromRow)
+            let before = Dictionary(uniqueKeysWithValues: expected.filter { $0.deletedAt == nil }.map { ($0.id, $0) })
+            let actual = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+            guard before == actual else { throw FlowDatabaseError.stepFailed("Library changed. Preview the import again.") }
+            var final = actual
+            for entry in entries { final[entry.id] = entry }
+            for entry in entries {
+                let trigger = SnippetCSV.normalizedTrigger(entry.trigger)
+                guard !trigger.isEmpty, !entry.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !final.values.contains(where: { $0.id != entry.id && SnippetCSV.normalizedTrigger($0.trigger) == trigger }) else {
+                    throw FlowDatabaseError.stepFailed("Import contains an invalid or duplicate trigger.")
                 }
-                for entry in entries { try upsertSnippetLocked(entry, onlyIfNewer: false) }
-                try exec("COMMIT;")
-            } catch {
-                try? exec("ROLLBACK;")
-                throw error
             }
+            for entry in entries { try upsertSnippetLocked(entry, onlyIfNewer: false) }
         }
     }
 
@@ -849,6 +821,27 @@ public final class FlowDatabase: @unchecked Sendable {
                      sensitive: (r[6] as? Int64 ?? 0) != 0,
                      templatesEnabled: (r[7] as? Int64 ?? 0) != 0,
                      quickText: (r[8] as? Int64 ?? 0) != 0)
+    }
+
+    // MARK: - Vault import
+
+    /// Newer rows from another device, written together. One damaged write leaves nothing half done.
+    func importSnapshot(_ snapshot: SyncSnapshot) throws {
+        try transaction {
+            for v in snapshot.vocabulary { try upsertVocabularyLocked(v, onlyIfNewer: true) }
+            for s in snapshot.snippets { try upsertSnippetLocked(s, onlyIfNewer: true) }
+            for t in snapshot.tones { try upsertTone(t, onlyIfNewer: true) }
+            for m in snapshot.appToneMappings { try upsertAppToneMapping(m, onlyIfNewer: true) }
+            for t in snapshot.transforms { try upsertTransform(t, onlyIfNewer: true) }
+            for n in snapshot.notes { try upsertNoteLocked(n, onlyIfNewer: true) }
+            for h in snapshot.recentHistory { try upsertHistoryLocked(h, preservingDeletion: false, onlyIfNewer: true) }
+            let formatter = ISO8601DateFormatter()
+            if let expires = snapshot.iphoneProfileExpiresAt,
+               expires > (getSetting("iphone_profile_expires_at").flatMap { formatter.date(from: $0) } ?? .distantPast) {
+                try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES ('iphone_profile_expires_at', ?)",
+                              params: [formatter.string(from: expires)])
+            }
+        }
     }
 
     // MARK: - Tones, App Mappings, Transforms & Notes
@@ -884,10 +877,10 @@ public final class FlowDatabase: @unchecked Sendable {
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instructions = excluded.instructions,
-                    is_built_in = excluded.is_built_in, updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                    is_built_in = excluded.is_built_in, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE tone_profiles.updated_at + 0.001 END), deleted_at = excluded.deleted_at
                 WHERE ? = 0 OR excluded.updated_at > tone_profiles.updated_at
                 """,
-                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -922,10 +915,10 @@ public final class FlowDatabase: @unchecked Sendable {
                 VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(bundle_id) DO UPDATE SET
                     app_name = excluded.app_name, tone_id = excluded.tone_id,
-                    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                    updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE app_tone_mappings.updated_at + 0.001 END), deleted_at = excluded.deleted_at
                 WHERE ? = 0 OR excluded.updated_at > app_tone_mappings.updated_at
                 """,
-                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+                params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -989,10 +982,10 @@ public final class FlowDatabase: @unchecked Sendable {
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instruction = excluded.instruction,
                     is_expanding = excluded.is_expanding, is_built_in = excluded.is_built_in,
-                    updated_at = excluded.updated_at, deleted_at = excluded.deleted_at
+                    updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE transform_specs.updated_at + 0.001 END), deleted_at = excluded.deleted_at
                 WHERE ? = 0 OR excluded.updated_at > transform_specs.updated_at
                 """,
-                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0]
+                params: [spec.id, spec.name, spec.instruction, spec.isExpanding ? 1 : 0, spec.isBuiltIn ? 1 : 0, spec.updatedAt.timeIntervalSince1970, spec.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
         }
     }
@@ -1025,6 +1018,7 @@ public final class FlowDatabase: @unchecked Sendable {
     /// synced a newer revision or a deletion since the editor loaded its draft.
     public func replaceNote(_ note: QuickNote, ifUnchanged original: QuickNote) throws -> Bool {
         guard original.id == note.id, original.deletedAt == nil else { return false }
+        let note = note.withoutDeletedText()
         return try lock.withLock {
             try runLocked(
                 """
@@ -1045,6 +1039,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     private func upsertNoteLocked(_ note: QuickNote, onlyIfNewer: Bool = false) throws {
+        let note = note.withoutDeletedText()
         try runLocked(
             """
             INSERT INTO quick_notes (id, title, body, pinned, created_at, updated_at, deleted_at)
@@ -1078,7 +1073,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 """
                 SELECT source, state, created_at, word_count, duration_ms, asr_ms, polish_ms,
                        semantic_guard_triggered, polish_skipped_reason, app_name,
-                       CASE WHEN word_count <= 0 AND state = 'delivered' AND source IN ('mac', 'iphone_app', 'iphone_keyboard') THEN delivered_text END
+                       CASE WHEN word_count <= 0 AND state = 'delivered' AND source IN ('mac', 'iphone_app', 'iphone_keyboard') THEN delivered_text END,
+                       selection_original IS NOT NULL
                 FROM history_items WHERE deleted_at IS NULL AND created_at >= ? AND created_at < ?
                 """, params: [start.timeIntervalSince1970, end.timeIntervalSince1970])
             var result = FlowInsights()
@@ -1093,6 +1089,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 if state == "insertion_uncertain" { result.uncertain += 1; continue }
                 if state == "saved_to_notes" { result.notes += 1; continue }
                 guard state == "delivered" else { continue }
+                // An AI edit of selected text is not speech, whichever device made it.
+                if (row[11] as? Int64 ?? 0) != 0 { result.edits += 1; continue }
                 switch source {
                 case .macNote, .iPhoneNote: result.notes += 1; continue
                 case .macCommand: result.edits += 1; continue
@@ -1135,7 +1133,7 @@ public final class FlowDatabase: @unchecked Sendable {
                     """
                     SELECT EXISTS(SELECT 1 FROM history_items
                     WHERE deleted_at IS NULL AND state = 'delivered'
-                    AND source IN ('mac', 'iphone_app', 'iphone_keyboard')
+                    AND source IN ('mac', 'iphone_app', 'iphone_keyboard') AND selection_original IS NULL
                     AND created_at >= ? AND created_at < ?)
                     """, params: [day.timeIntervalSince1970, next.timeIntervalSince1970]) != 0
             }
@@ -1166,54 +1164,48 @@ public final class FlowDatabase: @unchecked Sendable {
                               topApps: stats.apps.prefix(5).map { (name: $0.name, count: $0.count) })
     }
 
-    public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = 30) throws {
+    public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = FlowDatabase.historyRetentionDays) throws {
         let now = Date()
         let audioCutoff = now.addingTimeInterval(-Double(audioDays) * 86400).timeIntervalSince1970
         let historyCutoff = now.addingTimeInterval(-Double(historyDays) * 86400).timeIntervalSince1970
 
         var pathsToDelete: [String] = []
-        try lock.withLock {
-            try exec("BEGIN IMMEDIATE TRANSACTION;")
-            do {
-                try recoverInterruptedRowsLocked(now: now, grace: Self.orphanRecordingGrace)
-                // Only a transferred database carries this local manifest. Never turn
-                // these exemptions into synced pins or apply them to later captures.
-                let hasTransfer = try queryIntLocked(
-                    "SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = 'pf_transfer_keep'"
-                ) > 0
-                let unmarked = hasTransfer
-                    ? "NOT EXISTS (SELECT 1 FROM main.pf_transfer_keep AS k WHERE k.id = history_items.id)"
-                    : "1"
-                let audioRows = try queryRowsLocked(
-                    """
-                    SELECT id, audio_rel_path FROM history_items
-                    WHERE audio_rel_path IS NOT NULL AND created_at < ?
-                      AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')
-                      AND (deleted_at IS NOT NULL OR \(unmarked))
-                    """,
-                    params: [audioCutoff]
-                )
-                for row in audioRows {
-                    if let id = row[0] as? String, let rel = row[1] as? String {
-                        pathsToDelete.append(rel)
-                        try runLocked("UPDATE history_items SET audio_rel_path = NULL WHERE id = ?", params: [id])
-                    }
+        try transaction {
+            try recoverInterruptedRowsLocked(now: now, grace: Self.orphanRecordingGrace)
+            // Only a transferred database carries this local manifest. Never turn
+            // these exemptions into synced pins or apply them to later captures.
+            let hasTransfer = try queryIntLocked(
+                "SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = 'pf_transfer_keep'"
+            ) > 0
+            let unmarked = hasTransfer
+                ? "NOT EXISTS (SELECT 1 FROM main.pf_transfer_keep AS k WHERE k.id = history_items.id)"
+                : "1"
+            // A row deleted on another device takes its local audio with it.
+            let audioRows = try queryRowsLocked(
+                """
+                SELECT id, audio_rel_path FROM history_items
+                WHERE audio_rel_path IS NOT NULL AND (deleted_at IS NOT NULL OR (created_at < ?
+                      AND state NOT IN ('failed_retryable', 'transcribing', 'polishing') AND \(unmarked)))
+                """,
+                params: [audioCutoff]
+            )
+            for row in audioRows {
+                if let id = row[0] as? String, let rel = row[1] as? String {
+                    pathsToDelete.append(rel)
+                    try runLocked("UPDATE history_items SET audio_rel_path = NULL WHERE id = ?", params: [id])
                 }
-                // Old imports can be deleted today. Give their tombstones a normal
-                // sync window from deletion, even when creation was months ago.
-                try runLocked(
-                    """
-                    DELETE FROM history_items WHERE pinned = 0 AND created_at < ?
-                      AND state NOT IN ('failed_retryable', 'transcribing', 'polishing')
-                      AND (\(unmarked) OR deleted_at < ?)
-                    """,
-                    params: [historyCutoff, historyCutoff]
-                )
-                try exec("COMMIT;")
-            } catch {
-                try? exec("ROLLBACK;")
-                throw error
             }
+            // A deleted row stays for a full sync window from its deletion, whenever it was made, so
+            // every device hears about it. A failed row with no audio here cannot be retried here.
+            try runLocked(
+                """
+                DELETE FROM history_items
+                WHERE deleted_at < ?
+                   OR (deleted_at IS NULL AND pinned = 0 AND created_at < ? AND \(unmarked)
+                       AND (state NOT IN ('failed_retryable', 'transcribing', 'polishing') OR audio_rel_path IS NULL))
+                """,
+                params: [historyCutoff, historyCutoff]
+            )
         }
 
         for rel in pathsToDelete {
@@ -1224,6 +1216,8 @@ public final class FlowDatabase: @unchecked Sendable {
         checkpointWAL()
     }
 
+    /// Days of unpinned history kept on each device and in the sync vault.
+    public static let historyRetentionDays = 30
     /// A recording older than this with no history row is an orphan (the app or keyboard stopped mid-capture).
     /// The grace period is well past the 234 s keyboard cap plus processing, so an active capture is never eligible.
     public static let orphanRecordingGrace: TimeInterval = 15 * 60

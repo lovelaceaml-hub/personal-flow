@@ -27,17 +27,28 @@ async function makeBody(path,allowed,contentType,bytes) {
     requireValid(['system','user','assistant'].includes(role) && typeof content==='string')
     return {role,content}
   })
-  const value={model:input.model,messages,max_tokens:Math.max(1,Math.min(4096,Number.isSafeInteger(input.max_tokens)?input.max_tokens:1024))}
+  const asked=input.max_completion_tokens??input.max_tokens
+  const tokens=Math.max(1,Math.min(20480,Number.isSafeInteger(asked)?asked:1024))
+  const value={model:input.model,messages}
   if(path==='/text/anthropic') {
     requireValid(typeof input.system==='string')
     value.system=input.system
+    value.max_tokens=tokens
+    if(['disabled','between_tools'].includes(input.thinking?.type)) value.thinking={type:input.thinking.type}
+  } else if(path==='/text/openai') {
+    // OpenAI refuses max_tokens and temperature here. Older phones still send them.
+    value.max_completion_tokens=input.max_completion_tokens===undefined?Math.min(20480,tokens+2048):tokens
+    value.reasoning_effort=input.reasoning_effort==='none'?'none':'low'
+    value.store=false
   } else {
+    value.max_tokens=tokens
     value.temperature=0
-    if(path==='/text/openai') value.store=false
     if(['low','none'].includes(input.reasoning_effort)) value.reasoning_effort=input.reasoning_effort
   }
   return JSON.stringify(value)
 }
+
+const outputLimit = body => { const v=JSON.parse(body); return v.max_completion_tokens??v.max_tokens }
 
 export function listenURL(url) {
   const fields = new URLSearchParams({model:'nova-3',encoding:'linear16',sample_rate:'16000',channels:'1',
@@ -62,11 +73,12 @@ const constantTime = (a,b) => {
   for(let i=0;i<64;i++)result|=a.charCodeAt(i)^b.charCodeAt(i)
   return result===0
 }
+class TooLarge extends Error {}
 async function readBody(req,max) {
-  requireValid(Number(req.headers.get('content-length'))<=max)
+  if(Number(req.headers.get('content-length'))>max) throw new TooLarge()
   const parts=[]
   let size=0
-  for await(const bytes of req.body){size+=bytes.length;requireValid(size<=max);parts.push(bytes)}
+  for await(const bytes of req.body){size+=bytes.length;if(size>max)throw new TooLarge();parts.push(bytes)}
   const output=new Uint8Array(size)
   let n=0
   for(const part of parts){output.set(part,n);n+=part.length}
@@ -172,27 +184,32 @@ export class Household {
       let body
       try {
         body=await makeBody(path,models,req.headers.get('content-type')||'',await readBody(req,audio?12582912:98304))
-      }catch{return deny(400)}
+      }catch(error){return deny(error instanceof TooLarge?413:400)}
       if(this.data.phone!==id||job.signal.aborted)return deny()
       // Estimates in millionths of a dollar. Reserve before upstream calls.
       // Pessimistically account for compressed files and provider fallbacks.
       const duration=audio ? (body.get('file').type.includes('wav')
         ? Math.max(10,Math.ceil(body.get('file').size/32000)) : 600) : 0
       const units=audio ? duration*(key==='groqKey'?15:200) :
-        Math.ceil((new TextEncoder().encode(body).length+256+JSON.parse(body).max_tokens*5)*(key==='groqKey'?1:5))
+        Math.ceil((new TextEncoder().encode(body).length+256+outputLimit(body)*5)*(key==='groqKey'?1:5))
       if(!this.reserve(units))return deny(402)
       if(audio){this.data.usage.seconds+=duration;this.data.usage.dictations++}
       else this.data.usage.polishes++
       this.save()
       const headers=key==='anthropicKey'?{'x-api-key':this.env[key],'anthropic-version':'2023-06-01'}:{Authorization:'Bearer '+this.env[key]}
       if(!audio)headers['Content-Type']='application/json'
-      const response=await fetch(endpoint,{method:'POST',headers,body,signal:job.signal,redirect:'manual'})
-      if(!response.ok){await response.body?.cancel();return deny(response.status>=300&&response.status<400?502:response.status)}
-      const data=await response.json()
+      // A stalled provider must not hold one of the four job slots.
+      const timer=setTimeout(()=>job.abort(),audio?80000:32000)
+      let response,data
+      try {
+        response=await fetch(endpoint,{method:'POST',headers,body,signal:job.signal,redirect:'manual'})
+        if(!response.ok){await response.body?.cancel();return deny(response.status>=300&&response.status<400?502:response.status)}
+        data=await response.json()
+      } catch {return deny(504)} finally {clearTimeout(timer)}
       if(this.data.phone!==id)return deny()
       if(audio)return json({text:data.text})
-      if(key==='anthropicKey')return json({content:data.content?.map(c=>({type:c.type,text:c.text}))})
-      return json({choices:data.choices?.map(c=>({message:{content:c.message?.content}}))})
+      if(key==='anthropicKey')return json({content:data.content?.map(c=>({type:c.type,text:c.text})),stop_reason:data.stop_reason})
+      return json({choices:data.choices?.map(c=>({message:{content:c.message?.content},finish_reason:c.finish_reason}))})
     } finally {this.jobs.delete(job)}
   }
   async live(req,url,id){
