@@ -12,13 +12,16 @@ struct PersonalFlowWidgetsBundle: WidgetBundle {
     }
 }
 
+/// The Dynamic Island and this Live Activity are always dark.
+private let accent = FlowTheme.accent.color(for: .dark)
+
 struct FlowLiveActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlowActivityAttributes.self) { context in
             HStack(spacing: 12) {
                 Image(systemName: context.state.phase == "recording" ? "waveform" : "mic.fill")
                     .font(.title2)
-                    .foregroundStyle(context.state.phase == "recording" ? .red : .cyan)
+                    .foregroundStyle(context.state.phase == "recording" ? .red : accent)
                     .symbolEffect(.pulse, isActive: context.state.phase == "recording")
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -56,7 +59,7 @@ struct FlowLiveActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         Image(systemName: context.state.phase == "recording" ? "waveform" : "mic.fill")
-                            .foregroundStyle(context.state.phase == "recording" ? .red : .cyan)
+                            .foregroundStyle(context.state.phase == "recording" ? .red : accent)
                         Text(context.state.statusText)
                             .font(.subheadline.weight(.semibold))
                     }
@@ -84,7 +87,7 @@ struct FlowLiveActivityWidget: Widget {
                 }
             } compactLeading: {
                 Image(systemName: context.state.phase == "recording" ? "waveform" : "mic.fill")
-                    .foregroundStyle(context.state.phase == "recording" ? .red : .cyan)
+                    .foregroundStyle(context.state.phase == "recording" ? .red : accent)
             } compactTrailing: {
                 if context.state.phase == "recording" {
                     RecordingTimer(context: context)
@@ -93,11 +96,11 @@ struct FlowLiveActivityWidget: Widget {
                 } else {
                     Text("Flow")
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(accent)
                 }
             } minimal: {
                 Image(systemName: "waveform")
-                    .foregroundStyle(context.state.phase == "recording" ? .red : .cyan)
+                    .foregroundStyle(context.state.phase == "recording" ? .red : accent)
             }
         }
     }

@@ -205,9 +205,9 @@ public enum KeychainVaultError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .encodingFailed: return "Could not encode provisioning payload."
-        case .invalidQRPayload: return "Invalid Personal Flow QR code."
-        case .osStatus(let status): return "Keychain operation failed (status \(status))."
+        case .encodingFailed: return "The setup code could not be made."
+        case .invalidQRPayload: return "This is not a Personal Flow setup code."
+        case .osStatus(let status): return "Your keys could not be saved (\(status)). Reopen Personal Flow and try again."
         case .readFailed: return "Your saved keys can't be read right now, so nothing was changed. Reopen Personal Flow and try again."
         }
     }

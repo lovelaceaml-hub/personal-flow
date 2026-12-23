@@ -114,7 +114,7 @@ private struct FlowPillView: View {
                 case .commandRecording(let appLabel, let selectionPreview, let elapsed, let maxSec, let trouble):
                     Image(systemName: "wand.and.stars")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.cyan)
+                        .foregroundStyle(FlowTheme.accent.color(for: .dark))
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
@@ -129,7 +129,7 @@ private struct FlowPillView: View {
                     }
                     .frame(maxWidth: 160, alignment: .leading)
 
-                    WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: .cyan)
+                    WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: FlowTheme.accent.color(for: .dark))
 
                     Text(formatTime(elapsed, maxSeconds: maxSec))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -145,7 +145,7 @@ private struct FlowPillView: View {
                         } label: {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 13))
-                                .foregroundStyle(.cyan)
+                                .foregroundStyle(FlowTheme.accent.color(for: .dark))
                                 .padding(5)
                                 .background(.white.opacity(0.12), in: Circle())
                         }

@@ -54,9 +54,10 @@ struct NoteEditor: View {
 }
 
 extension View {
-    /// Cancel for an editor sheet. It asks before dropping changes, and swiping down cannot drop them.
-    func editorCancel(unsaved: Bool, busy: Bool = false) -> some View {
-        modifier(EditorCancel(unsaved: unsaved, busy: busy))
+    /// Cancel for an editor page, in place of Back. It asks before dropping changes. The tab bar is hidden
+    /// because tapping the current tab would leave the page without asking.
+    func editorCancel(unsaved: Bool) -> some View {
+        modifier(EditorCancel(unsaved: unsaved))
     }
 }
 
@@ -64,11 +65,11 @@ private struct EditorCancel: ViewModifier {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDiscard = false
     let unsaved: Bool
-    let busy: Bool
 
     func body(content: Content) -> some View {
         content
-            .interactiveDismissDisabled(unsaved || busy)
+            .navigationBarBackButtonHidden()
+            .toolbarVisibility(.hidden, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {

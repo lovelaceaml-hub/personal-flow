@@ -70,6 +70,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     private var audioPlayer: AVAudioPlayer?
 
     var iphoneProfileExpiresAt: Date?
+    /// What the last renewal did, in a sentence. The script's own words are in `resignOutput`.
+    var resignResult: String?
     var resignOutput: String = ""
     var isResigning = false
 
@@ -177,7 +179,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         try? p.run()
         p.waitUntilExit()
         fnEmojiPopupActive = false
-        statusBanner = "Globe key set to Do Nothing so Fn dictation won't open Emoji."
+        statusBanner = "Tapping Globe no longer opens Emoji & Symbols."
     }
 
     /// Applies one change to the keys as stored now, never to a copy that may have failed to load.
@@ -188,7 +190,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             if let message { statusBanner = message }
             return true
         } catch {
-            statusBanner = "Couldn’t save to Keychain. Your stored keys were not changed."
+            statusBanner = "Your keys could not be saved. Nothing was changed."
             return false
         }
     }
@@ -237,7 +239,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
 
     func createSecretGistIfNeeded() async {
         guard !config.githubToken.isEmpty else {
-            syncError = "GitHub token is required to create a Secret Gist."
+            syncError = "Add a GitHub token first."
             return
         }
         isSyncing = true
@@ -259,7 +261,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
                 initialSnapshot: snap,
                 keyBase64: key
             )
-            updateConfig(saved: "Secret Gist created and encrypted.") {
+            updateConfig(saved: "Private gist created. Sync is on.") {
                 $0.gistAESKeyBase64 = key
                 $0.gistID = gistID
             }
@@ -498,7 +500,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             audioPlayer = player
             playingHistoryID = item.id
         } catch {
-            statusBanner = "Audio playback failed: \(error.localizedDescription)"
+            statusBanner = "This recording couldn’t be played."
         }
     }
 
@@ -523,17 +525,19 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     func triggerIPhoneResign() async {
         guard !isResigning else { return }
         isResigning = true
-        resignOutput = "Checking connected iPhone via Xcode / devicectl…"
+        resignResult = "Looking for your iPhone…"
+        resignOutput = ""
         defer { isResigning = false }
 
         let script = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Projects/personal-flow/scripts/resign-iphone.sh").path
         guard FileManager.default.isExecutableFile(atPath: script) else {
-            resignOutput = "Re-sign script not found at \(script)."
+            resignResult = "The renewal script is missing on this Mac."
+            resignOutput = script
             return
         }
 
-        let output: String = await Task.detached(priority: .userInitiated) {
+        let (renewed, output): (Bool, String) = await Task.detached(priority: .userInitiated) {
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: "/bin/bash")
             proc.arguments = [script, "--force"]
@@ -545,13 +549,14 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 proc.waitUntilExit()
                 let lastLines = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).suffix(5)
-                return (["Refresh exited with status \(proc.terminationStatus)."] + lastLines.map(String.init))
-                    .joined(separator: "\n")
+                return (proc.terminationStatus == 0, lastLines.joined(separator: "\n"))
             } catch {
-                return "Failed to launch resign script: \(error.localizedDescription)"
+                return (false, error.localizedDescription)
             }
         }.value
 
+        resignResult = renewed
+            ? "Your iPhone app was renewed." : "The iPhone app was not renewed. Open Details for the reason."
         resignOutput = output
         loadIPhoneSigningStatus()
     }

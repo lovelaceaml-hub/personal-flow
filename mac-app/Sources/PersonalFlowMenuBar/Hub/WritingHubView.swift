@@ -81,7 +81,7 @@ struct WritingHubView: View {
                         HStack {
                             Spacer()
                             Button("Save Writing Settings", action: saveProfile)
-                                .buttonStyle(.borderedProminent)
+                                .flowProminent()
                         }
                     }
                     .padding(8)
@@ -131,7 +131,7 @@ struct WritingHubView: View {
                 } label: {
                     Text("Transforms").font(.headline)
                 }
-                if let error { Text(error).foregroundStyle(.red) }
+                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
             }
             .padding(24)
             .frame(maxWidth: 780, alignment: .leading)
@@ -161,7 +161,7 @@ struct WritingHubView: View {
                         next.isExpanding = expanding
                         if model.saveTransform(next) { editing = nil }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .flowProminent()
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
@@ -217,7 +217,7 @@ struct MeetingConnectionsView: View {
     var body: some View {
         VStack(alignment: .leading) {
             IntegrationSettingsView(meetings: meetings, profileID: MeetingArchive.defaultProfileID)
-            if let error { Text(error).foregroundStyle(.red) }
+            if let error { Text(error).foregroundStyle(FlowTheme.failure) }
         }
         .task {
             guard let archive else { return }

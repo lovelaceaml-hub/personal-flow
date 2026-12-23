@@ -13,9 +13,12 @@ pf_scratch() {
 }
 
 # Usage: pf_swift <package-dir-name> build|test [args...] (run from the package directory)
+# Tests run one at a time. Side by side, heavy ones hold the threads that live stream tests need to
+# meet their deadlines, and those fail on a machine with few cores.
 pf_swift() {
   local name="$1"; shift
   local scratch
+  if [ "$1" = test ]; then shift; set -- test --no-parallel "$@"; fi
   scratch="$(pf_scratch "$name")"
   mkdir -p "$scratch"
   if [ -n "${PF_SWIFT_JOBS:-}" ]; then

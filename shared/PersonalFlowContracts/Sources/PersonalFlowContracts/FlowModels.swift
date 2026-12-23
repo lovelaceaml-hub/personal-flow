@@ -161,10 +161,10 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
             .prefix(20))
     }
 
-    /// The code of a Mac dictation that was cancelled with its recording kept.
+    /// The code of a dictation or note that was cancelled with its recording kept.
     static let cancelledCode = "cancelled"
 
-    /// Saved audio can be transcribed again after any failure, or after Esc on the Mac. A dictation
+    /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A dictation
     /// cancelled in the keyboard has no error code and is never offered.
     public var canRetry: Bool {
         guard deletedAt == nil, audioRelPath != nil else { return false }

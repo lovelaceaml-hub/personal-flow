@@ -51,7 +51,7 @@ private struct MacMeetingCapturePanel: View {
                     .font(.headline)
                 Text(String(format: "%02d:%02d", Int(capture.elapsed) / 60, Int(capture.elapsed) % 60))
                     .font(.title.monospacedDigit())
-                ProgressView(value: Double(capture.level)).tint(.teal)
+                ProgressView(value: Double(capture.level))
                     .accessibilityLabel("Microphone level")
                 HStack {
                     Button(capture.isPaused ? "Resume" : "Pause") {
@@ -66,7 +66,7 @@ private struct MacMeetingCapturePanel: View {
                             // When some audio still needs a retry, stay open and say so.
                             if capture.recoverableRecords.isEmpty { dismiss() }
                         }
-                    }.buttonStyle(.borderedProminent).tint(.teal)
+                    }.flowProminent()
                 }
                 Button("Discard recording", role: .destructive) { confirmDiscard = true }
             } else {
@@ -77,7 +77,7 @@ private struct MacMeetingCapturePanel: View {
                 }
             }
             Text(capture.status).font(.caption).foregroundStyle(.secondary)
-            if let error { Text(error).foregroundStyle(.red).font(.callout) }
+            if let error { Text(error).foregroundStyle(FlowTheme.failure).font(.callout) }
             if busy { ProgressView() }
         }
         .padding(24)
@@ -119,7 +119,7 @@ private struct MacMeetingCapturePanel: View {
                     try await capture.start(title: title.trimmingCharacters(in: .whitespacesAndNewlines), consent: consent, systemAudio: systemAudio)
                 }
             }
-            .buttonStyle(.borderedProminent).tint(.teal)
+            .flowProminent()
             .disabled(!consent || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }

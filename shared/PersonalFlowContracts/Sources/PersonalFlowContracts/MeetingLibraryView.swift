@@ -1,7 +1,5 @@
 import SwiftUI
 
-private let meetingTeal = Color(red: 0.04, green: 0.48, blue: 0.45)
-
 private func meetingTime(_ seconds: TimeInterval) -> String {
     let value = max(0, Int(seconds.isFinite ? seconds : 0))
     return String(format: "%02d:%02d", value / 60, value % 60)
@@ -57,7 +55,7 @@ public struct MeetingLibraryView: View {
                 .textFieldStyle(.roundedBorder)
                 .accessibilityLabel("Search meetings or ask a question")
             if let error {
-                Text(error).font(.callout).foregroundStyle(.red)
+                Text(error).font(.callout).foregroundStyle(FlowTheme.failure)
                 Button("Try again") { Task { await reload() } }
             }
             if !loaded {
@@ -75,7 +73,7 @@ public struct MeetingLibraryView: View {
                                     selected = record
                                 } label: {
                                     HStack {
-                                        Image(systemName: "waveform").foregroundStyle(meetingTeal)
+                                        Image(systemName: "waveform").foregroundStyle(.tint)
                                         VStack(alignment: .leading, spacing: 4) {
                                             Text(record.title).font(.headline)
                                             Text(record.startedAt, style: .date).font(.caption).foregroundStyle(.secondary)
@@ -126,7 +124,7 @@ public struct MeetingLibraryView: View {
                                 selected = records.first { $0.id == hit.meetingID }
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("\(hit.title) · \(meetingTime(hit.segment.start))").font(.caption.bold()).foregroundStyle(meetingTeal)
+                                    Text("\(hit.title) · \(meetingTime(hit.segment.start))").font(.caption.bold()).foregroundStyle(.tint)
                                     Text(hit.segment.text).foregroundStyle(.primary)
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6)
                             }.buttonStyle(.plain)
@@ -180,7 +178,7 @@ public struct MeetingLibraryView: View {
 
     private var recordButton: some View {
         Button(action: onStart) { Label("Record meeting", systemImage: "mic.fill") }
-            .buttonStyle(.borderedProminent).tint(meetingTeal)
+            .flowProminent()
     }
 
     @MainActor private func reload() async {
@@ -251,7 +249,7 @@ public struct MeetingDetailView: View {
                             ForEach(record.segments) { segment in
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text([meetingTime(segment.start), segment.speaker].compactMap { $0 }.joined(separator: " · "))
-                                        .font(.caption.bold()).foregroundStyle(meetingTeal)
+                                        .font(.caption.bold()).foregroundStyle(.tint)
                                     Text(segment.text).textSelection(.enabled)
                                 }.id(segment.id)
                             }
@@ -262,7 +260,7 @@ public struct MeetingDetailView: View {
                     if let sourceID { proxy.scrollTo(sourceID, anchor: .top) }
                 }
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            if let error { Text(error).font(.callout).foregroundStyle(FlowTheme.failure) }
             Divider()
             Button("Delete meeting", role: .destructive) { confirmDelete = true }
         }
@@ -307,7 +305,7 @@ public struct MeetingDetailView: View {
 
     private func sourceButton(_ segment: MeetingSegment, action: @escaping () -> Void) -> some View {
         Button("Source · \(meetingTime(segment.start))", action: action)
-            .font(.caption).tint(meetingTeal)
+            .font(.caption)
     }
 
     private func insightSection(_ title: String, kind: MeetingInsight.Kind, proxy: ScrollViewProxy) -> some View {

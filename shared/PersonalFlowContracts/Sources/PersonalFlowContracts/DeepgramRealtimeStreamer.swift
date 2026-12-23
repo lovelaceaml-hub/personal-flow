@@ -64,7 +64,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     func start() async {
         guard !isClosed, !finishRequested, connection == nil else { return }
         guard !apiKey.isEmpty else {
-            terminalError = CloudError(code: "unauthorized", message: "Deepgram API key is empty.", retryable: false)
+            terminalError = CloudError(code: "unauthorized", message: "Add your Deepgram key in Settings.", retryable: false)
             return
         }
 
@@ -88,7 +88,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         components.queryItems = items
 
         guard let url = components.url else {
-            terminalError = CloudError(code: "bad_request", message: "Invalid Deepgram WebSocket URL.", retryable: false)
+            terminalError = CloudError(code: "bad_request", message: "Live transcription could not start.", retryable: false)
             return
         }
 
@@ -119,7 +119,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         guard let conn = connection else {
             closeInternal()
-            throw CloudError(code: "stream_unavailable", message: "Deepgram streaming session did not start.", retryable: true)
+            throw CloudError(code: "stream_unavailable", message: "Live transcription did not start.", retryable: true)
         }
 
         while !ingestDone && terminalError == nil && !isClosed && !Task.isCancelled && Date() < deadline {
@@ -174,7 +174,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             throw Self.incomplete("Deepgram did not confirm the final transcript in time.")
         }
         if text.isEmpty {
-            throw CloudError(code: "no_speech", message: "No speech detected in Deepgram stream.", retryable: false)
+            throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
         }
 
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
@@ -202,7 +202,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                 if !isClosed && terminalError == nil {
                     terminalError = finishRequested
                         ? Self.incomplete("Deepgram audio send failed during finish: \(error.localizedDescription)")
-                        : CloudError(code: "network_unreachable", message: "Deepgram audio send failed: \(error.localizedDescription)", retryable: true)
+                        : CloudError(code: "network_unreachable", message: "The connection to Deepgram dropped.", retryable: true)
                 }
                 // Stop buffering now. Later enqueues are rejected instead of growing memory with no consumer.
                 chunkContinuation.finish()
@@ -227,7 +227,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                 if !isClosed && !serverFinished && terminalError == nil {
                     terminalError = finishRequested
                         ? Self.incomplete("Deepgram WebSocket closed before the final transcript: \(error.localizedDescription)")
-                        : CloudError(code: "network_unreachable", message: "Deepgram WebSocket disconnected: \(error.localizedDescription)", retryable: true)
+                        : CloudError(code: "network_unreachable", message: "The connection to Deepgram dropped.", retryable: true)
                 }
                 // A dead socket means no audio will be consumed, so stop buffering as well.
                 chunkContinuation.finish()

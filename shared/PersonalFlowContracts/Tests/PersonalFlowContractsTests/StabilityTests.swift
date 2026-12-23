@@ -205,7 +205,7 @@ struct StabilityTests {
                 #expect(item.state == .cancelled)
                 #expect(item.canRetry)
                 #expect(!item.needsRetry, "He cancelled it, so it is not listed as a failure.")
-                #expect(item.errorMessage == FlowDatabase.cancelledMessage)
+                #expect(item.errorMessage?.contains("The Mac keeps the recording") == true)
                 let name = try #require(item.audioRelPath)
                 #expect(FileManager.default.fileExists(atPath: db.recordingsDirectory.appendingPathComponent(name).path))
             }
@@ -357,6 +357,10 @@ struct StabilityTests {
         let codes = [402, 408, 413, 429, 503].map { mapHTTPError(status: $0, data: Data(), provider: "X") }
         #expect(codes.map(\.code) == ["billing", "provider_unavailable", "too_large", "rate_limited", "provider_unavailable"])
         #expect(codes.map(\.retryable) == [false, true, false, true, true])
+        // Cleanup and transforms fail with these words too, and send no recording.
+        for status in [400, 401, 402, 408, 413, 422, 429, 500] {
+            #expect(!mapHTTPError(status: status, data: Data(), provider: "X").message.contains("recording"))
+        }
     }
 
     // MARK: Cleanup never holds words back

@@ -1,0 +1,70 @@
+import Foundation
+import PersonalFlowContracts
+import Testing
+@testable import AppCore
+
+@Suite("Recording bar")
+struct RecordingBarTests {
+    private func state(recording: Bool = false, transcribing: Bool = false, problem: String? = nil,
+                       notice: String? = nil) -> RecordingBarState {
+        RecordingBarState(isRecording: recording, isTranscribing: transcribing, seconds: 14, problem: problem, notice: notice)
+    }
+
+    @Test func showsTheMostUrgentThing() {
+        #expect(state() == .hidden)
+        #expect(state(notice: "n") == .notice("n"))
+        #expect(state(problem: "p", notice: "n") == .problem("p"))
+        #expect(state(transcribing: true, problem: "p") == .transcribing)
+        // Cancel and Done must never be hidden by an older message.
+        #expect(state(recording: true, problem: "p", notice: "n") == .recording(seconds: 14))
+    }
+
+    @Test func retryBelongsToTheRecordingThatFailed() {
+        var failed = HistoryItem(id: "a", source: .iPhoneNote, state: .failedRetryable, audioRelPath: "a.wav")
+        let other = HistoryItem(id: "b", source: .iPhoneNote, state: .failedRetryable, audioRelPath: "b.wav")
+        var messages = RecordingMessages()
+        #expect(messages.retryID(in: [other, failed]) == nil)
+        messages.showProblem("Could not reach the service.", recordingID: "a")
+        #expect(messages.retryID(in: [other, failed]) == "a")
+        failed.state = .delivered
+        #expect(messages.retryID(in: [other, failed]) == nil)
+        messages.showProblem("Allow the microphone")
+        #expect(messages.retryID(in: [other]) == nil)
+    }
+
+    @Test func aLateRetryLeavesANewerMessageAlone() {
+        // Both notes failed for the same reason, so the words alone cannot tell them apart.
+        let offline = "Could not reach the service."
+        for reason in [nil, "Still offline."] {
+            var messages = RecordingMessages()
+            messages.showProblem(offline, recordingID: "old")
+            messages.clear() // A new note starts while the old one is tried again.
+            messages.showProblem(offline, recordingID: "new")
+            messages.showNotice("Cancelled. Kept in History.", recordingID: "newest")
+            let before = messages
+            messages.retried("old", stillFailing: reason)
+            #expect(messages == before)
+
+            messages.retried("new", stillFailing: reason)
+            #expect(messages.problem?.text == reason)
+            #expect(messages.notice == before.notice)
+        }
+    }
+
+    @Test func closingAProblemShowsTheNoticeBehindIt() {
+        var messages = RecordingMessages()
+        messages.showNotice("Cancelled. Kept in History.", recordingID: "new")
+        messages.showProblem("Could not reach the service.", recordingID: "old")
+        messages.dismiss()
+        #expect(messages.problem == nil)
+        #expect(messages.notice?.recordingID == "new")
+        messages.dismiss()
+        #expect(messages == RecordingMessages())
+    }
+
+    @Test func timerCountsMinutes() {
+        #expect(RecordingBarState.timer(0) == "0:00")
+        #expect(RecordingBarState.timer(74.9) == "1:14")
+        #expect(RecordingBarState.timer(1200) == "20:00")
+    }
+}

@@ -106,7 +106,7 @@ private final class PhoneMeetingCapture: ObservableObject {
     func start(title: String) async throws {
         guard state == .idle else { throw CocoaError(.userCancelled) }
         guard await DictationRecorder.requestMicrophone() else {
-            throw NSError(domain: "MeetingCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: "Microphone permission is required."])
+            throw NSError(domain: "MeetingCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: "Personal Flow can’t use the microphone. Allow it in iPhone Settings."])
         }
         let meeting = try MeetingRecording(title: title, root: root)
         current = meeting
@@ -242,10 +242,10 @@ public struct MeetingCapturePanel: View {
                     let recording = capture.state == .recording
                     Section("Capture") {
                         Label(recording ? "Recording" : "Paused", systemImage: recording ? "record.circle" : "pause.circle")
-                            .foregroundStyle(capture.state == .interrupted ? .orange : .primary)
+                            .foregroundStyle(capture.state == .interrupted ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.primary))
                         Text(String(format: "%02d:%02d", Int(capture.elapsed) / 60, Int(capture.elapsed) % 60))
                             .font(.title.monospacedDigit())
-                        ProgressView(value: Double(capture.level)).tint(.teal).accessibilityLabel("Microphone level")
+                        ProgressView(value: Double(capture.level)).accessibilityLabel("Microphone level")
                         Button(recording ? "Pause" : "Resume") {
                             do {
                                 if recording { capture.pause() } else { try capture.resume() }
@@ -284,8 +284,8 @@ public struct MeetingCapturePanel: View {
                         }
                     }
                 }
-                if !capture.status.isEmpty { Text(capture.status).foregroundStyle(capture.state == .interrupted ? .orange : .secondary) }
-                if let error { Text(error).foregroundStyle(.red) }
+                if !capture.status.isEmpty { Text(capture.status).foregroundStyle(capture.state == .interrupted ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary)) }
+                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
                 if working { ProgressView() }
             }
             .disabled(working)

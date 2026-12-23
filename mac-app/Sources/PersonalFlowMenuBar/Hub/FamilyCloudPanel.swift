@@ -119,7 +119,7 @@ struct FamilyCloudPanel: View {
                 if connected {
                     HStack {
                         Button("Show family code") { perform("invite") }
-                            .buttonStyle(.borderedProminent)
+                            .flowProminent()
                         Button("Refresh") { perform("status") }
                         Button("Revoke",role:.destructive) { confirm = true }
                     }

@@ -25,7 +25,7 @@ struct PhoneHistoryPresentationTests {
 
     @Test func failuresShowTheirReason() {
         var item = HistoryItem(source: .iPhoneNote, state: .failedRetryable, audioRelPath: "a.wav")
-        #expect(PhoneHistoryPresentation.problem(item) == "Needs recovery")
+        #expect(PhoneHistoryPresentation.problem(item) == "Not transcribed yet")
         item.errorCode = "unauthorized"
         item.errorMessage = "OpenAI rejected the API key"
         #expect(PhoneHistoryPresentation.problem(item) == "OpenAI rejected the API key")
@@ -37,6 +37,17 @@ struct PhoneHistoryPresentationTests {
         #expect(PhoneHistoryPresentation.problem(item) == nil, "Cancelled on purpose")
         item.state = .delivered
         #expect(PhoneHistoryPresentation.problem(item) == nil)
+    }
+
+    @Test func aDictationCancelledOnTheMacIsNotAProblem() {
+        var item = HistoryItem(source: .macDictation, state: .cancelled, audioRelPath: "a.wav")
+        item.errorCode = "cancelled"
+        item.errorMessage = "Cancelled"
+        #expect(PhoneHistoryPresentation.problem(item) == "Cancelled")
+        #expect(item.canRetry)
+        #expect(!PhoneHistoryPresentation.needsAttention(item))
+        item.errorCode = "unauthorized"
+        #expect(PhoneHistoryPresentation.needsAttention(item))
     }
 
     @Test func noteDraftTracksChangesAndNamesUntitledNotes() {

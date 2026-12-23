@@ -299,7 +299,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         }
 
         guard !oai.isEmpty else {
-            throw CloudError(code: "unauthorized", message: "No Anthropic, Groq, or OpenAI API key configured.", retryable: false)
+            throw CloudError(code: "unauthorized", message: "Add an Anthropic, Groq or OpenAI key in Settings to clean up text.", retryable: false)
         }
         return try await callOpenAIWithFallback(
             system: system,
@@ -402,7 +402,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         } catch {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
-            throw CloudError(code: "network_unreachable", message: "Anthropic unreachable: \(error.localizedDescription)", retryable: true)
+            throw CloudError(code: "network_unreachable", message: "Could not reach Anthropic.", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
         guard (200..<300).contains(resp.statusCode) else {
@@ -415,7 +415,7 @@ final class AnthropicPolisher: @unchecked Sendable {
             let stop_reason: String?
         }
         guard let decoded = try? JSONDecoder().decode(Resp.self, from: resp.data) else {
-            throw CloudError(code: "invalid_response", message: "Unexpected Anthropic response.", retryable: true, httpStatus: resp.statusCode)
+            throw CloudError(code: "invalid_response", message: "Anthropic sent an answer that could not be read.", retryable: true, httpStatus: resp.statusCode)
         }
         let combined = decoded.content.compactMap(\.text).joined()
         return PolishOutput(
@@ -480,7 +480,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         } catch {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
-            throw CloudError(code: "network_unreachable", message: "\(provider) polish unreachable: \(error.localizedDescription)", retryable: true)
+            throw CloudError(code: "network_unreachable", message: "Could not reach \(provider).", retryable: true)
         }
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
         guard (200..<300).contains(resp.statusCode) else {
@@ -497,7 +497,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         }
         guard let decoded = try? JSONDecoder().decode(Resp.self, from: resp.data),
               let first = decoded.choices.first else {
-            throw CloudError(code: "invalid_response", message: "Unexpected OpenAI polish response.", retryable: true, httpStatus: resp.statusCode)
+            throw CloudError(code: "invalid_response", message: "\(provider) sent an answer that could not be read.", retryable: true, httpStatus: resp.statusCode)
         }
         return PolishOutput(
             text: first.message.content ?? "",

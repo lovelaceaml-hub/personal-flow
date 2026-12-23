@@ -489,11 +489,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 switch await self.paster.backtrackWithRaw(rawText: rawText, requestID: requestID) {
                 case .undoAndPasteRaw:
-                    self.pill.showToast("Switched to the raw words", duration: 1.6)
+                    self.pill.showToast("Switched to your original words", duration: 1.6)
                 case .copyRawOnly:
-                    self.pill.showToast("Raw words copied. Press ⌘V to paste.")
+                    self.pill.showToast("Original words copied. Press ⌘V to paste.")
                 case nil:
-                    self.pill.showNotice("Undone. The clipboard changed, so the raw words were not pasted.")
+                    self.pill.showNotice("Undone. The clipboard changed, so your original words were not pasted.")
                 }
             }
 
@@ -1207,14 +1207,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         transformItem.isEnabled = !meetingCapture.holdsMicrophone && !machine.isBusy && !commandMachine.isBusy && transformSession == nil
         menu.addItem(transformItem)
 
-        let pauseTitle = hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys (Wispr Side-by-Side)"
+        let pauseTitle = hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys"
         let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(togglePauseHotkeys), keyEquivalent: "")
         pauseItem.target = self
         menu.addItem(pauseItem)
 
         // Active Tone submenu
         let toneMenu = NSMenu()
-        let autoItem = NSMenuItem(title: "Smart Auto (Per-App)", action: #selector(selectToneOverride(_:)), keyEquivalent: "")
+        let autoItem = NSMenuItem(title: "Auto (by app)", action: #selector(selectToneOverride(_:)), keyEquivalent: "")
         autoItem.target = self
         autoItem.representedObject = ""
         autoItem.state = (manualToneOverrideID == nil) ? .on : .off
@@ -1227,7 +1227,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             tItem.state = (manualToneOverrideID == tone.id) ? .on : .off
             toneMenu.addItem(tItem)
         }
-        let toneRoot = NSMenuItem(title: "Active Tone", action: nil, keyEquivalent: "")
+        let toneRoot = NSMenuItem(title: "Tone", action: nil, keyEquivalent: "")
         toneRoot.isEnabled = true
         toneRoot.submenu = toneMenu
         menu.addItem(toneRoot)
@@ -1239,7 +1239,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(soundItem)
 
         hubModel.lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
-        let syncItem = NSMenuItem(title: "Sync Now (\(hubModel.lastSyncAt))", action: #selector(syncNowMenu), keyEquivalent: "")
+        let syncItem = NSMenuItem(title: "Sync Now (\(FlowWords.syncAge(hubModel.lastSyncAt).lowercased()))", action: #selector(syncNowMenu), keyEquivalent: "")
         syncItem.target = self
         syncItem.isEnabled = hubModel.config.hasSyncConfig && !hubModel.isSyncing
         menu.addItem(syncItem)
@@ -1247,7 +1247,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         if case .error(let code) = machine.menuStatus {
-            let errItem = NSMenuItem(title: "Last error: \(code.rawValue)", action: nil, keyEquivalent: "")
+            let errItem = NSMenuItem(title: code.sentence, action: nil, keyEquivalent: "")
             errItem.isEnabled = false
             menu.addItem(errItem)
             if machine.retryableRequestID != nil {
@@ -1259,7 +1259,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         if let missing = machine.permissions.missing {
-            let permTitle = missing == .microphone ? "Grant Microphone Access…" : "Grant Accessibility Access…"
+            let permTitle = missing == .microphone ? "Allow Microphone Access…" : "Allow Accessibility Access…"
             let permItem = NSMenuItem(title: permTitle, action: #selector(openPermissionSettings), keyEquivalent: "")
             permItem.target = self
             menu.addItem(permItem)

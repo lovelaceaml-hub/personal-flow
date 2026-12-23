@@ -1,4 +1,5 @@
 import Foundation
+import PersonalFlowContracts
 
 /// Monotonic seconds, as produced by `ProcessInfo.processInfo.systemUptime`.
 ///
@@ -126,7 +127,7 @@ public struct DictationTiming: Sendable, Equatable {
     public static let shortcutWindow: TimeInterval = 1
     /// Esc is pressed for many other reasons. From this length on, a cancelled recording is kept in
     /// History instead of deleted.
-    public static let keepOnCancel: TimeInterval = 3
+    public static let keepOnCancel = DictationCoordinator.keepOnCancel
 
     public init(holdThreshold: TimeInterval = 0.22, tapWindow: TimeInterval = 0.36, maxRecordingSeconds: TimeInterval = 1200) {
         self.holdThreshold = holdThreshold

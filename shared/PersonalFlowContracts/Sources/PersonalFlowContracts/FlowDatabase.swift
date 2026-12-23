@@ -594,18 +594,24 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Why processing ended early with the recording kept.
-    enum StopReason: Sendable {
+    enum StopReason: Equatable, Sendable {
         /// A timeout, or the app closed. It is a failure, and may be tried again without asking.
         case interrupted
-        /// The person pressed Esc. It waits in History and is never sent unasked.
-        case cancelled
+        /// The person cancelled it. It waits in History and is never sent unasked.
+        case cancelled(onMac: Bool)
 
         var state: FlowRequestState { self == .interrupted ? .failedRetryable : .cancelled }
         var code: String { self == .interrupted ? "interrupted" : HistoryItem.cancelledCode }
-        var message: String { self == .interrupted ? FlowDatabase.interruptedMessage : FlowDatabase.cancelledMessage }
+        /// The audio never syncs, so the words name the device that has it. They show on both.
+        var message: String {
+            switch self {
+            case .interrupted: FlowDatabase.interruptedMessage
+            case .cancelled(let onMac):
+                "Cancelled before it finished. The \(onMac ? "Mac" : "iPhone") keeps the recording for 14 days."
+            }
+        }
     }
 
-    static let cancelledMessage = "Cancelled before it finished. The Mac keeps the recording for 14 days."
     static let interruptedMessage = "This dictation was interrupted before it finished. Retry to transcribe the saved audio."
 
     /// Rows and audio files left behind by a capture that never finished become retryable.

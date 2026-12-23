@@ -243,6 +243,7 @@ struct SwipePracticeHistory: Codable, Equatable {
 }
 
 #if os(iOS)
+import PersonalFlowContracts
 import SwiftUI
 
 struct SwipePracticeView: View {
@@ -386,12 +387,12 @@ struct SwipePracticeView: View {
                     }
                 if invalidAttempt {
                     Text("This entry is too long to score. Restart this sentence and try the fixed prompt.")
-                        .font(.footnote).foregroundStyle(.red)
+                        .font(.footnote).foregroundStyle(FlowTheme.failure)
                     Button("Clear entry and retry this sentence") { retryCurrentPrompt() }
                 }
                 if activeRun.currentResult == nil {
                     Button("Score this sentence") { scoreCurrentPrompt() }
-                        .buttonStyle(.borderedProminent)
+                        .flowProminent()
                 } else {
                     Text("Your score is saved for this sentence. You can now make and count corrections if you enabled correction tracking.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -400,10 +401,10 @@ struct SwipePracticeView: View {
                     }
                     if activeRun.summary.expectedWords >= activeRun.summary.size.targetWords {
                         Button("Save run results") { completeRun() }
-                            .buttonStyle(.borderedProminent)
+                            .flowProminent()
                     } else {
                         Button("Score next sentence") { nextPrompt() }
-                            .buttonStyle(.borderedProminent)
+                            .flowProminent()
                     }
                 }
             }
