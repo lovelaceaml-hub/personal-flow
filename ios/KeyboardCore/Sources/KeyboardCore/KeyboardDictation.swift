@@ -35,7 +35,7 @@ public final class KeyboardDictation {
 
     enum Blocker: Equatable, Sendable {
         case fullAccessOff
-        case appGroupUnavailable(String)
+        case appGroupUnavailable
         case notProvisioned
 
         var message: String {
@@ -346,7 +346,7 @@ public final class KeyboardDictation {
         if !hasFullAccess {
             blocker = .fullAccessOff
         } else if !appGroupProbe.isUsable || database == nil {
-            blocker = .appGroupUnavailable(appGroupProbe.detail ?? appGroupProbe.availability.rawValue)
+            blocker = .appGroupUnavailable
         } else if !provisioned {
             blocker = .notProvisioned
         } else {

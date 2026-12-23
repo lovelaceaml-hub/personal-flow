@@ -110,7 +110,7 @@ struct WebMicWorkletTests {
     @Test("page embeds the worklet as a JS string literal that round-trips exactly")
     func pageRoundTrip() throws {
         let page = WebMicScripts.page
-        #expect(!page.contains("__WORKLET__"), "placeholder was not replaced")
+        #expect(!page.contains("__WORKLET__") && !page.contains("__TEST_TONE__"), "placeholder was not replaced")
         let literal = WebMicScripts.jsStringLiteral(WebMicScripts.worklet)
         #expect(page.contains("const WORKLET = " + literal + ";"), "escaped worklet literal is not in the page")
 

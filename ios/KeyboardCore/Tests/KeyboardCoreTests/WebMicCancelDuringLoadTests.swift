@@ -37,7 +37,7 @@ struct WebMicCancelDuringLoadTests {
         }
         #expect(recorder.isRecording == false)
         #expect(FileManager.default.fileExists(atPath: url.path) == false, "cancelled start left a WAV behind")
-        recorder.detach()
+        recorder.cancel()
     }
 }
 #endif

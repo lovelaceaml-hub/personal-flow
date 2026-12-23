@@ -129,15 +129,6 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                                        failedLoads: failedLoads) { loadPage() }
     }
 
-    func detach() {
-        cancel()
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: "mic")
-        webView?.removeFromSuperview()
-        webView = nil
-        pageReady = false
-        resumeReadyWaiters()
-    }
-
     // MARK: Recording
 
     public func start(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {

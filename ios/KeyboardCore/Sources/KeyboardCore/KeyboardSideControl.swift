@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Compact controls for choosing a one-handed keyboard width and alignment.
 /// Place this in a side gutter and pass the selected mode to the keyboard layout.
-public struct KeyboardSideControl: View {
-    public enum Mode: Equatable, Sendable {
+struct KeyboardSideControl: View {
+    enum Mode: Equatable, Sendable {
         case left
         case fullWidth
         case right
@@ -13,12 +13,12 @@ public struct KeyboardSideControl: View {
     private let mode: Mode
     private let onModeChange: (Mode) -> Void
 
-    public init(mode: Mode, onModeChange: @escaping (Mode) -> Void) {
+    init(mode: Mode, onModeChange: @escaping (Mode) -> Void) {
         self.mode = mode
         self.onModeChange = onModeChange
     }
 
-    public var body: some View {
+    var body: some View {
         VStack(spacing: 2) {
             control(for: .left, symbol: "arrow.left.to.line", label: "One-handed keyboard on left")
             control(for: .fullWidth, symbol: "arrow.left.and.right", label: "Full-width keyboard")
