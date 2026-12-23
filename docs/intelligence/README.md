@@ -99,7 +99,7 @@ flowchart LR
 ## Finished
 
 - **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 21 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen
-- **W-3** Stop losing recordings and deletions. Six defects fixed in pull request 31, each with a test that fails without the fix. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app
+- **W-3** Stop losing recordings and deletions. Merged in pull request 31 and installed as Mac 2.5 build 18 and iPhone 3.5 build 34 on December 23, 2026. Each fix has a test. The first Mac sync added 16 iPhone rows and lost, changed or revived none. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app
 - **D-1** A renewal can install an older or unfinished app. Older builds are refused in every mode, and scheduled runs need a clean main checkout
 - **D-2** Renewal failures name the wrong cause or say nothing. Each kind of failure has its own notice. The wording that recognises Apple's errors has not met a real one yet
 - **D-3** Esc deletes a long hands-free recording on the Mac. From 3 seconds on, Esc keeps the recording in History with Retry. CancelAndErrorTests and StabilityTests
