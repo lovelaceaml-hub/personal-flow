@@ -689,13 +689,13 @@ public enum TextPipeline {
         for token in rawTokens where !candidateTokens.contains(token) {
             // A correction may drop a number the speaker took back. Emails and URLs are never relaxed.
             if isNumericToken(token), hasSelfCorrection || takenBack.contains(token) || listMarkers.contains(token)
-                || candidateSpelled.contains(SpokenNumbers.core(token)) { continue }
+                || candidateSpelled.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
         // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
         for token in candidateTokens where !rawTokens.contains(token) {
-            if isNumericToken(token), rawSpelled.contains(SpokenNumbers.core(token)) { continue }
+            if isNumericToken(token), rawSpelled.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".

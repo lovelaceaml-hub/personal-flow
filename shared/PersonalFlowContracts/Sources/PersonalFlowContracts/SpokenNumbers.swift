@@ -3,24 +3,35 @@ import Foundation
 /// Compares numbers the way people read them, so "5pm" and "5 PM", or "three thirty" and "3:30", are
 /// one value while "15 mg" and "50 mg" never are. Used only to judge polish; it never edits output.
 enum SpokenNumbers {
+    /// Units that are part of a value. Losing or changing one changes what was said.
+    private static let unitNames: [String: [String]] = [
+        "%": ["percent"],
+        "mg": ["mg", "milligram", "milligrams"], "mcg": ["mcg", "microgram", "micrograms"],
+        "kg": ["kg", "kilogram", "kilograms", "kilo", "kilos"], "g": ["g", "gram", "grams"],
+        "lb": ["lb", "lbs", "pound", "pounds"], "oz": ["oz", "ounce", "ounces"],
+        "ml": ["ml", "milliliter", "milliliters"], "cm": ["cm", "centimeter", "centimeters"],
+        "mm": ["mm", "millimeter", "millimeters"], "km": ["km", "kilometer", "kilometers"],
+        "gb": ["gb", "gigabyte", "gigabytes"], "mb": ["mb", "megabyte", "megabytes"],
+    ]
+    private static let unitByName = Dictionary(uniqueKeysWithValues: unitNames.flatMap { unit, names in names.map { ($0, unit) } })
+
     /// One spelling per value. Applied to both sides before tokens are compared.
     static func normalize(_ text: String) -> String {
         var out = text
+        for (unit, names) in unitNames {
+            out = out.replacingOccurrences(
+                of: #"(?i)(\d)[ \t-]*(?:"# + names.joined(separator: "|") + #")\b"#, with: "$1" + unit, options: .regularExpression
+            )
+        }
         for (pattern, template) in [
             (#"(?i)(\d)[ \t]*([ap])\.?[ \t]?m\b\.?"#, "$1$2m"),
             (#"(?i)(\d):00([ap]m)\b"#, "$1$2"),
-            (#"(?i)(\d)[ \t]+(mg|mcg|kg|g|lbs?|oz|ml|cm|mm|km|gb|mb)\b"#, "$1$2"),
-            (#"(?i)(\d)[ \t]*percent\b"#, "$1%"),
+            (#"(?i)\b(?:minus|negative)[ \t]+(\d)"#, "-$1"),
             (#"(?i)(?<![$\d.,])(\d[\d,]*(?:\.\d+)?)[ \t]+(?:dollars|bucks)\b"#, "\\$$1"),
         ] {
             out = out.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
         return out
-    }
-
-    /// The bare value: "$45" and "45%" and "5pm" become "45", "45" and "5".
-    static func core(_ token: String) -> String {
-        token.trimmingCharacters(in: CharacterSet(charactersIn: "0123456789.:/-").inverted)
     }
 
     /// Numbers the speaker replaced within a few words: "at 3, sorry, at 4" takes back 3.
@@ -54,33 +65,57 @@ enum SpokenNumbers {
     ].enumerated().map { ($1, ($0 + 2) * 10) })
     private static let scales = ["hundred": 100, "thousand": 1000, "million": 1_000_000]
 
-    /// Every way a run of number words may be written in digits.
+    /// Every way the numbers written as words may be written in digits, in the same form as
+    /// `normalize`. The sign, currency and unit stay attached: "five mg" is "5mg", never "5".
     static func spelled(in text: String) -> Set<String> {
         let words = text.lowercased().split { !$0.isLetter }.map(String.init)
         var found: Set<String> = []
-        var run: [String] = []
-        func finish() {
-            defer { run = [] }
-            while run.last == "and" { run.removeLast() }
-            guard !run.isEmpty else { return }
-            if let value = value(of: run) { found.insert(String(value)) }
+        var index = 0
+        while index < words.count {
+            guard units[words[index]] != nil || tens[words[index]] != nil else { index += 1; continue }
+            let start = index
+            while index < words.count, isNumberWord(words[index]) || ["and", "oh", "point"].contains(words[index]) { index += 1 }
+            var run = Array(words[start..<index])
+            while let last = run.last, !isNumberWord(last) { run.removeLast() }
+
+            var values = [decimal(of: run)].compactMap { $0 }
             // Clock times: "three thirty", "ten oh five".
             if run.count >= 2, let hour = units[run[0]], (1...12).contains(hour) {
                 let rest = Array(run.dropFirst())
                 if rest.count == 2, rest[0] == "oh", let minute = units[rest[1]], minute < 10 {
-                    found.insert("\(hour):0\(minute)")
+                    values.append("\(hour):0\(minute)")
                 } else if let minute = value(of: rest), (10...59).contains(minute) {
-                    found.insert("\(hour):\(minute)")
+                    values.append("\(hour):\(minute)")
+                }
+            }
+
+            let next = index < words.count && start + run.count == index ? words[index] : ""
+            let sign = start > 0 && ["minus", "negative"].contains(words[start - 1]) ? "-" : ""
+            for value in values {
+                if ["dollar", "dollars", "bucks"].contains(next) {
+                    found.insert("$" + value)
+                } else if ["am", "pm"].contains(next) {
+                    found.insert(value + next)
+                } else if ["a", "p"].contains(next), index + 1 < words.count, words[index + 1] == "m" {
+                    found.insert(value + next + "m")
+                } else {
+                    found.insert(sign + value + (unitByName[next] ?? ""))
                 }
             }
         }
-        for word in words {
-            if units[word] != nil || tens[word] != nil { run.append(word) }
-            else if !run.isEmpty, scales[word] != nil || word == "and" || word == "oh" { run.append(word) }
-            else { finish() }
-        }
-        finish()
         return found
+    }
+
+    private static func isNumberWord(_ word: String) -> Bool {
+        units[word] != nil || tens[word] != nil || scales[word] != nil
+    }
+
+    /// "five point two five" is 5.25. Nil when the words are not one number.
+    private static func decimal(of words: [String]) -> String? {
+        guard let point = words.firstIndex(of: "point") else { return value(of: words).map(String.init) }
+        let digits = words[(point + 1)...].map { $0 == "oh" ? 0 : units[$0] ?? 10 }
+        guard let whole = value(of: Array(words[..<point])), digits.allSatisfy({ $0 < 10 }) else { return nil }
+        return "\(whole)." + digits.map(String.init).joined()
     }
 
     /// Nil when the words are not one number, such as "three thirty" or "one two three".
