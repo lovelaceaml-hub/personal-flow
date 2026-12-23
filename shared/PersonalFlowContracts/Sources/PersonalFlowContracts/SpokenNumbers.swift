@@ -39,15 +39,23 @@ enum SpokenNumbers {
         return out
     }
 
-    /// Numbers the speaker replaced within a few words: "at 3, sorry, at 4" takes back 3.
+    /// Numbers the speaker replaced within a few words: "at 3, sorry, at 4" takes back 3. Only small
+    /// linking words may follow the cue, and both numbers need the same unit, so "5 mg with no food
+    /// for 2 days" takes back nothing.
     static func takenBack(in text: String) -> Set<String> {
-        let number = #"(\$?\d[\d.,:/]*\d|\$?\d)(%|[A-Za-z]{1,4}\b)?"#
-        let pattern = #"(?i)"# + number
-            + #"(?=(?:\W+\w+){0,3}?\W+(?:sorry|i mean|actually|or rather|correction|no)\b(?:\W+(?!\d)\w+){0,4}?\W+\$?\d)"#
+        let number = #"(\$?)(\d[\d.,:/]*\d|\d)(%|[A-Za-z]{1,4}\b)?"#
+        let linking = "at|on|for|to|by|in|it|its|it's|is|was|make|that|the|around|about|i|i'm|im|mean|meant|say|like|um|uh|rather"
+        let pattern = "(?i)" + number + #"(?=(?:\W+\w+){0,3}?\W+(?:sorry|i mean|actually|or rather|correction|no)\b(?:\W+(?:"#
+            + linking + #")\b){0,4}?\W+"# + number + ")"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let ns = text as NSString
-        return Set(regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map {
-            ns.substring(with: $0.range).replacingOccurrences(of: ",", with: "").lowercased()
+        func group(_ match: NSTextCheckingResult, _ index: Int) -> String {
+            let range = match.range(at: index)
+            return range.location == NSNotFound ? "" : ns.substring(with: range).lowercased()
+        }
+        return Set(regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).compactMap { match in
+            guard group(match, 1) == group(match, 4), group(match, 3) == group(match, 6) else { return nil }
+            return ns.substring(with: match.range).replacingOccurrences(of: ",", with: "").lowercased()
         })
     }
 
@@ -108,7 +116,15 @@ enum SpokenNumbers {
 
             let next = continues(index) && start + run.count == index ? words[index] : ""
             // "Two thirds" and "five k" are not 2 and 5.
-            guard !partOfLargerNumber.contains(next), let value = decimal(of: run) ?? clockTime(of: run) else { continue }
+            guard !partOfLargerNumber.contains(next) else { continue }
+            guard let value = decimal(of: run) ?? clockTime(of: run) else {
+                // "One two three" and "five five people" are separate numbers.
+                for position in start..<(start + run.count) {
+                    let word = words[position]
+                    if let single = units[word] ?? tens[word] { found.append((ranges[position].location, String(single))) }
+                }
+                continue
+            }
             let sign = continues(start) && ["minus", "negative"].contains(words[start - 1]) ? "-" : ""
             let written: String
             if ["dollar", "dollars", "bucks"].contains(next) {

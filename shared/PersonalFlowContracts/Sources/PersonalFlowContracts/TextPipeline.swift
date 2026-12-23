@@ -678,9 +678,9 @@ public enum TextPipeline {
         let hasSelfCorrection = hasCorrectionCue(rawDeterministic)
         let takenBack = SpokenNumbers.takenBack(in: raw)
         // Digits and number words, in the order they appear, so "three" and "3" are the same value.
-        let rawTokens = locatedTokens(in: raw), outputTokens = locatedTokens(in: output)
+        let rawTokens = locatedTokens(in: raw)
         let rawValues = inOrder(rawTokens + SpokenNumbers.spelled(in: raw))
-        let outputValues = inOrder(outputTokens + SpokenNumbers.spelled(in: output))
+        let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
 
         // Every protected token the speaker said must survive as a whole token (not a substring:
         // "xa@b.com" does not preserve "a@b.com").
@@ -691,7 +691,7 @@ public enum TextPipeline {
         }
         // Nothing protected may be added that the speaker did not say (invented emails, URLs, amounts,
         // numbers). A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for (_, token) in outputTokens where !rawValues.contains(token) {
+        for token in outputValues where !rawValues.contains(token) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".

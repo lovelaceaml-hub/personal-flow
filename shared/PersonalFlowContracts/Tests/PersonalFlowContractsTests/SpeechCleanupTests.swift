@@ -50,6 +50,9 @@ struct SpeechCleanupTests {
         ("it's 5 5 mg tablets", "It's five 5 mg tablets."),
         ("take point five mg", "Take .5 mg."),
         ("set a thirty second timer", "Set a 30-second timer."),
+        ("we have five five people", "We have five people."),
+        ("testing one two three", "Testing one, two, three."),
+        ("send 5 boxes, sorry, I meant 6", "Send 6 boxes."),
         ("first call Bob second email Sue", "1. Call Bob\n2. Email Sue"),
         ("1 um the projector 2 the cables", "1. The projector\n2. The cables"),
         ("1. Buy milk\n2. Call Bob", "- Buy milk\n- Call Bob"),
@@ -81,6 +84,10 @@ struct SpeechCleanupTests {
         ("give five tablets to Al and nine tablets to Bo", "Give 9 tablets to Al and 5 tablets to Bo."),
         ("give 5 tablets to Al and nine tablets to Bo", "Give nine tablets to Al and 5 tablets to Bo."),
         ("give five to Al and nine to Bo", "Give nine to Al and five to Bo."),
+        ("take 5 mg tonight", "Take five mg and fifty mg tonight."),
+        ("take 5mg with no food for 2 days", "Take with no food for 2 days."),
+        ("I have 3 dogs, actually, and 4 cats", "I have dogs and 4 cats."),
+        ("take 5 mg, sorry, for 2 days", "Take for 2 days."),
         ("take point five mg", "Take 5 mg."),
         ("take one half tablet", "Take 1 tablet."),
         ("two thirds of it", "2 of it."),
@@ -145,6 +152,6 @@ struct SpeechCleanupTests {
     @Test func numberWords() {
         #expect(SpokenNumbers.spelled(in: "one hundred and five people at ten oh five").map(\.value) == ["105", "10:05"])
         #expect(SpokenNumbers.spelled(in: "two thousand twenty six").map(\.value) == ["2026"])
-        #expect(SpokenNumbers.spelled(in: "one two three").isEmpty)
+        #expect(SpokenNumbers.spelled(in: "one two three").map(\.value) == ["1", "2", "3"])
     }
 }
