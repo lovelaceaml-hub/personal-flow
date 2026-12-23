@@ -70,9 +70,15 @@ struct DictationParser {
             let position = introduction == nil ? 0 : 1
             if found.indices.contains(position), case .list(let items) = found[position].content, items.count == lines.count,
                position == 0 || found[0].content == .text(introduction ?? "") {
-                var list = found[position]
-                list.isSeparate = blocks[index].isSeparate
-                out.append(list)
+                for (offset, item) in items.enumerated() {
+                    // A new paragraph keeps its blank line. The numbers carry on after it.
+                    let isSeparate = blocks[index + offset].isSeparate
+                    if offset > 0, !isSeparate, case .list(let earlier)? = out.last?.content {
+                        out[out.count - 1].content = .list(earlier + [item])
+                    } else {
+                        out.append(Block(content: .list([item]), isSeparate: isSeparate))
+                    }
+                }
                 out += found[(position + 1)...]
             } else {
                 out += blocks[index..<end]
@@ -100,13 +106,15 @@ struct DictationParser {
         var blocks: [Block] = []
         var gap = 0 // Line breaks waiting before the next block.
         var inList = false
+        /// A new paragraph between two items keeps its blank line.
+        var continuesList: Bool { inList && gap < 2 }
 
         func add(_ content: FormattedDocument.Content) {
             blocks.append(Block(content: content, isSeparate: !blocks.isEmpty && gap > 1))
             gap = 0
         }
         func append(_ item: Item) {
-            if inList, case .list(var items)? = blocks.last?.content {
+            if continuesList, case .list(var items)? = blocks.last?.content {
                 items.append(item)
                 blocks[blocks.count - 1].content = .list(items)
             } else {
@@ -140,7 +148,7 @@ struct DictationParser {
                 write(words)
             case .item(let marker, var level):
                 // Bullets said under "number one" are its sub-items.
-                if inList, marker == .bullet, case .list(let items)? = blocks.last?.content,
+                if continuesList, marker == .bullet, case .list(let items)? = blocks.last?.content,
                    let parent = items.last(where: { $0.level == 0 }), case .number = parent.marker { level = 1 }
                 append(Item(marker: marker, level: level, text: words))
             case .nextItem:
