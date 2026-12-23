@@ -142,6 +142,16 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
         self.deletedAt = deletedAt
     }
 
+    /// The words in this dictation, without repeats, to pick a misheard one from.
+    public var teachableWords: [String] {
+        var seen: Set<String> = []
+        let edges = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
+        return Array("\(rawText) \(deliveredText)".split(whereSeparator: \.isWhitespace)
+            .map { $0.trimmingCharacters(in: edges) }
+            .filter { $0.count >= 2 && seen.insert($0.lowercased()).inserted }
+            .prefix(20))
+    }
+
     /// Saved audio can be transcribed again after any failure. A dictation the person cancelled has
     /// no error code and is never offered.
     public var canRetry: Bool {

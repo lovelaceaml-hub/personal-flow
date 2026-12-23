@@ -1,364 +1,318 @@
 import AVFoundation
 import Foundation
+import PersonalFlowContracts
 import PersonalFlowCore
 
-/// 16 kHz mono PCM16 capture straight to disk, using the AVAudioEngine + AVAudioConverter
-/// loop proven on this Mac in Phase 0A (`spikes/macspike/Sources/FlowSpike/main.swift`).
+/// Records 16 kHz mono PCM16 straight to disk, so a dictation can always be retried.
 ///
-/// Finish the WAV before handing it to transcription so retry can reuse it.
-///
-/// NOT a `@MainActor` type, and the tap closure is explicitly `@Sendable`. Phase 0B bug #1
-/// (docs/HANDOFF.md): Swift silently infers `@MainActor` isolation for a closure written
-/// inside a `@MainActor` class, and an `AVAudioEngine` tap actually runs on Core Audio's
-/// realtime thread — the mismatch traps with `EXC_BREAKPOINT` on real hardware and never
-/// reproduces in a simulator or a unit test.
+/// NOT a `@MainActor` type, and the tap closure is explicitly `@Sendable`. Swift silently infers
+/// `@MainActor` isolation for a closure written inside a `@MainActor` class, but Core Audio calls
+/// the tap on its own thread, and the mismatch crashes on real hardware only.
 final class AudioRecorder: @unchecked Sendable {
 
-    struct Session {
-        let requestID: UUID
+    struct Recording {
         let url: URL
+        let seconds: Double
     }
 
-    private let engine = AVAudioEngine()
+    /// Made fresh for every recording. A reused engine keeps the previous microphone's format, and
+    /// fails or records silence after the input changes between dictations.
+    private var engine = AVAudioEngine()
+    private var configurationObserver: (any NSObjectProtocol)?
     private let lock = NSLock()
 
-    // Everything below is touched from BOTH the realtime tap and the main thread, so every
-    // access goes through `lock`. The critical sections are a few pointer reads.
+    // Touched by both the tap and the main thread, always under `lock`.
     private var file: AVAudioFile?
+    private var url: URL?
+    private var requestID: UUID?
     private var converter: AVAudioConverter?
-    private var session: Session?
-    private var captureError: String?
+    private var startedAt: Timestamp = 0
+    private var frames: AVAudioFramePosition = 0
+    private var unusableSeconds: Double = 0
+    private var writeFailed = false
     private var integrity = CaptureIntegrity()
     private var smoothedLevel: Float = 0
     private var onPCM16Chunk: (@Sendable (Data) -> Void)?
 
-    private var configurationObserver: (any NSObjectProtocol)?
-
-    /// The target format (16 kHz mono PCM16 WAV).
     private static let targetFormat = AVAudioFormat(
         commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true
     )!
 
-    var isRecording: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return session != nil
-    }
-
-    var currentLevel: Float {
-        lock.lock(); defer { lock.unlock() }
-        return smoothedLevel
-    }
+    var isRecording: Bool { lock.withLock { requestID != nil } }
+    var currentLevel: Float { lock.withLock { smoothedLevel } }
 
     var currentRouteName: String {
         AVCaptureDevice.default(for: .audio)?.localizedName ?? "Default Microphone"
     }
 
+    /// Something he should know while still speaking, not after.
+    var trouble: String? {
+        lock.withLock {
+            guard requestID != nil else { return nil }
+            if integrity.isDeviceLost { return "Microphone disconnected" }
+            if writeFailed { return "Cannot save audio. Check free storage." }
+            let waited = ProcessInfo.processInfo.systemUptime - startedAt
+            return frames == 0 && waited > 1.5 ? "No sound from the microphone" : nil
+        }
+    }
+
     // MARK: - Lifecycle
 
     func start(requestID: UUID, url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)? = nil) throws {
-        // ONE recorder, and since Phase 4 two flows that want it (dictation and Command
-        // Mode). `FlowGate` keeps them apart in the shell, but a second `start()` here
-        // would silently replace the first session's file and converter — truncating a
-        // recording in progress while both machines believed they owned it. This is the
-        // backstop that makes that impossible rather than merely unlikely.
-        if isRecording {
+        // Dictation and Voice Edit share this object. `FlowGate` keeps them apart; this makes
+        // overwriting a live recording impossible rather than merely unlikely.
+        guard !isRecording else {
             FlowLog.failure("audio.already_recording", code: .busyTimeout, requestID: requestID)
             throw RecorderError.alreadyRecording
         }
-        // Refuse rather than record silence. AVAudioEngine starts happily without a
-        // microphone grant and hands back an empty file, which would look like a
-        // transcription failure instead of a permission problem.
+        // Without permission the engine starts happily and records nothing.
         guard Permissions.microphoneGranted() else {
             FlowLog.failure("audio.no_permission", code: .microphoneDenied, requestID: requestID)
             throw RecorderError.microphoneDenied
         }
+        engine = AVAudioEngine()
+        guard engine.inputNode.inputFormat(forBus: 0).sampleRate > 0 else { throw RecorderError.noInputDevice }
 
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try? FileManager.default.removeItem(at: url)
-
-        let input = engine.inputNode
-        let native = input.inputFormat(forBus: 0)
-        guard native.sampleRate > 0, native.channelCount > 0 else {
-            throw RecorderError.noInputDevice
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let file = try Self.makeFile(url)
+        lock.withLock {
+            self.file = file
+            self.url = url
+            self.requestID = requestID
+            self.onPCM16Chunk = onPCM16Chunk
+            converter = nil
+            startedAt = ProcessInfo.processInfo.systemUptime
+            frames = 0
+            unusableSeconds = 0
+            writeFailed = false
+            integrity = CaptureIntegrity()
         }
-        guard let converter = AVAudioConverter(from: native, to: Self.targetFormat) else {
-            throw RecorderError.converterUnavailable
-        }
-        let file = try AVAudioFile(
-            forWriting: url, settings: Self.targetFormat.settings,
-            commonFormat: .pcmFormatInt16, interleaved: true
-        )
-
-        lock.lock()
-        self.file = file
-        self.converter = converter
-        self.session = Session(requestID: requestID, url: url)
-        self.captureError = nil
-        self.integrity = CaptureIntegrity()
-        self.onPCM16Chunk = onPCM16Chunk
-        lock.unlock()
-
-        installTap(format: native)
         observeConfigurationChanges()
-
-        engine.prepare()
         do {
-            try engine.start()
+            try startEngine()
         } catch {
-            finishFile()
-            throw RecorderError.engineStartFailed(error.localizedDescription)
+            close()
+            try? FileManager.default.removeItem(at: url)
+            FlowLog.failure("audio.start_failed", code: .audioCorrupt, requestID: requestID)
+            throw RecorderError.engineStartFailed
         }
         FlowLog.event("audio.started", requestID: requestID)
     }
 
-    /// Stops the engine and CLOSES the file, then reports the closed URL. Nothing may POST
-    /// before this completion runs.
-    func stopAndFinalize() -> Result<Session, any Error> {
-        lock.lock()
-        let session = self.session
-        let error = self.captureError
-        let verdict = self.integrity.verdict()
-        lock.unlock()
-
-        guard let session else { return .failure(RecorderError.notRecording) }
-
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        finishFile()
-        removeConfigurationObserver()
-
-        if let error {
-            return .failure(RecorderError.captureFailed(error))
+    /// Stops and closes the file. A failure leaves whatever was captured on disk for the caller
+    /// to keep or delete.
+    func stopAndFinalize(requestID: UUID? = nil) -> Result<Recording, any Error> {
+        let (id, url, frames, verdict, failed) = lock.withLock {
+            (self.requestID, self.url, self.frames, integrity.verdict(),
+             writeFailed || unusableSeconds > CaptureIntegrity.maxRecoveredGap)
         }
-        // The microphone dropped and never came back (or was gone too long): what is on disk
-        // stops part-way through what he said. Never hand that over as the whole dictation.
+        guard let id, let url, requestID == nil || requestID == id else {
+            return .failure(RecorderError.notRecording)
+        }
+        close()
+        guard frames > 0 else { return .failure(RecorderError.emptyRecording) }
+        if failed {
+            FlowLog.failure("audio.incomplete", code: .audioCorrupt, requestID: id)
+            return .failure(RecorderError.incomplete)
+        }
         switch verdict {
-        case .incomplete(let reason):
-            FlowLog.failure("audio.incomplete", code: .audioCorrupt, requestID: session.requestID)
-            return .failure(RecorderError.incomplete(reason))
+        case .incomplete:
+            FlowLog.failure("audio.incomplete", code: .audioCorrupt, requestID: id)
+            return .failure(RecorderError.incomplete)
         case .recoveredWithGap(let seconds):
-            FlowLog.measurement("audio.route_gap_ms", requestID: session.requestID, value: Int(seconds * 1000))
+            FlowLog.measurement("audio.route_gap_ms", requestID: id, value: Int(seconds * 1000))
         case .complete:
             break
         }
-        // A wav header alone is 44 bytes; anything at or below that holds no audio at all.
-        let attributes = try? FileManager.default.attributesOfItem(atPath: session.url.path)
-        let size = (attributes?[.size] as? NSNumber)?.intValue ?? 0
-        guard size > 44 else {
-            return .failure(RecorderError.emptyRecording)
-        }
-        FlowLog.measurement("audio.finalized", requestID: session.requestID, value: size)
-        return .success(session)
+        let seconds = Double(frames) / Self.targetFormat.sampleRate
+        FlowLog.measurement("audio.finalized_ms", requestID: id, value: Int(seconds * 1000))
+        return .success(Recording(url: url, seconds: seconds))
     }
 
-    /// Stop without keeping anything (Esc, or a stray tap that never became a dictation).
-    ///
-    /// - Parameter requestID: when given, the recording is only stopped if it is the one
-    ///   named. Since Phase 4 two flows share this object, and an unconditional discard let
-    ///   one flow's cancel silently stop the other flow's live recording.
+    /// Continue in a new file without stopping the microphone, so no words fall between the two.
+    /// Returns the finished part.
+    func rotate(to next: URL) throws -> Recording {
+        let file = try Self.makeFile(next)
+        let (finished, count) = try lock.withLock {
+            guard let url else { throw RecorderError.notRecording }
+            defer { self.file = file; self.url = next; frames = 0 }
+            return (url, frames)
+        }
+        return Recording(url: finished, seconds: Double(count) / Self.targetFormat.sampleRate)
+    }
+
+    /// Stop without reporting anything. With a request ID, only that recording is stopped.
     func discard(requestID: UUID? = nil) {
-        lock.lock()
-        let current = session?.requestID
-        lock.unlock()
-        guard current != nil else { return }
-        if let requestID, current != requestID { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        finishFile()
-        removeConfigurationObserver()
+        guard let current = lock.withLock({ self.requestID }), requestID == nil || requestID == current else { return }
+        close()
     }
 
     // MARK: - Capture
 
-    private func installTap(format: AVAudioFormat) {
-        let input = engine.inputNode
-        input.removeTap(onBus: 0)
-        // `@Sendable` is LOAD-BEARING here — see the class comment and docs/HANDOFF.md.
-        input.installTap(onBus: 0, bufferSize: 2048, format: format) { @Sendable [weak self] buffer, _ in
+    private static func makeFile(_ url: URL) throws -> AVAudioFile {
+        try? FileManager.default.removeItem(at: url)
+        return try AVAudioFile(
+            forWriting: url, settings: targetFormat.settings, commonFormat: .pcmFormatInt16, interleaved: true
+        )
+    }
+
+    private func startEngine() throws {
+        engine.inputNode.removeTap(onBus: 0)
+        // No fixed format: the tap follows the microphone, and `append` converts whatever arrives.
+        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { @Sendable [weak self] buffer, _ in
             self?.append(buffer)
         }
+        engine.prepare()
+        try engine.start()
     }
 
     private func append(_ buffer: AVAudioPCMBuffer) {
-        lock.lock()
-        guard let converter, let file else { lock.unlock(); return }
-        let chunkCallback = self.onPCM16Chunk
-        lock.unlock()
+        let output: (chunk: Data, send: @Sendable (Data) -> Void)? = lock.withLock {
+            guard let file, buffer.frameLength > 0, buffer.format.sampleRate > 0 else { return nil }
+            if converter?.inputFormat != buffer.format {
+                converter = AVAudioConverter(from: buffer.format, to: Self.targetFormat)
+            }
+            guard let converted = convert(buffer) else {
+                // Skip a buffer that cannot be converted, and start clean on the next one.
+                converter = nil
+                unusableSeconds += Double(buffer.frameLength) / buffer.format.sampleRate
+                return nil
+            }
+            guard converted.frameLength > 0, let samples = converted.int16ChannelData?[0] else { return nil }
+            do {
+                try file.write(from: converted)
+            } catch {
+                writeFailed = true
+                return nil
+            }
+            let count = Int(converted.frameLength)
+            frames += AVAudioFramePosition(count)
+            updateLevel(samples, count: count)
+            return onPCM16Chunk.map {
+                (Data(bytes: samples, count: count * MemoryLayout<Int16>.size), $0)
+            }
+        }
+        if let output { output.send(output.chunk) }
+    }
 
+    private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
         let ratio = Self.targetFormat.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
-        guard let output = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: capacity) else {
-            return
-        }
-
-        // The converter's input block is declared `@Sendable`, so the one-shot "here is the
-        // buffer, then I have nothing more" state lives in a reference box rather than in
-        // captured local vars. Same logic as the Phase 0A spike, expressed so Swift 6 can
-        // see that it is safe.
-        var conversionError: NSError?
+        guard let converter,
+              let output = AVAudioPCMBuffer(pcmFormat: Self.targetFormat, frameCapacity: capacity) else { return nil }
+        var error: NSError?
         let source = SingleBufferSource(buffer)
-        converter.convert(to: output, error: &conversionError) { _, status in
-            source.next(status)
-        }
-
-        if let conversionError {
-            record(failure: "convert:\(conversionError.code)")
-            return
-        }
-        updateLevel(from: output)
-        do {
-            try file.write(from: output)
-            if let chunkCallback, output.frameLength > 0, let ptr = output.int16ChannelData?[0] {
-                let pcmData = Data(bytes: ptr, count: Int(output.frameLength) * MemoryLayout<Int16>.size)
-                chunkCallback(pcmData)
-            }
-        } catch {
-            record(failure: "write")
-        }
+        converter.convert(to: output, error: &error) { _, status in source.next(status) }
+        return error == nil ? output : nil
     }
 
-    private func updateLevel(from buffer: AVAudioPCMBuffer) {
-        guard let samples = buffer.int16ChannelData?[0], buffer.frameLength > 0 else { return }
-        let count = Int(buffer.frameLength)
-        var sumSq: Double = 0
+    private func updateLevel(_ samples: UnsafePointer<Int16>, count: Int) {
+        var sum: Double = 0
         for i in 0..<count {
-            let s = Double(samples[i]) / 32768.0
-            sumSq += s * s
+            let sample = Double(samples[i]) / 32768
+            sum += sample * sample
         }
-        let rms = Float(sqrt(sumSq / Double(count)))
-        let scaled = min(1.0, max(0.0, rms * 5.2))
-        lock.lock()
+        let scaled = Float(min(1, sqrt(sum / Double(count)) * 5.2))
         smoothedLevel = smoothedLevel * 0.55 + scaled * 0.45
-        lock.unlock()
     }
 
-    private func record(failure: String) {
-        lock.lock()
-        if captureError == nil { captureError = failure }
-        lock.unlock()
+    private func close() {
+        if let configurationObserver { NotificationCenter.default.removeObserver(configurationObserver) }
+        configurationObserver = nil
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        lock.withLock {
+            // Releasing the file writes its header. Holding the lock means no buffer is mid-write.
+            file = nil
+            url = nil
+            requestID = nil
+            converter = nil
+            onPCM16Chunk = nil
+            smoothedLevel = 0
+        }
     }
 
-    private func finishFile() {
-        lock.lock()
-        // Releasing the AVAudioFile is what flushes and closes it — the wav header is only
-        // correct once this has happened.
-        file = nil
-        converter = nil
-        session = nil
-        onPCM16Chunk = nil
-        smoothedLevel = 0
-        lock.unlock()
-    }
-
-    // MARK: - Route changes (AirPods in or out mid-dictation)
+    // MARK: - Route changes (AirPods in or out while speaking)
 
     private func observeConfigurationChanges() {
-        guard configurationObserver == nil else { return }
         configurationObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
-            self?.recoverFromConfigurationChange()
+            self?.recover(attempt: 0)
         }
     }
 
-    private func removeConfigurationObserver() {
-        if let configurationObserver {
-            NotificationCenter.default.removeObserver(configurationObserver)
-        }
-        configurationObserver = nil
-    }
-
-    /// Proven to fire on this Mac when AirPods connect or disconnect. The engine stops itself
-    /// and the input format changes underneath us, so the tap and the converter both have to
-    /// be rebuilt — but the FILE stays open, so the dictation continues instead of being lost.
-    private func recoverFromConfigurationChange() {
-        guard isRecording else { return }
-        let native = engine.inputNode.inputFormat(forBus: 0)
-        FlowLog.measurement("audio.route_changed", value: Int(native.sampleRate))
-        guard native.sampleRate > 0 else {
-            // The device vanished entirely. Another notification arrives when a new one
-            // appears; until then there is nothing to rebuild. Mark the gap so a device that
-            // never returns fails the capture instead of delivering a truncated recording.
-            lock.lock()
-            integrity.deviceLost(at: ProcessInfo.processInfo.systemUptime)
-            lock.unlock()
-            FlowLog.event("audio.input_device_lost")
+    /// The engine stops itself when the input changes. The file stays open, so the dictation carries
+    /// on. A new microphone can take a moment to appear, so try again for a few seconds; a gap that
+    /// lasts too long marks the recording incomplete.
+    private func recover(attempt: Int) {
+        guard let id = lock.withLock({ requestID }), !engine.isRunning else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.withLock { integrity.deviceLost(at: now) }
+        if engine.inputNode.inputFormat(forBus: 0).sampleRate > 0, (try? startEngine()) != nil {
+            lock.withLock { integrity.deviceRecovered(at: ProcessInfo.processInfo.systemUptime) }
+            FlowLog.event("audio.route_recovered", requestID: id)
             return
         }
-        guard let rebuilt = AVAudioConverter(from: native, to: Self.targetFormat) else {
-            record(failure: "converter_after_route_change")
-            return
+        FlowLog.event("audio.input_device_lost", requestID: id)
+        guard attempt < 20 else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let self, self.lock.withLock({ self.requestID }) == id else { return }
+            self.recover(attempt: attempt + 1)
         }
-        lock.lock()
-        converter = rebuilt
-        lock.unlock()
-
-        installTap(format: native)
-        if !engine.isRunning {
-            engine.prepare()
-            do {
-                try engine.start()
-                FlowLog.event("audio.route_recovered")
-            } catch {
-                record(failure: "restart_after_route_change")
-                return
-            }
-        }
-        // Capturing again on a live device: close any open gap.
-        lock.lock()
-        integrity.deviceRecovered(at: ProcessInfo.processInfo.systemUptime)
-        lock.unlock()
     }
 
-    /// Hands one captured buffer to `AVAudioConverter` exactly once. Only ever touched from
-    /// the single synchronous `convert` call that created it, which is why `@unchecked` is
-    /// honest here rather than a shortcut.
+    /// Hands one captured buffer to `AVAudioConverter` exactly once. Only ever touched from the
+    /// single synchronous `convert` call that created it.
     private final class SingleBufferSource: @unchecked Sendable {
         private var buffer: AVAudioPCMBuffer?
 
-        init(_ buffer: AVAudioPCMBuffer) {
-            self.buffer = buffer
-        }
+        init(_ buffer: AVAudioPCMBuffer) { self.buffer = buffer }
 
         func next(_ status: UnsafeMutablePointer<AVAudioConverterInputStatus>) -> AVAudioBuffer? {
-            guard let buffer else {
-                status.pointee = .noDataNow
-                return nil
-            }
-            self.buffer = nil
-            status.pointee = .haveData
+            defer { buffer = nil }
+            status.pointee = buffer == nil ? .noDataNow : .haveData
             return buffer
         }
     }
 
     enum RecorderError: LocalizedError {
-        case alreadyRecording
-        case microphoneDenied
-        case noInputDevice
-        case converterUnavailable
-        case engineStartFailed(String)
-        case captureFailed(String)
-        case emptyRecording
-        case notRecording
-        case incomplete(CaptureIntegrity.Reason)
+        case alreadyRecording, microphoneDenied, noInputDevice, engineStartFailed
+        case emptyRecording, notRecording, incomplete
 
         var errorDescription: String? {
             switch self {
-            case .alreadyRecording: return "something is already recording"
-            case .microphoneDenied: return "microphone access is off"
-            case .noInputDevice: return "no microphone available"
-            case .converterUnavailable: return "unsupported input format"
-            case .engineStartFailed(let detail): return "audio engine: \(detail)"
-            case .captureFailed(let detail): return "capture: \(detail)"
-            case .emptyRecording: return "nothing was recorded"
-            case .notRecording: return "not recording"
-            case .incomplete(.inputDeviceLost):
-                return "the microphone disconnected mid-dictation, so the recording is incomplete"
-            case .incomplete(.gapTooLong):
-                return "the microphone dropped out mid-dictation, so part of the recording is missing"
+            case .alreadyRecording: return "Finish the current recording first."
+            case .microphoneDenied: return "Microphone access is off."
+            case .noInputDevice: return "No microphone is connected."
+            case .engineStartFailed: return "The microphone could not start. Try again."
+            case .emptyRecording, .notRecording: return "Nothing was recorded. Check the microphone."
+            case .incomplete: return "The microphone cut out. What it heard is saved."
             }
+        }
+    }
+}
+
+/// Holds the first moments of audio until the live connection exists, so recording can start
+/// before the app looks up the field, the dictionary and the keys.
+final class ChunkRelay: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [Data]? = []
+    private var streamer: (any RealtimeTranscriptionStreamer)?
+
+    func enqueue(_ chunk: Data) {
+        lock.withLock {
+            if let streamer { streamer.enqueuePCM16_16kHz(chunk) } else { waiting?.append(chunk) }
+        }
+    }
+
+    /// Pass nil when there is no live connection. Later audio is then dropped here; it is on disk.
+    func connect(_ streamer: (any RealtimeTranscriptionStreamer)?) {
+        lock.withLock {
+            if let streamer { waiting?.forEach { streamer.enqueuePCM16_16kHz($0) } }
+            waiting = nil
+            self.streamer = streamer
         }
     }
 }

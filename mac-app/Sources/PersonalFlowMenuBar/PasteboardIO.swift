@@ -1,22 +1,18 @@
 import AppKit
 import PersonalFlowCore
 
-/// Reading and writing the WHOLE pasteboard — every item, every type, as raw bytes.
-///
-/// Extracted from `Paster` in Phase 4 because Command Mode's ⌘C fallback needs exactly the
-/// same care: if Anthony had an image, some RTF or a list of file URLs on the clipboard when
-/// he held the key, a string-only save hands him back a broken clipboard, which is worse
-/// than not restoring at all. One implementation, used by both paths.
+/// Reading and writing the WHOLE pasteboard: every item, every type, as raw bytes. A text-only
+/// save would hand back a broken clipboard when he had an image, styled text or files copied.
 @MainActor
 enum PasteboardIO {
 
     static func snapshot(_ pasteboard: NSPasteboard = .general) -> PasteboardSnapshot {
-        var items: [[String: Data]] = []
+        var items: [[PasteboardSnapshot.Entry]] = []
         for item in pasteboard.pasteboardItems ?? [] {
-            var stored: [String: Data] = [:]
+            var stored: [PasteboardSnapshot.Entry] = []
             for type in item.types {
                 if let data = item.data(forType: type) {
-                    stored[type.rawValue] = data
+                    stored.append(.init(type: type.rawValue, data: data))
                 }
             }
             items.append(stored)
@@ -29,13 +25,13 @@ enum PasteboardIO {
     static func write(_ saved: PasteboardSnapshot, to pasteboard: NSPasteboard = .general) -> Int {
         let items = saved.items.map { stored -> NSPasteboardItem in
             let item = NSPasteboardItem()
-            for (type, data) in stored {
-                item.setData(data, forType: NSPasteboard.PasteboardType(type))
+            // Apps take the first type they understand, so keep the order they were offered in.
+            for type in stored {
+                item.setData(type.data, forType: NSPasteboard.PasteboardType(type.type))
             }
             return item
         }
         pasteboard.clearContents()
-        pasteboard.writeObjects(items)
-        return items.count
+        return pasteboard.writeObjects(items) ? items.count : 0
     }
 }

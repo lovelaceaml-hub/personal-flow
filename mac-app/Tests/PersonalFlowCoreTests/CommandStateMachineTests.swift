@@ -2,14 +2,6 @@ import Foundation
 import Testing
 @testable import PersonalFlowCore
 
-/// Command Mode's gesture and its refusals (PLAN.md Phase 4).
-///
-/// The guardrail from the coding playbook applies here as it did to dictation: cancel,
-/// stale, malformed and permission cases ship in the same commit as the happy path. For
-/// this feature there is one more that outranks all of them — **his selection is never at
-/// risk** — so `.rememberOriginal` being emitted before the microphone opens is asserted in
-/// several places rather than once.
-
 private let fixedID = UUID(uuidString: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")!
 private let otherID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 
@@ -61,9 +53,17 @@ struct HoldGestureTests {
     func shortcutDoesNotRecord() {
         var machine = makeMachine()
         _ = machine.handle(.keyDown(at: 0))
-        #expect(machine.handle(.triggerUsedInShortcut) == [.cancelHoldTimer])
+        #expect(machine.handle(.triggerUsedInShortcut(at: 0.2)) == [.cancelHoldTimer])
         #expect(machine.handle(.holdElapsed(at: 0.3)).isEmpty)
         #expect(machine.handle(.keyUp(at: 1)).isEmpty)
+    }
+
+    @Test("a key brushed while speaking an instruction does not cancel it")
+    func strayKeyKeepsCommand() {
+        var machine = makeMachine()
+        engage(&machine)
+        #expect(machine.handle(.triggerUsedInShortcut(at: 5)).isEmpty)
+        #expect(machine.isBusy)
     }
 
     @Test("a hold reads the selection, then records — and reads nothing before the threshold")
@@ -85,21 +85,9 @@ struct HoldGestureTests {
             .selectionCaptured(requestID: fixedID, outcome: .text(selection), at: 0.3)
         )
         #expect(captured == [
-            .rememberOriginal(requestID: fixedID, selection: selection),
             .startRecording(requestID: fixedID),
-            .armMaxDuration(requestID: fixedID, deadline: 240.3),
-            .showPill(.listening)
+            .armMaxDuration(requestID: fixedID, deadline: 240.3)
         ])
-    }
-
-    @Test("the selection is remembered BEFORE the microphone is opened")
-    func rememberComesFirst() {
-        var machine = makeMachine()
-        let effects = engage(&machine)
-        let remembered = effects.firstIndex { if case .rememberOriginal = $0 { return true } else { return false } }
-        let recording = effects.firstIndex { if case .startRecording = $0 { return true } else { return false } }
-        #expect(remembered != nil && recording != nil)
-        #expect(remembered! < recording!)
     }
 
     @Test("releasing before the threshold does nothing at all — that press is paste-last's")
@@ -178,7 +166,6 @@ struct NoSelectionTests {
         let effects = engage(&machine, outcome: .refused(.secureInput))
         #expect(machine.state == .idle)
         #expect(!effects.contains { if case .startRecording = $0 { return true } else { return false } })
-        #expect(!effects.contains { if case .rememberOriginal = $0 { return true } else { return false } })
     }
 
     @Test("no permission is an error, and the microphone is never opened")
@@ -207,8 +194,6 @@ struct CommandCancelTests {
         let effects = machine.handle(.escPressed(at: 2.0))
         #expect(effects == [.hidePill, .deleteRecording(requestID: fixedID)])
         #expect(machine.state == .idle)
-        // What was read is still recoverable even though the command was abandoned.
-        #expect(machine.lastReplaced == nil)  // the shell only remembers on .rememberOriginal
     }
 
     @Test("Esc while the rewrite is in flight abandons it and never pastes")
@@ -290,7 +275,7 @@ struct CommandCancelTests {
         machine.handle(.keyUp(at: 3.0))
         let effects = machine.handle(.audioFailed(
             requestID: fixedID,
-            error: .audioCaptureFailed(requestID: fixedID, detail: "nothing was recorded"),
+            error: DictationError(code: .audioCorrupt, message: "Nothing was recorded.", requestID: fixedID, retryable: false),
             at: 3.1
         ))
         #expect(!effects.contains { if case .submit = $0 { return true } else { return false } })
@@ -339,47 +324,12 @@ struct CommandResultTests {
             error: DictationError(
                 code: .commandRejected,
                 message: "That rewrite didn't look right, so your text was left alone.",
-                requestID: fixedID, retryable: true,
-                userAction: "Nothing changed. Try again."
+                requestID: fixedID, retryable: true
             ),
             at: 3.9
         ))
         #expect(!effects.contains { if case .pasteReplacement = $0 { return true } else { return false } })
         #expect(effects.contains(.deleteRecording(requestID: fixedID)))
-    }
-}
-
-@Suite("Putting the original back")
-struct ReplacedSelectionTests {
-
-    @Test("the replaced text is offered on the clipboard, never pasted blind")
-    func copiesRatherThanPastes() {
-        var machine = makeMachine()
-        machine.remember(requestID: fixedID, selection: selection)
-        let effects = machine.copyReplacedEffects()
-        #expect(effects.count == 1)
-        if case .copyToClipboard(let text, let message) = effects[0] {
-            #expect(text == selection)
-            #expect(message.contains("⌘V"))
-        } else {
-            Issue.record("expected a copy, got \(effects)")
-        }
-    }
-
-    @Test("with nothing replaced yet it says so instead of copying an empty string")
-    func nothingToRestore() {
-        let machine = makeMachine()
-        let effects = machine.copyReplacedEffects()
-        #expect(effects.count == 1)
-        if case .copyToClipboard = effects[0] { Issue.record("copied with nothing remembered") }
-    }
-
-    @Test("a later command replaces what is remembered")
-    func mostRecentWins() {
-        var machine = makeMachine()
-        machine.remember(requestID: fixedID, selection: "first")
-        machine.remember(requestID: otherID, selection: "second")
-        #expect(machine.lastReplaced?.text == "second")
     }
 }
 

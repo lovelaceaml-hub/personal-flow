@@ -19,17 +19,6 @@ public enum SelectionRefusal: String, Equatable, Sendable {
     case noFrontmostApplication
 }
 
-/// Where the selection came from. Only used for the log and the checklist drills, but the
-/// distinction is worth keeping: a fallback that has started firing everywhere means AX
-/// has stopped working in an app that used to support it.
-public enum SelectionSource: String, Equatable, Sendable {
-    /// `kAXSelectedTextAttribute` on the focused element. Costs nothing and touches no
-    /// clipboard.
-    case accessibility
-    /// A synthesised ⌘C with the whole pasteboard saved and put back.
-    case copyFallback
-}
-
 public enum CommandPasteAction: Equatable, Sendable {
     /// Replace the selection: it is still selected, so a plain ⌘V overwrites it.
     case replace
@@ -145,19 +134,15 @@ public enum SelectionCapturePolicy {
     public static func message(for refusal: CommandPasteRefusal) -> String {
         switch refusal {
         case .secureInputActive:
-            return "A password field is active, so nothing was replaced. The rewrite is on "
-                + "the clipboard — press ⌘V when you're ready."
+            return "Secure Input is on. Rewrite copied, press ⌘V to use it."
         case .applicationChanged:
-            return "You switched apps, so nothing was replaced. The rewrite is on the "
-                + "clipboard — press ⌘V where you want it."
+            return "You switched apps. Rewrite copied, press ⌘V to use it."
         case .shortcutUnavailable:
-            return "Paste could not start. The rewrite is on the clipboard."
+            return "Paste could not start. Rewrite copied, press ⌘V to use it."
         case .selectionChanged:
-            return "The original selection could not be verified. The rewrite is on the "
-                + "clipboard — press ⌘V where you want it."
+            return "The selection changed. Rewrite copied, press ⌘V to use it."
         case .noFrontmostApplication:
-            return "No app was in front, so nothing was replaced. The rewrite is on the "
-                + "clipboard — press ⌘V where you want it."
+            return "No app was in front. Rewrite copied, press ⌘V to use it."
         }
     }
 
@@ -165,8 +150,7 @@ public enum SelectionCapturePolicy {
     public static func message(for refusal: SelectionRefusal) -> String {
         switch refusal {
         case .secureInput:
-            return "A password field is active, so Command Mode didn't run. Nothing was "
-                + "recorded and nothing was read."
+            return "A password field is active, so nothing was read or recorded."
         case .noFrontmostApplication:
             return "No app was in front, so there was nothing to rewrite."
         }
@@ -175,8 +159,7 @@ public enum SelectionCapturePolicy {
     /// The sentence for "you held the key with nothing selected" — the commonest miss, and
     /// the one that most needs to say what to do instead.
     public static let nothingSelectedMessage =
-        "Nothing was selected, so there was nothing to rewrite. Select some text first, "
-        + "then hold Right ⌥ and say what to do with it."
+        "Select some text first, then hold the key and say what to change."
 
     private static func isBlank(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

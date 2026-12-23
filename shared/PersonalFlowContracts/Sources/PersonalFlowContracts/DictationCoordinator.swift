@@ -612,7 +612,9 @@ public final class DictationCoordinator: Sendable {
 
     /// Transcribe a meeting chunk without creating dictation history or applying polish.
     public func transcribeMeetingChunk(audioURL: URL) async throws -> String {
-        try await meetingTranscriptionResult {
+        // The last part of a meeting cut off by a crash has an unfinished header.
+        _ = WAVRepair.repairIfUnfinished(audioURL)
+        return try await meetingTranscriptionResult {
             try await self.transcribeSavedAudio(audioURL, config: self.vault.loadConfig()).text
         }
     }

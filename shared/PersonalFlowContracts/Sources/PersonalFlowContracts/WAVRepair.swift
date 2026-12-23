@@ -6,11 +6,16 @@ import Foundation
 /// (`AVAudioFile` on the Mac, `WebMicRecorder.closeFile` on iPhone). If the app crashes or is
 /// killed mid-dictation, the audio is on disk but the header still says the file is empty, so
 /// players and transcription services see nothing. This sets the sizes to what is really there.
-enum WAVRepair {
+public enum WAVRepair {
     struct Info: Equatable {
         let durationMS: Int
         let dataBytes: Int
         let repaired: Bool
+    }
+
+    /// Seconds of audio after repairing a file its recorder never closed, or nil when unreadable.
+    public static func repairedSeconds(_ url: URL) -> Double? {
+        repairIfUnfinished(url).map { Double($0.durationMS) / 1000 }
     }
 
     /// Returns what the file holds after any repair, or nil when it is not a PCM WAV this can read.

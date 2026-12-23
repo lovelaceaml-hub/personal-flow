@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage.CIFilterBuiltins
 import PersonalFlowContracts
 import SwiftUI
 
@@ -100,41 +99,46 @@ struct FamilyCloudPanel: View {
     @State private var code: NSImage?
     @State private var visible = false
     @State private var confirm = false
+    @State private var expanded = false
 
     var body: some View {
         Section("Family dictation") {
-            if let stats = usage {
-                Label(stats.paired ? "Family phone paired" : "No phone paired",systemImage:"iphone")
-                Text("\(stats.month) UTC · \(stats.dictations) speech requests · \(stats.seconds / 60) min \(stats.seconds % 60) sec · \(stats.polishes) writing requests")
-                    .font(.callout)
-                Text(String(format:"Estimated $%.3f of $%.2f",Double(stats.spent)/1e6,Double(stats.limit)/1e6))
-                HStack {
-                    Stepper("Monthly estimate limit $\(dollars)", value:$dollars, in:0...100)
-                    Button("Apply") { perform("limit?cents=\(dollars * 100)") }
+            DisclosureGroup("Pair a family phone", isExpanded: $expanded) {
+                if let stats = usage {
+                    Label(stats.paired ? "Family phone paired" : "No phone paired",systemImage:"iphone")
+                    Text("\(stats.month) UTC · \(stats.dictations) speech requests · \(stats.seconds / 60) min \(stats.seconds % 60) sec · \(stats.polishes) writing requests")
+                        .font(.callout)
+                    Text(String(format:"Estimated $%.3f of $%.2f",Double(stats.spent)/1e6,Double(stats.limit)/1e6))
+                    HStack {
+                        Stepper("Monthly estimate limit $\(dollars)", value:$dollars, in:0...100)
+                        Button("Apply") { perform("limit?cents=\(dollars * 100)") }
+                    }
+                    Text("Set $0 to pause. Estimates cover only this phone. Provider invoices may differ.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Text("Set $0 to pause. Estimates cover only this phone. Provider invoices may differ.")
+                if connected {
+                    HStack {
+                        Button("Show family code") { perform("invite") }
+                            .buttonStyle(.borderedProminent)
+                        Button("Refresh") { perform("status") }
+                        Button("Revoke",role:.destructive) { confirm = true }
+                    }
+                    .confirmationDialog("Disconnect the family phone and cancel its invitation?",isPresented:$confirm) {
+                        Button("Revoke access",role:.destructive) { perform("revoke") }
+                    }
+                }
+                Button(connected ? "Update cloud service" : "Set up Cloudflare") { perform("setup") }
+                    .disabled(!config.hasDeepgramKey || !config.hasGroqKey)
+                if running { ProgressView().controlSize(.small) }
+                if !notice.isEmpty { Text(notice).font(.callout).textSelection(.enabled) }
+                Text("Choose your free Workers account. Setup stores your speech and writing keys in Cloudflare secrets. Audio and text pass through Cloudflare to your providers. Only pairing and usage counters are stored by the relay.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if connected {
-                HStack {
-                    Button("Show family code") { perform("invite") }
-                        .buttonStyle(.borderedProminent)
-                    Button("Refresh") { perform("status") }
-                    Button("Revoke",role:.destructive) { confirm = true }
-                }
-                .confirmationDialog("Disconnect the family phone and cancel its invitation?",isPresented:$confirm) {
-                    Button("Revoke access",role:.destructive) { perform("revoke") }
-                }
-            }
-            Button(connected ? "Update cloud service" : "Set up Cloudflare") { perform("setup") }
-                .disabled(!config.hasDeepgramKey || !config.hasGroqKey)
-            if running { ProgressView().controlSize(.small) }
-            if !notice.isEmpty { Text(notice).font(.callout).textSelection(.enabled) }
-            Text("Choose your free Workers account. Setup stores your speech and writing keys in Cloudflare secrets. Audio and text pass through Cloudflare to your providers. Only pairing and usage counters are stored by the relay.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .disabled(running)
-        .task {
+        // Reads its Keychain entry and calls Cloudflare, so only when he opens it.
+        .task(id: expanded) {
+            guard expanded, !connected else { return }
             if (try? CloudIdentity.load())?.host != nil {
                 connected = true
                 perform("status")
@@ -186,14 +190,10 @@ struct FamilyCloudPanel: View {
                 }
                 if action == "invite", let host = identity.host, let value = String(data:data,encoding:.utf8),
                    value.range(of:"^[a-f0-9]{64}$",options:.regularExpression) != nil {
-                    let filter = CIFilter.qrCodeGenerator()
-                    filter.message = Data("pf-cloud-v1|\(host)|\(value)".utf8)
-                    filter.correctionLevel = "M"
-                    guard let image = filter.outputImage else { throw SetupProblem("Try creating a new code.") }
-                    let rep = NSCIImageRep(ciImage:image.transformed(by:CGAffineTransform(scaleX:8,y:8)))
-                    let qr = NSImage(size:rep.size)
-                    qr.addRepresentation(rep)
-                    code = qr
+                    guard let image = NSImage.qrCode("pf-cloud-v1|\(host)|\(value)") else {
+                        throw SetupProblem("Try creating a new code.")
+                    }
+                    code = image
                     visible = true
                 } else {
                     let stats = try JSONDecoder().decode(CloudStats.self,from:data)

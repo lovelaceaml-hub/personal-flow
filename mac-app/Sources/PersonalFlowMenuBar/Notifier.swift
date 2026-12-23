@@ -1,38 +1,22 @@
-import AppKit
 import PersonalFlowCore
 import UserNotifications
 
-/// User-visible messages. Two surfaces, on purpose: a banner for the moment it happens, and
-/// a line in the menu that stays there — a banner Anthony missed is the same as no message.
+/// A banner for a failure he can still act on, in case he misses the pill. Everything else is said
+/// once, on the pill.
 @MainActor
-final class Notifier {
-
-    /// The last thing worth saying, shown in the menu until it is replaced.
-    private(set) var lastMessage: String?
-
-    /// `UNUserNotificationCenter` requires a real bundle; from `swift run` there isn't one,
-    /// and touching it would crash. The menu line still works either way.
-    private var canUseSystemNotifications: Bool { Bundle.main.bundleIdentifier != nil }
-
+struct Notifier {
     func requestAuthorization() {
-        guard canUseSystemNotifications else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
 
-    func show(_ message: String, title: String = "Personal Flow") {
-        lastMessage = message
-        guard canUseSystemNotifications else { return }
+    /// Never include the transcript.
+    func show(_ message: String) {
         let content = UNMutableNotificationContent()
-        content.title = title
-        // Notifications must never include the transcript.
+        content.title = "Personal Flow"
         content.body = message
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString, content: content, trigger: nil
+        // One slot, so a run of failures does not pile up.
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "dictation-failure", content: content, trigger: nil)
         )
-        UNUserNotificationCenter.current().add(request)
-    }
-
-    func clear() {
-        lastMessage = nil
     }
 }

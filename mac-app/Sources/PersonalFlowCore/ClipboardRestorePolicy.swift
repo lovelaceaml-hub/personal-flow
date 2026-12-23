@@ -8,10 +8,20 @@ import Foundation
 public struct PasteboardSnapshot: Equatable, Sendable {
     /// `NSPasteboard.changeCount` at the moment of the snapshot.
     public let changeCount: Int
-    /// One dictionary per pasteboard item: type identifier → bytes.
-    public let items: [[String: Data]]
+    public struct Entry: Equatable, Sendable {
+        public let type: String
+        public let data: Data
 
-    public init(changeCount: Int, items: [[String: Data]]) {
+        public init(type: String, data: Data) {
+            self.type = type
+            self.data = data
+        }
+    }
+
+    /// Each pasteboard item's types with their bytes, best type first.
+    public let items: [[Entry]]
+
+    public init(changeCount: Int, items: [[Entry]]) {
         self.changeCount = changeCount
         self.items = items
     }
@@ -27,6 +37,8 @@ public enum CopyOnlyReason: String, Equatable, Sendable {
     case secureInputActive
     /// Nothing is frontmost to paste into (e.g. only the Desktop).
     case noFrontmostApplication
+    /// He moved to another app during a long wait, so the text would land in the wrong place.
+    case applicationChanged
     case shortcutUnavailable
 }
 
@@ -54,7 +66,8 @@ public struct PasteDecision: Equatable, Sendable {
     /// is not an error anyway (the text is safely on the clipboard).
     public var errorCode: ErrorCode? {
         switch action {
-        case .paste, .copyOnly(.noFrontmostApplication), .copyOnly(.shortcutUnavailable): return nil
+        case .paste, .copyOnly(.noFrontmostApplication), .copyOnly(.applicationChanged),
+             .copyOnly(.shortcutUnavailable): return nil
         case .copyOnly(.secureInputActive): return .secureInputActive
         }
     }
@@ -73,9 +86,7 @@ public enum ClipboardRestoreDecision: Equatable, Sendable {
 /// Every decision around the Cmd+V paste, as pure functions.
 ///
 /// The AppKit side of the paste (reading NSPasteboard, synthesising the keystroke) is a thin
-/// shell in the executable target; all the judgement lives here so docs/CHECKLISTS.md's
-/// "Phase 1 — Mac paste matrix" drills can be exercised by `swift test` first and by hand
-/// second.
+/// shell in the executable target; all the judgement lives here so tests can reach it.
 public enum ClipboardRestorePolicy {
 
     /// How long to wait after synthesising Cmd+V before restoring the old clipboard.
@@ -95,6 +106,9 @@ public enum ClipboardRestorePolicy {
     /// is therefore strictly safer than erring short.
     public static let restoreDelay: TimeInterval = 1.5
 
+    /// After this many seconds he has moved on, and a paste into a different app is a surprise.
+    public static let longWait: TimeInterval = 5
+
     /// Decide what to do at paste time.
     ///
     /// - Parameters:
@@ -102,10 +116,12 @@ public enum ClipboardRestorePolicy {
     ///   - frontmostBundleID: the app that is frontmost RIGHT NOW (re-read immediately
     ///     before pasting, never the value cached when recording started).
     ///   - bundleIDAtCaptureStart: what was frontmost when the recording began.
+    ///   - waited: seconds between the end of speech and now.
     public static func decidePaste(
         secureInputActive: Bool,
         frontmostBundleID: String?,
-        bundleIDAtCaptureStart: String?
+        bundleIDAtCaptureStart: String?,
+        waited: TimeInterval = 0
     ) -> PasteDecision {
         let changed = frontmostBundleID != bundleIDAtCaptureStart
         if secureInputActive {
@@ -113,6 +129,9 @@ public enum ClipboardRestorePolicy {
         }
         guard frontmostBundleID != nil else {
             return PasteDecision(action: .copyOnly(.noFrontmostApplication), frontmostAppChanged: changed)
+        }
+        if changed, bundleIDAtCaptureStart != nil, waited > longWait {
+            return PasteDecision(action: .copyOnly(.applicationChanged), frontmostAppChanged: true)
         }
         return PasteDecision(action: .paste, frontmostAppChanged: changed)
     }

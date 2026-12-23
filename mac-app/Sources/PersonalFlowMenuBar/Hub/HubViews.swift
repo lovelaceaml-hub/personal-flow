@@ -167,25 +167,21 @@ private struct HomeHubView: View {
                     .background(.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
                 }
 
-                let recoverable = model.history.filter { $0.state == .failedRetryable && $0.audioRelPath != nil }
+                let recoverable = model.history.filter { $0.canRetry }
                 if !recoverable.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Recover recordings", systemImage: "exclamationmark.arrow.trianglehead.counterclockwise.rotate.90")
                             .font(.headline)
                         ForEach(recoverable.prefix(3)) { item in
                             HStack {
-                                Text(item.rawText.isEmpty ? "Saved recording" : item.rawText)
-                                    .lineLimit(2)
-                                Spacer()
-                                Button("Retry") {
-                                    Task {
-                                        do {
-                                            _ = try await model.coordinator.retryFailedItem(id: item.id)
-                                            model.statusBanner = "Recovered recording saved in History."
-                                        } catch { model.statusBanner = error.localizedDescription }
-                                        model.reloadHistory()
-                                    }
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.rawText.isEmpty ? "Saved recording" : item.rawText)
+                                        .lineLimit(2)
+                                    Text(item.createdAt, format: .dateTime.month().day().hour().minute())
+                                        .font(.caption).foregroundStyle(.secondary)
                                 }
+                                Spacer()
+                                RetryButton(model: model, item: item)
                             }
                         }
                     }
@@ -273,6 +269,17 @@ private struct HomeHubView: View {
 
 // MARK: - History
 
+private struct RetryButton: View {
+    let model: HubModel
+    let item: HistoryItem
+
+    var body: some View {
+        let retrying = model.retryingIDs.contains(item.id)
+        Button(retrying ? "Retrying…" : "Retry") { model.retry(item) }
+            .disabled(retrying)
+    }
+}
+
 private struct HistoryHubView: View {
     @Bindable var model: HubModel
     @State private var query = ""
@@ -282,15 +289,22 @@ private struct HistoryHubView: View {
     @State private var teachWrong = ""
     @State private var teachCorrect = ""
 
-    var filtered: [HistoryItem] {
-        model.history.filter { item in
-            if filterSource == "mac" && !item.source.isMac { return false }
-            if filterSource == "iphone" && item.source.isMac { return false }
-            if query.isEmpty { return true }
-            return item.deliveredText.localizedCaseInsensitiveContains(query)
-                || item.rawText.localizedCaseInsensitiveContains(query)
-                || (item.appName ?? "").localizedCaseInsensitiveContains(query)
+    @State private var found: [HistoryItem] = []
+    @State private var deleteTarget: HistoryItem?
+
+    private var filtered: [HistoryItem] {
+        (query.isEmpty ? model.history : found).filter { item in
+            switch filterSource {
+            case "mac": item.source.isMac
+            case "iphone": !item.source.isMac
+            default: true
+            }
         }
+    }
+
+    /// Searches everything that is kept, not only the rows on screen.
+    private func search() {
+        found = query.isEmpty ? [] : model.coordinator.database.searchHistory(query)
     }
 
     var body: some View {
@@ -304,9 +318,16 @@ private struct HistoryHubView: View {
                     Text("iPhone").tag("iphone")
                 }
                 .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Device")
                 .frame(width: 210)
             }
             .padding()
+            .task(id: query) {
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Task.isCancelled { search() }
+            }
+            .onChange(of: model.history) { search() }
 
             List(filtered) { item in
                 let showingRaw = showRawIDs.contains(item.id)
@@ -318,7 +339,7 @@ private struct HistoryHubView: View {
                         if let app = item.appName, !app.isEmpty {
                             Text(app).font(.caption).foregroundStyle(.secondary)
                         }
-                        if item.state == .failedRetryable {
+                        if item.canRetry {
                             Text("Needs Retry").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 2).background(.orange.opacity(0.2), in: Capsule())
                         }
                         Spacer()
@@ -327,8 +348,11 @@ private struct HistoryHubView: View {
                     }
 
                     let visibleText = showingRaw || item.deliveredText.isEmpty ? item.rawText : item.deliveredText
-                    Text(visibleText)
-                        .textSelection(.enabled)
+                    if !visibleText.isEmpty { Text(visibleText).textSelection(.enabled) }
+                    if item.canRetry || visibleText.isEmpty {
+                        Text(item.errorMessage ?? "No words were saved.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
 
                     HStack(spacing: 12) {
                         Button("Copy") {
@@ -348,36 +372,15 @@ private struct HistoryHubView: View {
                                 Label(model.playingHistoryID == item.id ? "Stop" : "Play Audio", systemImage: model.playingHistoryID == item.id ? "stop.circle" : "play.circle")
                             }
                         }
-                        if item.state == .failedRetryable && item.audioRelPath != nil {
-                            Button("Retry") {
-                                Task {
-                                    do {
-                                        _ = try await model.coordinator.retryFailedItem(id: item.id)
-                                        model.statusBanner = "Recovered recording saved in History."
-                                    } catch {
-                                        model.statusBanner = error.localizedDescription
-                                    }
-                                    model.reloadHistory()
-                                }
-                            }
-                        }
+                        if item.canRetry { RetryButton(model: model, item: item) }
                         Button("+ Dictionary") {
                             teachWrong = ""
                             teachCorrect = ""
                             teachTarget = item
                         }
                         Spacer()
-                        Button(role: .destructive) {
-                            do {
-                                try model.coordinator.database.softDeleteHistory(id: item.id)
-                                model.reloadHistory()
-                                model.coordinator.triggerBackgroundSync()
-                            } catch {
-                                model.statusBanner = "Could not delete recording. \(error.localizedDescription)"
-                            }
-                        } label: {
-                            Image(systemName: "trash")
-                        }
+                        Button(role: .destructive) { deleteTarget = item } label: { Image(systemName: "trash") }
+                            .accessibilityLabel("Delete dictation")
                     }
                     .buttonStyle(.borderless)
                     .font(.caption)
@@ -385,10 +388,15 @@ private struct HistoryHubView: View {
                 .padding(.vertical, 6)
             }
         }
+        .confirmationDialog("Delete this dictation and its audio?", isPresented: Binding(
+            get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } }
+        ), presenting: deleteTarget) { item in
+            Button("Delete", role: .destructive) { model.deleteHistory(item) }
+        } message: { _ in Text("It is removed from all your devices.") }
         .sheet(item: $teachTarget) { item in
             VStack(alignment: .leading, spacing: 12) {
                 Text("Teach Personal Dictionary").font(.headline)
-                let candidates = Self.candidateWords(from: item)
+                let candidates = item.teachableWords
                 if !candidates.isEmpty {
                     Text("Tap a misheard word:").font(.caption).foregroundStyle(.secondary)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -420,21 +428,6 @@ private struct HistoryHubView: View {
             .padding(20)
             .frame(width: 420)
         }
-    }
-
-    private static func candidateWords(from item: HistoryItem) -> [String] {
-        let combined = "\(item.rawText) \(item.deliveredText)"
-        var seen: Set<String> = []
-        var result: [String] = []
-        let trimChars = CharacterSet.punctuationCharacters.union(.whitespacesAndNewlines)
-        for token in combined.split(whereSeparator: { $0.isWhitespace }) {
-            let cleaned = String(token).trimmingCharacters(in: trimChars)
-            if cleaned.count >= 2 && seen.insert(cleaned.lowercased()).inserted {
-                result.append(cleaned)
-                if result.count >= 20 { break }
-            }
-        }
-        return result
     }
 }
 
@@ -475,11 +468,13 @@ private struct NotesHubView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .accessibilityLabel("New note")
                     Button {
                         model.onRecordQuickNote?()
                     } label: {
                         Image(systemName: "mic.fill")
                     }
+                    .accessibilityLabel("Record a note")
                 }
                 .padding(12)
 
@@ -503,6 +498,8 @@ private struct NotesHubView: View {
                 }
             }
             .frame(minWidth: 220, maxWidth: 280)
+            // Stay on the note he is reading when a newer one arrives above it.
+            .onAppear { selectedNoteID = selectedNoteID ?? notes.first?.id }
 
             if let note = notes.first(where: { $0.id == selectedNoteID }) ?? notes.first {
                 NoteEditorDetail(model: model, note: note) { copy in
@@ -526,7 +523,6 @@ private struct NoteEditorDetail: View {
     @Bindable var model: HubModel
     let note: QuickNote
     let saveCopy: (QuickNote) -> Void
-    @State private var conflict = false
     @State private var confirmDeletion = false
 
     private var draft: HubModel.NoteDraft {
@@ -537,7 +533,7 @@ private struct NoteEditorDetail: View {
         Binding(get: { draft.edited[keyPath: key] }, set: { value in
             var change = draft
             change.edited[keyPath: key] = value
-            model.noteDrafts[note.id] = change.edited == change.original ? nil : change
+            model.editNote(change)
         })
     }
 
@@ -559,29 +555,32 @@ private struct NoteEditorDetail: View {
                 .font(.body)
                 .scrollContentBackground(.hidden)
             HStack {
-                Text("Updated \(note.updatedAt, style: .relative)").font(.caption).foregroundStyle(.secondary)
+                Group {
+                    if model.noteDrafts[note.id] == nil {
+                        Text("Saved \(note.updatedAt, format: .dateTime.month().day().hour().minute())")
+                    } else {
+                        Text("Saving…")
+                    }
+                }
+                .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button {
-                    conflict = model.toggleNotePin(draft.original) == .conflict
+                    if model.toggleNotePin(draft.original) == .conflict { model.conflictedNoteID = note.id }
                 } label: {
                     Label(draft.edited.pinned ? "Unpin" : "Pin", systemImage: draft.edited.pinned ? "pin.slash" : "pin")
                 }
                 .accessibilityHint(draft.edited.pinned ? "Moves this note below pinned notes" : "Keeps this note at the top of Quick Notes")
-                Button("Save Changes") {
-                    conflict = model.commitNote(draft) == .conflict
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.noteDrafts[note.id] == nil)
-                .keyboardShortcut("s", modifiers: .command)
             }
         }
         .padding(20)
-        .confirmationDialog("Delete this note and its draft?", isPresented: $confirmDeletion) {
+        .confirmationDialog("Delete this note?", isPresented: $confirmDeletion) {
             Button("Delete", role: .destructive) {
-                conflict = model.commitNote(draft, delete: true) == .conflict
+                model.commitNote(draft, delete: true)
             }
         }
-        .alert("This note has changed", isPresented: $conflict) {
+        .alert("This note has changed", isPresented: Binding(
+            get: { model.conflictedNoteID == note.id }, set: { if !$0 { model.conflictedNoteID = nil } }
+        )) {
             Button("Save as Copy") {
                 saveCopy(QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned))
             }
@@ -673,8 +672,9 @@ private struct LibraryHubView: View {
                     Spacer()
                     Button("Cancel") { showImport = false }
                     Button("Import") {
-                        guard let count = model.importVocabularyCSV(csvText) else {
-                            importError = "Couldn’t save the dictionary. Your text is still here."
+                        let count: Int
+                        do { count = try model.importVocabularyCSV(csvText) } catch {
+                            importError = error.localizedDescription
                             return
                         }
                         guard count > 0 else {
@@ -694,8 +694,6 @@ private struct LibraryHubView: View {
         }
     }
 }
-
-// MARK: - Tones & Transforms
 
 // MARK: - Settings & iPhone Provisioning
 
@@ -742,23 +740,17 @@ private struct SettingsHubView: View {
                 SecureField("Deepgram API Key (Nova-3 Sub-300ms Live STT)", text: $deepgramKey)
                 Picker("Anthropic Polish Model", selection: Binding(
                     get: { model.config.anthropicPolishModel },
-                    set: {
-                        var next = model.config
-                        next.anthropicPolishModel = $0
-                        model.saveConfig(next)
-                    }
+                    set: { value in model.updateConfig { $0.anthropicPolishModel = value } }
                 )) {
                     Text("Claude Haiku 5.5 (Default)").tag("claude-haiku-5-5")
                     Text("Claude Haiku 4.5").tag("claude-haiku-4-5")
                 }
                 HStack {
                     Button("Save API Keys") {
-                        var next = model.config
-                        next.openAIKey = openAIKey
-                        next.anthropicKey = anthropicKey
-                        next.groqKey = groqKey
-                        next.deepgramKey = deepgramKey
-                        model.saveConfig(next)
+                        saveEdited("Keys saved to Keychain.", [
+                            (\.openAIKey, openAIKey), (\.anthropicKey, anthropicKey),
+                            (\.groqKey, groqKey), (\.deepgramKey, deepgramKey)
+                        ])
                     }
                     .buttonStyle(.borderedProminent)
                     Spacer()
@@ -767,19 +759,11 @@ private struct SettingsHubView: View {
                 }
                 Toggle("Live Realtime Streaming (Sub-Second Paste)", isOn: Binding(
                     get: { model.config.realtimeStreamingEnabled },
-                    set: {
-                        var next = model.config
-                        next.realtimeStreamingEnabled = $0
-                        model.saveConfig(next)
-                    }
+                    set: { value in model.updateConfig { $0.realtimeStreamingEnabled = value } }
                 ))
                 Toggle("Groq Turbo (when Groq key is set)", isOn: Binding(
                     get: { model.config.groqTurboEnabled },
-                    set: {
-                        var next = model.config
-                        next.groqTurboEnabled = $0
-                        model.saveConfig(next)
-                    }
+                    set: { value in model.updateConfig { $0.groqTurboEnabled = value } }
                 ))
             }
 
@@ -788,22 +772,20 @@ private struct SettingsHubView: View {
                 TextField("Secret Gist ID", text: $gistID)
                 HStack {
                     Button("Save & Sync Now") {
-                        var next = model.config
-                        next.githubToken = githubToken
-                        next.gistID = gistID
-                        if next.gistAESKeyBase64.isEmpty {
-                            next.gistAESKeyBase64 = EncryptedGistSync.generateAESKeyBase64()
+                        let saved = saveEdited(nil, [(\.githubToken, githubToken), (\.gistID, gistID)])
+                        guard saved else { return }
+                        if model.config.gistAESKeyBase64.isEmpty {
+                            guard model.updateConfig({ $0.gistAESKeyBase64 = EncryptedGistSync.generateAESKeyBase64() }) else { return }
                         }
-                        model.saveConfig(next)
                         Task { await model.syncNow() }
                     }
+                    .disabled(gistID.isEmpty || githubToken.isEmpty || model.isSyncing)
                     if gistID.isEmpty && !githubToken.isEmpty {
                         Button("Create Secret Gist") {
-                            var next = model.config
-                            next.githubToken = githubToken
-                            model.saveConfig(next)
+                            guard saveEdited(nil, [(\.githubToken, githubToken)]) else { return }
                             Task { await model.createSecretGistIfNeeded() }
                         }
+                        .disabled(model.isSyncing)
                     }
                     Spacer()
                     Button {
@@ -846,20 +828,20 @@ private struct SettingsHubView: View {
                     get: { model.bindings.dictate },
                     set: { var b = model.bindings; b.dictate = $0; model.saveBindings(b) }
                 )) {
-                    Text("Fn / Globe").tag(TriggerBinding.fnGlobe)
-                    Text("Right Command (⌘)").tag(TriggerBinding.rightCommand)
-                    Text("Right Option (⌥)").tag(TriggerBinding.rightOption)
-                    Text("Right Control (⌃)").tag(TriggerBinding.rightControl)
-                    Text("Mouse Button 4").tag(TriggerBinding.mouseButton(3))
+                    keyChoices([.fnGlobe, .rightCommand, .rightOption, .rightControl, .mouseButton(3)],
+                               current: model.bindings.dictate, taken: model.bindings.commandAndPaste)
                 }
 
                 Picker("Voice Edit & Paste-Last Key", selection: Binding(
                     get: { model.bindings.commandAndPaste },
                     set: { var b = model.bindings; b.commandAndPaste = $0; model.saveBindings(b) }
                 )) {
-                    Text("Right Option (⌥)").tag(TriggerBinding.rightOption)
-                    Text("Right Control (⌃)").tag(TriggerBinding.rightControl)
-                    Text("Right Command (⌘)").tag(TriggerBinding.rightCommand)
+                    keyChoices([.rightOption, .rightControl, .rightCommand],
+                               current: model.bindings.commandAndPaste, taken: model.bindings.dictate)
+                }
+                if model.bindings.dictate == model.bindings.commandAndPaste {
+                    Text("Both actions use the same key. Choose a different key for one of them.")
+                        .font(.caption).foregroundStyle(.orange)
                 }
 
                 Toggle("Context Awareness (Accessibility)", isOn: Binding(
@@ -867,17 +849,12 @@ private struct SettingsHubView: View {
                     set: { model.setContextAwareness($0) }
                 ))
                 Toggle("Sound Cues (Start / Stop / Paste)", isOn: Binding(
-                    get: { model.coordinator.database.getSettingBool("sound_cues_enabled", default: true) },
-                    set: {
-                        try? model.coordinator.database.setSettings(["sound_cues_enabled": $0 ? "1" : "0"])
-                    }
+                    get: { model.soundCuesEnabled },
+                    set: { model.setSoundCues($0) }
                 ))
                 Toggle("Launch at Login", isOn: Binding(
                     get: { model.launchAtLoginEnabled },
-                    set: { enabled in
-                        _ = LoginItem.setEnabled(enabled)
-                        model.launchAtLoginEnabled = LoginItem.isEnabled
-                    }
+                    set: { model.setLaunchAtLogin($0) }
                 ))
             }
         }
@@ -890,6 +867,7 @@ private struct SettingsHubView: View {
             githubToken = model.config.githubToken
             gistID = model.config.gistID
         }
+        .onChange(of: model.config.gistID) { gistID = $1 }
         .sheet(isPresented: $showConnections) {
             VStack(spacing: 0) {
                 MeetingConnectionsView(archive: model.meetingArchive)
@@ -914,7 +892,7 @@ private struct SettingsHubView: View {
             VStack(spacing: 14) {
                 Text("Scan in Personal Flow on iPhone")
                     .font(.headline)
-                Text("Open Personal Flow → Settings → Scan Mac Setup QR Code. Transfers your encrypted sync key and API keys directly over camera.")
+                Text("Open Personal Flow → Settings → Set Up from Mac. Transfers your encrypted sync key and API keys directly over camera.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -934,6 +912,22 @@ private struct SettingsHubView: View {
             .padding(24)
             .frame(width: 360)
         }
+    }
+
+    /// Writes only the fields he changed, so a field that never loaded cannot erase its stored key.
+    @discardableResult
+    private func saveEdited(_ message: String?, _ fields: [(WritableKeyPath<CloudConfig, String>, String)]) -> Bool {
+        let shown = model.config
+        let edited = fields.map { ($0.0, $0.1.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            .filter { shown[keyPath: $0.0] != $0.1 }
+        return model.updateConfig(saved: message) { config in
+            for (field, value) in edited { config[keyPath: field] = value }
+        }
+    }
+
+    /// Leaves out the key the other action already uses.
+    private func keyChoices(_ keys: [TriggerBinding], current: TriggerBinding, taken: TriggerBinding) -> some View {
+        ForEach(keys.filter { $0 != taken || $0 == current }, id: \.self) { Text($0.displayName).tag($0) }
     }
 
     private func providerSummary(for config: CloudConfig) -> String {

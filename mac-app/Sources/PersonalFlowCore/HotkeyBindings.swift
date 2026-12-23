@@ -8,8 +8,6 @@ public enum KeyCodes {
     public static let rightOption: UInt16 = 61
     public static let rightControl: UInt16 = 62
     public static let rightShift: UInt16 = 60
-    public static let leftCommand: UInt16 = 55
-    public static let leftOption: UInt16 = 58
 }
 
 public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {

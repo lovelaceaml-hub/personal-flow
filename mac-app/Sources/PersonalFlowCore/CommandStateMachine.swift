@@ -1,6 +1,6 @@
 import Foundation
 
-/// Command Mode's pure heart (PLAN.md Phase 4). No AppKit, no clock, no I/O, no network.
+/// Command Mode's pure heart. No AppKit, no clock, no I/O, no network.
 ///
 /// The gesture, in one paragraph: **hold** Right ⌥ past the hold threshold and Command Mode
 /// engages — it reads what is selected, shows the pill, and records the instruction until
@@ -38,7 +38,6 @@ public enum CommandState: Equatable, Sendable {
 /// What the overlay pill says. Deliberately tiny — it is a status line, not a UI framework.
 public enum CommandPillState: Equatable, Sendable {
     case readingSelection
-    case listening
     case working
 }
 
@@ -57,14 +56,8 @@ public enum CommandEffect: Equatable, Sendable {
     case submit(requestID: UUID, selection: String)
     case cancelInFlight(requestID: UUID)
     case deleteRecording(requestID: UUID)
-    /// Keep the original selection where the menu can hand it back. Emitted the instant it
-    /// is read — before the microphone starts, let alone before a model sees it — so it
-    /// survives every failure below.
-    case rememberOriginal(requestID: UUID, selection: String)
     /// Replace the selection with the rewrite.
     case pasteReplacement(requestID: UUID, text: String)
-    /// Put text on the clipboard and say so. Never synthesises a keystroke.
-    case copyToClipboard(text: String, message: String)
     case presentError(DictationError)
     case notify(String)
 }
@@ -78,14 +71,14 @@ public enum CommandEvent: Sendable {
     case pasteLastFired(at: Timestamp)
     case selectionCaptured(requestID: UUID, outcome: SelectionOutcome, at: Timestamp)
     case savedTransformChosen(requestID: UUID)
-    case triggerUsedInShortcut
+    /// Another key went down while the command key was held.
+    case triggerUsedInShortcut(at: Timestamp)
     case escPressed(at: Timestamp)
     case audioReady(requestID: UUID, at: Timestamp)
     case audioFailed(requestID: UUID, error: DictationError, at: Timestamp)
     case maxDurationReached(requestID: UUID, at: Timestamp)
     case responseReceived(requestID: UUID, response: CommandResponse, at: Timestamp)
     case requestFailed(requestID: UUID, error: DictationError, at: Timestamp)
-    case clearErrorRequested(at: Timestamp)
     case permissionsChanged(PermissionState, at: Timestamp)
 }
 
@@ -105,17 +98,10 @@ public enum FlowGate {
 public struct CommandStateMachine: Sendable {
     public private(set) var state: CommandState = .idle
     public private(set) var permissions: PermissionState
-    /// The last selection Command Mode replaced, so the menu can hand it back. Kept from
-    /// the moment it is read, whatever happens afterwards.
-    public private(set) var lastReplaced: ReplacedSelection?
     public let timing: DictationTiming
 
     private let makeRequestID: @Sendable () -> UUID
-
-    public struct ReplacedSelection: Equatable, Sendable {
-        public let requestID: UUID
-        public let text: String
-    }
+    private var keyDownAt: Timestamp?
 
     public init(
         timing: DictationTiming = .default,
@@ -158,7 +144,8 @@ public struct CommandStateMachine: Sendable {
             guard case .recording(let current, let selection) = state, current == id else { return [] }
             state = .sending(requestID: id, selection: selection)
             return [.showPill(.working)]
-        case .triggerUsedInShortcut:
+        case .triggerUsedInShortcut(let now):
+            guard let keyDownAt, now - keyDownAt < DictationTiming.shortcutWindow else { return [] }
             switch state {
             case .pending, .capturing, .recording: return escape()
             default: return []
@@ -169,7 +156,6 @@ public struct CommandStateMachine: Sendable {
         case .maxDurationReached(let id, _): return maxDurationReached(id)
         case .responseReceived(let id, let response, _): return responseReceived(id, response)
         case .requestFailed(let id, let error, _): return requestFailed(id, error)
-        case .clearErrorRequested: return clearError()
         case .permissionsChanged(let permissions, _):
             self.permissions = permissions
             return []
@@ -184,6 +170,7 @@ public struct CommandStateMachine: Sendable {
             // A new gesture clears a stale error, exactly as dictation's does. Nothing else
             // clears one implicitly.
             state = .pending(since: now)
+            keyDownAt = now
             return [.armHoldTimer(deadline: now + timing.holdThreshold)]
         case .pending, .capturing, .recording, .finalizing, .sending:
             return []
@@ -205,7 +192,7 @@ public struct CommandStateMachine: Sendable {
             return [
                 .hidePill,
                 .deleteRecording(requestID: requestID),
-                .notify("Hold Right ⌥ while you say what to do with the selected text.")
+                .notify("Keep holding the key while you say what to change.")
             ]
 
         case .recording(let requestID, let selection):
@@ -256,12 +243,8 @@ public struct CommandStateMachine: Sendable {
         case .text(let selection):
             state = .recording(requestID: requestID, selection: selection)
             return [
-                // FIRST, before the microphone is even opened. Everything after this line
-                // can fail without his text becoming unrecoverable.
-                .rememberOriginal(requestID: requestID, selection: selection),
                 .startRecording(requestID: requestID),
-                .armMaxDuration(requestID: requestID, deadline: now + timing.maxRecordingSeconds),
-                .showPill(.listening)
+                .armMaxDuration(requestID: requestID, deadline: now + timing.maxRecordingSeconds)
             ]
         }
     }
@@ -275,7 +258,7 @@ public struct CommandStateMachine: Sendable {
         return [
             .showPill(.working),
             .finalizeRecording(requestID: requestID),
-            .notify("Reached the \(minutes)-minute limit — sending what was recorded.")
+            .notify("Reached the \(minutes)-minute limit. Sending what was recorded.")
         ]
     }
 
@@ -346,7 +329,7 @@ public struct CommandStateMachine: Sendable {
             return [
                 .hidePill,
                 .deleteRecording(requestID: requestID),
-                .notify("Nothing needed changing — your text was left as it was.")
+                .notify("Nothing needed changing.")
             ]
         }
         return [
@@ -366,36 +349,5 @@ public struct CommandStateMachine: Sendable {
         // again, and re-running a rewrite against a selection that may have moved is a
         // worse offer than "nothing changed, try again".
         return [.hidePill, .presentError(error), .deleteRecording(requestID: requestID)]
-    }
-
-    private mutating func clearError() -> [CommandEffect] {
-        guard case .error = state else { return [] }
-        state = .idle
-        return []
-    }
-
-    // MARK: - Menu
-
-    /// Effects for "put the replaced text back on the clipboard".
-    ///
-    /// Copies rather than pastes, on purpose. ⌘Z in the app he is typing in is the real
-    /// undo and it already works, because the rewrite arrived as an ordinary paste. A
-    /// second synthesised paste into a document that has moved on since is how you turn a
-    /// bad rewrite into two bad edits.
-    public func copyReplacedEffects() -> [CommandEffect] {
-        guard let lastReplaced else {
-            return [.notify("Command Mode hasn't replaced anything yet.")]
-        }
-        return [.copyToClipboard(
-            text: lastReplaced.text,
-            message: "The text Command Mode replaced is on the clipboard — press ⌘V to put "
-                + "it back. (⌘Z in the app usually undoes it too.)"
-        )]
-    }
-
-    /// Record what was read. Called by the shell when it carries out `.rememberOriginal`,
-    /// so the machine and the shell cannot disagree about what is recoverable.
-    public mutating func remember(requestID: UUID, selection: String) {
-        lastReplaced = ReplacedSelection(requestID: requestID, text: selection)
     }
 }

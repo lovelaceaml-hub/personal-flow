@@ -61,42 +61,19 @@ private struct MacMeetingCapturePanel: View {
                         }
                     }
                     Button("Stop and save") {
-                        run { _ = try await capture.stop(); dismiss() }
+                        run {
+                            _ = try await capture.stop()
+                            // When some audio still needs a retry, stay open and say so.
+                            if capture.recoverableRecords.isEmpty { dismiss() }
+                        }
                     }.buttonStyle(.borderedProminent).tint(.teal)
                 }
                 Button("Discard recording", role: .destructive) { confirmDiscard = true }
-            } else if !capture.recoverableRecords.isEmpty {
-                Text("Unfinished meetings").font(.headline)
-                Text("Recover sends retained audio to your configured transcription provider.")
-                    .font(.caption).foregroundStyle(.secondary)
-                ForEach(capture.recoverableRecords) { record in
-                    VStack(alignment: .leading) {
-                        Text(record.title).font(.headline)
-                        HStack {
-                            Button("Recover and save") {
-                                run { try await capture.retryRecovery(id: record.id); dismiss() }
-                            }
-                            Button("Discard", role: .destructive) { recoveryToDelete = record.id }
-                        }
-                    }
-                }
-                Button("Close") { dismiss() }
             } else {
-                TextField("Meeting title", text: $title)
-                Toggle("Include system audio", isOn: $systemAudio)
-                Toggle("Everyone has agreed to recording", isOn: $consent)
-                Text("Tell participants what will be recorded. Audio is sent to your configured transcription provider.")
-                    .font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button("Cancel") { dismiss() }
-                    Spacer()
-                    Button("Start recording") {
-                        run {
-                            try await capture.start(title: title.trimmingCharacters(in: .whitespacesAndNewlines), consent: consent, systemAudio: systemAudio)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent).tint(.teal)
-                    .disabled(!consent || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                startForm
+                if !capture.recoverableRecords.isEmpty {
+                    Divider()
+                    unfinished
                 }
             }
             Text(capture.status).font(.caption).foregroundStyle(.secondary)
@@ -126,6 +103,42 @@ private struct MacMeetingCapturePanel: View {
             }
             Button("Cancel", role: .cancel) { recoveryToDelete = nil }
         } message: { Text("Retained audio will be permanently removed.") }
+    }
+
+    @ViewBuilder private var startForm: some View {
+        TextField("Meeting title", text: $title)
+        Toggle("Include system audio", isOn: $systemAudio)
+        Toggle("Everyone has agreed to recording", isOn: $consent)
+        Text("Tell participants what will be recorded. Audio is sent to your configured transcription provider.")
+            .font(.caption).foregroundStyle(.secondary)
+        HStack {
+            Button("Cancel") { dismiss() }
+            Spacer()
+            Button("Start recording") {
+                run {
+                    try await capture.start(title: title.trimmingCharacters(in: .whitespacesAndNewlines), consent: consent, systemAudio: systemAudio)
+                }
+            }
+            .buttonStyle(.borderedProminent).tint(.teal)
+            .disabled(!consent || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    @ViewBuilder private var unfinished: some View {
+        Text("Unfinished meetings").font(.headline)
+        Text("Recover sends retained audio to your configured transcription provider.")
+            .font(.caption).foregroundStyle(.secondary)
+        ForEach(capture.recoverableRecords) { record in
+            VStack(alignment: .leading) {
+                Text(record.title).font(.headline)
+                HStack {
+                    Button("Recover and save") {
+                        run { try await capture.retryRecovery(id: record.id); dismiss() }
+                    }
+                    Button("Discard", role: .destructive) { recoveryToDelete = record.id }
+                }
+            }
+        }
     }
 
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {

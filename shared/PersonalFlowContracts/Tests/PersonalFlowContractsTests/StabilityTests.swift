@@ -491,3 +491,42 @@ struct StabilityTests {
         #expect(found.map(\.id) == [good.id])
     }
 }
+
+@Suite("Shared helpers both apps use")
+struct SharedHelperTests {
+    /// 16 kHz mono PCM16 whose header still says it is empty, as a crash leaves it.
+    private func unfinishedWAV(seconds: Double) throws -> URL {
+        func le<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+        var wav = Data("RIFF".utf8) + le(UInt32(36)) + Data("WAVEfmt ".utf8) + le(UInt32(16))
+        wav += le(UInt16(1)) + le(UInt16(1)) + le(UInt32(16_000)) + le(UInt32(32_000)) + le(UInt16(2)) + le(UInt16(16))
+        wav += Data("data".utf8) + le(UInt32(0)) + Data(repeating: 1, count: Int(seconds * 32_000))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).wav")
+        try wav.write(to: url)
+        return url
+    }
+
+    @Test("A meeting part cut off by a crash is repaired and measured")
+    func repairsUnfinishedPart() throws {
+        let url = try unfinishedWAV(seconds: 2)
+        let empty = try unfinishedWAV(seconds: 0)
+        defer { [url, empty].forEach { try? FileManager.default.removeItem(at: $0) } }
+        #expect(WAVRepair.repairedSeconds(url) == 2)
+        #expect(WAVRepair.repairIfUnfinished(url)?.repaired == false)
+        #expect(WAVRepair.repairedSeconds(empty) == 0)
+        #expect(WAVRepair.repairedSeconds(url.appendingPathExtension("missing")) == nil)
+    }
+
+    @Test("A word list keeps commas inside quotes and skips its header")
+    func wordListCSV() throws {
+        let words = try VocabEntry.parseCSV("wrong,correct\nflow bar,FlowBar\r\n\"smith, jones\",\"Smith, Jones\"\nAlderwick\n\n")
+        #expect(words.map(\.wrong) == ["flow bar", "smith, jones", ""])
+        #expect(words.map(\.correct) == ["FlowBar", "Smith, Jones", "Alderwick"])
+        #expect(throws: (any Error).self) { try VocabEntry.parseCSV("\"never closed") }
+    }
+
+    @Test("Words offered for teaching have no repeats or punctuation")
+    func teachableWords() {
+        let item = HistoryItem(source: .macDictation, state: .delivered, rawText: "Hello, hello a world.", deliveredText: "World peace!")
+        #expect(item.teachableWords == ["Hello", "world", "peace"])
+    }
+}

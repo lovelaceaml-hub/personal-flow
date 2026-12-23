@@ -2,11 +2,10 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import PersonalFlowContracts
-import PersonalFlowCore
 
 @MainActor
 enum AXContextReader {
-    static let defaultDenylist: Set<String> = [
+    private static let privateApps: Set<String> = [
         "com.1password.1password",
         "com.apple.keychainaccess",
         "com.apple.Passwords",
@@ -14,7 +13,7 @@ enum AXContextReader {
         "com.lastpass.LastPass",
     ]
 
-    static func captureContext(enabled: Bool, customDenylist: [String] = []) -> FieldContext {
+    static func captureContext(enabled: Bool) -> FieldContext {
         guard let app = NSWorkspace.shared.frontmostApplication else {
             return FieldContext(isEditableField: false)
         }
@@ -25,9 +24,7 @@ enum AXContextReader {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
-        var denylist = defaultDenylist
-        for b in customDenylist where !b.isEmpty { denylist.insert(b) }
-        if denylist.contains(bundleID) {
+        if privateApps.contains(bundleID) {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
@@ -36,39 +33,17 @@ enum AXContextReader {
         }
 
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
-        var focusedRef: CFTypeRef?
-        let focusErr = AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focusedRef)
+        let windowTitle = AXFocus.element(AXFocus.attribute(appElement, kAXFocusedWindowAttribute))
+            .flatMap { AXFocus.string($0, kAXTitleAttribute) } ?? ""
 
-        var windowTitle = ""
-        var focusedWindowRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &focusedWindowRef) == .success,
-           let windowEl = focusedWindowRef {
-            var titleRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(windowEl as! AXUIElement, kAXTitleAttribute as CFString, &titleRef) == .success,
-               let title = titleRef as? String {
-                windowTitle = title
-            }
-        }
-
-        guard focusErr == .success, let focused = focusedRef else {
+        guard let element = AXFocus.element(inApp: app.processIdentifier) else {
             // Finder with no focused field -> Desktop / Quick Notes candidate
             let editable = bundleID != "com.apple.finder"
             return FieldContext(appName: appName, bundleID: bundleID, windowTitle: windowTitle, isEditableField: editable)
         }
 
-        let element = focused as! AXUIElement
-        var roleRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef)
-        let role = (roleRef as? String) ?? ""
-
-        if role == "AXSecureTextField" {
-            return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
-        }
-
-        var subroleRef: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleRef)
-        let subrole = (subroleRef as? String) ?? ""
-        if subrole == "AXSecureTextField" {
+        let role = AXFocus.string(element, kAXRoleAttribute) ?? ""
+        if role == "AXSecureTextField" || AXFocus.string(element, kAXSubroleAttribute) == "AXSecureTextField" {
             return FieldContext(appName: appName, bundleID: bundleID, isEditableField: true)
         }
 
@@ -77,12 +52,10 @@ enum AXContextReader {
             return FieldContext(appName: appName, bundleID: bundleID, windowTitle: windowTitle, isEditableField: false)
         }
 
-        var surrounding = ""
-        var valueRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
-           let text = valueRef as? String, !text.isEmpty {
-            surrounding = extractWindow(text: text, element: element)
-        }
+        // Capped and scrubbed of secrets, because this text is sent to the writing provider.
+        let text = AXFocus.string(element, kAXValueAttribute) ?? ""
+        let surrounding = text.isEmpty
+            ? "" : ReferenceContextPolicy.window(text: text, selection: AXFocus.selectedRange(element))
 
         return FieldContext(
             appName: appName,
@@ -91,20 +64,5 @@ enum AXContextReader {
             surroundingText: surrounding,
             isEditableField: true
         )
-    }
-
-    /// Capped and secret-scrubbed by `ReferenceContextPolicy` — this text is uploaded to
-    /// the cloud polisher, so it must never be "the whole selected document".
-    private static func extractWindow(text: String, element: AXUIElement) -> String {
-        var selection: NSRange?
-        var rangeRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
-           let axVal = rangeRef, CFGetTypeID(axVal) == AXValueGetTypeID() {
-            var cfRange = CFRange(location: 0, length: 0)
-            if AXValueGetValue(axVal as! AXValue, .cfRange, &cfRange) {
-                selection = NSRange(location: cfRange.location, length: cfRange.length)
-            }
-        }
-        return ReferenceContextPolicy.window(text: text, selection: selection)
     }
 }
