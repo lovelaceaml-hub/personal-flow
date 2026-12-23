@@ -4,11 +4,13 @@ import os
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
+import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-SCRIPT = Path(__file__).with_name("resign-iphone.sh")
+SCRIPTS = Path(__file__).resolve().parents[1]
 
 
 def scenario(*, installed="24", target="25", bad_identity=False, shorter=False,
@@ -21,7 +23,8 @@ def scenario(*, installed="24", target="25", bad_identity=False, shorter=False,
         config = root / "ios/Config"
         config.mkdir(parents=True)
         (config / "Shared.xcconfig").write_text(
-            f"CURRENT_PROJECT_VERSION = {target}\nMARKETING_VERSION = 3.1\nPF_BUNDLE_ID_PREFIX = com.example.flow\n")
+            f"CURRENT_PROJECT_VERSION = {target}\nMARKETING_VERSION = 3.1\nPF_BUNDLE_ID_PREFIX = com.example.flow\n"
+            "DEVELOPMENT_TEAM = TESTTEAM01\n")
         app = state_dir / ("Pending-" + target) / "Personal Flow.app"
         if pending:
             app.mkdir(parents=True)
@@ -52,7 +55,8 @@ def scenario(*, installed="24", target="25", bad_identity=False, shorter=False,
             (config / (label + ".entitlements")).write_bytes(plistlib.dumps({}))
         scripts = root / "scripts"
         scripts.mkdir()
-        shutil.copyfile(SCRIPT, scripts / "resign-iphone.sh")
+        for name in ("resign-iphone.sh", "refresh_profiles.py"):
+            shutil.copyfile(SCRIPTS / name, scripts / name)
         bin_dir = root / "bin"
         bin_dir.mkdir()
         tools = {
@@ -100,25 +104,74 @@ if "--json-output" in args:
                 (home / "build-called").exists(), json.loads(status.read_text()), app.exists())
 
 
-def main():
-    code, installed, built, receipt, pending = scenario()
-    assert code == 0 and installed and not built and receipt["build"] == "25" and not pending
-    for options in (dict(bad_identity=True), dict(shorter=True), dict(override=True),
-                    dict(installed="26"), dict(installed="23")):
+
+class StagedUpdateTests(unittest.TestCase):
+    def check(self, expected, **options):
         code, installed, built, receipt, pending = scenario(**options)
-        assert code != 0 and not installed and not built and receipt["build"] == "24" and pending, options
-    code, installed, built, receipt, pending = scenario(readback=False)
-    assert code != 0 and installed and not built and receipt["build"] == "24" and pending
-    code, installed, built, receipt, pending = scenario(target="24")
-    assert code == 0 and not installed and not built and receipt["build"] == "24"
-    code, installed, built, receipt, pending = scenario(pending=False)
-    assert code == 0 and not installed and not built and receipt["build"] == "24"
-    code, installed, built, receipt, pending = scenario(stale=True)
-    assert code != 0 and not installed and built and receipt["build"] == "24" and pending
-    code, installed, built, receipt, pending = scenario(other_version=True)
-    assert code == 0 and not installed and not built and receipt["version"] == "3.0" and pending
-    print("Owner staged update, identity, expiry, readback, targeting and skip checks passed.")
+        actual = dict(ok=code == 0, installed=installed, built=built,
+                      build=receipt["build"], pending=pending)
+        self.assertEqual(actual, {**actual, **expected}, options)
+
+    def test_staged_update_installs(self):
+        self.check(dict(ok=True, installed=True, built=False, build="25", pending=False))
+
+    def test_unsafe_updates_stop(self):
+        for options in (dict(bad_identity=True), dict(shorter=True), dict(override=True),
+                        dict(installed="26"), dict(installed="23")):
+            with self.subTest(options):
+                self.check(dict(ok=False, installed=False, built=False, build="24", pending=True), **options)
+
+    def test_receipt_needs_readback(self):
+        self.check(dict(ok=False, installed=True, build="24", pending=True), readback=False)
+
+    def test_nothing_to_install(self):
+        for options in (dict(target="24"), dict(pending=False), dict(other_version=True)):
+            with self.subTest(options):
+                self.check(dict(ok=True, installed=False, built=False, build="24"), **options)
+
+    def test_expired_profile_rebuilds(self):
+        self.check(dict(ok=False, installed=False, built=True, build="24", pending=True), stale=True)
+
+
+class ProfileRefreshTests(unittest.TestCase):
+    """Xcode reuses a cached profile, so an expiring one must be absent during the build."""
+
+    def run_build(self, body):
+        with tempfile.TemporaryDirectory(prefix="test-flow-profiles-") as tmp:
+            home = Path(tmp)
+            cache = home / "Library/Developer/Xcode/UserData/Provisioning Profiles"
+            cache.mkdir(parents=True)
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            for name, bid, hours in (("app", "com.example.flow", 20), ("keyboard", "com.example.flow.keyboard", 20),
+                                     ("fresh", "com.example.flow.widgets", 150), ("other", "com.example.family", 20)):
+                (cache / f"{name}.mobileprovision").write_bytes(plistlib.dumps({
+                    "ExpirationDate": now + timedelta(hours=hours),
+                    "Entitlements": {"application-identifier": "TESTTEAM01." + bid}}))
+            bin_dir = home / "bin"
+            bin_dir.mkdir()
+            tool = bin_dir / "security"
+            tool.write_text('#!/bin/bash\ncat "${@: -1}"\n')
+            tool.chmod(0o700)
+            result = subprocess.run(
+                [sys.executable, "-B", str(SCRIPTS / "refresh_profiles.py"), "TESTTEAM01", "com.example.flow",
+                 "/bin/bash", "-c", f'cd "$0"; ls > "$HOME/seen"; {body}', str(cache)],
+                env=dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:/usr/bin:/bin"))
+            leftovers = list(cache.parent.glob(".pf-profiles-*"))
+            self.assertEqual(leftovers, [])
+            names = {path.stem for path in cache.glob("*.mobileprovision")}
+            seen = {Path(line).stem for line in (home / "seen").read_text().split()}
+            return result.returncode, seen, names
+
+    def test_only_this_apps_expiring_profiles_are_hidden(self):
+        code, seen, after = self.run_build("touch renewed.mobileprovision")
+        self.assertEqual((code, seen), (0, {"fresh", "other"}))
+        self.assertEqual(after, {"fresh", "other", "renewed"})
+
+    def test_failed_build_restores_profiles(self):
+        code, _, after = self.run_build("exit 65")
+        self.assertEqual(code, 65)
+        self.assertEqual(after, {"app", "keyboard", "fresh", "other"})
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main()
