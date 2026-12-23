@@ -264,6 +264,7 @@ struct EmojiPanel: View {
                 Image(systemName: "delete.backward").font(.system(size: 19))
                     .frame(width: 58, height: 44).contentShape(Rectangle())
             }
+            .buttonRepeatBehavior(.enabled)
             .accessibilityLabel(query == nil ? "Backspace" : "Delete search character")
         }
         .font(.subheadline.weight(.semibold))
@@ -277,7 +278,11 @@ struct EmojiPanel: View {
 
     private func select(_ glyph: String) {
         guard onSelect(glyph) else { return }
-        if !privateTyping { recent = EmojiRecents.record(glyph) }
+        if !privateTyping {
+            let updated = EmojiRecents.record(glyph)
+            // Keep the recents he is tapping in place. They reorder when the panel opens again.
+            if query != nil || group != .recent { recent = updated }
+        }
         query = nil
     }
 }

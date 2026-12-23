@@ -99,6 +99,8 @@ public struct KeyboardRootView: View {
     @State private var settingsPage: KeyboardSettingsPanel.SettingsPage?
     @State private var plane: KeyboardPlane = .letters
     @State private var shift = ShiftKey()
+    /// The field the current plane and Shift belong to.
+    @State private var fieldID: UUID?
     @GestureState private var isBackspaceHeld = false
     @GestureState private var isSpacebarHeld = false
     @State private var backspaceRepeat: Task<Void, Never>?
@@ -196,6 +198,7 @@ public struct KeyboardRootView: View {
             if preferences.automaticCorrection || preferences.predictWords || preferences.swipeTypingEnabled {
                 prepareTyping()
             }
+            fieldID = currentDocument?.id
             refreshAfterEdit()
             tryDeliverReadyResult()
         }
@@ -206,6 +209,10 @@ public struct KeyboardRootView: View {
             }
             if let undo = editor.undo, target?.documentID != undo.document.id { editor.dismissUndo() }
             let snapshot = currentDocument
+            if let id = snapshot?.id, id != fieldID {
+                if fieldID != nil { resetKeys() }
+                fieldID = id
+            }
             reconcileEdits(at: snapshot)
             guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
             if var result = swipeResult, let snapshot {
@@ -242,6 +249,7 @@ public struct KeyboardRootView: View {
             showingEmoji = false
             swipeResult = nil
             suggestions = nil
+            resetKeys()
             clearUndo()
         }
         .onChange(of: isBackspaceHeld) { _, held in
@@ -272,6 +280,7 @@ public struct KeyboardRootView: View {
             // The key that cleared a failure has already updated the bar and the swipe choices.
             if case .failed = old, phase == .warmIdle { return }
             cancelPendingLift()
+            stopBackspaceRepeat()
             refreshed = nil
             if phase.isBusy {
                 forgetTap()
@@ -283,7 +292,6 @@ public struct KeyboardRootView: View {
             }
             if phase == .recording {
                 levels = Array(repeating: 0.1, count: levels.count)
-                stopBackspaceRepeat()
             }
             swipeResult = nil
             tryDeliverReadyResult()
@@ -781,6 +789,7 @@ public struct KeyboardRootView: View {
 
     private func startEdit(showOptions: Bool) {
         letterTouches.flushPendingTaps()
+        backspaceRepeat?.cancel()
         dictation.clearFailure()
         if showingSettings { setSettingsPanel(false) }
         guard let target, target.allowsSwipeTyping, let document = currentDocument else {
@@ -1106,8 +1115,16 @@ public struct KeyboardRootView: View {
 
     // MARK: - Typing Actions
 
+    /// A new field starts on letters, with Shift following its text.
+    private func resetKeys() {
+        plane = .letters
+        shift = ShiftKey()
+        refreshed = nil
+    }
+
     private func switchPlane(to nextPlane: KeyboardPlane) {
         letterTouches.flushPendingTaps()
+        backspaceRepeat?.cancel()
         cancelPendingLift()
         swipeResult?.dismissChoices()
         plane = nextPlane
@@ -1610,6 +1627,8 @@ public struct KeyboardRootView: View {
         }
     }
 
+    /// Other keys only cancel the task. Clearing it while Delete is still down would let the
+    /// next small finger movement start deleting again.
     private func stopBackspaceRepeat() {
         backspaceRepeat?.cancel()
         backspaceRepeat = nil

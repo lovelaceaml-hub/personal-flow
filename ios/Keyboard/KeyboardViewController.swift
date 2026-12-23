@@ -86,7 +86,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        heightConstraint?.constant = preferredHeight
         let changedPreferences = consumePreferenceTransfer()
         dictation?.refreshFromHost(hasFullAccess: hasFullAccess)
         if changedPreferences, let dictation {
@@ -96,7 +95,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        heightConstraint?.constant = preferredHeight
         isOnScreen = true
         dictation?.hostFieldDidChange()
     }
@@ -122,6 +120,14 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         super.selectionDidChange(textInput)
         documentRevision += 1
         if isOnScreen { dictation?.hostFieldDidChange() }
+    }
+
+    /// The width is unknown until the first layout. Following it here sets the right height
+    /// before anything is drawn, instead of correcting it on screen.
+    override func viewWillLayoutSubviews() {
+        let height = preferredHeight
+        if view.bounds.width > 0, heightConstraint?.constant != height { heightConstraint?.constant = height }
+        super.viewWillLayoutSubviews()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
