@@ -97,8 +97,11 @@ public struct KeyboardRootView: View {
     @GestureState private var isBackspaceHeld = false
     @GestureState private var isSpacebarHeld = false
     @State private var backspaceRepeat: Task<Void, Never>?
-    @State private var isTrackpadActive = false
-    @State private var lastTrackpadStep = 0
+    @State private var spacePress: SpacePress?
+    private var isTrackpadActive: Bool { spacePress?.movesCursor == true }
+    @GestureState private var isControlHeld = false
+    @State private var controlPressed = false
+    @State private var letterTouches = SwipeTouchSurface.Link()
     @State private var undoHideWork: Task<Void, Never>?
     @State private var undoDocument: KeyboardDocument?
     @State private var suggestions: WordSuggestions?
@@ -258,7 +261,10 @@ public struct KeyboardRootView: View {
             if !held { stopBackspaceRepeat() }
         }
         .onChange(of: isSpacebarHeld) { _, held in
-            if !held { endTrackpad() }
+            if !held { endSpacePress() }
+        }
+        .onChange(of: isControlHeld) { _, held in
+            if !held { controlPressed = false }
         }
         .onChange(of: preferences.swipeTypingEnabled) { _, enabled in
             cancelPendingLift()
@@ -649,6 +655,7 @@ public struct KeyboardRootView: View {
 
     private var dictationButton: some View {
         Button {
+            letterTouches.flushPendingTaps()
             swipeResult = nil
             if preferences.keyboardHaptics { impactLight.impactOccurred() }
             dictation.startDictation(context: FieldContext(
@@ -748,6 +755,7 @@ public struct KeyboardRootView: View {
     // MARK: - Message edits
 
     private func startEdit(showOptions: Bool) {
+        letterTouches.flushPendingTaps()
         if showingSettings { setSettingsPanel(false) }
         guard let target, target.allowsSwipeTyping, let document = currentDocument else {
             editor.begin(nil, present: false)
@@ -893,11 +901,15 @@ public struct KeyboardRootView: View {
                         canUseSwipeResults && target?.canInsert == true && target?.documentID != nil
                             && target?.allowsSwipeTyping == true && target?.hasSelection == false
                     }, onStart: {
+                        typeHeldSpace()
                         cancelPendingLift()
                         return swipeStartDocument
                     }, swiping: preferences.swipeTypingEnabled, calibration: personalizingTaps ? adaptation.taps : nil,
                     typingLayout: sizeClass == .compact || geo.size.width > 600 ? .landscape : .portrait,
-                    onTap: { letter, evidence in
+                    link: letterTouches,
+                    onTap: { letter, evidence, source in
+                        // A key held across a change of field must not type into the new one.
+                        guard target?.documentID == source.id else { return }
                         tapCharacter(shift == .off ? letter : letter.uppercased(), evidence: evidence)
                     }, onSwipe: { points, document in
                         finishSwipe(points, grid: geometry, document: document)
@@ -912,6 +924,19 @@ public struct KeyboardRootView: View {
         func makeBody(configuration: Configuration) -> some View {
             configuration.label.opacity(configuration.isPressed ? 0.53 : 1)
         }
+    }
+
+    /// Letters type when they lift, so a key outside the letters has to type any letter that
+    /// is still held at the moment this key goes down. Otherwise "word " arrives as "wor d".
+    private var typeHeldLettersFirst: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($isControlHeld) { _, held, _ in held = true }
+            .onChanged { _ in
+                guard !controlPressed else { return }
+                controlPressed = true
+                letterTouches.flushPendingTaps()
+            }
+            .onEnded { _ in controlPressed = false }
     }
 
     /// The visible key is inset inside a continuous tap area. The two centers can
@@ -957,6 +982,7 @@ public struct KeyboardRootView: View {
                 }
             }
             .buttonStyle(KeyStyle())
+            .simultaneousGesture(typeHeldLettersFirst)
             .accessibilityLabel("Shift")
             .accessibilityValue(shift == .locked ? "Caps Lock" : (shift == .oneShot ? "On" : "Off"))
 
@@ -986,6 +1012,7 @@ public struct KeyboardRootView: View {
                 }
             }
             .buttonStyle(KeyStyle())
+            .simultaneousGesture(typeHeldLettersFirst)
 
         case .emoji:
             Button { setEmojiPanel(true) } label: {
@@ -1012,32 +1039,11 @@ public struct KeyboardRootView: View {
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .updating($isSpacebarHeld) { _, held, _ in held = true }
-                        .onChanged { value in
-                            if isTrackpadActive || abs(value.translation.width) > 18 {
-                                if !isTrackpadActive {
-                                    isTrackpadActive = true
-                                    swipeResult = nil
-                                    suggestions = nil
-                                    clearUndo()
-                                    forgetTap()
-                                    automaticSpace = nil
-                                    lastTrackpadStep = 0
-                                    if preferences.keyboardHaptics { selectionFeedback.prepare() }
-                                }
-                                let step = Int(value.translation.width / 9.0)
-                                let delta = step - lastTrackpadStep
-                                if delta != 0 {
-                                    lastTrackpadStep = step
-                                    target?.moveCursor(by: delta)
-                                    if preferences.keyboardHaptics { selectionFeedback.selectionChanged() }
-                                }
-                            }
-                        }
-                        .onEnded { _ in
-                            if !isTrackpadActive {
-                                tapSpace()
-                            }
-                            endTrackpad()
+                        .onChanged(slideSpace)
+                        .onEnded { value in
+                            var press = spacePress ?? SpacePress(at: value.time)
+                            if press.takeSpace() { tapSpace() }
+                            endSpacePress()
                         }
                 )
                 .accessibilityLabel("Space")
@@ -1058,6 +1064,7 @@ public struct KeyboardRootView: View {
                 }
             }
             .buttonStyle(KeyStyle())
+            .simultaneousGesture(typeHeldLettersFirst)
             .accessibilityLabel(Text(label.capitalized))
         }
     }
@@ -1065,6 +1072,7 @@ public struct KeyboardRootView: View {
     // MARK: - Typing Actions
 
     private func switchPlane(to nextPlane: KeyboardPlane) {
+        letterTouches.flushPendingTaps()
         cancelPendingLift()
         swipeResult?.dismissChoices()
         plane = nextPlane
@@ -1072,6 +1080,7 @@ public struct KeyboardRootView: View {
     }
 
     private func setSettingsPanel(_ visible: Bool) {
+        letterTouches.flushPendingTaps()
         dictation.appLaunch.reset()
         forgetTap()
         typedSnippet = nil
@@ -1100,12 +1109,13 @@ public struct KeyboardRootView: View {
     }
 
     private func setEmojiPanel(_ visible: Bool) {
+        letterTouches.flushPendingTaps()
         cancelPendingLift()
         forgetTap()
         automaticSpace = nil
         guard !visible || canUseSwipeResults else { return }
         stopBackspaceRepeat()
-        endTrackpad()
+        endSpacePress()
         lastSpace = nil
         suggestions = nil
         clearUndo()
@@ -1523,13 +1533,41 @@ public struct KeyboardRootView: View {
         return true
     }
 
-    private func endTrackpad() {
-        isTrackpadActive = false
-        lastTrackpadStep = 0
+    private func slideSpace(_ value: DragGesture.Value) {
+        if spacePress == nil { letterTouches.flushPendingTaps() }
+        var press = spacePress ?? SpacePress(at: value.time)
+        let wasMoving = press.movesCursor
+        let characters = press.slide(to: value.translation.width, at: value.time)
+        spacePress = press
+        if press.movesCursor && !wasMoving {
+            swipeResult = nil
+            suggestions = nil
+            clearUndo()
+            forgetTap()
+            automaticSpace = nil
+            if preferences.keyboardHaptics { selectionFeedback.prepare() }
+        }
+        guard characters != 0 else { return }
+        target?.moveCursor(by: characters)
+        if preferences.keyboardHaptics { selectionFeedback.selectionChanged() }
+    }
+
+    /// The next letter landed before the thumb left the space bar. Type the space first.
+    private func typeHeldSpace() {
+        guard spacePress?.takeSpace() == true else { return }
+        tapSpace()
+    }
+
+    private func endSpacePress() {
+        let moved = isTrackpadActive
+        spacePress = nil
+        // Host refreshes wait while the cursor moves. Read the new position once it stops.
+        if moved { refreshAfterEdit() }
     }
 
     private func startBackspaceRepeat() {
         guard backspaceRepeat == nil else { return }
+        letterTouches.flushPendingTaps()
         performSingleBackspace()
         backspaceRepeat = Task { @MainActor in
             let clock = ContinuousClock()
@@ -1698,6 +1736,7 @@ public struct KeyboardRootView: View {
     }
 
     private func acceptSuggestion(_ word: String) {
+        letterTouches.flushPendingTaps()
         guard preferences.predictWords, let target, let suggestions, let current = currentDocument,
               target.allowsSwipeTyping, suggestions.document.matches(current),
               suggestions.words.contains(word),

@@ -11,11 +11,21 @@ struct SwipeTouchSurface: UIViewRepresentable {
     var swiping = true
     var calibration: TapCalibration? = nil
     var typingLayout: TapCalibration.Layout? = nil
-    let onTap: (String, TapCalibration.Evidence?) -> Void
+    let link: Link
+    let onTap: (String, TapCalibration.Evidence?, KeyboardDocument) -> Void
     let onSwipe: ([CGPoint], KeyboardDocument) -> Void
 
+    /// Lets the keys outside this surface type the letters still held on it first.
+    @MainActor
+    final class Link {
+        fileprivate weak var view: TouchView?
+        func flushPendingTaps() { view?.flushPendingTaps() }
+    }
+
     func makeUIView(context: Context) -> TouchView {
-        TouchView(frame: .zero)
+        let view = TouchView(frame: .zero)
+        link.view = view
+        return view
     }
 
     func updateUIView(_ view: TouchView, context: Context) {
@@ -26,11 +36,11 @@ struct SwipeTouchSurface: UIViewRepresentable {
     @MainActor
     final class TouchView: UIView {
         var surface: SwipeTouchSurface?
-        private var touches: [UITouch: SwipeStroke] = [:]
+        private var touches = TouchSequence<UITouch>()
         private let trail = CAShapeLayer()
         private let pressed = CAShapeLayer()
-        private var trailFadeGeneration = 0
-        private var pressFadeGeneration = 0
+        private var trailFade: Task<Void, Never>?
+        private var pressFade: Task<Void, Never>?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -77,11 +87,10 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         override func touchesBegan(_ newTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in newTouches.sorted(by: { $0.timestamp < $1.timestamp }) {
-                let point = touch.location(in: self)
-                guard !touches.values.contains(where: \.startedGliding),
-                      let stroke = beginStroke(at: point) else { continue }
-                for other in Array(touches.keys) { touches[other]?.overlapped = true }
-                touches[touch] = stroke
+                guard !touches.isGliding else { continue }
+                touches.takePendingForNewTouch().forEach(typeLetter)
+                guard let stroke = beginStroke(at: touch.location(in: self)) else { continue }
+                touches.begin(touch, stroke)
             }
             highlightTouches()
         }
@@ -89,9 +98,9 @@ struct SwipeTouchSurface: UIViewRepresentable {
         override func touchesMoved(_ movedTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in movedTouches {
                 for sample in event?.coalescedTouches(for: touch) ?? [touch] {
-                    touches[touch]?.advance(to: sample.location(in: self))
+                    touches.move(touch, to: sample.location(in: self))
                 }
-                if surface?.swiping == true, let tracking = touches[touch], tracking.startedGliding {
+                if let tracking = touches[touch], tracking.startedGliding {
                     if pressed.path != nil { highlightTouches() }
                     drawTrail(tracking.points)
                 }
@@ -101,39 +110,47 @@ struct SwipeTouchSurface: UIViewRepresentable {
         override func touchesEnded(_ endedTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in endedTouches.sorted(by: { $0.timestamp < $1.timestamp }) {
                 let point = touch.location(in: self)
-                touches[touch]?.advance(to: point)
-                guard let tracking = touches.removeValue(forKey: touch) else { continue }
+                guard let tracking = touches.end(touch, at: point) else { continue }
                 finishStroke(tracking, at: point)
             }
             highlightTouches()
+        }
+
+        /// Another key went down, or this surface is about to go away. Type held letters first.
+        func flushPendingTaps() {
+            touches.takePending().forEach(typeLetter)
         }
 
         func beginStroke(at point: CGPoint) -> SwipeStroke? {
             guard let surface, surface.canTrack(), let letter = letter(at: point),
                   let hit = surface.grid.hitAreas[surface.grid.letter(at: point) ?? letter], let document = surface.onStart() else { return nil }
             return SwipeStroke(letter: letter, document: document, start: point, hit: hit,
-                               pitch: surface.grid.pitch, overlapped: !touches.isEmpty)
+                               pitch: surface.grid.pitch, overlapped: !touches.isEmpty,
+                               allowsGlide: surface.swiping)
         }
 
         func finishStroke(_ tracking: SwipeStroke, at point: CGPoint) {
             if tracking.startedGliding {
                 fadeTrail()
-                if let surface, surface.swiping, let path = tracking.pathForDecoding(in: surface.grid, lift: point) {
+                if let surface, let path = tracking.pathForDecoding(in: surface.grid, lift: point) {
                     surface.onSwipe(path, tracking.document)
                 }
             } else if tracking.acceptsTap(at: point) {
-                if let surface {
-                    let evidence = surface.calibration == nil || tracking.overlapped ? nil :
-                        TapCalibration.touchEvidence(letter: tracking.letter, point: tracking.points[0], grid: surface.grid,
-                                                layout: surface.typingLayout)
-                    surface.onTap(tracking.letter, evidence)
-                }
+                typeLetter(tracking)
             }
+        }
+
+        private func typeLetter(_ stroke: SwipeStroke) {
+            guard let surface else { return }
+            let evidence = surface.calibration == nil || stroke.overlapped ? nil :
+                TapCalibration.touchEvidence(letter: stroke.letter, point: stroke.points[0], grid: surface.grid,
+                                             layout: surface.typingLayout)
+            surface.onTap(stroke.letter, evidence, stroke.document)
         }
 
         override func touchesCancelled(_ cancelledTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in cancelledTouches {
-                if touches.removeValue(forKey: touch)?.startedGliding == true {
+                if touches.cancel(touch)?.startedGliding == true {
                     drawTrail([])
                 }
             }
@@ -142,13 +159,12 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         private func highlightTouches() {
             let path = UIBezierPath()
-            for touch in touches.values where !touch.startedGliding {
-                if let frame = surface?.grid.letters[touch.letter] {
+            for letter in touches.heldLetters {
+                if let frame = surface?.grid.letters[letter] {
                     path.append(UIBezierPath(roundedRect: frame, cornerRadius: min(10, frame.height * 0.215)))
                 }
             }
-            pressFadeGeneration &+= 1
-            let generation = pressFadeGeneration
+            pressFade?.cancel()
             pressed.removeAnimation(forKey: "pressFade")
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -165,9 +181,12 @@ struct SwipeTouchSurface: UIViewRepresentable {
                 fade.toValue = 0
                 fade.duration = 0.11
                 fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                fade.fillMode = .forwards
+                fade.isRemovedOnCompletion = false
                 pressed.add(fade, forKey: "pressFade")
-                DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration) { [weak self] in
-                    guard let self, self.pressFadeGeneration == generation else { return }
+                pressFade = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(fade.duration)) } catch { return }
+                    guard let self, !Task.isCancelled else { return }
                     self.pressed.removeAnimation(forKey: "pressFade")
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
@@ -184,7 +203,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         func resetTouches() {
             touches.removeAll()
-            pressFadeGeneration &+= 1
+            pressFade?.cancel()
             pressed.removeAnimation(forKey: "pressFade")
             pressed.path = nil
             pressed.opacity = 1
@@ -192,7 +211,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         private func drawTrail(_ points: [CGPoint]) {
-            trailFadeGeneration &+= 1
+            trailFade?.cancel()
             trail.removeAnimation(forKey: "trailFade")
             trail.opacity = 1
             CATransaction.begin()
@@ -209,8 +228,7 @@ struct SwipeTouchSurface: UIViewRepresentable {
 
         private func fadeTrail() {
             guard trail.path != nil else { return }
-            trailFadeGeneration &+= 1
-            let generation = trailFadeGeneration
+            trailFade?.cancel()
             guard !UIAccessibility.isReduceMotionEnabled else {
                 drawTrail([])
                 return
@@ -220,9 +238,12 @@ struct SwipeTouchSurface: UIViewRepresentable {
             fade.toValue = 0
             fade.duration = 0.18
             fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fade.fillMode = .forwards
+            fade.isRemovedOnCompletion = false
             trail.add(fade, forKey: "trailFade")
-            DispatchQueue.main.asyncAfter(deadline: .now() + fade.duration) { [weak self] in
-                guard let self, self.trailFadeGeneration == generation else { return }
+            trailFade = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(fade.duration)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
                 self.trail.removeAnimation(forKey: "trailFade")
                 self.drawTrail([])
             }

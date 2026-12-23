@@ -721,6 +721,11 @@ public enum KeyboardSelfTest {
         input.testAction = .typeSpace
         let typed = await waitFor { target.field.text?.lowercased() == "hello " }
         checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
+        await freshField()
+        _ = replaySwipe("g", in: host.view, beforeLift: { target.documentID = UUID() })
+        let heldTapDiscarded = target.field.text.isEmpty
+        _ = replaySwipe("g", in: host.view)
+        checks["tapFieldChangeSafe"] = heldTapDiscarded && target.field.text.lowercased() == "g"
         input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(240))
         input.testAction = .showTyping
