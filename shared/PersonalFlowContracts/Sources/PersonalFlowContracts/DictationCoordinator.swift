@@ -287,10 +287,12 @@ public final class DictationCoordinator: Sendable {
         // Cancelled while transcribing: no polish call (a paid request) and no pasted result.
         try stopIfCancelled(&item)
 
+        let destination = FormattingDestination(context)
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(asrResult.text, snippets: snippets)
         let formatting = TextPipeline.formattedPass(rawShielded.text, vocab: vocab,
-                                                    smart: profile.smartFormatting && profile.strength != .verbatim)
+                                                    smart: profile.smartFormatting, isEmail: tone?.id == "email",
+                                                    destination: destination)
         let shielded = TextPipeline.ShieldedText(text: formatting.text, tokens: rawShielded.tokens)
 
         var finalText = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
@@ -301,10 +303,7 @@ public final class DictationCoordinator: Sendable {
         if profile.strength == .verbatim {
             finalText = asrResult.text
             item.polishSkippedReason = "verbatim"
-        } else if formatting.structured && !structurePrompt {
-            // Layout is deterministic. Preserve it through delivery and avoid a second rewrite.
-            item.polishSkippedReason = "structured_formatting"
-        } else if !structurePrompt, let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone),
+        } else if !structurePrompt, let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone, structured: formatting.structured),
                   profile.strength == .legacy || skipReason == "too_short" {
             item.polishSkippedReason = skipReason
         } else if config.hasPolishKey {
@@ -350,12 +349,21 @@ public final class DictationCoordinator: Sendable {
                     item.semanticGuardTriggered = true
                     item.polishSkippedReason = "inserted_terms"
                 } else {
-                    let guardRes = TextPipeline.evaluateSemanticInvariant(
-                        rawDeterministic: shielded.text,
-                        polishedCandidate: polishOut.text,
+                    // A style the user wrote may ask for lists. The built-in ones never do.
+                    let usesOwnStyle = tone.map { tone in
+                        !ToneProfile.builtInDefaults.contains { $0.instructions == tone.instructions }
+                    } ?? false
+                    let guardRes = TextPipeline.evaluatePolish(
+                        source: shielded.text,
+                        candidate: polishOut.text,
+                        structured: formatting.structured && !structurePrompt,
+                        mayAddLists: structurePrompt || usesOwnStyle,
                         allowExpansion: structurePrompt
                     )
-                    finalText = TextPipeline.restoreSnippets(guardRes.safeText, tokens: shielded.tokens)
+                    // The writing service may still add a line break that a one-line field would swallow.
+                    let safeText = destination == .singleLine
+                        ? FormattedDocument(layout: guardRes.safeText).text(for: .singleLine) : guardRes.safeText
+                    finalText = TextPipeline.restoreSnippets(safeText, tokens: shielded.tokens)
                     item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
                     item.polishModel = polishOut.model
                     item.polishMS = polishOut.durationMS

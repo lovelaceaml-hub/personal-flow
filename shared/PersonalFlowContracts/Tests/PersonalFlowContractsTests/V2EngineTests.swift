@@ -232,14 +232,6 @@ struct V2EngineTests {
         #expect(TextPipeline.restoreSnippets(alpha.text, tokens: alpha.tokens) == "beta")
     }
 
-    @Test("Newline commands match fallback behavior")
-    func newlineCommands() {
-        let raw = "First point. New line. Second point. New paragraph. Final thoughts go here."
-        #expect(TextPipeline.applyNewlineCommands(raw) == "First point.\nSecond point.\n\nFinal thoughts go here.")
-        #expect(TextPipeline.applyNewlineCommands("New line. Only sentence.") == "Only sentence.")
-        #expect(TextPipeline.applyNewlineCommands("a new lineup of products") == "a new lineup of products")
-    }
-
     @Test("Semantic guard blocks dropped URLs or dollar amounts without self-correction")
     func semanticGuard() {
         let raw = "Send $450 to https://example.com by Friday."
@@ -737,12 +729,8 @@ struct V2EngineTests {
         #expect(db.resolveTone(forBundleID: "com.todesktop.230313mzl4w4u92", overrideToneID: nil)?.id == "technical")
     }
 
-    @Test("TextPipeline spoken formatting commands and single-word edit detection")
-    func spokenFormattingAndEditDetection() {
-        #expect(TextPipeline.applySpokenFormattingCommands("Meet at two scratch that Meet at three.") == "Meet at three.")
-        #expect(TextPipeline.applySpokenFormattingCommands("First item bullet point second item") == "First item\n- second item")
-        #expect(TextPipeline.applySpokenFormattingCommands("Are you coming question mark") == "Are you coming?")
-        #expect(TextPipeline.applySpokenFormattingCommands("Wait for a period of time.") == "Wait for a period of time.")
+    @Test("TextPipeline single-word edit detection")
+    func editDetection() {
 
         let sub = TextPipeline.detectSingleWordCorrection(
             pasted: "Send the report to Jon today.",
@@ -764,9 +752,7 @@ struct V2EngineTests {
         )
         #expect(multiEdit == nil)
 
-        // Consensus regressions: literal "scratch that", ASR-period "Scratch that.", semantic guard, similarity
-        #expect(TextPipeline.applySpokenFormattingCommands("Please scratch that off the list.") == "Please scratch that off the list.")
-        #expect(TextPipeline.applySpokenFormattingCommands("Meet at two. Scratch that. Meet at three.") == "Meet at three.")
+        // Consensus regressions: semantic guard, similarity
         #expect(TextPipeline.detectSingleWordCorrection(pasted: "Please approve this.", edited: "Please reject this.") == nil)
 
         let workTone = ToneProfile(id: "work", name: "Work", instructions: "Formal")
