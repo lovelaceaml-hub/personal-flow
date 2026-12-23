@@ -17,7 +17,10 @@ fixture groups for comparisons across revisions. Sentence fixtures are skipped
 on revisions without the sentence engine.
 
 Each TSV row contains a group, engine, input, intended output, permitted action
-and preceding text. Keep held-out rows separate from examples used to tune
+and preceding text. The `tap` engine knows only the bundled words. `checker`
+adds a stand-in for the system checker that accepts rare words, offers them as
+guesses and knows some names only with a capital. `punctuation` types the last
+key of the preceding text and expects the whole result. Keep held-out rows separate from examples used to tune
 rules. They are a fixed regression set after first use, not a blind evaluation.
 All text is synthetic. Do not add personal text.
 

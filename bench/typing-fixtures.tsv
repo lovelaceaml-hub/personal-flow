@@ -77,3 +77,57 @@ compound-safety	tap	clubhouse	clubhouse	keep	clubhouse
 boundaries	tap	worktoday	work today	suggest	worktoday
 boundaries	tap	getready	get ready	suggest	getready
 boundaries	tap	anotherday	another day	suggest	anotherday
+rare-guesses	checker	canva	canva	keep	we use canva
+rare-guesses	checker	strava	strava	keep	we use strava
+rare-guesses	checker	vercel	vercel	keep	we use vercel
+rare-guesses	checker	okta	okta	keep	we use okta
+rare-guesses	checker	calendly	calendly	keep	we use calendly
+rare-guesses	checker	venmoed	venmoed	keep	we use venmoed
+rare-guesses	checker	prn	prn	keep	we use prn
+rare-guesses	checker	npi	npi	keep	we use npi
+rare-guesses	checker	esta	esta	keep	we use esta
+rare-guesses	checker	porque	porque	keep	we use porque
+rare-guesses	checker	cuando	cuando	keep	we use cuando
+capital-names	checker	Matteo	Matteo	keep	Matteo
+capital-names	checker	Matteo	Matteo	keep	I met Matteo
+capital-names	checker	Pinterest	Pinterest	keep	Pinterest
+capital-names	checker	Pinterest	Pinterest	keep	I met Pinterest
+capital-names	checker	Garmin	Garmin	keep	Garmin
+capital-names	checker	Garmin	Garmin	keep	I met Garmin
+capital-names	checker	Publix	Publix	keep	Publix
+capital-names	checker	Publix	Publix	keep	I met Publix
+capital-names	checker	Ami	Ami	keep	Ami
+capital-names	checker	Ami	Ami	keep	I met Ami
+checker-typos	checker	definately	definitely	auto	definately
+checker-typos	checker	wierdly	weirdly	suggest	wierdly
+checker-typos	checker	seperate	separate	auto	seperate
+apostrophes	tap	im	I'm	auto	so im
+apostrophes	tap	thats	that's	auto	so thats
+apostrophes	tap	cant	can't	auto	so cant
+apostrophes	tap	hes	he's	auto	so hes
+apostrophes	tap	theres	there's	auto	so theres
+apostrophes	tap	shouldve	should've	auto	so shouldve
+apostrophe-offers	tap	wont	won't	offerOnly	so wont
+apostrophe-offers	tap	ill	I'll	offerOnly	so ill
+apostrophe-offers	tap	were	we're	offerOnly	so were
+apostrophe-offers	tap	lets	let's	offerOnly	so lets
+loose-spacing	tap	cowork	cowork	keep	we cowork
+line-symbols	tap	teh	the	auto	Love you <3 teh
+line-symbols	tap	teh	the	auto	and/or teh
+line-symbols	tap	teh	teh	keep	Run `make teh
+punctuation-safety	punctuation	c	c	keep	Go to amazon.c
+punctuation-safety	punctuation	s	s	keep	Ask john.s
+punctuation-safety	punctuation	m	m	keep	Read the README.m
+punctuation-safety	punctuation	j	j	keep	Built with Node.j
+punctuation-safety	punctuation	N	N	keep	Use .N
+punctuation-safety	punctuation	.	.	keep	the .
+punctuation-safety	punctuation	:	:	keep	Hello :
+punctuation-safety	punctuation	;	;	keep	thanks ;
+punctuation-safety	punctuation	D	D	keep	Hello :D
+punctuation-safety	punctuation	p	p	keep	ok :p
+punctuation-safety	punctuation	.	.	keep	Hmm .
+punctuation-repairs	punctuation	,	Hello,	auto	Hello ,
+punctuation-repairs	punctuation	w	Hello, w	auto	Hello,w
+punctuation-repairs	punctuation	B	See you there. B	auto	See you there.B
+punctuation-repairs	punctuation	t	All done. T	auto	All done.t
+punctuation-repairs	punctuation	y	Really! Y	auto	Really!y
