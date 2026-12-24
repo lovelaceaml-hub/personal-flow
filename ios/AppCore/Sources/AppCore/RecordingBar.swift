@@ -106,6 +106,11 @@ private struct RecordingBarInset: ViewModifier {
     }
 }
 
+private struct Shown: Equatable {
+    let state: RecordingBarState
+    let deleted: String?
+}
+
 private struct RecordingBar: View {
     @Environment(\.openURL) private var openURL
     let host: SessionHost
@@ -146,8 +151,9 @@ private struct RecordingBar: View {
         // The bar covers the page, so like the tab bar it stops growing before it hides what is under it.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
-        .onChange(of: state, initial: true) { _, next in
-            switch next {
+        // A second delete says the same words, and is news all the same.
+        .onChange(of: Shown(state: state, deleted: host.records.pendingDelete?.id), initial: true) { _, next in
+            switch next.state {
             case .problem(let text), .notice(let text), .deleted(let text): AccessibilityNotification.Announcement(text).post()
             case .hidden, .recording, .transcribing: break
             }

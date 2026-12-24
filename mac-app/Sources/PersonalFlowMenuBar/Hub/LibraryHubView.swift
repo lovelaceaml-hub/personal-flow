@@ -117,26 +117,35 @@ private struct SnippetsPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             LibraryHeader(title: "Snippets", count: model.shownSnippets.count) {
-                Button("Add Snippet") { snippet = SnippetDraft(SnippetEntry(trigger: "", expansion: "")) }
+                Button("Add Snippet") { snippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""), isNew: true) }
             }
             PersonalLibraryView(
                 database: model.coordinator.database,
                 entries: model.shownSnippets,
                 save: model.saveSnippet,
+                willImport: model.records.finishSnippetDelete,
                 delete: model.records.delete,
                 reload: {
                     model.reloadLibrary()
                     model.coordinator.triggerBackgroundSync()
                 },
-                edit: { snippet = SnippetDraft($0) }
+                edit: { snippet = model.records.snippetDrafts[$0.id] ?? SnippetDraft($0) }
             )
             .scrollContentBackground(.hidden)
         }
         .sheet(isPresented: Binding(get: { snippet != nil }, set: { if !$0 { snippet = nil } })) {
             if let shown = snippet {
                 SnippetEditorView(draft: Binding(get: { snippet ?? shown }, set: { if snippet != nil { snippet = $0 } }),
-                                  existing: model.shownSnippets, save: model.saveSnippet, delete: model.records.delete,
-                                  close: { snippet = nil })
+                                  existing: model.shownSnippets, save: model.saveSnippet, delete: { entry in
+                                      // The edit waits with the delete, so Undo brings it back too.
+                                      model.records.snippetDrafts[shown.original.id] = snippet?.isChanged == true ? snippet : nil
+                                      model.records.delete(entry)
+                                      snippet = nil
+                                  },
+                                  close: {
+                                      model.records.snippetDrafts[shown.original.id] = nil
+                                      snippet = nil
+                                  })
                     .formStyle(.grouped)
                     .frame(width: 460, height: 520)
             }

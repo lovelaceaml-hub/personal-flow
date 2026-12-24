@@ -901,6 +901,38 @@ public final class FlowDatabase: @unchecked Sendable {
         try upsertSnippet(entry, onlyIfNewer: false)
     }
 
+    /// The stored row, also one that was deleted.
+    private func storedSnippetLocked(_ id: String) throws -> SnippetEntry? {
+        try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items WHERE id = ?",
+                            params: [id]).first.map(Self.snippetFromRow)
+    }
+
+    /// Saves an edit on top of what is stored at this moment. Returns false, writing nothing, when the person
+    /// has to choose. `overriding` is their choice for their own version.
+    func saveSnippet(_ draft: SnippetDraft, overriding: Bool) throws -> Bool {
+        try transaction {
+            let row = try storedSnippetLocked(draft.original.id)
+            let stored = row?.deletedAt == nil ? row : nil
+            guard var entry = overriding ? draft.overriding(stored) : draft.merged(onto: stored) else { return false }
+            entry.updatedAt = max(Date(), row?.updatedAt.addingTimeInterval(0.001) ?? .distantPast)
+            entry.deletedAt = nil
+            try upsertSnippetLocked(entry, onlyIfNewer: false)
+            return true
+        }
+    }
+
+    /// Returns false, leaving it alone, when it is not the version the person deleted.
+    func deleteSnippet(ifUnchanged shown: SnippetEntry) throws -> Bool {
+        try transaction {
+            guard var entry = try storedSnippetLocked(shown.id), entry.deletedAt == nil else { return true }
+            guard entry == shown else { return false }
+            entry.updatedAt = max(Date(), entry.updatedAt.addingTimeInterval(0.001))
+            entry.deletedAt = entry.updatedAt
+            try upsertSnippetLocked(entry, onlyIfNewer: false)
+            return true
+        }
+    }
+
     func upsertSnippet(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
         try lock.withLock { try upsertSnippetLocked(entry, onlyIfNewer: onlyIfNewer) }
     }

@@ -5,17 +5,21 @@ import Foundation
 public struct SnippetDraft: Equatable, Sendable {
     public let original: SnippetEntry
     public var edited: SnippetEntry
+    /// Not in the library yet.
+    public let isNew: Bool
 
-    public init(_ entry: SnippetEntry) {
+    public init(_ entry: SnippetEntry, isNew: Bool = false) {
         original = entry
         edited = entry
+        self.isNew = isNew
     }
 
     public var isChanged: Bool { !Self.isSame(original, edited) }
 
-    /// This edit on top of what is saved now, or `nil` when both changed the same part and the person has to choose.
+    /// This edit on top of what is saved now, or `nil` when the person has to choose: both changed the same
+    /// part, or the snippet was deleted meanwhile.
     public func merged(onto saved: SnippetEntry?) -> SnippetEntry? {
-        guard let saved else { return edited }
+        guard let saved else { return isNew ? edited : nil }
         let result = combined(with: saved)
         return result.isClash ? nil : result.entry
     }

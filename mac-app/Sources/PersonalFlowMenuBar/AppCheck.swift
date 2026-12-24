@@ -36,7 +36,7 @@ enum AppCheck: String {
         model.reloadHistory()
         guard records.history.isEmpty else { throw Failure.storage }
         guard model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
-              model.saveSnippet(SnippetEntry(trigger: "insert test", expansion: "Sample")),
+              model.saveSnippet(SnippetDraft(SnippetEntry(trigger: "insert test", expansion: "Sample"), isNew: true), overriding: false) == .saved,
               !model.addVocabulary(wrong: "missing spelling", correct: "   "),
               model.addVocabulary(wrong: " ", correct: "Alderwick"),
               model.addVocabulary(wrong: "", correct: "Alderwick"),

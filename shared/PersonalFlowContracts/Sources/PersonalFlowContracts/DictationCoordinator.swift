@@ -56,6 +56,8 @@ public final class DictationCoordinator: Sendable {
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
+    /// Posted when no sync is running or waiting any more. A change made during one is sent by the next.
+    public static let syncsDidEnd = Notification.Name("PersonalFlowSyncsDidEnd")
 
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
@@ -714,7 +716,11 @@ public final class DictationCoordinator: Sendable {
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }
-            status.withLock { $0.running -= 1 }
+            let isLast = status.withLock {
+                $0.running -= 1
+                return $0.running == 0
+            }
+            if isLast { await MainActor.run { NotificationCenter.default.post(name: Self.syncsDidEnd, object: nil) } }
         }
     }
 

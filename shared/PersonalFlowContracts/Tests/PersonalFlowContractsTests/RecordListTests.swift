@@ -130,6 +130,8 @@ struct RecordListTests {
         saved.expansion = "Best wishes"
         #expect(draft.merged(onto: saved) == nil)
         #expect(draft.overriding(saved).expansion == "Many thanks" && draft.overriding(saved).starred)
-        #expect(draft.merged(onto: nil)?.expansion == "Many thanks")
+        // Deleted meanwhile, so the person chooses too. A new one is saved.
+        #expect(draft.merged(onto: nil) == nil && draft.overriding(nil).expansion == "Many thanks")
+        #expect(SnippetDraft(first, isNew: true).merged(onto: nil) == first)
     }
 }

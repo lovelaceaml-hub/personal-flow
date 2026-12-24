@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import PersonalFlowContracts
 
@@ -527,6 +528,95 @@ struct RecordsModelTests {
         }
     }
 
+    @Test func aWordAddedAgainDuringUndoIsKeptAndShown() async throws {
+        try await withModel { model, database, _ in
+            try database.saveLibraryWord("Wrenfeild", replacing: "ren field")
+            model.remove(try #require(database.listVocabulary().first))
+            var teaching = RecordsModel.Teaching(itemID: "d")
+            (teaching.heard, teaching.correct) = ("ren field", "Wrenfield")
+            model.teaching = teaching
+            model.saveTeaching()
+            let words = database.listVocabulary()
+            #expect(words.map(\.correct) == ["Wrenfield"] && !words.contains(where: model.isLeaving))
+            model.commitDelete()
+            #expect(database.listVocabulary().map(\.correct) == ["Wrenfield"] && model.problem == nil)
+
+            // Saved by the keyboard instead, which does not know what waits here.
+            model.remove(try #require(database.listVocabulary().first))
+            try database.saveLibraryWord("Wrenfields", replacing: "ren field")
+            model.commitDelete()
+            #expect(database.listVocabulary().map(\.correct) == ["Wrenfields"])
+        }
+    }
+
+    @Test func aTriggerUsedAgainDuringUndoStaysUnique() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Kind regards"))
+            model.delete(try #require(database.listSnippets().first))
+            let new = SnippetDraft(SnippetEntry(trigger: "sig", expansion: "Many thanks"), isNew: true)
+            #expect(model.save(new) == .saved)
+            model.undoDelete()
+            #expect(database.listSnippets().map(\.expansion) == ["Many thanks"])
+        }
+    }
+
+    @Test func aSnippetEditIsComparedWithWhatIsStored() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Kind regards"))
+            var draft = SnippetDraft(try #require(database.listSnippets().first))
+            draft.edited.expansion = "Many thanks"
+            // Written by a sync that no list has read yet.
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Best wishes"))
+            #expect(model.save(draft) == .conflict && database.listSnippets().map(\.expansion) == ["Best wishes"])
+            #expect(model.save(draft, overriding: true) == .saved && database.listSnippets().map(\.expansion) == ["Many thanks"])
+
+            // Deleted on another device: it comes back only when the person says so.
+            let current = try #require(database.listSnippets().first)
+            draft = SnippetDraft(current)
+            draft.edited.expansion = "Thank you"
+            #expect(try database.deleteSnippet(ifUnchanged: current))
+            #expect(model.save(draft) == .conflict && database.listSnippets().isEmpty)
+            #expect(model.save(draft, overriding: true) == .saved && database.listSnippets().map(\.expansion) == ["Thank you"])
+        }
+    }
+
+    @Test func undoBringsBackASnippetEditToo() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Kind regards"))
+            let shown = try #require(database.listSnippets().first)
+            var draft = SnippetDraft(shown)
+            draft.edited.expansion = "Many thanks"
+            model.snippetDrafts["s"] = draft
+            model.delete(shown)
+            model.undoDelete()
+            #expect(model.snippetDrafts["s"] == draft)
+            model.delete(shown)
+            model.commitDelete()
+            #expect(model.snippetDrafts.isEmpty && database.listSnippets().isEmpty)
+        }
+    }
+
+    @Test func aFailedUndoOrDeleteDoesNotBlockTheRecording() async throws {
+        try await withModel { model, database, _ in
+            var handle: OpaquePointer?
+            try #require(sqlite3_open(database.databaseURL.path, &handle) == SQLITE_OK)
+            defer { sqlite3_close(handle) }
+            let block = "CREATE TRIGGER block BEFORE DELETE ON pending_deletes BEGIN SELECT RAISE(ABORT, 'full'); END"
+            try add(database, "f", "", audio: "f.wav", state: .failedRetryable)
+            for finish in [model.undoDelete, model.commitDelete] {
+                model.reload()
+                model.delete(.dictation(try #require(model.history.first)))
+                try #require(sqlite3_exec(handle, block, nil, nil, nil) == SQLITE_OK)
+                finish()
+                #expect(model.problem != nil && model.history.count == 1 && database.pendingDeleteIDs() == ["f"])
+                try #require(sqlite3_exec(handle, "DROP TRIGGER block", nil, nil, nil) == SQLITE_OK)
+                model.reload()
+                #expect(database.pendingDeleteIDs().isEmpty && model.attention.count == 1)
+                #expect(database.listRetryableHistory().count == 1)
+            }
+        }
+    }
+
     // MARK: Meetings and AI
 
     private func meeting(_ title: String, _ words: String) -> MeetingRecord {
@@ -556,7 +646,22 @@ struct RecordsModelTests {
                 try await model.deleteMeeting(shed.id)
                 return MeetingAnswer(text: "Fix the shed roof.", evidence: [], usedProvider: true)
             }
-            #expect(model.question.answer == nil && !model.question.isAsking)
+            #expect(model.question.answer == nil && !model.question.isAsking && model.question.problem != nil)
+
+            // A meeting that was not sent can go, before and after the answer comes.
+            let fence = meeting("Fence", "Mend the fence."), gate = meeting("Gate", "Oil the hinges."), wall = meeting("Wall", "Clean the bricks.")
+            for record in [fence, gate, wall] { try await model.archive.save(record) }
+            await model.reloadMeetings()
+            model.question.text = "fence"
+            await model.ask { _, _ in
+                try await model.deleteMeeting(gate.id)
+                return MeetingAnswer(text: "Mend it.", evidence: [], usedProvider: true)
+            }
+            #expect(model.question.answer != nil)
+            try await model.deleteMeeting(wall.id)
+            #expect(model.question.answer != nil)
+            try await model.deleteMeeting(fence.id)
+            #expect(model.question.answer == nil)
         }
     }
 

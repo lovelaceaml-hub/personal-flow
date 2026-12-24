@@ -20,11 +20,10 @@ struct LibraryTab: View {
     let host: SessionHost
     @State private var part: Part = .words
     @State private var search = ""
+    @State private var snippetSearch = ""
     @State private var page: Page?
     @State private var newWord = WordDraft()
-    /// Snippets being edited. They wait here when the person goes back without saving.
-    @State private var drafts: [String: SnippetDraft] = [:]
-    @State private var newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""))
+    @State private var newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""), isNew: true)
     @State private var problem: String?
 
     var body: some View {
@@ -35,7 +34,7 @@ struct LibraryTab: View {
                 case .snippets:
                     PersonalLibraryView(
                         database: host.database, entries: host.shownSnippets, selected: arrangement == .single ? nil : openSnippetID,
-                        save: host.saveSnippet, delete: delete, reload: host.reloadAll, edit: {
+                        search: $snippetSearch, save: host.saveSnippet, willImport: host.records.finishSnippetDelete, delete: delete, reload: host.reloadAll, edit: {
                             UIApplication.endTyping()
                             page = .snippet($0.id)
                         }
@@ -49,7 +48,7 @@ struct LibraryTab: View {
             }
             .paneList()
             .safeAreaBar(edge: .top) {
-                ListHeader(search: part == .words && !host.shownWords.isEmpty ? $search : nil, prompt: "Find a word") {
+                ListHeader(search: listSearch, prompt: part == .words ? "Find a word" : "Find a snippet") {
                     Picker("Show", selection: $part) {
                         ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
                     }
@@ -79,6 +78,15 @@ struct LibraryTab: View {
         .problemAlert($problem)
         .onAppear(perform: host.reloadLibrary)
         .onChange(of: part) { page = nil }
+    }
+
+    /// The one field every list uses, because it tells the pages that the keyboard belongs to the list.
+    private var listSearch: Binding<String>? {
+        switch part {
+        case .words: host.shownWords.isEmpty ? nil : $search
+        case .snippets: host.shownSnippets.isEmpty ? nil : $snippetSearch
+        case .writing: nil
+        }
     }
 
     // MARK: Words
@@ -137,21 +145,21 @@ struct LibraryTab: View {
         Binding(
             get: {
                 if id == newSnippet.original.id { return newSnippet }
-                return drafts[id] ?? SnippetDraft(host.snippets.first { $0.id == id } ?? SnippetEntry(id: id, trigger: "", expansion: ""))
+                return host.records.snippetDrafts[id] ?? SnippetDraft(host.snippets.first { $0.id == id } ?? SnippetEntry(id: id, trigger: "", expansion: ""))
             },
-            set: { if id == newSnippet.original.id { newSnippet = $0 } else { drafts[id] = $0.isChanged ? $0 : nil } }
+            set: { if id == newSnippet.original.id { newSnippet = $0 } else { host.records.snippetDrafts[id] = $0.isChanged ? $0 : nil } }
         )
     }
 
     private func closeSnippet(_ id: String) {
         page = nil
-        drafts[id] = nil
-        if id == newSnippet.original.id { newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: "")) }
+        host.records.snippetDrafts[id] = nil
+        if id == newSnippet.original.id { newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""), isNew: true) }
     }
 
     private func delete(_ entry: SnippetEntry) {
         host.records.delete(entry)
-        if openSnippetID == entry.id { closeSnippet(entry.id) }
+        if openSnippetID == entry.id { page = nil } // The edit waits, so Undo brings it back too.
     }
 
     // MARK: Writing
@@ -188,7 +196,7 @@ struct LibraryTab: View {
             WordPage(entry: entry) { remove(entry) }.navigationTitle("Word")
         case .snippet(let id):
             SnippetEditorView(draft: draft(id), existing: host.shownSnippets, save: host.saveSnippet,
-                              delete: host.records.delete, close: { closeSnippet(id) })
+                              delete: delete, close: { closeSnippet(id) })
                 .id(id)
                 .navigationTitle(id == newSnippet.original.id ? "New Snippet" : "Snippet")
         case nil:

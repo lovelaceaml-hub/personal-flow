@@ -127,6 +127,13 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
                 self.syncFinished(error: self.coordinator.lastSyncError)
             }
         }
+        NotificationCenter.default.addObserver(forName: DictationCoordinator.syncsDidEnd, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.coordinator.isSyncing else { return }
+                self.syncTime?.end()
+                self.syncTime = nil
+            }
+        }
         coordinator.syncIfStale()
     }
 
@@ -458,8 +465,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     private func syncFinished(error: String?) {
-        syncTime?.end()
-        syncTime = nil
         syncError = error
         messages.clearNotice(Self.setupMessage)
         if error == nil { reloadAll() }
@@ -501,20 +506,15 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
 
     func saveLibraryWord(_ word: String, replacing wrong: String) throws {
+        records.finishWordDelete()
         try database.saveLibraryWord(word, replacing: wrong)
         reloadLibrary()
         coordinator.triggerBackgroundSync()
     }
 
-    func saveSnippet(_ entry: SnippetEntry) -> Bool {
-        do {
-            try database.upsertSnippet(entry)
-            reloadLibrary()
-            coordinator.triggerBackgroundSync()
-            return true
-        } catch {
-            return false
-        }
+    func saveSnippet(_ draft: SnippetDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() } // Also after a clash, so the page can show the newer one.
+        return records.save(draft, overriding: overriding)
     }
 
     /// Plays or stops a saved recording. Returns the reason when it cannot play.

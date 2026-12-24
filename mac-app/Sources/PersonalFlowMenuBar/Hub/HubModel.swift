@@ -398,6 +398,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     @discardableResult
     func addVocabulary(wrong: String, correct: String) -> Bool {
         guard !correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        records.finishWordDelete()
         return persist { db in
             try db.saveLibraryWord(correct, replacing: wrong)
             vocabulary = db.listVocabulary()
@@ -408,18 +409,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     func importVocabularyCSV(_ csv: String) throws -> Int {
         let entries = try VocabEntry.parseCSV(csv)
         guard !entries.isEmpty else { return 0 }
+        records.finishWordDelete()
         try coordinator.database.importVocabulary(entries)
         vocabulary = coordinator.database.listVocabulary()
         coordinator.triggerBackgroundSync()
         return entries.count
     }
 
-    @discardableResult
-    func saveSnippet(_ entry: SnippetEntry) -> Bool {
-        persist { db in
-            try db.upsertSnippet(entry)
-            snippets = db.listSnippets()
-        }
+    func saveSnippet(_ draft: SnippetDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() } // Also after a clash, so the page can show the newer one.
+        return records.save(draft, overriding: overriding)
     }
 
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {

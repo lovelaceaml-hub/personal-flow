@@ -5,7 +5,9 @@ public struct PersonalLibraryView: View {
     private let database: FlowDatabase
     private let entries: [SnippetEntry]
     private let selected: String?
-    private let save: (SnippetEntry) -> Bool
+    private let save: (SnippetDraft, Bool) -> RecordsModel.SnippetResult
+    private let search: Binding<String>?
+    private let willImport: () -> Void
     private let delete: (SnippetEntry) -> Void
     private let reload: () -> Void
     private let edit: (SnippetEntry) -> Void
@@ -15,12 +17,16 @@ public struct PersonalLibraryView: View {
     @State private var typedEnabled = false
     @State private var message: String?
 
-    /// `edit` opens a snippet in the caller's own page. `selected` marks the one open beside the list.
-    public init(database: FlowDatabase, entries: [SnippetEntry], selected: String? = nil, save: @escaping (SnippetEntry) -> Bool,
+    /// `edit` opens a snippet in the caller's own page. `selected` marks the one open beside the list. With
+    /// `search` the caller shows the search field, above the list like the others.
+    public init(database: FlowDatabase, entries: [SnippetEntry], selected: String? = nil, search: Binding<String>? = nil,
+                save: @escaping (SnippetDraft, Bool) -> RecordsModel.SnippetResult, willImport: @escaping () -> Void = {},
                 delete: @escaping (SnippetEntry) -> Void, reload: @escaping () -> Void, edit: @escaping (SnippetEntry) -> Void) {
         self.database = database
         self.entries = entries
         self.selected = selected
+        self.search = search
+        self.willImport = willImport
         self.save = save
         self.delete = delete
         self.reload = reload
@@ -28,7 +34,8 @@ public struct PersonalLibraryView: View {
     }
 
     private var filtered: [SnippetEntry] {
-        entries.filter { entry in
+        let query = search?.wrappedValue ?? query
+        return entries.filter { entry in
             (!favorites || entry.starred) && (query.isEmpty ||
                 entry.trigger.localizedCaseInsensitiveContains(query) ||
                 (entry.sensitive != true && entry.expansion.localizedCaseInsensitiveContains(query)))
@@ -40,7 +47,9 @@ public struct PersonalLibraryView: View {
 
     public var body: some View {
         List {
-            if !entries.isEmpty {
+            if !entries.isEmpty && search != nil {
+                Toggle("Favorites only", isOn: $favorites)
+            } else if !entries.isEmpty {
                 HStack {
                     TextField("Find a snippet", text: $query)
                     Toggle("Favorites", isOn: $favorites).toggleStyle(.button).controlSize(.small)
@@ -86,7 +95,10 @@ public struct PersonalLibraryView: View {
                 Text("Type ; and the trigger, then a space.")
             }
             #endif
-            Section { Button("Import from CSV") { importing = true } }
+            Section { Button("Import from CSV") {
+                willImport()
+                importing = true
+            } }
         }
         .onAppear { typedEnabled = database.getSettingBool(SnippetExpansion.typedEnabledSetting, default: false) }
         .sheet(isPresented: $importing) {
@@ -114,10 +126,9 @@ public struct PersonalLibraryView: View {
     }
 
     private func star(_ entry: SnippetEntry) {
-        var copy = entry
-        copy.starred.toggle()
-        copy.updatedAt = Date()
-        if !save(copy) { message = "The favorite could not be saved." }
+        var copy = SnippetDraft(entry)
+        copy.edited.starred.toggle()
+        if save(copy, false) != .saved { message = "The favorite could not be saved." }
     }
 }
 
@@ -125,7 +136,7 @@ public struct PersonalLibraryView: View {
 public struct SnippetEditorView: View {
     @Binding private var draft: SnippetDraft
     private let existing: [SnippetEntry]
-    private let save: (SnippetEntry) -> Bool
+    private let save: (SnippetDraft, Bool) -> RecordsModel.SnippetResult
     private let delete: (SnippetEntry) -> Void
     private let close: () -> Void
     @State private var reveal = false
@@ -134,7 +145,8 @@ public struct SnippetEditorView: View {
     @State private var isAsking = false
     @State private var error: String?
 
-    public init(draft: Binding<SnippetDraft>, existing: [SnippetEntry], save: @escaping (SnippetEntry) -> Bool,
+    /// `delete` closes the page too, and keeps the edit until the delete is carried out.
+    public init(draft: Binding<SnippetDraft>, existing: [SnippetEntry], save: @escaping (SnippetDraft, Bool) -> RecordsModel.SnippetResult,
                 delete: @escaping (SnippetEntry) -> Void, close: @escaping () -> Void) {
         _draft = draft
         self.existing = existing
@@ -190,7 +202,7 @@ public struct SnippetEditorView: View {
                 if entry.templatesEnabled == true { Text("Use {{date}}, {{time}} or {{datetime}}.") }
             }
             Section {
-                Button("Save") { commit(draft.merged(onto: saved)) }.disabled(entry.trigger.isEmpty || entry.expansion.isEmpty)
+                Button("Save") { commit() }.disabled(entry.trigger.isEmpty || entry.expansion.isEmpty)
                 Button("Cancel", action: close)
                 if saved != nil { Button("Delete Snippet", role: .destructive) { confirmDelete = true } }
             }
@@ -198,20 +210,22 @@ public struct SnippetEditorView: View {
         .confirmationDialog("Delete this snippet?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Snippet", role: .destructive) {
                 delete(saved ?? entry)
-                close()
             }
         }
-        .confirmationDialog("This snippet changed since you opened it", isPresented: $isAsking, titleVisibility: .visible) {
-            Button("Keep My Version") { commit(draft.overriding(saved)) }
-            Button("Use the Newer Version", role: .destructive) { if let saved { draft = SnippetDraft(saved) } }
+        .confirmationDialog(saved == nil ? "This snippet was deleted on another device" : "This snippet changed since you opened it",
+                            isPresented: $isAsking, titleVisibility: .visible) {
+            Button(saved == nil ? "Save It Again" : "Keep My Version") { commit(overriding: true) }
+            Button(saved == nil ? "Drop My Edit" : "Use the Newer Version", role: .destructive) {
+                if let saved { draft = SnippetDraft(saved) } else { close() }
+            }
         } message: {
-            Text("It was edited on another device. Your version would replace that text.")
+            if saved != nil { Text("It was edited on another device. Your version would replace that text.") }
         }
     }
 
-    private func commit(_ merged: SnippetEntry?) {
-        guard var updated = merged else { return isAsking = true }
-        updated.trigger = updated.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func commit(overriding: Bool = false) {
+        entry.trigger = entry.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        let updated = entry
         let key = SnippetCSV.normalizedTrigger(updated.trigger)
         guard !key.isEmpty, !updated.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             error = "Enter a trigger and its text."; return
@@ -222,8 +236,11 @@ public struct SnippetEditorView: View {
         guard !existing.contains(where: { $0.id != updated.id && SnippetCSV.normalizedTrigger($0.trigger) == key }) else {
             error = "This trigger already exists."; return
         }
-        updated.updatedAt = Date()
-        if save(updated) { close() } else { error = "The snippet could not be saved. Try again." }
+        switch save(draft, overriding) {
+        case .saved: close()
+        case .conflict: isAsking = true
+        case .failed: error = "The snippet could not be saved. Try again."
+        }
     }
 }
 

@@ -24,6 +24,15 @@ public enum PendingDelete: Equatable, Sendable {
         }
     }
 
+    /// Tells one delete from the next of the same kind.
+    public var id: String {
+        switch self {
+        case .record(let record): "\(record.id)"
+        case .snippet(let snippet): "snippet \(snippet.id)"
+        case .word(let word): "word \(word.id)"
+        }
+    }
+
     var recordID: FlowRecord.ID? { if case .record(let record) = self { record.id } else { nil } }
 }
 
@@ -112,6 +121,9 @@ public final class RecordsModel {
     public var conflictedNoteID: String?
     /// Edited words of a dictation. The dictation itself never changes.
     public private(set) var textDrafts: [String: String] = [:]
+    /// Snippets being edited, by ID. An edit left with Back waits here, and one whose snippet is deleted
+    /// waits until the delete is carried out.
+    public var snippetDrafts: [String: SnippetDraft] = [:]
     public var instruction = ""
     public var teaching: Teaching?
     /// AI summaries cost money, so one is kept while the app runs, and one that is on its way is not asked
@@ -211,6 +223,10 @@ public final class RecordsModel {
     // MARK: - Loading
 
     public func reload() {
+        // A delete or an Undo that could not be written must not keep a visible recording from being sent.
+        for id in database.pendingDeleteIDs() where pendingDelete?.recordID != .dictation(id) {
+            try? database.clearPendingDelete(id: id)
+        }
         history = database.listHistory(limit: limit)
         hasMore = history.count == limit
         notes = database.listNotes()
@@ -602,6 +618,7 @@ public final class RecordsModel {
 
     public func saveTeaching() {
         guard let teaching, teaching.canSave else { return }
+        finishWordDelete()
         do {
             try database.saveLibraryWord(teaching.correct, replacing: teaching.heard)
             self.teaching = nil
@@ -647,6 +664,24 @@ public final class RecordsModel {
     public func remove(_ word: VocabEntry) {
         commitDelete()
         start(.word(word))
+    }
+
+    /// Carries out a waiting word delete before a word is saved or imported, because the new one can take the
+    /// place of the one that is leaving.
+    public func finishWordDelete() { if case .word = pendingDelete { commitDelete() } }
+    /// The same for snippets, whose triggers must stay unique.
+    public func finishSnippetDelete() { if case .snippet = pendingDelete { commitDelete() } }
+
+    public enum SnippetResult: Equatable, Sendable { case saved, conflict, failed }
+
+    /// `overriding` keeps the person's version where it clashes with the stored one.
+    public func save(_ draft: SnippetDraft, overriding: Bool = false) -> SnippetResult {
+        finishSnippetDelete()
+        do {
+            guard try database.saveSnippet(draft, overriding: overriding) else { return .conflict }
+            onChange()
+            return .saved
+        } catch { return .failed }
     }
 
     /// Lists in the library leave out what waits for its delete.
@@ -697,16 +732,18 @@ public final class RecordsModel {
                 try database.softDeleteHistory(id: item.id)
             case .record(.meeting): break
             case .snippet(let shown):
-                guard var current = database.listSnippets().first(where: { $0.id == shown.id }) else { break }
-                guard current == shown else {
+                if try database.deleteSnippet(ifUnchanged: shown) {
+                    snippetDrafts[shown.id] = nil
+                } else {
                     problem = "This snippet changed on another device, so it was not deleted."
-                    break
                 }
-                current.updatedAt = max(Date(), current.updatedAt.addingTimeInterval(0.001))
-                current.deletedAt = current.updatedAt
-                try database.upsertSnippet(current)
             case .word(let shown):
-                try database.removeLibraryEntry(shown)
+                let stored = database.listVocabulary().first { $0.id == shown.id }
+                if stored == shown {
+                    try database.removeLibraryEntry(shown)
+                } else if stored != nil {
+                    problem = "This word changed on another device, so it was not removed."
+                }
             }
             onChange()
         } catch { problem = Self.deleteProblem }
@@ -737,8 +774,8 @@ public final class RecordsModel {
         (question.answer, question.sources, question.problem) = (answer, Set(answer.evidence.map(\.meetingID)), nil)
     }
 
-    /// Sends every transcript. The answer is dropped when the question changed, or when one of the
-    /// meetings it was made from is gone.
+    /// Sends the passages that match. The answer is dropped when the question changed, or when a meeting that
+    /// was sent is gone.
     public func ask(_ provider: @Sendable (String, [MeetingRecord]) async throws -> MeetingAnswer) async {
         let asked = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = meetingRecords
@@ -748,9 +785,12 @@ public final class RecordsModel {
         defer { question.isAsking = false }
         do {
             let answer = try await provider(asked, sent)
-            let sources = Set(sent.map(\.id))
-            guard question.text.trimmingCharacters(in: .whitespacesAndNewlines) == asked,
-                  sources.isSubset(of: Set(meetingRecords.map(\.id))) else { return }
+            // The provider gets the passages of the local answer and nothing else.
+            let sources = Set(MeetingIntelligence.answer(asked, in: sent).evidence.map(\.meetingID))
+            guard question.text.trimmingCharacters(in: .whitespacesAndNewlines) == asked else { return }
+            guard sources.isSubset(of: Set(meetingRecords.map(\.id))) else {
+                return question.problem = "A meeting this answer came from was deleted, so it is not shown."
+            }
             (question.answer, question.sources) = (answer, sources)
         } catch { question.problem = error.localizedDescription }
     }

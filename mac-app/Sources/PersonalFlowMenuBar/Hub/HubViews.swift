@@ -172,6 +172,7 @@ private struct HubNotices: View {
         VStack(spacing: 0) {
             if let deleted = model.records.pendingDelete {
                 line(deleted.message, symbol: "trash", button: "Undo") { model.records.undoDelete() }
+                    .id(deleted.id) // A second delete says the same words, and is spoken all the same.
             }
             if let problem = model.statusBanner {
                 line(problem, symbol: "exclamationmark.circle", style: AnyShapeStyle(FlowTheme.attention), button: "Dismiss") {
