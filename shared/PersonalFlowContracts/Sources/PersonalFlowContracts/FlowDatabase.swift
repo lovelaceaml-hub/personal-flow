@@ -25,6 +25,7 @@ public final class FlowDatabase: @unchecked Sendable {
     public let recordingsDirectory: URL
     private let lock = NSRecursiveLock()
     private var db: OpaquePointer?
+    private var snippetWrites = 0
 
     static func defaultMacRootDirectory() -> URL {
         #if os(macOS)
@@ -982,6 +983,10 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// Goes up with every snippet this process writes, by hand, by import or by sync. A caller that keeps the
+    /// snippets in memory reads them again when it changes.
+    public var snippetVersion: Int { lock.withLock { snippetWrites } }
+
     // Include disabled live entries in the collision check. A single statement
     // sees a consistent snapshot even when another connection edits the library.
     private static let quickTextPredicate = """
@@ -1046,6 +1051,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     private func upsertSnippetLocked(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
+            snippetWrites += 1
             try runLocked(
                 """
                 INSERT INTO snippet_items (id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text, trigger_key)

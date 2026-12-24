@@ -569,10 +569,6 @@ public enum TextPipeline {
         return nil
     }
 
-    static func cleanDictationOutput(_ raw: String, fallback: String) -> String {
-        cleanedDictation(raw, spoken: fallback) ?? fallback
-    }
-
     /// Markup that a writing service adds on its own, such as "**610**", which most apps would show as it is. A sign that was
     /// spoken, or that was already in the text, stays wherever it is.
     static func withoutMarkup(_ text: String, spoken: String) -> String {

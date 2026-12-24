@@ -130,8 +130,7 @@ final class Paster {
         restoreGeneration &+= 1
         let generation = restoreGeneration
 
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        PasteboardIO.writeDictated(text, briefly: saved != nil, to: pasteboard)
         let changeCountAfterOurWrite = pasteboard.changeCount
 
         if saved != nil { recordPasteTarget(text: text, requestID: requestID) }
@@ -194,9 +193,13 @@ final class Paster {
 
     /// Copy without pasting (secure input, or the caller just wants it on the clipboard).
     func copyOnly(text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        PasteboardIO.writeDictated(text, briefly: false)
+    }
+
+    /// He is in another app than the one that got the last paste, so there is nothing here to undo.
+    var leftLastPaste: Bool {
+        guard let lastPaste, let app = NSWorkspace.shared.frontmostApplication else { return false }
+        return app.processIdentifier != lastPaste.processID
     }
 
     /// Backtrack: undo the last paste with Cmd+Z and paste the raw transcript instead —

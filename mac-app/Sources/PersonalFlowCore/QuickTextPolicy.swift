@@ -6,6 +6,25 @@ public struct QuickTextReplacement {
     public let replacement: String
 }
 
+/// The snippets as they were last read, so that typing does not ask the database for every word.
+public struct QuickTextEntries: Sendable {
+    private var version: Int?
+    private var entries: [SnippetEntry] = []
+
+    public init() {}
+
+    /// Every snippet, because one that is not Quick Text can still make a trigger ambiguous. Empty when no
+    /// snippet is Quick Text. `load` runs only when a snippet was written since the last call.
+    public mutating func current(version: Int, load: () -> [SnippetEntry]) -> [SnippetEntry] {
+        if self.version != version {
+            let all = load()
+            entries = all.contains { $0.quickText == true && $0.deletedAt == nil } ? all : []
+            self.version = version
+        }
+        return entries
+    }
+}
+
 public enum QuickTextPolicy {
     /// Limit inspection to the current line near the insertion point.
     public static func match(value: String, selection: NSRange, snippets: [SnippetEntry]) -> QuickTextReplacement? {
