@@ -142,6 +142,13 @@ import Testing
         }
     }
 
+    @Test("A first try that nobody said is not hidden by the correction after it", arguments: ["Kofi", "Imogen's brother"])
+    func inventedFirstTry(_ who: String) throws {
+        let said = "the parcel is for Imogen, sorry, for Ingrid at the back door"
+        #expect(try refusal(Rewrite(style: "work", said: said, wrote: "The parcel is for \(who), sorry, for Ingrid at the back door.", kind: nil)) != nil)
+        #expect(try refusal(Rewrite(style: "work", said: said, wrote: "The parcel is for Imogen, sorry, for Ingrid at the back door.", kind: nil)) == nil)
+    }
+
     @Test("A correction is carried out, and words that only sound like one are left alone", arguments: [
         ("ask Wendell, I mean ask Corinne, whether it came", "ask Corinne whether it came"),
         ("let's do Thursday at 10, no wait, Friday at 10, because the hall is painted", "let's do Friday at 10, because the hall is painted"),
