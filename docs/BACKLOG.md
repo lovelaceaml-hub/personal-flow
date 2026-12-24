@@ -22,9 +22,13 @@ Small ideas that are not built. Nothing here is scheduled. Planned work, defects
 
 ## iPhone app
 
+- The choice **Use Groq first**. It is only on the Mac and does not reach the iPhone.
 - Move **Discard recording** away from **Stop and save** in the meeting recorder.
 - Show the five bars instead of the word “Flow” in the small Live Activity.
 
 ## Mac
 
+- Keep the recording of a voice edit that failed or was cancelled. Today the spoken words are gone.
+- Let the menu show everything Home lists. It can say Ready while Home has something under Needs attention.
+- Keep **Undo Last Quick Text** after the next key press. Today typing anything ends it.
 - A per-app note when an app supports neither Accessibility nor Copy. Voice Edit asks you to select text there today, even when you did.
