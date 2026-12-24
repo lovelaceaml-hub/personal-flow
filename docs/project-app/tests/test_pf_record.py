@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import plistlib
 import re
 import shutil
 import subprocess
@@ -242,13 +243,51 @@ class RecordTests(unittest.TestCase):
         new = head()
         self.repo.write("scripts/build-macapp.sh", (self.repo.path / "scripts/build-macapp.sh").read_text() + "# later\n")
         self.repo.commit()
-        commit = lambda version: tool.mac_commit(self.repo.path, "HEAD", version)
-        self.assertEqual((commit("2.7 build 20"), commit("2.8 build 21")), (old, new))
-        self.assertEqual((commit("9.9 build 1"), commit("")), (None, None))
         shot = {"state": "live", "commit": old, "files": ["mac-app"]}
         items = tool.judge_pictures(self.repo.path, {"items": [{**shot, "app": "mac"}, {**shot, "app": "iphone"}]},
                                     {"liveCommits": {"mac": new, "iphone": old}, "installed": []})["items"]
         self.assertEqual([i["state"] for i in items], ["past", "live"])
+
+    def test_the_macs_commit_comes_from_the_record_of_the_install(self):
+        head = lambda: tool.git(self.repo.path, "rev-parse", "HEAD").strip()
+        table = lambda version, note: self.repo.write("docs/HANDOFF.md", f"| Device | Version | Notes |\n| --- | --- | --- |\n| Mac | {version} | {note} |\n")
+        self.repo.write("scripts/build-macapp.sh", "<key>CFBundleShortVersionString</key><string>2.14</string>\n<key>CFBundleVersion</key><string>29</string>\n")
+        self.repo.commit()
+        first_with_the_number = head()
+        self.repo.write("shared/Fix.swift", "// merged later, with the same number")
+        self.repo.commit()
+        installed = head()
+        self.repo.git("checkout", "-qb", "trial")
+        self.repo.write("shared/Fix.swift", "// never merged")
+        self.repo.commit()
+        trial = head()
+        self.repo.git("checkout", "-q", "main")
+
+        def commit(version, note, *more, out=None):
+            table(version, note)
+            self.repo.git("commit", "-qam", "x", "--allow-empty")
+            return self.run_record(*more, out=out)["product"]["liveCommits"]["mac"]
+        first = self.out / "first"
+        self.assertEqual(commit("2.14 build 29", f"The app. Installed from `{installed[:7]}`. More.", out=first), installed)
+        self.assertNotEqual(installed, first_with_the_number)
+        for note in ("no commit named", f"Installed from `{trial[:7]}`", "Installed from `eeeeeee`"):
+            self.assertIsNone(commit("2.14 build 29", note), "nothing is guessed from the number: " + note)
+            self.assertEqual(commit("2.14 build 29", note, "--previous", str(first)), installed, "the last known one stays: " + note)
+        # a newer version whose line still names the commit of the older one
+        self.assertIsNone(commit("2.15 build 30", f"Installed from `{installed[:7]}`", "--previous", str(first)))
+
+    def test_a_table_that_is_behind_the_mac_does_not_name_its_commit(self):
+        app = self.out / "Personal Flow.app"
+        (app / "Contents").mkdir(parents=True)
+        (app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "1.1", "CFBundleVersion": "2"}))
+        self.repo.write("scripts/build-macapp.sh", "<key>CFBundleShortVersionString</key><string>1.0</string>\n<key>CFBundleVersion</key><string>1</string>\n")
+        self.repo.commit()
+        built = tool.git(self.repo.path, "rev-parse", "HEAD").strip()
+        self.repo.write("docs/HANDOFF.md", f"| Mac | 1.0 build 1 | Installed from `{built[:7]}` |\n")
+        self.repo.commit()
+        self.assertEqual(self.run_record()["product"]["liveCommits"]["mac"], built)
+        product = self.run_record("--mac-app", str(app))["product"]
+        self.assertEqual((product["installed"][0]["version"], product["liveCommits"]["mac"]), ("1.1 build 2", None))
 
     def test_the_iphone_keeps_its_new_number_until_the_next_install(self):
         status = self.out / "status.json"
@@ -304,6 +343,7 @@ class RecordTests(unittest.TestCase):
                                                                        {"liveCommits": {"mac": live}, "installed": []})["items"]]
         self.assertEqual(states(head), ["past", "preview", "live"])
         self.assertEqual(states("e" * 40), ["past", "preview", "past"])
+        self.assertEqual(states(None), ["past", "preview", "past"])
 
     def test_both_ways_to_write_a_tab_are_places(self):
         self.repo.write("ios/AppCore/Sources/AppCore/PersonalFlowView.swift", HOME.replace(
