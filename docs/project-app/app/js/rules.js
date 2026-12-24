@@ -231,6 +231,9 @@
       it.late = it.open && left != null && left < 0;
       it.atRisk = it.open && !it.late && ((left != null && left <= 7) || it.status === "Blocked");
     }
+    // a build with a decision asking about it is one thing to do, not two: the decision stands for it
+    const asked = new Set(out.filter((i) => i.source === "waiting" && !i.raw.closed && i.raw.build).map((i) => i.raw.build));
+    for (const it of out) it.toTry = it.source === "change" && it.status === "Awaiting authorization" && !it.held && !asked.has(it.id);
     return out;
   };
 
@@ -362,7 +365,7 @@
     for (const it of w.all.filter((i) => i.daysLeft != null && i.daysLeft <= 7))
       add(it.id, { item: it, reason: R.askWord(it.ask) + ", " + due(it.daysLeft), weight: it.worth || R.weightWord(it.weight) });
     // 3. builds that came back for them to try
-    for (const it of items.filter((i) => i.kind === "build" && i.status === "Awaiting authorization" && !i.held))
+    for (const it of items.filter((i) => i.toTry))
       add(it.id, { item: it, reason: "Built and tested. It waits for you to try it.", weight: "Your yes releases it" });
     // 4. firm deadlines inside a week that nothing above already covers
     for (const row of R.watch(data, items, today, quiet).filter((r) => r.kind === "deadline" && r.daysLeft != null && r.daysLeft <= 7 && !r.asleep))
@@ -409,7 +412,7 @@
       defectsMade: fig("register", () => of("register").filter((i) => i.kind === "defect" && i.status === "Implemented").length),
       defectsChecked: fig("register", () => of("register").filter((i) => i.kind === "defect" && i.status === "Verified").length),
       builds: fig("changes", () => of("change").filter((i) => i.open).length),
-      buildsToTry: fig("changes", () => of("change").filter((i) => i.status === "Awaiting authorization").length),
+      buildsToTry: fig("changes", () => of("change").filter((i) => i.toTry).length),
       remindersDue: fig("reminders", () => of("reminder").filter((i) => i.open && i.daysLeft != null && i.daysLeft <= 0).length),
       remindersOpen: fig("reminders", () => of("reminder").filter((i) => i.open).length),
       watchBad: R.figure(watch.filter((r) => r.state === "bad").length, today, "watch"),

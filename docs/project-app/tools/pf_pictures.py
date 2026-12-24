@@ -11,7 +11,9 @@ MANIFEST is a JSON list kept outside the repository. Each entry says honestly wh
   theme, role   light or dark, and owner or family
   state         live      made from the same screen code as the installed version
                 preview   made from a branch that is not what is installed
-  build         the version or commit it came from, and "branch" when there is one
+  build         the version it came from, in words, and "branch" when there is one
+  commit, files the commit it was made from and the source paths it shows. With both, every refresh compares them with
+                the installed commit and corrects "state" by itself. Without them a picture is never called live
   taken         when the picture was made (UTC), and "note": anything else true about it
 Only pictures with made-up words in them may be listed: never one that shows real dictated text.
 

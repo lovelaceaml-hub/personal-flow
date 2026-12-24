@@ -201,6 +201,9 @@ input[type="color"] { width: 44px; height: 34px; padding: 2px; border: 1px solid
 textarea { width: 100%; resize: vertical; }
 .field { display: flex; flex-direction: column; gap: 3px; font-size: 0.84rem; color: var(--muted); }
 .field > input, .field > select, .field > textarea { color: var(--ink); font-size: 0.95rem; }
+.field { min-width: 0; }
+.field select { width: 100%; }
+.toolbar .field:not(.inline) { flex: 1 1 240px; }
 .field.inline { flex-direction: row; align-items: center; gap: 6px; }
 .note-add { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .note-add input { width: 100%; }
@@ -304,7 +307,7 @@ ol.plan li::before { content: counter(n); position: absolute; left: 12px; color:
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); align-self: center; }
 .stage { background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .shot { position: relative; width: fit-content; max-width: 100%; }
-.shot img { display: block; max-width: 100%; height: auto; max-height: 68vh; border-radius: 12px; box-shadow: var(--shadow); cursor: crosshair; }
+.shot img { display: block; max-width: 100%; width: auto; height: auto; max-height: 68vh; min-height: 120px; min-width: 120px; background: var(--line); border-radius: 12px; box-shadow: var(--shadow); cursor: crosshair; }
 .stage[data-size="phone"] .shot img { max-width: min(100%, 330px); }
 .stage[data-size="keyboard"] .shot img, .stage[data-size="desktop"] .shot img { border-radius: 8px; }
 .pinmark { position: absolute; transform: translate(-50%, -50%); width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-size: 0.74rem; font-weight: 700; box-shadow: 0 0 0 2px var(--surface); }
@@ -380,10 +383,28 @@ ol.plan li::before { content: counter(n); position: absolute; left: 12px; color:
   h1 { font-size: 1.3rem; }
   .screen-head { grid-template-columns: 1fr; }
   .screen-tools { grid-column: 1; grid-row: auto; }
-  .figs { grid-template-columns: repeat(2, 1fr); }
+  .figs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .fig { padding: 7px 9px; }
+  .fig b { font-size: 1.15rem; }
+  .fig span { font-size: 0.78rem; line-height: 1.25; }
+  .fig small { font-size: 0.7rem; margin-top: auto; }
   .row { grid-template-columns: auto minmax(0, 1fr); }
-  .row-actions { grid-column: 2; grid-row: auto; justify-content: flex-start; }
+  /* the facts come before the buttons that act on them */
+  .row-stakes { order: 1; }
+  .row-actions { grid-column: 2; grid-row: auto; justify-content: flex-start; order: 2; margin-top: 4px; }
+  .toolbar .field.inline { flex: 1 1 120px; }
+  .toolbar .field.inline > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .toolbar .field.inline select { width: 100%; }
+  .views { flex: 1 1 100%; }
+  .views select { flex: 1; }
+  .count-line { font-size: 0.8rem; }
+  .preview .chips { flex-wrap: nowrap; overflow-x: auto; margin-inline: -14px; padding-inline: 14px; scrollbar-width: none; }
+  .preview .chip { flex: none; }
+  .gap { flex: none; }
+  .table td.wide { min-width: 170px; }
+  .table th, .table td { padding: 8px 9px; }
   .btn { min-height: 40px; }
+  summary:not(.btn) { padding-block: 11px !important; }
   .chip { min-height: 36px; }
   .fact, .history li { grid-template-columns: 1fr; gap: 0; }
   .feed li { grid-template-columns: 62px minmax(0, 1fr); }
@@ -403,6 +424,7 @@ ol.plan li::before { content: counter(n); position: absolute; left: 12px; color:
   .hit { grid-template-columns: 80px minmax(0, 1fr); }
   .hit .sub { display: none; }
   .pop-body { right: auto; left: 0; }
+  .views .pop-body { right: 0; left: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .spin { animation: none; }

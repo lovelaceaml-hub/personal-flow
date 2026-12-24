@@ -33,6 +33,7 @@ const BREAKS = [
   ["Nothing shows as running without a named thread", "rules.js", "if (!b.session || !b.at)", "if (false)"],
   ["Nothing shows as running after hours of silence", "rules.js", "if (!(hours >= 0) || hours > 6)", "if (false)"],
   ["A request nobody picked up is Identified", "rules.js", 'if (!b || !R.STATUS.includes(b.status)) return "Identified";', 'if (!b || !R.STATUS.includes(b.status)) return "In progress";'],
+  ["A build and its decision count once", "rules.js", "!it.held && !asked.has(it.id);", "!it.held;"],
   ["Today leaves nothing out", "rules.js", "    return out;\n  };\n\n  // ------------------------------------------------------------------ the counts", "    return out.slice(0, 3);\n  };\n\n  // ------------------------------------------------------------------ the counts"],
   ["The app cannot write the record", "store.js", 'if (!MINE.includes(coll)) throw new Error("The app writes only to its own collections, not to " + coll);', ""],
   ["The assistant cannot answer for Anthony", "ask.js", "PF.used(\"action\", \"ask\");", "PF.used(\"action\", \"ask\"); PF.answer(about, \"yes\");"],

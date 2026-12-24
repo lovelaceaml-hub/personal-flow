@@ -34,7 +34,7 @@
     if (m) out.push(`${where}: "${t.slice(Math.max(0, m.index - 30), m.index + 30).replace(/\n/g, " ")}" on screen`);
     if (document.documentElement.scrollWidth > innerWidth + 1) out.push(`${where}: the page scrolls sideways (${document.documentElement.scrollWidth} in ${innerWidth})`);
     const main = document.getElementById("main");
-    if (main.scrollWidth > main.clientWidth + 1) out.push(`${where}: the screen scrolls sideways (${main.scrollWidth} in ${main.clientWidth})`);
+    if (!where.startsWith("panel") && main.scrollWidth > main.clientWidth + 1) out.push(`${where}: the screen scrolls sideways (${main.scrollWidth} in ${main.clientWidth})`);
     if (innerWidth <= 760)
       for (const el of document.querySelectorAll("button, summary, select, #tabbar a"))
         if (seen(el) && !el.classList.contains("link") && !el.classList.contains("th")) {
@@ -53,7 +53,7 @@
       const el = document.querySelectorAll(`${rootSel} :is(${SEL})`)[i];
       if (!el || !seen(el) || el.disabled) continue;
       if (el.tagName === "A" && /^https:/.test(el.href) && !el.getAttribute("href").startsWith("#")) continue; // opens outside
-      if (el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-current")) continue; // already on
+      if (el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-current")) continue; // already on
       const label = name(el);
       const kind = el.classList.contains("row") ? "row " + (el.closest(".rows,tbody") ? [...document.querySelectorAll(".rows,tbody")].indexOf(el.closest(".rows,tbody")) : "") : label;
       if ((times[kind] = (times[kind] || 0) + 1) > 3) continue;

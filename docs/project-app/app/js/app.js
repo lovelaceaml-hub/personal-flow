@@ -94,6 +94,7 @@
   addEventListener("focusout", () => dirty && setTimeout(() => !busy(document.body) && draw(), 0));
   PF.changed = () => {
     PF.changeCount++;
+    PF.applyTheme(); // it may have been changed in another window
     draw();
     PF.desktopTick && PF.desktopTick();
   };

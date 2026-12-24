@@ -175,6 +175,13 @@ test("the count on the side bar is waiting plus builds to try plus reminders due
   assert.equal(v.c.needsYou.value, 3);
 });
 
+test("a build and the decision about it count once", () => {
+  const o = { waiting: [wait("D18", { build: "B1", tip: "abc" })], changes: [{ id: "B1", title: "x", created: TODAY }], builds: { B1: { status: "Awaiting authorization" } } };
+  const v = view(o);
+  assert.equal(v.c.needsYou.value, 1);
+  assert.deepEqual(R.today(data(o), v.items, TODAY, {}).map((r) => r.id), ["D18"]);
+});
+
 test("output per day: quiet days are zero, days are Las Vegas days", () => {
   const out = R.output({ through: TODAY, prs: [{ mergedAt: "2026-12-20T07:30:00Z", by: "Claude" }, { mergedAt: "2026-12-22T20:00:00Z", by: "Codex" }], runs: [{ wf: "Verify", createdAt: "2026-12-22T20:00:00Z", conclusion: "failure", minutes: 7 }, { wf: "Copilot", createdAt: "2026-12-22T20:00:00Z", conclusion: "success", minutes: 9 }] });
   assert.deepEqual(out.days.map((d) => [d.day, d.merged, d.failed, d.minutes]), [["2026-12-19", 1, 0, 0], ["2026-12-20", 0, 0, 0], ["2026-12-21", 0, 0, 0], ["2026-12-22", 1, 1, 7]]);

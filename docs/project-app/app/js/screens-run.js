@@ -90,7 +90,7 @@
       const keep = (i) => f === "all" || i.ask === f;
       const chip = (id, label, fig) => h("button.chip", { type: "button", "aria-pressed": f === id ? "true" : "false", onclick: () => ((PF.state.filters.waiting = id), PF.redraw()) }, label, fig ? h("b", {}, PF.num(fig)) : null);
       const row = (i) => P.row(i, { actions: P.answerButtons(i, true), noStatus: true, facts: true, reason: i.daysLeft != null && i.daysLeft <= 7 ? R.dueWords(i.daysLeft) : null });
-      const builds = v.items.filter((i) => i.kind === "build" && i.status === "Awaiting authorization" && !i.held);
+      const builds = v.items.filter((i) => i.toTry);
       return h(
         "div",
         {},
@@ -163,7 +163,7 @@
           "tr",
           { tabindex: "0", class: "row", role: "button", "aria-label": `${i.kindWord} ${i.id}: ${i.title}`, onclick: () => PF.openPanel({ item: i.id }), onkeydown: (e) => e.key === "Enter" && PF.openPanel({ item: i.id }), data: { you: i.source === "waiting" && !i.answer && i.open ? "1" : "" } },
           h("td", {}, P.id(i.id)),
-          h("td", {}, i.kindWord),
+          h("td.kind-col", {}, i.kindWord),
           h("td.wide", {}, i.title),
           h("td", {}, P.status(i)),
           h("td", {}, i.due ? h("span.due", { data: { tone: i.late ? "bad" : i.atRisk ? "soon" : "" } }, PF.date(i.due, true)) : ""),

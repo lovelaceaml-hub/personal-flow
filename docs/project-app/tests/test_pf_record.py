@@ -179,6 +179,22 @@ class RecordTests(unittest.TestCase):
         self.assertEqual([j["name"] for j in self.run_record("--previous", str(first))["jobs"]["jobs"]], ["Renewal", "Review", "Desk"])
 
 
+    def test_a_picture_is_live_only_while_its_code_is_what_is_installed(self):
+        head = lambda: subprocess.run(["git", "-C", str(self.repo.path), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        first = head()
+        pictures = {"items": [{"id": "a", "app": "mac", "state": "live", "commit": first, "files": ["ios/AppCore"]},
+                              {"id": "b", "app": "mac", "state": "live"}]}
+        states = lambda live: [p["state"] for p in tool.judge_pictures(self.repo.path, pictures, {"liveCommit": live, "installed": []})["items"]]
+        self.assertEqual(states(first), ["live", "preview"])
+        self.assertEqual(states(None), ["preview", "preview"])
+        self.repo.write("docs/other.md", "x")
+        self.repo.commit()
+        self.assertEqual(states(head()), ["live", "preview"])
+        self.repo.write("ios/AppCore/Sources/AppCore/PersonalFlowView.swift", HOME + "// changed")
+        self.repo.commit()
+        self.assertEqual(states(head()), ["preview", "preview"])
+
+
 class ActivityTests(unittest.TestCase):
     def test_a_line_is_never_added_twice(self):
         lines = tool.activity(GH, set())

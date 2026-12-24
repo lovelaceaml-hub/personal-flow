@@ -455,6 +455,30 @@ def studio(repo: Path, ref: str) -> dict:
                       {"id": "family", "name": "Family phone", "note": "Its build lives on other branches and has no pictures."}]}
 
 
+# --------------------------------------------------------------------------------------------- pictures
+def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
+    """Say again which pictures show what is installed. A picture names the commit it was made from and the source it
+    shows. It is live only while that source is the same in the installed commit. Without both it is never live."""
+    live = product.get("liveCommit")
+    versions = {"mac": "Mac", "iphone": "Owner iPhone", "keyboard": "Owner iPhone", "widgets": "Owner iPhone"}
+    installed = {d["device"]: d["version"] for d in product.get("installed", [])}
+    items = []
+    for item in previews.get("items", []):
+        item = dict(item)
+        if item.get("commit") and item.get("files"):
+            alike = bool(live) and subprocess.run(["git", "-C", str(repo), "diff", "--quiet", item["commit"], live, "--", *item["files"]],
+                                                  capture_output=True).returncode == 0
+            item["state"] = "live" if alike else "preview"
+            if alike:
+                item["build"] = f"same code as {installed.get(versions.get(item.get('app')), 'the installed app')}"
+            else:
+                item["build"] = f"made at {item['commit'][:7]}, not the same code as what is installed"
+        elif item.get("state") == "live":
+            item.update(state="preview", build="not known to be what is installed")
+        items.append(item)
+    return {**previews, "items": items}
+
+
 # --------------------------------------------------------------------------------------------- activity
 def known_lines(have: list) -> set[str]:
     """The line ids in a list of ids, or in a list of activity documents (with or without a "data" wrapper)."""
@@ -689,6 +713,11 @@ def main(argv=None) -> int:
             own = [j for j in (before or {}).get("jobs", []) if j.get("keep")]
             write(out, "jobs.json", {"through": day or reg["through"], "built": stamp(), "from": where, "jobs": jobs + own})
             write(out, "measures.json", {"through": day or reg["through"], "built": stamp(), "from": where, "rows": measures})
+        previews = load(str(Path(args.previous) / "previews.json")) if args.previous else None
+        if previews:
+            judged = judge_pictures(repo, previews, prod)
+            if judged != previews:
+                write(out, "previews.json", {**judged, "built": stamp()})
         write(out, "meta.json", {"built": stamp(), "through": max(reg["through"], gh["through"]), "commit": reg["commit"]})
         print(f"register {len(reg['items'])} entries through {reg['through']}; github {len(gh['prs'])} pull requests, "
               f"{len(gh['runs'])} runs through {gh['through']}; product {len(prod['dates'])} dates")

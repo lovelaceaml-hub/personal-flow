@@ -111,7 +111,7 @@
           h(
             "div.shot",
             {},
-            h("img", { src: src(pic), alt: `${pic.title}, ${STATE_WORD[pic.state]} picture, ${pic.build}`, loading: "lazy", width: pic.w, height: pic.h, onclick: (e) => pinAt(e, pic), onerror: (e) => e.target.replaceWith(h("p.none", {}, "This picture did not load. It is still in the app's files; try again.")) }),
+            h("img", { src: src(pic), alt: `${pic.title}, ${STATE_WORD[pic.state]} picture, ${pic.build}`, width: pic.w, height: pic.h, onclick: (e) => pinAt(e, pic), onerror: (e) => e.target.replaceWith(h("p.none", {}, "This picture did not load. It is still in the app's files; try again.")) }),
             drafts().filter((d) => d.pic === pic.id && d.x != null).map((d, i) => h("span.pinmark", { style: `left:${d.x}%;top:${d.y}%`, title: d.text }, String(i + 1))),
           ),
           h(

@@ -77,7 +77,7 @@
     group: "Results",
     icon: "report",
     sources: ["reports"],
-    sub: "A daily report every weekday afternoon and a weekly one on Fridays. Each one checks the plan of the one before.",
+    sub: () => "What was done, compared with the report before, and how the last plan turned out. " + P.nextRunWords("report"),
     draw() {
       const all = [...PF.store.lists.reports.values()].sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.kind).localeCompare(String(a.kind)));
       if (!all.length) return P.empty("No report has been written yet.", P.nextRunWords("report"));
@@ -227,7 +227,7 @@
         ),
         P.section("What changed", "In the page itself", h("ul.plain", {}, PF.CHANGES.map((c) => h("li", {}, h("b", {}, `Version ${c.v}, ${PF.date(c.day)}. `), c.what.join(" "))))),
         P.section("Keyboard", "", h("button.btn", { type: "button", onclick: PF.showKeys }, "Show the shortcuts"), h("p.sub", {}, "Command K finds any item, screen or action.")),
-        P.section("How you use it", "", h("p.sub", {}, "The app counts which screens you open and which buttons you press, by day, in its own private database. The twice-weekly improve run reads those counts to fix what misled you. It records no text.")),
+        P.section("How you use it", "", h("p.sub", {}, "The app counts which screens you open and which buttons you press, by day, in its own private database. An improve run reads those counts to fix what misled you. " + P.nextRunWords("improve") + " It records no text.")),
       );
     },
   };

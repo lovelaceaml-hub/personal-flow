@@ -292,7 +292,8 @@
     const note = h("textarea", { id: "note-" + id, rows: 2, placeholder: "Add a note", "aria-label": "Add a note to " + id });
     const save = () => {
       const text = note.value.trim();
-      if (!text) return;
+      if (!text) return PF.toast("Write the note first.");
+      PF.forget("note-" + id);
       note.value = "";
       PF.toast("Note saved.", PF.addNote(id, text).undo);
     };
@@ -351,6 +352,7 @@
     const send = () => {
       const text = words.value.trim();
       if (!text) return PF.toast("Write your answer first.");
+      PF.forget("words-" + item.id);
       const done = PF.answer(item, "text", text);
       words.value = "";
       PF.toast(`${item.id}: saved. ${pickupWords()}`, done.undo);
@@ -432,6 +434,7 @@
             onclick: () => {
               const text = words.value.trim();
               if (!text) return PF.toast("Say why first. Your words are what puts it on hold.");
+              PF.forget("hold-" + item.id);
               PF.toast(item.id + " is on hold.", PF.hold(item.id, text).undo);
             },
           },
