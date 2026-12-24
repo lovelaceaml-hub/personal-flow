@@ -93,22 +93,23 @@ extension TextPipeline {
     private static let meaningWords = try! NSRegularExpression(
         pattern: #"(?i)\b(?:not|never|no|cannot|\w+n't|without|maybe|perhaps|possibly|probably|might|may|uncertain|unsure)\b"#)
 
-    /// Content that must survive optional cleanup: code, paths, links, quoted text, and every word that
-    /// says "no" or "maybe". Case, curly quotes, a repeated word and a correction the speaker made
-    /// ("no wait") are cleanup, not a change of meaning.
-    static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
-        func plain(_ text: String) -> String {
-            text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
-                .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
-                .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
-                // Writers put a comma or period inside the closing quote, whoever said it.
-                .replacingOccurrences(of: #"[.,]"(?=[\s.,;:!?)]|$)"#, with: "\"", options: .regularExpression)
-        }
-        func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
-            let ns = text as NSString
-            return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
-        }
-        let said = plain(source), written = plain(candidate)
+    private static func plainQuotes(_ text: String) -> String {
+        text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
+            .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
+            // Writers put a comma or period inside the closing quote, whoever said it.
+            .replacingOccurrences(of: #"[.,]"(?=[\s.,;:!?)]|$)"#, with: "\"", options: .regularExpression)
+    }
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+    }
+
+    /// Code, paths, links and quoted text are written exactly as they were said. Every style keeps this.
+    /// Case and curly quotes are cleanup, not a change.
+    static func literalsIntact(source: String, candidate: String) -> Bool {
+        let said = plainQuotes(source), written = plainQuotes(candidate)
         let saidLower = said.lowercased()
         for regex in literalPatterns {
             guard matches(regex, said).allSatisfy({ literal in
@@ -120,7 +121,13 @@ extension TextPipeline {
                 saidLower.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "`\".,;:!?")))
             }) else { return false }
         }
+        return true
+    }
 
+    /// For styles that keep the speaker's wording: the literals, and every word that says "no" or "maybe".
+    /// A repeated word and a correction the speaker made ("no wait") are cleanup, not a change of meaning.
+    static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
+        guard literalsIntact(source: source, candidate: candidate) else { return false }
         func meaning(_ text: String) -> [String: Int] {
             let text = text.lowercased()
                 .replacingOccurrences(of: #"\bno,?\s+wait\b"#, with: " ", options: .regularExpression)
@@ -132,8 +139,8 @@ extension TextPipeline {
             }
             return counts
         }
-        let before = meaning(said), after = meaning(written)
-        guard hasCorrectionCue(said) else { return before == after }
+        let before = meaning(plainQuotes(source)), after = meaning(plainQuotes(candidate))
+        guard hasCorrectionCue(source) else { return before == after }
         // A correction may take back a word like these. It never adds one.
         return after.allSatisfy { $1 <= before[$0, default: 0] }
     }

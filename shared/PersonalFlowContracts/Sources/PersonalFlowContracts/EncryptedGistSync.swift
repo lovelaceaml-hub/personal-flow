@@ -229,7 +229,7 @@ public final class EncryptedGistSync: Sendable {
             iphoneProfileExpiresAt: [local.iphoneProfileExpiresAt, remote.iphoneProfileExpiresAt].compactMap { $0 }.max(),
             vocabulary: mergeByID(local.vocabulary, remote.vocabulary, id: \.id, updatedAt: \.updatedAt),
             snippets: mergeByID(local.snippets, remote.snippets, id: \.id, updatedAt: \.updatedAt),
-            tones: mergeByID(local.tones, remote.tones, id: \.id, updatedAt: \.updatedAt),
+            tones: mergeStyles(local.tones, remote.tones),
             appToneMappings: mergeByID(local.appToneMappings, remote.appToneMappings, id: \.bundleID, updatedAt: \.updatedAt),
             transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt),
             notes: mergeByID(local.notes, remote.notes, id: \.id, updatedAt: \.updatedAt),
@@ -244,6 +244,13 @@ public final class EncryptedGistSync: Sendable {
     private static func cappedHistory(_ items: [HistoryItem]) -> [HistoryItem] {
         items.filter { $0.deletedAt != nil }
             + items.filter { $0.deletedAt == nil }.sorted { $0.createdAt > $1.createdAt }.prefix(liveHistoryLimit)
+    }
+
+    /// The newest wins, but an older version leaves out fields it does not know. Those come from the other copy.
+    private static func mergeStyles(_ a: [ToneProfile], _ b: [ToneProfile]) -> [ToneProfile] {
+        let local = Dictionary(a.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let remote = Dictionary(b.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return mergeByID(a, b, id: \.id, updatedAt: \.updatedAt).map { $0.filled(from: local[$0.id]).filled(from: remote[$0.id]) }
     }
 
     private static func mergeByID<T>(

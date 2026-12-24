@@ -257,6 +257,12 @@ public final class FlowDatabase: @unchecked Sendable {
                     throw error
                 }
             }
+            let styleColumns = Set(try queryRowsLocked("PRAGMA table_info(tone_profiles)").compactMap { $0[1] as? String })
+            for (column, type) in [("summary", "TEXT"), ("freedom", "TEXT"), ("example_before", "TEXT"),
+                                   ("example_after", "TEXT"), ("position", "REAL"), ("is_hidden", "INTEGER")]
+            where !styleColumns.contains(column) {
+                try exec("ALTER TABLE tone_profiles ADD COLUMN \(column) \(type)")
+            }
             try exec("CREATE INDEX IF NOT EXISTS idx_snippet_trigger_key ON snippet_items(trigger_key) WHERE deleted_at IS NULL")
         }
         try hardenDatabaseFiles()
@@ -339,12 +345,8 @@ public final class FlowDatabase: @unchecked Sendable {
 
     private func seedDefaultsIfNeeded() throws {
         try transaction {
-            for tone in ToneProfile.builtInDefaults {
-                try runLocked(
-                    "INSERT OR IGNORE INTO tone_profiles (id, name, instructions, is_built_in, updated_at) VALUES (?, ?, ?, 1, ?)",
-                    params: [tone.id, tone.name, tone.instructions, tone.updatedAt.timeIntervalSince1970]
-                )
-            }
+            // New wording reaches a built-in style that nobody edited. An edited one is always newer.
+            for tone in ToneProfile.builtInDefaults { try upsertTone(tone, onlyIfNewer: true) }
             for t in TransformSpec.builtInDefaults {
                 try runLocked(
                     "INSERT OR IGNORE INTO transform_specs (id, name, instruction, is_expanding, is_built_in, updated_at) VALUES (?, ?, ?, ?, 1, ?)",
@@ -357,6 +359,7 @@ public final class FlowDatabase: @unchecked Sendable {
                     params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970]
                 )
             }
+            try adoptOldWritingSettings()
         }
     }
 
@@ -895,6 +898,7 @@ public final class FlowDatabase: @unchecked Sendable {
             for t in snapshot.tones { try upsertTone(t, onlyIfNewer: true) }
             for m in snapshot.appToneMappings { try upsertAppToneMapping(m, onlyIfNewer: true) }
             for t in snapshot.transforms { try upsertTransform(t, onlyIfNewer: true) }
+            try adoptOldWritingSettings()
             for n in snapshot.notes { try upsertNoteLocked(n, onlyIfNewer: true) }
             for h in snapshot.recentHistory { try upsertHistoryLocked(h, preservingDeletion: false, onlyIfNewer: true) }
             let formatter = ISO8601DateFormatter()
@@ -908,43 +912,128 @@ public final class FlowDatabase: @unchecked Sendable {
 
     // MARK: - Tones, App Mappings, Transforms & Notes
 
+    /// Cleanup styles, in the order people see them.
     public func listTones(includeDeleted: Bool = false) -> [ToneProfile] {
-        lock.withLock {
-            let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
-            let rows = (try? queryRowsLocked(
-                "SELECT id, name, instructions, is_built_in, updated_at, deleted_at FROM tone_profiles \(whereClause) ORDER BY is_built_in DESC, name COLLATE NOCASE ASC"
+        let rows = lock.withLock {
+            (try? queryRowsLocked(
+                """
+                SELECT id, name, instructions, is_built_in, updated_at, deleted_at,
+                       summary, freedom, example_before, example_after, position, is_hidden
+                FROM tone_profiles \(includeDeleted ? "" : "WHERE deleted_at IS NULL")
+                """
             )) ?? []
-            return rows.map { r in
-                ToneProfile(
-                    id: r[0] as? String ?? "",
-                    name: r[1] as? String ?? "",
-                    instructions: r[2] as? String ?? "",
-                    isBuiltIn: (r[3] as? Int64 ?? 0) != 0,
-                    updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
-                    deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) }
-                )
-            }
         }
+        return ToneProfile.inOrder(rows.map { r in
+            let id = r[0] as? String ?? ""
+            return ToneProfile(
+                id: id,
+                name: r[1] as? String ?? "",
+                instructions: r[2] as? String ?? "",
+                isBuiltIn: (r[3] as? Int64 ?? 0) != 0,
+                updatedAt: Date(timeIntervalSince1970: r[4] as? Double ?? 0),
+                deletedAt: (r[5] as? Double).map { Date(timeIntervalSince1970: $0) },
+                summary: r[6] as? String,
+                freedom: (r[7] as? String).flatMap(StyleFreedom.init(rawValue:)),
+                exampleBefore: r[8] as? String,
+                exampleAfter: r[9] as? String,
+                position: r[10] as? Double,
+                isHidden: (r[11] as? Int64).map { $0 != 0 }
+            ).filled(from: ToneProfile.original(id: id))
+        })
     }
 
     public func upsertTone(_ tone: ToneProfile) throws {
         try upsertTone(tone, onlyIfNewer: false)
     }
 
+    /// An older version sends a style without the newer fields. Those keep what is stored here.
     func upsertTone(_ tone: ToneProfile, onlyIfNewer: Bool) throws {
         try lock.withLock {
             try runLocked(
                 """
-                INSERT INTO tone_profiles (id, name, instructions, is_built_in, updated_at, deleted_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO tone_profiles (id, name, instructions, is_built_in, updated_at, deleted_at,
+                                           summary, freedom, example_before, example_after, position, is_hidden)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instructions = excluded.instructions,
-                    is_built_in = excluded.is_built_in, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE tone_profiles.updated_at + 0.001 END), deleted_at = excluded.deleted_at
+                    is_built_in = excluded.is_built_in, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE tone_profiles.updated_at + 0.001 END), deleted_at = excluded.deleted_at,
+                    summary = COALESCE(excluded.summary, summary), freedom = COALESCE(excluded.freedom, freedom),
+                    example_before = COALESCE(excluded.example_before, example_before),
+                    example_after = COALESCE(excluded.example_after, example_after),
+                    position = COALESCE(excluded.position, position), is_hidden = COALESCE(excluded.is_hidden, is_hidden)
                 WHERE ? = 0 OR excluded.updated_at > tone_profiles.updated_at
                 """,
-                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
+                params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970,
+                         tone.summary, tone.freedom?.rawValue, tone.exampleBefore, tone.exampleAfter, tone.position, tone.isHidden.map { $0 ? 1 : 0 },
+                         onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
         }
+    }
+
+    /// Turns cleanup strengths and transforms from before styles into styles. Runs at every launch, after
+    /// every sync and when an old setting is saved, and does nothing once they are converted. Call it
+    /// inside a transaction.
+    func adoptOldWritingSettings(onPhone: Bool = FlowDatabase.isPhone) throws {
+        for transform in listTransforms(includeDeleted: true) {
+            if let style = ToneProfile(adopting: transform) { try upsertTone(style, onlyIfNewer: true) }
+        }
+
+        let prefix = "writing.profile."
+        let global = prefix + "global"
+        var profiles: [String: WritingProfile] = [:]
+        for row in try queryRowsLocked("SELECT key, value FROM kv_settings WHERE key LIKE 'writing.profile.%'") {
+            guard let key = row[0] as? String, let value = row[1] as? String else { continue }
+            profiles[key] = try? JSONDecoder().decode(WritingProfile.self, from: Data(value.utf8))
+        }
+        guard profiles.values.contains(where: { $0.strength != .legacy }) else { return }
+
+        func save(_ value: String, as key: String) throws {
+            try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [key, value])
+        }
+        /// The id of the style that does what this tone and strength did together.
+        func combined(_ toneID: String, _ strength: CleanupStrength) throws -> String {
+            guard let tone = listTones().first(where: { $0.id == toneID }) ?? ToneProfile.original(id: ToneProfile.automaticID) else { return toneID }
+            let style = ToneProfile.combining(tone, with: strength)
+            if !style.isBuiltIn { try upsertTone(style, onlyIfNewer: true) }
+            return style.id
+        }
+        let everywhere = profiles[global]?.strength ?? .legacy
+        if everywhere != .legacy {
+            for place in onPhone ? [StylePlace.keyboard, .notes] : [.mac] {
+                try save(combined(defaultStyleID(for: place), everywhere), as: place.rawValue)
+            }
+        }
+        // App defaults belong to the Mac. They sync, so a phone never rewrites them.
+        if !onPhone {
+            let mappings = listAppToneMappings()
+            let own = Dictionary(uniqueKeysWithValues: profiles.filter { $0.key.hasPrefix(prefix + "app.") }
+                .map { (String($0.key.dropFirst((prefix + "app.").count)), $0.value.strength) })
+            for var mapping in mappings {
+                let style = try combined(mapping.toneID, own[mapping.bundleID.lowercased()] ?? everywhere)
+                guard style != mapping.toneID else { continue }
+                mapping.toneID = style
+                mapping.updatedAt = Date()
+                try upsertAppToneMapping(mapping)
+            }
+            // An app with a strength of its own but no tone.
+            for (bundle, strength) in own where !mappings.contains(where: { $0.bundleID.lowercased() == bundle }) {
+                guard strength != everywhere else { continue }
+                let name = bundle.split(separator: ".").last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? bundle
+                try upsertAppToneMapping(AppToneMapping(bundleID: bundle, appName: name, toneID: combined(ToneProfile.automaticID, strength)))
+            }
+        }
+        for (key, var profile) in profiles where profile.strength != .legacy {
+            profile.strength = .legacy
+            try save(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: key)
+        }
+    }
+
+    static var isPhone: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
     }
 
     public func listAppToneMappings(includeDeleted: Bool = false) -> [AppToneMapping] {
@@ -983,32 +1072,6 @@ public final class FlowDatabase: @unchecked Sendable {
                 params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970, mapping.deletedAt?.timeIntervalSince1970, onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
         }
-    }
-
-    public func resolveTone(forBundleID bundleID: String?, overrideToneID: String?) -> ToneProfile? {
-        let tones = listTones()
-        if let overrideToneID, !overrideToneID.isEmpty, overrideToneID != "auto",
-           let match = tones.first(where: { $0.id == overrideToneID }) {
-            return match
-        }
-        if let bundleID, !bundleID.isEmpty {
-            let mappings = listAppToneMappings()
-            if let mapping = mappings.first(where: { $0.bundleID.caseInsensitiveCompare(bundleID) == .orderedSame }),
-               let match = tones.first(where: { $0.id == mapping.toneID }) {
-                return match
-            }
-            let lower = bundleID.lowercased()
-            if lower.contains("cursor") || lower.contains("vscode") || lower.contains("terminal") || lower.contains("iterm") || lower.contains("xcode") || lower.contains("antigravity") {
-                return tones.first(where: { $0.id == "technical" })
-            }
-            if lower.contains("mail") || lower.contains("superhuman") || lower.contains("outlook") {
-                return tones.first(where: { $0.id == "email" })
-            }
-            if lower.contains("mobilesms") || lower.contains("whatsapp") || lower.contains("messages") {
-                return tones.first(where: { $0.id == "casual" })
-            }
-        }
-        return tones.first(where: { $0.id == "auto" })
     }
 
     public func listTransforms(includeDeleted: Bool = false) -> [TransformSpec] {

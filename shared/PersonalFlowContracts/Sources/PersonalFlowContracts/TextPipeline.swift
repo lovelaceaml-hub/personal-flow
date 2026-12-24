@@ -696,7 +696,7 @@ public enum TextPipeline {
     }
 
     /// Words that count, order or announce. Without any of them, a list in the result was invented.
-    private static func matchesListCue(_ text: String) -> Bool {
+    static func matchesListCue(_ text: String) -> Bool {
         text.range(of: #"(?i)\b(?:first|firstly|second|one|two|1|2|number|step|steps|list|bullets?|points?|items?|things|following|next|then|also|finally|lastly)\b|[:;\n]"#,
                    options: .regularExpression) != nil
     }
@@ -756,7 +756,7 @@ public enum TextPipeline {
     }
 
     /// Takes emails and URLs out of the text. Each is a whole address: "xa@b.com" does not keep "a@b.com".
-    private static func separatingAddresses(_ text: String) -> (addresses: Set<String>, rest: String) {
+    static func separatingAddresses(_ text: String) -> (addresses: Set<String>, rest: String) {
         guard let regex = try? NSRegularExpression(
             pattern: #"https?://[^\s]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, options: .caseInsensitive
         ) else { return ([], text) }
@@ -768,7 +768,7 @@ public enum TextPipeline {
     }
 
     /// Amounts and numbers written in digits. Lowercased, with where each one starts.
-    private static func locatedTokens(in text: String) -> [(location: Int, value: String)] {
+    static func locatedTokens(in text: String) -> [(location: Int, value: String)] {
         var tokens: [(location: Int, value: String)] = []
         let patterns = [
             // A minus sign belongs to the amount, but the hyphen in "$5-$10" does not.
