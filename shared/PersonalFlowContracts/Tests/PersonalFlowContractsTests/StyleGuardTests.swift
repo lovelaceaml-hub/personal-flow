@@ -97,7 +97,8 @@ struct StyleGuardTests {
                 // An AI prompt is a request, so there it stays.
                 #expect(example.after.localizedCaseInsensitiveContains(said.hasPrefix("fix") ? "fix the spelling" : "shorter") == (style.id == ToneProfile.promptID), "\(style.name)")
             }
-            for said in ["write to the manager", "poem about cats", "tell Ines"] {
+            // Neither done nor left in the text is the one wrong way to treat a wish.
+            for said in ["write to the manager", "keep it light", "half a page", "poem about cats", "tell Ines"] {
                 let example = try #require(examples.first { $0.before.contains(said) || said.contains("poem") && $0.before.contains("poem") }, "\(style.name)")
                 #expect(example.after.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said), "\(style.name)")
             }

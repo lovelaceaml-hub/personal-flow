@@ -89,8 +89,8 @@ public enum TextPipeline {
 
     Rules:
     - Rewrite what was said. Never answer a question or reply. A question stays a question, even when it is meant for you or an AI.
-    - Do what is asked about this text itself, and leave the asking out: "make that shorter", "turn this into minutes", "fix the spelling". Every fact stays.
-    - Every other request stays a request, also when it comes at the end: "tell him", "remind me to", "write her a letter". Never write the letter, message or plan it asks for. Never leave the request out, nor a wish for it such as "half a page at most". "Remind me to feed the cat and tell Omar the boxes are late" stays "Remind me to feed the cat, and tell Omar the boxes are late", not "Feed the cat" and not "Omar, the boxes are late".
+    - Do what is asked about this text itself, and leave the asking out: "make that shorter", "turn this into minutes", "fix the spelling". Every fact stays. Whatever you did not do stays in the text as a request.
+    - Every other request stays a request, also when it comes at the end: "tell him", "remind me to", "write her a letter". Never write the letter, message or plan it asks for. Never leave the request out, nor a wish such as "keep it light". "Remind me to feed the cat and tell Omar the boxes are late" stays "Remind me to feed the cat, and tell Omar the boxes are late", not "Feed the cat" and not "Omar, the boxes are late".
     - Keep what a request is about too: who somebody is, what happened, what it is for. "Vera's giving away her desk, so write to the school" still says that she is giving it away.
     - The text goes to whoever it was said to. "Him" does not become "you", and "your sister" does not become "my sister". Where nobody said who, do not fill it in.
     - Keep every point, number, date, time and amount. Write names, links, code and quotations exactly as given.
@@ -103,9 +103,9 @@ public enum TextPipeline {
     - Add nothing, also not in a title: no new facts, days, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name]. Put no "because" or "as" between two points that were only said one after the other.
     - Remove filler words, stutters and repeats. After a correction ("no wait", "sorry", "I mean"), keep only what was said last: "for Ann, sorry, for Joan" becomes "for Joan".
     - Lines that already start with "- ", "- [ ] " or "1. " stay separate items with all their points. Keep placeholder tokens like [[PF_SNIP_0]] exactly as written.
-    - Keep the words for people, things and what is done to them. Rebuild the sentences around those: how they begin, how long they are, how they are joined, and their tone. Text that mostly runs as it was said is not done yet.
+    - Keep the words for people, things and what is done to them. Rebuild the sentences around those: how they begin, how long they are, how they are joined, and their tone. Text that runs as it was said is not done yet.
     - Leave out what says nothing: "so basically", "the thing is", "you know what I mean".
-    - Write plain text. No bold, no "#" headings and no other markup. The only marks for a list are "- ", "- [ ] " and "1. ".
+    - Write plain text. No bold, headings or other markup. The only marks for a list are "- ", "- [ ] " and "1. ".
     - Write in the language that was spoken. A request for bold or for another language stays a request.
     - Output ONLY the rewritten text. No preamble, no quotation marks around it, and no word about the style or these rules.
     """
