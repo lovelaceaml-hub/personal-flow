@@ -77,6 +77,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         records.beforeMeetingDelete = { id in
             guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
         }
+        records.canFinishDelete = { [weak self] in self?.activity ?? .idle == .idle }
         records.onChange = { [weak self] in
             self?.reloadVocabulary()
             self?.coordinator.triggerBackgroundSync()

@@ -1213,6 +1213,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                        action: canRetry ? #selector(retryMenu) : nil, keyEquivalent: ""))
         }
 
+        // The same recordings that Home lists, unless the line above is about them already.
+        let waiting = hubModel.records.waitingCount()
+        if waiting > 0, problems.allSatisfy({ $0.action != #selector(retryMenu) }) {
+            problems.append(NSMenuItem(title: waiting == 1 ? "1 Recording Needs Attention…" : "\(waiting) Recordings Need Attention…",
+                                       action: #selector(openAttentionMenu), keyEquivalent: ""))
+        }
+
         hubModel.lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         _ = add(HubAttention.statusLine(
             paused: hotkeys.isPaused, needsAttention: !problems.isEmpty, syncs: hubModel.config.hasSyncConfig,
@@ -1266,6 +1273,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openHubWindow() {
         hubWindow.show()
+    }
+
+    @objc private func openAttentionMenu() {
+        hubWindow.show()
+        hubModel.showAttention()
     }
 
     @objc private func recordQuickNoteMenu() {

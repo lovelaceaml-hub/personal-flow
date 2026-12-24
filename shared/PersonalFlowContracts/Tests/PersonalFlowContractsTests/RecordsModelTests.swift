@@ -220,6 +220,87 @@ struct RecordsModelTests {
         }
     }
 
+    /// A note open with an edit, and a newer version from another device that this device has already read.
+    private func withOutdatedEdit(_ body: (RecordsModel, FlowDatabase) async throws -> Void) async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Mine"
+            model.editNote(draft)
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "Theirs", updatedAt: Date().addingTimeInterval(60)))
+            model.reload()
+            try await body(model, database)
+        }
+    }
+
+    @Test func pinAndDeleteAskFirstWhenTheNoteChangedElsewhere() async throws {
+        try await withOutdatedEdit { model, database in
+            model.togglePin(model.notes[0])
+            #expect(model.conflictedNoteID == "n" && !database.listNotes()[0].pinned)
+            model.conflictedNoteID = nil
+            model.delete(.note(model.notes[0]))
+            #expect(model.conflictedNoteID == "n" && model.pendingDelete == nil)
+            model.saveEverything()
+            #expect(Set(database.listNotes().map(\.body)) == ["Mine", "Theirs"])
+        }
+    }
+
+    @Test func openingAnotherRecordKeepsAConflictingEditAsACopy() async throws {
+        try await withOutdatedEdit { model, database in
+            model.close()
+            #expect(Set(database.listNotes().map(\.body)) == ["Mine", "Theirs"])
+            #expect(model.noteDrafts.isEmpty && model.conflictedNoteID == nil && model.selection == nil)
+        }
+    }
+
+    @Test func aNewerVersionThatArrivesBeforeADeleteFinishesStays() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.delete(.note(model.notes[0]))
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "Theirs", updatedAt: Date().addingTimeInterval(60)))
+            model.reload()
+            model.commitDelete()
+            #expect(database.listNotes().map(\.body) == ["Theirs"] && model.problem != nil)
+        }
+    }
+
+    @Test func aNoteCanBeEmptied() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.title = ""
+            draft.edited.body = ""
+            model.editNote(draft)
+            model.saveEverything()
+            #expect(database.listNotes().map(\.body) == [""])
+        }
+    }
+
+    @Test func aDeleteWaitsWhileUndoCannotBeSeen() async throws {
+        try await withModel(undo: .milliseconds(20)) { model, database, _ in
+            try add(database, "d")
+            model.reload()
+            var asked = 0
+            model.canFinishDelete = { asked += 1; return asked > 2 }
+            model.delete(.dictation(model.history[0]))
+            try await until { model.pendingDelete == nil }
+            #expect(asked == 3 && database.listHistory().isEmpty)
+        }
+    }
+
+    @Test func aFailureOnAnotherDeviceIsListedButIsNotOursToFix() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "remote", "", state: .failedRetryable)
+            model.reload()
+            #expect(model.attention.isEmpty && model.waitingCount() == 0)
+            #expect(model.recent.map(\.id) == [.dictation("remote")] && model.rows.count == 1)
+        }
+    }
+
     @Test func pinningKeepsWordsStillBeingTyped() async throws {
         try await withModel { model, database, _ in
             try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))

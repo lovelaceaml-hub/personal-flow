@@ -384,12 +384,16 @@ struct RecordEditor: View {
                       range.upperBound <= text.count else { return }
                 caret = TextSelection(range: text.index(text.startIndex, offsetBy: range.lowerBound)..<text.index(text.startIndex, offsetBy: range.upperBound))
             }
-            .onChange(of: caret) { _, next in
-                guard focused, model.typing?.record == record, case .selection(let range)? = next?.indices,
-                      range.upperBound <= text.endIndex else { return }
-                let start = text.distance(from: text.startIndex, to: range.lowerBound)
-                model.typing?.caret = start..<(start + text.distance(from: range.lowerBound, to: range.upperBound))
-            }
+            // While typing, the cursor is ahead of the words for a moment, so look again when they arrive.
+            .onChange(of: caret) { rememberCaret() }
+            .onChange(of: text) { rememberCaret() }
+    }
+
+    private func rememberCaret() {
+        guard focused, model.typing?.record == record, case .selection(let range)? = caret?.indices,
+              range.upperBound <= text.endIndex else { return }
+        let start = text.distance(from: text.startIndex, to: range.lowerBound)
+        model.typing?.caret = start..<(start + text.distance(from: range.lowerBound, to: range.upperBound))
     }
     #else
     private var editor: some View { TextEditor(text: $text) }

@@ -30,7 +30,8 @@ struct HomeTab: View {
                         Label("Quick Note", systemImage: "waveform")
                             .fontWeight(.semibold)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.5)
+                            // Any larger and the main action would no longer fit on its line.
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .flowProminent()

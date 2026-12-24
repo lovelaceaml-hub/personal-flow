@@ -14,8 +14,9 @@ enum RecordingBarState: Equatable {
     init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?, deleted: String? = nil) {
         if isRecording { self = .recording(seconds: seconds) }
         else if isTranscribing { self = .transcribing }
-        else if let problem { self = .problem(problem) }
+        // Undo goes away by itself and a problem waits, so Undo comes first.
         else if let deleted { self = .deleted(deleted) }
+        else if let problem { self = .problem(problem) }
         else if let notice { self = .notice(notice) }
         else { self = .hidden }
     }

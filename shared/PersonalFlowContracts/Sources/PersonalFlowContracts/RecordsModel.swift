@@ -21,6 +21,8 @@ public struct NoteDraft: Equatable, Sendable {
 
     var isChanged: Bool { isNew || edited != original }
     var isBlank: Bool { (edited.title + edited.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// A new note is saved once it has words. One that exists can be emptied.
+    var isWaitingForWords: Bool { isNew && isBlank }
 }
 
 /// Records on one device: the list, its search and filter, the open item and everything not saved yet.
@@ -150,6 +152,8 @@ public final class RecordsModel {
     @ObservationIgnored public weak var actions: (any RecordActions)?
     /// A meeting still being recorded or recovered cannot be deleted. Throws to refuse.
     @ObservationIgnored public var beforeMeetingDelete: @MainActor (UUID) async throws -> Void = { _ in }
+    /// False while Undo cannot be seen, for example behind a recording.
+    @ObservationIgnored public var canFinishDelete: @MainActor () -> Bool = { true }
     /// Runs after a change is written, for example to sync it.
     @ObservationIgnored public var onChange: () -> Void = {}
 
@@ -187,12 +191,20 @@ public final class RecordsModel {
         history = database.listHistory(limit: limit)
         hasMore = history.count == limit
         notes = database.listNotes()
-        attention = database.historyNeedingAttention()
+        attention = readAttention()
         if attention.isEmpty { showsAttention = false }
         historyRevision += 1
-        if found == nil { rebuild() } else { search(after: .zero) }
+        refreshRows()
         refreshOpened()
     }
+
+    /// A recording that failed on another device has its audio there, so only that device can retry it.
+    private func readAttention() -> [HistoryItem] {
+        database.historyNeedingAttention().filter { $0.state != .failedRetryable || $0.audioRelPath != nil }
+    }
+
+    /// How many recordings wait right now, also while no window has loaded the list.
+    public func waitingCount() -> Int { readAttention().count }
 
     /// Reads the next older dictations. Called when the end of the list is near.
     public func loadMore() {
@@ -212,8 +224,13 @@ public final class RecordsModel {
             meetingsProblem = nil
         } catch { meetingsProblem = error.localizedDescription }
         meetingsLoaded = true
-        if found == nil { rebuild() } else { search(after: .zero) }
+        refreshRows()
         refreshOpened()
+    }
+
+    /// Goes by the words typed and not by the last result, so a search still running starts over with the new items.
+    private func refreshRows() {
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { rebuild() } else { search(after: .zero) }
     }
 
     private func search(after pause: Duration) {
@@ -257,8 +274,12 @@ public final class RecordsModel {
 
     private func rebuild() {
         let hidden = pendingDelete?.id
+        let waiting = Set(attention.map(\.id))
         recent = Array(RecordList.rows(filter: .all, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
-            .lazy.filter { $0.id != hidden && !$0.needsRecovery }.prefix(5))
+            .lazy.filter { record in
+                if case .dictation(let item) = record, waiting.contains(item.id) { return false }
+                return record.id != hidden
+            }.prefix(5))
         let next: [FlowRecord]
         if showsAttention {
             next = attention.map(FlowRecord.dictation)
@@ -347,7 +368,12 @@ public final class RecordsModel {
         typing = nil
         #endif
         guard case .note(let note) = id, let draft = noteDrafts[note] else { return }
-        if draft.isNew && draft.isBlank { noteDrafts[note] = nil } else { saveDraft(note) }
+        if draft.isNew && draft.isBlank {
+            noteDrafts[note] = nil
+        } else if saveDraft(note) == .conflict {
+            // The page that would ask is gone, and a note deleted elsewhere has no row to come back to.
+            saveAsCopy(note)
+        }
     }
 
     // MARK: - Notes
@@ -379,11 +405,18 @@ public final class RecordsModel {
         }
     }
 
-    private func saveDraft(_ id: String) {
+    @discardableResult
+    private func saveDraft(_ id: String) -> NoteResult? {
         draftSaves[id]?.cancel()
         draftSaves[id] = nil
-        guard let draft = noteDrafts[id], !draft.isBlank else { return }
-        commit(draft)
+        guard let draft = noteDrafts[id], !draft.isWaitingForWords else { return nil }
+        return commit(draft)
+    }
+
+    /// The note changed on another device after this edit began. The page asks what to keep.
+    private func isOutdated(_ id: String) -> Bool {
+        guard let draft = noteDrafts[id], !draft.isNew else { return false }
+        return draft.original != notes.first { $0.id == id }
     }
 
     public enum NoteResult: Equatable, Sendable { case saved, conflict, failed }
@@ -417,7 +450,7 @@ public final class RecordsModel {
         for id in Array(noteDrafts.keys) {
             draftSaves[id]?.cancel()
             draftSaves[id] = nil
-            guard let draft = noteDrafts[id], !draft.isBlank, commit(draft) == .conflict else { continue }
+            guard let draft = noteDrafts[id], !draft.isWaitingForWords, commit(draft) == .conflict else { continue }
             saveAsCopy(id)
         }
     }
@@ -441,6 +474,7 @@ public final class RecordsModel {
 
     public func togglePin(_ note: QuickNote) {
         guard var current = notes.first(where: { $0.id == note.id }) else { return }
+        guard !isOutdated(note.id) else { return conflictedNoteID = note.id }
         let original = current
         current.pinned.toggle()
         current.updatedAt = Date()
@@ -555,13 +589,19 @@ public final class RecordsModel {
     /// with its recording. Meetings ask first instead, because their transcript is only here.
     public func delete(_ record: FlowRecord) {
         if case .meeting = record { return }
+        if case .note(let note) = record, isOutdated(note.id) { return conflictedNoteID = note.id }
         commitDelete()
         if case .dictation(let item) = record, actions?.playingHistoryID == item.id { _ = actions?.togglePlayback(for: item) }
+        if selection == record.id { selection = nil } // Saves words still being typed, so Undo has them.
         pendingDelete = record
-        if selection == record.id { selection = nil }
+        // The version the person saw. A newer one from another device is not deleted with it.
+        if case .note(let note) = record, let saved = notes.first(where: { $0.id == note.id }) { pendingDelete = .note(saved) }
         rebuild()
         deletion = Task { [weak self, undoTime] in
-            do { try await Task.sleep(for: undoTime) } catch { return }
+            // Undo needs its full time on screen, so the wait starts over while something covers it.
+            repeat {
+                do { try await Task.sleep(for: undoTime) } catch { return }
+            } while self?.canFinishDelete() == false
             self?.commitDelete()
         }
     }
@@ -580,11 +620,11 @@ public final class RecordsModel {
             switch record {
             case .note(let shown):
                 noteDrafts[shown.id] = nil
-                if let current = database.listNotes().first(where: { $0.id == shown.id }) {
-                    var note = current
-                    note.updatedAt = Date()
-                    note.deletedAt = note.updatedAt
-                    if try !database.replaceNote(note, ifUnchanged: current) { problem = Self.changedElsewhere }
+                var note = shown
+                note.updatedAt = Date()
+                note.deletedAt = note.updatedAt
+                if try !database.replaceNote(note, ifUnchanged: shown), database.listNotes().contains(where: { $0.id == shown.id }) {
+                    problem = Self.changedElsewhere
                 }
             case .dictation(let item):
                 textDrafts[item.id] = nil

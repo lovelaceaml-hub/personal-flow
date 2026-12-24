@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// How a tab uses the screen it has. A closed or ordinary phone shows one page at a time. An open Duo
 /// shows two, on either side of its hinge.
@@ -77,6 +80,7 @@ struct Panes<Side: View, Main: View>: View {
         GeometryReader { space in
             let arrangement = arrangement(in: space)
             let insets = arrangement.insets(beside: space.safeAreaInsets)
+            let hasNoRoom = space.size.height < 1
             PaneLayout(arrangement: arrangement) {
                 NavigationStack(path: Binding(
                     get: { arrangement == .single && showsMain ? [Pushed()] : [] },
@@ -90,9 +94,16 @@ struct Panes<Side: View, Main: View>: View {
                         }
                 }
                 .recordingBar(host)
-                // No stack of its own: a second one that appears while the phone unfolds is given the whole
-                // height as its bottom inset, and then the hinge is no longer reported.
+                // No navigation stack of its own, because it has no bar and pushes nothing.
                 if arrangement != .single { main(arrangement).page(insets.main) }
+            }
+            .task(id: hasNoRoom) {
+                // iOS usually corrects this by itself at once, and then this task is cancelled.
+                guard hasNoRoom else { return }
+                for _ in 0..<20 {
+                    do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+                    UITabBarController.layOutCurrent()
+                }
             }
         }
         .background(Color(.systemGroupedBackground))
@@ -103,6 +114,25 @@ struct Panes<Side: View, Main: View>: View {
         guard #available(iOS 27.1, *) else { return PaneArrangement(size: space.size, hinge: nil, isHalfOpen: false) }
         let hinge = space.reservedRegions(kind: .division, options: .includeInactive).first
         return PaneArrangement(size: space.size, hinge: hinge?.frame, isHalfOpen: hinge?.isActive == true)
+    }
+}
+
+private extension UITabBarController {
+    /// While a Duo unfolds, iOS stretches the tab bar over the whole screen on its way from the bottom to the
+    /// side, and sometimes leaves it there. All of it then counts as a bottom inset, so the pages have no
+    /// height and the hinge is not reported. Laying the tabs out once more puts it right.
+    static func layOutCurrent() {
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        for window in windows {
+            var controllers = [window.rootViewController].compactMap(\.self)
+            while let next = controllers.popLast() {
+                if let tabs = next as? UITabBarController {
+                    tabs.view.setNeedsLayout()
+                    tabs.view.layoutIfNeeded()
+                }
+                controllers += next.children
+            }
+        }
     }
 }
 

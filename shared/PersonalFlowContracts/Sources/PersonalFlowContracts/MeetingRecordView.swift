@@ -97,7 +97,7 @@ struct MeetingRecordView: View {
         }
         if summarizing {
             ProgressView("Preparing summary")
-        } else if (config.hasAnthropicKey || config.hasASRKey) && !record.segments.isEmpty && model.summaries[id] == nil {
+        } else if (config.hasAnthropicKey || config.hasASRKey) && !record.segments.isEmpty && model.summaries[id]?.usedProvider != true {
             Button("Summarize with AI") { confirmSummary = true }.buttonStyle(.bordered)
         }
     }

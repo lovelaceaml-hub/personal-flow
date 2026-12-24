@@ -17,7 +17,7 @@ struct RecordingBarTests {
         #expect(state(problem: "p", notice: "n") == .problem("p"))
         // Undo is only offered for a few seconds, so it goes before a notice that waits.
         #expect(state(notice: "n", deleted: "d") == .deleted("d"))
-        #expect(state(problem: "p", deleted: "d") == .problem("p"))
+        #expect(state(problem: "p", deleted: "d") == .deleted("d"))
         #expect(state(transcribing: true, problem: "p") == .transcribing)
         // Cancel and Done must never be hidden by an older message.
         #expect(state(recording: true, problem: "p", notice: "n") == .recording(seconds: 14))

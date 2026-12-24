@@ -67,8 +67,6 @@ public enum FlowRecord: Identifiable, Equatable, Sendable {
         }
     }
 
-    var needsRecovery: Bool { if case .dictation(let item) = self { item.needsRecovery } else { false } }
-
     /// What Copy takes. A meeting has to be opened first.
     public var copyText: String? {
         switch self {
