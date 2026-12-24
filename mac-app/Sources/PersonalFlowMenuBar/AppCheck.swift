@@ -11,20 +11,21 @@ enum AppCheck: String {
     case hub = "--check-hub"
     case dictation = "--check-dictation"
     case styles = "--check-styles"
+    case reader = "--check-reader"
 
     enum Failure: String, Error {
         case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish
     }
 
     func run() async throws {
-        if self == .styles { return try await checkStyles() }
+        if self == .styles || self == .reader { return try await checkWriting() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         switch self {
         case .hub: try await checkHub(db)
         case .dictation: try await checkDictation(db)
-        case .styles: break
+        case .styles, .reader: break
         }
     }
 
@@ -186,20 +187,27 @@ enum AppCheck: String {
         if config.hasPolishKey && result.item.polishModel == nil { throw Failure.polish }
     }
 
-    // Only this explicit mode sends made-up sentences to the user's writing service. It makes its own database.
-    private nonisolated func checkStyles() async throws {
+    // Only these two explicit modes send made-up sentences to the user's writing service. Neither opens the user's database.
+    private nonisolated func checkWriting() async throws {
         let paths = CommandLine.arguments.dropFirst(2).map { URL(fileURLWithPath: $0) }
-        guard paths.count == 2 else { throw StyleCheck.Failure.arguments }
-        try await StyleCheck.run(cases: paths[0], report: paths[1], config: {
-            // One read. If macOS would ask for a password it fails here instead, and nothing tries again.
-            SecKeychainSetUserInteractionAllowed(false)
-            defer { SecKeychainSetUserInteractionAllowed(true) }
-            guard var config = try? KeychainVault().loadConfigOrThrow() else { throw StyleCheck.Failure.keys }
-            config.githubToken = ""
-            config.gistID = ""
-            config.gistAESKeyBase64 = ""
-            return config
-        })
+        if self == .reader {
+            guard paths.count == 2 else { throw ReaderCheck.Failure.arguments }
+            try await ReaderCheck.run(judged: paths[0], report: paths[1], config: { try Self.savedKeys(or: ReaderCheck.Failure.keys) })
+        } else {
+            guard paths.count == 2 else { throw StyleCheck.Failure.arguments }
+            try await StyleCheck.run(cases: paths[0], report: paths[1], config: { try Self.savedKeys(or: StyleCheck.Failure.keys) })
+        }
+    }
+
+    /// One read. If macOS would ask for a password it fails here instead, and nothing tries again.
+    private nonisolated static func savedKeys(or failure: any CheckFailure) throws -> CloudConfig {
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(true) }
+        guard var config = try? KeychainVault().loadConfigOrThrow() else { throw failure }
+        config.githubToken = ""
+        config.gistID = ""
+        config.gistAESKeyBase64 = ""
+        return config
     }
 
     private func syntheticAudio(_ wav: URL) throws -> Data {

@@ -54,7 +54,7 @@ if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "")
             exit(EXIT_SUCCESS)
         } catch {
             // Provider errors can contain response text. Only report a fixed, local stage.
-            let stage = (error as? StyleCheck.Failure)?.line ?? "\((error as? AppCheck.Failure)?.rawValue ?? "setup or provider request")."
+            let stage = (error as? any CheckFailure)?.line ?? "\((error as? AppCheck.Failure)?.rawValue ?? "setup or provider request")."
             print("Check stopped at \(stage)")
             exit(EXIT_FAILURE)
         }

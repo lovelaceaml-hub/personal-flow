@@ -2,12 +2,28 @@ import Foundation
 import os
 import PersonalFlowContracts
 
+/// Where a check stopped, in fixed text, so nothing a service answered is ever printed.
+protocol CheckFailure: Error { var line: String { get } }
+
 /// Runs made-up dictations through every style that rewrites, and counts what came back. Only Claude writes those
 /// styles, so only Claude is asked, and the allowance that dictation needs from another service is left alone.
 /// Uses a throwaway database. `scripts/check-styles.sh` starts it.
 struct StyleCheck: Decodable {
+    /// US dollars a token, from Anthropic's price list. Claude can keep the beginning of a request: `keeping` is the price to store it
+    /// for five minutes and `kept` the price to use it again.
+    struct Prices {
+        let input, output, keeping, kept: Double
+        init(input: Double, output: Double, keeping: Double, kept: Double) {
+            (self.input, self.output, self.keeping, self.kept) = (input / 1_000_000, output / 1_000_000, keeping / 1_000_000, kept / 1_000_000)
+        }
+        /// Claude Haiku 5.5, read on December 24, 2026.
+        static let haiku = Prices(input: 0.10, output: 0.50, keeping: 0.125, kept: 0.01)
+        /// Claude Sonnet 5.6, read on December 24, 2026.
+        static let sonnet = Prices(input: 2, output: 10, keeping: 2.5, kept: 0.10)
+    }
+
     /// Where the check stopped. Fixed text, so nothing a service answered is ever printed.
-    enum Failure: Error, Equatable {
+    enum Failure: CheckFailure, Equatable {
         case arguments, cases, reportExists, database, keys, configuration, report, notPassed
         case missing(style: String)
         case heldBack(style: String)
@@ -156,24 +172,27 @@ struct StyleCheck: Decodable {
 
     /// Counts what is sent and what it costs, and refuses the rest.
     final class Limit: CloudHTTPTransport {
-        /// US dollars a token for Claude Haiku 5.5, read on December 24, 2026 in Anthropic's price list.
-        static let input = 0.10 / 1_000_000, output = 0.50 / 1_000_000
         /// The only address this check may ask.
         static let host = "api.anthropic.com"
         private let requests: Int
         private let cost: Double
+        private let prices: Prices
         private let inner: any CloudHTTPTransport
-        private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: Double?.none))
+        private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: Double?.none, counted: 0, kept: 0, written: 0))
 
-        init(requests: Int = 1_500, cost: Double = 0.40, inner: any CloudHTTPTransport = URLSessionCloudTransport()) {
+        init(requests: Int = 1_500, cost: Double = 0.40, prices: Prices = .haiku, inner: any CloudHTTPTransport = URLSessionCloudTransport()) {
             self.requests = requests
             self.cost = cost
+            self.prices = prices
             self.inner = inner
         }
 
         var sent: Int { state.withLock { $0.sent } }
         var spent: Double { state.withLock { $0.cost } }
         var isSpent: Bool { state.withLock { $0.isSpent } }
+        /// Of the answers that said what they cost: how many there were, how many used a beginning that Claude had kept, and how many tokens
+        /// were written in all, thinking included.
+        var usage: (counted: Int, kept: Int, written: Int) { state.withLock { ($0.counted, $0.kept, $0.written) } }
         /// How many seconds a service that was too busy asked to be left alone, once.
         func takePause() -> Double? { state.withLock { state in defer { state.pause = nil }; return state.pause } }
 
@@ -181,7 +200,7 @@ struct StyleCheck: Decodable {
             guard request.url?.host() == Self.host else { throw CloudError(code: "bad_request", message: "The check only asks Claude.", retryable: false) }
             // Until the service says how many tokens it read and wrote, assume more than English text needs and the longest
             // answer it may write. When its answer is lost, that is what this can have cost.
-            let price = Self.highestPrice(of: request)
+            let price = self.highestPrice(of: request)
             let mayGo = state.withLock { state in
                 guard !state.isSpent, state.sent < requests, state.cost + price < cost else {
                     state.isSpent = true
@@ -199,14 +218,23 @@ struct StyleCheck: Decodable {
                 state.withLock { $0.cost -= price; $0.pause = pause }
                 return response
             }
-            if let real = Self.price(of: response.data) { state.withLock { $0.cost += real - price } }
+            if let usage = Self.usage(in: response.data) {
+                state.withLock { state in
+                    state.cost += self.price(of: usage) - price
+                    state.counted += 1
+                    state.kept += (usage.cache_read_input_tokens ?? 0) > 0 ? 1 : 0
+                    state.written += usage.output_tokens
+                }
+            }
             return response
         }
 
-        static func highestPrice(of request: URLRequest) -> Double {
+        func highestPrice(of request: URLRequest) -> Double {
             struct Body: Decodable { let max_tokens: Int }
             let body = request.httpBody ?? Data()
-            return Double(body.count) / 3 * input + Double((try? JSONDecoder().decode(Body.self, from: body))?.max_tokens ?? 4_096) * output
+            // Storing the beginning of a request costs more than reading it.
+            let input = body.range(of: Data("cache_control".utf8)) == nil ? prices.input : prices.keeping
+            return Double(body.count) / 3 * input + Double((try? JSONDecoder().decode(Body.self, from: body))?.max_tokens ?? 4_096) * prices.output
         }
 
         /// "Please try again in 1m7.5s." Without a time, half a minute.
@@ -218,14 +246,19 @@ struct StyleCheck: Decodable {
             return total > 0 ? total : 30
         }
 
-        /// From the token counts in a reply.
-        static func price(of reply: Data) -> Double? {
-            struct Reply: Decodable {
-                struct Usage: Decodable { let input_tokens, output_tokens: Int }
-                let usage: Usage
-            }
-            guard let usage = try? JSONDecoder().decode(Reply.self, from: reply).usage else { return nil }
-            return Double(usage.input_tokens) * input + Double(usage.output_tokens) * output
+        private struct Usage: Decodable {
+            let input_tokens, output_tokens: Int
+            let cache_creation_input_tokens, cache_read_input_tokens: Int?
+        }
+
+        private static func usage(in reply: Data) -> Usage? {
+            struct Reply: Decodable { let usage: Usage }
+            return try? JSONDecoder().decode(Reply.self, from: reply).usage
+        }
+
+        private func price(of usage: Usage) -> Double {
+            Double(usage.input_tokens) * prices.input + Double(usage.output_tokens) * prices.output
+                + Double(usage.cache_creation_input_tokens ?? 0) * prices.keeping + Double(usage.cache_read_input_tokens ?? 0) * prices.kept
         }
     }
 
@@ -427,7 +460,7 @@ struct StyleCheck: Decodable {
         return nil
     }
 
-    private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
+    static func milliseconds(since start: ContinuousClock.Instant) -> Int {
         let wait = start.duration(to: .now).components
         return Int(wait.seconds * 1_000 + wait.attoseconds / 1_000_000_000_000_000)
     }
