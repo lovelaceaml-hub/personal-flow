@@ -181,6 +181,7 @@ With Full Access it goes into your one library, which follows you to your other 
 ## Cross-Device Sync & Privacy
 
 - **What syncs:** words, snippets, styles, app choices, notes and your latest 200 dictations. They are encrypted on the device with AES-256-GCM and kept in an unlisted gist in your own GitHub account. Recordings and meetings are never synced.
+- **When dictations sync:** the first after a quiet spell goes out at once. The next ones share one sync about five minutes later, and one that fails is tried again by itself. An edit or a deletion goes out at once, and leaving the iPhone app sends what is waiting. If iOS closes the keyboard first, or you quit the Mac app, the dictation stays on that device and goes out the next time you use the keyboard or the app there.
 - **What is sent:** dictation sends audio to your speech service, and text to your writing service when it needs cleanup or a rewrite. To help with spelling, some of the text around the cursor goes along, on the Mac with the name of the app and window. On the Mac, **Settings → Privacy and startup** switches off the text and the window name. The name of the app is still sent. Deepgram is told not to use it for training (`mip_opt_out=true`), and OpenAI is told not to store cleanup text (`store: false`). What Groq keeps is set in the Groq console.
 - **If the app or keyboard is stopped while you speak,** the recording is saved. It is in Records when you next open the app, on iPhone up to 15 minutes after the recording stopped. The iPhone app usually transcribes it by itself then. Otherwise tap **Retry**. When the Mac goes to sleep, the dictation ends normally and is transcribed. Recordings too short or damaged to use are kept for a week.
 - **If a retry fails** because a service rejects your key, check it under **Settings → Providers**. The Mac's alert offers **Retry** only when trying again can help.
@@ -198,5 +199,7 @@ With Full Access it goes into your one library, which follows you to your other 
 | Changing selected text | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
 
 In the Automatic, Text message and Technical styles, text that needs no cleanup is not sent for it.
+
+A service that goes silent does not hold up the others: the next one is asked, and for a few minutes the silent one comes last.
 
 The switch **Use Groq first when its key is saved** is only on the Mac, under **Settings → Providers**. The iPhone uses Groq first whenever a Groq key is saved on it. To stop that, remove the key in the iPhone's Settings. Scanning a new setup code from a Mac that has the key brings it back.

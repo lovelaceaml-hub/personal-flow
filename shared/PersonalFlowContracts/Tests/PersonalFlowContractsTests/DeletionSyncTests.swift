@@ -3,9 +3,12 @@ import Testing
 @testable import PersonalFlowContracts
 
 /// One vault kept in memory, read and written the way GitHub serves a gist.
-private final class FakeGist: CloudHTTPTransport, @unchecked Sendable {
+final class FakeGist: CloudHTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var content: String
+    private var patches = 0
+    /// How often the library was sent.
+    var uploads: Int { lock.withLock { patches } }
 
     init(_ snapshot: SyncSnapshot, key: String) throws {
         content = String(decoding: try EncryptedGistSync.encrypt(snapshot, keyBase64: key), as: UTF8.self)
@@ -25,7 +28,10 @@ private final class FakeGist: CloudHTTPTransport, @unchecked Sendable {
         }
         if request.httpMethod == "PATCH" {
             let sent = try JSONDecoder().decode(Body.self, from: request.httpBody ?? Data())
-            lock.withLock { content = sent.files[EncryptedGistSync.vaultFilename]?.content ?? "" }
+            lock.withLock {
+                content = sent.files[EncryptedGistSync.vaultFilename]?.content ?? ""
+                patches += 1
+            }
             return HTTPResponse(statusCode: 200, data: Data("{}".utf8))
         }
         let current = lock.withLock { content }

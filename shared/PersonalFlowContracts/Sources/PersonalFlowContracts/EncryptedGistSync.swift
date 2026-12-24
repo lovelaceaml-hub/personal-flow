@@ -216,11 +216,13 @@ public final class EncryptedGistSync: Sendable {
         try database.importSnapshot(remote.withoutExpiredHistory())
         // An item deleted on the other device takes its recording here with it now, not at the next launch.
         if database.hasAudioOfDeletedHistory { try? database.runRetentionSweep() }
+        // Anything saved from here on may be missing in this sync.
+        let began = Date()
         let latest = Self.merge(local: exportLocalSnapshot(from: database), remote: remote).withoutExpiredHistory()
         if !latest.contentEquals(remote) {
             try await pushRemote(latest, gistID: config.gistID, token: config.githubToken, keyBase64: config.gistAESKeyBase64)
         }
-        try? database.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date())])
+        try? database.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: began)])
         return latest
     }
 
