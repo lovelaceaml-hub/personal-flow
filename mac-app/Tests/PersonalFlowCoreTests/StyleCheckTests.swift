@@ -123,13 +123,73 @@ import Testing
         #expect(summary(rows(0, 19, short: 21)).lines[0].contains("NOT MEASURED, too few long"))
         // Other words than the usual cleanup, but the same as Precise.
         let twins = summary(rows(0, 40) + rows(0, 40, style: "precise"))
-        #expect(!twins.passed && twins.lines[0].contains("work: FAIL, does too little") && twins.lines[1].contains("as Precise 40") && twins.lines[2].hasPrefix("precise: pass"))
+        #expect(!twins.passed && twins.lines[0].contains("work: FAIL, does too little") && twins.lines[1].contains("as Precise 40 of 40") && twins.lines[3].hasPrefix("precise: pass"))
         // A style that lays out may keep the words.
         let bullets = "- " + Self.long.replacingOccurrences(of: " word26", with: "\n- word26")
         #expect(summary(rows(40, 0, style: "notes", wrote: bullets)).passed && !summary(rows(40, 0, style: "work", wrote: bullets)).passed)
         // AI prompt is judged by requests to an AI tool.
         #expect(summary(rows(0, 40, style: "prompt")).lines[0].contains("NOT MEASURED, too few long"))
         #expect(summary(rows(0, 10, style: "prompt", kind: "task") + rows(30, 0, style: "prompt")).passed)
+    }
+
+    /// A refused text reaches the person as light cleanup, with every sentence as it was spoken.
+    @Test func whatStaysAsItWasSpokenCounts() {
+        func rows(_ count: Int, _ verdict: StyleCheck.Verdict = .accepted, style: String = "work", kept: Int, wrote: String = "Something else.") -> [StyleCheck.Outcome] {
+            (0..<count).map { _ in
+                var row = outcome(verdict, style: style, wrote: wrote)
+                row.kept = kept; row.sentences = 4
+                return row
+            }
+        }
+        // 1 in 4 is too much, a little less is not.
+        #expect(summary(rows(40, kept: 1)).lines[0].contains("FAIL, leaves too much as it was spoken"))
+        #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).passed)
+        #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).lines[2].contains("39 of 160 spoken sentences as they were spoken (24 in 100)"))
+        // 5 of 40 refused are not too many, but with what was put back in the others they are.
+        #expect(summary(rows(5, .refused, kept: 4) + rows(35, kept: 0)).passed)
+        #expect(!summary(rows(5, .refused, kept: 4) + rows(20, kept: 1) + rows(15, kept: 0)).passed)
+        // The refused ones are nearly the same as light cleanup, whatever Claude wrote.
+        let mixed = summary(rows(5, .refused, kept: 4) + rows(6, kept: 0, wrote: Self.long) + rows(29, kept: 0))
+        #expect(!mixed.passed && mixed.lines[1].contains("nearly the same as light cleanup 11"))
+        // They say nothing about Precise, and neither does a refused one of Precise.
+        let beside = summary(rows(40, kept: 0) + rows(5, .refused, style: "precise", kept: 4) + rows(35, style: "precise", kept: 0, wrote: "Quite different."))
+        #expect(beside.passed && beside.lines[1].contains("as Precise 0 of 40"))
+        // An answer that never came has no sentences.
+        #expect(summary(rows(40, kept: 0) + rows(9, .providerError, kept: 4)).lines[2].contains("0 of 160"))
+    }
+
+    @Test func shortHasToBeShort() {
+        func rows(_ words: Int, style: String = "short") -> [StyleCheck.Outcome] {
+            Array(repeating: outcome(.accepted, style: style, wrote: (1...words).map { "other\($0)" }.joined(separator: " ")), count: 40)
+        }
+        #expect(summary(rows(42)).passed && summary(rows(42)).lines[2].contains("typically 84 in 100 of the spoken words"))
+        #expect(summary(rows(43)).lines[0].contains("FAIL, not short") && summary(rows(43, style: "work")).passed)
+    }
+
+    @Test func anEmailGetsCreditForItsLayout() {
+        let flat = "Hi Marta, thanks for the photos. Could you send the big one? Cheers, Ivo", laid = "Hi Marta,\n\nThanks for the photos.\n\nCould you send the big one?\n\nCheers,\nIvo"
+        #expect(StyleCheck.layout(flat, isEmail: true) == ["text"])
+        #expect(StyleCheck.layout(laid, isEmail: true) == ["text", "lines", "4 paragraphs", "greeting", "sign-off"])
+        let paragraphs = Self.long.replacingOccurrences(of: " word26", with: "\n\nword26")
+        func rows(_ style: String, _ wrote: String) -> [StyleCheck.Outcome] { Array(repeating: outcome(.accepted, style: style, wrote: wrote), count: 40) }
+        #expect(summary(rows("email", paragraphs)).passed && !summary(rows("email", Self.long)).passed && !summary(rows("work", paragraphs)).passed)
+    }
+
+    @Test func itSaysBeforehandWhetherThereAreEnoughCases() {
+        func check(_ styles: [String] = ["work", "prompt"], long: Int = 20, tasks: Int = 10, all: Int = 40) -> (lines: [String], problem: String?) {
+            StyleCheck(styles: styles, cases: (0..<all).map {
+                .init(kind: $0 < tasks ? "task" : "names", say: "number \($0) " + ($0 < long ? Self.long : "call"), keep: [], avoid: [])
+            }).coverage()
+        }
+        #expect(check().problem == nil && check().lines == ["work: 40 of 40 cases needed, 20 of 20 long ones needed", "prompt: 40 of 40 cases needed, 10 of 10 long tasks needed"])
+        #expect(check(all: 39).problem?.contains("work, prompt") == true)
+        #expect(check(long: 19).problem?.hasSuffix("for work") == true && check(tasks: 9).problem?.hasSuffix("for prompt") == true)
+        // A style is only measured by what it needs.
+        #expect(check(["work"], tasks: 0).problem == nil && check(["prompt"], long: 10).problem == nil)
+        func odd(_ kind: String, _ say: String) -> String? {
+            StyleCheck(styles: ["work"], cases: [.init(kind: "names", say: "Call Priya.", keep: [], avoid: []), .init(kind: kind, say: say, keep: [], avoid: [])]).coverage().problem
+        }
+        #expect(odd("tasks", "Call Lou.")?.contains("unknown kind tasks") == true && odd("names", "call priya")?.contains("number 2") == true)
     }
 
     @Test func likenessCountsWordsInTheSameOrder() {
@@ -339,11 +399,16 @@ import Testing
         try await body(root)
     }
 
-    /// A file like the one a real run gets, with the dictations of December 24, 2026, which were used.
+    /// As many as a run needs at least.
+    private static var enough: [[String: Any]] { (0..<40).map { ["kind": "task", "say": "number \($0) \(long)", "keep": [String](), "avoid": [String]()] } }
+
+    /// A file like the one a real run gets, with the dictations of December 24, 2026, which were used, and long ones.
     private func usedCases(in root: URL) throws -> URL {
         let folder = casesFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/PersonalFlowContracts/Tests/StyleRewrites")
         var whole = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: casesFile)) as? [String: Any])
-        whole["cases"] = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("measured3-cases.json")))
+        // Its own kinds are from before there were fixed ones.
+        let used = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("measured3-cases.json"))) as? [[String: Any]])
+        whole["cases"] = used + Self.enough.prefix(20)
         let file = root.appendingPathComponent("used.json")
         try JSONSerialization.data(withJSONObject: whole).write(to: file)
         return file
@@ -364,7 +429,7 @@ import Testing
             try? await StyleCheck.run(cases: casesFile, report: file, limit: .init(inner: service), config: { keys }, show: { lines.append($0) })
             let report = try Self.report(file)
             #expect(report.isFinished && !report.stoppedEarly && report.requests == sent.count && service.systems.count == sent.count)
-            #expect(report.outcomes.count == 280 && report.outcomes.allSatisfy { $0.verdict != .providerError })
+            #expect(report.outcomes.count == 420 && report.outcomes.allSatisfy { $0.verdict != .providerError })
             #expect(check.styles.allSatisfy { style in lines.contains { $0.hasPrefix("\(style): ") } })
             for (index, system) in service.systems.enumerated() {
                 let id = sent[index]
@@ -408,10 +473,11 @@ import Testing
     @Test func itSaysWhereItStoppedBeforeAnythingIsSent() async throws {
         try await withFolder { root in
             let service = Echo()
-            func stop(_ styles: [String], report: String = UUID().uuidString, keep: [String] = [], config: () throws -> CloudConfig) async throws -> StyleCheck.Failure? {
+            func stop(_ styles: [String], report: String = UUID().uuidString, keep: [String] = [], count: Int = 40, config: () throws -> CloudConfig) async throws -> StyleCheck.Failure? {
                 let file = root.appendingPathComponent("cases.json")
-                let sample: [String: Any] = ["kind": "names", "say": "um hello there", "keep": keep, "avoid": [String]()]
-                try JSONSerialization.data(withJSONObject: ["styles": styles, "cases": [sample]]).write(to: file)
+                var samples = Array(Self.enough.prefix(count))
+                samples[0]["keep"] = keep
+                try JSONSerialization.data(withJSONObject: ["styles": styles, "cases": samples]).write(to: file)
                 do {
                     try await StyleCheck.run(cases: file, report: root.appendingPathComponent(report), limit: .init(inner: service), config: config, show: { _ in })
                     return nil
@@ -424,6 +490,7 @@ import Testing
             #expect(try await stop([], config: noKeys) == .cases)
             // Nobody said it, so every rewrite would count as wrong.
             #expect(try await stop(["precise"], keep: ["Priya"], config: noKeys) == .flawed(cases: [1]))
+            #expect(try await stop(["precise"], count: 39, config: noKeys) == .tooFew("too few cases to give a result for precise"))
             try Data("results".utf8).write(to: root.appendingPathComponent("old.json"))
             #expect(try await stop(["precise"], report: "old.json", config: noKeys) == .reportExists)
             #expect(try String(contentsOf: root.appendingPathComponent("old.json"), encoding: .utf8) == "results")

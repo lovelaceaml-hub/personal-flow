@@ -557,7 +557,7 @@ enum StyleMeaning {
                 let next = words[index + 1]
                 // "Told my brother" is somebody else, unless it is "gave the keys to me".
                 let toSomebody = ["tell", "ask", "pay", "owe", "lend", "remind", "promise", "show"].map(StyleWords.root).contains(verb) && owners[next] != nil
-                    && !(index + 2..<min(index + 8, words.count - 1)).contains { ["to", "for"].contains(words[$0]) && objects[words[$0 + 1]] != nil }
+                    && !words.indices.dropLast().dropFirst(index + 2).prefix(6).contains { ["to", "for"].contains(words[$0]) && objects[words[$0 + 1]] != nil }
                 if StyleWords.verbs.contains(verb), let person = objects[next] ?? (toSomebody ? .other : nil), !(toSomebody && next == "her" && index + 2 == words.count) {
                     for key in [verb] + (StyleWords.groups[verb] ?? []).map({ "#\($0)" }) { all[key, default: []].insert(person) }
                 }

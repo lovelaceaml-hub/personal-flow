@@ -111,7 +111,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite, also when
         // only quotation marks or "Here is the text:" came back.
         var written = TextPipeline.cleanedDictation(raw.text, spoken: text)
-        if rewrites, let plain = written.map({ TextPipeline.withoutMarkup($0, spoken: text) }) { written = plain.isEmpty ? nil : plain }
+        // The person's own instruction may ask for markup.
+        if rewrites, tone?.hasOwnInstructions != true, let plain = written.map({ TextPipeline.withoutMarkup($0, spoken: text) }) { written = plain.isEmpty ? nil : plain }
         if rewrites || isInstead, written == nil {
             throw CloudError(code: "no_text", message: "The service sent an answer without text.", retryable: true)
         }
@@ -566,7 +567,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             system += "\n- Style/Tone (\(tone.nameForWriting)): \(tone.instructionsForWriting.style)"
             switch tone.allowedFreedom {
             case .reword: system += " Keep the points in the order they were said. Do not add headings or lists unless the text already has them."
-            case .reshape where tone.id == ToneProfile.notesID: system += " You may group related points."
+            // Its own instruction says that the points stay in order.
+            case .reshape where tone.id == ToneProfile.notesID: break
             case .reshape: system += " You may group related points and use headings or bullets where they help."
             case .exact, .light, .extend: break
             }

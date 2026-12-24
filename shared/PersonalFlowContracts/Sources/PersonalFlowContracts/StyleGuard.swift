@@ -103,7 +103,8 @@ enum StyleGuard {
         if isForRewrites, let first = found, ![.link, .literal, .layout, .tooLong].contains(first) {
             let kept = StyleKept(said: source, written: written)
             if kept.foundAny {
-                found = kept.said.isEmpty && kept.written.isEmpty ? nil : kept.written.isEmpty ? first : refusal(kept.said, kept.written)
+                found = kept.blocks.lazy.compactMap { $0.said.isEmpty || $0.written.isEmpty ? first : refusal($0.said, $0.written) }.first
+                    ?? checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists)
             }
         }
         return found ?? (isUnsettled ? .meaning : nil)
@@ -117,6 +118,7 @@ enum StyleGuard {
         if TextPipeline.separatingAddresses(source).addresses != TextPipeline.separatingAddresses(written).addresses { return .link }
         if !TextPipeline.literalsIntact(source: source, candidate: written) { return .literal }
         if !numbersKept(source, written) || !unitsKept(said, out) { return .number }
+        if isForRewrites, let refusal = StyleExact.refusal(source, written) { return refusal }
         if !datesKept(said, out) { return .date }
         if !limitsKept(TextPipeline.separatingAddresses(source).rest, TextPipeline.separatingAddresses(written).rest, said, out) { return .scope }
         if hasPlaceholder(written), !hasPlaceholder(source) { return .invented }
@@ -473,17 +475,12 @@ enum StyleGuard {
             // "The starter, feed it at eight" and "plastics go, they go in the yellow bags".
             (start + #"((?:the|my|our) (?:(?!(?:is|are|was|were|has|had|have|will|can|could|should|must|may|might|got|gets|needs?|looks?)\b)\p{L}+ ?){1,3}), (feed|put|take|send|bring|check|move|call|book|fix|paint|wash|cancel|give|leave|keep|open|close|sign|print|post|pay|return|sell) it\b"#, "$1$2$4 $3"),
             (#"\b(\p{L}{3,}) (\p{L}{2,}), (?:they|she|he|it|we) \2\b"#, "$1 $2"),
-            (#"\b(\p{L}{3,}) is, it['’]s\b"#, "$1 is"),
-            // "Since like Monday" and "we have like forty minutes". "It looks like four" stays.
-            (#"\b(since|for|have|has|had|got|with|within|at|in|by|of),? like,? (?=(?:about |around )?(?:\d|(?:mon|tues|wednes|thurs|fri|satur|sun)day|one\b|two\b|three\b|four|five\b|six|seven|eight|nine|ten\b|eleven\b|twelve\b|thir|fif|twenty|a (?:hundred|dozen|couple)))"#, "$1 "),
             // "I'm planning the garden and want to know".
             (#"\b(i(?:['’]m| am|['’]ve| have)? [^.!?\n]{2,80} and) (?=want to know\b)"#, "$1 I "),
             // Two orders of the same words, or the same thing said twice.
             (#"\bi either (want|need) "#, "I $1 either "),
             (#"(^|[.!?\n,] ?(?:but |and |so )?)(the [^,.!?\n]{2,40}?),? i['’]m not (sure|certain) about(?=[,.!?])"#, "$1I'm not $3 about $2"),
             (#"\b(i (?:don['’]t|do not)) ([^,.!?\n]{4,60}), i really don['’]t(?=[,.!?])"#, "$1 $2"),
-            (#"\bi(?:['’]d| had) (?:just )?(?=\p{L}+ed\b)"#, "I had "),
-            (#"\bi(?:['’]ve| have) just (?=\p{L}+ed\b)"#, "I have "),
             (#"\bfit (?:with)?in (?=\d|\p{L}+ (?:minutes|hours|pages|words)\b)"#, "fit in "),
             (#"((?:^|\n)[ \t]*(?:(?:hi|hello|hey|dear) [^,.!?\n]{1,30}, *)?)hope (?=you|this|all)"#, "$1I hope "),
             (#"(^|[.!?\n][ \t]*)following up on ([^,.!?\n]{3,60}), "#, "$1I am following up on $2. "),
@@ -511,11 +508,6 @@ enum StyleGuard {
             }
         }
         guard halves else { return out }
-        if isForRewrites {
-            for (index, word) in hours.enumerated() {
-                out = out.replacingOccurrences(of: "(?i)\\b\(word)(?= (?:in the (?:morning|afternoon|evening)|at night)\\b)", with: "\(index + 1)", options: .regularExpression)
-            }
-        }
         for (part, half) in [("in the morning", "am"), ("in the (?:afternoon|evening)", "pm"), ("at night", "pm")] {
             out = out.replacingOccurrences(of: #"(?i)\b(\d{1,2}(?::\d{2})?) "# + part + #"\b"#, with: "$1" + half, options: .regularExpression)
         }
@@ -616,6 +608,22 @@ enum StyleGuard {
         let gone = said.takenBack(before.map(\.location))
         return after.allSatisfy { saidDates.contains($0.value) || isWritten($0.value, in: said) }
             && before.allSatisfy { writtenDates.contains($0.value) || gone.contains($0.location) || isWritten($0.value, in: out) }
+    }
+
+    /// The same numbers with their signs, days, names and denials, each as often and, when nothing may move, in the same order.
+    /// For a text that was put together, so this looks at the whole of it once more without reading clauses.
+    static func hasSameFacts(_ source: String, _ candidate: String, inOrder: Bool) -> Bool {
+        $isForRewrites.withValue(true) {
+            let source = plainHalves(SelfCorrection.resolve(source).text), candidate = plainHalves(SelfCorrection.resolve(candidate).text)
+            let said = Speech(source), out = Speech(candidate), (before, after) = amounts(source, candidate)
+            func isSame(_ one: [String], _ other: [String]) -> Bool { inOrder ? one == other : one.sorted() == other.sorted() }
+            func values(_ side: Amounts) -> [String] { side.all.filter { number in number.value != "1" || !side.spelled.contains { $0.location == number.location } }.map(\.value) }
+            let known = Set((names(said) + names(out)).map(\.value))
+            func people(_ speech: Speech) -> [String] { speech.texts.filter(known.contains) }
+            func denials(_ speech: Speech) -> Int { speech.texts.count { ["not", "no", "never", "none", "nobody", "nothing", "nowhere", "neither", "nor", "without"].contains($0) } }
+            return isSame(values(before), values(after)) && unitsKept(said, out) && isSame(dates(said).map(\.value), dates(out).map(\.value))
+                && isSame(people(said), people(out)) && denials(said) == denials(out)
+        }
     }
 
     private static func hasPlaceholder(_ text: String) -> Bool {

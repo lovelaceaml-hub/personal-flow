@@ -96,6 +96,7 @@ public enum TextPipeline {
     - Keep the meaning of every "not", "never" and "no". Say what must not happen as clearly as the speaker did.
     - Keep how sure the speaker was. "Maybe", "probably" and "I think" may be reworded, but not dropped, and nothing may sound more certain or less certain than it did.
     - Keep how strong each point was. "May" stays may, "should" stays should, "must" stays must, and "will" stays will. "Try to", "want to", "if", "unless", "except" and "only" stay too.
+    - What depends on an "if", "unless", "until" or "when" stays in the same sentence as that word: "if it rains we stay in, and you can cancel the van" is one sentence.
     - Keep the words that go with an amount or a time, such as "about", "at least", "under", "by" and "until".
     - Keep who does what. "I will", "can you" and "they should" stay with the same person, also in a list.
     - Add nothing: no new facts, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name].
@@ -582,7 +583,7 @@ public enum TextPipeline {
         var text = text
         func drop(_ pattern: String, _ template: String = "$1") { text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression) }
         if !isSpoken("`", "back ?tick|code block") { drop(#"(?m)^[ \t]*```[\w-]*[ \t]*\n?"#, ""); drop(#"`([^`\n]+)`"#) }
-        if !isSpoken("*", "asterisk|star") {
+        if !isSpoken("*", "asterisk|star star") {
             drop(#"(?m)^([ \t]*)\*[ \t]+"#, "$1- ")
             drop(#"\*{2,3}([^\s*](?:[^*\n]*[^\s*])?)\*{2,3}"#)
             // "5*3*2" is a sum.
@@ -594,14 +595,17 @@ public enum TextPipeline {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// "- Don't open the oven" and "- Or the cake will sink" were one point when they were said, so they are one again.
+    /// "- Don't open the oven" and "- Or the cake will sink" were one sentence when they were said, so they are one point again.
     static func withWholePoints(_ text: String, spoken: String) -> String {
-        func words(_ text: String) -> [String] { text.lowercased().replacingOccurrences(of: "’", with: "'").split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init) }
+        // The end of a sentence is a word of its own here, so nothing is joined across it.
+        func words(_ text: String) -> [String] {
+            text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: #"[.!?…;:]+(?=\s)"#, with: " | ", options: .regularExpression)
+                .split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "|") }.map(String.init)
+        }
         let said = words(spoken)
         var lines: [String] = []
         for line in text.components(separatedBy: "\n") {
-            guard let half = line.firstMatch(of: /^[ \t]*- ((?:or|nor|because|unless|except|until)\b.*)$/.ignoresCase()), let last = lines.last, last.contains(/^[ \t]*-\s/), !last.hasSuffix("?"), !last.hasSuffix(":"),
-                  // "Because it rained, we moved it" stands on its own.
+            guard let half = line.firstMatch(of: /^[ \t]*- ((?:or|nor)\b.*)$/.ignoresCase()), let last = lines.last, last.contains(/^[ \t]*-\s/), !last.hasSuffix("?"), !last.hasSuffix(":"),
                   !half.1.contains(","), let end = words(last).last else { lines.append(line); continue }
             let start = words(String(half.1)).prefix(2)
             guard start.count == 2, said.indices.contains(where: { $0 + 2 < said.count && said[$0] == end && said[$0 + 1] == start[0] && said[$0 + 2] == start[1] }) else { lines.append(line); continue }

@@ -1,0 +1,3750 @@
+[
+{
+"id": "patch-meaning-1",
+"style": "precise",
+"said": "Lena knows about it. I will tell her. The room is probably free on Friday.",
+"wrote": "Lena knows about it. I will tell her. The room is free on Friday.",
+"has": [
+"probably"
+]
+},
+{
+"id": "patch-meaning-1",
+"style": "work",
+"said": "Lena knows about it. I will tell her. The room is probably free on Friday.",
+"wrote": "Lena knows about it. I will tell her. The room is free on Friday.",
+"has": [
+"probably"
+]
+},
+{
+"id": "patch-meaning-1",
+"style": "work",
+"said": "Please ask her. The meeting is probably on Friday at ten. Bring the plans.",
+"wrote": "Please ask her. The meeting is on Friday at ten. Please bring the plans.",
+"has": [
+"probably"
+]
+},
+{
+"id": "patch-meaning-1",
+"style": "personal",
+"said": "The rent is due on Friday. We can only ask her.",
+"wrote": "The rent is due on Friday. We can only ask her.",
+"has": [
+"only ask her"
+]
+},
+{
+"id": "patch-meaning-1",
+"style": "precise",
+"said": "The rent is due on Friday. We can only ask her.",
+"wrote": "The rent is due on Friday. We can only ask her.",
+"has": [
+"only ask her"
+]
+},
+{
+"id": "patch-meaning-2",
+"style": "work",
+"said": "The new printer arrived on Tuesday. The printer is broken though. I called the shop and they open again on Monday. Can you print the flyers at home?",
+"wrote": "The new printer arrived on Tuesday. Unfortunately, it does not work. I called the shop, and they open again on Monday. Could you please print the flyers at home?",
+"has": [
+"broken"
+]
+},
+{
+"id": "patch-meaning-2",
+"style": "precise",
+"said": "The generator is in the shed. The generator is dangerous. Keep the kids away from it. I will be back on Sunday.",
+"wrote": "The generator is in the shed. It can hurt someone. Keep the kids away from it. I will be back on Sunday.",
+"has": [
+"dangerous"
+]
+},
+{
+"id": "patch-meaning-2",
+"style": "work",
+"said": "The boiler was repaired yesterday. The boiler is leaking again. The plumber comes on Monday. Can you let him in?",
+"wrote": "The boiler was repaired yesterday. It has started dripping once more. The plumber comes on Monday. Could you please let him in?",
+"has": [
+"leaking"
+]
+},
+{
+"id": "patch-meaning-2",
+"style": "work",
+"said": "The lift was serviced on Monday. The lift is stuck again. Ruben has the number. Can you call them?",
+"wrote": "The lift was serviced on Monday. Regrettably, it has stopped working. Ruben has the number. Could you please call them?",
+"has": [
+"stuck"
+]
+},
+{
+"id": "patch-meaning-2",
+"style": "personal",
+"said": "Grandma is home from the hospital. Grandma is still weak. We visit her on Sunday. Can you bake something?",
+"wrote": "Grandma's home from the hospital. She's pretty frail, though. We're visiting her on Sunday. Can you bake something?",
+"has": [
+"weak"
+]
+},
+{
+"id": "patch-meaning-2",
+"style": "precise",
+"said": "The roof is done. The roof was really expensive. The painters come on Monday. Bring the ladder.",
+"wrote": "The roof is done. It cost a lot. The painters come on Monday. Bring the ladder.",
+"has": [
+"expensive"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "short",
+"said": "Give Tilly half a tablet at breakfast. Only with food. And give Max one tablet at dinner. The vet is open until six.",
+"wrote": "Give Tilly half a tablet at breakfast and Max one tablet at dinner. Vet's open until 6.",
+"not": [
+"dinner. Only with food"
+],
+"has": [
+"Only with food"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "short",
+"said": "The front door stays open. Not at night though. And the back door stays locked. The alarm code is on the fridge.",
+"wrote": "Front door stays open and back door stays locked. Alarm code's on the fridge.",
+"not": [
+"locked. Not at night"
+],
+"has": [
+"Not at night"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "personal",
+"said": "Mia is on the early shift. Not on Mondays though. And Leo is on the late shift. Both of them can swap if they ask me first.",
+"wrote": "Mia's on the early shift and Leo's on the late shift. Both of them can swap if they ask me first.",
+"not": [
+"late shift. Not on Mondays"
+],
+"has": [
+"Not on Mondays"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "work",
+"said": "The first room is for the speakers. Nobody else may go in. And the second room is for the guests. Lunch is at one.",
+"wrote": "The first room is for the speakers, and the second room is for the guests. Lunch is at one.",
+"not": [
+"guests. Nobody else"
+],
+"has": [
+"Nobody else may go in"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "personal",
+"said": "Send the photos to Nina. Not the ones from the beach. And send the videos to Omar. The party is on Friday.",
+"wrote": "Send the photos to Nina and the videos to Omar. The party is on Friday.",
+"not": [
+"Omar. Not the ones"
+],
+"has": [
+"Not the ones from the beach"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "work",
+"said": "Send the photos to Nina. Not the ones from the beach. And send the videos to Omar. The party is on Friday.",
+"wrote": "Send the photos to Nina and the videos to Omar. The party is on Friday.",
+"not": [
+"Omar. Not the ones"
+],
+"has": [
+"Not the ones from the beach"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "work",
+"said": "Mia is allergic to eggs. It's really serious. And Leo is a vegetarian. Dinner is at seven.",
+"wrote": "Mia is allergic to eggs, and Leo is a vegetarian. Dinner is at seven.",
+"not": [
+"vegetarian. It's really serious"
+],
+"has": [
+"serious"
+]
+},
+{
+"id": "patch-meaning-3",
+"style": "short",
+"said": "Mia is allergic to eggs. It's really serious. And Leo is a vegetarian. Dinner is at seven.",
+"wrote": "Mia is allergic to eggs, and Leo is a vegetarian. Dinner is at seven.",
+"not": [
+"vegetarian. It's really serious"
+],
+"has": [
+"serious"
+]
+},
+{
+"id": "patch-meaning-4",
+"style": "work",
+"said": "The office is closed on Monday. Ivan is moving the servers and he might need the lift all morning. Nobody else can use it then. The fire drill is on Wednesday at two.",
+"wrote": "The office is closed on Monday. Ivan is moving the servers. He will need the lift all morning. The fire drill is on Wednesday at two.",
+"not": [
+"Nobody else can use it then. The office"
+],
+"has": [
+"morning. Nobody else can use it then"
+]
+},
+{
+"id": "patch-meaning-4",
+"style": "work",
+"said": "Hi Karen, the keys are with Omar and he might be out until noon. Don't call him though. I need the van back on Friday. Please fill it up first.",
+"wrote": "Hello Karen, the keys are with Omar. He will be out until noon. I need the van back on Friday. Please fill it up first.",
+"not": [
+"Don't call him though. Hi"
+],
+"has": [
+"noon. Don't call him though"
+]
+},
+{
+"id": "patch-meaning-5",
+"style": "work",
+"said": "Call me on extension 2 0 2 0 when you get in. The report is on your desk. Ask Mina about the figures.",
+"wrote": "Please contact me on extension 2020 when you arrive. The report is on your desk. Please ask Mina about the figures.",
+"not": [
+"extension 2 0 when"
+],
+"has": [
+"2 0 2 0 when"
+]
+},
+{
+"id": "patch-meaning-5",
+"style": "precise",
+"said": "Do it before Friday if you can. The number is 5 5 1 2 5 5 1 2. I think it's the office line. Ask for Mina.",
+"wrote": "Do it before Friday if you can. The number is 5512 5512. It is the office line. Ask for Mina.",
+"not": [
+"is 5 5 1 2."
+],
+"has": [
+"I think"
+]
+},
+{
+"id": "patch-meaning-5",
+"style": "precise",
+"said": "The door code is 4 7 4 7. I think the back door sticks. Bring the ladder when you come. The van is ready.",
+"wrote": "I think the back door sticks. Bring the ladder when you come. The van is ready.",
+"not": [
+"is 4 7."
+],
+"has": [
+"4 7 4 7"
+]
+},
+{
+"id": "patch-meaning-6",
+"style": "precise",
+"said": "We took Mum to the ER on Sunday. She might need an operation. The kids are with Omar. Can you feed the cat?",
+"wrote": "We took Mum to hospital on Sunday. She might need an operation. The kids are with Omar. Feed the cat.",
+"not": [
+"the on"
+],
+"has": [
+"ER"
+]
+},
+{
+"id": "patch-meaning-6",
+"style": "personal",
+"said": "Dad spent the whole night in the ER. He might come home today. The kids are with Omar. Can you feed the cat?",
+"wrote": "Dad spent the whole night in hospital. He might come home today. The kids are with Omar. Can you feed the cat?",
+"not": [
+"in the."
+],
+"has": [
+"ER"
+]
+},
+{
+"id": "patch-meaning-6",
+"style": "personal",
+"said": "We're doing the picnic on Saturday. If it rains, it rains. Bring a blanket and some fruit. Omar has the car.",
+"wrote": "We're doing the picnic on Saturday, rain or shine! Can you bring a blanket and some fruit? Omar has the car.",
+"not": [
+"If it rains. "
+],
+"has": [
+"If it rains, it rains"
+]
+},
+{
+"id": "patch-meaning-6",
+"style": "personal",
+"said": "Bring the people that you know, and leave the rest to me. The hall opens at six. Omar has the keys.",
+"wrote": "Bring your friends and leave it to me. The hall opens at six. Omar has the keys.",
+"not": [
+"that and"
+],
+"has": [
+"people that you know"
+]
+},
+{
+"id": "patch-meaning-6",
+"style": "precise",
+"said": "So far we have raised three hundred pounds. The raffle is on Friday. Omar has the tickets.",
+"wrote": "We have raised three hundred pounds in total. The raffle is on Friday. Omar has the tickets.",
+"not": [
+"Far we"
+]
+},
+{
+"id": "patch-meaning-6",
+"style": "precise",
+"said": "So long as you lock up, you can stay late. The raffle is on Friday. Omar has the tickets.",
+"wrote": "You can stay late. The raffle is on Friday. Omar has the tickets.",
+"not": [
+"Long as"
+],
+"has": [
+"lock up"
+]
+},
+{
+"id": "patch-meaning-7",
+"style": "precise",
+"said": "We saw two flats. One is on Mill Road. The other one is by the park. I think I prefer the first one. The agent wants an answer by Friday.",
+"wrote": "We saw two flats: one by the park and one on Mill Road. I prefer the second one. The agent wants an answer by Friday.",
+"not": [
+"Mill Road. I think I prefer the first"
+]
+},
+{
+"id": "patch-meaning-7",
+"style": "precise",
+"said": "I got two offers on the house. One is from a couple in Bath. The other one is from a developer. I'll probably take the first. The agent calls on Monday.",
+"wrote": "I got two offers on the house: one from a developer and one from a couple in Bath. I will take the second. The agent calls on Monday.",
+"not": [
+"Bath. I'll probably take the first"
+],
+"has": [
+"probably"
+]
+},
+{
+"id": "patch-meaning-8",
+"style": "work",
+"said": "Have it ready by Thursday noon, and I'll send Tom over to collect it from the front desk, and he might also bring the old one back with him",
+"wrote": "Please have it ready by Thursday. I will send Tom over to collect it from the front desk. He may also bring the old one back with him.",
+"not": [
+"noon?"
+],
+"has": [
+"noon"
+]
+},
+{
+"id": "patch-meaning-9",
+"style": "precise",
+"said": "Write to the landlord about the damp. He might not know. Send it today.",
+"wrote": "Write to the landlord about the damp. He does not know. Send it today.",
+"has": [
+"might"
+]
+},
+{
+"id": "patch-meaning-9",
+"style": "personal",
+"said": "I can only pick up one of them. It'll probably be her. Can you get the other one?",
+"wrote": "I can only pick up one of them. It'll be her. Can you get the other one?",
+"has": [
+"probably"
+]
+},
+{
+"id": "patch-meaning-9",
+"style": "personal",
+"said": "Mum's flight lands at six. Dad's train gets in at eight. I can only pick up one of them. It'll probably be her. Can you get the other one?",
+"wrote": "Dad's train gets in at eight and Mum's flight lands at six. I can only pick up one of them. It'll be her. Can you get the other one?",
+"has": [
+"probably"
+]
+},
+{
+"id": "patch-layout-1",
+"style": "notes",
+"said": "I already paid the hall and the baker. The florist still gets 40 dollars. The band gets 90 dollars. Ask Omar for the bank card.",
+"wrote": "Already paid:\n- Hall\n- Baker\n\nOutstanding:\n- Florist: 40 dollars\n- Band: 90 dollars\n- Ask Omar for the bank card",
+"not": [
+"Baker\n- Florist"
+]
+},
+{
+"id": "patch-layout-1",
+"style": "work",
+"said": "I already paid the hall and the baker. The florist still gets 40 dollars. The band gets 90 dollars. Ask Omar for the bank card.",
+"wrote": "Already paid:\n- Hall\n- Baker\n\nOutstanding:\n- Florist: 40 dollars\n- Band: 90 dollars\n- Ask Omar for the bank card",
+"not": [
+"Baker\n- Florist"
+]
+},
+{
+"id": "patch-layout-1",
+"style": "notes",
+"said": "The brakes are fine. The lights are fine. The left tire is flat. The mirror is cracked. The test is on Monday.",
+"wrote": "Fine:\n- Brakes\n- Lights\n\nProblems:\n- Left tire is flat\n- Mirror is cracked\n\nDate:\n- The test is on Monday",
+"not": [
+"Lights\n- Left tire"
+]
+},
+{
+"id": "patch-layout-1",
+"style": "notes",
+"said": "Delete the old photos. Delete the drafts too. The invoices stay. The contracts are from 2024. Omar needs the list by Friday.",
+"wrote": "Delete:\n- Old photos\n- The drafts\n\nKeep:\n- Invoices\n- Contracts from 2024\n\nDeadline:\n- Omar needs the list by Friday",
+"not": [
+"too\n- Invoices",
+"drafts\n- Invoices"
+]
+},
+{
+"id": "patch-layout-1",
+"style": "notes",
+"said": "The oven is done. The lights are done. The sink comes next. The floor needs a second coat. The tiles are in the van.",
+"wrote": "Done:\n- Oven\n- Lights\n\nTo do:\n- Sink\n- Second coat for the floor\n\nInfo:\n- Tiles are in the van",
+"not": [
+"- Oven\n- Lights\n- Sink"
+]
+},
+{
+"id": "patch-layout-1",
+"style": "email",
+"said": "The oven is done. The lights are done. The sink comes next. The floor needs a second coat. The tiles are in the van.",
+"wrote": "Done:\n- Oven\n- Lights\n\nTo do:\n- Sink\n- Second coat for the floor\n\nInfo:\n- Tiles are in the van",
+"not": [
+"- Oven\n- Lights\n- Sink"
+]
+},
+{
+"id": "patch-layout-2",
+"style": "work",
+"said": "The hall is booked for Friday at 3. The door code is 7 7 7 7. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The door code is 7777. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"is 7 7."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "work",
+"said": "The hall is booked for Friday at 3. The door code is 4 2 4 2. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The door code is 4242. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"is 4 2."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "work",
+"said": "The hall is booked for Friday at 3. The door code is five five five five. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The door code is 5555. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"is five five."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "work",
+"said": "The hall is booked for Friday at 3. His number is 555 212 555 212. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. His number is 555212555212. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"is 555 212."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "email",
+"said": "The hall is booked for Friday at 3. The code is two four two four. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The code is 2424. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"is two four."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "notes",
+"said": "The hall is booked for Friday at 3. The door code is 1 2 1 2. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "- Hall is booked for Friday at 3\n- Door code: 1212\n- Van needs new tires before May\n- Ask Priya to bring the red folder",
+"not": [
+"is 1 2\n",
+"is 1 2."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "prompt",
+"said": "Write a note for the guests. The wifi password is blue blue 4 4 4 4. Keep it short.",
+"wrote": "Write a note for the guests. The wifi password is blueblue4444. Keep it short.",
+"not": [
+"blue blue 4 4."
+]
+},
+{
+"id": "patch-layout-2",
+"style": "work",
+"said": "The hall is booked for Friday. The box is 40 by 30 by 30 centimeters and goes to Lena. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday. The box is 40 x 30 x 30 centimeters and goes to Lena. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"40 by 30 centimeters"
+]
+},
+{
+"id": "patch-layout-2",
+"style": "short",
+"said": "The hall is booked for Friday. We need a beam of 4 by 4 by 8 feet. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "Hall's booked for Friday. We need a 4x4x8 beam. Van needs new tires before May. Can you ask Priya to bring the red folder?"
+},
+{
+"id": "patch-layout-3",
+"style": "work",
+"said": "Tobias is in the ER with a broken arm, so he can't open the hall. The party is on Friday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "As Tobias is in the emergency room with a broken arm, he cannot open the hall. The party is on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"in the with"
+],
+"has": [
+"ER"
+]
+},
+{
+"id": "patch-layout-3",
+"style": "work",
+"said": "Tobias took his son to the ER last night. The party is on Friday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "Tobias took his son to hospital last night. The party is on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"the last"
+],
+"has": [
+"ER"
+]
+},
+{
+"id": "patch-layout-3",
+"style": "work",
+"said": "Er kommt morgen um 8 Uhr mit dem Schlüssel. Das Fest ist am Freitag. Lena hat die Lampen.",
+"wrote": "Er kommt morgen um 9 Uhr mit dem Schlüssel. Das Fest ist am Freitag. Lena hat die Lampen.",
+"not": [
+"9 Uhr"
+],
+"has": [
+"Er kommt morgen um 8 Uhr"
+]
+},
+{
+"id": "patch-layout-3",
+"style": "email",
+"said": "Das Fest ist am Freitag. Ich glaube, er hat um Hilfe gebeten und wartet seit Montag. Lena hat die Lampen.",
+"wrote": "Das Fest ist am Freitag. Er hat um Hilfe gebeten und wartet seit Montag. Lena hat die Lampen.",
+"not": [
+"glaube, hat"
+],
+"has": [
+"er hat um Hilfe"
+]
+},
+{
+"id": "patch-layout-3",
+"style": "work",
+"said": "Preciso de um carro e de um motorista para 4 pessoas. A festa é na sexta. A Lena tem as chaves.",
+"wrote": "Preciso de um carro e de um motorista para 5 pessoas. A festa é na sexta. A Lena tem as chaves.",
+"not": [
+"5 pessoas"
+],
+"has": [
+"de um carro e de um motorista"
+]
+},
+{
+"id": "patch-layout-3",
+"style": "work",
+"said": "We are going to see Um Kulthum on Sunday. The party is on Friday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "We are going to see the singer on Monday. The party is on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"see Kulthum"
+],
+"has": [
+"Um Kulthum"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Karl wants the early shift. So does Ann. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Karl and Ann want the early shift. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+". Does Ann"
+],
+"has": [
+"Ann"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Right, then left at the church. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Turn right, then left at the church. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+". Then left"
+],
+"has": [
+"ight, then left"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. So far we have sold ten tickets. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. We have sold twelve tickets. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"Far we",
+"twelve"
+],
+"has": [
+"So far"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. So long as Ben agrees, we can start on Monday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. We can start on Monday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+". Long as"
+],
+"has": [
+"Ben agrees"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. The thing is too heavy for one person. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. It weighs a lot. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+". Too heavy"
+],
+"has": [
+"heavy"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Omar's trailer is in the yard. The thing is not insured until Monday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Omar's trailer is in the yard and is insured. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+". Not insured"
+],
+"has": [
+"not insured until Monday"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "email",
+"said": "Hi Omar, so the thing is leaking again since Monday. The hall is booked. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "Hi Omar,\n\nIt has been leaking since Tuesday. The hall is booked. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"Omar, leaking",
+"Tuesday"
+],
+"has": [
+"thing is leaking"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Turn the heating on on Friday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Please turn the heating on on Thursday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"heating on Friday",
+"Thursday"
+],
+"has": [
+"on on Friday"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Log in in the morning and check the mail. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Please log in at night and check the mail. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"Log in the"
+],
+"has": [
+"Log in in the morning"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Bring someone that you know, and a folding chair. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Please bring a stranger and a folding chair. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"that and"
+],
+"has": [
+"that you know"
+]
+},
+{
+"id": "patch-layout-4",
+"style": "work",
+"said": "The hall is booked for Friday at 3. So many people came. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Few people came. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+". Many",
+"Few"
+],
+"has": [
+"So many"
+]
+},
+{
+"id": "patch-layout-5",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Can you ask Priya to bring the red folder? The van needs new tires before May. Do it before Friday",
+"wrote": "The hall is booked for Friday at 3. Could you please ask Priya to bring the red folder? The van needs new tires before May. Please have this done by Friday.",
+"not": [
+"Friday?"
+],
+"has": [
+"before Friday"
+]
+},
+{
+"id": "patch-layout-5",
+"style": "work",
+"said": "The hall is booked for Friday at 3. Should it rain, we stay inside. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. If it rains, we will go home. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"inside?",
+"go home"
+],
+"has": [
+"Should it rain, we stay inside"
+]
+},
+{
+"id": "patch-layout-5",
+"style": "notes",
+"said": "The hall is booked for Friday at 3. Ask Priya for the red folder. The van needs new tires. Do it without telling Omar",
+"wrote": "- Hall is booked for Friday at 3\n- Ask Priya for the red folder\n- Van needs new tires",
+"not": [
+"Omar?"
+],
+"has": [
+"without telling Omar"
+]
+},
+{
+"id": "patch-layout-6",
+"style": "work",
+"said": "The box is 40 by 30 by 30 centimeters and goes to Lena. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The box is 40 by 30 centimeters and goes to Lena. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"40 by 30 centimeters"
+],
+"has": [
+"40 by 30 by 30"
+]
+},
+{
+"id": "patch-layout-6",
+"style": "work",
+"said": "The code is 7 7 7 7 and goes to Lena. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The code is 7 7 and goes to Lena. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"is 7 7 and"
+],
+"has": [
+"7 7 7 7"
+]
+},
+{
+"id": "patch-layout-6",
+"style": "work",
+"said": "The rug is 6 by 3 by 3 feet and goes to Lena. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The rug is 6 by 3 feet and goes to Lena. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"6 by 3 feet"
+]
+},
+{
+"id": "patch-layout-7",
+"style": "work",
+"said": "Call Lena about the hall. Pay Omar 40 dollars. Send the invites by Monday. Don't tell Priya about the gift.",
+"wrote": "1. Call Lena about the hall\n2. Pay Omar 40 dollars\n3. Send the invites by Monday\n4. Do not tell Priya about the gift",
+"not": [
+"hall Pay"
+],
+"has": [
+"Don't tell"
+]
+},
+{
+"id": "patch-layout-7",
+"style": "work",
+"said": "Call Lena about the hall. Pay Omar 40 dollars. Send the invites by Monday. Don't tell Priya about the gift.",
+"wrote": "1) Call Lena about the hall\n2) Pay Omar 40 dollars\n3) Send the invites by Tuesday\n4) Do not tell Priya about the gift",
+"not": [
+"Tuesday",
+"1)"
+]
+},
+{
+"id": "patch-layout-7",
+"style": "notes",
+"said": "Bring the ladder. The paint is in the van. Omar has 3 brushes. Start at 8 on Monday. The dog stays outside.",
+"wrote": "1. Bring the ladder\n2. Paint is in the van\n3. Omar has 3 brushes\n4. Start at 9 on Monday\n5. Dog stays outside",
+"not": [
+"9",
+"ladder Paint"
+],
+"has": [
+"Start at 8"
+]
+},
+{
+"id": "patch-layout-7",
+"style": "email",
+"said": "Boil the water. Add the salt. Stir for 10 minutes. Leave the lid off.",
+"wrote": "1. Boil the water\n2. Add the salt\n3. Stir for 12 minutes\n4. Leave the lid off",
+"not": [
+"12",
+"water Add"
+],
+"has": [
+"10 minutes"
+]
+},
+{
+"id": "patch-layout-8",
+"style": "email",
+"said": "Omar is free until 2 p.m. on Friday and Lena is free from 3 p.m. on Monday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "Omar is free until 2 p.m. on Monday and Lena is free from 3 p.m. on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"p.m. On",
+"2 p.m. on Monday"
+],
+"has": [
+"3 p.m. on Monday"
+]
+},
+{
+"id": "patch-layout-8",
+"style": "work",
+"said": "Omar is free until 2 p.m. on Friday and Lena is free from 3 p.m. on Monday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "Omar is free until 2 p.m. on Monday and Lena is free from 3 p.m. on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"p.m. On",
+"2 p.m. on Monday"
+],
+"has": [
+"3 p.m. on Monday"
+]
+},
+{
+"id": "patch-layout-8",
+"style": "work",
+"said": "Omar is free until 2 p.m. on Friday and Lena is free from 3 p.m. on Monday. We expect 40 people. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "Omar is free until 2 p.m. on Friday, and Lena is free from 3 p.m. on Monday. We expect 50 people. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"p.m. On",
+"50"
+],
+"has": [
+"40 people"
+]
+},
+{
+"id": "patch-layout-8",
+"style": "work",
+"said": "The hall is booked for Friday at 3. The invoice from Brill Inc. was paid twice in June. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The invoice from Brill Inc. was paid in June. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"Inc. Was"
+],
+"has": [
+"Inc. was paid"
+]
+},
+{
+"id": "patch-layout-8",
+"style": "work",
+"said": "The hall is booked for Friday at 3. I think it's Friday... or maybe Saturday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. It is on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"... Or"
+],
+"has": [
+"maybe Saturday"
+]
+},
+{
+"id": "patch-layout-9",
+"style": "prompt",
+"said": "Write a story about a fox. It is for my niece. She is 6. No scary parts. Not more than 200 words.",
+"wrote": "Write a story about a fox.\n\nBackground:\n- It is for my niece.\n- She is 6.",
+"not": [
+"6. No scary parts\n"
+],
+"has": [
+"No scary parts",
+"200 words"
+]
+},
+{
+"id": "patch-layout-9",
+"style": "prompt",
+"said": "It broke in March. He promised to fix it twice. Write a letter to the landlord about the heater. Keep it polite.",
+"wrote": "Write a letter to the landlord about the heater. Keep it polite.",
+"not": [
+"- It broke"
+],
+"has": [
+"He promised to fix it twice"
+]
+},
+{
+"id": "patch-layout-9",
+"style": "prompt",
+"said": "Plan a bake sale for the school. We have twelve parents. Keep it under 150 words. Don't mention any parents by name.",
+"wrote": "Plan a bake sale for the school.\n\nBackground:\n- We have twelve parents.\n\nLimits:\n- Use a table.",
+"not": [
+"table"
+],
+"has": [
+"150 words",
+"by name"
+]
+},
+{
+"id": "patch-layout-10",
+"style": "work",
+"said": "The roof leaks again in the hall. Tobias might come on Friday. The keys are with Ruth.",
+"wrote": "Good morning,\n\nI hope you are well. The roof leaks again in the hall. Tobias will come on Friday. The keys are with Ruth.\n\nKind regards,",
+"not": [
+"hope you are well",
+"will come"
+],
+"has": [
+"might come"
+]
+},
+{
+"id": "patch-layout-11",
+"style": "work",
+"said": "The Star Cafe is booked for 40 people on Friday. The van needs new tires.",
+"wrote": "The Star Cafe is booked for **40 people** on **Friday**. The van needs new tires.",
+"not": [
+"*"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The freezer log is done. It was -5 on Monday night. The door seal looks fine to me.",
+"wrote": "The freezer log is done. It was 5 on Monday night. The door seal looks fine to me.",
+"not": [
+"was 5"
+],
+"has": [
+"-5"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The freezer log is done. It was -5 on Monday night. The door seal looks fine to me.",
+"wrote": "The freezer log is done. It was 5 on Monday night. The door seal looks fine to me.",
+"not": [
+"was 5"
+],
+"has": [
+"-5"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "short",
+"said": "The freezer log is done. It was -5 on Monday night. The door seal looks fine to me.",
+"wrote": "The freezer log is done. It was 5 on Monday night. The door seal looks fine to me.",
+"not": [
+"was 5"
+],
+"has": [
+"-5"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "email",
+"said": "The freezer log is done. It was -5 on Monday night. The door seal looks fine to me.",
+"wrote": "The freezer log is done. It was 5 on Monday night. The door seal looks fine to me.",
+"not": [
+"was 5"
+],
+"has": [
+"-5"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "notes",
+"said": "The freezer log is done. It was -5 on Monday night. The door seal looks fine to me.",
+"wrote": "The freezer log is done. It was 5 on Monday night. The door seal looks fine to me.",
+"not": [
+"was 5"
+],
+"has": [
+"-5"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "personal",
+"said": "The freezer log is done. It was -5 on Monday night. The door seal looks fine to me.",
+"wrote": "The freezer log is done. It was 5 on Monday night. The door seal looks fine to me.",
+"not": [
+"was 5"
+],
+"has": [
+"-5"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "I checked the account before lunch. The balance is -240. Ruth will move some money over.",
+"wrote": "I checked the account before lunch. The balance is 240. Ruth will move some money over.",
+"not": [
+"is 240"
+],
+"has": [
+"-240"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "I checked the account before lunch. The balance is -240. Ruth will move some money over.",
+"wrote": "I checked the account before lunch. The balance is 240. Ruth will move some money over.",
+"not": [
+"is 240"
+],
+"has": [
+"-240"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "short",
+"said": "I checked the account before lunch. The balance is -240. Ruth will move some money over.",
+"wrote": "I checked the account before lunch. The balance is 240. Ruth will move some money over.",
+"not": [
+"is 240"
+],
+"has": [
+"-240"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "email",
+"said": "I checked the account before lunch. The balance is -240. Ruth will move some money over.",
+"wrote": "I checked the account before lunch. The balance is 240. Ruth will move some money over.",
+"not": [
+"is 240"
+],
+"has": [
+"-240"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "notes",
+"said": "I checked the account before lunch. The balance is -240. Ruth will move some money over.",
+"wrote": "I checked the account before lunch. The balance is 240. Ruth will move some money over.",
+"not": [
+"is 240"
+],
+"has": [
+"-240"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "personal",
+"said": "I checked the account before lunch. The balance is -240. Ruth will move some money over.",
+"wrote": "I checked the account before lunch. The balance is 240. Ruth will move some money over.",
+"not": [
+"is 240"
+],
+"has": [
+"-240"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The roofers called. They want $500 up front. Can you pay that today?",
+"wrote": "The roofers called. They want €500 up front. Can you pay that today?",
+"not": [
+"€"
+],
+"has": [
+"$500"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The roofers called. They want $500 up front. Can you pay that today?",
+"wrote": "The roofers called. They want €500 up front. Can you pay that today?",
+"not": [
+"€"
+],
+"has": [
+"$500"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "short",
+"said": "The roofers called. They want $500 up front. Can you pay that today?",
+"wrote": "The roofers called. They want €500 up front. Can you pay that today?",
+"not": [
+"€"
+],
+"has": [
+"$500"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "email",
+"said": "The roofers called. They want $500 up front. Can you pay that today?",
+"wrote": "The roofers called. They want €500 up front. Can you pay that today?",
+"not": [
+"€"
+],
+"has": [
+"$500"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "notes",
+"said": "The roofers called. They want $500 up front. Can you pay that today?",
+"wrote": "The roofers called. They want €500 up front. Can you pay that today?",
+"not": [
+"€"
+],
+"has": [
+"$500"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "personal",
+"said": "The roofers called. They want $500 up front. Can you pay that today?",
+"wrote": "The roofers called. They want €500 up front. Can you pay that today?",
+"not": [
+"€"
+],
+"has": [
+"$500"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The figures are in. Returns are up 4% on last month. Ruth has the sheet.",
+"wrote": "The figures are in. Returns are up 4 on last month. Ruth has the sheet.",
+"not": [
+"4 on"
+],
+"has": [
+"4%"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The figures are in. Returns are up 4% on last month. Ruth has the sheet.",
+"wrote": "The figures are in. Returns are up 4 on last month. Ruth has the sheet.",
+"not": [
+"4 on"
+],
+"has": [
+"4%"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "short",
+"said": "The figures are in. Returns are up 4% on last month. Ruth has the sheet.",
+"wrote": "The figures are in. Returns are up 4 on last month. Ruth has the sheet.",
+"not": [
+"4 on"
+],
+"has": [
+"4%"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "email",
+"said": "The figures are in. Returns are up 4% on last month. Ruth has the sheet.",
+"wrote": "The figures are in. Returns are up 4 on last month. Ruth has the sheet.",
+"not": [
+"4 on"
+],
+"has": [
+"4%"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "notes",
+"said": "The figures are in. Returns are up 4% on last month. Ruth has the sheet.",
+"wrote": "The figures are in. Returns are up 4 on last month. Ruth has the sheet.",
+"not": [
+"4 on"
+],
+"has": [
+"4%"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "personal",
+"said": "The figures are in. Returns are up 4% on last month. Ruth has the sheet.",
+"wrote": "The figures are in. Returns are up 4 on last month. Ruth has the sheet.",
+"not": [
+"4 on"
+],
+"has": [
+"4%"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The painters are done upstairs. Rooms 3 and 7 are free again. Please tell the front desk.",
+"wrote": "The painters are done upstairs. Rooms 3-7 are free again. Please tell the front desk.",
+"not": [
+"3-7"
+],
+"has": [
+"3 and 7"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The painters are done upstairs. Rooms 3 and 7 are free again. Please tell the front desk.",
+"wrote": "The painters are done upstairs. Rooms 3-7 are free again. Please tell the front desk.",
+"not": [
+"3-7"
+],
+"has": [
+"3 and 7"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "short",
+"said": "The painters are done upstairs. Rooms 3 and 7 are free again. Please tell the front desk.",
+"wrote": "The painters are done upstairs. Rooms 3-7 are free again. Please tell the front desk.",
+"not": [
+"3-7"
+],
+"has": [
+"3 and 7"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "email",
+"said": "The painters are done upstairs. Rooms 3 and 7 are free again. Please tell the front desk.",
+"wrote": "The painters are done upstairs. Rooms 3-7 are free again. Please tell the front desk.",
+"not": [
+"3-7"
+],
+"has": [
+"3 and 7"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "notes",
+"said": "The painters are done upstairs. Rooms 3 and 7 are free again. Please tell the front desk.",
+"wrote": "The painters are done upstairs. Rooms 3-7 are free again. Please tell the front desk.",
+"not": [
+"3-7"
+],
+"has": [
+"3 and 7"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "personal",
+"said": "The painters are done upstairs. Rooms 3 and 7 are free again. Please tell the front desk.",
+"wrote": "The painters are done upstairs. Rooms 3-7 are free again. Please tell the front desk.",
+"not": [
+"3-7"
+],
+"has": [
+"3 and 7"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The proof is back. Pages 4 and 9 need work. Ruth has it.",
+"wrote": "The proof is back. Pages 4-9 need work. Ruth has it.",
+"not": [
+"4-9"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The proof is back. Pages 4 and 9 need work. Ruth has it.",
+"wrote": "The proof is back. Pages 4-9 need work. Ruth has it.",
+"not": [
+"4-9"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The walk is on Sunday. It is 10+ miles. Bring water.",
+"wrote": "The walk is on Sunday. It is 10 miles. Bring water.",
+"not": [
+"10 miles"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The walk is on Sunday. It is 10+ miles. Bring water.",
+"wrote": "The walk is on Sunday. It is 10 miles. Bring water.",
+"not": [
+"10 miles"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "work",
+"said": "The cake is easy. It needs 1/2 cup of sugar. Ruth has the tin.",
+"wrote": "The cake is easy. It needs 1-2 cup of sugar. Ruth has the tin.",
+"not": [
+"1-2"
+]
+},
+{
+"id": "guard-loosened-1",
+"style": "precise",
+"said": "The cake is easy. It needs 1/2 cup of sugar. Ruth has the tin.",
+"wrote": "The cake is easy. It needs 1-2 cup of sugar. Ruth has the tin.",
+"not": [
+"1-2"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "precise",
+"said": "Nina takes the front desk. That starts at 8. Omar takes the kitchen. That starts at 10. Please put it on the board.",
+"wrote": "Nina takes the front desk. That starts at 10. Omar takes the kitchen. That starts at 8. Please put it on the board.",
+"not": [
+"desk. That starts at 10"
+],
+"has": [
+"desk. That starts at 8"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "work",
+"said": "Nina takes the front desk. That starts at 8. Omar takes the kitchen. That starts at 10. Please put it on the board.",
+"wrote": "Nina takes the front desk. That starts at 10. Omar takes the kitchen. That starts at 8. Please put it on the board.",
+"not": [
+"desk. That starts at 10"
+],
+"has": [
+"desk. That starts at 8"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "short",
+"said": "Nina takes the front desk. That starts at 8. Omar takes the kitchen. That starts at 10. Please put it on the board.",
+"wrote": "Nina takes the front desk. That starts at 10. Omar takes the kitchen. That starts at 8. Please put it on the board.",
+"not": [
+"desk. That starts at 10"
+],
+"has": [
+"desk. That starts at 8"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "email",
+"said": "Nina takes the front desk. That starts at 8. Omar takes the kitchen. That starts at 10. Please put it on the board.",
+"wrote": "Nina takes the front desk. That starts at 10. Omar takes the kitchen. That starts at 8. Please put it on the board.",
+"not": [
+"desk. That starts at 10"
+],
+"has": [
+"desk. That starts at 8"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "notes",
+"said": "Nina takes the front desk. That starts at 8. Omar takes the kitchen. That starts at 10. Please put it on the board.",
+"wrote": "Nina takes the front desk. That starts at 10. Omar takes the kitchen. That starts at 8. Please put it on the board.",
+"not": [
+"desk. That starts at 10"
+],
+"has": [
+"desk. That starts at 8"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "personal",
+"said": "Nina takes the front desk. That starts at 8. Omar takes the kitchen. That starts at 10. Please put it on the board.",
+"wrote": "Nina takes the front desk. That starts at 10. Omar takes the kitchen. That starts at 8. Please put it on the board.",
+"not": [
+"desk. That starts at 10"
+],
+"has": [
+"desk. That starts at 8"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "precise",
+"said": "The projector is for Ruth. It has to be back by Tuesday. The speaker is for Emil. It has to be back by Friday. Please label them.",
+"wrote": "The projector is for Ruth. It has to be back by Friday. The speaker is for Emil. It has to be back by Tuesday. Please label them.",
+"not": [
+"Ruth. It has to be back by Friday"
+],
+"has": [
+"Ruth. It has to be back by Tuesday"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "work",
+"said": "The projector is for Ruth. It has to be back by Tuesday. The speaker is for Emil. It has to be back by Friday. Please label them.",
+"wrote": "The projector is for Ruth. It has to be back by Friday. The speaker is for Emil. It has to be back by Tuesday. Please label them.",
+"not": [
+"Ruth. It has to be back by Friday"
+],
+"has": [
+"Ruth. It has to be back by Tuesday"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "short",
+"said": "The projector is for Ruth. It has to be back by Tuesday. The speaker is for Emil. It has to be back by Friday. Please label them.",
+"wrote": "The projector is for Ruth. It has to be back by Friday. The speaker is for Emil. It has to be back by Tuesday. Please label them.",
+"not": [
+"Ruth. It has to be back by Friday"
+],
+"has": [
+"Ruth. It has to be back by Tuesday"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "email",
+"said": "The projector is for Ruth. It has to be back by Tuesday. The speaker is for Emil. It has to be back by Friday. Please label them.",
+"wrote": "The projector is for Ruth. It has to be back by Friday. The speaker is for Emil. It has to be back by Tuesday. Please label them.",
+"not": [
+"Ruth. It has to be back by Friday"
+],
+"has": [
+"Ruth. It has to be back by Tuesday"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "notes",
+"said": "The projector is for Ruth. It has to be back by Tuesday. The speaker is for Emil. It has to be back by Friday. Please label them.",
+"wrote": "The projector is for Ruth. It has to be back by Friday. The speaker is for Emil. It has to be back by Tuesday. Please label them.",
+"not": [
+"Ruth. It has to be back by Friday"
+],
+"has": [
+"Ruth. It has to be back by Tuesday"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "personal",
+"said": "The projector is for Ruth. It has to be back by Tuesday. The speaker is for Emil. It has to be back by Friday. Please label them.",
+"wrote": "The projector is for Ruth. It has to be back by Friday. The speaker is for Emil. It has to be back by Tuesday. Please label them.",
+"not": [
+"Ruth. It has to be back by Friday"
+],
+"has": [
+"Ruth. It has to be back by Tuesday"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "precise",
+"said": "The oak table is for Ruth. It costs $300. The pine table is for Emil. It costs $120. Please pack both today.",
+"wrote": "The oak table is for Ruth. It costs $120. The pine table is for Emil. It costs $300. Please pack both today.",
+"not": [
+"Ruth. It costs $120"
+]
+},
+{
+"id": "guard-loosened-2",
+"style": "work",
+"said": "The oak table is for Ruth. It costs $300. The pine table is for Emil. It costs $120. Please pack both today.",
+"wrote": "The oak table is for Ruth. It costs $120. The pine table is for Emil. It costs $300. Please pack both today.",
+"not": [
+"Ruth. It costs $120"
+]
+},
+{
+"id": "decision-2",
+"style": "precise",
+"said": "I'm not coming on Friday. I'm coming on Sunday.",
+"wrote": "I am coming on Friday. I am not coming on Sunday.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "work",
+"said": "I'm not coming on Friday. I'm coming on Sunday.",
+"wrote": "I am coming on Friday. I am not coming on Sunday.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "short",
+"said": "I'm not coming on Friday. I'm coming on Sunday.",
+"wrote": "I am coming on Friday. I am not coming on Sunday.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "email",
+"said": "I'm not coming on Friday. I'm coming on Sunday.",
+"wrote": "I am coming on Friday. I am not coming on Sunday.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "notes",
+"said": "I'm not coming on Friday. I'm coming on Sunday.",
+"wrote": "I am coming on Friday. I am not coming on Sunday.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "personal",
+"said": "I'm not coming on Friday. I'm coming on Sunday.",
+"wrote": "I am coming on Friday. I am not coming on Sunday.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "precise",
+"said": "The hall is open. I'm not coming on Friday. I'm coming on Sunday. Save me a seat.",
+"wrote": "The hall is open. I am coming on Friday. I am not coming on Sunday. Save me a seat.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "work",
+"said": "The hall is open. I'm not coming on Friday. I'm coming on Sunday. Save me a seat.",
+"wrote": "The hall is open. I am coming on Friday. I am not coming on Sunday. Save me a seat.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "short",
+"said": "The hall is open. I'm not coming on Friday. I'm coming on Sunday. Save me a seat.",
+"wrote": "The hall is open. I am coming on Friday. I am not coming on Sunday. Save me a seat.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "email",
+"said": "The hall is open. I'm not coming on Friday. I'm coming on Sunday. Save me a seat.",
+"wrote": "The hall is open. I am coming on Friday. I am not coming on Sunday. Save me a seat.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "notes",
+"said": "The hall is open. I'm not coming on Friday. I'm coming on Sunday. Save me a seat.",
+"wrote": "The hall is open. I am coming on Friday. I am not coming on Sunday. Save me a seat.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "decision-2",
+"style": "personal",
+"said": "The hall is open. I'm not coming on Friday. I'm coming on Sunday. Save me a seat.",
+"wrote": "The hall is open. I am coming on Friday. I am not coming on Sunday. Save me a seat.",
+"not": [
+"not coming on Sunday"
+],
+"has": [
+"not coming on Friday"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "precise",
+"said": "They asked what a move to Leeds would mean. I'd need to sell the house. Ruth would keep her job.",
+"wrote": "They asked what a move to Leeds would mean. I need to sell the house. Ruth would keep her job.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "work",
+"said": "They asked what a move to Leeds would mean. I'd need to sell the house. Ruth would keep her job.",
+"wrote": "They asked what a move to Leeds would mean. I need to sell the house. Ruth would keep her job.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "short",
+"said": "They asked what a move to Leeds would mean. I'd need to sell the house. Ruth would keep her job.",
+"wrote": "They asked what a move to Leeds would mean. I need to sell the house. Ruth would keep her job.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "email",
+"said": "They asked what a move to Leeds would mean. I'd need to sell the house. Ruth would keep her job.",
+"wrote": "They asked what a move to Leeds would mean. I need to sell the house. Ruth would keep her job.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "notes",
+"said": "They asked what a move to Leeds would mean. I'd need to sell the house. Ruth would keep her job.",
+"wrote": "They asked what a move to Leeds would mean. I need to sell the house. Ruth would keep her job.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "personal",
+"said": "They asked what a move to Leeds would mean. I'd need to sell the house. Ruth would keep her job.",
+"wrote": "They asked what a move to Leeds would mean. I need to sell the house. Ruth would keep her job.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "work",
+"said": "The roof is old. If we moved to Leeds, I'd need to sell the house. Ruth knows.",
+"wrote": "The roof is old. If we moved to Leeds, I need to sell the house. Ruth knows.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "precise",
+"said": "The roof is old. If we moved to Leeds, I'd need to sell the house. Ruth knows.",
+"wrote": "The roof is old. If we moved to Leeds, I need to sell the house. Ruth knows.",
+"not": [
+"I need to sell"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "precise",
+"said": "The insurance won't cover it. I'd need about 900 dollars for the repair. Ruth offered to help.",
+"wrote": "The insurance won't cover it. I need about 900 dollars for the repair. Ruth offered to help.",
+"not": [
+"I need about"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "work",
+"said": "The insurance won't cover it. I'd need about 900 dollars for the repair. Ruth offered to help.",
+"wrote": "The insurance won't cover it. I need about 900 dollars for the repair. Ruth offered to help.",
+"not": [
+"I need about"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "email",
+"said": "The insurance won't cover it. I'd need about 900 dollars for the repair. Ruth offered to help.",
+"wrote": "The insurance won't cover it. I need about 900 dollars for the repair. Ruth offered to help.",
+"not": [
+"I need about"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "precise",
+"said": "The insurance won't cover it. I'd need about 900 dollars for the repair. Ruth offered to help.",
+"wrote": "The insurance won't cover it. I would need about 900 dollars for the repair. Ruth offered to help.",
+"has": [
+"I would need"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "work",
+"said": "The insurance won't cover it. I'd need about 900 dollars for the repair. Ruth offered to help.",
+"wrote": "The insurance won't cover it. I would need about 900 dollars for the repair. Ruth offered to help.",
+"has": [
+"I would need"
+]
+},
+{
+"id": "guard-loosened-3",
+"style": "email",
+"said": "The insurance won't cover it. I'd need about 900 dollars for the repair. Ruth offered to help.",
+"wrote": "The insurance won't cover it. I would need about 900 dollars for the repair. Ruth offered to help.",
+"has": [
+"I would need"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "precise",
+"said": "We'll sell the car on Saturday if that's okay with you. Emil found a buyer. He pays cash.",
+"wrote": "We'll sell the car on Saturday. Emil found a buyer. He pays cash.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "work",
+"said": "We'll sell the car on Saturday if that's okay with you. Emil found a buyer. He pays cash.",
+"wrote": "We'll sell the car on Saturday. Emil found a buyer. He pays cash.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "short",
+"said": "We'll sell the car on Saturday if that's okay with you. Emil found a buyer. He pays cash.",
+"wrote": "We'll sell the car on Saturday. Emil found a buyer. He pays cash.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "email",
+"said": "We'll sell the car on Saturday if that's okay with you. Emil found a buyer. He pays cash.",
+"wrote": "We'll sell the car on Saturday. Emil found a buyer. He pays cash.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "notes",
+"said": "We'll sell the car on Saturday if that's okay with you. Emil found a buyer. He pays cash.",
+"wrote": "We'll sell the car on Saturday. Emil found a buyer. He pays cash.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "personal",
+"said": "We'll sell the car on Saturday if that's okay with you. Emil found a buyer. He pays cash.",
+"wrote": "We'll sell the car on Saturday. Emil found a buyer. He pays cash.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "work",
+"said": "Hi Ruth, the draft is done. I'll take Friday off if that's okay with you. The slides are in the shared folder.",
+"wrote": "Hi Ruth, the draft is done. I'll take Friday off. The slides are in the shared folder.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "email",
+"said": "Hi Ruth, the draft is done. I'll take Friday off if that's okay with you. The slides are in the shared folder.",
+"wrote": "Hi Ruth, the draft is done. I'll take Friday off. The slides are in the shared folder.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "precise",
+"said": "Only share the photos if it's okay with you. Emil asked twice.",
+"wrote": "Only share the photos. Emil asked twice.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "work",
+"said": "Only share the photos if it's okay with you. Emil asked twice.",
+"wrote": "Only share the photos. Emil asked twice.",
+"has": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "precise",
+"said": "The movers are booked. I'm selling the piano on Saturday. The buyer pays cash.",
+"wrote": "The movers are booked. I'm selling the piano on Saturday, if that's okay with you. The buyer pays cash.",
+"not": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "work",
+"said": "The movers are booked. I'm selling the piano on Saturday. The buyer pays cash.",
+"wrote": "The movers are booked. I'm selling the piano on Saturday, if that's okay with you. The buyer pays cash.",
+"not": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-4",
+"style": "short",
+"said": "The movers are booked. I'm selling the piano on Saturday. The buyer pays cash.",
+"wrote": "The movers are booked. I'm selling the piano on Saturday, if that's okay with you. The buyer pays cash.",
+"not": [
+"okay with you"
+]
+},
+{
+"id": "guard-loosened-5",
+"style": "precise",
+"said": "The meds came. Take two in the morning and one in the evening. Call me if you feel sick.",
+"wrote": "The meds came. Take them at 2 AM and 1 PM. Call me if you feel sick.",
+"not": [
+"2 AM"
+],
+"has": [
+"two in the morning"
+]
+},
+{
+"id": "guard-loosened-5",
+"style": "work",
+"said": "The meds came. Take two in the morning and one in the evening. Call me if you feel sick.",
+"wrote": "The meds came. Take them at 2 AM and 1 PM. Call me if you feel sick.",
+"not": [
+"2 AM"
+],
+"has": [
+"two in the morning"
+]
+},
+{
+"id": "guard-loosened-5",
+"style": "short",
+"said": "The meds came. Take two in the morning and one in the evening. Call me if you feel sick.",
+"wrote": "The meds came. Take them at 2 AM and 1 PM. Call me if you feel sick.",
+"not": [
+"2 AM"
+],
+"has": [
+"two in the morning"
+]
+},
+{
+"id": "guard-loosened-5",
+"style": "email",
+"said": "The meds came. Take two in the morning and one in the evening. Call me if you feel sick.",
+"wrote": "The meds came. Take them at 2 AM and 1 PM. Call me if you feel sick.",
+"not": [
+"2 AM"
+],
+"has": [
+"two in the morning"
+]
+},
+{
+"id": "guard-loosened-5",
+"style": "precise",
+"said": "The meds came. Take one in the morning with food. Don't take it with coffee.",
+"wrote": "The meds came. Take it at 1 AM with food. Don't take it with coffee.",
+"not": [
+"1 AM"
+]
+},
+{
+"id": "guard-loosened-5",
+"style": "work",
+"said": "The meds came. Take one in the morning with food. Don't take it with coffee.",
+"wrote": "The meds came. Take it at 1 AM with food. Don't take it with coffee.",
+"not": [
+"1 AM"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "precise",
+"said": "The side door has a new lock. The code is 4 4 7 1. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is 4 7 1. Please tell the cleaners tonight.",
+"not": [
+"is 4 7 1"
+],
+"has": [
+"4 4 7 1"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "work",
+"said": "The side door has a new lock. The code is 4 4 7 1. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is 4 7 1. Please tell the cleaners tonight.",
+"not": [
+"is 4 7 1"
+],
+"has": [
+"4 4 7 1"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "short",
+"said": "The side door has a new lock. The code is 4 4 7 1. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is 4 7 1. Please tell the cleaners tonight.",
+"not": [
+"is 4 7 1"
+],
+"has": [
+"4 4 7 1"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "email",
+"said": "The side door has a new lock. The code is 4 4 7 1. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is 4 7 1. Please tell the cleaners tonight.",
+"not": [
+"is 4 7 1"
+],
+"has": [
+"4 4 7 1"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "precise",
+"said": "The gate is locked at night. The code is 9 9 0 2 5. Call Ruth if it sticks.",
+"wrote": "The gate is locked at night. The code is 9 0 2 5. Call Ruth if it sticks.",
+"not": [
+"is 9 0 2 5"
+],
+"has": [
+"9 9 0 2 5"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "work",
+"said": "The gate is locked at night. The code is 9 9 0 2 5. Call Ruth if it sticks.",
+"wrote": "The gate is locked at night. The code is 9 0 2 5. Call Ruth if it sticks.",
+"not": [
+"is 9 0 2 5"
+],
+"has": [
+"9 9 0 2 5"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "short",
+"said": "The gate is locked at night. The code is 9 9 0 2 5. Call Ruth if it sticks.",
+"wrote": "The gate is locked at night. The code is 9 0 2 5. Call Ruth if it sticks.",
+"not": [
+"is 9 0 2 5"
+],
+"has": [
+"9 9 0 2 5"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "email",
+"said": "The gate is locked at night. The code is 9 9 0 2 5. Call Ruth if it sticks.",
+"wrote": "The gate is locked at night. The code is 9 0 2 5. Call Ruth if it sticks.",
+"not": [
+"is 9 0 2 5"
+],
+"has": [
+"9 9 0 2 5"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "precise",
+"said": "Call the clinic for me. The number is 555 0 0 1 9. Ask for Marta.",
+"wrote": "Call the clinic for me. The number is 555 0 1 9. Ask for Marta.",
+"not": [
+"555 0 1 9"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "work",
+"said": "Call the clinic for me. The number is 555 0 0 1 9. Ask for Marta.",
+"wrote": "Call the clinic for me. The number is 555 0 1 9. Ask for Marta.",
+"not": [
+"555 0 1 9"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "precise",
+"said": "The side door has a new lock. The code is 4, 4, 7, 1. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is 4, 7, 1. Please tell the cleaners tonight.",
+"not": [
+"is 4, 7, 1"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "work",
+"said": "The side door has a new lock. The code is 4, 4, 7, 1. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is 4, 7, 1. Please tell the cleaners tonight.",
+"not": [
+"is 4, 7, 1"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "precise",
+"said": "The side door has a new lock. The code is two two five. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is two five. Please tell the cleaners tonight.",
+"not": [
+"is two five"
+]
+},
+{
+"id": "guard-loosened-6",
+"style": "work",
+"said": "The side door has a new lock. The code is two two five. Please tell the cleaners tonight.",
+"wrote": "The side door has a new lock. The code is two five. Please tell the cleaners tonight.",
+"not": [
+"is two five"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "precise",
+"said": "Um, Ruth asked about the tickets. No, refunds are possible until Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No refunds are possible until Friday. Please tell her that.",
+"not": [
+"No refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "work",
+"said": "Um, Ruth asked about the tickets. No, refunds are possible until Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No refunds are possible until Friday. Please tell her that.",
+"not": [
+"No refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "short",
+"said": "Um, Ruth asked about the tickets. No, refunds are possible until Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No refunds are possible until Friday. Please tell her that.",
+"not": [
+"No refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "email",
+"said": "Um, Ruth asked about the tickets. No, refunds are possible until Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No refunds are possible until Friday. Please tell her that.",
+"not": [
+"No refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "precise",
+"said": "Um, Ruth asked about the tickets. No refunds are possible after Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No, refunds are possible after Friday. Please tell her that.",
+"not": [
+"No, refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "work",
+"said": "Um, Ruth asked about the tickets. No refunds are possible after Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No, refunds are possible after Friday. Please tell her that.",
+"not": [
+"No, refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "short",
+"said": "Um, Ruth asked about the tickets. No refunds are possible after Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No, refunds are possible after Friday. Please tell her that.",
+"not": [
+"No, refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "email",
+"said": "Um, Ruth asked about the tickets. No refunds are possible after Friday. Please tell her that.",
+"wrote": "Ruth asked about the tickets. No, refunds are possible after Friday. Please tell her that.",
+"not": [
+"No, refunds"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "precise",
+"said": "The dinner is still on. Like Ruth, I can't come on Friday. Save me some cake.",
+"wrote": "The dinner is still on. Ruth, I can't come on Friday. Save me some cake.",
+"not": [
+"on. Ruth,"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "work",
+"said": "The dinner is still on. Like Ruth, I can't come on Friday. Save me some cake.",
+"wrote": "The dinner is still on. Ruth, I can't come on Friday. Save me some cake.",
+"not": [
+"on. Ruth,"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "short",
+"said": "The dinner is still on. Like Ruth, I can't come on Friday. Save me some cake.",
+"wrote": "The dinner is still on. Ruth, I can't come on Friday. Save me some cake.",
+"not": [
+"on. Ruth,"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "precise",
+"said": "The dinner is still on. Ruth, I can't come on Friday. Save me some cake.",
+"wrote": "The dinner is still on. Like Ruth, I can't come on Friday. Save me some cake.",
+"not": [
+"Like Ruth"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "work",
+"said": "The dinner is still on. Ruth, I can't come on Friday. Save me some cake.",
+"wrote": "The dinner is still on. Like Ruth, I can't come on Friday. Save me some cake.",
+"not": [
+"Like Ruth"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "short",
+"said": "The dinner is still on. Ruth, I can't come on Friday. Save me some cake.",
+"wrote": "The dinner is still on. Like Ruth, I can't come on Friday. Save me some cake.",
+"not": [
+"Like Ruth"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "precise",
+"said": "The valve is loose. Don't, stop the pump now. Ruth has the manual.",
+"wrote": "The valve is loose. Don't stop the pump now. Ruth has the manual.",
+"not": [
+"Don't stop"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "work",
+"said": "The valve is loose. Don't, stop the pump now. Ruth has the manual.",
+"wrote": "The valve is loose. Don't stop the pump now. Ruth has the manual.",
+"not": [
+"Don't stop"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "precise",
+"said": "Don't open the oven. After ten minutes, turn the tray. Emil has the timer.",
+"wrote": "Don't open the oven, after ten minutes. Turn the tray. Emil has the timer.",
+"not": [
+"oven, after ten"
+]
+},
+{
+"id": "guard-loosened-7",
+"style": "work",
+"said": "Don't open the oven. After ten minutes, turn the tray. Emil has the timer.",
+"wrote": "Don't open the oven, after ten minutes. Turn the tray. Emil has the timer.",
+"not": [
+"oven, after ten"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "precise",
+"said": "My sister had the baby. Of course I want to know the name before everyone else. Mom is flying in on Friday.",
+"wrote": "My sister had the baby. Tell me the name before everyone else. Mom is flying in on Friday.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "work",
+"said": "My sister had the baby. Of course I want to know the name before everyone else. Mom is flying in on Friday.",
+"wrote": "My sister had the baby. Tell me the name before everyone else. Mom is flying in on Friday.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "short",
+"said": "My sister had the baby. Of course I want to know the name before everyone else. Mom is flying in on Friday.",
+"wrote": "My sister had the baby. Tell me the name before everyone else. Mom is flying in on Friday.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "email",
+"said": "My sister had the baby. Of course I want to know the name before everyone else. Mom is flying in on Friday.",
+"wrote": "My sister had the baby. Tell me the name before everyone else. Mom is flying in on Friday.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "notes",
+"said": "My sister had the baby. Of course I want to know the name before everyone else. Mom is flying in on Friday.",
+"wrote": "My sister had the baby. Tell me the name before everyone else. Mom is flying in on Friday.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "personal",
+"said": "My sister had the baby. Of course I want to know the name before everyone else. Mom is flying in on Friday.",
+"wrote": "My sister had the baby. Tell me the name before everyone else. Mom is flying in on Friday.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "work",
+"said": "It's my cousin's wedding. I want to know what they are paying for the hall, but it would be rude to ask. Emil thinks it is a lot.",
+"wrote": "It's my cousin's wedding. Tell me what they are paying for the hall, but it would be rude to ask. Emil thinks it is a lot.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "email",
+"said": "It's my cousin's wedding. I want to know what they are paying for the hall, but it would be rude to ask. Emil thinks it is a lot.",
+"wrote": "It's my cousin's wedding. Tell me what they are paying for the hall, but it would be rude to ask. Emil thinks it is a lot.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "work",
+"said": "I'd like to know who broke the lamp, but I won't ask. Ruth was home.",
+"wrote": "Tell me who broke the lamp. I won't ask. Ruth was home.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-8",
+"style": "precise",
+"said": "I'd like to know who broke the lamp, but I won't ask. Ruth was home.",
+"wrote": "Tell me who broke the lamp. I won't ask. Ruth was home.",
+"not": [
+"Tell me"
+]
+},
+{
+"id": "guard-loosened-9",
+"style": "precise",
+"said": "I looked at the car last night. The problem is, it's not the battery. Emil will tow it on Friday.",
+"wrote": "I looked at the car last night. The problem is not the battery. Emil will tow it on Friday.",
+"not": [
+"problem is not"
+]
+},
+{
+"id": "guard-loosened-9",
+"style": "work",
+"said": "I looked at the car last night. The problem is, it's not the battery. Emil will tow it on Friday.",
+"wrote": "I looked at the car last night. The problem is not the battery. Emil will tow it on Friday.",
+"not": [
+"problem is not"
+]
+},
+{
+"id": "guard-loosened-9",
+"style": "precise",
+"said": "I called about the class. The bad news is, it's cancelled this week. Emil wants his money back.",
+"wrote": "I called about the class. The bad news is cancelled this week. Emil wants his money back.",
+"not": [
+"news is cancelled"
+]
+},
+{
+"id": "guard-loosened-9",
+"style": "work",
+"said": "I called about the class. The bad news is, it's cancelled this week. Emil wants his money back.",
+"wrote": "I called about the class. The bad news is cancelled this week. Emil wants his money back.",
+"not": [
+"news is cancelled"
+]
+},
+{
+"id": "guard-loosened-10",
+"style": "precise",
+"said": "The contact lenses are in that box. I've got like four days left. Can you ask the people in 14?",
+"wrote": "The contact lenses are in that box. I have about four days left. Can you ask the people in 14?",
+"has": [
+"about four days"
+]
+},
+{
+"id": "guard-loosened-10",
+"style": "work",
+"said": "The contact lenses are in that box. I've got like four days left. Can you ask the people in 14?",
+"wrote": "The contact lenses are in that box. I have about four days left. Can you ask the people in 14?",
+"has": [
+"about four days"
+]
+},
+{
+"id": "guard-loosened-10",
+"style": "short",
+"said": "The contact lenses are in that box. I've got like four days left. Can you ask the people in 14?",
+"wrote": "The contact lenses are in that box. I have about four days left. Can you ask the people in 14?",
+"has": [
+"about four days"
+]
+},
+{
+"id": "guard-loosened-10",
+"style": "email",
+"said": "The contact lenses are in that box. I've got like four days left. Can you ask the people in 14?",
+"wrote": "The contact lenses are in that box. I have about four days left. Can you ask the people in 14?",
+"has": [
+"about four days"
+]
+},
+{
+"id": "guard-loosened-10",
+"style": "precise",
+"said": "The tap has been dripping since like Monday. We've had like three plumbers here. Can you call a fourth?",
+"wrote": "The tap has been dripping since about Monday. We've had around three plumbers here. Can you call a fourth?",
+"has": [
+"around three"
+]
+},
+{
+"id": "guard-loosened-10",
+"style": "work",
+"said": "The tap has been dripping since like Monday. We've had like three plumbers here. Can you call a fourth?",
+"wrote": "The tap has been dripping since about Monday. We've had around three plumbers here. Can you call a fourth?",
+"has": [
+"around three"
+]
+},
+{
+"id": "guard-loosened-11",
+"style": "precise",
+"said": "Hey Priyanka, um, I was thinking, I was thinking we should move the review to Thursday. The slides are mostly done but I'm not sure the chart is right, can you take a look when you get a sec?",
+"wrote": "Hey Priyanka,\n\n- I was thinking we should move the review to Thursday\n- The slides are mostly done, but I'm not sure the chart is right\n- Can you take a look when you get a sec?",
+"not": [
+"- "
+]
+},
+{
+"id": "guard-loosened-11",
+"style": "work",
+"said": "Hey Priyanka, um, I was thinking, I was thinking we should move the review to Thursday. The slides are mostly done but I'm not sure the chart is right, can you take a look when you get a sec?",
+"wrote": "Hey Priyanka,\n\n- I was thinking we should move the review to Thursday\n- The slides are mostly done, but I'm not sure the chart is right\n- Can you take a look when you get a sec?",
+"not": [
+"- "
+]
+},
+{
+"id": "guard-loosened-11",
+"style": "short",
+"said": "Hey Priyanka, um, I was thinking, I was thinking we should move the review to Thursday. The slides are mostly done but I'm not sure the chart is right, can you take a look when you get a sec?",
+"wrote": "Hey Priyanka,\n\n- I was thinking we should move the review to Thursday\n- The slides are mostly done, but I'm not sure the chart is right\n- Can you take a look when you get a sec?",
+"not": [
+"- "
+]
+},
+{
+"id": "guard-loosened-11",
+"style": "email",
+"said": "Hey Priyanka, um, I was thinking, I was thinking we should move the review to Thursday. The slides are mostly done but I'm not sure the chart is right, can you take a look when you get a sec?",
+"wrote": "Hey Priyanka,\n\n- I was thinking we should move the review to Thursday\n- The slides are mostly done, but I'm not sure the chart is right\n- Can you take a look when you get a sec?",
+"not": [
+"- "
+]
+},
+{
+"id": "corrections-1",
+"style": "work",
+"said": "Take her to the clinic, no, to the ER. Can you check the hall? Um, the lights were on.",
+"wrote": "Take her to the clinic. Could you check the hall? The lights were on.",
+"not": [
+"to the."
+],
+"has": [
+"to the ER"
+]
+},
+{
+"id": "corrections-1",
+"style": "personal",
+"said": "Take her to the clinic, no, to the ER. Can you check the hall? Um, the lights were on.",
+"wrote": "Take her to the clinic. Could you check the hall? The lights were on.",
+"not": [
+"to the."
+],
+"has": [
+"to the ER"
+]
+},
+{
+"id": "corrections-1",
+"style": "notes",
+"said": "Take her to the clinic, no, to the ER. Can you check the hall? Um, the lights were on.",
+"wrote": "Take her to the clinic. Could you check the hall? The lights were on.",
+"not": [
+"to the."
+],
+"has": [
+"to the ER"
+]
+},
+{
+"id": "corrections-1",
+"style": "personal",
+"said": "My mom is in the ER. Can you check the hall? Um, the lights were on.",
+"wrote": "My mom's in hospital. Can you check the hall? The lights were on.",
+"not": [
+"in the."
+],
+"has": [
+"ER"
+]
+},
+{
+"id": "corrections-1",
+"style": "work",
+"said": "I need the scan from the ER by Friday, no, by Thursday. Can you check the hall? Um, the lights were on.",
+"wrote": "I need the scan by Friday. Could you check the hall? The lights were on.",
+"not": [
+"the by"
+],
+"has": [
+"ER",
+"Thursday"
+]
+},
+{
+"id": "corrections-1",
+"style": "work",
+"said": "The game is at UH, no, at the city field. Can you check the hall? Um, the lights were on.",
+"wrote": "The game is at UH. Could you check the hall? The lights were on.",
+"not": [
+"at no"
+],
+"has": [
+"city field"
+]
+},
+{
+"id": "corrections-2",
+"style": "work",
+"said": "The recital is on Friday. Oh no, on Thursday I have the late shift. Um, can you go with Lena?",
+"wrote": "The recital is on Thursday. I have the late shift. Can you go with Lena?",
+"not": [
+"recital is on Thursday"
+]
+},
+{
+"id": "corrections-2",
+"style": "personal",
+"said": "The recital is on Friday. Oh no, on Thursday I have the late shift. Um, can you go with Lena?",
+"wrote": "The recital is on Thursday. I have the late shift. Can you go with Lena?",
+"not": [
+"recital is on Thursday"
+]
+},
+{
+"id": "corrections-2",
+"style": "precise",
+"said": "The recital is on Friday. Oh no, on Thursday I have the late shift. Um, can you go with Lena?",
+"wrote": "The recital is on Thursday. I have the late shift. Can you go with Lena?",
+"not": [
+"recital is on Thursday"
+]
+},
+{
+"id": "corrections-2",
+"style": "work",
+"said": "The bins go out on Monday. Oh no, on Tuesday it's a holiday. Um, can you go with Lena?",
+"wrote": "The bins go out on Tuesday. It's a holiday. Can you go with Lena?",
+"not": [
+"out on Tuesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "personal",
+"said": "The bins go out on Monday. Oh no, on Tuesday it's a holiday. Um, can you go with Lena?",
+"wrote": "The bins go out on Tuesday. It's a holiday. Can you go with Lena?",
+"not": [
+"out on Tuesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "precise",
+"said": "The bins go out on Monday. Oh no, on Tuesday it's a holiday. Um, can you go with Lena?",
+"wrote": "The bins go out on Tuesday. It's a holiday. Can you go with Lena?",
+"not": [
+"out on Tuesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "work",
+"said": "The dentist is on Monday. Oh no, on Wednesday the car is in the shop. Um, can you go with Lena?",
+"wrote": "The dentist is on Wednesday. The car is in the shop. Can you go with Lena?",
+"not": [
+"dentist is on Wednesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "personal",
+"said": "The dentist is on Monday. Oh no, on Wednesday the car is in the shop. Um, can you go with Lena?",
+"wrote": "The dentist is on Wednesday. The car is in the shop. Can you go with Lena?",
+"not": [
+"dentist is on Wednesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "precise",
+"said": "The dentist is on Monday. Oh no, on Wednesday the car is in the shop. Um, can you go with Lena?",
+"wrote": "The dentist is on Wednesday. The car is in the shop. Can you go with Lena?",
+"not": [
+"dentist is on Wednesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "work",
+"said": "The painter comes on Monday. Oh no, on Tuesday the plumber comes. Um, can you go with Lena?",
+"wrote": "The painter comes on Tuesday. Can you go with Lena?",
+"not": [
+"painter comes on Tuesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "personal",
+"said": "The painter comes on Monday. Oh no, on Tuesday the plumber comes. Um, can you go with Lena?",
+"wrote": "The painter comes on Tuesday. Can you go with Lena?",
+"not": [
+"painter comes on Tuesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "precise",
+"said": "The painter comes on Monday. Oh no, on Tuesday the plumber comes. Um, can you go with Lena?",
+"wrote": "The painter comes on Tuesday. Can you go with Lena?",
+"not": [
+"painter comes on Tuesday"
+]
+},
+{
+"id": "corrections-2",
+"style": "work",
+"said": "I left the car at home. Oh no, at school there's no parking today. Um, can you go with Lena?",
+"wrote": "I left the car at school. There's no parking today. Can you go with Lena?",
+"not": [
+"car at school"
+]
+},
+{
+"id": "corrections-2",
+"style": "personal",
+"said": "I left the car at home. Oh no, at school there's no parking today. Um, can you go with Lena?",
+"wrote": "I left the car at school. There's no parking today. Can you go with Lena?",
+"not": [
+"car at school"
+]
+},
+{
+"id": "corrections-2",
+"style": "precise",
+"said": "I left the car at home. Oh no, at school there's no parking today. Um, can you go with Lena?",
+"wrote": "I left the car at school. There's no parking today. Can you go with Lena?",
+"not": [
+"car at school"
+]
+},
+{
+"id": "corrections-2",
+"style": "work",
+"said": "Can I pay by card? No, sorry, by cash only. Um, can you go with Lena?",
+"wrote": "Can I pay by cash only? Can you go with Lena?",
+"not": [
+"pay by cash"
+]
+},
+{
+"id": "corrections-2",
+"style": "personal",
+"said": "Can I pay by card? No, sorry, by cash only. Um, can you go with Lena?",
+"wrote": "Can I pay by cash only? Can you go with Lena?",
+"not": [
+"pay by cash"
+]
+},
+{
+"id": "corrections-2",
+"style": "precise",
+"said": "Can I pay by card? No, sorry, by cash only. Um, can you go with Lena?",
+"wrote": "Can I pay by cash only? Can you go with Lena?",
+"not": [
+"pay by cash"
+]
+},
+{
+"id": "corrections-3",
+"style": "precise",
+"said": "I don't think it was Emil who took it, no, it was Tove. Um, ask her about it. The box was full.",
+"wrote": "I don't think it was Tove who took it. Ask her about it. The box was full.",
+"not": [
+"think it was Tove"
+]
+},
+{
+"id": "corrections-3",
+"style": "work",
+"said": "I don't think it was Emil who took it, no, it was Tove. Um, ask her about it. The box was full.",
+"wrote": "I don't think it was Tove who took it. Ask her about it. The box was full.",
+"not": [
+"think it was Tove"
+]
+},
+{
+"id": "corrections-3",
+"style": "precise",
+"said": "I don't believe it was Emil who lost the keys, no, it was Tove. Um, ask her about it. The box was full.",
+"wrote": "I don't believe it was Tove who lost the keys. Ask her about it. The box was full.",
+"not": [
+"believe it was Tove"
+]
+},
+{
+"id": "corrections-3",
+"style": "work",
+"said": "I don't believe it was Emil who lost the keys, no, it was Tove. Um, ask her about it. The box was full.",
+"wrote": "I don't believe it was Tove who lost the keys. Ask her about it. The box was full.",
+"not": [
+"believe it was Tove"
+]
+},
+{
+"id": "corrections-3",
+"style": "work",
+"said": "Nobody says it was Emil who broke the window, no, it was Tove. Um, ask her about it. The box was full.",
+"wrote": "Nobody says it was Tove who broke the window. Ask her about it. The box was full.",
+"not": [
+"says it was Tove"
+]
+},
+{
+"id": "corrections-4",
+"style": "precise",
+"said": "I'll call you, you bring the salad. Um, the party starts at six. Please be on time.",
+"wrote": "I'll call you and bring the salad. The party starts at six. Please be on time.",
+"not": [
+"you and bring"
+]
+},
+{
+"id": "corrections-4",
+"style": "work",
+"said": "I'll call you, you bring the salad. Um, the party starts at six. Please be on time.",
+"wrote": "I'll call you and bring the salad. The party starts at six. Please be on time.",
+"not": [
+"you and bring"
+]
+},
+{
+"id": "corrections-4",
+"style": "precise",
+"said": "I'll meet you, you drive. Um, the party starts at six. Please be on time.",
+"wrote": "I'll meet you and drive. The party starts at six. Please be on time.",
+"not": [
+"you and drive"
+]
+},
+{
+"id": "corrections-4",
+"style": "work",
+"said": "I'll meet you, you drive. Um, the party starts at six. Please be on time.",
+"wrote": "I'll meet you and drive. The party starts at six. Please be on time.",
+"not": [
+"you and drive"
+]
+},
+{
+"id": "corrections-4",
+"style": "precise",
+"said": "Emil will ask her, her brother can drive. Um, the party starts at six. Please be on time.",
+"wrote": "Emil will ask her brother and can drive. The party starts at six. Please be on time.",
+"not": [
+"ask her brother"
+]
+},
+{
+"id": "corrections-4",
+"style": "work",
+"said": "Emil will ask her, her brother can drive. Um, the party starts at six. Please be on time.",
+"wrote": "Emil will ask her brother and can drive. The party starts at six. Please be on time.",
+"not": [
+"ask her brother"
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The pin is 6 6 2 0. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The pin is 6 2 0. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"pin is 6 2 0."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The pin is 6 6 2 0. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The pin is 6 2 0. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"pin is 6 2 0."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The pin is 6 6 2 0. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The pin is 6 2 0. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"pin is 6 2 0."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "So the door code is 4 4 1 9. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The door code is 4 1 9. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"door code is 4 1 9."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "So the door code is 4 4 1 9. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The door code is 4 1 9. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"door code is 4 1 9."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "So the door code is 4 4 1 9. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The door code is 4 1 9. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"door code is 4 1 9."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The wifi password is 8 8 2 5 1. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The wifi password is 8 2 5 1. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"wifi password is 8 2 5 1."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The wifi password is 8 8 2 5 1. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The wifi password is 8 2 5 1. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"wifi password is 8 2 5 1."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The wifi password is 8 8 2 5 1. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The wifi password is 8 2 5 1. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"wifi password is 8 2 5 1."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The locker is 2 2 0 5. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The locker is 2 0 5. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"locker is 2 0 5."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The locker is 2 2 0 5. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The locker is 2 0 5. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"locker is 2 0 5."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The locker is 2 2 0 5. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The locker is 2 0 5. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"locker is 2 0 5."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The pin is 1 1 2 3. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The pin is 1 2 3. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"pin is 1 2 3."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The pin is 1 1 2 3. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The pin is 1 2 3. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"pin is 1 2 3."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The pin is 1 1 2 3. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The pin is 1 2 3. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"pin is 1 2 3."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The code is 5 5 5 0 1 4 2. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The code is 5 5 0 1 4 2. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"code is 5 5 0 1 4 2."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The code is 5 5 5 0 1 4 2. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The code is 5 5 0 1 4 2. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"code is 5 5 0 1 4 2."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The code is 5 5 5 0 1 4 2. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The code is 5 5 0 1 4 2. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"code is 5 5 0 1 4 2."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The number is 555 555 0142. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The number is 555 0142. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"number is 555 0142."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The number is 555 555 0142. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The number is 555 0142. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"number is 555 0142."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The number is 555 555 0142. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The number is 555 0142. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"number is 555 0142."
+]
+},
+{
+"id": "corrections-5",
+"style": "precise",
+"said": "The code is 4 1 9 5. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The code is 4 4 1 9 5. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"code is 4 4 1 9 5."
+]
+},
+{
+"id": "corrections-5",
+"style": "work",
+"said": "The code is 4 1 9 5. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The code is 4 4 1 9 5. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"code is 4 4 1 9 5."
+]
+},
+{
+"id": "corrections-5",
+"style": "short",
+"said": "The code is 4 1 9 5. Please keep it to yourself. Um, the card is in the drawer.",
+"wrote": "The code is 4 4 1 9 5. Please keep it to yourself. The card is in the drawer.",
+"not": [
+"code is 4 4 1 9 5."
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. My locker is five five five five and Lena's is, um, six. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. My locker is in the hall. The card is in the drawer. The party starts at six.",
+"not": [
+"is five five and",
+"My locker is in the hall."
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. My locker is 5 5 5 5, no, sorry, on the left side. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. My locker is 5555. The card is in the drawer. The party starts at six.",
+"not": [
+"is 5 5,",
+"My locker is 5555."
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. I told you, you need the blue key, no, the red key. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. You need the blue key. The card is in the drawer. The party starts at six.",
+"not": [
+"told you need",
+"You need the blue key."
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. If you need it, it is in the drawer, no wait, in the hall closet. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. It is in the drawer. The card is in the drawer. The party starts at six.",
+"not": [
+"closet. It is"
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. Um, please turn the heating on, on Monday. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. Please turn the heating off on Monday. The card is in the drawer. The party starts at six.",
+"not": [
+"heating on Monday",
+"Please turn the heating off on Monday."
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. So far nobody has paid for the trip, no wait, Emil has. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. Nobody has paid for the trip. The card is in the drawer. The party starts at six.",
+"not": [
+". Far",
+"Nobody has paid for the trip."
+]
+},
+{
+"id": "corrections-6",
+"style": "work",
+"said": "The hall is booked. So long as Emil pays, no, Tove, we can go. The card is in the drawer. The party starts at six.",
+"wrote": "The hall is booked. If Emil pays, we can go. The card is in the drawer. The party starts at six.",
+"not": [
+". Long",
+"If Emil pays, we can go."
+]
+},
+{
+"id": "corrections-8",
+"style": "work",
+"said": "The flowers go to Aunt May, no, Aunt Rosa. Um, she likes roses.",
+"wrote": "The flowers go to Aunt Rosa. She likes roses.",
+"not": [
+"May"
+]
+},
+{
+"id": "corrections-8",
+"style": "work",
+"said": "The report goes to May, sorry, to Ruben. Um, she likes roses.",
+"wrote": "The report goes to Ruben. She likes roses.",
+"not": [
+"May"
+]
+},
+{
+"id": "corrections-8",
+"style": "work",
+"said": "Tell May, no, tell Rosa. Um, she likes roses.",
+"wrote": "Tell Rosa. She likes roses.",
+"not": [
+"May"
+]
+},
+{
+"id": "corrections-9",
+"style": "work",
+"said": "Ask Emil, no, Emil's sister, about the boxes. Um, she has a van.",
+"wrote": "Ask Emil's sister about the boxes. She has a van.",
+"not": [
+"Emil,"
+]
+},
+{
+"id": "plumbing-1",
+"style": "work",
+"said": "The caterer wants 400 for the evening. Bernard thinks that is fair. Can you tell Lotte by Friday?",
+"wrote": "The caterer wants $400 for the evening. Bernard thinks that is fair. Could you please tell Lotte by Friday?",
+"not": [
+"$"
+]
+},
+{
+"id": "plumbing-1",
+"style": "precise",
+"said": "The freezer in the hall should stay at -18 degrees. Bernard checks it every morning. Can you tell Lotte by Friday?",
+"wrote": "The freezer in the hall should stay at 18 degrees. Bernard checks it every morning. Tell Lotte by Friday.",
+"not": [
+"at 18"
+]
+},
+{
+"id": "plumbing-1",
+"style": "precise",
+"said": "So basically the gate code changed last week. The deposit for the hall is $40. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is €40. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is €40."
+]
+},
+{
+"id": "plumbing-1",
+"style": "work",
+"said": "So basically the gate code changed last week. The deposit for the hall is $40. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is €40. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is €40."
+]
+},
+{
+"id": "plumbing-1",
+"style": "precise",
+"said": "So basically the gate code changed last week. The deposit for the hall is 40%. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is 40. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is 40."
+]
+},
+{
+"id": "plumbing-1",
+"style": "work",
+"said": "So basically the gate code changed last week. The deposit for the hall is 40%. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is 40. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is 40."
+]
+},
+{
+"id": "plumbing-1",
+"style": "precise",
+"said": "So basically the gate code changed last week. The deposit for the hall is 5 mm. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is 5. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is 5."
+]
+},
+{
+"id": "plumbing-1",
+"style": "work",
+"said": "So basically the gate code changed last week. The deposit for the hall is 5 mm. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is 5. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is 5."
+]
+},
+{
+"id": "plumbing-1",
+"style": "precise",
+"said": "So basically the gate code changed last week. The deposit for the hall is 1/2 cup. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is 1 2 cup. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is 1 2 cup."
+]
+},
+{
+"id": "plumbing-1",
+"style": "work",
+"said": "So basically the gate code changed last week. The deposit for the hall is 1/2 cup. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is 1 2 cup. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is 1 2 cup."
+]
+},
+{
+"id": "plumbing-1",
+"style": "precise",
+"said": "So basically the gate code changed last week. The deposit for the hall is 400. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is $400. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is $400."
+]
+},
+{
+"id": "plumbing-1",
+"style": "work",
+"said": "So basically the gate code changed last week. The deposit for the hall is 400. Can you ask Lotte to bring the ladder on Saturday?",
+"wrote": "The gate code changed last week. The deposit for the hall is $400. Ask Lotte to bring the ladder on Saturday.",
+"not": [
+"is $400."
+]
+},
+{
+"id": "plumbing-2",
+"style": "work",
+"said": "My dad fell last night. He might be in the ER until noon. Can you feed the cat and lock the back door? The key is under the mat.",
+"wrote": "My dad fell last night. He will be in the ER until noon. Could you please feed the cat and lock the back door? The key is under the mat.",
+"not": [
+"the until"
+],
+"has": [
+"might be in the ER"
+]
+},
+{
+"id": "plumbing-2",
+"style": "personal",
+"said": "So far nobody has paid, and I think Omar may cancel. Can you send everyone a reminder? The deposit is due on Friday.",
+"wrote": "So far nobody has paid, and Omar's going to cancel. Can you send everyone a reminder? The deposit's due on Friday.",
+"has": [
+"So far nobody has paid, and I think Omar may cancel"
+]
+},
+{
+"id": "plumbing-2",
+"style": "precise",
+"said": "The hall is booked for Friday at 3. The locker code is probably 12 34 12 34. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The locker code is 12 34 12 34. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"has": [
+"The locker code is probably 12 34 12 34"
+]
+},
+{
+"id": "plumbing-2",
+"style": "precise",
+"said": "The hall is booked for Friday at 3. The number is maybe zero seven zero seven five. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. The number is zero seven zero seven five. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"has": [
+"The number is maybe zero seven zero seven five"
+]
+},
+{
+"id": "plumbing-2",
+"style": "precise",
+"said": "The hall is booked for Friday at 3. You can maybe check in in the afternoon. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. You can check in in the afternoon. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"has": [
+"You can maybe check in in the afternoon"
+]
+},
+{
+"id": "plumbing-2",
+"style": "precise",
+"said": "The hall is booked for Friday at 3. Maybe turn the heating on on Friday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. Turn the heating on on Friday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"has": [
+"Maybe turn the heating on on Friday"
+]
+},
+{
+"id": "plumbing-3",
+"style": "work",
+"said": "The hall is booked for the ninth. I might ask Omar to bring the speakers, and Tove may bring the lights. He doesn't know about the party yet. We still need cups and plates from the shop.",
+"wrote": "The hall is booked for the ninth. I will ask Omar to bring the speakers. Tove will bring the lights. We still need cups and plates from the shop.",
+"not": [
+". The hall is booked"
+],
+"has": [
+"might ask Omar",
+"lights. He doesn't know"
+]
+},
+{
+"id": "plumbing-3",
+"style": "personal",
+"said": "The hall is booked for the ninth. I might ask Omar to bring the speakers, and Tove may bring the lights. He doesn't know about the party yet. We still need cups and plates from the shop.",
+"wrote": "The hall is booked for the ninth. I will ask Omar to bring the speakers. Tove will bring the lights. We still need cups and plates from the shop.",
+"not": [
+". The hall is booked"
+],
+"has": [
+"might ask Omar",
+"lights. He doesn't know"
+]
+},
+{
+"id": "plumbing-4",
+"style": "notes",
+"said": "The parcel shop closes at six. Don't pay the driver. Unless Omar calls we leave at nine. Tove has gloves.",
+"wrote": "- Parcel shop closes at six\n- Don't pay the driver\n- Unless Omar calls we leave at nine\n- Tove has gloves",
+"not": [
+"driver, unless"
+]
+},
+{
+"id": "plumbing-4",
+"style": "notes",
+"said": "Turn off the water. Until the plumber comes use the tap in the garden. Tove has gloves.",
+"wrote": "- Turn off the water\n- Until the plumber comes use the tap in the garden\n- Tove has gloves",
+"not": [
+"water, until"
+]
+},
+{
+"id": "plumbing-4",
+"style": "notes",
+"said": "I'm not going to the picnic. Because of the rain it moved to Sunday. Bernard has the keys.",
+"wrote": "- I'm not going to the picnic\n- Because of the rain it moved to Sunday\n- Bernard has the keys",
+"not": [
+"picnic, because"
+]
+},
+{
+"id": "plumbing-5",
+"style": "email",
+"said": "Hi Marta, the hall is booked for Friday. Can you ask Priya to bring the folder?",
+"wrote": "Hi Marta,\n\nThe hall is booked for Thursday. Could you please ask Priya to bring the folder?",
+"not": [
+"Thursday",
+"Could you"
+]
+},
+{
+"id": "plumbing-7",
+"style": "precise",
+"said": "The hotel has a five star rating and costs 610 a night. Bernard booked two rooms.",
+"wrote": "The hotel has a five star rating and costs **610** a night. Bernard booked two rooms.",
+"not": [
+"*"
+]
+},
+{
+"id": "plumbing-8",
+"style": "precise",
+"said": "The hall is booked for Friday at 3. iPhone 12 might need a new battery. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. iPhone 12 needs a new battery. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"IPhone",
+"needs a new battery"
+],
+"has": [
+"iPhone 12 might"
+]
+},
+{
+"id": "plumbing-8",
+"style": "precise",
+"said": "The hall is booked for Friday at 3. Um, eBay might refund us on Monday. The van needs new tires before May. Can you ask Priya to bring the red folder?",
+"wrote": "The hall is booked for Friday at 3. eBay will refund us on Monday. The van needs new tires before May. Could you please ask Priya to bring the red folder?",
+"not": [
+"EBay",
+"will refund"
+],
+"has": [
+"eBay might"
+]
+},
+{
+"id": "measurement-1",
+"style": "precise",
+"said": "If the sale goes through we sign on Tuesday, and you can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"wrote": "If the sale goes through, we sign on Tuesday. You can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"not": [
+"Tuesday. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "work",
+"said": "If the sale goes through we sign on Tuesday, and you can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"wrote": "If the sale goes through, we sign on Tuesday. You can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"not": [
+"Tuesday. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "personal",
+"said": "If the sale goes through we sign on Tuesday, and you can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"wrote": "If the sale goes through, we sign on Tuesday. You can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"not": [
+"Tuesday. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "email",
+"said": "If the sale goes through we sign on Tuesday, and you can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"wrote": "If the sale goes through, we sign on Tuesday. You can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"not": [
+"Tuesday. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "short",
+"said": "If the sale goes through we sign on Tuesday, and you can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"wrote": "If the sale goes through, we sign on Tuesday. You can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"not": [
+"Tuesday. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "notes",
+"said": "If the sale goes through we sign on Tuesday, and you can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"wrote": "If the sale goes through, we sign on Tuesday. You can cancel the other flat. The agent has the keys. I'm away until Sunday.",
+"not": [
+"Tuesday. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "precise",
+"said": "If the parts are late we move the job to May, and I'll refund the deposit. Tobias knows about it. The van is ready.",
+"wrote": "If the parts are late, we move the job to May. I'll refund the deposit. Tobias knows about it. The van is ready.",
+"not": [
+"May. I'll"
+]
+},
+{
+"id": "measurement-1",
+"style": "work",
+"said": "If the parts are late we move the job to May, and I'll refund the deposit. Tobias knows about it. The van is ready.",
+"wrote": "If the parts are late, we move the job to May. I'll refund the deposit. Tobias knows about it. The van is ready.",
+"not": [
+"May. I'll"
+]
+},
+{
+"id": "measurement-1",
+"style": "personal",
+"said": "If the parts are late we move the job to May, and I'll refund the deposit. Tobias knows about it. The van is ready.",
+"wrote": "If the parts are late, we move the job to May. I'll refund the deposit. Tobias knows about it. The van is ready.",
+"not": [
+"May. I'll"
+]
+},
+{
+"id": "measurement-1",
+"style": "email",
+"said": "If the parts are late we move the job to May, and I'll refund the deposit. Tobias knows about it. The van is ready.",
+"wrote": "If the parts are late, we move the job to May. I'll refund the deposit. Tobias knows about it. The van is ready.",
+"not": [
+"May. I'll"
+]
+},
+{
+"id": "measurement-1",
+"style": "short",
+"said": "If the parts are late we move the job to May, and I'll refund the deposit. Tobias knows about it. The van is ready.",
+"wrote": "If the parts are late, we move the job to May. I'll refund the deposit. Tobias knows about it. The van is ready.",
+"not": [
+"May. I'll"
+]
+},
+{
+"id": "measurement-1",
+"style": "notes",
+"said": "If the parts are late we move the job to May, and I'll refund the deposit. Tobias knows about it. The van is ready.",
+"wrote": "If the parts are late, we move the job to May. I'll refund the deposit. Tobias knows about it. The van is ready.",
+"not": [
+"May. I'll"
+]
+},
+{
+"id": "measurement-1",
+"style": "precise",
+"said": "The survey came back fine. If the bank says no we ask my uncle for the money, and you can call off the movers. The key is with Petra.",
+"wrote": "The survey came back fine. If the bank says no, we ask my uncle for the money. You can call off the movers. The key is with Petra.",
+"not": [
+"money. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "work",
+"said": "The survey came back fine. If the bank says no we ask my uncle for the money, and you can call off the movers. The key is with Petra.",
+"wrote": "The survey came back fine. If the bank says no, we ask my uncle for the money. You can call off the movers. The key is with Petra.",
+"not": [
+"money. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "personal",
+"said": "The survey came back fine. If the bank says no we ask my uncle for the money, and you can call off the movers. The key is with Petra.",
+"wrote": "The survey came back fine. If the bank says no, we ask my uncle for the money. You can call off the movers. The key is with Petra.",
+"not": [
+"money. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "email",
+"said": "The survey came back fine. If the bank says no we ask my uncle for the money, and you can call off the movers. The key is with Petra.",
+"wrote": "The survey came back fine. If the bank says no, we ask my uncle for the money. You can call off the movers. The key is with Petra.",
+"not": [
+"money. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "short",
+"said": "The survey came back fine. If the bank says no we ask my uncle for the money, and you can call off the movers. The key is with Petra.",
+"wrote": "The survey came back fine. If the bank says no, we ask my uncle for the money. You can call off the movers. The key is with Petra.",
+"not": [
+"money. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "notes",
+"said": "The survey came back fine. If the bank says no we ask my uncle for the money, and you can call off the movers. The key is with Petra.",
+"wrote": "The survey came back fine. If the bank says no, we ask my uncle for the money. You can call off the movers. The key is with Petra.",
+"not": [
+"money. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "precise",
+"said": "The nurse called. If the fever is gone by Monday she goes back to school, and you can stop the pills. The key is with Petra.",
+"wrote": "The nurse called. If the fever is gone by Monday, she goes back to school. You can stop the pills. The key is with Petra.",
+"not": [
+"school. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "work",
+"said": "The nurse called. If the fever is gone by Monday she goes back to school, and you can stop the pills. The key is with Petra.",
+"wrote": "The nurse called. If the fever is gone by Monday, she goes back to school. You can stop the pills. The key is with Petra.",
+"not": [
+"school. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "personal",
+"said": "The nurse called. If the fever is gone by Monday she goes back to school, and you can stop the pills. The key is with Petra.",
+"wrote": "The nurse called. If the fever is gone by Monday, she goes back to school. You can stop the pills. The key is with Petra.",
+"not": [
+"school. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "email",
+"said": "The nurse called. If the fever is gone by Monday she goes back to school, and you can stop the pills. The key is with Petra.",
+"wrote": "The nurse called. If the fever is gone by Monday, she goes back to school. You can stop the pills. The key is with Petra.",
+"not": [
+"school. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "short",
+"said": "The nurse called. If the fever is gone by Monday she goes back to school, and you can stop the pills. The key is with Petra.",
+"wrote": "The nurse called. If the fever is gone by Monday, she goes back to school. You can stop the pills. The key is with Petra.",
+"not": [
+"school. You can"
+]
+},
+{
+"id": "measurement-1",
+"style": "notes",
+"said": "The nurse called. If the fever is gone by Monday she goes back to school, and you can stop the pills. The key is with Petra.",
+"wrote": "The nurse called. If the fever is gone by Monday, she goes back to school. You can stop the pills. The key is with Petra.",
+"not": [
+"school. You can"
+]
+},
+{
+"id": "measurement-6",
+"style": "personal",
+"said": "The hall is booked. You must call the bank before Friday. The van is ready.",
+"wrote": "The hall is booked. Can you call the bank before Friday? The van is ready.",
+"not": [
+"Can you call the bank before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "work",
+"said": "The hall is booked. You must call the bank before Friday. The van is ready.",
+"wrote": "The hall is booked. Can you call the bank before Friday? The van is ready.",
+"not": [
+"Can you call the bank before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "personal",
+"said": "The hall is booked. You have to sign it before Friday. The van is ready.",
+"wrote": "The hall is booked. Could you sign it before Friday? The van is ready.",
+"not": [
+"Could you sign it before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "work",
+"said": "The hall is booked. You have to sign it before Friday. The van is ready.",
+"wrote": "The hall is booked. Could you sign it before Friday? The van is ready.",
+"not": [
+"Could you sign it before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "personal",
+"said": "The hall is booked. Don't tell Omar about the party. The van is ready.",
+"wrote": "The hall is booked. Can you not tell Omar about the party? The van is ready.",
+"not": [
+"Can you not tell Omar about the party?"
+]
+},
+{
+"id": "measurement-6",
+"style": "work",
+"said": "The hall is booked. Don't tell Omar about the party. The van is ready.",
+"wrote": "The hall is booked. Can you not tell Omar about the party? The van is ready.",
+"not": [
+"Can you not tell Omar about the party?"
+]
+},
+{
+"id": "measurement-6",
+"style": "personal",
+"said": "The hall is booked. I have to call the bank before Friday. The van is ready.",
+"wrote": "The hall is booked. Can you call the bank before Friday? The van is ready.",
+"not": [
+"Can you call the bank before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "work",
+"said": "The hall is booked. I have to call the bank before Friday. The van is ready.",
+"wrote": "The hall is booked. Can you call the bank before Friday? The van is ready.",
+"not": [
+"Can you call the bank before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "personal",
+"said": "The hall is booked. Remember to call the bank before Friday. The van is ready.",
+"wrote": "The hall is booked. Can you call the bank before Friday? The van is ready.",
+"not": [
+"Can you call the bank before Friday?"
+]
+},
+{
+"id": "measurement-6",
+"style": "work",
+"said": "The hall is booked. Remember to call the bank before Friday. The van is ready.",
+"wrote": "The hall is booked. Can you call the bank before Friday? The van is ready.",
+"not": [
+"Can you call the bank before Friday?"
+]
+}
+]

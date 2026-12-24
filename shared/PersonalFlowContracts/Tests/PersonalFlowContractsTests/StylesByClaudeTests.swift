@@ -58,6 +58,27 @@ struct StylesByClaudeTests {
         return (result, transport, coordinator.notice(for: result))
     }
 
+    /// Every wrong text that a review of December 24, 2026 got out of the app, with the style it was asked for. What counts is what
+    /// the person gets, so this goes the whole way: layout, Claude's answer, the check, the sentence step and the snippets.
+    struct Delivered: Decodable { let id, style, said, wrote: String; let not, has: [String]? }
+    static let delivered: [String: [Delivered]] = {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
+        let rows = (try? JSONDecoder().decode([Delivered].self, from: Data(contentsOf: folder.appendingPathComponent("delivered.json")))) ?? []
+        return Dictionary(grouping: rows, by: \.id)
+    }()
+
+    @Test("What the person gets says what they said", arguments: Self.delivered.keys.sorted())
+    func whatIsDelivered(_ id: String) async throws {
+        for row in try #require(Self.delivered[id]) {
+            let result = try await write(row.style, .says(row.wrote, stop: "end_turn"), words: row.said).result
+            let place = "\(row.style), \(result.refusal?.rawValue ?? "\(result.keptSentences) kept"): \(row.said) => \(row.wrote) ==> \(result.text)"
+            for wrong in row.not ?? [] { #expect(!result.text.contains(wrong), "has “\(wrong)”, \(place)") }
+            for said in row.has ?? [] { #expect(result.text.contains(said), "lacks “\(said)”, \(place)") }
+            // Nothing changes without a word about it.
+            if ![row.wrote, ToneProfile.bullets(row.wrote)].contains(result.text), !row.wrote.contains("*") { #expect(result.styleNotice != nil, "no notice, \(place)") }
+        }
+    }
+
     /// The services that were asked to write, in order.
     private func writers(_ sent: ScriptedTransport) -> [String] {
         sent.requests.filter { $0.url?.path.contains("transcriptions") == false && $0.url?.host()?.contains("deepgram") == false }.compactMap { $0.url?.host() }

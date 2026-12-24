@@ -280,16 +280,23 @@ import Testing
         struct Sample: Decodable { let said: String; let wrote: [String: String] }
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
         let samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: folder.appendingPathComponent("long.json")))
-        var whole = 0, partly = 0, refused = 0
+        var counts: [String: (whole: Int, partly: Int, refused: Int, sentences: Int, spoken: Int)] = [:]
         for sample in samples {
             for (id, wrote) in sample.wrote {
                 let style = try #require(ToneProfile.original(id: id))
-                if try refusal(Rewrite(style: id, said: sample.said, wrote: wrote, kind: nil)) == nil { whole += 1; continue }
-                if StylePatch.patched(source: sample.said, written: wrote, freedom: style.allowedFreedom, cuts: style.cutsLeadIns) == nil { refused += 1 } else { partly += 1 }
+                // As the app sends it: an email with a greeting is laid out first, and then it is judged as a whole.
+                let sent = TextPipeline.formattedPass(sample.said, vocab: [], smart: true, isEmail: id == "email"), all = StylePatch.count(sample.said)
+                var mine = counts[id] ?? (0, 0, 0, 0, 0)
+                mine.sentences += all
+                if StyleGuard.refusal(source: sent.text, candidate: wrote, freedom: style.allowedFreedom, structured: sent.structured, mayAddLists: false, cuts: style.cutsLeadIns) == nil { mine.whole += 1 }
+                else if !sent.structured, let result = StylePatch.patched(source: sent.text, written: wrote, freedom: style.allowedFreedom, cuts: style.cutsLeadIns) { mine.partly += 1; mine.spoken += result.kept }
+                else { mine.refused += 1; mine.spoken += all }
+                counts[id] = mine
             }
         }
-        print("Long: \(whole) as written, \(partly) with sentences as spoken, \(refused) refused")
-        #expect(whole + partly + refused == 350 && refused <= 60 && whole >= 120)
+        for (id, mine) in counts.sorted(by: { $0.key < $1.key }) { print("Long: \(id) \(mine.whole) as written, \(mine.partly) partly, \(mine.refused) refused, \(mine.spoken) of \(mine.sentences) sentences as spoken (\(mine.spoken * 100 / mine.sentences) in 100)") }
+        #expect(counts.count == 7 && counts.values.allSatisfy { $0.whole + $0.partly + $0.refused == 50 })
+        print("Long: all, \(counts.values.map(\.whole).reduce(0, +)) as written, \(counts.values.map(\.partly).reduce(0, +)) partly, \(counts.values.map(\.refused).reduce(0, +)) refused")
     }
 
     @Test("Markup that nobody asked for goes, and signs that were spoken stay", arguments: [

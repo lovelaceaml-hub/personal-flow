@@ -16,6 +16,8 @@ public struct DictationPipelineResult: Sendable, Equatable {
     /// How many sentences are the spoken ones, and what the service had written when anything of it was not used. For the style check.
     public let keptSentences: Int
     public let unpatched: String?
+    /// How many sentences were spoken.
+    public var spokenSentences: Int { StylePatch.count(rawText) }
 
     public init(item: HistoryItem, text: String, rawText: String, polished: Bool,
                 styleNotice: String? = nil, refusal: StyleRefusal? = nil, keptSentences: Int = 0, unpatched: String? = nil) {
@@ -32,9 +34,10 @@ public struct DictationPipelineResult: Sendable, Equatable {
     /// Words already in History.
     init(stored item: HistoryItem, styles: [ToneProfile]) {
         let refusal = item.polishSkippedReason.flatMap(StyleRefusal.init(code:))
+        let partly = StylePatch.Result.notice(code: item.polishSkippedReason)
         self.init(item: item, text: item.deliveredText, rawText: item.rawText,
-                  polished: item.polishModel != nil && item.polishSkippedReason == nil,
-                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup"), refusal: refusal)
+                  polished: item.polishModel != nil && (item.polishSkippedReason == nil || partly != nil),
+                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup") ?? partly, refusal: refusal)
     }
 }
 
@@ -456,7 +459,7 @@ public final class DictationCoordinator: Sendable {
             item.polishedText = written ?? text
             item.polishModel = model
             item.polishMS = durationMS
-            item.polishSkippedReason = skippedReason
+            item.polishSkippedReason = skippedReason ?? patch?.code
             item.semanticGuardTriggered = refusedByGuard
         }
     }

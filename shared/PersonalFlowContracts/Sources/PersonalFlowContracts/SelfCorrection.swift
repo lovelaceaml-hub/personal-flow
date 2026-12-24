@@ -61,9 +61,9 @@ enum SelfCorrection {
             text = text.replacingOccurrences(of: #"(?i)\b(the|a|an|my|our)\s+(\p{L}+),?\s+no,?\s+not\s+\1\s+\2,\s+(?=\1\s+\p{L})"#, with: "", options: .regularExpression)
         }
         // "Can you look at it before Thursday? Actually no, before Wednesday": the recognizer hears the pause as the end of a sentence.
-        // The same small word before both, and two correcting words, leave no doubt.
+        // The same small word before both, two correcting words, and nothing after the new value leave no doubt.
         if StyleGuard.isForRewrites {
-            text = text.replacingOccurrences(of: #"(?i)\b(before|by|on|at|until|after)\s+(\p{L}+|\d[\d:]*)[.?]\s+((?:actually|sorry|wait|oh),?\s+no|no,?\s+(?:sorry|wait|actually)),?\s+(?=\1\s+(?:\p{L}+|\d))"#, with: "$1 $2, no wait, ", options: .regularExpression)
+            text = text.replacingOccurrences(of: #"(?i)\b(before|by|on|at|until|after)\s+(\p{L}+|\d[\d:]*)[.?]\s+(?:(?:actually|sorry|wait),?\s+no|no,?\s+(?:sorry|wait|actually)),?\s+(?=\1\s+(?:\p{L}+|\d[\d:]*)[.!?]?(?:\s*$|(?<=[.!?])\s))"#, with: "$1 $2, no wait, ", options: .regularExpression)
         }
         var slips: [Slip] = [], open: [Open] = [], from = 0
         var words = words(text)
@@ -118,7 +118,7 @@ enum SelfCorrection {
         }
         for place in words.indices where words[place].text == "may" {
             let last = place > 0 ? words[place - 1].text : "", next = place + 1 < words.count ? words[place + 1].text : ""
-            words[place].isMay = words[place].isCapital && words[place].before != .stop || ["in", "by", "until", "till", "since", "next", "last", "early", "late", "of"].contains(last)
+            words[place].isMay = ["in", "by", "until", "till", "since", "next", "last", "early", "late", "of"].contains(last)
                 || words[place].isCapital && next.first?.isNumber == true
         }
         return words
@@ -256,7 +256,9 @@ enum SelfCorrection {
         let after = Array(words[cue.words.upperBound..<(words[(cue.words.upperBound + 1)...].firstIndex { $0.before == .stop } ?? words.count)])
         guard !own.isEmpty, !addsMore(after) else { return nil }
         // "Renew the passport, no wait, the passport's fine" takes back the errand and not the passport.
-        if after.prefix(3).contains(where: { word in word.text.hasSuffix("'s") && own.suffix(4).contains { $0.text + "'s" == word.text && !subjects.contains($0.text) } }) { return nil }
+        // "Emil, no, Emil's sister" is somebody else.
+        if let place = after.prefix(3).firstIndex(where: { word in word.text.hasSuffix("'s") && own.suffix(4).contains { $0.text + "'s" == word.text && !subjects.contains($0.text) } }),
+           place + 1 == after.count || ["fine", "ok", "okay", "good", "done", "gone", "ready", "there", "here", "not", "already", "still", "sorted", "valid", "all", "in", "on"].contains(after[place + 1].text) { return nil }
 
         /// Neighbours of one kind that make one value: "twelve hundred", "Dana Reyes".
         func run(_ words: [Word], around index: Int, _ kind: Kind) -> ClosedRange<Int> {
@@ -276,7 +278,9 @@ enum SelfCorrection {
 
         let opening = cue.isFirm || words[cue.words].contains { $0.text == "no" }
         // "It was Emil who painted the shed, no, it was Tove, so thank her": only the name is taken back.
-        if opening, let place = own.indices.last(where: { isCleft(own, $0) }), isCleft(after, 0) {
+        if opening, let place = own.indices.last(where: { isCleft(own, $0) }), isCleft(after, 0),
+           // "I don't think it was Emil" says something else about the new name.
+           own[..<place].allSatisfy({ ["um", "uh", "so", "and", "well", "oh", "okay", "ok"].contains($0.text) }) {
             func name(_ words: [Word], _ start: Int) -> ClosedRange<Int>? { start < words.count && kind(words[start]) == .name ? run(words, around: start, .name) : nil }
             let start = place + (own[place].text == "it's" ? 1 : 2), first = after[0].text == "it's" ? 1 : 2
             if let old = name(own, start), let new = name(after, first), old.upperBound + 1 < own.count, ["who", "that"].contains(own[old.upperBound + 1].text), old.lowerBound == start, new.lowerBound == first,
