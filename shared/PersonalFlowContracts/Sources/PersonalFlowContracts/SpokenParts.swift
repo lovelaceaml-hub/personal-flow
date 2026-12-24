@@ -7,9 +7,10 @@ extension TextPipeline {
     static func keepingSpokenParts(source: String, written: String) -> String? {
         let said = words(source), cleaned = words(written)
         let saidValues = values(source), cleanedValues = values(written)
-        let takenBack = hasCorrectionCue(source) ? Set(saidValues) : SpokenNumbers.takenBack(in: SpokenNumbers.normalize(source))
+        let normal = SpokenNumbers.normalize(source), reach = SpokenCorrection.reach(in: normal)
         let invented = Set(cleanedValues).subtracting(saidValues)
-        let lost = Set(locatedTokens(in: SpokenNumbers.normalize(source)).map(\.value)).subtracting(cleanedValues).subtracting(takenBack)
+        let lost = Set(locatedTokens(in: normal).filter { !reach.contains($0.location) }.map(\.value)).subtracting(cleanedValues)
+            .subtracting(SpokenNumbers.takenBack(in: normal))
         let isMoved = evaluateSemanticInvariant(rawDeterministic: source, polishedCandidate: written).reason == "reordered_numbers"
         let doubts = changedDoubts(source: source, written: written)
 
@@ -117,7 +118,7 @@ extension TextPipeline {
     private static func doubtCounts(_ text: String, isFirm: Bool = false) -> [String: Int] {
         // "No wait" and "no, sorry" correct something. They deny nothing.
         let text = text.lowercased().replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: #"\bno,?\s+(?:wait|sorry|actually|make|i mean)\b"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: SpokenCorrection.pattern + #"|\bno,?\s+(?:sorry|actually|make|i mean)\b"#, with: " ", options: .regularExpression)
         let ns = text as NSString
         var counts: [String: Int] = [:]
         for match in doubtWords.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
@@ -128,12 +129,18 @@ extension TextPipeline {
         return counts
     }
 
-    /// The words that say "no" or "maybe" which cleanup added, or of which it left none. Saying one fewer time what was said
-    /// twice is what cleanup is for.
+    /// "We can't, um, we can't" says it once.
+    private static func withoutRepeats(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?i)\b(\w+(?:['’]\w+)?(?:\s+\w+(?:['’]\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|i mean|you know)\b[\s,.…]*)*\1\b)+"#,
+                                  with: "$1", options: .regularExpression)
+    }
+
+    /// The words that say "no" or "maybe" which cleanup added, or lost. A repeat may go, and so may what a correction took back.
     static func changedDoubts(source: String, written: String) -> [String] {
-        let before = doubtCounts(source), firm = doubtCounts(source, isFirm: true), after = doubtCounts(written)
+        let before = doubtCounts(source), firm = doubtCounts(withoutRepeats(source), isFirm: true), after = doubtCounts(written)
+        let takenBack = doubtCounts(SpokenCorrection.reach(in: source).rangeView.map { (source as NSString).substring(with: NSRange($0)) }.joined(separator: "\n"))
         return Set(before.keys).union(after.keys).filter {
-            after[$0, default: 0] > before[$0, default: 0] || firm[$0] != nil && after[$0] == nil && !hasCorrectionCue(source)
+            after[$0, default: 0] > before[$0, default: 0] || firm[$0, default: 0] - after[$0, default: 0] > takenBack[$0, default: 0]
         }.sorted()
     }
 }

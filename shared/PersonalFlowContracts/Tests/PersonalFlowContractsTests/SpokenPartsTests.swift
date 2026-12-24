@@ -37,6 +37,11 @@ import Testing
         #expect(TextPipeline.changedDoubts(source: "No, we can go", written: "We can go.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "no that's fine", written: "No, that's fine.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "There is no water", written: "There is water.") == ["no"])
+        // One of two that say different things.
+        #expect(TextPipeline.changedDoubts(source: "Do not lock the gate. Ann does not have a key.", written: "Lock the gate. Ann does not have a key.") == ["not"])
+        // A correction takes back what is close to it.
+        #expect(TextPipeline.changedDoubts(source: "We can't go. No. Wait. We can go.", written: "We can go.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "Do not lock the gate. Feed the cat. Call Ann. Park here. No. Wait. Park there.", written: "Lock the gate. Feed the cat. Call Ann. Park there.") == ["not"])
     }
 
     @Test func nothingIsPutBackAcrossLinesOrInAnAddress() {

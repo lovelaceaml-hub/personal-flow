@@ -307,10 +307,17 @@ public enum TextPipeline {
         destination: FormattingDestination = .plain
     ) -> (text: String, structured: Bool) {
         let formatted = SmartFormatting.format(
-            applyVocabulary(text, entries: vocab),
+            applyVocabulary(withPlainTimes(text), entries: vocab),
             options: .init(infersStructure: smart, isEmail: smart && isEmail, destination: destination)
         )
         return (formatted, FormattedDocument(layout: formatted).hasLayout)
+    }
+
+    /// Deepgram writes "four thirty" as "04:30". A person writes "4:30", unless it is half past four in the morning of a day
+    /// that also has a 16:30. A time after a date or with seconds comes from a log and stays.
+    static func withPlainTimes(_ text: String) -> String {
+        guard text.range(of: #"(?<![\d:])(?:1[3-9]|2[0-3]):[0-5]\d(?!\d)"#, options: .regularExpression) == nil else { return text }
+        return text.replacingOccurrences(of: #"(?<![\w:/.,$+-])(?<!\d[-/]\d\d )0([1-9]:[0-5]\d)(?![\d:])"#, with: "$1", options: .regularExpression)
     }
 
     /// Detects a clean single-word substitution or 2-to-1 compound word merge after a user edits pasted text.
@@ -527,7 +534,8 @@ public enum TextPipeline {
         // How speech begins, and how one sentence runs on into the next.
         #"^(?:so|okay|ok|and|but|well|anyway|yeah)\b"#,
         #"\b(?:and|so)\s+(?:then|so|also)\b"#,
-        #"\b(no,?\s+wait|make\s+that|scratch\s+that|sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
+        #"\b(sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
+        SpokenCorrection.pattern,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
     /// Counting that was not formatted locally may still be a list the cleanup service can recognize.
@@ -697,18 +705,18 @@ public enum TextPipeline {
         let normalRaw = SpokenNumbers.normalize(rawText), normalOutput = SpokenNumbers.normalize(outputText)
         let raw = SpokenNumbers.withoutListMarkers(normalRaw, comparedTo: normalOutput)
         let output = SpokenNumbers.withoutListMarkers(normalOutput, comparedTo: normalRaw)
-        let hasSelfCorrection = hasCorrectionCue(rawDeterministic)
+        let hasSelfCorrection = SpokenCorrection.isIn(rawDeterministic), reach = SpokenCorrection.reach(in: raw)
         let takenBack = SpokenNumbers.takenBack(in: raw)
         // Digits and number words, in the order they appear, so "three" and "3" are the same value.
-        let rawTokens = locatedTokens(in: raw)
-        let rawValues = inOrder(rawTokens + SpokenNumbers.spelled(in: raw))
+        let rawTokens = locatedTokens(in: raw), rawNumbers = rawTokens + SpokenNumbers.spelled(in: raw)
+        let rawValues = inOrder(rawNumbers)
         let outputValues = inOrder(locatedTokens(in: output) + SpokenNumbers.spelled(in: output))
 
         // Every number the speaker gave in digits must survive.
         let said = Set(rawValues), written = Set(outputValues)
-        for (_, token) in rawTokens where !written.contains(token) {
+        for (location, token) in rawTokens where !written.contains(token) {
             // A correction may drop a number the speaker took back.
-            if hasSelfCorrection || takenBack.contains(token) { continue }
+            if reach.contains(location) || takenBack.contains(token) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
@@ -773,12 +781,6 @@ public enum TextPipeline {
     static func matchesListCue(_ text: String) -> Bool {
         text.range(of: #"(?i)\b(?:first|firstly|second|one|two|1|2|number|step|steps|list|bullets?|points?|items?|things|following|next|then|also|finally|lastly)\b|[:;\n]"#,
                    options: .regularExpression) != nil
-    }
-
-    /// "No wait", "make that" and similar: the speaker replaced something they had just said.
-    static func hasCorrectionCue(_ text: String) -> Bool {
-        let lower = text.lowercased()
-        return ["no wait", "no, wait", "make that", "scratch that", "never mind"].contains { lower.contains($0) }
     }
 
     /// Preset rewrites may reorganize text, but must retain supplied values and addresses.

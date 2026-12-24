@@ -28,6 +28,7 @@ enum SpokenNumbers {
         for (pattern, template) in [
             (#"(?i)(\d)[ \t]*([ap])\.?[ \t]?m\b\.?"#, "$1$2m"),
             (#"(?i)(\d):00([ap]m)\b"#, "$1$2"),
+            (#"(?<![\w:/.,-])0(\d:[0-5]\d)(?![\d:])"#, "$1"),
             (#"(\d)[ \t]*¢"#, "$1ct"),
             (#"(?<![\w.])\.(\d)"#, "0.$1"),
             (#"(?i)\b(?:minus|negative)[ \t]+(\$?\d)"#, "-$1"),
@@ -44,7 +45,7 @@ enum SpokenNumbers {
     /// for 2 days" takes back nothing.
     static func takenBack(in text: String) -> Set<String> {
         let number = #"(\$?)(\d[\d.,:/]*\d|\d)(%|[A-Za-z]{1,4}\b)?"#
-        let linking = "at|on|for|to|by|in|it|its|it's|is|was|make|that|the|around|about|i|i'm|im|mean|meant|say|like|um|uh|rather"
+        let linking = "at|on|for|to|by|in|it|its|it's|is|was|wait|make|that|the|around|about|i|i'm|im|mean|meant|say|like|um|uh|rather"
         let pattern = "(?i)" + number + #"(?=(?:\W+\w+){0,3}?\W+(?:sorry|i mean|actually|or rather|correction|no)\b(?:\W+(?:"#
             + linking + #")\b){0,4}?\W+"# + number + ")"
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
