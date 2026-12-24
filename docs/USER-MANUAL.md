@@ -99,7 +99,7 @@ The result counts the expected words that matched and the extra words. The time 
 
 ### Edit a message before sending
 
-Select the message and tap the wand beside the waveform. A menu opens. **Clean up**, its first line, fixes spacing, punctuation, repeated words and obvious typos on the phone. A whole message also gets the period it lacks at the end, unless it may be a question, a list, a code or a title. It works at the end of a draft and just after dictating too. Short edits apply at once, longer ones show a preview. Double-tap the wand to clean up straight away.
+Select the message and tap the wand beside the waveform. A menu opens. **Clean up**, its first line, fixes spacing, punctuation, repeated words and obvious typos on the phone. A whole message also gets the period it lacks at the end, unless it may be a question, a list or a code, and never in a field for a title. It works at the end of a draft and just after dictating too. Short edits apply at once, longer ones show a preview. Double-tap the wand to clean up straight away.
 
 **To rewrite,** tap the wand and a style under **By your writing service**. The others are under **More styles**. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Select a message longer than 160 characters first. Tapping a style sends the text to your writing service. Opening the menu sends nothing.
 

@@ -150,9 +150,11 @@ public enum LocalCleanup {
     /// Finds more than questions, on purpose.
     private static let question = {
         let asking = #"(?:can|could|would|will|do|does|did|is|are|am|was|were|has|have|had|should|shall|may|might|\w+n['’]t)"#
-        return #"\b(?:who|whose|whom|what|when|where|why|which|how|any\w*)\b"#
+        // The first line also finds what somebody may copy: "The password is sunflower".
+        return #"\b(?:password|passcode|code|pin|who|whose|whom|what|when|where|why|which|how|any\w*)\b"#
             + #"|(?:^|[,:;])\W*(?:(?:and|but|so|or|ok|okay|hey|hi|hello|well|also|please)\b\W*)*"# + asking + #"\b"#
             + #"|\b"# + asking + #"\s+(?:you|we|i|they|he|she|it|there)\b"#
+            + #"|^\W*(?:hey|hi|hello|good\s+\w+)\b.*\b"# + asking + #"\b"#
             + #"|\b(?:can|could|would|will|should|do|does|did)\s+(?:the|this|that|these|those|my|your|our)\b"#
     }()
 }

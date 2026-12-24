@@ -27,8 +27,8 @@ struct LocalCleanupTests {
         "The hall opens at nine, doesn't it", "Shopping for the party on Friday:\n- Two bags of apples and pears", "1. Call the hall about the keys",
         "Thank you for all of the help\nSam and the whole team", "The page is at https://example.com/a", "The hall opens at nine on Friday 🙂",
         "Hello Sam, what time does the hall open", "Sam, is the hall open on Friday", "Good morning, are the keys still in the hall",
-        "Any idea about the hall on Friday", "Hello Sam does the hall open on Friday",
-        "The wifi password is blue42chairs", "The code for the door is 4821", "The page is at trenitalia.it",
+        "Any idea about the hall on Friday", "Hello Sam does the hall open on Friday", "Hello Sam is the hall open on Friday", "Good morning are the keys still in the hall",
+        "The wifi password is blue42chairs", "The code for the door is 482", "The wifi password is sunflower", "We meet in room 4821", "The page is at trenitalia.it",
         "Thank you for the help.\n\nSam and the whole team", "Please bring the chairs to the",
         "The hall opens at nine on Friday!", "Morgen bringen wir die blauen Hefte und die Schlüssel mit",
     ])
