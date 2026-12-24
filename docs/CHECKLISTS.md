@@ -1,6 +1,6 @@
 # Personal Flow release checks
 
-Run [the verifier](../scripts/verify.sh) before every merge. It links the iPhone app and both extensions and reports unsigned Debug bundle sizes in KiB. Compare size readings from the same build configuration and Xcode version. Run the device checks for changes to capture, swipe input, text insertion, hotkeys, signing, or permissions.
+The pull request check runs [the verifier](../scripts/verify.sh) and must say **success**, not skipped, on the final commit before code is merged. [Where work runs](intelligence/GOVERNANCE.md#where-work-runs) says when to run it on the Mac. It links the iPhone app and both extensions and reports unsigned Debug bundle sizes in KiB. Compare size readings from the same build configuration and Xcode version. Run the device checks for changes to capture, swipe input, text insertion, hotkeys, signing, or permissions.
 
 For recording changes, run `bash scripts/verify.sh --simulator UDID` against a dedicated test simulator. It installs the Debug app, records an offline synthetic tone through WebKit, and checks WAV integrity, duration, and cancel/restart. The test hosts the real SwiftUI keyboard over a temporary UIKit text view. It checks consecutive swipes, delayed updates from the text field, cursor changes, corrections and manual choices. It feeds the captured WAV through the coordinator using a fixed local provider response, then checks insertion, Undo, cursor movement, manual review and Full Access revocation. With Full Access disabled, it opens emoji, checks that the search query stays in the keyboard, inserts and deletes a toned emoji, then swipes again. The verifier compares the embedded catalogs and notices with their source files. The companion recorder also checks stereo conversion, immediate buffer reuse and a sample format change. The normal app session stays closed.
 
@@ -16,7 +16,7 @@ For recording changes, run `bash scripts/verify.sh --simulator UDID` against a d
 
 ## Cloud release check
 
-The **Verify** workflow can run manually with the release option. It creates a dedicated simulator, checks the synthetic recording and builds unsigned Apple silicon and iPhone releases. The compatibility option uses the macOS 26 runner and its default Xcode when the Xcode 27 queue is unavailable. Pull request checks still use Xcode 27.
+The **Verify** workflow can run manually with the release option. It creates a dedicated simulator, checks the synthetic recording, compiles the iPhone release and packages an unsigned Apple silicon Mac build. The iPhone app is always built and signed on the Mac. A plain manual run skips the Mac when the same commit already passed. Choose **repeat** to run it anyway. The compatibility option uses the macOS 26 runner and its default Xcode when the Xcode 27 queue is unavailable. Pull request checks still use Xcode 27.
 
 For visual review, the `keyboard-previews` artifact contains letters in light and dark mode, numbers, symbols, typing settings, next-word predictions, emoji suggestions, the emoji grid and search results rendered in the simulator test host. Release binaries exclude these test actions.
 
@@ -93,7 +93,10 @@ For the hardware and host app checks, use disposable text.
 
 Personal Flow runs as two private, signed native installations. Simulator previews are screenshots in GitHub Actions. There is no hosted preview channel to promote.
 
-1. Match the release source to the successful run. Use the same signing identities, bundle IDs, and entitlements. Keep the previous signed versions for recovery.
-2. Stage the Mac app with `--build-only`, run its window check (`--check-hub`), and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately.
-3. Compare the new keyboard screenshots with the previous set. Retire only superseded `keyboard-previews` artifacts. Keep release packages, test logs and recovery bundles separate.
-4. Verify `main` matches the tested sources. Check for open pull requests and linked worktrees before removing branches. Preserve any unique history under a verified archive tag. Use the expected remote commit when deleting a branch.
+1. Match the release source to the successful run. Use the same signing identities, bundle IDs, and entitlements. The Mac script keeps four replaced versions in `~/.personal-flow/previous-apps`.
+2. Copy the database before installing on the Mac: `mkdir -p ~/.personal-flow/backups && sqlite3 ~/.personal-flow/personal-flow.db ".backup '$HOME/.personal-flow/backups/before-VERSION.db'"`. Check it with `pragma integrity_check`.
+3. Stage the Mac app with `--build-only`, which prints where the signed app is. Run its window check (`--check-hub`) from there, and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately. Then update the table in [HANDOFF.md](HANDOFF.md#installed).
+4. Compare the new keyboard screenshots with the previous set. Retire only superseded `keyboard-previews` artifacts. Keep release packages, test logs and recovery bundles separate.
+5. With VoiceOver on and the largest text size, open each screen that changed on both devices. Every control has a name and nothing is cut off. Record the result with the release.
+6. Remove finished worktrees with their build folders: `bash scripts/clean-worktree.sh PATH`.
+7. Verify `main` matches the tested sources. Check for open pull requests and linked worktrees before removing branches. Preserve any unique history under a verified archive tag. Use the expected remote commit when deleting a branch.

@@ -1,0 +1,594 @@
+# Governance findings
+
+Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page. What the words mean and how reviews run: [GOVERNANCE.md](GOVERNANCE.md).
+
+|  | Finding | Severity | Status | Due |
+| --- | --- | --- | --- | --- |
+| [G-1](#g-1) | Repository visibility changed twice in a day with no recorded decision | High | Verified | 2026-12-23 |
+| [G-2](#g-2) | Tests and examples must use made-up text only | High | In progress | 2026-12-26 |
+| [G-3](#g-3) | The history holds more than the project needs | High | Awaiting authorization | 2026-12-29 |
+| [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
+| [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
+| [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Identified | 2026-12-26 |
+| [G-18](#g-18) | Heavy builds ran on the Mac while GitHub ran the same check | High | Implemented | 2027-01-04 |
+| [G-27](#g-27) | No governance register, job list or measurements, and no word for made but not checked | High | Implemented | 2027-01-04 |
+| [G-17](#g-17) | The Mac check ran more than it needed to | Medium | Implemented | 2027-01-06 |
+| [G-33](#g-33) | No review runs by itself | Medium | In progress | 2026-12-28 |
+| [G-19](#g-19) | The encrypted sync file keeps every older version | High | Awaiting authorization | 2027-01-15 |
+| [G-31](#g-31) | Free signing needs the Mac every week | High | Awaiting authorization | 2027-01-15 |
+| [G-4](#g-4) | Six local commits hold a tool's cache that should not be in Git | Medium | Awaiting authorization | 2027-01-04 |
+| [G-5](#g-5) | .gitignore missed several private file types | Medium | Implemented | 2027-01-04 |
+| [G-6](#g-6) | Main has no protection, and GitHub's safety settings are partly off | Medium | Awaiting authorization | 2027-01-04 |
+| [G-9](#g-9) | The Mac versions kept for going back were in a folder macOS empties | Medium | Implemented | 2027-01-10 |
+| [G-10](#g-10) | Nothing removed build folders after the work | Medium | Implemented | 2027-01-04 |
+| [G-15](#g-15) | Copilot merges main into pull requests by itself | Medium | Awaiting authorization | 2027-01-04 |
+| [G-16](#g-16) | The Codex review ran out, and releases were merged without one | Medium | Awaiting authorization | 2027-01-04 |
+| [G-20](#g-20) | Backups in Drive keep dictated text longer than the app does | Medium | Awaiting authorization | 2027-01-15 |
+| [G-21](#g-21) | Database copies made before each install have no owner and no limit | Medium | Awaiting authorization | 2026-12-30 |
+| [G-22](#g-22) | A deleted note, snippet or word keeps its text in a hidden marker | Medium | Awaiting authorization | 2027-01-15 |
+| [G-23](#g-23) | The setup code stays on screen until it is closed | Medium | Planned | 2027-01-10 |
+| [G-24](#g-24) | One provider's keep-nothing setting was never confirmed | Medium | Awaiting authorization | 2027-01-04 |
+| [G-25](#g-25) | Test recordings from August are still on the Mac | Medium | Awaiting authorization | 2027-01-15 |
+| [G-28](#g-28) | Documents did not match what is installed | Medium | Implemented | 2027-01-10 |
+| [G-29](#g-29) | A session that starts from GitHub could not find the rules | Medium | Implemented | 2027-01-04 |
+| [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | Awaiting authorization | 2027-01-15 |
+| [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
+| [G-35](#g-35) | The app this one replaces is still installed | Medium | Awaiting authorization | 2027-01-10 |
+| [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
+| [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | Awaiting authorization | 2027-01-04 |
+| [G-14](#g-14) | A family relay still runs on the Mac although the cloud relay replaced it | Low | Awaiting authorization | 2027-01-04 |
+| [G-26](#g-26) | The renewal log grows without limit and has no times | Low | Identified | 2027-01-23 |
+| [G-30](#g-30) | The project directive exists twice, word for word | Low | Awaiting authorization | 2027-01-23 |
+| [G-36](#g-36) | Codex keeps its own notes on this project | Low | Planned | 2027-01-23 |
+| [G-37](#g-37) | Merged branches stay on GitHub, and an old draft conflicts | Low | Awaiting authorization | 2027-01-15 |
+| [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
+
+## G-1
+
+**Repository visibility changed twice in a day with no recorded decision**
+
+- Found: 2026-12-23. Where: GitHub: repository setting
+- Evidence: Public from about December 16, 2026, private from 3:21 PM to about 3:45 PM on December 23, public by decision since. Until then no commit, document or register entry said who decided
+- Severity High, priority 1. Status: **Verified**
+- Cause: The setting was changed without a record
+- Action: Record the decision (C-6)
+- Owner: Anthony. Due: 2026-12-23. Blocked by: None
+- Expected: One recorded choice. Measured: 0 changes without a record since
+- Check: The setting matches the recorded choice. Result: Read as public, with secret scanning and push protection on, on December 23, 2026 at about 4 PM
+- Next: None. Weekly reviews compare the setting with C-6. Last review: 2026-12-23
+
+## G-2
+
+**Tests and examples must use made-up text only**
+
+- Found: 2026-12-23. Where: shared tests, one shared source file and one Mac source file
+- Evidence: 8 files needed new text, found by a count-only search
+- Severity High, priority 1. Status: **In progress**
+- Cause: No rule asked for made-up text
+- Action: Use made-up names, employer, address and email everywhere
+- Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: The Mac source file is being edited on claude/app-records
+- Expected: No real detail in any current file. Measured: 7 of 8 files replaced in pull request 34
+- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: 108 tests in 8 suites passed on the Mac with the new text on December 23, 2026
+- Next: The app thread changes the last placeholder. Last review: 2026-12-23
+
+## G-3
+
+**The history holds more than the project needs**
+
+- Found: 2026-12-23. Where: Older versions of the repository
+- Evidence: Large build output and other files that were removed long ago are still in older versions. The detail is kept privately
+- Severity High, priority 1. Status: **Awaiting authorization**
+- Cause: The first ignore rules were too narrow
+- Action: Follow the prepared plan: move this repository aside as a private archive and publish a cleaned one in its place
+- Owner: Anthony. Due: 2026-12-29. Blocked by: Every branch, open pull request and linked checkout must be finished or remade first
+- Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 383 commits, 29 branches and 13 tags would change
+- Check: The scan finds nothing in any branch or tag, and old versions no longer open without a login. Result: Not checked yet
+- Choice: Publish a cleaned repository in place of this one and keep the old one as a private archive? Cost: No money. About half a day with no other work open. Copies others already made cannot be recalled. Recommended: Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged
+- Next: Anthony reads the plan and says yes or no. Nothing changes before that. Last review: 2026-12-23
+
+## G-8
+
+**Build files of finished work filled the Mac's disk**
+
+- Found: 2026-12-23. Where: /tmp/pf-swiftpm, temporary folders and finished worktrees
+- Evidence: 9 merged worktrees, their build folders, 5 folders with no checkout and 13 staged apps
+- Severity High, priority 1. Status: **Verified**
+- Cause: No step removed them
+- Action: Remove them after checking that each branch is merged and nothing is building
+- Owner: Coordinating session. Due: 2026-12-23. Blocked by: None
+- Expected: About 12 GiB back. Measured: Free disk 18 GiB before, 29 GiB after, 30 GiB at 3:41 PM
+- Check: The folders are gone and free space is higher. Result: Looked again at 3:41 and 3:45 PM on December 23, 2026: only main and active work have build folders, and no staged app is left
+- Next: None. G-10 stops it from coming back. Last review: 2026-12-23
+
+## G-12
+
+**The scheduled iPhone renewal failed four times in a row**
+
+- Found: 2026-12-23. Where: Mac job com.anthony.personal-flow-signer
+- Evidence: 4 errors in 20 runs from December 12 to 23: December 20, 21 (twice) and 22. About 21 hours were left at the last one (estimated). A release install by hand renewed the profile before it ended
+- Severity High, priority 1. Status: **Implemented**
+- Cause: Xcode did not return a longer profile, and the old script had no way to make it
+- Action: Renewal fixes merged in pull request 29
+- Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
+- Expected: The phone app never stops opening. Measured: Profile ends December 30, 2026 at 12:00 AM
+- Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: Not checked. No scheduled run has needed to renew since the fix
+- Next: Read the job's log and receipt after about 10:15 AM on December 27, the first scheduled run inside the last 72 hours. If it failed, run bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-23
+
+## G-13
+
+**The family app has no record here, and its renewal runs unmerged code**
+
+- Found: 2026-12-23. Where: codex/family-* branches, pull request 23 and Mac job app.personalflow.family.renew
+- Evidence: 7 branches, 11 to 20 commits ahead and 179 behind main. The job writes no log or heartbeat and lacks the December 23 renewal fixes. The profile ends December 28, 2026 at 4:05 PM
+- Severity High, priority 1. Status: **Identified**
+- Cause: The work was never merged
+- Action: Bring the renewal fixes over, add a log, then merge the family app or record why it stays apart. Write down what is kept about its user
+- Owner: Codex family thread, with Anthony. Due: 2026-12-26. Blocked by: The family phone must be near the Mac
+- Expected: The family phone keeps working and gets the lost-recording fixes. Measured: 1 of 3 Mac jobs has no log
+- Check: The receipt shows an expiry after December 28, and the branch is merged or has a written reason. Result: Read December 23, 2026
+- Next: Read the receipt after 8:25 PM on December 25, the first run inside the last 72 hours. Last review: 2026-12-23
+
+## G-18
+
+**Heavy builds ran on the Mac while GitHub ran the same check**
+
+- Found: 2026-12-23. Where: AGENTS.md and docs/CHECKLISTS.md
+- Evidence: About 137 heavy local commands and 28 full runs on December 23 (estimated). Load averages up to 611 on 10 cores
+- Severity High, priority 1. Status: **Implemented**
+- Cause: The rule asked for a full local run before every merge
+- Action: The pull request check is the full run. The Mac runs only the focused tests a change needs
+- Owner: Governance thread. Due: 2027-01-04. Blocked by: None
+- Expected: The Mac stays usable while work goes on. Measured: Load 611 at the first reading and 15 at 3:41 PM
+- Check: A week of sessions shows no full local run beside a green check. Result: Not checked over time
+- Next: Look at the Mac's load and the pull requests in the first weekly review. Last review: 2026-12-23
+
+## G-27
+
+**No governance register, job list or measurements, and no word for made but not checked**
+
+- Found: 2026-12-23. Where: docs/intelligence
+- Evidence: 55 entries with 14 status words, none of the nine. 0 had an owner, severity, date or next step
+- Severity High, priority 1. Status: **Implemented**
+- Cause: The register was made for product work on the same day the rules arrived
+- Action: Add governance findings with every required field, the nine words, the job list and the baseline
+- Owner: Governance thread. Due: 2027-01-04. Blocked by: None
+- Expected: Nothing found is lost, and made is never called verified. Measured: 23 older entries moved to the nine words, 0 lost
+- Check: The check refuses an entry without them, and a review can run from the page alone. Result: Not checked in use. The tests and the check pass
+- Next: The first weekly review uses it and says what was missing. Last review: 2026-12-23
+
+## G-17
+
+**The Mac check ran more than it needed to**
+
+- Found: 2026-12-23. Where: .github/workflows/verify.yml
+- Evidence: 359 cancelled and 244 failed of 1,898 rounded Mac minutes in December. 2 of 33 pull requests changed documents only. 31 commits were checked twice. A release run compiled the iPhone app three times and built a package nothing used
+- Severity Medium, priority 1. Status: **Implemented**
+- Cause: One job did everything, and nothing looked at what had changed
+- Action: Quick checks on Linux first. The Mac starts only for changes it can test, not for drafts, and once per commit. The unused package job is gone, and a release run compiles the iPhone app twice
+- Owner: Governance thread. Due: 2027-01-06. Blocked by: None
+- Expected: A document uses 0 Mac minutes, checks finish sooner, and wasted minutes halve. Mac minutes are free while the repository is public (C-6), so this saves time now and money if that changes. Measured: Before: 32 percent of Mac minutes in cancelled or failed jobs, 6.9 minutes for an average check
+- Check: Repeat the measurement in GOVERNANCE.md for December 24 to January 6. Result: Not checked over time. Tests cover the choice, and the pull request that made it shows the first run
+- Next: Compare after two weeks. Expect under 15 percent of minutes in cancelled or failed jobs. Last review: 2026-12-23
+
+## G-33
+
+**No review runs by itself**
+
+- Found: 2026-12-23. Where: Schedules
+- Evidence: 7 review dates and the monthly provider check depended on someone opening a session. No report page existed
+- Severity Medium, priority 1. Status: **In progress**
+- Cause: The due list only runs when asked
+- Action: Schedule the weekly, monthly and quarterly reviews in GOVERNANCE.md and keep one page a week
+- Owner: Coordinating session. Due: 2026-12-28. Blocked by: None
+- Expected: A due date is noticed without Anthony. Measured: 0 of 3 reviews scheduled
+- Check: The first weekly run reports, and its row in the job list has a date. Result: Not checked. The text is written, nothing is scheduled
+- Next: The coordinator creates the tasks from GOVERNANCE.md. Last review: 2026-12-23
+
+## G-19
+
+**The encrypted sync file keeps every older version**
+
+- Found: 2026-12-23. Where: GitHub Gist used for sync
+- Evidence: 251 versions since November 30, 240,717 bytes each at most
+- Severity High, priority 2. Status: **Awaiting authorization**
+- Cause: Each sync updates one file, and nothing ever replaces it
+- Action: Move both devices to a new file and key, delete the old file, then do it on a schedule
+- Owner: Anthony. Due: 2027-01-15. Blocked by: Both devices must be at hand
+- Expected: Deleted text is gone within a known time. Measured: 251 versions
+- Check: The new file has few versions and the old one is gone. Result: Counted December 23, 2026. No content was opened
+- Choice: Replace the sync file and its key now, and then once a month? Cost: No money. The old versions cannot be brought back. Recommended: Yes, with the fix for D-8, so versions also grow more slowly
+- Next: Anthony says yes, then it is built and reviewed as one change with W-5. Last review: 2026-12-23
+
+## G-31
+
+**Free signing needs the Mac every week**
+
+- Found: 2026-12-23. Where: Apple account
+- Evidence: Free profiles last 7 days. 139 of 200 dictations came from the iPhone keyboard
+- Severity High, priority 2. Status: **Awaiting authorization**
+- Cause: Apple's limit for free accounts
+- Action: Join the Apple Developer Program and publish through TestFlight, where a build lasts 90 days
+- Owner: Anthony. Due: 2027-01-15. Blocked by: A signing key in GitHub needs its own review, because the repository is public
+- Expected: The phones no longer depend on the Mac, and two jobs can go. Measured: 4 failed renewals in 11 days
+- Check: A TestFlight build runs on both phones and both renewal jobs are off. Result: Apple's pages read December 23, 2026
+- Choice: Pay for the Apple Developer Program? Cost: 99 USD a year. Recommended: Yes, if a second renewal failure happens or the December 27 run fails. Otherwise decide by January 15
+- Next: Anthony says yes or no. First check how a new team id affects saved keys on the phones. Last review: 2026-12-23
+
+## G-4
+
+**Six local commits hold a tool's cache that should not be in Git**
+
+- Found: 2026-12-23. Where: The main checkout's Git reflog on the Mac
+- Evidence: 6 of 18 unreachable commits. None is on a branch, a tag or GitHub (measured)
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: The cache folder was committed before .wrangler/ was ignored
+- Action: Expire those reflog entries and prune, when no session is working in the repository
+- Owner: Anthony. Due: 2027-01-04. Blocked by: Git removes 12 other unreachable commits at the same time
+- Expected: The cache cannot be pushed by mistake. Measured: 6 commits
+- Check: git log --reflog -- ':(glob)**/.wrangler/**' prints nothing. Result: GitHub did not know any of the six commits on December 23, 2026
+- Choice: Delete these six local commits for good? Cost: No money. The 18 unreachable commits cannot be brought back afterwards. Recommended: Yes, together with G-3
+- Next: Do it in the same quiet hour as G-3. Last review: 2026-12-23
+
+## G-5
+
+**.gitignore missed several private file types**
+
+- Found: 2026-12-23. Where: The repository's .gitignore
+- Evidence: At least 20 types were not ignored inside the allowed folders: database side files, local secrets, keys, certificates and some audio. 0 were tracked
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: Not established
+- Action: Add them
+- Owner: Governance thread. Due: 2027-01-04. Blocked by: None
+- Expected: None of these can be added by accident. Measured: 0 tracked files hidden by the new rules
+- Check: git check-ignore matches a sample of each type on main. Result: Six sample paths matched on the branch. Not yet read on main
+- Next: Repeat the check on main in the first weekly review. Last review: 2026-12-23
+
+## G-6
+
+**Main has no protection, and GitHub's safety settings are partly off**
+
+- Found: 2026-12-23. Where: GitHub: branch rules, secret scanning, Dependabot, installed apps
+- Evidence: No branch rule. One older pull request was merged on a failed check. Secret scanning and push protection are on. Installed apps cannot be listed with this sign-in
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: Not established
+- Action: Block force pushes and deletion on main, turn on the alerts, and review which apps can write
+- Owner: Anthony. Due: 2027-01-04. Blocked by: G-3 may replace the repository, and its settings with it
+- Expected: A bad push or an exposed key is stopped. Measured: 0 rules
+- Check: The repository's rules list shows one active rule, and the security settings read as chosen. Result: Settings read December 23, 2026
+- Choice: Add a rule to main and turn on Dependabot and extra secret alerts? Cost: No money while the repository is public. Recommended: Yes, as part of G-3. Do not require the Mac check, because documents skip it on purpose
+- Next: Anthony chooses. It is best done together with G-3. Last review: 2026-12-23
+
+## G-9
+
+**The Mac versions kept for going back were in a folder macOS empties**
+
+- Found: 2026-12-23. Where: scripts/build-macapp.sh
+- Evidence: 4 versions in temporary folders, 1 of them with a single copy
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: The script moved the old app into its temporary folder
+- Action: Keep each replaced app in ~/.personal-flow/previous-apps, newest four, and print the path
+- Owner: Governance thread. Due: 2027-01-10. Blocked by: None
+- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.2 to 2.5
+- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: Not checked with a real install. The four copies pass their signature check, and three tests cover the script
+- Next: Read the folder after the next Mac install. Last review: 2026-12-23
+
+## G-10
+
+**Nothing removed build folders after the work**
+
+- Found: 2026-12-23. Where: scripts
+- Evidence: Every Mac build left a staged app and every worktree left a build folder
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: Cleaning up was nobody's step
+- Action: The Mac script clears its stage folder, and scripts/clean-worktree.sh removes a worktree with its build folder
+- Owner: Governance thread. Due: 2027-01-04. Blocked by: None
+- Expected: Free space stays above 25 GiB without a clean-up day. Measured: Not measured yet
+- Check: The weekly list shows no build folder without a checkout. Result: Not checked in real use. Six tests cover the helper
+- Next: Use it on this worktree after the merge. Last review: 2026-12-23
+
+## G-15
+
+**Copilot merges main into pull requests by itself**
+
+- Found: 2026-12-23. Where: GitHub: Agent Merge
+- Evidence: 8 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: Not established
+- Action: Find the setting, then keep it with a rule or switch it off
+- Owner: Anthony. Due: 2027-01-04. Blocked by: None
+- Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD on December 23
+- Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026
+- Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. Each push it makes starts a new check. Recommended: Switch it off. Sessions already merge main
+- Next: Anthony looks at Copilot's settings on GitHub. Last review: 2026-12-23
+
+## G-16
+
+**The Codex review ran out, and releases were merged without one**
+
+- Found: 2026-12-23. Where: Pull requests 9, 32 and 33
+- Evidence: 3 of 33 pull requests got a usage-limit notice instead of a review
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: The review allowance was used up. By what is not established
+- Action: Read the diff with another reviewer when the bot is out, and say so in the pull request
+- Owner: Anthony. Due: 2027-01-04. Blocked by: None
+- Expected: No release without a second look. Measured: 30 of 33 pull requests merged
+- Check: Each merged pull request shows a finished review or names its reviewer. Result: Comments read December 23, 2026
+- Choice: Keep the Codex review bot, add credits, or switch it off? Cost: Credits cost extra (price not checked). The replacement review uses the Claude plan. Recommended: Keep it on without buying credits, and use a Claude review when it is out
+- Next: The rule is in AGENTS.md. Anthony decides on the bot. Last review: 2026-12-23
+
+## G-20
+
+**Backups in Drive keep dictated text longer than the app does**
+
+- Found: 2026-12-23. Where: Google Drive, made by the Mac backup job
+- Evidence: 22 private copies from October 2 to December 23. The app removes text after 30 days, the backup after about 8 weeks, and older copies are not removed at all
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: The backup rule was set without the app's 30-day rule in view
+- Action: Set one limit for this database and remove copies past it
+- Owner: Anthony. Due: 2027-01-15. Blocked by: The backup job belongs to another project
+- Expected: One honest promise about how long text is kept. Measured: Oldest copy 82 days
+- Check: Drive shows only copies inside the limit, and the manual states it. Result: File names and dates read December 23, 2026
+- Choice: Keep these backups for 14 days, or accept about 8 weeks and say so in the manual? Cost: No money. A shorter limit means fewer versions to go back to. Recommended: 14 daily copies and no weekly ones
+- Next: Anthony picks the limit. The backup project makes the change. Last review: 2026-12-23
+
+## G-21
+
+**Database copies made before each install have no owner and no limit**
+
+- Found: 2026-12-23. Where: ~/.personal-flow/backups
+- Evidence: 4 copies from December 23 and 1 from November 30, 5.4 MB. No script makes or removes them
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: Each session made one by hand
+- Action: Keep the last two, none older than 30 days, and write the step into the release checks
+- Owner: Anthony. Due: 2026-12-30. Blocked by: Drive must hold a good copy first
+- Expected: Deleted text does not live on in a forgotten copy. Measured: 5 copies
+- Check: The folder holds at most two copies, none older than 30 days. Result: Names and sizes only
+- Choice: Keep only the last two copies, on the Mac, for at most 30 days? Cost: No money. Removed copies cannot be brought back. Recommended: Yes
+- Next: Anthony says yes. The November 30 copy passes 30 days on December 30. Last review: 2026-12-23
+
+## G-22
+
+**A deleted note, snippet or word keeps its text in a hidden marker**
+
+- Found: 2026-12-23. Where: shared/PersonalFlowContracts FlowDatabase
+- Evidence: Deleting History blanks the text. Deleting the other five kinds does not, and their markers never expire. Today 1 deleted word is affected
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: Only History got the rule
+- Action: Blank the text on deletion and remove markers after 30 days
+- Owner: Anthony. Due: 2027-01-15. Blocked by: None
+- Expected: Delete means delete on both devices. Measured: 1 marker with text
+- Check: A test deletes a note, syncs and finds no text. Result: Counted December 23, 2026
+- Choice: Should deleting a note, snippet or word erase its text everywhere? Cost: No money. A deleted note could no longer be recovered. Recommended: Yes
+- Next: Anthony says yes, then it is built with a review. Last review: 2026-12-23
+
+## G-23
+
+**The setup code stays on screen until it is closed**
+
+- Found: 2026-12-23. Where: Mac Settings, setup code
+- Evidence: No time limit
+- Severity Medium, priority 2. Status: **Planned**
+- Cause: Not considered when it was built
+- Action: Close it after 60 seconds and hide it from screen capture where macOS allows
+- Owner: App thread. Due: 2027-01-10. Blocked by: Mac source is being edited on claude/app-records
+- Expected: The code is visible only while it is being scanned. Measured: Not measured yet
+- Check: Left open, it closes by itself. Result: Read in the source December 23, 2026
+- Next: Hand to the app thread after claude/app-records is merged. Last review: 2026-12-23
+
+## G-24
+
+**One provider's keep-nothing setting was never confirmed**
+
+- Found: 2026-12-23. Where: Groq console
+- Evidence: Groq cleaned 79 of 112 texts. Its setting is made in its console, not by the app
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: The setting is outside the app
+- Action: Open the console, turn on zero data retention and write down the date
+- Owner: Anthony. Due: 2027-01-04. Blocked by: None
+- Expected: No provider keeps dictated text longer than it must. Measured: 79 of 112
+- Check: This entry holds the date it was seen on. Result: Not checked. Nobody has opened the console
+- Choice: Is zero data retention on in the Groq console? Cost: 0 USD. Recommended: Turn it on
+- Next: Anthony looks once. Last review: 2026-12-23
+
+## G-25
+
+**Test recordings from August are still on the Mac**
+
+- Found: 2026-12-23. Where: bench and spikes folders, never committed from there
+- Evidence: 16 recordings and an 82 MB experiment folder, also in a weekly backup
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: Left from early tests
+- Action: Keep one set in Drive for comparing accuracy, or delete all
+- Owner: Anthony. Due: 2027-01-15. Blocked by: P-3 could use 8 of them
+- Expected: No private audio without a purpose and an end date. Measured: 17 audio files
+- Check: The folders are gone, or this entry names the one kept set. Result: Counted, not played
+- Choice: Delete the August recordings, or keep 8 of them for the on-device speech test? Cost: No money. Deleted recordings cannot be brought back. Recommended: Keep 8 until the P-3 test, then delete all
+- Next: Decide after the accuracy test in P-3 or now. Last review: 2026-12-23
+
+## G-28
+
+**Documents did not match what is installed**
+
+- Found: 2026-12-23. Where: docs/HANDOFF.md, register, manual and backlog
+- Evidence: Both installed versions, one decision, one risk and one list were out of date
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: Installing came after the merge, with no step to record it
+- Action: Correct them, and update the installed table with each release
+- Owner: Governance thread. Due: 2027-01-10. Blocked by: None
+- Expected: The first page someone opens is right. Measured: 8 corrections
+- Check: The table matches the app's version and the signing receipt. Result: Compared with the installed app and the receipt on December 23, 2026: Mac 2.6 build 19, iPhone 3.6 build 35. The new release step has not run yet
+- Next: After the next release, compare the table with both devices. Last review: 2026-12-23
+
+## G-29
+
+**A session that starts from GitHub could not find the rules**
+
+- Found: 2026-12-23. Where: AGENTS.md and README.md
+- Evidence: The only pointer was a path on the Mac
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: The rules live in another private repository
+- Action: Link the two texts and GOVERNANCE.md
+- Owner: Governance thread. Due: 2027-01-04. Blocked by: A cloud session needs access to projects-index
+- Expected: Every session starts from the same rules. Measured: Not measured yet
+- Check: A new cloud session names both texts and says whether it could open them. Result: Not checked in a cloud session
+- Next: Ask the first weekly review to report it. Last review: 2026-12-23
+
+## G-32
+
+**OpenAI's live transcription path stops working on February 26, 2027**
+
+- Found: 2026-12-23. Where: shared/PersonalFlowContracts OpenAIRealtimeStreamer
+- Evidence: 616 lines, used only without a Deepgram key. 0 uses since December 12
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: OpenAI retires the model
+- Action: Remove the path. Without a Deepgram key the saved recording is transcribed instead
+- Owner: Anthony. Due: 2027-01-15. Blocked by: None
+- Expected: 616 fewer lines and nothing to migrate. Measured: 0 uses since December 12
+- Check: A dictation without a Deepgram key still returns text. Result: OpenAI's page read December 23, 2026
+- Choice: Remove OpenAI live transcription instead of moving it to the new model? Cost: 0 USD. Moving it would cost about 2.8 times more a minute. Recommended: Remove it
+- Next: Anthony says yes, then one pull request. Last review: 2026-12-23
+
+## G-34
+
+**No recovery steps, and no restore was ever tried**
+
+- Found: 2026-12-23. Where: docs/RECOVERY.md
+- Evidence: No document said how to replace a Mac, a phone, a key or the database. A new Mac has no field for the existing sync key, so without the old keychain the synced copy cannot be read (read in the source, not tried)
+- Severity Medium, priority 2. Status: **In progress**
+- Cause: Backups were added as jobs, without a procedure
+- Action: Write the steps, then rehearse one restore on a copy and compare row counts
+- Owner: Coordinating session. Due: 2027-01-23. Blocked by: The rehearsal needs the Mac
+- Expected: A lost device costs an hour and no text. Measured: 0 restores tried
+- Check: This entry names a backup that opened with matching counts. Result: Not checked. A second reader compared the steps with the source and found a way to lose text, now avoided (D-18). Nobody has followed them
+- Next: Ask the backup project to rehearse the Personal Flow set. Last review: 2026-12-23
+
+## G-35
+
+**The app this one replaces is still installed**
+
+- Found: 2026-12-23. Where: Wispr Flow on the Mac
+- Evidence: Last used December 17. 1.4 GB. Whether it is still paid for is not known
+- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Cause: Not established
+- Action: Cancel and remove it, or record why it stays
+- Owner: Anthony. Due: 2027-01-10. Blocked by: None
+- Expected: One less fee, and one less place that keeps dictated text. Measured: 1,457,620 KB
+- Check: This entry holds the answer. Result: Size and date only. Its files were not opened
+- Choice: Is Wispr Flow still paid for or needed? Cost: Its fee, if any (not known). Recommended: Cancel and remove it after a week without needing it
+- Next: Anthony checks for a subscription. Last review: 2026-12-23
+
+## G-7
+
+**Signing and app identifiers are in the source**
+
+- Found: 2026-12-23. Where: ios/Config and shared source
+- Evidence: 1 team id, plus bundle and group names. None is a secret
+- Severity Low, priority 3. Status: **Identified**
+- Cause: Xcode needs them to sign
+- Action: Leave them. Moving them out would break fresh clones and the renewal jobs
+- Owner: Coordinating session. Due: 2027-01-23. Blocked by: G-3
+- Expected: No change needed. Measured: Not applicable
+- Check: Anthony has said whether the name in the bundle ids matters. Result: Read December 23, 2026
+- Next: Ask when G-3 is decided. Last review: 2026-12-23
+
+## G-11
+
+**About 8.8 GiB of older leftovers remain on the Mac**
+
+- Found: 2026-12-23. Where: Simulators, old build caches, Codex worktrees and one old experiment folder
+- Evidence: 4 simulators, an 817 MiB build cache last changed August 6, 2 old Xcode build folders, 1 merged Codex worktree, 5 empty folders
+- Severity Low, priority 3. Status: **Awaiting authorization**
+- Cause: Made by earlier work with no clean-up step
+- Action: Remove the caches and the merged worktree. Decide on the simulators one by one
+- Owner: Anthony. Due: 2027-01-04. Blocked by: None
+- Expected: Up to 8.8 GiB back. Measured: 9,211,812 KB (measured, one day)
+- Check: The folders are gone and the app still opens. Result: Sizes read December 23, 2026
+- Choice: Remove the old build cache, the merged Codex worktree and the unused simulators? Cost: No money. Caches and simulators can be made again. Recommended: Yes to the cache (0.8 GiB), the old Xcode build folders and the merged worktree. Keep PF-Duo-Split while Duo work continues
+- Next: Anthony says which. Last review: 2026-12-23
+
+## G-14
+
+**A family relay still runs on the Mac although the cloud relay replaced it**
+
+- Found: 2026-12-23. Where: Mac job app.personalflow.family.local
+- Evidence: Always on, 2.5 MB of memory, no network listener. The setup text calls it the older home mode
+- Severity Low, priority 3. Status: **Awaiting authorization**
+- Cause: Left on when the cloud relay arrived
+- Action: Switch the job off and keep the app
+- Owner: Anthony. Due: 2027-01-04. Blocked by: None
+- Expected: One less job on the Mac. Measured: 2.5 MB
+- Check: The job is not in the Mac's list and the family phone still dictates. Result: Seen running December 23, 2026
+- Choice: Does the family phone still use home mode, or can the relay be switched off? Cost: No money. It can be switched on again. Recommended: Switch it off
+- Next: Anthony says whether home mode is still used. Last review: 2026-12-23
+
+## G-26
+
+**The renewal log grows without limit and has no times**
+
+- Found: 2026-12-23. Where: Mac job log, written by a launcher outside this repository
+- Evidence: 846,325 bytes, 5,871 lines, 72 of them dated
+- Severity Low, priority 3. Status: **Identified**
+- Cause: The launcher only appends
+- Action: Date each run, keep out what is not needed, and trim it
+- Owner: Systems project, which owns the launcher. Due: 2027-01-23. Blocked by: None
+- Expected: A failed run can be dated from its own log. Measured: 846 KB
+- Check: Each run has a time and the file stays under 300 KB. Result: Counted December 23, 2026
+- Next: Hand over to the Systems project. Last review: 2026-12-23
+
+## G-30
+
+**The project directive exists twice, word for word**
+
+- Found: 2026-12-23. Where: docs/intelligence/DIRECTIVE.md and projects-index
+- Evidence: 0 different lines after the header
+- Severity Low, priority 3. Status: **Awaiting authorization**
+- Cause: It was given to two projects on one day
+- Action: Keep one and link to it
+- Owner: Anthony. Due: 2027-01-23. Blocked by: None
+- Expected: One text to change. Measured: About 3,950 words held twice
+- Check: Only one copy has section 25. Result: Compared December 23, 2026
+- Choice: Which copy of the directive stays? Cost: No money. Recommended: The projects-index copy, with a short link here
+- Next: Anthony chooses. Last review: 2026-12-23
+
+## G-36
+
+**Codex keeps its own notes on this project**
+
+- Found: 2026-12-23. Where: Codex memory on the Mac
+- Evidence: 95 of 1,349 files mention it. Nobody compared them with this register
+- Severity Low, priority 3. Status: **Planned**
+- Cause: Each assistant saves what it learns in its own place
+- Action: Read them once, correct whichever side is out of date and keep personal detail out
+- Owner: Coordinating session. Due: 2027-01-23. Blocked by: Needs the Mac
+- Expected: Both assistants work from the same facts. Measured: 95 files
+- Check: This entry holds the number of differences found and fixed. Result: Counted, not read
+- Next: Do it in the first monthly review, on the Mac. Last review: 2026-12-23
+
+## G-37
+
+**Merged branches stay on GitHub, and an old draft conflicts**
+
+- Found: 2026-12-23. Where: GitHub branches and pull request 20
+- Evidence: 18 of 28 branches belong to merged pull requests. The draft has conflicted since December 21
+- Severity Low, priority 3. Status: **Awaiting authorization**
+- Cause: Nothing deletes a branch after a merge
+- Action: Delete the merged branches, delete new ones on merge, and close or refresh the draft
+- Owner: Anthony. Due: 2027-01-15. Blocked by: Do it before G-3, so fewer branches need rewriting
+- Expected: Only live work is listed. Measured: 28 branches
+- Check: Only main and open work are listed. Result: Counted December 23, 2026
+- Choice: Delete the 18 merged branches and turn on automatic deletion? Cost: No money. GitHub can restore a branch from its pull request. Recommended: Yes
+- Next: Anthony says yes. Codex owns pull request 20. Last review: 2026-12-23
+
+## G-38
+
+**Changes rarely stated what they should achieve, and accessibility is not checked**
+
+- Found: 2026-12-23. Where: Register and docs/CHECKLISTS.md
+- Evidence: 4 of 55 entries said what would prove them wrong. The release checks had 0 accessibility lines
+- Severity Low, priority 3. Status: **Implemented**
+- Cause: Most entries were written after the work
+- Action: State the expectation on active work, and add one accessibility check to each release
+- Owner: Governance thread. Due: 2027-01-23. Blocked by: None
+- Expected: Results can be compared with what was hoped. Measured: 2 of 2 active initiatives now state one
+- Check: Each active initiative has an expectation, and the next release records the accessibility check. Result: Not checked at a release yet
+- Next: Look at both in the first monthly review. Last review: 2026-12-23

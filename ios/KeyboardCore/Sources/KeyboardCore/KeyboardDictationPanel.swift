@@ -1,4 +1,5 @@
 #if os(iOS)
+import PersonalFlowContracts
 import SwiftUI
 
 /// The recording and review surfaces occupy the same space as the typing keyboard.
@@ -14,10 +15,22 @@ struct KeyboardDictationPanel: View {
     var nextKeyboard: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.keyboardArrangement) private var arrangement
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        if arrangement == .standard { panel } else { openPanel }
+        Group {
+            if arrangement == .standard { panel } else { openPanel }
+        }
+        // The keyboard cannot grow with the text. Past this size the controls leave no room for the words.
+        .dynamicTypeSize(...largestText)
     }
+
+    /// The review scrolls, so it has no limit.
+    private var largestText: DynamicTypeSize {
+        if case .recording = content { return Self.largestRecordingText }
+        return .accessibility5
+    }
+    private static let largestRecordingText = DynamicTypeSize.accessibility1
 
     /// Cancel and the state are under the left hand, Done and the words under the right.
     private var openPanel: some View {
@@ -40,7 +53,7 @@ struct KeyboardDictationPanel: View {
                 }
                 switch content {
                 case .recording(_, _, _, let caption, let afterStop):
-                    recordingWords(caption, afterStop: afterStop)
+                    recordingWords(caption, afterStop: afterStop).layoutPriority(1)
                     Spacer(minLength: 0)
                 case .review(let text, _):
                     reviewText(text)
@@ -69,6 +82,7 @@ struct KeyboardDictationPanel: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
+                .padding(.bottom, nextKeyboard == nil ? 8 : 0)
             case .review(let text, let insertFailed):
                 VStack(alignment: .leading, spacing: 8) {
                     reviewTitle(insertFailed: insertFailed)
@@ -95,6 +109,7 @@ struct KeyboardDictationPanel: View {
         Button(action: cancel) {
             Label(cancelTitle, systemImage: "xmark")
                 .font(.subheadline.weight(.medium))
+                .lineLimit(1).minimumScaleFactor(0.5)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
         }
@@ -179,6 +194,7 @@ struct KeyboardDictationPanel: View {
         Button(action: confirm) {
             Label(title, systemImage: icon)
                 .font(.subheadline.weight(.semibold))
+                .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.horizontal, 13)
                 .frame(minHeight: 44)
                 .foregroundStyle(enabled ? Color.white : Color.secondary)
@@ -214,18 +230,21 @@ struct KeyboardDictationPanel: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
+    /// Four lines where the keyboard has room, two above a globe row. The room is taken before the first
+    /// word arrives, so nothing around it moves while speaking.
     private func recordingCaption(_ caption: String) -> some View {
-        if !caption.isEmpty {
-            Text(caption)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .lineLimit(4)
-                .truncationMode(.head)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-        }
+        LiveWords(caption, font: captionFont, maxLines: 4)
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+            .opacity(caption.isEmpty ? 0 : 1)
+            .accessibilityHidden(caption.isEmpty)
+    }
+
+    private var captionFont: UIFont {
+        let size = UIContentSizeCategory(min(typeSize, Self.largestRecordingText))
+        return .preferredFont(forTextStyle: .subheadline, compatibleWith: UITraitCollection(preferredContentSizeCategory: size))
     }
 }
 #endif

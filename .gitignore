@@ -23,16 +23,33 @@ data/
 *.db
 *.sqlite
 *.sqlite3
+# SQLite side files hold real rows too.
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-*
 recordings/
 benchmarks-local/
 # Keep local credentials and voice recordings out of Git.
 .env
 .env.*
+# Wrangler's local secrets.
+.dev.vars
+.dev.vars.*
 *.wav
 *.m4a
 *.caf
 *.aac
 *.mp3
+*.flac
+*.ogg
+*.opus
+*.webm
+*.aiff
+*.pcm
 *.log
 # Wrangler caches the account location and network here.
 .wrangler/
@@ -68,6 +85,14 @@ xcuserdata/
 *.p12
 *.cer
 *.ipa
+*.provisionprofile
+*.certSigningRequest
+*.p8
+*.pem
+*.key
+*.keychain
+*.keychain-db
+*.xcarchive/
 
 # OS noise.
 .DS_Store
