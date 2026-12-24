@@ -63,20 +63,12 @@ public struct StyleListView: View {
         List {
             if let error { Text(error).foregroundStyle(FlowTheme.failure) }
             Section {
-                ForEach(styles) { style in
-                    Button { editing = style } label: { row(style) }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(style.isShownInPickers ? "Hide from menus" : "Show in menus") { setHidden(style, style.isShownInPickers) }
-                        }
-                }
-                .onMove { from, to in
-                    var ids = styles.map(\.id)
-                    ids.move(fromOffsets: from, toOffset: to)
-                    save { try database.reorderStyles(ids) }
-                }
+                rows(styles.filter(\.isForSpeaking))
             } footer: {
                 Text("Drag to change the order in menus.").font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("For selected or saved text") {
+                rows(styles.filter { !$0.isForSpeaking })
             }
             Toggle(isOn: Binding(get: { hearsStructurePrompt }, set: { on in save { try database.setHearsStructurePrompt(on) } })) {
                 Text("Listen for “structure prompt:”")
@@ -90,9 +82,27 @@ public struct StyleListView: View {
         .navigationTitle("Styles")
         .onAppear(perform: load)
         .sheet(item: $editing) { style in
-            StyleEditor(style: style, isNew: !styles.contains { $0.id == style.id }) { edited in
-                save { try edited.deletedAt == nil ? database.upsertTone(edited) : database.deleteStyle(edited) }
+            StyleEditor(style: style, isNew: !styles.contains { $0.id == style.id }) { edited, opened in
+                save { try edited.deletedAt == nil ? database.saveStyle(edited, openedAs: opened) : database.deleteStyle(edited) }
             }
+        }
+    }
+
+    private func rows(_ part: [ToneProfile]) -> some View {
+        ForEach(part) { style in
+            Button { editing = style } label: { row(style) }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    Button(style.isShownInPickers ? "Hide from menus" : "Show in menus") { setHidden(style, style.isShownInPickers) }
+                }
+        }
+        .onMove { from, to in
+            var ids = part.map(\.id)
+            ids.move(fromOffsets: from, toOffset: to)
+            // The other part keeps its order, after the styles for speaking.
+            let others = styles.map(\.id).filter { !ids.contains($0) }
+            let isSpeaking = part.first?.isForSpeaking ?? true
+            save { try database.reorderStyles(isSpeaking ? ids + others : others + ids) }
         }
     }
 
@@ -102,7 +112,6 @@ public struct StyleListView: View {
                 Text(style.name)
                 Text(style.summary?.isEmpty == false ? style.summary! : style.instructions)
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
-                if !style.isForSpeaking { Text("For selected or saved text").font(.footnote).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
             if !style.isShownInPickers { Text("Hidden").font(.footnote).foregroundStyle(.secondary) }
@@ -114,10 +123,7 @@ public struct StyleListView: View {
     }
 
     private func setHidden(_ style: ToneProfile, _ hidden: Bool) {
-        var copy = style
-        copy.isHidden = hidden
-        copy.updatedAt = Date()
-        save { try database.upsertTone(copy) }
+        save { try database.setStyleHidden(style.id, hidden) }
     }
 
     private func load() {
@@ -138,7 +144,9 @@ public struct StyleListView: View {
 /// One style: what it is for, how far it may go, and what it is told.
 public struct StyleEditor: View {
     let isNew: Bool
-    let save: (ToneProfile) -> Void
+    /// Gets the style as edited and as it was when the editor opened.
+    let save: (ToneProfile, ToneProfile) -> Void
+    @State private var opened: ToneProfile?
     @State private var style: ToneProfile
     @State private var summary: String
     @State private var before: String
@@ -149,7 +157,7 @@ public struct StyleEditor: View {
     @State private var confirmsDelete = false
     @Environment(\.dismiss) private var dismiss
 
-    public init(style: ToneProfile, isNew: Bool, save: @escaping (ToneProfile) -> Void) {
+    public init(style: ToneProfile, isNew: Bool, save: @escaping (ToneProfile, ToneProfile) -> Void) {
         self.isNew = isNew
         self.save = save
         _style = State(initialValue: style)
@@ -171,7 +179,7 @@ public struct StyleEditor: View {
             Form {
                 Section {
                     TextField("Name", text: $style.name)
-                    TextField("What it is for", text: $summary, axis: .vertical)
+                    long("What it is for", $summary)
                     Toggle("Show in menus", isOn: $shown)
                     if !isExact, style.id != ToneProfile.automaticID {
                         Toggle("Only for selected or saved text", isOn: $forSelections)
@@ -186,14 +194,16 @@ public struct StyleEditor: View {
                     } footer: {
                         Text(freedom.explanation + (forSelections ? " You see the result before it replaces anything."
                             : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Section("Instructions") {
-                        TextField("How it should sound", text: $style.instructions, axis: .vertical).lineLimit(3...12)
+                        long("How it should sound", $style.instructions, lines: 3...12)
                     }
                 }
                 Section("Example") {
-                    TextField("You say", text: $before, axis: .vertical)
-                    TextField("It writes", text: $after, axis: .vertical)
+                    long("You say", $before)
+                    long("It writes", $after)
                 }
                 if let original = ToneProfile.original(id: style.id) {
                     Button("Restore original") { restore(original) }
@@ -215,9 +225,22 @@ public struct StyleEditor: View {
                 }
             } message: { Text("Apps and defaults that use it go back to Automatic.") }
         }
+        .onAppear { if opened == nil { opened = result } }
         #if os(macOS)
         .frame(width: 480, height: 560)
         #endif
+    }
+
+    /// Text of more than a few words, under its label and from the leading edge.
+    private func long(_ label: String, _ text: Binding<String>, lines: ClosedRange<Int> = 1...6) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(label, text: text, prompt: Text(verbatim: ""), axis: .vertical)
+                .labelsHidden()
+                .lineLimit(lines)
+                .multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func restore(_ original: ToneProfile) {
@@ -232,6 +255,12 @@ public struct StyleEditor: View {
     }
 
     private func finish() {
+        save(result, opened ?? result)
+        dismiss()
+    }
+
+    private var result: ToneProfile {
+        var style = style
         // Empty text is saved as empty, because nil means "keep what was there".
         style.summary = summary
         style.exampleBefore = before
@@ -239,8 +268,6 @@ public struct StyleEditor: View {
         style.freedom = isExact ? .exact : freedom
         style.isHidden = !shown
         style.isForSelections = forSelections
-        style.updatedAt = Date()
-        save(style)
-        dismiss()
+        return style
     }
 }

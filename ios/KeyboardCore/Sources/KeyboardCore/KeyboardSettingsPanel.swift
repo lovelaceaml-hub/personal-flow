@@ -297,22 +297,14 @@ struct KeyboardSettingsPanel: View {
                 let _ = dictation.writingSettingsRevision
                 settingsToggle("Smart dictation formatting", isOn: Binding(
                     get: { dictation.writingProfile.smartFormatting },
-                    set: { value in
-                        var profile = dictation.writingProfile
-                        profile.smartFormatting = value
-                        dictation.setWritingProfile(profile)
-                    }
+                    set: { value in dictation.updateWritingProfile { $0.smartFormatting = value } }
                 ))
                 Text("Say “bullet point” or “new paragraph” to organize your dictation. The Exact words style keeps the original text.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
                 Divider()
                 settingsToggle("Listen for “structure prompt:”", isOn: Binding(
                     get: { dictation.writingProfile.structurePrompts },
-                    set: { value in
-                        var profile = dictation.writingProfile
-                        profile.structurePrompts = value
-                        dictation.setWritingProfile(profile)
-                    }
+                    set: { value in dictation.updateWritingProfile { $0.structurePrompts = value } }
                 ))
                 Text("Say it first to write one dictation as an AI prompt.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)

@@ -109,7 +109,7 @@ public final class FlowDatabase: @unchecked Sendable {
     // MARK: - Schema & Legacy Migration
 
     /// Every write inside `body` lands together or not at all, with one disk commit.
-    private func transaction<Value>(_ body: () throws -> Value) throws -> Value {
+    func transaction<Value>(_ body: () throws -> Value) throws -> Value {
         try lock.withLock {
             try exec("BEGIN IMMEDIATE TRANSACTION;")
             do {
@@ -257,11 +257,16 @@ public final class FlowDatabase: @unchecked Sendable {
                     throw error
                 }
             }
-            let styleColumns = Set(try queryRowsLocked("PRAGMA table_info(tone_profiles)").compactMap { $0[1] as? String })
-            for (column, type) in [("summary", "TEXT"), ("freedom", "TEXT"), ("example_before", "TEXT"),
-                                   ("example_after", "TEXT"), ("position", "REAL"), ("is_hidden", "INTEGER"), ("for_selections", "INTEGER")]
-            where !styleColumns.contains(column) {
-                try exec("ALTER TABLE tone_profiles ADD COLUMN \(column) \(type)")
+            // The app and its keyboard may both open right after an update, so only one of them adds these.
+            func missing() throws -> [(String, String)] {
+                let columns = Set(try queryRowsLocked("PRAGMA table_info(tone_profiles)").compactMap { $0[1] as? String })
+                return [("summary", "TEXT"), ("freedom", "TEXT"), ("example_before", "TEXT"), ("example_after", "TEXT"),
+                        ("position", "REAL"), ("is_hidden", "INTEGER"), ("for_selections", "INTEGER")].filter { !columns.contains($0.0) }
+            }
+            if try !missing().isEmpty {
+                try transaction {
+                    for (column, type) in try missing() { try exec("ALTER TABLE tone_profiles ADD COLUMN \(column) \(type)") }
+                }
             }
             try exec("CREATE INDEX IF NOT EXISTS idx_snippet_trigger_key ON snippet_items(trigger_key) WHERE deleted_at IS NULL")
         }
@@ -394,10 +399,14 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// What the first rewrite under an old choice should mention, once for each style.
     func takeRewriteNews(for style: ToneProfile) -> String? {
-        var waiting = (getSetting(Self.rewritesNews) ?? "").split(separator: ",").map(String.init)
-        guard let index = waiting.firstIndex(of: style.id) else { return nil }
-        waiting.remove(at: index)
-        try? setSettings([Self.rewritesNews: waiting.joined(separator: ",")])
+        func waiting() -> [String] { (getSetting(Self.rewritesNews) ?? "").split(separator: ",").map(String.init) }
+        guard waiting().contains(style.id) else { return nil }
+        let isFirst = try? transaction {
+            let before = waiting()
+            try saveSetting(before.filter { $0 != style.id }.joined(separator: ","), as: Self.rewritesNews)
+            return before.contains(style.id)
+        }
+        guard isFirst == true else { return nil }
         return "\(style.name) now rewrites. For light cleanup, choose Automatic."
     }
 
@@ -1084,7 +1093,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Inside a transaction, where `setSettings` cannot open its own.
-    private func saveSetting(_ value: String, as key: String) throws {
+    func saveSetting(_ value: String, as key: String) throws {
         try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [key, value])
     }
 
@@ -1124,10 +1133,10 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Deletes a style on this device, where the person was just told what happens to its defaults.
     public func deleteStyle(_ style: ToneProfile) throws {
-        var gone = style
-        gone.deletedAt = Date()
-        gone.updatedAt = Date()
         try transaction {
+            var gone = listTones().first { $0.id == style.id } ?? style
+            gone.deletedAt = Date()
+            gone.updatedAt = Date()
             try upsertTone(gone)
             try releaseDeletedStyles(announce: false)
         }

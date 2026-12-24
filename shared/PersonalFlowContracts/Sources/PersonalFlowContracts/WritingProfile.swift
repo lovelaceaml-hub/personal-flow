@@ -174,4 +174,13 @@ extension FlowDatabase {
         let value = try profile.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) } ?? ""
         try setSettings([writingProfileKey(bundleID): value])
     }
+
+    /// Changes one thing and keeps the rest as it is stored now, not as a screen last read it.
+    public func updateWritingProfile(_ change: (inout WritingProfile) -> Void) throws {
+        try transaction {
+            var profile = resolveWritingProfile(forBundleID: nil)
+            change(&profile)
+            try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: writingProfileKey(nil))
+        }
+    }
 }

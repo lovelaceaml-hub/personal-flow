@@ -55,7 +55,7 @@ enum StylePreview {
             try await save(pill(.toast(message: "Kept your words. Friendly changed a number.", actionTitle: nil, isError: true)),
                            "mac-pill-refused-\(look)", pillSize, dark, output)
             try await save(NavigationStack { StyleListView(database: db) }, "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
-            try await save(StyleEditor(style: styles.first { $0.id == "work" }!, isNew: false) { _ in },
+            try await save(StyleEditor(style: styles.first { $0.id == "work" }!, isNew: false) { _, _ in },
                            "mac-style-edit-\(look)", NSSize(width: 480, height: 560), dark, output)
         }
     }

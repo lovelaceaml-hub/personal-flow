@@ -345,10 +345,42 @@ extension FlowDatabase {
 
     /// Saves the order of the whole list. Only styles that moved are written, so others keep their time stamp.
     public func reorderStyles(_ ids: [String]) throws {
-        let styles = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for (index, id) in ids.enumerated() {
-            guard var style = styles[id], style.position != Double(index) else { continue }
-            style.position = Double(index)
+        try transaction {
+            let styles = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for (index, id) in ids.enumerated() {
+                guard var style = styles[id], style.position != Double(index) else { continue }
+                style.position = Double(index)
+                style.updatedAt = Date()
+                try upsertTone(style)
+            }
+        }
+    }
+
+    public func setStyleHidden(_ id: String, _ hidden: Bool) throws {
+        try transaction {
+            guard var style = listTones().first(where: { $0.id == id }), style.isShownInPickers == hidden else { return }
+            style.isHidden = hidden
+            style.updatedAt = Date()
+            try upsertTone(style)
+        }
+    }
+
+    /// Saves what was changed since the editor opened, on top of what is stored now. The order, or a line
+    /// changed on another device meanwhile, stays. A style deleted meanwhile comes back with the edit.
+    public func saveStyle(_ edited: ToneProfile, openedAs opened: ToneProfile) throws {
+        try transaction {
+            var style = listTones().first { $0.id == edited.id } ?? edited
+            func keep<Value: Equatable>(_ field: WritableKeyPath<ToneProfile, Value>) {
+                if edited[keyPath: field] != opened[keyPath: field] { style[keyPath: field] = edited[keyPath: field] }
+            }
+            keep(\.name)
+            keep(\.instructions)
+            keep(\.summary)
+            keep(\.freedom)
+            keep(\.exampleBefore)
+            keep(\.exampleAfter)
+            keep(\.isHidden)
+            keep(\.isForSelections)
             style.updatedAt = Date()
             try upsertTone(style)
         }
@@ -382,8 +414,6 @@ extension FlowDatabase {
     public var hearsStructurePrompt: Bool { resolveWritingProfile(forBundleID: nil).structurePrompts }
 
     public func setHearsStructurePrompt(_ on: Bool) throws {
-        var profile = resolveWritingProfile(forBundleID: nil)
-        profile.structurePrompts = on
-        try setWritingProfile(profile)
+        try updateWritingProfile { $0.structurePrompts = on }
     }
 }

@@ -434,7 +434,7 @@ struct CleanupStyleTests {
     }
 
     /// The files an update finds: the earlier table with its earlier text, and no sign that styles ever ran.
-    private func asBeforeStyles(_ bench: Bench, _ change: (FlowDatabase) throws -> Void = { _ in }) throws -> Bench {
+    private func asBeforeStyles(_ bench: Bench, reopening: Bool = true, _ change: (FlowDatabase) throws -> Void = { _ in }) throws -> Bench {
         try change(bench.db)
         var raw: OpaquePointer?
         #expect(sqlite3_open(bench.db.databaseURL.path, &raw) == SQLITE_OK)
@@ -456,7 +456,7 @@ struct CleanupStyleTests {
         DELETE FROM kv_settings WHERE key = 'styles_started';
         """
         #expect(sqlite3_exec(raw, sql, nil, nil, nil) == SQLITE_OK)
-        return try bench.reopened()
+        return reopening ? try bench.reopened() : bench
     }
 
     @Test("A style chosen before the update rewrites now, and says so once with the way back", arguments: [("personal", "Friendly"), ("work", "Professional"), ("email", "Email")])
@@ -713,6 +713,81 @@ struct CleanupStyleTests {
                 #expect(db.listTones(includeDeleted: true).filter { $0.name == "Pirate" }.count == 1)
             }
             #expect(a.listTones() == b.listTones())
+        }
+    }
+
+    @Test("The app and the keyboard save in turn, and neither undoes the other")
+    func twoPlacesSave() async throws {
+        try await withRoot { root in
+            let app = try FlowDatabase(rootDirectory: root), keyboard = try FlowDatabase(rootDirectory: root)
+            // Both screens are open and have read everything.
+            let opened = try #require(style("work", in: app))
+            let ids = app.listTones().map(\.id)
+
+            try keyboard.updateWritingProfile { $0.smartFormatting = false }
+            try app.setHearsStructurePrompt(true)
+            try keyboard.setDefaultStyle("short", for: .keyboard)
+            try app.setDefaultStyle("precise", for: .notes)
+            for db in [app, keyboard] {
+                let profile = db.resolveWritingProfile(forBundleID: nil)
+                #expect(!profile.smartFormatting && profile.structurePrompts)
+                #expect(db.defaultStyleID(for: .keyboard) == "short" && db.defaultStyleID(for: .notes) == "precise")
+            }
+
+            // Hidden, moved and given another line elsewhere while its editor was open here.
+            try keyboard.setStyleHidden("work", true)
+            try keyboard.reorderStyles(ids.reversed())
+            var elsewhere = opened
+            elsewhere.summary = "A line from elsewhere."
+            try keyboard.saveStyle(elsewhere, openedAs: opened)
+            var edited = opened
+            edited.name = "Business"
+            try app.saveStyle(edited, openedAs: opened)
+            let work = try #require(style("work", in: keyboard))
+            #expect(work.name == "Business" && work.summary == "A line from elsewhere.")
+            #expect(work.isHidden == true && work.instructions == opened.instructions)
+            #expect(app.listTones().map(\.id) == ids.reversed())
+
+            // Words typed in the editor are not lost when the style was deleted meanwhile.
+            let own = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", freedom: .reword)
+            try app.saveStyle(own, openedAs: own)
+            try keyboard.deleteStyle(own)
+            var later = own
+            later.instructions = "Plain, short words."
+            try app.saveStyle(later, openedAs: own)
+            #expect(style("mine", in: keyboard)?.instructions == "Plain, short words.")
+        }
+    }
+
+    @Test("A saved strength is converted once. A style chosen later stays, whatever the other place saves next")
+    func convertsOnce() async throws {
+        try await withRoot { root in
+            let app = try FlowDatabase(rootDirectory: root)
+            try save(WritingProfile(strength: .concise, smartFormatting: false), in: app)
+            try app.adoptOldWritingSettings(onPhone: true)
+            #expect(app.defaultStyleID(for: .keyboard) == "kept-auto-concise")
+            let keyboard = try FlowDatabase(rootDirectory: root)
+            try keyboard.setDefaultStyle("short", for: .keyboard)
+            try app.setHearsStructurePrompt(true)
+            try app.adoptOldWritingSettings(onPhone: true)
+            let reopened = try FlowDatabase(rootDirectory: root)
+            #expect(reopened.defaultStyleID(for: .keyboard) == "short")
+            let profile = reopened.resolveWritingProfile(forBundleID: nil)
+            #expect(profile.strength == .legacy && !profile.smartFormatting && profile.structurePrompts)
+        }
+    }
+
+    @Test("The app and the keyboard may both open right after the update")
+    func opensTogether() async throws {
+        for _ in 0..<5 {
+            try await withBench(fumbled, replies: []) { bench in
+                let old = try asBeforeStyles(bench, reopening: false)
+                let root = old.db.rootDirectory
+                try await withThrowingTaskGroup(of: Int.self) { group in
+                    for _ in 0..<3 { group.addTask { try FlowDatabase(rootDirectory: root).listTones().count } }
+                    for try await count in group { #expect(count == ToneProfile.builtInDefaults.count) }
+                }
+            }
         }
     }
 

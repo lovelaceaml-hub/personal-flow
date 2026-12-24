@@ -623,8 +623,8 @@ public final class KeyboardDictation {
 
     var writingProfile: WritingProfile { database?.resolveWritingProfile(forBundleID: nil) ?? .init() }
 
-    func setWritingProfile(_ profile: WritingProfile) {
-        try? database?.setWritingProfile(profile)
+    func updateWritingProfile(_ change: (inout WritingProfile) -> Void) {
+        try? database?.updateWritingProfile(change)
         writingSettingsRevision += 1
     }
 
