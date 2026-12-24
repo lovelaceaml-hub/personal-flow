@@ -1379,6 +1379,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if paused {
             transformShortcut.stop()
             cancelTransform()
+            voice.cancel()
             hubModel.transformShortcutStatus = "Paused"
         } else {
             updateTransformShortcutRegistration()

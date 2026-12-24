@@ -307,7 +307,7 @@ struct TriggerRulesTests {
         #expect(later.clickToDictate == nil && later.dictate == .rightCommand)
 
         for trigger in [ClickTrigger.mouse(4), chord(79), chord(2, [.control, .option, .command])] {
-            let saved = HotkeyBindings(clickToDictate: trigger)
+            let saved = HotkeyBindings(clickToDictate: trigger, controlMac: .mouse(4))
             #expect(try JSONDecoder().decode(HotkeyBindings.self, from: JSONEncoder().encode(saved)) == saved)
         }
     }

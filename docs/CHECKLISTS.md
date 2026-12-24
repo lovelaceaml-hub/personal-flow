@@ -53,6 +53,7 @@ By hand:
 - Try hold to dictate, hands-free, cancel, paste last and Backtrack. A password field gets no dictated text.
 - Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there. A switch before Backtrack pastes the last dictation, and a switch just after the Undo leaves the original words on the clipboard.
 - **Click to dictate**, with the middle button over a link and over a browser tab: click, speak, click. The text arrives once, and the link and the tab stay as they were. Hold and release, a double click, `Esc`, and **Option** with a click, which does open the link. Then the same with the shortcut from Logi Options+, and compare with **Test** in Settings.
+- **Control the Mac**, by a double click: “scroll down”, “open Notes”, “new tab”. “Click” with a button that sends something asks first, and does nothing after `Esc` or a click elsewhere. In a password field and in System Settings it refuses. Nothing of it is in Records.
 - Rewrite a selected sentence with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
 - Dictate with no text field open: the note is saved.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.

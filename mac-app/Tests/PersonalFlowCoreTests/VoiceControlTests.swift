@@ -39,7 +39,7 @@ struct VoiceCommandRulesTests {
 struct VoiceCommandPolicyTests {
     @Test("anything that sends, deletes, buys, closes or is unknown asks first")
     func asks() {
-        for name in ["Send", "Delete", "Buy Now", "Post", "Pay", "Submit", "OK", "Allow", "Reply All", "Next and send", "Frobnicate"] {
+        for name in ["Send", "Next", "Cancel", "Delete", "Buy Now", "Post", "Pay", "Submit", "OK", "Allow", "Reply All", "Next and send", "Frobnicate"] {
             #expect(VoiceCommandPolicy.risk(of: .click(name: name)) == .asks, "\(name)")
         }
         for command in [VoiceCommand.closeTab, .closeWindow, .quit, .press(KeyChord(keyCode: 36)), .press(KeyChord(keyCode: 51)),
@@ -115,9 +115,50 @@ struct ControlStateMachineTests {
         #expect(machine.handle(.heard(requestID: id, "Click Send"))
             == [.drop(requestID: id), .ask(requestID: id, .click(name: "Send"))])
         #expect(machine.handle(.heard(requestID: id, "yes")).isEmpty, "speech is no yes")
-        #expect(machine.handle(.approve(requestID: UUID())).isEmpty)
-        #expect(machine.handle(.approve(requestID: id)) == [.hidePill, .run(.click(name: "Send"))])
-        #expect(machine.handle(.approve(requestID: id)).isEmpty)
+        #expect(machine.handle(.approve(requestID: id, at: 9)).isEmpty, "the question is not on the screen yet")
+        _ = machine.handle(.questionShown(requestID: id, at: 10))
+        #expect(machine.handle(.approve(requestID: id, at: 10.3)).isEmpty, "too soon to have read it")
+        #expect(machine.handle(.approve(requestID: UUID(), at: 12)).isEmpty)
+        #expect(machine.handle(.approve(requestID: id, at: 12)) == [.hidePill, .run(.click(name: "Send"))])
+        #expect(machine.handle(.approve(requestID: id, at: 13)).isEmpty)
+    }
+
+    @Test("the start sound does not end it before a word was said")
+    func startSound() {
+        var machine = listening()
+        #expect(machine.handle(.level(0.4, at: 0.2)).isEmpty)
+        #expect(machine.handle(.level(0.01, at: 2)).isEmpty)
+        #expect(machine.handle(.level(0.4, at: 3)).isEmpty)
+        #expect(machine.handle(.level(0.01, at: 4.1)) == [.transcribe(requestID: id)])
+        // One quick word during the sound is not thrown away.
+        var quick = listening()
+        _ = quick.handle(.level(0.4, at: 0.2))
+        #expect(quick.handle(.level(0.01, at: 5)) == [.transcribe(requestID: id)])
+    }
+
+    @Test("a noisy room does not keep it open")
+    func noise() {
+        var machine = listening()
+        _ = machine.handle(.level(0.6, at: 1))
+        #expect(machine.handle(.level(0.1, at: 2.1)) == [.transcribe(requestID: id)])
+    }
+
+    @Test("the third click, a repeat and a held key do nothing, and the next click ends it")
+    func presses() {
+        var machine = listening()
+        #expect(machine.press(at: 0.3) == .ignored)
+        #expect(machine.press(at: 0.9) == .ignored, "still held")
+        machine.released()
+        #expect(machine.press(at: 2) == .endsListening)
+        _ = machine.handle(.stop(at: 2))
+        machine.released()
+        _ = machine.handle(.heard(requestID: id, "Quit"))
+        #expect(machine.press(at: 4) == .dismisses, "a click of the trigger is no yes")
+        _ = machine.handle(.cancel)
+        #expect(machine.press(at: 4.2) == .ignored, "nor the start of a dictation")
+        machine.released()
+        #expect(machine.press(at: 6) == .free)
+        #expect(machine.press(at: 6.2) == .free, "the double click that starts the next one is left alone")
     }
 
     @Test("Esc ends every step and nothing runs afterwards")
@@ -128,7 +169,7 @@ struct ControlStateMachineTests {
             if steps > 1 { _ = machine.handle(.heard(requestID: id, "Quit")) }
             #expect(machine.handle(.cancel) == [.drop(requestID: id), .hidePill])
             #expect(machine.handle(.heard(requestID: id, "Scroll down")).isEmpty)
-            #expect(machine.handle(.approve(requestID: id)).isEmpty)
+            #expect(machine.handle(.approve(requestID: id, at: 20)).isEmpty)
         }
     }
 

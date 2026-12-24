@@ -60,10 +60,11 @@ Choose other keys under **Settings → Dictation → Keys**. A mouse button or s
 | Dictate | Click once and speak. It records from the press on |
 | Finish and paste | Click again |
 | Talk only while you hold it | Hold it, and release to paste |
-| Cancel | `Esc`, or a double click. A double click does nothing else yet |
+| Cancel | `Esc` |
+| Control the Mac | Double click. [What you can say](#control-the-mac-by-voice) |
 | Make an ordinary middle click | Hold **Option** and click |
 
-While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS or another app already uses is refused with the reason.
+While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS uses, and what another app holds for itself alone, is refused with the reason. Shortcuts in the menus of other apps are not checked: this one then wins.
 
 **Test** in the same place shows what arrives, such as “Middle button, click” or “⌃⌥⌘D, held 0.8 s”. Nothing is recorded meanwhile, and it only shows the triggers you assigned.
 
@@ -79,6 +80,26 @@ While it is on, the click does not reach the app under the pointer, so it closes
 2. Choose **Keyboard shortcut** and press ⌃⌥⌘D.
 3. In Personal Flow, open **Click to dictate → Other Button or Shortcut…** and press the key on the keyboard. The field takes what really arrives. If it says that apps use **D**, Options+ sent only the last key. Then choose a different shortcut there.
 4. Press **Test** and hold the key for a second. **Held** means that holding to talk works with it. If it always says **click**, Options+ sends a short press: click to start and click to stop still work.
+
+### Control the Mac by voice
+
+Double click the button or shortcut of **Click to dictate**, or give **Control the Mac** in the same place one of its own. The pill says **Control the Mac**. Say one command. It ends after a second of silence, or with the next click. `Esc` cancels.
+
+| To do this | Say |
+| --- | --- |
+| Open or switch to an app | “Open Notes”, “Switch to Calendar” |
+| Press a button, link or menu item | “Click Reply”. Say its whole name as it is written |
+| Move around | “Scroll down”, “Page up”, “Go to the top”, “Go back”, “Go forward” |
+| Tabs | “New tab”, “Next tab”, “Previous tab”, “Close tab” |
+| Windows | “Left half”, “Right half”, “Maximize”, “Minimize”, “Full screen”, “Close window”, “Quit” |
+| Press a key | “Press Return”, “Press Command S” |
+| Sound | “Louder”, “Quieter”, “Mute”, “Play”, “Pause”, “Next song” |
+| Text | “Select all”, “Copy”, “Paste”, “Undo”, “Redo”, “Type see you at noon” |
+
+- **It asks first** before it closes or quits something, presses a key that can change something, or clicks a button. Only a few buttons that just look around, such as **Back** and **Search**, are clicked at once. Press Return or click **Do It**. After 12 seconds, or with `Esc`, nothing happens.
+- **It does nothing** when it does not know the command, when the button is not there or is there twice, or when another app came to the front. The pill says why.
+- **It keeps out** of password fields, password managers, System Settings and permission windows. “Type” needs a text field.
+- **What is sent:** the sound of the command goes to your speech service, like a dictation. The names on your screen stay on the Mac. The recording is deleted right away, and commands are not in Records.
 
 **Quick Note:** choose it in the menu bar or on Home. It records hands-free at once. Click the green checkmark to save the note, or press `Esc` to cancel. **Retry** in the alert keeps it a note. **Retry** in Records stores the text there and pastes nothing.
 
