@@ -92,13 +92,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             self?.coordinator.triggerBackgroundSync()
         }
 
-        if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            do {
-                if try OwnerQuickText.consumeIfRequested(in: db, directory: cache) {
-                    messages.showNotice("Quick Text is ready in Library.")
-                }
-            } catch { messages.showProblem("Check the Quick Text shortcut for conflicts in Library.") }
-        }
         // Nothing records yet, so a dictation that still says it does was cut off when the app closed.
         coordinator.rescueContinuousDictation(in: continuous, appStarted: true)
         coordinator.sweepIfDue()
