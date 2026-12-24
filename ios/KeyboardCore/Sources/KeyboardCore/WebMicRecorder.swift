@@ -73,6 +73,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var startedAt = Date()
     private var lastChunkAt: Date?
     private var lastSoundAt: Date?
+    private var firstChunkAt: Date?
     private var maxGapMS = 0
     private var chunkCount = 0
     private var chunkRMS: [Double] = []
@@ -94,6 +95,14 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// Real sound has arrived. A blocked microphone delivers only zeros.
     var hasSound: Bool { peak > 0 }
     var capturedSeconds: Double { Double(bytesWritten) / 32_000 }
+    /// How long the microphone has been in use, also when some of the sound did not arrive or could not be written.
+    var secondsInUse: Double { max(capturedSeconds, Date().timeIntervalSince(firstChunkAt ?? startedAt)) }
+    /// Sound that never arrived between the first and the last of it.
+    var missingSeconds: Double {
+        guard let firstChunkAt, let lastChunkAt else { return 0 }
+        return max(0, lastChunkAt.timeIntervalSince(firstChunkAt) - capturedSeconds)
+    }
+    var cannotGoOn: Bool { wasInterrupted || writeFailed }
     var secondsSinceAudio: Double { Date().timeIntervalSince(lastChunkAt ?? startedAt) }
     var secondsSinceSound: Double { Date().timeIntervalSince(lastSoundAt ?? startedAt) }
 
@@ -127,6 +136,15 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         view.addSubview(web)
         webView = web
         loadPage()
+    }
+
+    /// Removes the web view for good. Without this each one would stay in the keyboard that showed it last.
+    func detach() {
+        webView?.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView?.removeFromSuperview()
+        webView = nil
+        pageReady = false
+        pageLoading = false
     }
 
     private func loadPage() {
@@ -184,6 +202,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         startedAt = Date()
         lastChunkAt = nil
         lastSoundAt = nil
+        firstChunkAt = nil
         maxGapMS = 0
         chunkCount = 0
         chunkRMS = []
@@ -385,6 +404,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         let now = Date()
         if let last = lastChunkAt { maxGapMS = max(maxGapMS, Int(now.timeIntervalSince(last) * 1000)) }
         lastChunkAt = now
+        if firstChunkAt == nil { firstChunkAt = now }
         chunkCount += 1
         // Count bytes only after a successful write, so the header never claims unwritten audio.
         if let handle = fileHandle, !writeFailed {

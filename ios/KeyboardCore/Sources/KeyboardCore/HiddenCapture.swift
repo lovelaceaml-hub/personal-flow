@@ -17,12 +17,13 @@ final class HiddenCapture {
     private let coordinator: DictationCoordinator
     private let store: ContinuousDictationStore
     /// Signalled when iOS may stop this process.
-    private let timeEnds = DispatchSemaphore(value: 0)
+    private var timeEnds: DispatchSemaphore?
 
-    /// False when another dictation is live. The caller keeps the recording then.
-    static func adopt(_ recorder: WebMicRecorder, id: String, styleID: String?, coordinator: DictationCoordinator) -> Bool {
+    /// Takes over a recording its keyboard has registered. False when that is no longer the live one.
+    static func adopt(_ recorder: WebMicRecorder, id: String, coordinator: DictationCoordinator) -> Bool {
         let store = ContinuousDictationStore(database: coordinator.database)
-        guard live == nil, store.handOver(id, styleID: styleID, seconds: recorder.capturedSeconds) else { return false }
+        guard live == nil, (try? store.report(id, level: 0, seconds: recorder.capturedSeconds)) == .recording else { return false }
+        store.leave(id)
         let capture = HiddenCapture(recorder, id: id, coordinator: coordinator, store: store)
         live = capture
         Task { await capture.follow() }
@@ -40,53 +41,65 @@ final class HiddenCapture {
 
     private func follow() async {
         while true {
-            let seconds = recorder.capturedSeconds
-            do {
-                let phase = try store.report(id, level: recorder.inputLevel, seconds: seconds)
-                switch WebMicDecisions.hiddenStep(phase: phase, seconds: seconds, silent: recorder.secondsSinceAudio,
-                                                  soundless: recorder.secondsSinceSound, interrupted: recorder.wasInterrupted) {
-                case .goOn: break
-                case .finish: return close(await recorder.finish(), nil)
-                case .end(let ending): return close(recorder.finishNow(), ending)
-                case .cancel: return drop(recorder.finishNow())
-                case .letGo:
-                    _ = recorder.finishNow() // Keeps the file, which is in Records now.
-                    return letGo()
-                }
-            } catch {} // A busy file is over in a moment. Nothing is decided without it.
+            // A file that is busy or cannot be written must not keep the microphone on.
+            var phase: ContinuousDictation.Phase? = .recording
+            do { phase = try store.report(id, level: recorder.inputLevel, seconds: recorder.capturedSeconds) } catch {}
+            switch WebMicDecisions.hiddenStep(phase: phase, seconds: recorder.secondsInUse, silent: recorder.secondsSinceAudio,
+                                              soundless: recorder.secondsSinceSound, interrupted: recorder.cannotGoOn) {
+            case .goOn: break
+            case .finish: return close(await recorder.finish(), nil)
+            case .end(let ending): return close(recorder.finishNow(), ending)
+            case .cancel:
+                let summary = recorder.finishNow()
+                let styleID = store.current?.styleID
+                store.drop(id)
+                coordinator.dropContinuousDictation(id, seconds: summary?.seconds ?? 0, styleID: styleID)
+                return letGo()
+            case .letGo:
+                // Whoever took its place has saved it. This does nothing then.
+                if recorder.finishNow() != nil { _ = try? coordinator.keepContinuousDictation(id) }
+                return letGo()
+            }
             try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
     /// The audio goes to Records first, and only then do the keyboards hear about it.
     private func close(_ summary: WebMicRecorder.CaptureSummary?, _ ending: ContinuousDictation.Ending?) {
-        // Cancelled while the last sound was still being written.
-        if let current = store.current, current.id == id, current.phase == .cancelling { return drop(summary) }
         defer { letGo() }
-        guard let summary else { return store.end(id, .interrupted, saved: false) }
+        guard let summary else {
+            store.end(id, .interrupted, saved: false)
+            return
+        }
         guard WebMicDecisions.hasSpeech(seconds: summary.seconds, speechSeconds: summary.speechSeconds) else {
             try? FileManager.default.removeItem(at: summary.url)
-            return store.end(id, .noSpeech, saved: false, seconds: summary.seconds)
+            store.end(id, .noSpeech, saved: false, seconds: summary.seconds)
+            return
         }
-        let saved = (try? coordinator.keepContinuousDictation(id, styleID: store.current?.styleID)) ?? false
-        store.end(id, saved ? ending : .notSaved, saved: saved, complete: summary.complete && !summary.interrupted,
-                  seconds: summary.seconds)
-    }
-
-    private func drop(_ summary: WebMicRecorder.CaptureSummary?) {
-        coordinator.dropContinuousDictation(id, seconds: summary?.seconds ?? 0, styleID: store.current?.styleID)
-        store.drop(id)
-        letGo()
+        let styleID = store.current?.styleID
+        let saved = (try? coordinator.keepContinuousDictation(id, styleID: styleID)) ?? false
+        // With a hole in it, the words wait for a look.
+        let whole = summary.complete && !summary.interrupted && recorder.missingSeconds < 1
+        if store.end(id, saved ? ending : .notSaved, saved: saved, complete: whole, seconds: summary.seconds) {
+            coordinator.dropContinuousDictation(id, seconds: summary.seconds, styleID: styleID)
+        }
     }
 
     private func letGo() {
         Self.live = nil
-        timeEnds.signal()
+        timeEnds?.signal()
+        Task { [recorder] in
+            try? await Task.sleep(for: .seconds(1)) // The page may still be closing the microphone.
+            recorder.detach()
+        }
     }
 
-    /// Asks iOS not to stop this process at once. It decides how long that lasts.
-    private func askForTime() {
-        ProcessInfo.processInfo.performExpiringActivity(withReason: "Finish a dictation") { [timeEnds] expired in
+    /// Asks iOS not to stop this process at once, each time a keyboard hides. It decides how long that lasts.
+    func askForTime() {
+        timeEnds?.signal()
+        let timeEnds = DispatchSemaphore(value: 0)
+        self.timeEnds = timeEnds
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Finish a dictation") { expired in
             // iOS takes the end of this block as the end of the work, so it waits here, on a thread of its own.
             // Called a second time, the time is up. The file already holds everything up to then.
             if expired { timeEnds.signal() } else { timeEnds.wait() }

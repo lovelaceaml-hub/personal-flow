@@ -262,8 +262,11 @@ struct ContinuousDictationTests {
             let id = "in-place"
             let began = Date(timeIntervalSinceNow: -30)
             try testWAV(seconds: 7).write(to: app.coordinator.continuousRecording(id))
-            #expect(keyboard.store.handOver(id, styleID: "email", seconds: 2, now: began))
-            #expect(!keyboard.store.handOver("second", styleID: nil, seconds: 0))
+            #expect(keyboard.store.register(id, styleID: "email", now: began.addingTimeInterval(-2)))
+            #expect(!keyboard.store.register("second", styleID: nil))
+            #expect(try keyboard.store.request() == nil) // The Dictate control starts no second one either.
+            _ = try keyboard.store.report(id, level: 0.2, seconds: 2, now: began)
+            keyboard.store.leave(id, now: began)
             #expect(keyboard.store.current?.byKeyboard == true && keyboard.store.current?.styleID == "email")
 
             // The numbers for the phone test: 25 seconds away, and sound for 5 of them.
@@ -281,6 +284,38 @@ struct ContinuousDictationTests {
             let news = try #require(keyboard.store.takeNews())
             #expect(news.id == id && news.ending == .iPhoneStopped && news.isSaved)
             #expect(app.store.hiddenSound.last?.ending == .iPhoneStopped && app.store.hiddenSound.last?.sound == 0)
+        }
+    }
+
+    @Test("Cancelled in the last moment, before or after it was closed: nothing sends it")
+    func cancelledLate() throws {
+        for closedFirst in [false, true] {
+            try withTwoSides { app, keyboard in
+                let id = try start(app, keyboard)
+                #expect(keyboard.store.finish(id))
+                if !closedFirst { #expect(keyboard.store.cancel(id)) }
+                #expect(try app.coordinator.keepContinuousDictation(id))
+                #expect(app.store.end(id, nil, saved: true) == !closedFirst)
+                if closedFirst {
+                    #expect(!keyboard.store.cancel(id))
+                    #expect(keyboard.store.claim(id) != nil)
+                }
+                keyboard.coordinator.dropContinuousDictation(id, seconds: 4, styleID: nil)
+                #expect(keyboard.store.current == nil && keyboard.store.takeNews() == nil)
+                #expect(keyboard.database.historyItem(id: id)?.state == .cancelled)
+                #expect(app.coordinator.automaticRetryItems().isEmpty)
+            }
+        }
+    }
+
+    @Test("The app does not replace a keyboard's recording that began while it was getting ready")
+    func noOverwrite() throws {
+        try withTwoSides { app, keyboard in
+            _ = try keyboard.store.request()
+            let request = try #require(app.store.takeRequest())
+            #expect(keyboard.store.register("in-place", styleID: nil))
+            #expect(throws: ContinuousDictationStore.StoreError.self) { try app.store.begin(request) }
+            #expect(app.store.current?.id == "in-place")
         }
     }
 

@@ -110,7 +110,7 @@ public struct HiddenSound: Codable, Equatable, Sendable {
 /// The file the app and the keyboards share. Every change is one read and one write under a file lock, so
 /// two processes never act on the same recording. It holds no words.
 public struct ContinuousDictationStore: Sendable {
-    public enum StoreError: Error { case locked }
+    public enum StoreError: Error { case locked, busy }
 
     private let file: URL
     private let lockFile: URL
@@ -181,14 +181,12 @@ public struct ContinuousDictationStore: Sendable {
         try? data.write(to: hiddenFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    /// The keyboard hides, and its own recording goes on. False while another one is live.
-    public func handOver(_ id: String, styleID: String?, seconds: Double, now: Date = Date()) -> Bool {
+    /// A keyboard has started a recording of its own. False while another one is live.
+    public func register(_ id: String, styleID: String?, now: Date = Date()) -> Bool {
         (try? change { state in
             guard state?.isLive != true else { return false }
             var next = ContinuousDictation(id: id, phase: .recording, changedAt: now, seenAt: now, styleID: styleID)
             next.byKeyboard = true
-            next.seconds = seconds
-            next.away = .init(since: now, seconds: seconds)
             state = next
             return true
         }) ?? false
@@ -252,9 +250,10 @@ public struct ContinuousDictationStore: Sendable {
         })
     }
 
-    /// The microphone is on.
+    /// The microphone is on. Throws when a keyboard's own recording has become the live one meanwhile.
     public func begin(_ request: ContinuousDictation, now: Date = Date()) throws {
         try change { state in
+            guard state?.isLive != true else { throw StoreError.busy }
             var next = request
             next.phase = .recording
             next.changedAt = now
@@ -289,10 +288,17 @@ public struct ContinuousDictationStore: Sendable {
     }
 
     /// The microphone is off and the audio is as safe as it gets. `ending` nil means it was finished as asked.
+    /// True when it was cancelled in the last moment. Then nobody hears about it, and the caller must
+    /// `dropContinuousDictation`, so that nothing sends it.
+    @discardableResult
     public func end(_ id: String, _ ending: ContinuousDictation.Ending?, saved: Bool, complete: Bool = true,
-                    seconds: Double = 0, now: Date = Date()) {
-        _ = try? change { state in
-            guard var next = state, next.id == id, next.isLive else { return }
+                    seconds: Double = 0, now: Date = Date()) -> Bool {
+        (try? change { state in
+            guard var next = state, next.id == id, next.isLive else { return false }
+            if next.phase == .cancelling {
+                state = nil
+                return true
+            }
             // A call or the limit can come just after Finish was tapped. The words still go to who asked.
             let asked = next.phase == .finishing && (ending == nil || ending == .interrupted || ending == .limit)
             next.phase = asked && saved ? .ready : .ended
@@ -304,7 +310,8 @@ public struct ContinuousDictationStore: Sendable {
             next.isSaved = saved
             next.isComplete = complete
             state = next
-        }
+            return false
+        }) ?? false
     }
 
     /// Cancelled as asked, so there is nothing to tell.
@@ -357,6 +364,15 @@ extension DictationCoordinator {
 
     /// Cancelled by the person, so nothing may send it by itself. Longer ones wait in Records, as on the Mac.
     public func dropContinuousDictation(_ id: String, seconds: Double, styleID: String?) {
+        if var item = database.historyItem(id: id) {
+            guard item.state == .failedRetryable else { return }
+            let reason = FlowDatabase.StopReason.cancelled(onMac: false)
+            item.state = reason.state
+            item.errorCode = reason.code
+            item.errorMessage = reason.message
+            try? database.savePipelineHistory(item)
+            return
+        }
         let audio = continuousRecording(id)
         let kept = seconds < Self.keepOnCancel ? false
             : try? cancelKeepingRecording(requestID: id, audioURL: audio, source: .iPhoneKeyboard, styleID: styleID)
@@ -387,11 +403,14 @@ extension DictationCoordinator {
 /// How the Dictate control reaches the app. The control is compiled into the widget too, which cannot see the app's code.
 @MainActor
 public enum DictateControl {
-    public struct Refusal: LocalizedError {
-        public let errorDescription: String?
-        public init(_ reason: String) { errorDescription = reason }
+    /// The system shows this text beside the control.
+    public struct Refusal: LocalizedError, CustomLocalizedStringResourceConvertible {
+        private let reason: String
+        public var errorDescription: String? { reason }
+        public var localizedStringResource: LocalizedStringResource { "\(reason)" }
+        public init(_ reason: String) { self.reason = reason }
     }
 
     /// Starts a dictation in the background, or stops and saves the one that is running.
-    public static var press: (() async throws -> Void)?
+    public static var press: (@MainActor () async throws -> Void)?
 }

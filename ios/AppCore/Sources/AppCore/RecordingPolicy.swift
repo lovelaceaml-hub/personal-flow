@@ -111,7 +111,10 @@ enum RecordingPolicy {
             saved = (try? coordinator.keepContinuousDictation(id, styleID: styleID, code: code, message: message)) ?? false
             if !saved { ending = .notSaved }
         }
-        store.end(id, ending, saved: saved, complete: audio?.complete ?? false, seconds: seconds)
+        if store.end(id, ending, saved: saved, complete: audio?.complete ?? false, seconds: seconds) {
+            coordinator.dropContinuousDictation(id, seconds: seconds, styleID: styleID)
+            return false
+        }
         return saved
     }
 

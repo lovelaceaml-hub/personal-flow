@@ -189,6 +189,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         // Rows left unfinished by an earlier launch. The 15 minute grace protects a dictation the
         // keyboard may be running right now.
         if activity == .idle {
+            coordinator.rescueContinuousDictation(in: continuous)
             try? database.recoverInterruptedRecordings()
             coordinator.sweepIfDue()
         }

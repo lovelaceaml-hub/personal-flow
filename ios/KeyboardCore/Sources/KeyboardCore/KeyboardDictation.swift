@@ -109,6 +109,8 @@ public final class KeyboardDictation {
     private(set) var continuousID: String?
     /// Whether a keyboard records the one that is running, this one or another. The app's own may be longer.
     private var keyboardRecords = true
+    /// This keyboard's own recording, once the shared file names it.
+    private var registeredID: String?
     private var continuous: ContinuousDictationStore? { database.map(ContinuousDictationStore.init(database:)) }
     private var continuousWatch: Task<Void, Never>?
     private var requestExpiry: Task<Void, Never>?
@@ -326,6 +328,7 @@ public final class KeyboardDictation {
         guard phase == .recording else { return }
         if let continuousID {
             continuous?.leave(continuousID)
+            HiddenCapture.live?.askForTime()
             // It goes on without this keyboard. The next one shows it.
             stopShowingContinuous()
             return
@@ -337,8 +340,9 @@ public final class KeyboardDictation {
 
     /// Lets this keyboard's own recording outlive it. The live words end here, as they belong to this keyboard.
     private func handOver() -> Bool {
-        guard isContinuous, isMicrophoneReady, !recorder.wasInterrupted, let reqID = activeRequestID, let coordinator,
-              HiddenCapture.adopt(recorder, id: reqID, styleID: pickedStyleID, coordinator: coordinator) else { return false }
+        guard !recorder.cannotGoOn, let registeredID, let coordinator,
+              HiddenCapture.adopt(recorder, id: registeredID, coordinator: coordinator) else { return false }
+        self.registeredID = nil
         let next = WebMicRecorder()
         #if DEBUG
         next.syntheticToneHz = recorder.syntheticToneHz
@@ -626,7 +630,11 @@ public final class KeyboardDictation {
                     return
                 }
                 self.cancelDictation()
-                self.phase = .failed(goesOn ? .noSoundHere : DictationFailure(.microphone, error.localizedDescription))
+                var failure = DictationFailure(.microphone, error.localizedDescription)
+                if goesOn {
+                    if case WebMicRecorder.RecorderError.fileFailed = error {} else { failure = .noSoundHere }
+                }
+                self.phase = .failed(failure)
                 return
             }
 
@@ -639,6 +647,7 @@ public final class KeyboardDictation {
 
     private func trackCapture(reqID: String, startedAt: TimeInterval) {
         captureTask = Task { @MainActor [weak self] in
+            var reportedAt = 0.0
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
                 guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
@@ -656,12 +665,22 @@ public final class KeyboardDictation {
                 let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
                 if !self.isMicrophoneReady {
                     if self.recorder.hasSound {
+                        guard self.continuous?.register(reqID, styleID: self.pickedStyleID) == true else {
+                            self.cancelDictation() // The app has just started one, which is shown instead.
+                            self.updateContinuous()
+                            return
+                        }
+                        self.registeredID = reqID
                         self.isMicrophoneReady = true
                     } else if elapsed >= WebMicDecisions.soundWait {
                         self.cancelDictation()
                         self.phase = .failed(.noSoundHere)
                         return
                     }
+                }
+                if self.registeredID != nil, elapsed - reportedAt >= 0.5 {
+                    reportedAt = elapsed
+                    guard self.reportOwn(reqID) else { return }
                 }
                 self.showProgress(level: self.recorder.inputLevel, seconds: elapsed)
                 if DictationLimits.reachedCap(elapsed: elapsed) {
@@ -672,6 +691,29 @@ public final class KeyboardDictation {
         }
     }
 
+    /// Tells the shared file that this keyboard still records. False when it ended here: the Dictate control
+    /// asked for that, or this process was stopped for so long that somebody else saved it.
+    private func reportOwn(_ reqID: String) -> Bool {
+        guard let continuous else { return true }
+        let phase: ContinuousDictation.Phase?
+        do { phase = try continuous.report(reqID, level: recorder.inputLevel, seconds: recorder.capturedSeconds) } catch { return true }
+        switch phase {
+        case .recording:
+            return true
+        case nil:
+            registeredID = nil // What the file says about it is for the person to see.
+            if recorder.finishNow() != nil { _ = try? coordinator?.keepContinuousDictation(reqID) }
+            cancelDictation()
+            updateContinuous()
+        default:
+            let saved = saveUnfinishedCapture()
+            cancelDictation()
+            let ending = saved == nil ? ContinuousDictation.Ending.noSpeech : .stopped
+            self.phase = .failed(DictationFailure(.microphone, ending.message(saved: saved != nil), retryID: saved))
+        }
+        return false
+    }
+
     /// `context` is the text around the cursor now. A continuous dictation may have started in another app.
     func stopDictation(context finishContext: FieldContext? = nil) {
         if phase == .recording, let continuousID { return finishContinuous(continuousID, context: finishContext) }
@@ -680,6 +722,7 @@ public final class KeyboardDictation {
         captureTask = nil
         captionTask?.cancel()
         captionTask = nil
+        unregister()
 
         let streamer = activeStreamer
         let context = activeContext
@@ -795,10 +838,17 @@ public final class KeyboardDictation {
         phase = next
     }
 
+    /// This keyboard's own recording is over, or stays here to be sent.
+    private func unregister() {
+        if let registeredID { continuous?.drop(registeredID) }
+        registeredID = nil
+    }
+
     func cancelDictation() {
-        if let continuousID, let continuous, !continuous.cancel(continuousID) {
-            // It has just been closed. Taking it means no keyboard offers it again. It stays in Records.
-            _ = continuous.claim(continuousID)
+        unregister()
+        if let continuousID, let continuous, !continuous.cancel(continuousID), let taken = continuous.claim(continuousID) {
+            // It had just been closed and saved. Nothing may send it now.
+            coordinator?.dropContinuousDictation(taken.id, seconds: taken.seconds, styleID: taken.styleID)
         }
         continuousID = nil
         keyboardRecords = true
@@ -886,7 +936,7 @@ public final class KeyboardDictation {
     /// For this dictation. The default stays as it is.
     func pickStyle(_ id: String) {
         pickedStyleID = id
-        if let continuousID { continuous?.setStyle(id, for: continuousID) }
+        if let running = continuousID ?? registeredID { continuous?.setStyle(id, for: running) }
     }
 
     func markInserted(text: String, rawText: String, styleNotice: String? = nil) {

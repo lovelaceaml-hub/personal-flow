@@ -12,7 +12,7 @@ public enum KeyboardSelfTest {
     /// The app's side is played here with its own store, as the app is another process. No microphone is used.
     private static func continuousChecks(_ input: KeyboardDictation, target: Field, database: FlowDatabase,
                                          coordinator: DictationCoordinator,
-                                         waitFor: (() -> Bool) async -> Bool) async -> [String: Bool] {
+                                         waitFor: @MainActor (() -> Bool) async -> Bool) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let app = ContinuousDictationStore(database: database)
         let text = target.field.text ?? ""
@@ -87,7 +87,7 @@ public enum KeyboardSelfTest {
         target.moveCursor(by: target.field.text.count)
         input.startDictation()
         checks["inPlaceStarts"] = await waitFor { input.isMicrophoneReady || !input.phase.isBusy } && input.isMicrophoneReady
-            && input.continuousID == nil && app.current == nil
+            && input.continuousID == nil && app.current?.byKeyboard == true
         try? await Task.sleep(for: .milliseconds(700))
         input.keyboardDidHide()
         let handed = app.current
@@ -113,6 +113,7 @@ public enum KeyboardSelfTest {
 
         // Cancelled by the same keyboard after it was away: the microphone is let go and nothing is offered.
         input.startDictation()
+        checks["inPlaceCancel"] = false
         if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady {
             input.keyboardDidHide()
             input.refreshFromHost()
@@ -120,9 +121,22 @@ public enum KeyboardSelfTest {
             input.cancelDictation()
             checks["inPlaceCancel"] = await waitFor { HiddenCapture.live == nil } && back && app.current == nil && input.phase == .warmIdle
         }
+        // The Dictate control ends the keyboard's own recording, which is saved and offered.
+        input.startDictation()
+        checks["inPlaceControl"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(1_000))
+            let asked = app.finish(own)
+            checks["inPlaceControl"] = await waitFor {
+                if case .failed(let failure) = input.phase { failure.retryID == own } else { false }
+            } && asked && app.current == nil
+            input.clearFailure()
+        }
         // Only zeros from the microphone: the app is offered.
         input.testTone(0)
         input.startDictation()
+        // Up to 4 seconds each: the page loads and starts, and then 3 seconds of zeros.
+        _ = await waitFor { !input.phase.isBusy }
         checks["inPlaceNoSound"] = await waitFor { !input.phase.isBusy } && input.phase == .failed(.noSoundHere)
         input.testTone(440)
         input.clearFailure()
@@ -677,12 +691,12 @@ public enum KeyboardSelfTest {
         input.keyboardDidHide()
         checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
             && input.phase == .warmIdle && target.field.text == beforeHide
+        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered }.count == 2
         for (name, passed) in await continuousChecks(input, target: target, database: db, coordinator: coordinator,
                                                      waitFor: waitFor) { checks[name] = passed }
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
-        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered }.count == 2
         let before = target.field.text
         input.testAction = .openEmoji
         checks["emojiOpens"] = await waitFor { input.emojiPanelReady }

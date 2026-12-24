@@ -78,7 +78,7 @@ enum WebMicScripts {
     /// Simulator tests record a synthetic tone instead of the microphone. Not in release builds.
     #if DEBUG
     private static let testTone = """
-        if (synthHz) {
+        if (synthHz !== null) {
           s.sctx = new (window.AudioContext||window.webkitAudioContext)();
           const osc = s.sctx.createOscillator(); osc.frequency.value = synthHz;
           const g = s.sctx.createGain(); g.gain.value = 0.5;
