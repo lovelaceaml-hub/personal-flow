@@ -8,7 +8,7 @@ import WebKit
 ///
 /// Why: iOS refuses `AVAudioSession` in keyboard extensions ("Mic start failed", proven on
 /// device 2026-11-30), but WebKit's capture runs in its own process and was proven on the
-/// same iPhone to deliver live microphone audio to the keyboard (`WebMicProbe`, "WORKS").
+/// same iPhone to deliver live microphone audio to the keyboard.
 ///
 /// The page converts audio to 16 kHz mono PCM16 and posts 100 ms chunks as base64. They are
 /// written to a WAV (for the REST fallback and history) and handed to the live streamer.

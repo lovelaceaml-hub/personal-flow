@@ -63,7 +63,7 @@ public actor MeetingArchive {
     /// Explicit profile IDs can be used for additional local profiles.
     public static let defaultProfileID = UUID(uuidString: "AFD8B936-502C-4E50-AC29-9C5C0D4D6E80")!
 
-    public static func defaultDirectory() -> URL {
+    static func defaultDirectory() -> URL {
         #if os(macOS)
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("PersonalFlow", isDirectory: true)

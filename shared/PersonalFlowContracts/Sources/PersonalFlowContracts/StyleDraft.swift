@@ -1,5 +1,3 @@
-import Foundation
-
 /// A style while it is being edited, with the version the edit began from. The keyboard, the app and another
 /// device can all change the same style, so a save goes part by part and asks when both changed the same one.
 public struct StyleDraft: Equatable, Sendable {

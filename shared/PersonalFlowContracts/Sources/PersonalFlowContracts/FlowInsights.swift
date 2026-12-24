@@ -39,7 +39,7 @@ public struct FlowInsights: Sendable {
         return Double(processingMS) / Double(timedRequests) / 1000
     }
     /// Comparison with typing at the chosen rate, minus recorded speaking time.
-    public func estimatedMinutesSaved(typingWPM: Int) -> Double? {
+    func estimatedMinutesSaved(typingWPM: Int) -> Double? {
         guard typingWPM > 0, speechMS > 0, timedWords > 0 else { return nil }
         return max(0, Double(timedWords) / Double(typingWPM) - Double(speechMS) / 60_000)
     }

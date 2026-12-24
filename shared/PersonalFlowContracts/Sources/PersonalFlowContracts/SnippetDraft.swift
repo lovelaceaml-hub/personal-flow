@@ -1,5 +1,3 @@
-import Foundation
-
 /// A snippet while it is being edited, with the version the edit began from. A star tapped in the list, or an
 /// edit from another device, can change the saved one meanwhile.
 public struct SnippetDraft: Equatable, Sendable {

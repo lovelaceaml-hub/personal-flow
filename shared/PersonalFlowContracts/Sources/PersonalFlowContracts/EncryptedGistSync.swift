@@ -59,7 +59,7 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         return copy
     }
 
-    public func contentEquals(_ other: SyncSnapshot?) -> Bool {
+    func contentEquals(_ other: SyncSnapshot?) -> Bool {
         guard let other,
               let local = try? ContractCoding.encoder.encode(sortedContent()),
               let remote = try? ContractCoding.encoder.encode(other.sortedContent()) else { return false }
@@ -131,7 +131,7 @@ public final class EncryptedGistSync: Sendable {
         SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64EncodedString() }
     }
 
-    public static func encrypt(_ snapshot: SyncSnapshot, keyBase64: String) throws -> Data {
+    static func encrypt(_ snapshot: SyncSnapshot, keyBase64: String) throws -> Data {
         guard let keyData = Data(base64Encoded: keyBase64), keyData.count == 32 else {
             throw SyncError.invalidAESKey
         }
@@ -145,7 +145,7 @@ public final class EncryptedGistSync: Sendable {
         return try JSONEncoder().encode(envelope)
     }
 
-    public static func decrypt(_ data: Data, keyBase64: String) throws -> SyncSnapshot {
+    static func decrypt(_ data: Data, keyBase64: String) throws -> SyncSnapshot {
         guard let keyData = Data(base64Encoded: keyBase64), keyData.count == 32 else {
             throw SyncError.invalidAESKey
         }
@@ -226,7 +226,7 @@ public final class EncryptedGistSync: Sendable {
 
     // MARK: - Deterministic LWW + Tombstone Merge
 
-    public static func merge(local: SyncSnapshot, remote: SyncSnapshot?) -> SyncSnapshot {
+    static func merge(local: SyncSnapshot, remote: SyncSnapshot?) -> SyncSnapshot {
         guard let remote else { return local }
         return SyncSnapshot(
             schemaVersion: max(local.schemaVersion, remote.schemaVersion),

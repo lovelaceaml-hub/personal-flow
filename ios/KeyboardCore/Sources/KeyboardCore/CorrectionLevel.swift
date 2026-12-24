@@ -1,5 +1,3 @@
-import Foundation
-
 enum CorrectionLevel: String, CaseIterable, Sendable {
     case conservative, balanced, aggressive
 

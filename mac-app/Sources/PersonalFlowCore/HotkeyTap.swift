@@ -1,5 +1,3 @@
-import Foundation
-
 /// What to do about the system event tap, checked every couple of seconds. macOS can switch a tap
 /// off without telling the app, and turning Accessibility off and on leaves the old tap dead.
 public enum HotkeyTap {

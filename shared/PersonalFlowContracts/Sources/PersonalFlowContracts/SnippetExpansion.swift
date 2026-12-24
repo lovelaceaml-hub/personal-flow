@@ -20,7 +20,7 @@ public enum SnippetExpansion {
 
     /// Quick Text accepts simple tokens only. One-letter and multiword triggers remain
     /// available through the existing explicit prefix and spoken expansion paths.
-    public static func isQuickTextTrigger(_ trigger: String) -> Bool {
+    static func isQuickTextTrigger(_ trigger: String) -> Bool {
         let bytes = trigger.utf8
         return bytes.count >= 2 && bytes.allSatisfy {
             (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0)

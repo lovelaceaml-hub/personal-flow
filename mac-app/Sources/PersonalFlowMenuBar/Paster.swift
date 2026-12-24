@@ -9,12 +9,6 @@ import PersonalFlowCore
 @MainActor
 final class Paster {
 
-    /// Deliver text to whatever Anthony is typing into.
-    ///
-    /// Order matters:
-    /// 1. snapshot the FULL pasteboard (all items, all types),
-    /// 2. re-read secure input and the frontmost app RIGHT NOW,
-    /// 3. write our text, 4. synthesise Cmd+V, 5. restore only if nothing else wrote.
     /// The clipboard we still owe Anthony back, and the change count we left behind when we
     /// wrote our own text. Held between `deliver` and the delayed `restore`.
     private var pendingSaved: PasteboardSnapshot?
@@ -26,6 +20,12 @@ final class Paster {
     private var lastPaste: BacktrackTarget?
     private var lastPasteElement: AXUIElement?
 
+    /// Deliver text to whatever Anthony is typing into.
+    ///
+    /// Order matters:
+    /// 1. snapshot the FULL pasteboard (all items, all types),
+    /// 2. re-read secure input and the frontmost app RIGHT NOW,
+    /// 3. write our text, 4. synthesise Cmd+V, 5. restore only if nothing else wrote.
     @discardableResult
     func deliver(text: String, requestID: UUID, startedInBundleID: String?, waited: TimeInterval,
                  mayReadField: Bool) -> PasteDecision {
