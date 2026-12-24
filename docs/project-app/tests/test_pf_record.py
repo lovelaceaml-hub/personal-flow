@@ -189,7 +189,7 @@ class RecordTests(unittest.TestCase):
         first = head()
         pictures = {"items": [{"id": "a", "app": "mac", "state": "live", "commit": first, "files": ["ios/AppCore"]},
                               {"id": "b", "app": "mac", "state": "live"}]}
-        states = lambda live: [p["state"] for p in tool.judge_pictures(self.repo.path, pictures, {"liveCommit": live, "installed": []})["items"]]
+        states = lambda live: [p["state"] for p in tool.judge_pictures(self.repo.path, pictures, {"liveCommits": {"mac": live, "iphone": first}, "installed": []})["items"]]
         self.assertEqual(states(first), ["live", "preview"])
         self.assertEqual(states(None), ["preview", "preview"])
         self.repo.write("docs/other.md", "x")
@@ -198,6 +198,38 @@ class RecordTests(unittest.TestCase):
         self.repo.write("ios/AppCore/Sources/AppCore/PersonalFlowView.swift", HOME + "// changed")
         self.repo.commit()
         self.assertEqual(states(head()), ["preview", "preview"])
+
+    def test_each_app_is_compared_with_its_own_installed_commit(self):
+        script = lambda v, b: self.repo.write("scripts/build-macapp.sh", f"<key>CFBundleShortVersionString</key><string>{v}</string>\n<key>CFBundleVersion</key><string>{b}</string>\n")
+        head = lambda: tool.git(self.repo.path, "rev-parse", "HEAD").strip()
+        script("2.7", 20)
+        self.repo.commit()
+        old = head()
+        script("2.8", 21)
+        self.repo.write("mac-app/Hub.swift", "// new")
+        self.repo.commit()
+        new = head()
+        self.repo.write("scripts/build-macapp.sh", (self.repo.path / "scripts/build-macapp.sh").read_text() + "# later\n")
+        self.repo.commit()
+        commit = lambda version: tool.mac_commit(self.repo.path, "HEAD", version)
+        self.assertEqual((commit("2.7 build 20"), commit("2.8 build 21")), (old, new))
+        self.assertEqual((commit("9.9 build 1"), commit("")), (None, None))
+        shot = {"state": "live", "commit": old, "files": ["mac-app"]}
+        items = tool.judge_pictures(self.repo.path, {"items": [{**shot, "app": "mac"}, {**shot, "app": "iphone"}]},
+                                    {"liveCommits": {"mac": new, "iphone": old}, "installed": []})["items"]
+        self.assertEqual([i["state"] for i in items], ["preview", "live"])
+
+    def test_both_ways_to_write_a_tab_are_places(self):
+        self.repo.write("ios/AppCore/Sources/AppCore/PersonalFlowView.swift", HOME.replace(
+            """            HomeIOSTab(host: host)
+                .tag(0)
+                .tabItem { Label("Home", systemImage: "house") }
+""", """            Tab("Home", systemImage: "waveform", value: AppTab.home) { HomeIOSTab(host: host) }
+            Tab("Records", systemImage: "tray", value: AppTab.records) { StatTile(host: host, records: host.records) }
+"""))
+        self.repo.commit()
+        places = [(n["id"], n["order"], n["uses"]) for n in self.run_record()["studio"]["nodes"] if n["kind"] == "place"]
+        self.assertEqual(places, [("iphone.place.Home", 1, ["iphone.HomeIOSTab"]), ("iphone.place.Records", 2, ["iphone.StatTile"])])
 
 
 class ActivityTests(unittest.TestCase):

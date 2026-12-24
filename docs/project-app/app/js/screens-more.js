@@ -183,6 +183,7 @@
   // ------------------------------------------------------------------ Options
   // What changed in the page itself, newest first. The scheduled runs change the record, not the page.
   PF.CHANGES = [
+    { v: "2", day: "2026-12-23", what: ["Studio compares each picture with the version of its own app, because the Mac and the iPhone can be on different ones.", "Studio reads the new layout's tabs.", "A picture taken in the evening has the right day."] },
     { v: "1", day: "2026-12-23", what: ["First version. Today, Waiting on you, The work, Reminders, Watch, Activity, Results, Reports, Cost, Plan and ideas, Workbench and Versions, all on the real record.", "Installs as a Mac app with a menu bar item, notifications and a shortcut that works anywhere."] },
   ];
   S.options = {

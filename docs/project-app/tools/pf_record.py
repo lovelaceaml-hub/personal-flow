@@ -183,6 +183,25 @@ def handoff_installed(text: str | None) -> list[dict]:
 SCORE = {"O-1": ["M-1"], "O-2": [], "O-3": ["M-2", "M-3", "M-4"], "O-4": [], "O-5": []}  # objective -> measurements
 
 
+def mac_commit(repo: Path, ref: str, version: str) -> str | None:
+    """The commit on main that first carried this Mac version, such as "2.8 build 21". The app does not hold its own
+    commit, and it is installed from the merge that raises the number. None when no commit on main carries it."""
+    m = re.fullmatch(r"(\S+) build (\S+)", version)
+    if not m:
+        return None
+    found = None
+    script = "scripts/build-macapp.sh"
+    for commit in git(repo, "log", "--first-parent", "--format=%H", ref, "--", script).split():
+        text = show(repo, commit, script) or ""
+        same = all(re.search(rf"<key>{key}</key><string>{re.escape(value)}</string>", text)
+                   for key, value in (("CFBundleShortVersionString", m[1]), ("CFBundleVersion", m[2])))
+        if same:
+            found = commit
+        elif found:
+            break
+    return found
+
+
 def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | None, mac_app: Path | None,
             previous: dict | None) -> dict:
     items = {e["id"]: e for e in reg["items"]}
@@ -212,6 +231,9 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
                            source="Read on the Mac: the installed app", readAt=stamp(),
                            note="Read on the Mac. docs/HANDOFF.md may still show an older build.")
     out["installed"] = installed
+    # the two apps are installed on different days, so each has its own commit
+    mac = next((row["version"] for row in installed if row["device"] == "Mac"), "")
+    out["liveCommits"] = {"iphone": out.get("liveCommit"), "mac": mac_commit(repo, ref, mac)}
 
     # dates that can be missed. The signing date comes from the Mac; a cloud run keeps the last one read and says when.
     sign = None
@@ -435,6 +457,13 @@ def studio(repo: Path, ref: str) -> dict:
             nodes.append({"id": f"iphone.place.{m[1]}", "name": m[1], "kind": "place", "app": "iphone", "order": order,
                           "file": path, "line": text.count("\n", 0, m.start()) + 1,
                           "uses": [names[root[1]]] if root and root[1] in names else [], "usedBy": []})
+        # the newer way to write a tab: Tab("Home", systemImage: "house", value: ...) { HomeTab(host: host) }
+        if path.startswith("ios/"):
+            for m in re.finditer(r"\bTab\(\"([^\"]+)\",\s*systemImage:[^{]*\{\s*(\w+)\(", text):
+                order += 1
+                nodes.append({"id": f"iphone.place.{m[1]}", "name": m[1], "kind": "place", "app": "iphone", "order": order,
+                              "file": path, "line": text.count("\n", 0, m.start()) + 1,
+                              "uses": [names[m[2]]] if m[2] in names else [], "usedBy": []})
         for block in re.finditer(r"enum\s+(Section|Tab|Place)\s*:\s*String[^{]*\{(.*?)\n\s*\n", text, re.S):
             if not path.startswith("mac-app/"):
                 continue
@@ -478,12 +507,13 @@ def studio(repo: Path, ref: str) -> dict:
 def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
     """Say again which pictures show what is installed. A picture names the commit it was made from and the source it
     shows. It is live only while that source is the same in the installed commit. Without both it is never live."""
-    live = product.get("liveCommit")
+    commits = product.get("liveCommits") or {}
     versions = {"mac": "Mac", "iphone": "Owner iPhone", "keyboard": "Owner iPhone", "widgets": "Owner iPhone"}
     installed = {d["device"]: d["version"] for d in product.get("installed", [])}
     items = []
     for item in previews.get("items", []):
         item = dict(item)
+        live = commits.get("mac" if item.get("app") == "mac" else "iphone")
         if item.get("commit") and item.get("files"):
             alike = bool(live) and subprocess.run(["git", "-C", str(repo), "diff", "--quiet", item["commit"], live, "--", *item["files"]],
                                                   capture_output=True).returncode == 0
