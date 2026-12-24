@@ -50,11 +50,11 @@ CREATE TABLE IF NOT EXISTS flow_events (
 
 CREATE TABLE IF NOT EXISTS dictation_facts (  -- one row per dictation, rebuildable
   id TEXT PRIMARY KEY, device TEXT NOT NULL, build TEXT NOT NULL, source TEXT NOT NULL,
-  created_at REAL NOT NULL, day INTEGER NOT NULL,
+  created_at REAL NOT NULL, day INTEGER NOT NULL,          -- local yyyymmdd, set when written, never worked out again
   app_bundle_id TEXT, app_category TEXT, destination TEXT, tone_id TEXT, strength TEXT,
   audio_ms INTEGER, speech_ms INTEGER, coverage REAL, max_gap_ms INTEGER, mic_open_ms INTEGER,
   asr_provider TEXT, asr_model TEXT, asr_path TEXT,        -- live | live_fullpass | file
-  asr_ms INTEGER, asr_attempts INTEGER, asr_confidence REAL,
+  asr_ms INTEGER, asr_attempts INTEGER,
   live_words INTEGER, full_words INTEGER, fullpass_ms INTEGER,
   polish_provider TEXT, polish_model TEXT, polish_ms INTEGER, polish_limit_ms INTEGER,
   polish_outcome TEXT, polish_reason TEXT, polish_attempts INTEGER,  -- applied | skipped | guarded | failed | off
@@ -81,6 +81,7 @@ Index events by subject, by kind and time, and by device and time. Index facts b
 - Insert only. The one permitted update clears the app of a deleted dictation.
 - Durations use a monotonic clock, in whole milliseconds.
 - `change_ratio` is the number of changed words divided by the spoken words, worked out in memory. The words are not stored.
+- `raw_words` and `final_words` also give the cost per word. No service reports how sure it was any more, so there is no column for it.
 - `config_fp` is a short hash of the tunables and model names, so like is compared with like.
 
 ### Events
@@ -100,6 +101,8 @@ Index events by subject, by kind and time, and by device and time. Index facts b
 | `typing.tally` | The keyboard, when it hides | the `typing_days` counters | Correction thresholds, and whether Split needs its own calibration |
 | `subject.redacted` | Deleting a dictation | nothing | Privacy |
 
+The keyboard only writes events, after the text is delivered and when it hides. Folding, clearing out and analysis run in the two apps.
+
 ### Grades
 
 | Grade | When |
@@ -111,7 +114,7 @@ Index events by subject, by kind and time, and by device and time. Index facts b
 | `clean` | Observed, and none of the above |
 | none | Not observed |
 
-**Observed** means the device could see what happened next. On the Mac the pasted field could be read at 7 and 30 seconds: compared in memory, only the size of the change kept. On the keyboard it stayed open 10 seconds or the next key was pressed, and only the keyboard's own actions count. Clipboard and blocked deliveries are never observed. Every rate uses observed dictations only and shows what share that is.
+**Observed** means the device could see what happened next. On the Mac the pasted field could be read at 7 and 30 seconds: compared in memory, only the size of the change kept, and under the same limits as today's watcher: **Use the text around the cursor** is on, no password field, no private app. On the keyboard it stayed open 10 seconds or the next key was pressed, and only the keyboard's own actions count. Clipboard and blocked deliveries are never observed. Every rate uses observed dictations only and shows what share that is.
 
 ### Moving the data
 
@@ -122,7 +125,7 @@ Index events by subject, by kind and time, and by device and time. Index facts b
 | 3 | Adds one `backfill` event for each dictation still in history, and folds them | The two apps, in the background, 200 rows at a time |
 
 - Each version runs in `BEGIN IMMEDIATE`, checks again after taking the lock, and can run twice without harm. The app and the keyboard may open the file at the same moment.
-- Before version 3 the app makes a checked copy of the database. If that fails, version 3 waits.
+- Before version 3 the app makes a checked copy of the database in the same protected folder and deletes it after 30 days at the latest, because it holds dictated text. If the copy fails, version 3 waits.
 - Backfilled rows are never observed, so they serve only as a baseline for speed and failures.
 - Older builds see unknown tables and ignore them.
 
@@ -134,14 +137,14 @@ Index events by subject, by kind and time, and by device and time. Index facts b
 | Events | 13 months, then only the fact row stays |
 | Facts and typing days | Until measurements are erased. About 3 MB a year at 20 dictations a day (estimated) |
 
-Local at first. When it syncs, only events travel, encrypted with the existing key, in a **second** private gist, because every sync fetches the whole first one. Each device writes only its own monthly file, so there is nothing to merge. Do not put events in `SyncSnapshot`: an older build would drop the new field. A copied database gets a new device id. The family phone never syncs.
+Local at first. Syncing is **off until it is switched on**. Then only events travel, never changed numbers, trials, findings or suggestions, encrypted with the existing key, in a **second** private gist, because every sync fetches the whole first one. Each device writes only its own monthly file, so there is nothing to merge. An import skips ids it already has, and the gist is fetched at most once a day. GitHub returns at most 1 MB of a file directly, so a larger one needs its `raw_url`. Do not put events in `SyncSnapshot`: an older build would drop the new field. A copied database gets a new device id: a hash of the hardware id is kept beside the device id, and a mismatch at launch shows the copy. The family phone never syncs.
 
 ### Privacy
 
 - No free text can enter, and a test feeds real-looking sentences, emails and keys into every field.
 - Private typing switches `typing.tally` off. Meetings are not measured.
 - Settings shows what is recorded, exports it, and erases it. The export leaves out app names unless a box is ticked.
-- Deleting a dictation clears the app from its events and its fact.
+- Deleting a dictation clears `app_bundle_id` and `app_category` from its events and its fact.
 
 ### Tests that prove it
 
@@ -165,28 +168,33 @@ One person, about 10 dictations a day. Small effects cannot be seen, and the app
 | --- | --- | --- |
 | A number in Insights | Count, median, slowest tenth | Always with its count. The slowest tenth needs 20 |
 | A rate | Jeffreys interval | 20 |
+| A release changed something | 14 days or 50 dictations before and after | 20 each |
 | A rate changed | Last 7 active days against the 28 before: probability 0.975 and 5 points | 20 and 60 |
 | Speed changed | Welch test on log(ms): 1.25 times and p below 0.01 | 20 and 60 |
-| One app, provider or model differs | Rate pulled toward the average, `(k + 20 p0) / (n + 20)`. Only the top 3 are reported | 30 |
-| A provider is better | The same saved recordings to each, sign test | 20 clips, a winner needs 15 |
+| One app, provider or model differs | Rate pulled toward the average, `(k + 20 p0) / (n + 20)`. Only when the interval leaves out the average, and only the top 3 | 30 |
+| A provider is better | The same saved recordings to each, sign test. See the rules below | 20 clips, a winner needs 15 |
 | After a change | The same tests, called observed and not proven | 30 after it |
 
-At 80 percent clean, a difference of 10 points needs about 200 dictations on each side, about 6 weeks. 15 points needs about 100, and 20 points about 60. A 25 percent change in the usual wait needs about 50.
+How many dictations each side needs: 10 points from 80 percent clean about 200 (about 6 weeks), 15 points from 75 percent about 100, 20 points from 70 percent about 60. A 25 percent change in the usual wait needs about 50, and 15 percent about 130.
+
+**Comparing providers is the only part that sends anything.** It is started by hand only. Before sending it shows how many recordings, their length, which services get them and the estimated cost. It uses only services already set up, and only recordings of the last 14 days, never deleted ones.
 
 ## Analyst and strategist (W-8)
+
+It adds its own tables, only on the device: changed numbers with their previous value and who set them, trials, findings, and suggestions with what they changed four weeks later. It also adds two events, `tunable.changed` and `trial.state`, and the trial and its side to each fact.
 
 **The analyst** looks once a day, when nothing is recording, for: a change in rates or speed, a change after a release, an app, provider or model that differs, work that is wasted (a second pass that never wins, a retry that never works), words that never match, too little observed, a provider deadline within 60 days, and whether earlier suggestions helped.
 
 **The strategist** picks at most three a week by dictations affected, expected change, certainty and effort. Deadlines within 30 days come first. What cannot reach its count in time is listed as not enough data yet. It never changes a setting.
 
-**Grow in steps:** suggestions after 100 dictations and 14 days. Trials only after 300 dictations, 28 days and 40 percent observed. If fewer than half of the last six suggestions helped, that kind counts half.
+**Grow in steps:** suggestions after 100 live dictations and 14 days. Trials only after 300 live dictations, 28 days and 40 percent observed, all on that device. Backfilled rows do not count. If fewer than half of the last six suggestions helped, that kind counts half.
 
 ### What may be tuned
 
 | Number | Today | Limits |
 | --- | --- | --- |
-| Cleanup time limit | 6 s plus 1 s per 300 characters, at most 20 s | 3 to 10, 0.5 to 2, 10 to 30 |
-| Shortest text that is cleaned | 4 words | 2 to 8 |
+| Cleanup time limit while a paste waits (35 s otherwise) | 6 s plus 1 s per 300 characters, at most 20 s | 3 to 10, 0.5 to 2, 10 to 30 |
+| Shortest text that is cleaned in light Automatic, Text message and Technical (1 or 2 words in other styles) | 4 words | 2 to 8 |
 | Second OpenAI pass | From 1.5 s of audio, for at most 12 s | 1.5 to 20 s, 6 to 20 s |
 | Words given as hints | 50 for cleanup, 30 for recognition | 10 to 80 |
 | Automatic retry | 3 tries, first wait 60 s | 1 to 5, 30 to 300 s |
@@ -195,7 +203,24 @@ Only as a suggestion: provider order, provider, model, cleanup strength and the 
 
 ### Trials
 
-One at a time. The number, the direction, the smallest useful effect, the count and the last day are fixed before it starts and cannot be edited. Every second dictation gets the new value. It stops the same day when it is clearly worse, and by itself after 6 weeks. A kept value is watched for 28 days and goes back if things get worse. A new build, a new key or a change by hand ends the trial. A trial can never send anything to another service.
+One at a time. The number, the direction, the smallest useful effect, the count and the last day are fixed before it starts and cannot be edited. Half the dictations get the new value, chosen by a hash of the dictation id, so the app and the keyboard need no shared counter. It ends by itself after 6 weeks. A kept value is watched for 28 days and goes back if things get worse. A new build, a new key or a change by hand ends the trial. A trial can never send anything to another service.
+
+It is judged at most once a day, and only when the count is reached:
+
+- **Speed:** 50 on each side, p below 0.05, and at least the effect fixed before the start.
+- **A rate:** 60 observed on each side, probability 0.95, and at least the effect fixed before the start. A trial for less than 15 points is refused.
+- **Nothing else may get worse** by more than the limits fixed before the start.
+- **Stop at once** when failures are more than 5 points worse (probability 0.9, 15 dictations), or after three failures with an error that the last 50 dictations on the old value did not have.
+- **No answer** when the observed shares of the two sides differ by more than 10 points. The same trial is not proposed again for 8 weeks.
+
+### Tests that prove it
+
+1. The statistics match published reference values.
+2. With no true difference, fewer than 5 percent of 2,000 simulated trials keep the new value, daily looks included. With a true difference of 20 points and 60 on each side, at least 80 percent do.
+3. A trial that makes something worse goes back in the same check. Its fixed values cannot be edited, and a new build ends it.
+4. The split stays between 45 and 55 percent over 1,000 ids and is the same each time for one id.
+5. Never more than three suggestions, deadlines first.
+6. Without any changed number, or with one outside its limits, the app behaves exactly as today.
 
 ### What the screen may do
 

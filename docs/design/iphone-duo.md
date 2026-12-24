@@ -18,7 +18,7 @@ Points are from the Xcode 27.2 simulator, which draws both screens at 3× and sc
 
 **The SDK decides the layout.** Built with the iOS 26 SDK or earlier, an app runs in a compatibility layout with unused space. The iOS 27.0 SDK extends it up to the status area. The iOS 27.1 SDK and later gives the full Duo layout. The app still runs on iOS 26.0, so newer calls need an availability check. [Preparing an app](https://developer.apple.com/iphone-duo/prepare/)
 
-**The app** allows portrait only and one window in its Info.plist, and iOS still turns it on the open screen. Leave that setting alone (L-5). Its two pages are described in [Design](../DESIGN.md#app-layout). Two windows of the app at once would be separate work. [Several scenes on Duo](https://developer.apple.com/videos/play/tech-talks/111464/)
+**The app** allows portrait only and one window in its Info.plist, and in the simulator iOS still turns it on the open screen. Leave that setting alone (L-5). Its two pages are described in [Design](../DESIGN.md#app-layout). Two windows of the app at once would be separate work. [Several scenes on Duo](https://developer.apple.com/videos/play/tech-talks/111464/)
 
 **The keyboard** gets its size and focus from iOS and the app it types in. Password fields, phone number fields and apps that refuse other keyboards show Apple's instead. Apple promises none of its own Duo keyboard features to others. [Custom keyboards](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/CustomKeyboard.html)
 

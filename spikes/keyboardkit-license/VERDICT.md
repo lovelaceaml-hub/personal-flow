@@ -1,6 +1,6 @@
 # KeyboardKit: not used
 
-Decided August 5, 2026. The English keyboard is our own, built on Apple's `UIInputViewController` in `ios/KeyboardCore`. No third-party keyboard code.
+Decided August 5, 2026. The English keyboard is our own, built on Apple's `UIInputViewController`, in `ios/Keyboard` and `ios/KeyboardCore`. No third-party keyboard code.
 
 The rule was: use KeyboardKit only if the license of the exact version clearly permits this app. Version 10.7.3, the newest then, does not.
 
