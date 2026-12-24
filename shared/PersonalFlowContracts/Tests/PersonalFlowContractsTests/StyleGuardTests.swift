@@ -221,9 +221,9 @@ struct StyleGuardTests {
         #expect(check("\(with). \(more)", "\(with). \(more)") == nil)
     }
 
-    @Test("A rewrite that opens with a correction is read without trouble")
+    @Test("A rewrite that opens with a correction nobody made is refused")
     func opensWithCorrection() {
-        #expect(check("write the list for Sam", "No wait, write the list for Sam.") == nil)
+        #expect(check("write the list for Sam", "No wait, write the list for Sam.") != nil)
     }
 
     @Test("A list keeps its items, and one nobody asked for is refused unless the style may reshape")

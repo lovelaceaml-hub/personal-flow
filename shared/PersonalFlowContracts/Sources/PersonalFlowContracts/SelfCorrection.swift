@@ -1,8 +1,9 @@
 import Foundation
 
 /// What somebody finally meant when they corrected themselves: "for Ann, sorry, for Joan" is "for Joan".
-/// It works on two of a kind around a correcting phrase: two names, days or numbers, or two things after the same
-/// words ("the kitchen, sorry, the garage"). When it cannot tell what replaces what, the text stays as it was.
+/// It only settles a clear correction inside one sentence: two names, days or numbers around a correcting phrase, or
+/// something said again the same way ("the kitchen, sorry, the garage", "my sister is driving, no wait, my brother is
+/// driving"). Anything less clear stays as it was said and is listed in `open`, and then a rewrite must keep the phrase.
 enum SelfCorrection {
     struct Slip: Hashable {
         /// What was taken back and what took its place, in small letters.
@@ -20,49 +21,151 @@ enum SelfCorrection {
     }
     enum Kind { case name, day, number, thing }
 
-    /// The text with every correction carried out, and what was corrected.
-    static func resolve(_ source: String) -> (text: String, slips: [Slip]) {
+    /// A correcting phrase that was not carried out, and the word right after it.
+    struct Open: Equatable { let phrase: Phrase, next: String }
+    enum Phrase { case sorry, waiting, other }
+
+    struct Reading {
+        /// The text with every clear correction carried out.
+        let text: String
+        let slips: [Slip]
+        let open: [Open]
+
+        /// Whether a rewrite of this still corrects what this corrects, in the same direction.
+        func isKept(in written: Reading) -> Bool {
+            guard !open.isEmpty else { return true }
+            let words = SelfCorrection.words(written.text)
+            return open.allSatisfy { cue in
+                words.indices.contains { place in
+                    let isSaid = switch cue.phrase {
+                    case .sorry: ["sorry", "apologies", "apologize", "apologise", "apology", "regret", "afraid"].contains(words[place].text)
+                    case .waiting: ["wait", "hang", "hold", "moment", "minute", "second"].contains(words[place].text)
+                    case .other: ["no", "wait", "scratch", "rather", "correction", "mean", "meant", "actually", "instead", "sorry"].contains(words[place].text)
+                    }
+                    return isSaid && (cue.next.isEmpty || cue.phrase == .sorry || words[place...].contains { StyleWords.root($0.text) == StyleWords.root(cue.next) })
+                }
+            }
+        }
+    }
+
+    /// More corrections than this in one text are left open, so a very long text takes no longer than it should.
+    private static let most = 40
+
+    static func resolve(_ source: String) -> Reading {
         var text = source.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
             // "Ask Ann, no, not Ann, ask Joan".
             .replacingOccurrences(of: #"(?i)\b(\p{L}+)(,?\s+no),?\s+not\s+\1\b"#, with: "$1$2", options: .regularExpression)
-        var slips: [Slip] = [], from = 0
-        // Each step makes the text shorter or moves on.
-        while let cue = cue.firstMatch(in: text, range: NSRange(location: from, length: (text as NSString).length - from)) {
-            if let (fixed, slip) = settle(text, cue: cue.range) {
+        var slips: [Slip] = [], open: [Open] = [], from = 0
+        var words = words(text)
+        // An apology that opens the text may not vanish either.
+        let isApology = words.first?.text == "sorry"
+        while let cue = cue(in: words, from: from) {
+            if slips.count < most, let (fixed, slip) = settle(text, words, cue) {
                 text = fixed
                 slips.append(slip)
-                from = max(0, min(cue.range.location, (text as NSString).length) - 60)
+                words = Self.words(text)
+                // What was put in place may be corrected once more.
+                from = 0
+                open.removeAll()
             } else {
-                from = max(from + 1, NSMaxRange(cue.range))
+                if let phrase = cue.open { open.append(Open(phrase: phrase, next: words.indices.contains(cue.words.upperBound) ? words[cue.words.upperBound].text : "")) }
+                from = cue.words.upperBound
             }
-            if from >= (text as NSString).length { break }
         }
-        return slips.isEmpty ? (source, []) : (text, slips)
+        if isApology { open.append(Open(phrase: .sorry, next: "")) }
+        return Reading(text: slips.isEmpty ? source : text, slips: slips, open: open)
     }
 
-    /// One or more correcting phrases in a row, with the pauses around them.
-    private static let cue: NSRegularExpression = {
-        let real = #"no|wait|sorry|i\s+mean|i\s+meant|actually|or\s+rather|scratch\s+that|correction|make\s+that|hang\s+on|hold\s+on"#
-        let around = #"(?:(?:um|uh|oh|well|make\s+it)\b[,\s]*)*"#
-        return try! NSRegularExpression(pattern: #"(?i)[,.;\s–—-]+"# + around + #"(?:(?:"# + real + #")\b(?!')[,.;\s–—-]*"# + around + ")+")
-    }()
-    private static let firm = try! NSRegularExpression(pattern: #"(?i)\b(?:no,?\s+wait|wait,?\s+no|scratch\s+that|or\s+rather|correction|make\s+that|i\s+mean|i\s+meant)\b"#)
+    // MARK: - Words
 
-    private struct Word { let text: String, range: NSRange, isCapital: Bool, startsSentence: Bool }
+    private enum Gap { case none, pause, stop }
+    private struct Word { let text: String, range: NSRange, isCapital: Bool, before: Gap }
 
     private static let word = try! NSRegularExpression(pattern: #"[$£€]?\d+(?:[.,:]\d+)*[\p{L}%]*|[\p{L}]+(?:['-][\p{L}]+)*"#)
 
-    private static func words(_ text: String, _ range: NSRange) -> [Word] {
+    private static func words(_ text: String) -> [Word] {
         let ns = text as NSString
         var end = -1
-        return word.matches(in: text, range: range).map { match in
+        return word.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { match in
             let original = ns.substring(with: match.range)
-            let gap = end < 0 ? "" : ns.substring(with: NSRange(location: end, length: match.range.location - end))
-            defer { end = NSMaxRange(match.range) }
+            let gap = end < 0 ? "\n" : ns.substring(with: NSRange(location: end, length: match.range.location - end))
+            end = NSMaxRange(match.range)
             return Word(text: original.lowercased(), range: match.range, isCapital: original.first?.isUppercase == true,
-                        startsSentence: end < 0 ? range.location == 0 || "\n.!?".contains(ns.substring(with: NSRange(location: range.location - 1, length: 1))) : gap.contains { ".!?\n".contains($0) })
+                        before: gap.contains { ".!?\n".contains($0) } ? .stop : gap.contains { ",;:–—-(".contains($0) } ? .pause : .none)
         }
     }
+
+    // MARK: - Correcting phrases
+
+    /// One or more correcting phrases in a row, with the fillers around them, inside one sentence.
+    private struct Cue {
+        let words: Range<Int>
+        /// "No wait" and "I mean" only correct. "Sorry" and "wait" mean more elsewhere.
+        let isFirm: Bool
+        /// Says that somebody may be spoken to: "sorry Tove", "wait, Tove".
+        let mayAddress: Bool
+        /// "Wait 10 minutes" is something to do.
+        let isOrder: Bool
+        /// What a rewrite has to keep when this cannot be settled. Nil when the word may mean anything.
+        let open: Phrase?
+        /// "I gave it to Emil. Sorry, Tove." A new sentence never takes back what an earlier one said.
+        let startsSentence: Bool
+    }
+
+    private static let phrases: [[String]] = [["scratch", "that"], ["or", "rather"], ["i", "mean"], ["i", "meant"], ["make", "that"], ["hang", "on"], ["hold", "on"],
+                                              ["no"], ["wait"], ["sorry"], ["actually"], ["correction"]]
+    private static let aroundCue: Set<String> = ["um", "uh", "oh", "well"]
+
+    private static func cue(in words: [Word], from start: Int) -> Cue? {
+        func phrase(_ place: Int) -> [String]? {
+            phrases.first { parts in
+                place + parts.count <= words.count && parts.indices.allSatisfy { words[place + $0].text == parts[$0] && ($0 == 0 || words[place + $0].before == .none) }
+            }
+        }
+        var index = max(1, start)
+        while index < words.count {
+            guard let first = phrase(index) else { index += 1; continue }
+            var said = [first], end = index + first.count
+            while end < words.count, words[end].before != .stop {
+                if let next = phrase(end) { said.append(next); end += next.count }
+                else if aroundCue.contains(words[end].text) { end += 1 }
+                else if words[end].text == "make", end + 1 < words.count, words[end + 1].text == "it", words[end + 1].before == .none { end += 2 }
+                else { break }
+            }
+            // "Oh, no wait".
+            while index > 1, aroundCue.contains(words[index - 1].text), words[index].before != .stop, words[index - 1].before != .stop { index -= 1 }
+            let names = Set(said.map { $0.joined(separator: " ") }), last = words[index - 1].text, isLast = end == words.count || words[end].before == .stop
+            let isBetweenPauses = words[index].before == .pause && (isLast || words[end].before == .pause)
+            let only = names.count == 1 ? said[0].joined(separator: " ") : ""
+            // "Make that shorter", "do you know what I mean", "the correction", "he said no".
+            let isOther = only == "make that" && !(end < words.count && (kind(words[end]) != nil || ["a", "an", "the"].contains(words[end].text)))
+                || ["i mean", "i meant"].contains(only) && ["what", "that", "how", "thing"].contains(last)
+                || only == "correction" && !isBetweenPauses
+                || only == "no" && isVerb(last) && words[index].before == .none
+            if isOther { index = end; continue }
+            let isFirm = names.count > 1 || !["no", "wait", "sorry", "actually", "hang on", "hold on"].contains(only)
+            let open: Phrase? = if isFirm { .other }
+                else if only == "sorry" { .sorry }
+                else if only == "no", isBetweenPauses { .other }
+                // Any other "no" is counted with the denials, and "wait 10 minutes" with what is to be done.
+                else if ["wait", "hang on", "hold on"].contains(only), isBetweenPauses { .waiting }
+                else if only == "actually", !isVerb(last), !subjects.contains(last), clause(words, from: end).count <= 3, !clause(words, from: end).contains(where: { isVerb(words[$0].text) }) { .other }
+                else { nil }
+            let startsSentence = words[index].before == .stop
+            if startsSentence, only == "i mean" || only == "actually" { index = end; continue }
+            return Cue(words: index..<end, isFirm: isFirm, mayAddress: !isFirm && ["sorry", "wait", "hang on", "hold on"].contains(only),
+                       isOrder: ["wait", "hold on", "hang on"].contains(only) && !isLast && words[end].before == .none, open: open, startsSentence: startsSentence)
+        }
+        return nil
+    }
+
+    /// The words from here to the next pause.
+    private static func clause(_ words: [Word], from start: Int) -> Range<Int> {
+        guard start < words.count else { return start..<start }
+        return start..<(words[(start + 1)...].firstIndex { $0.before != .none } ?? words.count)
+    }
+
+    // MARK: - Two of a kind
 
     private static let days: Set<String> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "tonight", "yesterday",
         "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"]
@@ -88,17 +191,26 @@ enum SelfCorrection {
             || StyleWords.past[word] != nil || StyleWords.verbs.contains(StyleWords.root(word))
     }
 
-    /// Replaces what was taken back by what took its place, or nil when these are not two of a kind.
-    private static func settle(_ text: String, cue: NSRange) -> (String, Slip)? {
+    private static let joints: Set<String> = ["and", "but", "because", "so", "if", "when", "while", "that", "which", "who", "since", "unless", "until", "whether", "then", "or"]
+
+    /// Whether what follows the new value has a verb of its own, so it says something else: "wait, 9 kids are coming".
+    private static func saysMore(_ words: [Word], after place: Int) -> Bool {
+        for index in clause(words, from: place).dropFirst() {
+            let word = words[index].text
+            if joints.contains(word) { return false }
+            guard isVerb(word) else { continue }
+            if !StyleWords.verbs.contains(StyleWords.root(word)) || StyleWords.past[word] != nil || word.hasSuffix("s") || word.hasSuffix("ed") || index == place + 1 || words[index - 1].text.hasSuffix("s") { return true }
+        }
+        return false
+    }
+
+    /// Replaces what was taken back by what took its place, or nil when these are not clearly two of a kind.
+    private static func settle(_ text: String, _ words: [Word], _ cue: Cue) -> (String, Slip)? {
         let ns = text as NSString
-        // Within one line, and before the cue within one sentence.
-        let line = ns.lineRange(for: NSRange(location: cue.location, length: 0))
-        let before = words(text, NSRange(location: line.location, length: cue.location - line.location))
-        guard let start = before.lastIndex(where: \.startsSentence) ?? (before.isEmpty ? nil : 0), NSMaxRange(cue) < NSMaxRange(line) else { return nil }
-        let own = Array(before[start...])
-        let after = words(text, NSRange(location: NSMaxRange(cue), length: NSMaxRange(line) - NSMaxRange(cue)))
-        guard !own.isEmpty, !after.isEmpty else { return nil }
-        let isFirm = firm.firstMatch(in: text, range: cue) != nil
+        guard cue.words.upperBound < words.count, words[cue.words.upperBound].before != .stop, !cue.isOrder, !cue.startsSentence else { return nil }
+        let own = Array(words[(words[..<cue.words.lowerBound].lastIndex { $0.before == .stop } ?? 0)..<cue.words.lowerBound])
+        let after = Array(words[cue.words.upperBound..<(words[(cue.words.upperBound + 1)...].firstIndex { $0.before == .stop } ?? words.count)])
+        guard !own.isEmpty else { return nil }
 
         /// Neighbours of one kind that make one value: "twelve hundred", "Dana Reyes".
         func run(_ words: [Word], around index: Int, _ kind: Kind) -> ClosedRange<Int> {
@@ -118,7 +230,7 @@ enum SelfCorrection {
 
         // "Ann brings dessert, no, Ann brings the salad": the sentence starts over, so its first try is gone.
         // "I was late, sorry, I was driving" only begins alike.
-        let opening = isFirm || text[Range(cue, in: text)!].lowercased().range(of: #"\bno\b"#, options: .regularExpression) != nil
+        let opening = cue.isFirm || words[cue.words].contains { $0.text == "no" }
         for size in stride(from: min(6, after.count - 1), through: 2, by: -1) {
             guard let place = own.indices.last(where: { $0 + size < own.count && own[$0..<($0 + size)].map(\.text) == after[..<size].map(\.text) }),
                   own.count - place - size <= 6, opening || !["i", "we", "he", "she", "they", "you", "it", "there", "that", "this"].contains(own[place].text) else { continue }
@@ -126,6 +238,28 @@ enum SelfCorrection {
             guard old != new else { return nil }
             let fixed = ns.substring(to: own[place].range.location) + ns.substring(from: after[0].range.location)
             return (fixed, Slip(first: old.joined(separator: " "), last: new.joined(separator: " "), kind: kind(after[size]) ?? .thing))
+        }
+
+        // Said again the same way with something else in it: "my sister is driving, no wait, my brother is driving",
+        // "before breakfast, no, after breakfast", "next Tuesday, sorry, this Tuesday", "Pia pays Sam, no, Sam pays Pia".
+        let end = clause(after, from: 0).upperBound
+        for size in stride(from: min(8, own.count, end), through: 2, by: -1) where size == end || links.contains(after[size].text) || joints.contains(after[size].text) {
+            let old = own.suffix(size).map(\.text), new = after[..<size].map(\.text)
+            let same = zip(old, new).count { $0 == $1 }, isTurned = size > 2 && old.sorted() == new.sorted()
+            guard old != new, isTurned || same * 2 >= size, isTurned || old.last == new.last,
+                  own[own.count - size].before != .none || !isVerb(new[0]) || own.count == size || links.contains(new[0]) else { continue }
+            let differ = zip(own.suffix(size), after).filter { $0.text != $1.text }
+            // "Ann said no, Joan said yes" is about two people. So is "sorry, Tove".
+            if cue.mayAddress, kind(after[0]) == .name, !isTurned { continue }
+            let fixed = ns.substring(to: own[own.count - size].range.location) + ns.substring(from: after[0].range.location)
+            return (fixed, Slip(first: differ.map(\.0.text).joined(separator: " "), last: differ.map(\.1.text).joined(separator: " "), kind: differ.first.flatMap { kind($0.1) } ?? .thing))
+        }
+
+        // "My brother's wedding, I mean his engagement party": "his" is the brother's.
+        if cue.isFirm, ["his", "her", "their"].contains(after[0].text), (2...4).contains(end), own.count > 1, own[own.count - 2].text.hasSuffix("'s"), kind(own[own.count - 1]) == nil,
+           !after[..<end].contains(where: { isVerb($0.text) }) {
+            let fixed = ns.substring(to: own[own.count - 1].range.location) + ns.substring(from: after[1].range.location)
+            return (fixed, Slip(first: own[own.count - 1].text, last: after[1..<end].map(\.text).joined(separator: " "), kind: .thing))
         }
 
         // How the new value begins: straight away, after small words, or after words said just before.
@@ -137,8 +271,8 @@ enum SelfCorrection {
             guard ledBy.allSatisfy(links.contains) || repeats != nil else { continue }
 
             var first: ClosedRange<Int>?, last = lead...lead, found = Kind.thing, standsFor = 0
-            if let kind = kind(after[lead]), let place = own.indices.last(where: { Self.kind(own[$0]) == kind && !(kind == .name && own[$0].startsSentence && lead == 0 && !after[lead].isCapital) }),
-               own.count - place <= (isFirm ? 8 : 5) {
+            if let kind = kind(after[lead]), let place = own.indices.last(where: { Self.kind(own[$0]) == kind && !(kind == .name && $0 == 0 && lead == 0 && !after[lead].isCapital) }),
+               own.count - place <= (cue.isFirm ? 8 : 5) {
                 (first, last, found) = (run(own, around: place, kind), run(after, around: lead, kind), kind)
             } else if let place = repeats, let tie = ledBy.last, links.contains(tie), !subjects.contains(tie), own.count - place - lead <= 2,
                       !own[(place + lead)...].contains(where: { isVerb($0.text) && !after[lead].text.hasSuffix("ing") }), kind(after[lead]) == nil {
@@ -150,6 +284,8 @@ enum SelfCorrection {
                 if size == 2, let one = second.last, ["one", "ones"].contains(one) { (first, last, standsFor) = (place + lead...place + lead, lead...lead, 1) }
             }
             guard var first else { continue }
+            // "The job went to Emil, sorry Tove" may speak to Tove. "To Emil, sorry, to Tove" does not.
+            if cue.mayAddress, found == .name, lead == 0 { return nil }
             // "March 9, sorry, March 10": what differs comes after the same word.
             let more = own.count - 1 - first.upperBound
             if own[first].map(\.text) == after[last].map(\.text), found != .thing, more > 0, last.upperBound + more < after.count {
@@ -160,16 +296,16 @@ enum SelfCorrection {
             guard old != new else { return nil }
 
             let tail = Array(own[(first.upperBound + 1)...])
-            let next = last.upperBound + 1 < after.count && !ns.substring(with: NSRange(location: NSMaxRange(after[last.upperBound].range), length: after[last.upperBound + 1].range.location - NSMaxRange(after[last.upperBound].range))).contains(where: { ".!?".contains($0) })
-                ? after[last.upperBound + 1] : nil
+            let next = last.upperBound + 1 < after.count ? after[last.upperBound + 1] : nil
             // "Thursday at 10, no wait, Friday at 10": all of it was said again.
             let isRepeated = tail.first.map { head in next.map { $0.text == head.text || Self.kind($0) != nil && Self.kind($0) == Self.kind(head) } ?? false } ?? false
-            if !isFirm, !isRepeated {
-                if tail.contains(where: { isVerb($0.text) }) || tail.count > 3 { return nil }
-                // "Thanks Sam, sorry, Ben is late" starts something new.
-                let isJoined = next.map { $0.range.location - NSMaxRange(after[last.upperBound].range) == 1 } ?? false
-                if let next, isJoined, isVerb(next.text), own[..<first.lowerBound].contains(where: { isVerb($0.text) }) { return nil }
-            }
+            // What was taken back comes right before the phrase, and what follows says nothing of its own.
+            if tail.contains(where: { isVerb($0.text) }) && !(cue.isFirm && !isRepeated) || !cue.isFirm && !isRepeated && tail.count > 3 { return nil }
+            // Unless it began with the same verb: "tell Ruben, sorry, tell Ines the boxes are here".
+            let isLed = repeats.map { $0 + lead == first.lowerBound } ?? false && ledBy.contains { StyleWords.verbs.contains(StyleWords.root($0)) && !links.contains($0) }
+            if saysMore(after, after: last.upperBound), !isLed, !(cue.isFirm && found == .day) { return nil }
+            // "I need 2 minutes, hang on, 1 thing": minutes are not things.
+            if found == .number, let unit = tail.first, let other = next, other.before == .none, !isRepeated, !links.contains(unit.text), !links.contains(other.text), !joints.contains(other.text) { return nil }
 
             // "On Monday, no, by Friday" changes the small word too.
             let ties = ledBy.filter { !subjects.contains($0) }

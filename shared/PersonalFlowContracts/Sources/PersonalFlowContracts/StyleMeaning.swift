@@ -70,7 +70,7 @@ enum StyleMeaning {
         let isSameCount = before.filter { !$0.isTakenBack }.map(\.denials).reduce(0, +) == after.map(\.denials).reduce(0, +)
         // "Pack two towels and nothing that can melt" in two bullets: "pack" stands before both, and the "no" is still with the second.
         func isOnlyVerb(_ clause: Clause, _ all: [Clause]) -> Bool {
-            isSameCount && clause.kind == .order && clause.words.count == 1 && clause.words[0].root == clause.verb && all.filter { $0.verb == clause.verb }.count > 1
+            StyleGuard.isForRewrites && isSameCount && clause.kind == .order && clause.words.count == 1 && clause.words[0].root == clause.verb && all.filter { $0.verb == clause.verb }.count > 1
         }
         if let refusal = pair.check(.negation, { isOnlyVerb($0, before) || isOnlyVerb($1, after) || $0.denials == $1.denials && $0.isRare == $1.isRare && deniesSame($0, $1) }) { return refusal }
         if let refusal = pair.check(.condition, { conditionsMatch($0, $1) }) { return refusal }
@@ -343,7 +343,7 @@ enum StyleMeaning {
             for (index, clause) in before.enumerated() where !clause.isTakenBack {
                 guard let verb = clause.verb, let place = clause.words.firstIndex(where: { $0.root == verb }) else { continue }
                 // "Write a haiku and make it sad" and "write a sad haiku".
-                if ["mak", "keep"].contains(verb), index > 0, before[index - 1].kind == .order, clause.words.count > 1,
+                if verb == "mak" || verb == "keep" && StyleGuard.isForRewrites, index > 0, before[index - 1].kind == .order, clause.words.count > 1,
                    zip(clause.words, saidMatches[index]).allSatisfy({ $0.root == verb || $1.contains { after[$0].kind == .order } }) { continue }
                 if saidMatches[index][place].isEmpty { return saidMatches[index].allSatisfy(\.isEmpty) ? .dropped : .command }
             }
@@ -401,7 +401,7 @@ enum StyleMeaning {
                   let two = words[(next + 1)...].prefix(4).first(where: { isThing($0) && !StyleWords.verbs.contains(StyleWords.root($0)) }) else { return nil }
             return (StyleWords.root(one), StyleWords.root(two))
         }
-        if let first = turns(said), let second = turns(out), first.first != first.then, first.first == second.then, first.then == second.first { return true }
+        if StyleGuard.isForRewrites, let first = turns(said), let second = turns(out), first.first != first.then, first.first == second.then, first.then == second.first { return true }
         let after = ends(out)
         return ends(said).contains { pair in pair.0 != pair.1 && after.contains { $0 == (pair.1, pair.0) } }
     }
@@ -571,7 +571,7 @@ enum StyleMeaning {
             }
         }
         let writtenRoots = Set(out.texts.map(StyleWords.root)), writtenKeys = writtenRoots.flatMap { StyleWords.groups[$0] ?? [] }, still = Set(belongings(out).map(\.owner))
-        for (owner, thing) in belongings(said) where out.texts.contains(owner) && !still.contains(owner) && !writtenRoots.contains(thing) {
+        for (owner, thing) in StyleGuard.isForRewrites ? belongings(said) : [] where out.texts.contains(owner) && !still.contains(owner) && !writtenRoots.contains(thing) {
             if StyleWords.groups[thing, default: []].isDisjoint(with: writtenKeys) { return .promise }
         }
         let given = handed(said), written = handed(out)
@@ -618,6 +618,7 @@ enum StyleMeaning {
     static func tokens(_ speech: Speech, other: Set<String>) -> [Token] {
         let words = speech.words
         let ns = speech.text as NSString
+        let phrases = StyleGuard.isForRewrites ? StyleWords.phrases : StyleWords.lightPhrases
         var out: [Token] = []
         var index = 0, end = 0, carried = Pause.none
         func pause(_ index: Int) -> Pause {
@@ -668,7 +669,7 @@ enum StyleMeaning {
                 add("~ask", stop); end = words[index + 1].location + 3; index += 2; continue
             }
             // "No, send the blue ones" answers. It does not deny what follows.
-            if word.text == "no", stop == .stop || index == 0,
+            if word.text == "no", stop == .stop || index == 0 || StyleGuard.isForRewrites && stop == .comma,
                next.isEmpty || index + 1 < words.count && ns.substring(from: NSMaxRange(NSRange(location: word.location, length: 2))).first.map({ ",.!".contains($0) }) == true {
                 add("no-answer", stop); index += 1; continue
             }
@@ -707,7 +708,7 @@ enum StyleMeaning {
                prepositions.subtracting(["of", "about", "like", "than"]).contains(words[index + 3].text) || words[index + 3].text == "you" && index + 4 < words.count && words[index + 4].text == "know" {
                 end = words[index + 2].location + 8; index += 3; if stop != .none { carried = stop }; continue
             }
-            if let phrase = StyleWords.phrases[word.text]?.first(where: { phrase in
+            if let phrase = phrases[word.text]?.first(where: { phrase in
                 index + phrase.parts.count <= words.count
                     && (0..<phrase.parts.count).allSatisfy { words[index + $0].text == phrase.parts[$0] && ($0 == 0 || !words[index + $0].startsSentence) }
             }) {
@@ -720,7 +721,7 @@ enum StyleMeaning {
                 continue
             }
             // "Non-refundable".
-            if word.text == "non", !next.isEmpty { add("~not", stop); index += 1; continue }
+            if word.text == "non", StyleGuard.isForRewrites, !next.isEmpty { add("~not", stop); index += 1; continue }
             // "Unsigned" when the other text says "signed".
             if let bare = ["un", "in", "im", "dis", "non"].lazy.filter({ word.text.hasPrefix($0) }).map({ String(word.text.dropFirst($0.count)) })
                 .first(where: { $0.count > 3 && other.contains(StyleWords.root($0)) && !other.contains(StyleWords.root(word.text)) }) {
@@ -752,19 +753,72 @@ enum StyleMeaning {
         }
     }
 
-    private static let editing = "bullet(?:[- ]point)?|proof ?read|spell[- ]?check|double[- ]check|check|fix|correct|edit|revise|reword|rephrase|rewrite|paraphrase|polish|tighten|warm|spruce|punch|tone|boil|cut|smooth|clean|tidy|improve|shorten|condense|trim|summari[sz]e|simplify|translate|reformat|format"
-    private static let aboutText: NSRegularExpression = {
+    private static let editing = "proof ?read|spell[- ]?check|double[- ]check|check|fix|correct|edit|revise|reword|rephrase|rewrite|paraphrase|polish|tighten|warm|spruce|punch|tone|boil|cut|smooth|clean|tidy|improve|shorten|condense|trim|summari[sz]e|simplify|translate|reformat|format"
+    private static let aboutText = aboutText(editing: "bullet(?:[- ]point)?|" + editing, sound: "rhyme|", trail: "if you can|if possible|")
+    private static let lightAboutText = aboutText(editing: editing, sound: "", trail: "")
+    private static func aboutText(editing: String, sound: String, trail ends: String) -> NSRegularExpression {
         let object = #"(?:(?:up|down) )?(?:this|that|it|these|the following|(?:my|the|any) (?:english|grammar|spelling|punctuation|wording|typos|mistakes|writing|text|message|email|note|draft)(?: and (?:grammar|spelling|punctuation))?)"#
         let shape = "bullet points|bullets|list|table|sentence|paragraph|email|english|spanish|french|german|italian|portuguese|dutch|polish|russian|ukrainian|arabic|hebrew|hindi|urdu|tagalog|vietnamese|thai|korean|japanese|chinese|mandarin|greek|turkish|swedish"
-        let trail = #"(?:,? (?:up|down|for (?:me|us)|a (?:bit|little)|please|in (?:this|that)|of this|sound|look|read|rhyme|more|less|much|even|really|better|nicer|shorter|longer|clearer|simpler|warmer|softer|formal|casual|polite|professional|friendly|brief|concise|short|if you can|if possible|(?:in|into|to|as) (?:an? |one )?(?:plain |simple |proper )?(?:"# + shape + #")))*"#
-        let request = "(?:(?:" + editing + ") " + object + "|(?:make|turn|put|convert) (?:this|that|it|these)(?= (?:sound|look|read|rhyme|more|less|a bit|a little|better|nicer|shorter|longer|clearer|simpler|warmer|softer|formal|casual|polite|professional|friendly|brief|concise|short|(?:in|into|to) (?:an? |one )?(?:plain |simple |proper )?(?:" + shape + "))\\b)|give me an? (?:summary|translation) of (?:this|that|it))" + trail + "\\b"
+        let trail = #"(?:,? (?:up|down|for (?:me|us)|a (?:bit|little)|please|in (?:this|that)|of this|sound|look|read|"# + sound + #"more|less|much|even|really|better|nicer|shorter|longer|clearer|simpler|warmer|softer|formal|casual|polite|professional|friendly|brief|concise|short|"# + ends + #"(?:in|into|to|as) (?:an? |one )?(?:plain |simple |proper )?(?:"# + shape + #")))*"#
+        let request = "(?:(?:" + editing + ") " + object + "|(?:make|turn|put|convert) (?:this|that|it|these)(?= (?:sound|look|read|" + sound + "more|less|a bit|a little|better|nicer|shorter|longer|clearer|simpler|warmer|softer|formal|casual|polite|professional|friendly|brief|concise|short|(?:in|into|to) (?:an? |one )?(?:plain |simple |proper )?(?:" + shape + "))\\b)|give me an? (?:summary|translation) of (?:this|that|it))" + trail + "\\b"
         let lead = #"^\W*(?:(?:um|uh|hey|hi|hello|okay|ok|so|well|also|and|please|just|quickly|kindly|can you|could you|would you|will you|i need you to|i want you to|i'd like you to)\W+)*"#
         return try! NSRegularExpression(pattern: "(?i)" + lead + request)
-    }()
+    }
 
     /// Where a request about the text ends when it comes first, as in "proofread this for me the boxes are late": what follows is that text.
+    /// "The hall is on fire, sum that up for me": a short request at the end that nothing in the rewrite answers to. It
+    /// goes by the shape, because nobody can list every verb: one that nobody does, with "that", "it" or "this" after it.
+    static func dropsClosingRequest(_ said: Speech, _ out: Speech) -> Bool {
+        let words = said.texts, written = Set(out.texts.map(StyleWords.root)), keys = Set(written.flatMap { StyleWords.groups[$0] ?? [] })
+        func isKept(_ word: String) -> Bool {
+            let root = StyleWords.root(word)
+            return written.contains(root) || !StyleWords.groups[root, default: []].isDisjoint(with: keys)
+        }
+        var end = words.count
+        while end > 1, closers.contains(words[end - 1]) { end -= 1 }
+        guard end > 2 else { return false }
+        /// A verb that is asked for: nobody before it does it, and it is not told of the past.
+        func isAsked(_ place: Int) -> Bool {
+            let verb = words[place], before = place > 0 ? words[place - 1] : ""
+            return verb.count > 2 && !small.contains(verb) && !prepositions.contains(verb) && !determiners.contains(verb) && !questionWords.contains(verb) && subjects[verb] == nil
+                && StyleWords.past[verb] == nil && !["s", "ed", "ing"].contains(where: verb.hasSuffix)
+                && (said.words[place].startsSentence || subjects[before] == nil && !finite.contains(before) && !determiners.contains(before) && !["to", "not", "who", "that", "which"].contains(before))
+        }
+        let last = words[end - 1], things: Set<String> = ["this", "that", "it", "these", "those"]
+        if things.contains(last) {
+            // "Soften that", "expand on that".
+            for place in [end - 2, end - 3] where place > 0 && (place == end - 2 || ["on", "upon", "with", "from"].contains(words[end - 2])) && isAsked(place) { return !isKept(words[place]) }
+            // "Put a heading on it".
+            if end > 5, let place = words[(end - 5)..<(end - 2)].firstIndex(where: { ["put", "add", "stick", "insert", "write"].contains($0) }), prepositions.contains(words[end - 2]), place > 0,
+               subjects[words[place - 1]] == nil, !finite.contains(words[place - 1]), !["to", "not"].contains(words[place - 1]) {
+                return !words[(place + 1)..<(end - 2)].filter { !small.contains($0) && !determiners.contains($0) }.contains(where: isKept)
+            }
+        }
+        // "Make it punchier", "less formal please".
+        if let place = words.indices.suffix(6).last(where: { ["make", "keep", "turn", "get"].contains(words[$0]) }), place > 1, place + 2 < words.count, things.contains(words[place + 1]),
+           subjects[words[place - 1]] == nil, !finite.contains(words[place - 1]), !["to", "not", "please"].contains(words[place - 1]) {
+            let how = words[(place + 2)...].filter { !small.contains($0) && !closers.contains($0) && !determiners.contains($0) && !prepositions.contains($0) }
+            if !how.isEmpty { return !how.contains(where: isKept) && !written.contains(StyleWords.root(words[place])) }
+        }
+        if words.count > 3, words[words.count - 1] == "please", ["more", "less"].contains(words[words.count - 3]) { return !isKept(words[words.count - 2]) }
+        // "Shorter please", "…, translate", "start again".
+        let whole = words[words.count - 1], isPolite = whole == "please"
+        let place = isPolite ? words.count - 2 : words.count - 1
+        func hasPause(_ place: Int) -> Bool {
+            let ns = said.text as NSString, word = said.words[place], back = said.words[place - 1], from = back.location + (back.original as NSString).length
+            return word.startsSentence || from <= word.location && ns.substring(with: NSRange(location: from, length: word.location - from)).contains { ",;–—-".contains($0) }
+        }
+        if place > 1, words[place].hasSuffix("er"), words[place].count > 4, isPolite && isAsked(place) || hasPause(place) { return !isKept(words[place]) }
+        if place > 1, StyleWords.verbs.contains(StyleWords.root(words[place])), isAsked(place), hasPause(place) || textVerbs.contains(words[place]) { return !isKept(words[place]) }
+        if place > 2, ["again", "over"].contains(words[place]), ["start", "begin"].contains(words[place - 1]), isAsked(place - 1) { return !isKept("start") && !isKept("restart") && !isKept("again") }
+        return false
+    }
+    private static let closers: Set<String> = ["please", "now", "thanks", "for", "me", "us", "a", "bit", "little", "up", "down", "out", "again", "more", "then", "too", "ok", "okay", "will", "you"]
+    /// These alone, without a pause before them, still speak of the text.
+    private static let textVerbs: Set<String> = ["translate", "proofread", "summarize", "summarise", "rephrase", "reword", "rewrite", "paraphrase", "condense", "simplify", "shorten", "reformat"]
+
     private static func requestAboutText(_ text: String) -> Int? {
-        aboutText.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map { NSMaxRange($0.range) }
+        (StyleGuard.isForRewrites ? aboutText : lightAboutText).firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)).map { NSMaxRange($0.range) }
     }
 
     /// Whether "'s" after a word stands for "is" or "has", judged by the word after it.
@@ -777,6 +831,7 @@ enum StyleMeaning {
     }
 
     static func clauses(_ speech: Speech, other: Set<String>) -> [Clause] {
+        let isForRewrites = StyleGuard.isForRewrites
         let tokens = tokens(speech, other: other)
         guard !tokens.isEmpty else { return [] }
 
@@ -853,7 +908,7 @@ enum StyleMeaning {
                 // "Could you go instead, maybe?" and "by Thursday, I think."
                 if ["~may", "~likely", "~think"].contains(token.text), index + 1 == tokens.count || tokens[index + 1].pause == .stop { return false }
                 // "Tell me which is cheaper" is one request.
-                if ["which", "who"].contains(token.text), isFinite(index + 1), !(objects.contains(last.text) && current.dropLast().last.map { ["tell", "show", "ask"].contains($0.root) } ?? false) { return true }
+                if ["which", "who"].contains(token.text), isFinite(index + 1), !(isForRewrites && objects.contains(last.text) && current.dropLast().last.map { ["tell", "show", "ask"].contains($0.root) } ?? false) { return true }
                 // "… the dates for the trip is it the 12th"
                 if isFinite(index), current.count > 2, subjects[last.text] == nil, !questionWords.contains(last.text), !last.isMark, !fillers.contains(last.text), last.text != "it", last.text != "that",
                    index + 1 < tokens.count, tokens[index + 1].pause == .none, subjects[tokens[index + 1].text] != nil || ["it", "there"].contains(tokens[index + 1].text),
@@ -873,18 +928,18 @@ enum StyleMeaning {
                 if token.pause == .comma, amount.isNumber || ["atleast", "atmost", "about", "upto", "over", "under", "only", "most", "half"].contains(amount.text),
                    let of = tokens[index...].prefix(6).firstIndex(where: { $0.text == "of" }), of + 2 < tokens.count, isFinite(of + 2), tokens[(index + 1)...(of + 2)].allSatisfy({ $0.pause == .none }) { return true }
                 // "We open at 9 shorten that please": the clause has its verb, and nothing before the next one leads into it.
-                if hasVerb, isVerb(index), last.text != "you", !last.isMark, !["to", "and", "or", "not"].contains(last.text), subjects[last.text] == nil, !finite.contains(last.text), !determiners.contains(last.text) || last.text == "that" || last.text == "this",
+                if isForRewrites, hasVerb, isVerb(index), last.text != "you", !last.isMark, !["to", "and", "or", "not"].contains(last.text), subjects[last.text] == nil, !finite.contains(last.text), !determiners.contains(last.text) || last.text == "that" || last.text == "this",
                    !questionWords.contains(last.text), !fillers.contains(last.text), StyleWords.past[token.text] == nil, !["s", "ed", "ing"].contains(where: { token.text.hasSuffix($0) }),
                    index + 1 < tokens.count, tokens[index + 1].pause == .none, ["this", "that", "it", "these"].contains(tokens[index + 1].text),
                    !current.suffix(4).contains(where: { ["help", "let", "make", "have", "see", "hear", "watch"].contains($0.root) || ["help", "let", "make", "have", "see", "hear", "watch"].contains($0.text) }) { return true }
                 // "If it goes over 39 call the doctor": the condition is over.
-                if ["~if", "when", "before", "after", "until"].contains(current[0].text), hasVerb, isVerb(index), token.pause == .none, StyleWords.past[token.text] == nil,
+                if isForRewrites, ["~if", "when", "before", "after", "until"].contains(current[0].text), hasVerb, isVerb(index), token.pause == .none, StyleWords.past[token.text] == nil,
                    !["s", "ed", "ing"].contains(where: { token.text.hasSuffix($0) }), index + 1 < tokens.count, tokens[index + 1].pause == .none,
                    determiners.contains(tokens[index + 1].text) || objects.contains(tokens[index + 1].text),
                    ["this", "that", "it", "them"].contains(last.text) || !last.isMark && !determiners.contains(last.text) && !prepositions.contains(last.text) && subjects[last.text] == nil
                     && !finite.contains(last.text) && !fillers.contains(last.text) && !["or", "help", "let", "make"].contains(last.text) { return true }
                 // Not in "never been on a plane before so she is nervous".
-                if times.contains(token.text), index + 1 < tokens.count, !joints.contains(tokens[index + 1].text), opensClause(index + 1) || tokens[index + 1].text.hasSuffix("ing") && isVerb(index + 1) { return true }
+                if times.contains(token.text), index + 1 < tokens.count, !(isForRewrites && joints.contains(tokens[index + 1].text)), opensClause(index + 1) || tokens[index + 1].text.hasSuffix("ing") && isVerb(index + 1) { return true }
                 // "The label says to shake it and to store it cold."
                 if token.text == "and", index + 2 < tokens.count, tokens[index + 1].text == "to", isVerb(index + 2), current.contains(where: { $0.root == "say" }) { return true }
                 if token.pause == .comma, opensClause(index) { return true }
@@ -940,7 +995,7 @@ enum StyleMeaning {
         for clause in list {
             if let previous = merged.last, clause.tokens[0].pause == .comma, isLoose(previous.tokens), !greetings.contains(previous.tokens[0].text),
                // "Firm but friendly, and I'd like": the "but" belongs to what came before.
-               !(clause.tokens[0].text == "and" && previous.tokens[0].text == "but") {
+               !(StyleGuard.isForRewrites && clause.tokens[0].text == "and" && previous.tokens[0].text == "but") {
                 merged[merged.count - 1].tokens += clause.tokens
             } else {
                 merged.append(clause)
@@ -966,9 +1021,9 @@ enum StyleMeaning {
             clause.isTakenBack = speech.corrections.contains { $0 > first && $0 - first < 90 && !hasStop(speech.text, first, $0) }
             clause.followsOrder = lastKind == .order && clause.tokens[0].pause != .stop
             clause.followsTime = index > 0 && ["once", "after", "when", "until", "till", "before"].contains(merged[index - 1].tokens.last?.text ?? "")
-            clause.isToldInPast = lastToldInPast && clause.tokens[0].pause != .stop
+            clause.isToldInPast = isForRewrites && lastToldInPast && clause.tokens[0].pause != .stop
             clause.read()
-            if clause.kind == .fragment, clause.tokens[0].pause != .stop || ["and", "then"].contains(clause.tokens[0].text) { clause.carriedForce = lastForce }
+            if isForRewrites, clause.kind == .fragment, clause.tokens[0].pause != .stop || ["and", "then"].contains(clause.tokens[0].text) { clause.carriedForce = lastForce }
             lastForce = clause.force.union(clause.carriedForce)
             lastToldInPast = clause.tokens.contains { ["told", "said"].contains($0.text) }
             if clause.kind == .statement, clause.tokens[0].pause != .stop, lastKind == .statement,
@@ -1093,7 +1148,7 @@ extension StyleMeaning.Clause {
         // Who does it: the last pronoun or noun before the verb.
         // "I think we probably left it" is about us.
         var claim = lead
-        if let place = lead.firstIndex(where: { $0.text == "~think" }), lead[..<place].allSatisfy({ ["i", "just"].contains($0.text) }), lead[(place + 1)...].prefix(3).contains(where: { Meaning.person($0.text) != nil }) { claim = lead[(place + 1)...] }
+        if StyleGuard.isForRewrites, let place = lead.firstIndex(where: { $0.text == "~think" }), lead[..<place].allSatisfy({ ["i", "just"].contains($0.text) }), lead[(place + 1)...].prefix(3).contains(where: { Meaning.person($0.text) != nil }) { claim = lead[(place + 1)...] }
         let body = claim.filter { !["~think", "~unsure", "~may", "~likely", "~if", "~whether", "~not"].contains($0.text) }
         if let person = body.lazy.compactMap({ Meaning.person($0.text) }).first, body.prefix(4).contains(where: { Meaning.person($0.text) == person }) {
             subject = person
@@ -1108,7 +1163,7 @@ extension StyleMeaning.Clause {
         let goesOn = !endsInQuestion && ["and", "but"].contains(texts[0]) && ["is", "are", "was", "were", "has", "does", "did"].contains(opening.first ?? "")
             && lead.dropFirst().first.map { Meaning.person($0.text) == nil && !$0.isCapital && !["the", "a", "an", "my", "our", "your", "his", "her", "their", "this", "that", "it", "there", "anyone", "anybody", "someone", "everyone"].contains($0.text) } ?? false
         // "Sorry, was driving."
-        let isLoose = !endsInQuestion && ["am", "is", "are", "was", "were"].contains(opening.first ?? "") && lead.dropFirst().first.map { $0.text.hasSuffix("ing") && StyleWords.verbs.contains($0.root) || $0.text == "~will" } ?? false
+        let isLoose = !endsInQuestion && ["am", "is", "are", "was", "were"].contains(opening.first ?? "") && lead.dropFirst().first.map { $0.text.hasSuffix("ing") && StyleWords.verbs.contains($0.root) || $0.text == "~will" && StyleGuard.isForRewrites } ?? false
         let asks = !goesOn && !isLoose && Meaning.asksSomething(opening, endsInQuestion: endsInQuestion, startsSentence: tokens[0].pause == .stop || isFirst)
         // "Don't forget the forms need signing" says that they do.
         let isReported = ["say", "saying", "~says"].contains(orderly.first?.text ?? "") && orderly.count > 2 && !Meaning.prepositions.contains(orderly.dropFirst().first?.text ?? "")
@@ -1125,7 +1180,7 @@ extension StyleMeaning.Clause {
         else if isAsked, !remindsOfFact { kind = .order }
         else if let first = orderly.first, StyleWords.verbs.contains(first.root), StyleWords.past[first.text] == nil, !first.text.hasSuffix("ed"), !first.text.hasSuffix("ing"),
                 !(first.text.hasSuffix("s") && !first.text.hasSuffix("ss")),
-                orderly.dropFirst().first.map({ !Meaning.isFiniteWord($0.text) && !Meaning.neverNouns.contains($0.text) }) ?? true { kind = .order }
+                orderly.dropFirst().first.map({ !Meaning.isFiniteWord($0.text) && !(StyleGuard.isForRewrites && Meaning.neverNouns.contains($0.text)) }) ?? true { kind = .order }
         else if !tokens.indices.contains(where: { place in
             let token = tokens[place], last = place > 0 ? texts[place - 1] : ""
             // "Not the drinks" and "no drinks" have no verb.

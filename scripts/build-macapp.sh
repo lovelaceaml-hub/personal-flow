@@ -74,7 +74,7 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>25</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
-  <key>PFStyleCheck</key><true/>
+  <key>PFStyleCheck</key><integer>2</integer>
   <key>NSMicrophoneUsageDescription</key><string>Personal Flow uses the microphone to transcribe dictations, voice edits, notes and meetings you start.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Show upcoming meetings from calendars on this Mac when you enable calendar access.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>Show your incomplete reminders when you enable reminders in Connections.</string>

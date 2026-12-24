@@ -10,15 +10,16 @@ struct StylesByClaudeTests {
     private let cleaned = "Tell Omar that the boxes come at 4 on Friday."
     private static let all = CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g")
 
-    private enum Claude { case answers, fails(Int), hangs, isCutOff }
+    private enum Claude { case answers, fails(Int), hangs, isCutOff, says(String?, stop: String?), replies(Int, String) }
 
     /// Claude rewrites or fails. Every other service cleans up, unless it is down too.
-    private func write(_ style: String, _ claude: Claude, config: CloudConfig = all, isOtherDown: Bool = false, again: Bool = false)
+    private func write(_ style: String, _ claude: Claude, config: CloudConfig = all, isOtherDown: Bool = false, again: Bool = false,
+                       words: String? = nil, app: String? = nil, times: Int = 1)
         async throws -> (result: DictationPipelineResult, sent: ScriptedTransport, notice: String?) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let (said, rewritten, cleaned) = (said, rewritten, cleaned)
+        let (said, rewritten, cleaned) = (words ?? said, rewritten, words.map { $0 + "." } ?? cleaned)
         let transport = ScriptedTransport { request in
             func json(_ body: [String: Any], _ status: Int = 200) throws -> HTTPResponse { HTTPResponse(statusCode: status, data: try JSONSerialization.data(withJSONObject: body)) }
             if request.url?.path.contains("transcriptions") == true { return try json(["text": said]) }
@@ -28,8 +29,14 @@ struct StylesByClaudeTests {
                 case .fails(let status): return try json(["error": ["message": "down"]], status)
                 case .hangs: try await Task.sleep(for: .seconds(30)); throw CancellationError()
                 case .isCutOff: return try json(["content": [["type": "text", "text": "Please tell"]], "stop_reason": "max_tokens"])
+                case .says(let text, let stop):
+                    var body: [String: Any] = ["content": text.map { [["type": "text", "text": $0]] } ?? []]
+                    body["stop_reason"] = stop
+                    return try json(body)
+                case .replies(let status, let text): return HTTPResponse(statusCode: status, data: Data(text.utf8))
                 }
             }
+            if request.url?.host()?.contains("deepgram") == true { return try json(["results": ["channels": [["alternatives": [["transcript": said]]]]]]) }
             if isOtherDown { return try json(["error": ["message": "down"]], 500) }
             return try json(["choices": [["message": ["content": cleaned], "finish_reason": "stop"]]])
         }
@@ -42,13 +49,15 @@ struct StylesByClaudeTests {
         }
         let audio = root.appendingPathComponent("a.wav")
         try testWAV(seconds: 1).write(to: audio)
-        let result = try await coordinator.processRecording(audioURL: audio, source: .macDictation, durationMS: 1_000, toneOverrideID: style)
+        let context = app.map { FieldContext(appName: "", bundleID: $0) }
+        var result = try await coordinator.processRecording(audioURL: audio, source: .macDictation, durationMS: 1_000, context: context, toneOverrideID: style)
+        for _ in 1..<times { result = try await coordinator.processRecording(audioURL: audio, source: .macDictation, durationMS: 1_000, context: context, toneOverrideID: style) }
         return (result, transport, coordinator.notice(for: result))
     }
 
     /// The services that were asked to write, in order.
     private func writers(_ sent: ScriptedTransport) -> [String] {
-        sent.requests.filter { $0.url?.path.contains("transcriptions") == false }.compactMap { $0.url?.host() }
+        sent.requests.filter { $0.url?.path.contains("transcriptions") == false && $0.url?.host()?.contains("deepgram") == false }.compactMap { $0.url?.host() }
     }
 
     @Test("Claude alone is asked for every style that rewrites, with the model that was measured", arguments: ToneProfile.rewriting.subtracting(["own"]).sorted())
@@ -80,6 +89,53 @@ struct StylesByClaudeTests {
             #expect(system.hasPrefix(TextPipeline.dictationSystemPrompt) && !system.contains("Professional"))
             #expect(result.item.deliveredText == cleaned && result.item.toneID == "work" && result.item.rawText == said)
         }
+    }
+
+    @Test("Only a finished answer with words in it counts as a rewrite")
+    func needsAFinishedAnswer() async throws {
+        let gate = "the gate is stuck again and we should call the fitter because the hinge looks bent and it squeaks"
+        let half = "The gate is stuck again. We should call the fitter because the hinge looks bent, and it"
+        for (claude, ending) in [(Claude.says(nil, stop: "refusal"), "was not available."), (.says("", stop: "end_turn"), "was not available."), (.says("  \n", stop: "end_turn"), "was not available."),
+                                 (.says(half, stop: "refusal"), "stopped partway."), (.says(half, stop: "something_new"), "stopped partway."), (.says(half, stop: nil), "stopped partway.")] {
+            let (result, sent, notice) = try await write("work", claude, words: gate)
+            #expect(result.text == gate + "." && !result.polished && notice == "Kept your words. Professional \(ending)", "\(claude)")
+            #expect(writers(sent) == ["api.anthropic.com", "api.groq.com"], "\(claude)")
+            let again = try await write("work", claude, again: true, words: gate).result
+            #expect(again.text == gate && [.unavailable, .truncated].contains(again.refusal), "\(claude)")
+        }
+        #expect(try await write("work", .says(rewritten, stop: "stop_sequence")).result.text == rewritten)
+    }
+
+    @Test("While Claude does not answer, light cleanup asks another service that has a key")
+    func cleansUpWithoutClaude() async throws {
+        var config = Self.all
+        config.groqKey = ""
+        let (result, sent, notice) = try await write("work", .hangs, config: config, times: 2)
+        #expect(result.text == cleaned && notice == "Kept your words. Professional took too long.")
+        #expect(writers(sent) == ["api.anthropic.com", "api.openai.com", "api.openai.com"])
+        // With no other service there is only Claude to ask.
+        config.openAIKey = ""
+        config.deepgramKey = "d"
+        #expect(writers(try await write("work", .fails(500), config: config).sent) == ["api.anthropic.com", "api.anthropic.com"])
+    }
+
+    @Test("Claude is also left alone for a minute after an empty balance, a missing model or an answer nobody can read")
+    func pausesForTheAccountToo() async throws {
+        let balance = #"{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}"#
+        for claude in [Claude.replies(400, balance), .fails(404), .replies(200, "<html>")] {
+            #expect(writers(try await write("work", claude, times: 2).sent) == ["api.anthropic.com", "api.groq.com", "api.groq.com"], "\(claude)")
+        }
+        // Another 400, or one answer without words, is about that dictation only.
+        for claude in [Claude.replies(400, #"{"error":{"message":"bad"}}"#), .says(nil, stop: "refusal")] {
+            #expect(writers(try await write("work", claude, times: 2).sent) == ["api.anthropic.com", "api.groq.com", "api.anthropic.com", "api.groq.com"], "\(claude)")
+        }
+    }
+
+    @Test("The light cleanup in place of a style is the one Automatic gives in that app", arguments: ["com.apple.Terminal", "com.apple.mail", "com.apple.MobileSMS", "com.example.notes"])
+    func keepsTheAppsCleanup(_ app: String) async throws {
+        let instead = try await write("work", .fails(500), app: app).sent.bodies(host: "api.groq.com").first
+        let usual = try await write("auto", .answers, app: app).sent.bodies(host: "api.groq.com").first
+        #expect(try #require(instead) as NSDictionary == #require(usual) as NSDictionary)
     }
 
     @Test("Without a key for Claude nothing else writes the style either")

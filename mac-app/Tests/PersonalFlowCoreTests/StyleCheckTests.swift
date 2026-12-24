@@ -93,8 +93,10 @@ import Testing
     private struct Service: CloudHTTPTransport {
         let status: Int
         let answer: String
+        var content: [String]?
+        var stop = "end_turn"
         func send(_ request: URLRequest) async throws -> HTTPResponse {
-            let body: [String: Any] = ["model": "m", "content": [["type": "text", "text": answer]], "stop_reason": "end_turn",
+            let body: [String: Any] = ["model": "m", "content": (content ?? [answer]).map { ["type": "text", "text": $0] }, "stop_reason": stop,
                                        "usage": ["input_tokens": 1_000, "output_tokens": 100]]
             return HTTPResponse(statusCode: status, data: try JSONSerialization.data(withJSONObject: body))
         }
@@ -129,8 +131,9 @@ import Testing
     /// Claude answers `free` requests, says it is too busy once, and so on.
     private final class Busy: CloudHTTPTransport {
         private let state = OSAllocatedUnfairLock(initialState: (since: 0, busy: 0, asked: [URLRequest]()))
-        let free: Int, wait: String
-        init(free: Int, wait: String) { self.free = free; self.wait = wait }
+        let free: Int, says: String, after: Double?
+        convenience init(free: Int, wait: String) { self.init(free: free, says: "Rate limit reached. Please try again in \(wait).", after: nil) }
+        init(free: Int, says: String, after: Double?) { self.free = free; self.says = says; self.after = after }
         var asked: [URLRequest] { state.withLock { $0.asked } }
         var busy: Int { state.withLock { $0.busy } }
 
@@ -142,7 +145,7 @@ import Testing
                 return false
             }
             if isBusy {
-                return HTTPResponse(statusCode: 429, data: Data(#"{"error":{"message":"Rate limit reached. Please try again in \#(wait)."}}"#.utf8))
+                return HTTPResponse(statusCode: 429, data: Data(#"{"error":{"message":"\#(says)"}}"#.utf8), retryAfter: after)
             }
             return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: [
                 "model": "claude-haiku-5-5", "content": [["type": "text", "text": "Can you ask Priya to look at the draft before Friday?"]],
@@ -191,6 +194,34 @@ import Testing
         let (report, rests) = try await busy(Busy(free: 0, wait: "a moment"))
         #expect(report.outcomes.count == 6 && rests.count == 6 * (StyleCheck.mostTries - 1) && rests.allSatisfy { $0 == 31 })
         #expect(StyleCheck.summary(report).lines[0].contains("NOT MEASURED"))
+    }
+
+    /// The way Claude says it: the time is in a header, not in the words.
+    @Test func claudeIsLeftAloneAsLongAsItsHeaderSays() async throws {
+        let reply = "This request would exceed your organization's rate limit of 50 requests per minute."
+        let (report, rests) = try await busy(Busy(free: 2, says: reply, after: 12))
+        #expect(rests == [13, 13] && report.outcomes.allSatisfy { $0.verdict == .accepted })
+        let used = try await busy(Busy(free: 1, says: reply, after: 7_200))
+        #expect(used.rests.isEmpty && used.report.outcomes.map(\.reason) == [nil, "too busy"])
+    }
+
+    @Test func anAnswerWithoutWordsOrAnEndIsNotMeasured() async throws {
+        let half = "Can you ask Priya to look at the draft before"
+        for (content, stop) in [([], "refusal"), ([], "end_turn"), ([half], "refusal"), ([half], "max_tokens")] as [([String], String)] {
+            let report = try await run(Service(status: 200, answer: "", content: content, stop: stop))
+            #expect(report.outcomes.count == 4 && report.outcomes.allSatisfy { $0.verdict == .providerError && $0.model == nil }, "\(content) \(stop)")
+        }
+        // One of them among 39 real ones leaves the style unmeasured.
+        #expect(summary(Array(repeating: outcome(.accepted), count: 39) + [outcome(.providerError)]).lines[0].contains("NOT MEASURED"))
+    }
+
+    @Test func aLostAnswerMayHaveCostItsWords() async throws {
+        struct Lost: CloudHTTPTransport { func send(_ request: URLRequest) async throws -> HTTPResponse { throw URLError(.timedOut) } }
+        let limit = StyleCheck.Limit(inner: Lost())
+        var request = try URLRequest(url: #require(URL(string: "https://api.anthropic.com/v1/messages")))
+        request.httpBody = Data(#"{"max_tokens":512}"#.utf8)
+        await #expect(throws: URLError.self) { try await limit.send(request) }
+        #expect(abs(limit.spent - (6 * 0.10 + 512 * 0.50) / 1_000_000) < 0.0000001)
     }
 
     @Test func theTimeToWaitIsRead() {

@@ -16,10 +16,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLE="${PF_APP:-/Applications/Personal Flow.app}"
 APP="$BUNDLE/Contents/MacOS/Personal Flow"
 REPORT="${1:?Usage: $0 REPORT.json}"
-# An older app does not know this check and would open as a second Personal Flow.
-if ! plutil -extract PFStyleCheck raw "$BUNDLE/Contents/Info.plist" >/dev/null 2>&1; then
+# An app before 2.9 would open as a second Personal Flow. The one in 2.9 also asks Groq, and would use up the new sentences.
+# Raise this number here and in build-macapp.sh whenever a report from an older check would not count.
+if [ "$(plutil -extract PFStyleCheck raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" != 2 ]; then
   VERSION="$(plutil -extract CFBundleShortVersionString raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" || VERSION="that is missing"
-  echo "The installed Personal Flow $VERSION does not have the style check. Install a version that does, then run this again." >&2
+  echo "The installed Personal Flow $VERSION does not have this style check. Install 2.10 or later, then run this again. Nothing was sent." >&2
   exit 1
 fi
 "$APP" --check-styles "$ROOT/scripts/style-cases.json" "$REPORT"

@@ -143,8 +143,9 @@ struct StyleCheck: Decodable {
 
         func send(_ request: URLRequest) async throws -> HTTPResponse {
             guard request.url?.host() == Self.host else { throw CloudError(code: "bad_request", message: "The check only asks Claude.", retryable: false) }
-            // Until the service says how many tokens it read, assume more than English text needs.
-            let price = Double(request.httpBody?.count ?? 0) / 3 * Self.input
+            // Until the service says how many tokens it read and wrote, assume more than English text needs and the longest
+            // answer it may write. When its answer is lost, that is what this can have cost.
+            let price = Self.highestPrice(of: request)
             let mayGo = state.withLock { state in
                 guard !state.isSpent, state.sent < requests, state.cost + price < cost else {
                     state.isSpent = true
@@ -156,15 +157,20 @@ struct StyleCheck: Decodable {
             }
             guard mayGo else { throw CloudError(code: "limit", message: "The check reached its limit.", retryable: false) }
             let response = try await inner.send(request)
-            // Being turned away costs nothing.
+            // Being turned away costs nothing. Claude says in a header how long to wait.
             if response.statusCode == 429 {
-                let pause = Self.pause(in: response.data)
+                let pause = response.retryAfter ?? Self.pause(in: response.data)
                 state.withLock { $0.cost -= price; $0.pause = pause }
                 return response
             }
-            let real = Self.price(of: response.data)
-            state.withLock { $0.cost += real.map { $0 - price } ?? Double(response.data.count) / 3 * Self.output }
+            if let real = Self.price(of: response.data) { state.withLock { $0.cost += real - price } }
             return response
+        }
+
+        static func highestPrice(of request: URLRequest) -> Double {
+            struct Body: Decodable { let max_tokens: Int }
+            let body = request.httpBody ?? Data()
+            return Double(body.count) / 3 * input + Double((try? JSONDecoder().decode(Body.self, from: body))?.max_tokens ?? 4_096) * output
         }
 
         /// "Please try again in 1m7.5s." Without a time, half a minute.
@@ -196,7 +202,7 @@ struct StyleCheck: Decodable {
     static let mostTries = 8, longestPause = 180.0
     /// Any other failure that may pass is tried again this often, so one lost connection does not leave a style unmeasured.
     static let triesAfterFailure = 3
-    private static let passing: Set<String> = ["polish_timeout", "polish_provider_unavailable", "polish_network_unreachable", "polish_invalid_response"]
+    private static let passing: Set<String> = ["polish_timeout", "polish_provider_unavailable", "polish_network_unreachable", "polish_invalid_response", "polish_no_text"]
 
     /// The styles that rewrite. Every case runs once in each.
     let styles: [String]

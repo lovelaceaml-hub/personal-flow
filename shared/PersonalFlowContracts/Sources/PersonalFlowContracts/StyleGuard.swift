@@ -60,18 +60,38 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
 /// instead of words: numbers, names, days, links, code, "not", doubt, promises, questions and commands.
 /// When it cannot tell, it refuses, because the spoken words are always a safe answer.
 enum StyleGuard {
+    /// What was learned from rewrites counts for the styles that rewrite. Light styles on selected text keep the check
+    /// they always had, verdict for verdict: `light.json` holds those verdicts.
+    @TaskLocal static var isForRewrites = false
+
     static func refusal(
         source: String, candidate: String, freedom: StyleFreedom, structured: Bool = false,
         mayAddLists: Bool = true, vocabulary: [VocabEntry] = [], cuts: Bool = false, mayOrder: Bool = false
     ) -> StyleRefusal? {
+        $isForRewrites.withValue(freedom == .reword || freedom == .reshape) {
+            check(source: source, candidate: candidate, freedom: freedom, structured: structured,
+                  mayAddLists: mayAddLists, vocabulary: vocabulary, cuts: cuts, mayOrder: mayOrder)
+        }
+    }
+
+    private static func check(
+        source: String, candidate: String, freedom: StyleFreedom, structured: Bool,
+        mayAddLists: Bool, vocabulary: [VocabEntry], cuts: Bool, mayOrder: Bool
+    ) -> StyleRefusal? {
         var written = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else { return .empty }
-        // What counts is what the speaker settled on, so what they took back is a word nobody said.
-        // "For Ann, sorry, for Joan" may not come back as "for Joan, sorry, Ann", nor as "for Ann and Joan".
-        let meant = SelfCorrection.resolve(source), kept = SelfCorrection.resolve(written)
-        if !meant.slips.isEmpty, let turned = kept.slips.first(where: { !meant.slips.contains($0) }) { return turned.refusal }
-        let source = meant.text
-        if !meant.slips.isEmpty { written = kept.text }
+        var source = source, isUnsettled = false
+        if isForRewrites {
+            // What counts is what the speaker settled on, so what they took back is a word nobody said.
+            // "For Ann, sorry, for Joan" may not come back as "for Joan, sorry, Ann", nor as "for Ann and Joan".
+            let meant = SelfCorrection.resolve(source), kept = SelfCorrection.resolve(written)
+            if !meant.slips.isEmpty {
+                if let turned = kept.slips.first(where: { !meant.slips.contains($0) }) { return turned.refusal }
+                (source, written) = (meant.text, kept.text)
+            }
+            // "The test was positive, sorry, negative": nobody can tell what replaces what, so the "sorry" has to stay.
+            isUnsettled = !meant.isKept(in: kept)
+        }
         let said = Speech(source), out = Speech(written)
 
         if TextPipeline.separatingAddresses(source).addresses != TextPipeline.separatingAddresses(written).addresses { return .link }
@@ -86,7 +106,9 @@ enum StyleGuard {
         if let refusal = StyleMeaning.refusal(said: said, out: out, cuts: cuts, mayOrder: mayOrder) { return refusal }
         if addsCourtesy(said, out) { return .invented }
         if let refusal = checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists) { return refusal }
-        return checkAmount(said, out, freedom: freedom, cuts: cuts)
+        if let refusal = checkAmount(said, out, freedom: freedom, cuts: cuts) { return refusal }
+        if isForRewrites, StyleMeaning.dropsClosingRequest(said, out) { return .dropped }
+        return isUnsettled ? .meaning : nil
     }
 
     // MARK: - Words
@@ -104,11 +126,13 @@ enum StyleGuard {
             self.text = text
             let ns = text as NSString
             let whole = NSRange(location: 0, length: ns.length)
-            corrections = Speech.correction.matches(in: text, range: whole).map { NSMaxRange($0.range) }
-            let cues = Speech.correction.matches(in: text, range: whole).map(\.range)
+            let isForRewrites = StyleGuard.isForRewrites
+            // For rewrites `SelfCorrection` has carried these out.
+            let cues = isForRewrites ? [] : Speech.correction.matches(in: text, range: whole).map(\.range)
+            corrections = cues.map(NSMaxRange)
             var words: [Word] = []
             var end = 0
-            for match in Speech.word.matches(in: text, range: whole) {
+            for match in (isForRewrites ? Speech.word : Speech.lightWord).matches(in: text, range: whole) {
                 let gap = ns.substring(with: NSRange(location: end, length: match.range.location - end))
                 let starts = end == 0 || gap.contains { ".!?:\n•\"“”".contains($0) } || gap.contains("- ") && gap.contains("\n")
                 end = NSMaxRange(match.range)
@@ -116,7 +140,7 @@ enum StyleGuard {
                 if cues.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) { continue }
                 let original = ns.substring(with: match.range)
                 // "300 kilos" and "300 kg".
-                if let measure = Speech.measures[original.lowercased()], words.last.map({ $0.text.first?.isNumber == true || StyleMeaning.numberWords.contains($0.text) }) == true {
+                if isForRewrites, let measure = Speech.measures[original.lowercased()], words.last.map({ $0.text.first?.isNumber == true || StyleMeaning.numberWords.contains($0.text) }) == true {
                     words.append(Word(text: measure, original: original, location: match.range.location, startsSentence: starts))
                     continue
                 }
@@ -129,6 +153,7 @@ enum StyleGuard {
         }
 
         // "2.4" and "1,200" are one word each.
+        private static let lightWord = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
         private static let word = try! NSRegularExpression(pattern: #"\p{N}+(?:[.,]\p{N}+)+\p{L}*|[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
         private static let measures: [String: String] = ["m": "meters", "meter": "meters", "metre": "meters", "metres": "meters", "km": "kilometers", "kilometer": "kilometers", "kilometre": "kilometers",
             "kilometres": "kilometers", "cm": "centimeters", "centimetres": "centimeters", "kg": "kilograms", "kilo": "kilograms", "kilos": "kilograms", "kilogram": "kilograms",
@@ -141,7 +166,7 @@ enum StyleGuard {
             let between = [day, "[0-9]", "(?-i:\\b[A-Z][a-z]{1,15})"].map {
                 "(?<=(?:\($0)))(?:\\s?(?:am|pm))?,?\\s+(?:no|actually|sorry|i mean|or rather)\\b,?\\s+(?=\(linking)(?:\($0)))"
             }
-            let always = #"\b(?:no,?\s+wait|wait,?\s+no|scratch\s+that|or\s+rather|actually,?\s+(?:no|make|wait))\b"#
+            let always = #"\b(?:no,?\s+wait|wait,?\s+no|make\s+that|scratch\s+that|or\s+rather|actually,?\s+(?:no|make|wait))\b"#
             return try! NSRegularExpression(pattern: "(?i)" + ([always] + between).joined(separator: "|"))
         }()
 
@@ -382,7 +407,9 @@ enum StyleGuard {
         }
         let stop = #"[,;:.!?\n](?:\s|$)|\b(?:and|but|or|so|then)\b"#
         // "I paid 30. I still owe 50": the sentence ends at the number.
-        var after = ns.substring(from: location).replacingOccurrences(of: #"^\S*?(?=[\s,;]|[.!?:](?:\s|$)|$)"#, with: "", options: .regularExpression)
+        var after = isForRewrites
+            ? ns.substring(from: location).replacingOccurrences(of: #"^\S*?(?=[\s,;]|[.!?:](?:\s|$)|$)"#, with: "", options: .regularExpression)
+            : String(ns.substring(from: location).drop { !$0.isWhitespace && !",;".contains($0) })
         if let end = after.range(of: stop, options: .regularExpression) { after = String(after[..<end.lowerBound]) }
         let next = first(after.split(whereSeparator: \.isWhitespace).prefix(3).map { $0 })
         if !next.isEmpty { return next }

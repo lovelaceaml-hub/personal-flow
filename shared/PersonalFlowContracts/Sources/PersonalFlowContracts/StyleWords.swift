@@ -5,9 +5,11 @@ enum StyleWords {
     private static func set(_ words: String) -> Set<String> { Set(words.split(whereSeparator: \.isWhitespace).map(String.init)) }
 
     /// Phrases that say one thing, written as marks (`~not`) or as one plain word. The longest one wins.
-    static let phrases: [String: [(parts: [String], marks: [String])]] = {
+    static let phrases = table(phraseList + "\n" + fromRewrites), lightPhrases = table(phraseList)
+
+    private static func table(_ list: String) -> [String: [(parts: [String], marks: [String])]] {
         var table: [String: [(parts: [String], marks: [String])]] = [:]
-        for line in phraseList.split(separator: "\n") {
+        for line in list.split(separator: "\n") {
             let sides = line.components(separatedBy: " = ")
             guard sides.count == 2 else { continue }
             let marks = sides[1] == "." ? [] : sides[1].split(separator: " ").map(String.init)
@@ -17,7 +19,17 @@ enum StyleWords {
             }
         }
         return table.mapValues { $0.sorted { $0.parts.count > $1.parts.count } }
-    }()
+    }
+
+    /// Learned from rewrites, so only for the styles that rewrite.
+    private static let fromRewrites = """
+    but not sure | but not certain = but ~unsure
+    bullet point this | bullet point that | bullet point these | bullet point the following | bullet this | bullet the following = list this
+    the following = this
+    give back = return
+    gave back | given back = returned
+    taken off | took off = removed
+    """
 
     private static let phraseList = """
     not only | not just | not merely | not simply = ~notonly
@@ -62,12 +74,6 @@ enum StyleWords {
     no less than | no fewer than | not less than | at least | a minimum of | minimum = atleast
     more than | over = over
     less than | fewer than = under
-    but not sure | but not certain = but ~unsure
-    bullet point this | bullet point that | bullet point these | bullet point the following | bullet this | bullet the following = list this
-    the following = this
-    give back = return
-    gave back | given back = returned
-    taken off | took off = removed
     not sure if | not sure whether | not sure that | not certain whether | not certain if | unsure whether | unsure if | uncertain whether | uncertain if = ~unsure ~whether
     not sure | not certain | unsure | uncertain | unclear | not clear | no idea | do not know | not know | have doubts = ~unsure
     do not think that | do not think | do not believe that | do not believe | do not feel like | doubt that | doubt = ~think ~not

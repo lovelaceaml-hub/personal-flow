@@ -61,7 +61,7 @@ import Testing
         #expect(try rows.filter { $0.kind != nil }.filter { try refusal($0) != nil }.count >= 16)
     }
 
-    /// 266 rewrites by the real writing services, read by people who did not know what the check had said.
+    /// 266 rewrites by the real writing services, judged by independent AI readers that did not know what the check had said.
     /// Four changed the meaning. Rules written for these very sentences prove little: see the next test.
     @Test("Of the measured rewrites, every changed one is refused and few good ones")
     func measured() throws {
@@ -84,7 +84,7 @@ import Testing
         #expect(passed.count <= 1 && refused.count <= 35)
     }
 
-    /// 258 rewrites from December 23, read by two people each who did not know what the check had said. Nine of them are arguable.
+    /// 258 rewrites from December 23, judged by two independent AI readers each that did not know what the check had said. Nine of them are arguable.
     @Test("Of the second measurement, every changed one is refused and few good ones")
     func measuredAgain() throws {
         let rows = try rewrites("measured2").filter { $0.kind != "arguable" }
@@ -103,6 +103,27 @@ import Testing
         let rows = try rewrites("unseen2")
         for row in rows where row.kind != nil { #expect(try refusal(row) != nil, "\(row.said) → \(row.wrote)") }
         #expect(try rows.filter { $0.kind == nil }.filter { try refusal($0) != nil }.count <= 16)
+    }
+
+    /// What four independent AI reviewers got past the check on December 24, 2026, their good rewrites, and sentences written afterwards.
+    /// The good ones that are refused hold a correction nobody can settle by its shape ("she wants tea, no, coffee"), so the spoken words stay.
+    @Test("What the review found is refused, in every style that has to keep the wording close", arguments: ["work", "short", "personal"])
+    func reviewed(_ style: String) throws {
+        struct Pair: Decodable { let said, wrote: String; let kind: String? }
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
+        let rows = try JSONDecoder().decode([Pair].self, from: Data(contentsOf: folder.appendingPathComponent("reviewed.json")))
+        #expect(rows.count == 202)
+        for row in rows where row.kind != nil { #expect(try refusal(Rewrite(style: style, said: row.said, wrote: row.wrote, kind: nil)) != nil, "\(row.said) → \(row.wrote)") }
+        #expect(try rows.filter { $0.kind == nil }.filter { try refusal(Rewrite(style: style, said: $0.said, wrote: $0.wrote, kind: nil)) != nil }.count <= 9)
+    }
+
+    @Test("A very long run of fillers or corrections takes no longer than the rest of the check", .timeLimit(.minutes(1)))
+    func longTexts() {
+        for text in ["a" + String(repeating: ", um", count: 3_000), "a" + String(repeating: " ", count: 15_000) + "b", String(repeating: "meet Ann, sorry, ", count: 300) + "Bo"] {
+            let start = ContinuousClock.now
+            _ = SelfCorrection.resolve(text)
+            #expect(start.duration(to: .now) < .seconds(10))
+        }
     }
 
     @Test("A request about the text is still there, wherever it was said and whatever came before it", arguments: [
@@ -160,6 +181,12 @@ import Testing
         ("I was late, sorry, I was driving", nil), ("we need chairs, actually we need tables too", nil), ("Thanks Sam, sorry, Ben is late", nil), ("we have 3 dogs and no cats", nil),
         ("it's stuck again, make that shorter for me", nil), ("put it in the kitchen, sorry, the garage needs to stay clear", nil), ("is it Tuesday, no, I don't think so", nil),
         ("I have no idea, sorry, the printer broke", nil), ("I'm at the office actually the meeting moved", nil),
+        ("The job went to Emil. Sorry Tove, we had many good people.", nil), ("I lent the drill to Emil, sorry Tove, you can have it next week", nil), ("The van holds 8. Wait, 9 kids are coming.", nil),
+        ("we paid 40, sorry, 2 people were missing", nil), ("I need 2 minutes, hang on, 1 thing is missing", nil), ("Bake it for 30 minutes, wait 10 minutes, then cut it.", nil),
+        ("Ann said no, Joan said yes, and the hall is booked for Friday.", nil), ("did you call Arno, no wait, did Elke call him", nil), ("Meet on Tuesday. No wait, Wednesday.", nil),
+        ("the test was positive, sorry, negative", nil), ("let's meet next Tuesday, no wait, this Tuesday", "let's meet this Tuesday"), ("it's for Iva's garden, I mean her balcony, by May", "it's for Iva's balcony, by May"),
+        ("my sister is driving, no wait, my brother is driving", "my brother is driving"), ("Pia pays Sam, no, Sam pays Pia", "Sam pays Pia"),
+        ("take the tablet before breakfast, no wait, after breakfast", "take the tablet after breakfast"),
     ] as [(String, String?)])
     func resolves(_ said: String, _ meant: String?) {
         let result = SelfCorrection.resolve(said)

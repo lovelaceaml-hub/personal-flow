@@ -68,7 +68,7 @@ public final class DictationCoordinator: Sendable {
 
     /// Until when a dictation that somebody waits for goes straight to light cleanup, and why Claude did not answer.
     private let claudePause = OSAllocatedUnfairLock(initialState: (until: ContinuousClock.now, reason: ""))
-    private static let pausing: Set<String> = Set(["timeout", "unauthorized", "billing", "rate_limited", "provider_unavailable", "network_unreachable"].map { "polish_" + $0 })
+    private static let pausing: Set<String> = Set(["timeout", "unauthorized", "billing", "rate_limited", "provider_unavailable", "network_unreachable", "invalid_response"].map { "polish_" + $0 })
 
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
@@ -503,8 +503,8 @@ public final class DictationCoordinator: Sendable {
                 || TextPipeline.rawHasSoundAlike(of: $0, in: source)
             ) }
         )
-        /// The service's text, or why there is none.
-        func ask(_ style: ToneProfile?, within seconds: TimeInterval) async throws -> (answer: PolishOutput?, reason: String?) {
+        /// The service's text, or why there is none and whether the next request would fail as well.
+        func ask(_ style: ToneProfile?, config: CloudConfig, within seconds: TimeInterval) async throws -> (answer: PolishOutput?, reason: String?, isDown: Bool) {
             do {
                 let polisher = self.polisher
                 // The words are already known, so a slow service may not hold them back for long.
@@ -514,11 +514,13 @@ public final class DictationCoordinator: Sendable {
                     try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, structurePrompt: structurePrompt,
                                                        config: config, maxTokens: isPasteWaiting ? 4096 : 16384)
                 }
-                return (answer, answer.isTruncated ? "truncated" : nil)
+                let isPartial = answer.isTruncated || style?.rewrites == true && !answer.isFinishedByClaude
+                return (answer, isPartial ? "truncated" : nil, false)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                return (nil, "polish_" + ((error as? CloudError)?.code ?? "failed"))
+                let reason = "polish_" + ((error as? CloudError)?.code ?? "failed")
+                return (nil, reason, Self.pausing.contains(reason) || AnthropicPolisher.isAboutAccount(error))
             }
         }
         func fitted(_ text: String) -> String {
@@ -532,9 +534,9 @@ public final class DictationCoordinator: Sendable {
         let started = ContinuousClock.now, whole = limit(source)
         // After a failure Claude is passed over for a minute, so not every dictation waits for it to fail again.
         let paused = mayCleanUp ? claudePause.withLock { $0.until > started ? $0.reason : nil } : nil
-        let (asked, missing) = if let paused { (PolishOutput?.none, String?.some(paused)) } else { try await ask(tone, within: mayCleanUp ? whole * 0.6 : whole) }
+        let (asked, missing, isDown) = if let paused { (PolishOutput?.none, String?.some(paused), true) } else { try await ask(tone, config: config, within: mayCleanUp ? whole * 0.6 : whole) }
         if tone?.rewrites == true, paused == nil {
-            let until = missing.map(Self.pausing.contains) == true ? ContinuousClock.now + .seconds(60) : started
+            let until = isDown ? ContinuousClock.now + .seconds(60) : started
             claudePause.withLock { $0 = (until, missing ?? "") }
         }
         result.model = asked?.model
@@ -542,9 +544,12 @@ public final class DictationCoordinator: Sendable {
         guard let answer = asked, missing == nil else {
             result.skippedReason = missing
             // The style's own reason stays, so the person hears that it was not used.
-            if mayCleanUp, let light = database.listTones().first(where: { $0.id == ToneProfile.automaticID }), !light.rewrites,
+            if mayCleanUp, let light = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: ToneProfile.automaticID), !light.rewrites,
                TextPipeline.shouldSkipPolish(source, tone: light, structured: formatting.structured) == nil {
-                let (cleaned, failed) = try await ask(light, within: max(whole * 0.4, whole - Self.seconds(since: started)))
+                var others = config
+                others.anthropicKey = ""
+                // Not Claude once more when it does not answer, unless there is nobody else.
+                let (cleaned, failed, _) = try await ask(light, config: isDown && others.hasPolishKey ? others : config, within: max(whole * 0.4, whole - Self.seconds(since: started)))
                 if let cleaned, failed == nil,
                    Self.objection(to: cleaned.text, from: source, tokens: tokens, style: light, structured: formatting.structured, structurePrompt: false, vocab: vocab) == nil {
                     result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)

@@ -10,6 +10,11 @@ struct PolishOutput: Sendable, Equatable {
     var isTruncated: Bool {
         finishReason == "length" || finishReason == "max_tokens"
     }
+
+    /// Whether Claude wrote to the end. A rewrite that stopped for any other reason, also one not known yet, is only part of one.
+    var isFinishedByClaude: Bool {
+        finishReason == "end_turn" || finishReason == "stop_sequence"
+    }
 }
 
 final class AnthropicPolisher: @unchecked Sendable {
@@ -27,8 +32,9 @@ final class AnthropicPolisher: @unchecked Sendable {
         self.transport = transport
     }
 
-    /// The only model that writes the styles that rewrite. How often it changes a meaning was measured, and the
-    /// styles are released on that number, so no other model or service ever takes its place.
+    /// The only model that writes dictations, new and saved, in the styles that rewrite. How often it changes a meaning
+    /// is measured, and the styles are released on that number, so no other model or service takes its place there.
+    /// Selected text is different: `rewriteSelection` asks the model for edits, and the person reviews the result.
     static let rewritingModel = "claude-haiku-5-5"
 
     func prewarm(config: CloudConfig, rewrites: Bool = false) async {
@@ -97,6 +103,10 @@ final class AnthropicPolisher: @unchecked Sendable {
             openAIKey: config.openAIKey,
             openAIModel: config.openAIFallbackPolishModel
         )
+        // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite.
+        if rewrites, raw.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw CloudError(code: "no_text", message: "Claude sent an answer without text.", retryable: true)
+        }
         let answer = TextPipeline.cleanDictationOutput(raw.text, fallback: text)
         let cleaned = tone?.alwaysBullets == true ? ToneProfile.bullets(answer) : answer
         return PolishOutput(
@@ -201,7 +211,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             || lower.contains("decommissioned")
     }
 
-    private func shouldTripCircuitBreaker(for error: Error) -> Bool {
+    /// Whether a failure is about the account or the model, so the next request would fail as well.
+    static func isAboutAccount(_ error: Error) -> Bool {
         guard let cloud = error as? CloudError else { return false }
         // A 400 is about one request, so it never switches Claude off. A bad key or an empty balance does.
         if ["unauthorized", "billing"].contains(cloud.code) || cloud.httpStatus == 404 { return true }
@@ -293,11 +304,11 @@ final class AnthropicPolisher: @unchecked Sendable {
                     } catch let retryError {
                         try Task.checkCancellation()
                         if retryError is CancellationError { throw retryError }
-                        if shouldTripCircuitBreaker(for: retryError) {
+                        if Self.isAboutAccount(retryError) {
                             tripAnthropicCircuitBreaker()
                         }
                     }
-                } else if shouldTripCircuitBreaker(for: error) {
+                } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
                 }
                 if !oai.isEmpty {
