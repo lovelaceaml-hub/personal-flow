@@ -52,4 +52,4 @@ The full output is in `~/.personal-flow/logs/iphone-signer.log`.
 
 **Renew Now** and `--force` install from the checkout as it is, even with uncommitted changes or on another branch. They still refuse an older build. To go back to one on purpose, run `bash scripts/resign-iphone.sh --force --allow-older`. An older app may not read newer data, so back up first. Until the checkout catches up with the phone, scheduled renewals keep refusing.
 
-`~/.personal-flow/iphone-signing-status.json` records the installed version, build, expiry and source commit. `source_dirty` is true when the build included uncommitted changes. Older receipts and staged updates have no source commit.
+`~/.personal-flow/iphone-signing-status.json` records the installed version, build, expiry and source commit. `source_dirty` is true when the build included uncommitted changes. Older receipts have no source commit.
