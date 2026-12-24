@@ -199,7 +199,11 @@ ls ~/.personal-flow/previous-apps
 
 ### The report
 
-Send it in the session, and put it on Personal Flow's page for the week if that tool is available. At most one screen, in this order:
+Always finish with the report in the session. That is the required one. If the session can also write to Personal Flow Desk, Anthony's private app for this project, add it there too. Make no separate page. The scheduled cloud run has no connectors, so it may not reach the app. Do not ask for access and do not count that as a failure.
+
+End the report with one of these two lines: "Also added to Personal Flow Desk", only after reading it back there, or "Not added to Personal Flow Desk: this session cannot reach it."
+
+At most one screen, in this order:
 
 1. What needs Anthony, each with the choice, the cost and a recommendation.
 2. What changed since the last review, with old and new numbers.
@@ -213,3 +217,4 @@ Send it in the session, and put it on Personal Flow's page for the week if that 
 | --- | --- |
 | 2026-12-23 | First version, from the audit of December 23 |
 | 2026-12-23 | The reviews are scheduled, and the first release after the audit is recorded |
+| 2026-12-23 | The review report goes in the session, and to Personal Flow Desk when it can be reached |
