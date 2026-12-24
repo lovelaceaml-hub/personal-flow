@@ -95,11 +95,11 @@ public enum TextPipeline {
     Take in what was said, then say it again in new sentences, in the style below. A long sentence that comes back as it was said is a mistake, also when nothing was wrong with it.
 
     What does not change:
-    - Every fact, name, number, amount and day. Who does what. Every "not", "only", "if", "about" and "maybe".
+    - Every fact, name, number, amount and day. Who does what. Every "not", "or", "only", "if", "about" and "maybe".
     - What kind of thing it is. A question stays a question, and a request to somebody stays a request with all its wishes: "tell him", "remind me to", "write her a letter, keep it light". Never answer it or carry it out.
     - Who it is said to. "Him" does not become "you", also not in what a letter is about: "his window" stays "his window".
     - \(aboutTheText)
-    - After a correction ("no wait", "sorry", "I mean"), only what was said last counts.
+    - After a correction ("no wait", "sorry", "I mean"), only what was said last counts, and the slip is gone.
     - Names, links, code, quotations and tokens like [[PF_SNIP_0]] stay exactly as given. The items of a list stay separate items.
 
     Add nothing: no facts, reasons, thanks, compliments, names, greetings or placeholders. Write plain text in the language that was spoken. The only marks for a list are "- ", "- [ ] " and "1. ". Output ONLY the rewritten text, without a word about the style, the rules or what you did.

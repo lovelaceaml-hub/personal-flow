@@ -92,7 +92,7 @@ final class AnthropicPolisher: @unchecked Sendable {
             turns.append(("user", turn(example.before)))
             turns.append(("assistant", example.after))
         }
-        turns.append(("user", turn(text)))
+        turns.append(("user", ([Self.frameTranscript(text) + "\n"] + (tone?.reminders(for: text) ?? []) + [tone?.closing(for: text)].compactMap(\.self)).joined(separator: "\n").trimmingCharacters(in: .newlines)))
 
         let room = max(512, min(maxTokens, text.count * 2))
         let claude = config.anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)

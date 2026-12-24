@@ -97,13 +97,21 @@ struct StylesByClaudeTests {
         let retells = ["personal", "short"].contains(style)
         #expect(system.hasPrefix(retells ? TextPipeline.retellSystemPrompt : TextPipeline.rewriteSystemPrompt(followsRequests: style != ToneProfile.promptID)))
         // Every example is asked for in the same way as the dictation, and nothing of ours is inside its frame.
-        for turn in said { #expect(turn.hasSuffix("</dictation_transcript>") != retells && turn.hasPrefix("<dictation_transcript>"), "\(turn)") }
-        if style == "short" { #expect(said.last?.hasSuffix("</dictation_transcript>\n\nNow write it as Short.") == true) }
+        let design = try #require(ToneProfile.original(id: style)), isPrompt = style == ToneProfile.promptID
+        let task = design.closing(for: "a few words") ?? "</dictation_transcript>"
+        #expect(isPrompt == (design.closing(for: "a few words") == nil))
+        for turn in said { #expect(turn.hasPrefix("<dictation_transcript>") && (turn.hasSuffix(task) || turn.hasSuffix("words or fewer.")), "\(turn)") }
+        // A reminder only comes with a dictation that it is about.
+        #expect(design.reminders(for: "The hall is cold and we have no heater.").isEmpty)
+        #expect(design.reminders(for: "Hi Vera, at 3, sorry, at 4.").count == (isPrompt ? 0 : 2))
+        let title = design.reminders(for: "The hall is cold. Give that a title.")
+        #expect(title.count == 1 && title[0].hasSuffix("is not done.") == isPrompt)
+        #expect(design.reminders(for: "Can you write her a letter?").isEmpty == isPrompt)
     }
 
-    @Test("Short is told a number of words that its own examples keep to")
-    func shortExamplesAreShort() throws {
-        let short = try #require(ToneProfile.original(id: "short"))
+    @Test("Precise and Short are told a number of words that their own examples keep to", arguments: ["precise", "short"])
+    func shortExamplesAreShort(_ style: String) throws {
+        let short = try #require(ToneProfile.original(id: style))
         let long = short.examplesForWriting.filter { $0.before.split(separator: " ").count >= 40 }
         #expect(long.count == 3)
         for example in long {
@@ -112,7 +120,7 @@ struct StylesByClaudeTests {
         }
         var edited = short
         (edited.instructions, edited.updatedAt) = ("My own way.", Date())
-        #expect(!edited.retells && edited.closing(for: "so the gate is stuck") == nil)
+        #expect(edited.closing(for: "so the gate is stuck") == nil && edited.reminders(for: "Hi Vera, make that shorter").isEmpty)
     }
 
     @Test("Light cleanup asks Groq first, as before")

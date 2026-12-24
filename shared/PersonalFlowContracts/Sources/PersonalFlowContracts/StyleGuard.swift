@@ -61,7 +61,7 @@ enum StyleGuard {
         guard bare(links) == bare(writtenLinks) else { return .link }
 
         let before = words(said), after = words(written), unasked = withoutLengthWishes(said)
-        let corrects = unasked.replacing(#/can(?:no|')t wait/#.ignoresCase(), with: "").contains(correction) || replaces(unasked)
+        let corrects = corrects(unasked)
         let spoken = numbers(in: said, beside: written), kept = numbers(in: written, beside: said)
         /// "One" is mostly a word, and the end of "4:00" and "$84.00" says nothing.
         /// Digits may be grouped another way: "nineteen ninety" and "1990", "555 0142" and "5550142".
@@ -94,6 +94,11 @@ enum StyleGuard {
         let known = Set(before.map { $0.prefix(4) }), long = after.filter { $0.count > 3 }
         // A few polite words say little: "Could you please send me the photographs as soon as possible?"
         return long.count >= 8 && long.count { known.contains($0.prefix(4)) } * 4 < long.count ? .meaning : nil
+    }
+
+    /// Whether the speaker took something back, as in "at 3, sorry, at 4".
+    static func corrects(_ said: String) -> Bool {
+        said.replacing(#/can(?:no|')t wait/#.ignoresCase(), with: "").contains(correction) || replaces(said)
     }
 
     /// The words without a wish for a length: "make that shorter, two hundred words at most". "The essay had 200 words" is a fact.
