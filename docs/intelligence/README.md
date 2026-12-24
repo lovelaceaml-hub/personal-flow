@@ -37,6 +37,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-7 | Same five places on Mac and iPhone, two panes on the open Duo | In progress | Built, checked on each screen and released | Finish Records and Insights on the claude/app-records branch |
+| W-10 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Move the iPhone app and Mac Hub screens to styles after W-7 merges, then run scripts/check-styles.sh with the installed app |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | Start after W-7 is released |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
@@ -46,6 +47,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W7["W-7 Same five places on Mac and iPhone, two panes on the open Duo"]
+  W10["W-10 Cleanup styles that rewrite for a purpose"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
   W8["W-8 Analyst and strategist inside the app"]
@@ -125,6 +127,7 @@ flowchart LR
 - **L-3** Merge before installing on the iPhone. Merge, update the main checkout, then install.
 - **L-4** Tests with deadlines must not share the processor with heavy work. verify.sh compiles every package first, and pf_swift runs tests one at a time. Reproduce with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 and side by side tests.
 - **L-5** The open Duo turns the app sideways without a landscape setting. Leave Info.plist alone for the two-pane layout, so closed and ordinary iPhones keep their rotation.
+- **L-7** A rewrite needs a guard for each amount of freedom. Give a new style a stated freedom, and add a refused example and an accepted example to StyleGuardTests.
 
 ## Made, not yet verified
 

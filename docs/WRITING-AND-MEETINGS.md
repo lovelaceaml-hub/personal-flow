@@ -1,17 +1,41 @@
 # Writing, recovery and meeting notes
 
-Applies to Mac 2.2 and iPhone 3.1 and later.
+Applies to Mac 2.2 and iPhone 3.1 and later. Styles come with the first release after Mac 2.7 and iPhone 3.7.
 
 ## Dictation and writing
 
-- Use the dictation hotkey on Mac or the waveform on the keyboard. Smart Auto controls writing tone. Cleanup separately controls how far the transcription can be edited. Automatic keeps the earlier behavior. Verbatim returns the speech recognizer’s text without snippet expansion or polishing. Light and Concise request progressively more editing when the chosen provider can polish. Check the original before relying on a date, price or instruction.
-- On Mac, open **Writing & Transforms**. Choose an app or keep the global default. The optional prompt setting applies to an explicit “structure prompt” prefix followed by a colon. The selection shortcut starts disabled. If another app has claimed a shortcut, use the menu action or choose a different shortcut. Compare the proposed text before applying. Return to the same selection before replacing it.
-- On iPhone, use **Settings → Cleanup & Prompts** for writing choices, which save as you change them, or open the keyboard gear. The keyboard transform panel works with selected text or the last available dictation. It requires a usable provider and access to the same insertion point. Private typing and secure fields disable this action. History edits can be saved separately as notes.
+- Use the dictation hotkey on Mac or the waveform on the keyboard. A **style** decides how your words are written, and how far they may change. See [Styles](#styles).
+- On the Mac, **Rewrite Selection** in the menu writes selected text in a style. Its shortcut starts disabled. If another app has claimed a shortcut, use the menu action or choose a different shortcut. Compare the proposed text before applying. Return to the same selection before replacing it.
+- The keyboard's **Rewrite in a style** works with selected text or the last available dictation. It requires a usable provider and access to the same insertion point. Private typing and secure fields disable this action.
 - Keep provider credentials in the system credential store. Live captions need a streaming provider. Private Typing pauses keyboard personalization. It does not change how the configured speech service handles audio.
+
+### Styles
+
+| Style | What it does | How far it may go |
+| --- | --- | --- |
+| Automatic | Cleans up what you said and suits the app you are in | Your wording stays |
+| Exact words | What you said, word for word. Nothing is sent for cleanup | Nothing changes |
+| Precise | Clear and specific, with each point made once | Rewords |
+| Professional | Polite and businesslike | Rewords |
+| Friendly | Warm and easy | Rewords |
+| Short | The same points in as few words as possible | Rewords |
+| Email | Tidy paragraphs, with a greeting and sign-off if you said them | Rewords |
+| Text message | Relaxed and quick | Your wording stays |
+| Notes | Short bullets, one for each point | Rewords and regroups |
+| AI prompt | A clear request for an AI tool. It is written, never answered | Rewords and regroups |
+| Technical | For code and terminals. Hidden from menus until you show it | Your wording stays |
+
+**Pick one.** On the keyboard, tap the style's name while you record. On the Mac, click it in the recording bar, or use **Style** in the menu. That choice is for one dictation. **Always use** makes it the default. The Mac menu also sets the style for the next dictation only and for the app in front. The keyboard cannot see which app it is in, so it has one default.
+
+**What is checked.** Before a rewrite is used, the app checks that names, numbers, days, links, “not”, doubts and promises are still there, that a question is still a question, and that nothing was added or carried out. If a check fails, you get your spoken words and one line that says why, such as “Kept your words. Friendly changed a number.” The checks compare words, so read anything important before you send it.
+
+**From before styles.** Your chosen tone stays the default. Cleanup strength became part of the style: Verbatim is now Exact words, Concise is Short, and any other mix you used is kept as a style of its own. Transforms you wrote are styles too.
+
+**Try every style.** `bash scripts/check-styles.sh REPORT.json` sends the made-up dictations in `scripts/style-cases.json` to the writing service through the installed Mac app, and prints how many came back right and how long each took. It costs a few cents.
 
 ### Smart formatting and lists
 
-Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **Smart formatting and lists** in writing settings or **Smart dictation formatting** on the keyboard. Existing writing profiles default to on. Verbatim keeps the original transcription.
+Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **Smart formatting and lists** in writing settings or **Smart dictation formatting** on the keyboard. Existing writing profiles default to on. The Exact words style keeps the original transcription.
 
 | To get | Say |
 | --- | --- |
@@ -31,9 +55,9 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **
 
 **What stays as sentences.** A list needs a clear cue, because a wrong list is harder to fix than a missing one. “We need milk, eggs and bread” and a story told with “first” and “then” stay as written. So do amounts such as “two boxes”. “Make a list of milk, eggs and bread” stays too, because it may be a request to somebody else. Say “Make a bulleted list of …” to format it.
 
-**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. On the Mac this needs Context Awareness, which lets the app see where the cursor is. Search and address fields get everything on one line. With the Email writing tone, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
+**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. On the Mac this needs Context Awareness, which lets the app see where the cursor is. Search and address fields get everything on one line. With the Email style, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
 
-**Cleanup.** Formatting runs on your device after transcription. If the words also need cleaning, such as removing “um”, the usual cleanup request follows. Its result is used only if it keeps every list item, line break and number. Otherwise you get the text formatted on your device.
+**Cleanup.** Formatting runs on your device after transcription. If the words also need cleaning, such as removing “um”, the usual cleanup request follows. Its result is used only if it passes the checks in [Styles](#styles). Otherwise you get the text formatted on your device.
 
 With the setting off, only line breaks, bullets, checkboxes and spoken punctuation apply. Text that looks like code is left alone. Review the output before sending.
 
@@ -81,6 +105,6 @@ The app bundle must include Contents/MacOS/PersonalFlowMCP. The Mac app needs NS
 
 ## Test without live services
 
-Run `bash scripts/verify.sh` on an Apple runner. The release workflow additionally supports an iPhone Duo simulator. Its keyboard and audio smoke checks use a generated tone, a synthetic text field and a read-only test vault. The Mac debug executable accepts `--pf-preview-hub EXISTING_OUTPUT_DIRECTORY` to render sample screens. Use an empty directory. The preview does not start the normal application controller. Never supply personal data to fixtures or include actual device identifiers, transcripts or credential material in public artifacts.
+Run `bash scripts/verify.sh` on an Apple runner. The release workflow additionally supports an iPhone Duo simulator. Its keyboard and audio smoke checks use a generated tone, a synthetic text field and a read-only test vault. The Mac debug executable accepts `--pf-preview-hub EXISTING_OUTPUT_DIRECTORY` to render sample screens, and `--pf-preview-styles` with the same argument for the style picker. Use an empty directory. The preview does not start the normal application controller. Never supply personal data to fixtures or include actual device identifiers, transcripts or credential material in public artifacts.
 
 The release workflow packages the Mac application binary and MCP helper together. It compiles the iPhone release and does not package it. Verify the source revision and the digests of both executables. Signing and installing are independent of packaging. For a local Mac build from verified cloud artifacts, provide the two executable paths and their hashes through `PF_MAC_EXECUTABLE`, `PF_MAC_SHA256`, `PF_MCP_EXECUTABLE` and `PF_MCP_SHA256` and run `bash scripts/build-macapp.sh --build-only` before installing.
