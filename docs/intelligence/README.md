@@ -19,7 +19,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | G-24 | Is zero data retention on in the Groq console? | 0 USD | Turn it on |
 | G-25 | Delete the August recordings, or keep 8 of them for the on-device speech test? | No money. Deleted recordings cannot be brought back | Keep 8 until the P-3 test, then delete all |
 | G-32 | Remove OpenAI live transcription instead of moving it to the new model? | 0 USD. Moving it would cost about 2.8 times more a minute | Remove it |
-| G-35 | Is Wispr Flow still paid for or needed? | Its fee, if any (not known) | Cancel and remove it after a week without needing it |
+| G-35 | Is a Wispr Flow subscription still being paid? | Its fee, if any (not known) | Cancel it if there is one |
 | G-14 | Does the family phone still use home mode, or can the relay be switched off? | No money. It can be switched on again | Switch it off |
 | G-30 | Which copy of the directive stays? | No money | The projects-index copy, with a short link here |
 
@@ -82,7 +82,6 @@ flowchart LR
 | D-10 | Backtrack leaves the cleaned text and adds the raw text | Identified | reported |  | Reproduce it in the Mac app and write a failing test |
 | D-14 | The correction watcher ignores the Context Awareness setting | Identified | reported |  | Check the setting before starting the watcher, with a test |
 | D-16 | The pull request check never runs most iPhone code | Identified | reported | W-9 | Decide with W-9 |
-| D-18 | Opening an older database copy can replace good text with empty items | Identified | read in the source by two readers, not reproduced |  | Write a failing test, then stamp the added item with the recording's own time or let sync win. Until then docs/RECOVERY.md moves the recordings away first |
 | D-20 | Folding the Duo ends a running microphone check | Identified | verified |  | Move the running check out of its page if anyone meets this. A fold also changes the distance to the microphone, so a check that went on would mix two readings |
 
 ## Risks and assumptions
@@ -165,6 +164,7 @@ The change is in. Nobody has yet seen the real result it was for.
 - **D-11** Retry is not safe across the app and the keyboard. A recording is claimed in the shared database before upload, and the second Retry gets the stored words. SharedRetryTests. Next: Press Retry in the app and the keyboard on the same recording.
 - **D-12** Old audio and remote deletions are cleared only at launch. The sweep also runs daily and after a sync that brings a deletion. DailyRetentionTests and DeletionSyncTests. Next: Count recordings older than 14 days in the weekly review.
 - **D-17** Cancel on an iPhone Quick Note deletes the recording. From 3 seconds on, Cancel keeps the note in History with Retry, by the same rule and code as Esc on the Mac. RecordingTests cancelKeepsLongerNotes. Next: Cancel a note longer than 3 seconds on the iPhone.
+- **D-18** Opening an older database copy can replace good text with empty items. Reproduced with a test: the empty item replaced good text on both devices, and it also brought a deleted dictation back. An item found this way now carries the oldest possible time, an attempt that waits, runs or failed never replaces text or a deletion, and the iPhone sends such a recording again by itself only after the first sync that works. foundRecordingLosesToTheRealItem, attemptsNeverReplaceText and foundRecordingWaitsForSync. Next: Rehearse one restore with a copy of the library after Mac 2.14 is installed.
 - **D-19** Live words leave the screen while speaking. One shared view, LiveWords, keeps a fixed height and always ends with the newest word. LiveWordsTests and LiveCaptionPillTests, plus drawn keyboard pictures at every width. Installed in Mac 2.7 build 20 and iPhone 3.7 build 36 on December 23, 2026. Not yet seen with a real microphone. Next: Anthony dictates for 30 seconds on the Mac and on the iPhone and watches the newest words.
 
 ## Verified or closed

@@ -64,7 +64,7 @@ public final class DictationCoordinator: Sendable {
     private let stopReasons = OSAllocatedUnfairLock(initialState: [String: FlowDatabase.StopReason]())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
     private let lastSweep = OSAllocatedUnfairLock(initialState: Date.distantPast)
-    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0))
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0, hasWorked: false))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
@@ -820,8 +820,11 @@ public final class DictationCoordinator: Sendable {
         // A recording found without its record may be a keyboard dictation or a Quick Note. When those use different
         // styles, it waits for a tap instead of being sent in the wrong one.
         let isUnclear = database.defaultStyleID(for: .keyboard) != database.defaultStyleID(for: .notes)
+        // The other device may still have its text or know that it was deleted, so the first sync goes before it.
+        let waitsForSync = !syncStatus.withLock { $0.hasWorked } && vault.loadConfig().hasSyncConfig
         let items = database.listRetryableHistory(limit: 50).filter {
-            temporary.contains($0.errorCode ?? "") && !(isUnclear && $0.errorMessage == FlowDatabase.interruptedMessage && $0.source == .iPhoneKeyboard && $0.toneID == nil)
+            temporary.contains($0.errorCode ?? "") && !(waitsForSync && $0.updatedAt == FlowDatabase.foundRecordingTime)
+                && !(isUnclear && $0.errorMessage == FlowDatabase.interruptedMessage && $0.source == .iPhoneKeyboard && $0.toneID == nil)
         }
         return Array(retryLog.withLock { log in
             items.filter { item in
@@ -894,7 +897,7 @@ public final class DictationCoordinator: Sendable {
             await gate.schedule {
                 do {
                     _ = try await syncClient.syncNow(database: db, config: config)
-                    status.withLock { $0.error = nil }
+                    status.withLock { ($0.error, $0.hasWorked) = (nil, true) }
                 } catch {
                     status.withLock { $0.error = error.localizedDescription }
                 }

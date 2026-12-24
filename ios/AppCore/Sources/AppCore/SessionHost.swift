@@ -474,7 +474,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func syncFinished(error: String?) {
         syncError = error
         messages.clearNotice(Self.setupMessage)
-        if error == nil { reloadAll() }
+        guard error == nil else { return }
+        reloadAll()
+        // A recording found without its record waited for this.
+        Task { await retryOfflinePending() }
     }
 
     public func retryRecording(id: String) async -> RetryResult {
