@@ -102,7 +102,8 @@ import Testing
     func measuredThird() throws {
         let rows = try rewrites("measured3")
         #expect(rows.count == 280 && rows.count { $0.kind == "arguable" } == 9 && rows.count { $0.kind == nil } == 271)
-        #expect(try rows.filter { $0.kind == nil }.filter { try refusal($0) != nil }.count <= 1)
+        // Two that make "6 a.m." of "six in the morning", and one that makes "need" of "have to find". Both rules let wrong ones through too.
+        #expect(try rows.filter { $0.kind == nil }.filter { try refusal($0) != nil }.count <= 3)
     }
 
     /// What that measurement refused although it was right, each beside wrong versions of the same sentence, written for this check.
@@ -111,9 +112,11 @@ import Testing
         struct Pair: Decodable { let said, wrote: String; let kind: String? }
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
         let rows = try JSONDecoder().decode([Pair].self, from: Data(contentsOf: folder.appendingPathComponent("shapes.json")))
+        // Nine of the 24 are refused since the rules that called two different things the same are gone: hours from "in the morning",
+        // "have to" as "need", a "May" that is a month by its capital alone, and one "no, it was".
         #expect(rows.count { $0.kind != nil } == 51 && rows.count { $0.kind == nil } == 24)
         for row in rows where row.kind != nil { #expect(try refusal(Rewrite(style: style, said: row.said, wrote: row.wrote, kind: nil)) != nil, "\(row.said) → \(row.wrote)") }
-        #expect(try rows.filter { $0.kind == nil }.filter { try refusal(Rewrite(style: style, said: $0.said, wrote: $0.wrote, kind: nil)) != nil }.count <= 3)
+        #expect(try rows.filter { $0.kind == nil }.filter { try refusal(Rewrite(style: style, said: $0.said, wrote: $0.wrote, kind: nil)) != nil }.count <= 9)
     }
 
     /// Requests about the text and self-corrections, by a model that had not seen the check. On the half that was kept
@@ -296,6 +299,8 @@ import Testing
         }
         for (id, mine) in counts.sorted(by: { $0.key < $1.key }) { print("Long: \(id) \(mine.whole) as written, \(mine.partly) partly, \(mine.refused) refused, \(mine.spoken) of \(mine.sentences) sentences as spoken (\(mine.spoken * 100 / mine.sentences) in 100)") }
         #expect(counts.count == 7 && counts.values.allSatisfy { $0.whole + $0.partly + $0.refused == 50 })
+        // What it was on December 24, 2026. Nobody judged these, so more of them is not better by itself.
+        #expect(counts.values.map(\.whole).reduce(0, +) >= 107 && counts.values.map(\.refused).reduce(0, +) <= 99)
         print("Long: all, \(counts.values.map(\.whole).reduce(0, +)) as written, \(counts.values.map(\.partly).reduce(0, +)) partly, \(counts.values.map(\.refused).reduce(0, +)) refused")
     }
 

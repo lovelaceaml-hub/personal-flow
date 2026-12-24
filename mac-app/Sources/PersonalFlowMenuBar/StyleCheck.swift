@@ -504,11 +504,12 @@ struct StyleCheck: Decodable {
         var passed = report.outcomes.count == report.planned && report.planned > 0
         func counts(_ rows: [Outcome]) -> String {
             func count(_ verdict: Verdict) -> Int { rows.filter { $0.verdict == verdict }.count }
+            let trimmed = rows.count { $0.verdict == .accepted && $0.beforePatch != nil && ($0.kept ?? 0) == 0 }
             // Only waits for an answer say how long a style takes.
             let waits = rows.filter { $0.verdict != .providerError }.map(\.waitMS).sorted()
             let wait = waits.isEmpty ? "no wait measured"
                 : "wait \(waits[waits.count / 2]) ms typical, \(waits[min(waits.count - 1, waits.count * 9 / 10)]) ms slow"
-            return "\(rows.count) tried: \(count(.accepted)) accepted (\(rows.count { $0.verdict == .accepted && $0.beforePatch != nil && ($0.kept ?? 0) > 0 }) with a part kept as spoken), \(count(.refused)) refused "
+            return "\(rows.count) tried: \(count(.accepted)) accepted (\(rows.count { $0.verdict == .accepted && $0.beforePatch != nil && ($0.kept ?? 0) > 0 }) with a part kept as spoken\(trimmed > 0 ? ", \(trimmed) with only an added greeting or ending taken out" : "")), \(count(.refused)) refused "
                 + "(\(rows.count { $0.verdict == .refused && $0.faults.isEmpty }) with nothing found wrong), "
                 + "\(count(.providerError)) service errors, \(count(.wrong)) accepted but wrong. \(wait)."
         }

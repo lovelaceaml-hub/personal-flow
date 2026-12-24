@@ -1581,7 +1581,8 @@ public final class FlowDatabase: @unchecked Sendable {
                     result.timedRequests += 1
                 }
                 if (row[7] as? Int64 ?? 0) != 0 { result.guarded += 1 }
-                if let reason = row[8] as? String, !reason.isEmpty { result.skippedPolish += 1 }
+                // A rewrite with some sentences as they were spoken was used.
+                if let reason = row[8] as? String, !reason.isEmpty, StylePatch.Result.notice(code: reason) == nil { result.skippedPolish += 1 }
                 sourceCounts[source.displayLabel, default: 0] += 1
                 if let app = row[9] as? String, !app.isEmpty { appCounts[app, default: 0] += 1 }
                 let date = Date(timeIntervalSince1970: row[2] as? Double ?? 0)

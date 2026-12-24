@@ -99,7 +99,7 @@ public enum TextPipeline {
     - What depends on an "if", "unless", "until" or "when" stays in the same sentence as that word: "if it rains we stay in, and you can cancel the van" is one sentence.
     - Keep the words that go with an amount or a time, such as "about", "at least", "under", "by" and "until".
     - Keep who does what. "I will", "can you" and "they should" stay with the same person, also in a list.
-    - Add nothing: no new facts, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name].
+    - Add nothing: no new facts, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name]. Put no "because" or "as" between two points that the speaker only said one after the other.
     - Remove filler words, stutters and repeats. When the speaker corrects themselves ("no wait", "sorry", "I mean"), keep only what they said last, and leave out the first try and the correcting phrase. "for Ann, sorry, for Joan" becomes "for Joan".
     - Lines that already start with "- ", "- [ ] " or "1. " stay separate items with all their points. Keep placeholder tokens like [[PF_SNIP_0]] exactly as written.
     - Keep the speaker's own words for people, things and what is done to them. Change the sentences around those: how long they are, how they are joined, how they begin, and their tone.

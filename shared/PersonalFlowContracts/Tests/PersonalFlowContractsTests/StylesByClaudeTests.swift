@@ -76,6 +76,9 @@ struct StylesByClaudeTests {
             for said in row.has ?? [] { #expect(result.text.contains(said), "lacks “\(said)”, \(place)") }
             // Nothing changes without a word about it.
             if ![row.wrote, ToneProfile.bullets(row.wrote)].contains(result.text), !row.wrote.contains("*") { #expect(result.styleNotice != nil, "no notice, \(place)") }
+            // Records say the same later on.
+            let later = DictationPipelineResult(stored: result.item, styles: ToneProfile.builtInDefaults)
+            #expect(later.text == result.text && later.styleNotice == result.styleNotice && later.refusal == result.refusal && later.polished == result.polished, "read back, \(place)")
         }
     }
 
@@ -238,7 +241,7 @@ struct StylesByClaudeTests {
         for again in [false, true] {
             let (result, sent, notice) = try await write("work", .says(wrong, stop: "end_turn"), again: again, words: said)
             #expect(result.text == good.joined(separator: " ") && result.polished && result.refusal == nil)
-            #expect(result.item.deliveredText == result.text && result.item.rawText == said && result.item.polishSkippedReason == nil)
+            #expect(result.item.deliveredText == result.text && result.item.rawText == said && result.item.polishSkippedReason == "as_spoken_1")
             #expect(result.styleNotice == "One sentence stayed as you said it." && result.keptSentences == 1 && result.unpatched == wrong)
             #expect(again || notice == result.styleNotice)
             #expect(writers(sent) == ["api.anthropic.com"])

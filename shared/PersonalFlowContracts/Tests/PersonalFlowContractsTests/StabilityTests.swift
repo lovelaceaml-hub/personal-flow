@@ -487,6 +487,19 @@ struct StabilityTests {
         }
     }
 
+    @Test("A rewrite with a sentence as it was spoken was used, and a refused one was not")
+    func partlyRewrittenIsUsed() async throws {
+        try await withDatabase { db in
+            for reason in [nil, "as_spoken_1", "as_spoken_0_out", "style_guard_number"] {
+                var item = HistoryItem(source: .iPhoneKeyboard, state: .delivered, wordCount: 5)
+                item.polishSkippedReason = reason
+                try db.upsertHistory(item)
+            }
+            let stats = try db.insights(days: 7)
+            #expect(stats.dictations == 4 && stats.skippedPolish == 1)
+        }
+    }
+
     @Test("A vault over 1 MB is read in full, from GitHub only, without the token")
     func truncatedVault() async throws {
         let key = EncryptedGistSync.generateAESKeyBase64()

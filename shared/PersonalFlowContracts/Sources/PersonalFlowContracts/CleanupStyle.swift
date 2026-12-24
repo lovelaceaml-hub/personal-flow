@@ -83,7 +83,7 @@ extension ToneProfile {
                 "Write it for a busy reader who wants every point at first reading. Make it shorter than it was said: cut wind-ups, asides without content, second mentions and wordy turns, and put each point in one plain sentence that starts with what it is about. \"The thing with the door is it sort of sticks\" is \"The door sticks\". \"The reason I'm calling is that the order came and it had a split in it\" is \"The order came with a split in it\". Keep every fact, reason and real doubt. When the speaker was vague, stay as vague as they were. Only fixing the punctuation is not enough."),
         builtIn("work", "Professional", .reword, "Polite and businesslike, ready for a colleague or client.",
                 before: "hey tell Marcus we can't do the demo Tuesday the room's double booked",
-                after: "Please tell Marcus that we cannot do the demo on Tuesday, as the room is double-booked.",
+                after: "Please tell Marcus that we cannot do the demo on Tuesday. The room is double-booked.",
                 "Write it as a courteous message to a colleague or client. Use complete, well-joined sentences, no contractions and no slang. Keep the plain words: \"bought\" stays \"bought\" and \"tell\" stays \"tell\". Begin with the matter itself. An order becomes \"Please …\", and \"can you\" becomes \"Could you please …\". Be direct, without stiff phrases or flattery. Only fixing the punctuation is not enough."),
         builtIn("personal", "Friendly", .reword, "Warm and easy, like talking to someone you know.",
                 before: "tell Lena the meeting moved to 3 and she doesn't need to bring anything",
