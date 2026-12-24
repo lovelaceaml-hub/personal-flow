@@ -6,8 +6,8 @@ First version, December 23, 2026. Made is not the same as checked: this page lis
 
 | What | How | Result |
 | --- | --- | --- |
-| The rules and the saves | 51 tests in Node, 25 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
-| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 57 caught |
+| The rules and the saves | 52 tests in Node, 25 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
+| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 60 caught |
 | Every control on every screen | `tests/dev/press-all.js` in a real browser with the real record. It reports an error, a control that does nothing, a stray "null", sideways scrolling, and targets too small to touch. A button repeated on every row was pressed on three rows | See below |
 | Failed saves | The stand-in database refused saves. The answer went back to waiting, a strip stayed until Try again worked, and a form kept its text | Pass |
 | Coming back after an update | Reload while typing an answer: same screen, same open item, same words | Pass, with a stand-in for Claude's hand-over |

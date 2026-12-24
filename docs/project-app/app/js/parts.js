@@ -134,6 +134,14 @@
   // ------------------------------------------------------------------ answering what waits on them
   /** The buttons for a waiting item. Each press saves their own answer, shows it at once and offers Undo. */
   P.answerButtons = function (item, wide) {
+    if (item.answer && item.answer.inChat) {
+      return h(
+        "div.answer-said",
+        {},
+        h("span", {}, "You said in a chat: ", h("b", {}, "“" + item.answer.text + "”"), h("span.sub", {}, " · " + PF.moment(item.answer.at))),
+        h("button.link", { type: "button", onclick: () => PF.openPanel({ item: item.id, focus: "words" }) }, "Change it"),
+      );
+    }
     if (item.answer) {
       return h(
         "div.answer-said",
@@ -216,6 +224,7 @@
     if (item.held) return "On hold in your words. Take it off hold to bring it back.";
     if (item.source === "waiting") {
       if (raw.closed) return "Closed: " + (raw.closed.how || "done") + ".";
+      if (item.answer && item.answer.inChat) return raw.next || "Not carried out yet.";
       if (item.answer) return "Your answer is saved. " + pickupWords();
       if (item.ask === "Q" && raw.assume) return "Answer it, or stay quiet and work goes on with this: " + raw.assume;
       return { D: "Say yes or no.", Q: "Answer it.", R: "Do the step, then press I did it.", S: "Say do it, or not now." }[item.ask] || "Answer it.";
@@ -379,8 +388,9 @@
           {},
           h("h3", {}, "Your answer"),
           P.answerButtons(item, false),
-          !item.answer && h("div.note-add", {}, words, h("button.btn", { type: "button", onclick: send }, "Send answer")),
-          h("p.sub", {}, "Only your own press or words here count as a yes. Silence stays pending."),
+          item.answer && item.answer.inChat && h("p.sub", {}, item.answer.how),
+          (!item.answer || item.answer.inChat) && h("div.note-add", {}, words, h("button.btn", { type: "button", onclick: send }, "Send answer")),
+          h("p.sub", {}, "Only your own press or words count as a yes. Silence stays pending."),
         ),
     );
   }

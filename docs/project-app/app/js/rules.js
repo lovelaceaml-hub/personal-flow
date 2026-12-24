@@ -136,6 +136,14 @@
     if (a.value === "text" && !String(a.text || "").trim()) return null;
     return a;
   };
+  /** What they said in a chat about this item, written down by the thread they said it to, with their exact words.
+      It counts only for the item as it was then, and it never releases a build: that takes their own press here. */
+  R.chatAnswerOf = function (w) {
+    const s = w && w.said;
+    if (!s || !s.at || !String(s.words || "").trim() || !String(s.how || "").trim()) return null;
+    if (!["yes", "no", "text", "done", "later"].includes(s.value) || s.shown !== R.shownOf(w)) return null;
+    return { id: w.id, value: s.value, text: s.words, at: s.at, how: s.how, inChat: true };
+  };
   /** Pending until they answer. A recommendation, a note or silence never counts. */
   R.isPending = (id, answers, item) => !R.answerOf(id, answers, item);
   /** The status word of a waiting item once they answered. A no needs nothing more. A step they did is made, not
@@ -197,7 +205,7 @@
       });
     }
     for (const w of data.waiting || []) {
-      const a = R.answerOf(w.id, answers, w);
+      const a = R.answerOf(w.id, answers, w) || R.chatAnswerOf(w); // an answer given here comes first
       const word = R.STATUS.includes(w.status) ? w.status : null;
       out.push({
         id: w.id,
