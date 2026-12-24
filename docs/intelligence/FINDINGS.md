@@ -5,7 +5,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Finding | Severity | Status | Due |
 | --- | --- | --- | --- | --- |
 | [G-1](#g-1) | Repository visibility changed twice in a day with no recorded decision | High | Verified | 2026-12-23 |
-| [G-2](#g-2) | Tests and examples must use made-up text only | High | In progress | 2026-12-26 |
+| [G-2](#g-2) | Tests and examples must use made-up text only | High | Verified | 2026-12-26 |
 | [G-3](#g-3) | The history holds more than the project needs | High | Awaiting authorization | 2026-12-29 |
 | [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
 | [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
@@ -20,7 +20,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-5](#g-5) | .gitignore missed several private file types | Medium | Implemented | 2027-01-04 |
 | [G-6](#g-6) | Main has no protection, and GitHub's safety settings are partly off | Medium | Awaiting authorization | 2027-01-04 |
 | [G-9](#g-9) | The Mac versions kept for going back were in a folder macOS empties | Medium | Verified | 2027-01-10 |
-| [G-10](#g-10) | Nothing removed build folders after the work | Medium | Implemented | 2027-01-04 |
+| [G-10](#g-10) | Nothing removed build folders after the work | Medium | Verified | 2027-01-04 |
 | [G-15](#g-15) | Copilot merges main into pull requests by itself | Medium | Awaiting authorization | 2027-01-04 |
 | [G-16](#g-16) | The Codex review ran out, and releases were merged without one | Medium | Awaiting authorization | 2027-01-04 |
 | [G-20](#g-20) | Backups in Drive keep dictated text longer than the app does | Medium | Awaiting authorization | 2027-01-15 |
@@ -43,10 +43,11 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-37](#g-37) | Merged branches stay on GitHub, and an old draft conflicts | Low | Awaiting authorization | 2027-01-15 |
 | [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
 | [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
-| [G-40](#g-40) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
+| [G-40](#g-40) | The clean-up helper cannot remove a build folder whose checkout is gone | Low | Identified | 2027-01-15 |
 | [G-41](#g-41) | A recording that waits for Retry during the update to styles can lose its cleanup strength | Low | Identified | 2027-01-23 |
 | [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Identified | 2027-01-23 |
 | [G-43](#g-43) | Two differences from before styles are meant | Low | Closed | 2027-01-23 |
+| [G-44](#g-44) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
 
 ## G-1
 
@@ -68,13 +69,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: shared tests, one shared source file and one Mac source file
 - Evidence: 8 files needed new text, found by a count-only search
-- Severity High, priority 1. Status: **In progress**
+- Severity High, priority 1. Status: **Verified**
 - Cause: No rule asked for made-up text
 - Action: Use made-up names, employer, address and email everywhere
-- Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: The Mac source file is being edited on claude/app-records
-- Expected: No real detail in any current file. Measured: 7 of 8 files replaced in pull request 34
-- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: 108 tests in 8 suites passed on the Mac with the new text on December 23, 2026. The search on main at 8dac271 still finds 1 file
-- Next: Merge claude/app-records, where the last placeholder is already replaced, then search main again. Last review: 2026-12-23
+- Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: None
+- Expected: No real detail in any current file. Measured: 0 of 8 files left
+- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 23, 2026: the word search on main at c6ad21b finds 0 files with a real employer, church name, mail address or surname, apart from the GitHub account name in links. The same search finds 7 files in the version before the fix
+- Next: One test uses a made-up address at a real mail provider. Change it to example.com with the next change to that file. Last review: 2026-12-23
 
 ## G-3
 
@@ -115,7 +116,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Xcode did not return a longer profile, and the old script had no way to make it
 - Action: Renewal fixes merged in pull request 29
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
-- Expected: The phone app never stops opening. Measured: Profile ends December 30, 2026 at 12:00 AM
+- Expected: The phone app never stops opening. Measured: Profile ends December 30, 2026 at 12:00 AM. Read again after iPhone 3.8 was installed: the install did not move it
 - Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: Not checked. No scheduled run has needed to renew since the fix
 - Next: Read the job's log and receipt after about 10:15 AM on December 27, the first scheduled run inside the last 72 hours. If it failed, run bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-23
 
@@ -172,7 +173,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Quick checks on Linux first. The Mac starts only for changes it can test, not for drafts, and once per commit. The unused package job is gone, and a release run compiles the iPhone app twice
 - Owner: Governance thread. Due: 2027-01-06. Blocked by: None
 - Expected: A document uses 0 Mac minutes, checks finish sooner, and wasted minutes halve. Mac minutes are free while the repository is public (C-6), so this saves time now and money if that changes. Measured: Before: 32 percent of Mac minutes in cancelled or failed jobs, 6.9 minutes for an average check
-- Check: Repeat the measurement in GOVERNANCE.md for December 24 to January 6. Result: Pull request 35: quick checks took 4 seconds and the Mac check 8 minutes. The wasted share is not measured yet. Tests cover which changes start the Mac
+- Check: Repeat the measurement in GOVERNANCE.md for December 24 to January 6. Result: Pull requests 38 and 42 changed only documents and started no Mac check. Quick checks took 4 to 5 seconds, and the Mac check on pull request 35 took 8 minutes. The wasted share is not measured yet
 - Next: Compare after two weeks. Expect under 15 percent of minutes in cancelled or failed jobs. Last review: 2026-12-23
 
 ## G-33
@@ -273,8 +274,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: The script moved the old app into its temporary folder
 - Action: Keep each replaced app in ~/.personal-flow/previous-apps, newest four, and print the path
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
-- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.3 to 2.6
-- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: December 23, 2026: the install of Mac 2.7 kept 2.6 build 19 by itself and removed 2.2. The folder holds the newest four, 2.3 to 2.6, and the copy of 2.6 passes its signature check
+- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.4 to 2.7
+- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: December 23, 2026: the install of Mac 2.7 kept 2.6 by itself and removed 2.2, and the install of 2.8 kept 2.7 and removed 2.3. The copy of 2.6 passes its signature check
 - Next: None. Last review: 2026-12-23
 
 ## G-10
@@ -283,13 +284,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: scripts
 - Evidence: Every Mac build left a staged app and every worktree left a build folder
-- Severity Medium, priority 2. Status: **Implemented**
+- Severity Medium, priority 2. Status: **Verified**
 - Cause: Cleaning up was nobody's step
 - Action: The Mac script clears its stage folder, and scripts/clean-worktree.sh removes a worktree with its build folder
 - Owner: Governance thread. Due: 2027-01-04. Blocked by: None
-- Expected: Free space stays above 25 GiB without a clean-up day. Measured: 1 worktree and 1 build folder removed with the helper, in separate runs
-- Check: The weekly list shows no build folder without a checkout. Result: December 23, 2026: --build-folder removed one build folder, and a later run removed the merged governance worktree at the first try. Not yet seen removing both in one run. A worktree removed without the helper left its build folder behind, and the helper can list such a folder but not remove it
-- Next: Use it on a finished worktree that still has its build folder. Then let it remove folders without a checkout. Last review: 2026-12-23
+- Expected: Free space stays above 25 GiB without a clean-up day. Measured: 1 worktree and its 1.1 GB build folder removed in one run
+- Check: The weekly list shows no build folder without a checkout. Result: December 23, 2026, about 6:40 PM: the helper removed the app layout worktree and its build folder in one run, and both are gone. Four more worktrees without a build folder were removed at the first try
+- Next: G-40, for a build folder whose checkout is already gone. Last review: 2026-12-23
 
 ## G-15
 
@@ -341,12 +342,12 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Database copies made before each install have no owner and no limit**
 
 - Found: 2026-12-23. Where: ~/.personal-flow/backups
-- Evidence: 5 copies from December 23 and 1 from November 30, 5.7 MB. No script makes or removes them
+- Evidence: 6 copies from December 23 and 1 from November 30, 6.0 MB. No script makes or removes them
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: Each session made one by hand
 - Action: Keep the last two, none older than 30 days, and write the step into the release checks
 - Owner: Anthony. Due: 2026-12-30. Blocked by: Drive must hold a good copy first
-- Expected: Deleted text does not live on in a forgotten copy. Measured: 6 copies
+- Expected: Deleted text does not live on in a forgotten copy. Measured: 7 copies
 - Check: The folder holds at most two copies, none older than 30 days. Result: Names and sizes only
 - Choice: Keep only the last two copies, on the Mac, for at most 30 days? Cost: No money. Removed copies cannot be brought back. Recommended: Yes
 - Next: Anthony says yes. The November 30 copy passes 30 days on December 30. Last review: 2026-12-23
@@ -375,10 +376,10 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Severity Medium, priority 2. Status: **Planned**
 - Cause: Not considered when it was built
 - Action: Close it after 60 seconds and hide it from screen capture where macOS allows
-- Owner: App thread. Due: 2027-01-10. Blocked by: Mac source is being edited on claude/app-records
+- Owner: App thread. Due: 2027-01-10. Blocked by: None
 - Expected: The code is visible only while it is being scanned. Measured: Not measured yet
 - Check: Left open, it closes by itself. Result: Read in the source December 23, 2026
-- Next: Hand to the app thread after claude/app-records is merged. Last review: 2026-12-23
+- Next: Hand to the app thread. claude/app-records is merged. Last review: 2026-12-23
 
 ## G-24
 
@@ -421,7 +422,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Correct them, and update the installed table with each release
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
 - Expected: The first page someone opens is right. Measured: 8 corrections
-- Check: The table matches the app's version and the signing receipt. Result: December 23, 2026: the release step ran for the first time. The table was compared with the installed Mac app (2.7 build 20) and the signing receipt (3.7 build 36, from commit 8dac271)
+- Check: The table matches the app's version and the signing receipt. Result: December 23, 2026: the table was compared with the installed Mac app and the signing receipt after both releases of the day. Now Mac 2.8 build 21 and iPhone 3.8 build 37, both from c6ad21b
 - Next: None. Last review: 2026-12-23
 
 ## G-29
@@ -614,17 +615,17 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## G-40
 
-**“May expand text” switched off on a shipped transform is on again after the update to styles**
+**The clean-up helper cannot remove a build folder whose checkout is gone**
 
-- Found: 2026-12-23. Where: CleanupStyle.swift, ToneProfile(adopting:)
-- Evidence: Reproduced for Prompt engineer, Create a plan, Extract tasks and Structured prompt in the review of pull request 39. The request is the same, and a result four times as long is accepted
+- Found: 2026-12-23. Where: scripts/clean-worktree.sh
+- Evidence: 1 folder of 143 MiB is left from a worktree that was removed without the helper. The helper lists it and cannot remove it
 - Severity Low, priority 3. Status: **Identified**
-- Cause: The built-in freedom of these four is used when the switch is off
-- Action: Store the switched-off transform as one that may reword and not add
-- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
-- Expected: The switch keeps its value through the update. Measured: 4 of 4 transforms affected. The result is still shown before it replaces anything
-- Check: One test for each of the four with the switch off. Result: Not fixed
-- Next: Fix it with the next change to styles. Last review: 2026-12-23
+- Cause: It finds a build folder through its checkout
+- Action: Let it remove a listed folder that belongs to no checkout and that no program is using
+- Owner: Governance thread. Due: 2027-01-15. Blocked by: None
+- Expected: The weekly list needs no work by hand. Measured: 1 folder, 143 MiB
+- Check: The helper removes such a folder and refuses one that is in use. Result: Listed on December 23, 2026
+- Next: Add it with the next change to the scripts. Last review: 2026-12-23
 
 ## G-41
 
@@ -668,3 +669,17 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Check: The manual names both. Result: Read in the manual on December 23, 2026
 - Outcome: Kept as designed. The manual says both
 - Next: None. Last review: 2026-12-23
+
+## G-44
+
+**“May expand text” switched off on a shipped transform is on again after the update to styles**
+
+- Found: 2026-12-23. Where: CleanupStyle.swift, ToneProfile(adopting:)
+- Evidence: Reproduced for Prompt engineer, Create a plan, Extract tasks and Structured prompt in the review of pull request 39. The request is the same, and a result four times as long is accepted
+- Severity Low, priority 3. Status: **Identified**
+- Cause: The built-in freedom of these four is used when the switch is off
+- Action: Store the switched-off transform as one that may reword and not add
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: The switch keeps its value through the update. Measured: 4 of 4 transforms affected. The result is still shown before it replaces anything
+- Check: One test for each of the four with the switch off. Result: Not fixed
+- Next: Fix it with the next change to styles. Last review: 2026-12-23
