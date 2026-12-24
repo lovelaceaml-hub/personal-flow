@@ -360,7 +360,7 @@
     for (const pr of (data.github && data.github.prs) || [])
       if (pr.state === "open" && pr.updatedAt)
         rows.push({
-          id: "pr-" + pr.n,
+          id: "pr-" + pr.n + "-" + String(pr.createdAt || "").replace(/\D/g, ""), // a new repository starts at number 1 again
           kind: "stale",
           what: "Pull request " + pr.n + ": " + pr.title,
           date: R.addDays(R.localDay(pr.updatedAt), 7),
@@ -511,6 +511,13 @@
   };
 
   // ------------------------------------------------------------------ results
+  /** The GitHub record with the archive's pull requests and checks beside it, once the repository was replaced by a new
+      one. Null while the archive is named but not read: a count without it would be wrong. */
+  R.withArchive = function (github, archive) {
+    if (!github || !github.archive) return github || null;
+    return archive ? { ...github, prs: [...github.prs, ...archive.prs], runs: [...github.runs, ...archive.runs] } : null;
+  };
+
   /** Pull requests merged per day, checks per day and who did the work, from the GitHub record. */
   R.output = function (github, zone) {
     if (!github) return null;
@@ -527,14 +534,18 @@
       else if (r.conclusion === "failure") d.failed++;
       else if (r.conclusion === "cancelled") d.cancelled++;
     }
-    const who = new Map();
-    for (const p of github.prs) if (p.mergedAt) who.set(p.by || "Not named", (who.get(p.by || "Not named") || 0) + 1);
     // every day of the span the record covers, quiet ones as zero, up to the day it runs through
     const known = [...days.keys()].sort();
     const last = R.dayNum(github.through || known[known.length - 1]);
     const first = github.from ? R.dayNum(github.from) : known.length ? R.dayNum(known[0]) : last;
     const filled = [];
     for (let n = first; n <= last; n++) filled.push(day(R.isoOf(n)));
+    // who did it, over the same days as the total
+    const who = new Map();
+    for (const p of github.prs) {
+      const n = p.mergedAt ? R.dayNum(R.localDay(p.mergedAt, zone)) : null;
+      if (n != null && n >= first && n <= last) who.set(p.by || "Not named", (who.get(p.by || "Not named") || 0) + 1);
+    }
     return {
       days: filled,
       merged: R.figure(filled.reduce((n, d) => n + d.merged, 0), github.through, "github"),

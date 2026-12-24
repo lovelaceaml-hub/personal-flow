@@ -24,7 +24,7 @@ Anthony's one private app for this project: where the work is seen, answered and
 
 | Collection | Holds | Written by |
 | --- | --- | --- |
-| `record` | `register`, `github`, `product`, `jobs`, `measures`, `studio`, `previews`, `plan`, `meta` | Claude runs |
+| `record` | `register`, `github`, `archive` (only after the repository was replaced), `product`, `jobs`, `measures`, `studio`, `previews`, `plan`, `meta` | Claude runs |
 | `waiting` | One document per number: D, Q, R, S | Claude runs and threads |
 | `builds` | What a building thread last said about a request, and requests Claude suggested | Claude runs and threads |
 | `reports` | Daily and weekly reports | Claude runs |

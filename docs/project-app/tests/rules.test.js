@@ -271,6 +271,28 @@ test("output per day: quiet days are zero, days are Las Vegas days", () => {
   assert.equal(out.merged.value, 2);
 });
 
+test("the archive's pull requests and checks count beside the new repository's, and never as the same ones", () => {
+  const pr = (o) => ({ n: 1, title: "x", state: "merged", by: "Claude", createdAt: "2026-12-20T18:00:00Z", ...o });
+  const gh = { from: "2026-12-20", through: TODAY, prs: [pr({ mergedAt: "2026-12-22T20:00:00Z", url: "new" })], runs: [], archive: { prs: 2 } };
+  const archive = { prs: [pr({ mergedAt: "2026-12-21T20:00:00Z", url: "old" }), pr({ n: 2, mergedAt: "2026-11-01T20:00:00Z" })], runs: [{ wf: "Verify", createdAt: "2026-12-21T20:00:00Z", conclusion: "success", minutes: 3 }] };
+  const both = R.withArchive(gh, archive);
+  assert.deepEqual(both.prs.map((p) => p.url), ["new", "old", undefined]);
+  const out = R.output(both);
+  assert.deepEqual([out.merged.value, out.who], [2, [{ name: "Claude", merged: 2 }]], "who did it covers the same days as the total");
+  assert.equal(out.days.find((d) => d.day === "2026-12-21").passed, 1);
+  assert.equal(R.withArchive(gh, null), null, "an archive not read is not left out in silence");
+  assert.equal(R.withArchive({ prs: [] }, null).prs.length, 0);
+  assert.equal(R.withArchive(null, null), null);
+});
+
+test("a stale pull request 1 of a new repository is not the sleeping one of the old", () => {
+  const pr = (createdAt) => ({ n: 1, title: "x", state: "open", createdAt, updatedAt: createdAt });
+  const rows = (createdAt, quiet) => view({ github: { prs: [pr(createdAt)], runs: [], through: TODAY } }, quiet).watch.filter((r) => /^pr-/.test(r.id));
+  const quiet = { [rows("2026-12-01T18:00:00Z")[0].id]: { until: "2027-01-30" } };
+  assert.equal(rows("2026-12-01T18:00:00Z", quiet)[0].asleep, true);
+  assert.equal(rows("2026-12-10T18:00:00Z", quiet)[0].asleep, false);
+});
+
 // ------------------------------------------------------------------ rules about the source itself
 const absent = (text, re, f) => assert.ok(!re.test(text), `${f} has ${(re.exec(text) || [""])[0]}`);
 const APP = process.env.PF_APP || path.join(__dirname, "../app");

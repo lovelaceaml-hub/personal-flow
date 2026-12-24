@@ -56,7 +56,7 @@ def make_app(app, build, expiry, prefix="TEST"):
 
 def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, pending=False, bad_identity=False,
         built=None, build="", install="", away=False, readback=True, version="3.1", device=None,
-        branch="main", edit=None, locked=False):
+        branch="main", edit=None, locked=False, busy=False):
     """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty."""
     with tempfile.TemporaryDirectory(prefix="test-flow-update-") as tmp:
         root = Path(tmp)
@@ -107,13 +107,16 @@ def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, p
         (home / "device.py").write_text(DEVICE)
         env.update(TARGET=target, PHONE=phone or receipt, INSTALL=install, AWAY="yes" if away else "no",
                    READBACK="yes" if readback else "no", PF_IOS_DERIVED_DATA=str(derived))
-        for name in ("PF_IOS_DEVICE", "PF_SIGNER_LOCKED"):
+        for name in ("PF_IOS_DEVICE", "PF_SIGNER_LOCKED", "MAC_BUILD_LOCKED"):
             env.pop(name, None)
         if device:
             env["PF_IOS_DEVICE"] = device
-        with open(state_dir / ".iphone-signing.lock", "w") as lock:
+        with open(state_dir / ".iphone-signing.lock", "w") as lock, open(home / ".mac-build.lock", "w") as turn:
             if locked:
                 fcntl.flock(lock, fcntl.LOCK_EX)
+            if busy:
+                fcntl.flock(turn, fcntl.LOCK_EX)
+                env["PF_BUILD_WAIT"] = "1"
             result = subprocess.run(["/bin/bash", str(scripts / "resign-iphone.sh"), *(args or ("--auto",))],
                                     env=env, capture_output=True, text=True)
         notices = home / "notices"
@@ -236,6 +239,11 @@ class RenewalTests(InstallerTests):
         self.check(dict(idle, ok=True), locked=True, notice="still running")
         self.check(dict(idle, ok=True), locked=True, hours=96, notice="")
         self.check(dict(idle, ok=False), "--force", locked=True, notice="")
+
+    def test_another_build_on_this_mac_goes_first(self):
+        result = self.check(dict(ok=False, installed=False, built=False, build="24"), busy=True, hours=20,
+                            notice="kept this Mac busy")
+        self.assertIn("Waiting for it", result.output)
 
 
 class ProfileRefreshTests(unittest.TestCase):

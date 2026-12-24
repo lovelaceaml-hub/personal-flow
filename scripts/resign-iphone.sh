@@ -242,10 +242,22 @@ else
   echo "Building and signing Personal Flow..."
   TEAM="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
   [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || stop "Shared.xcconfig has no usable signing team."
-  if ! python3 "$ROOT/scripts/refresh_profiles.py" "$TEAM" "$TARGET_BUNDLE" \
+  # This Mac runs one heavy build at a time (see verify.sh). The limit is only on waiting for a turn,
+  # so a build that is waiting for the keychain is never interrupted.
+  TURN=(lockf -k -s -t "${PF_BUILD_WAIT:-1800}" "$HOME/.mac-build.lock")
+  if [ "${MAC_BUILD_LOCKED:-}" = "1" ]; then
+    TURN=(env)
+  elif ! lockf -k -s -t 0 "$HOME/.mac-build.lock" true; then
+    echo "Another build is running on this Mac. Waiting for it."
+  fi
+  status=0
+  "${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$TEAM" "$TARGET_BUNDLE" \
     xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
     -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
-    -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1; then
+    -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1 || status=$?
+  if [ "$status" -eq 75 ]; then
+    stop "Another build kept this Mac busy, so the iPhone build did not start."
+  elif [ "$status" -ne 0 ]; then
     show_errors
     if [ "$(decide build-failure "$XCODE_LOG")" = "signing" ]; then
       stop "Apple account or signing failed. Check your account in Xcode Settings." "$SEE_LOG"

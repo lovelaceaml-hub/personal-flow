@@ -22,6 +22,7 @@
   const NAMES = {
     "record/register": "the register",
     "record/github": "the GitHub record",
+    "record/archive": "the pull requests of the archived repository",
     "record/product": "the product's dates",
     "record/jobs": "the job list",
     "record/studio": "the map of the product",
@@ -39,6 +40,8 @@
   };
   P.gate = function (sources, draw) {
     const st = PF.store.status;
+    const gh = PF.store.record.github;
+    if (gh && gh.archive && sources.includes("record/github")) sources = [...sources, "record/archive"];
     const bad = sources.find((s) => st[s] === "error");
     if (bad) return P.error(`Could not load ${NAMES[bad] || bad}.`, PF.store.errors[bad] || PF.store.errors.all);
     const wait = sources.find((s) => st[s] === "loading" || st[s] === "slow");
