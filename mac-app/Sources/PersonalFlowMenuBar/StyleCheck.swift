@@ -154,7 +154,15 @@ struct StyleCheck: Decodable {
         var isFinished = true
         /// What the usual light cleanup makes of each long dictation, by what was said. A style has to do more than this.
         var cleanups: [String: String]? = nil
+        /// The version and build whose instructions were measured, such as "2.15 (30)".
+        var app: String? = StyleCheck.app
     }
+
+    static let app: String? = {
+        let info = Bundle.main.infoDictionary
+        guard let version = info?["CFBundleShortVersionString"] as? String, let build = info?["CFBundleVersion"] as? String else { return nil }
+        return "\(version) (\(build))"
+    }()
 
     /// Counts what is sent and what it costs, and refuses the rest.
     final class Limit: CloudHTTPTransport {

@@ -358,7 +358,7 @@ public final class FlowDatabase: @unchecked Sendable {
     private func seedDefaultsIfNeeded() throws {
         try transaction {
             // New wording reaches a built-in style that nobody edited. An edited one is always newer.
-            for tone in ToneProfile.builtInDefaults { try upsertTone(tone, onlyIfNewer: true) }
+            for tone in ToneProfile.seeds { try upsertTone(tone, onlyIfNewer: true) }
             for t in TransformSpec.builtInDefaults {
                 try runLocked(
                     "INSERT OR IGNORE INTO transform_specs (id, name, instruction, is_expanding, is_built_in, updated_at) VALUES (?, ?, ?, ?, 1, ?)",

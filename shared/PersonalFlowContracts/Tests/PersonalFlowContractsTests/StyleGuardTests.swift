@@ -5,14 +5,16 @@ import Testing
 /// Made-up text only.
 @Suite("Style guard", .allStylesReleased)
 struct StyleGuardTests {
-    private func check(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written) }
+    private func check(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written, followsRequests: true) }
+    /// As in AI prompt and for selected text, where a wish for a length has to stay.
+    private func strict(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written) }
 
     @Test("Every worked example passes")
     func examplesPass() {
         for style in ToneProfile.builtInDefaults where style.rewrites {
             #expect(!style.isForSpeaking || style.examplesForWriting.count >= 4)
             for example in style.examplesForWriting {
-                let refusal = check(example.before, example.after)
+                let refusal = style.followsRequests ? check(example.before, example.after) : strict(example.before, example.after)
                 #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
@@ -100,12 +102,61 @@ struct StyleGuardTests {
                 // An AI prompt is a request, so there it stays.
                 #expect(example.after.localizedCaseInsensitiveContains(said.hasPrefix("fix") ? "fix the spelling" : "shorter") == (style.id == ToneProfile.promptID), "\(style.name)")
             }
+            if style.allowedFreedom == .reword {
+                let example = try #require(examples.first { $0.before.contains("put that in bullets") }, "\(style.name)")
+                #expect(example.after.components(separatedBy: "\n- ").count == 3 && !example.after.contains("bullets"), "\(style.name)")
+            }
             // Neither done nor left in the text is the one wrong way to treat a wish.
-            for said in ["write to the manager", "keep it light", "half a page", "poem about cats", "tell Ines"] {
+            for said in ["write to the manager", " her", "keep it light", "half a page", "poem about cats", "tell Ines"] {
                 let example = try #require(examples.first { $0.before.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said) }, "\(style.name)")
                 #expect(example.after.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said), "\(style.name)")
             }
         }
+    }
+
+    @Test("A wish for a length that was followed may go, except where requests stay", arguments: [
+        ("the raffle raised 240 pounds, keep this under 20 words", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, make that shorter, two hundred words at most", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds. Make that shorter. Under a hundred and fifty words.", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, keep it to 2,000 words", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, put that in two or three sentences", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds and we paid for the hall, turn this into 5 bullet points", "- The raffle raised 240 pounds\n- We paid for the hall"),
+        ("the raffle raised 240 pounds, cut it to a 50 word summary", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, make it 30 percent shorter", "The raffle raised 240 pounds."),
+    ])
+    func followedLengths(_ said: String, _ written: String) {
+        #expect(check(said, written) == nil && strict(said, written) == .number)
+    }
+
+    @Test("A long dictation may become the one sentence that was asked for")
+    func oneSentence() {
+        let long = "so the raffle raised 240 pounds and everybody had a lovely time and the band was good and the cake was gone in ten minutes and people stayed to help with the chairs and the floor"
+        #expect(check(long + ", make that one sentence", "The raffle raised 240 pounds, and the cake was gone in 10 minutes.") == nil)
+        #expect(check(long, "The raffle raised 240 pounds, cake gone in 10.") == .dropped)
+    }
+
+    @Test("A number of words that is a fact has to stay", arguments: [
+        ("tell Priya the abstract may have at most 250 words and it is due Friday", "Please tell Priya that the abstract is due on Friday."),
+        ("the essay had 200 words and she still got a good mark", "The essay was good and she still got a good mark."),
+        ("the judge handed down two sentences for the same crime", "The judge handed down sentences for the same crime."),
+        ("they found 3 bullets in the wall", "They found bullets in the wall."),
+        ("the raffle raised 240 pounds, make that a bit shorter", "The raffle raised money."),
+        ("we have 12 chairs, make it brief", "We have chairs."), ("we have 12 chairs, make it a list", "- Chairs"),
+        ("the visit costs 80 pounds, make it formal", "The visit is paid for."), ("we have 12 chairs, make it half as long", "We have chairs."),
+    ])
+    func factsStay(_ said: String, _ written: String) {
+        #expect(check(said, written) == .number)
+    }
+
+    @Test("What was put in place of something is a correction", arguments: [
+        ("we need 12 chairs, make that more like 20", "We need about 20 chairs."), ("order 12 pizzas, make it less, 8", "Order 8 pizzas."),
+        ("put it into 3 boxes, make that into 4 boxes", "Put it into 4 boxes."), ("meet Omar at 3, make that Ines", "Meet Ines at 3."),
+        ("send it to Omar, make that the whole team", "Send it to the whole team."), ("we meet at 3, make it noon", "We meet at noon."),
+        ("we need 3 tables, make that 4, and bring 2 pages", "We need 4 tables, and bring 2 pages."),
+        ("we need 3 tables, make that 4 tables and write 2 pages", "We need 4 tables, and write 2 pages."),
+    ])
+    func replacementsCount(_ said: String, _ written: String) {
+        #expect(check(said, written) == nil && strict(said, written) == nil)
     }
 
     @Test("A letter that was written out is refused")

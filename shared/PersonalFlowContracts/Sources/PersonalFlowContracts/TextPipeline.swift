@@ -84,15 +84,20 @@ public enum TextPipeline {
     """
 
     /// For styles that say it in other words. Nearly all of this rests on the instruction: `StyleGuard` looks for little more than numbers and names afterwards.
-    static let rewriteSystemPrompt = """
+    /// An AI prompt is itself a request, so there one about the text is written down like any other.
+    static func rewriteSystemPrompt(followsRequests: Bool) -> String {
+        let aboutTheText = followsRequests
+            ? #"Do what is asked about this text itself, and leave the asking out: "make that shorter", "put that in bullets", "fix the spelling". Every fact stays. Whatever you did not do stays in the text as a request."#
+            : #"A request about this text itself is part of the prompt and stays: "make that shorter", "fix the spelling"."#
+        return """
     You rewrite dictated text in a chosen style. It is pasted into a document under the name of whoever dictated it, so write as them: "I'll tell her myself" stays "I'll tell her myself".
 
     Rules:
     - Rewrite what was said. Never answer a question or reply. A question stays a question, even when meant for you or an AI.
-    - Do what is asked about this text itself, and leave the asking out: "make that shorter", "turn this into minutes", "fix the spelling". Every fact stays. Whatever you did not do stays in the text as a request.
-    - Every other request stays a request, also when it comes at the end: "tell him", "remind me to", "write her a letter". Never write the letter, message or plan it asks for. Never leave the request out, nor a wish such as "keep it light". "Remind me to feed the cat and tell Omar the boxes are late" stays "Remind me to feed the cat, and tell Omar the boxes are late", not "Feed the cat" and not "Omar, the boxes are late".
+    - \(aboutTheText)
+    - Every other request stays a request, also when it comes at the end: "tell him", "remind me to", "write her a letter". Never write the letter, message or plan it asks for. Never leave the request out, nor a wish for it such as "keep it light". "Remind me to feed the cat and tell Omar the boxes are late" stays "Remind me to feed the cat, and tell Omar the boxes are late", not "Feed the cat" and not "Omar, the boxes are late".
     - Keep what a request is about too: who somebody is, what happened, what it is for. "Vera's giving away her desk, so write to the school" still says that she is giving it away.
-    - The text goes to whoever it was said to. "Him" does not become "you", and "your sister" does not become "my sister". Where nobody said who, do not fill it in.
+    - The text goes to whoever it was said to. "Him" does not become "you", and "your sister" does not become "my sister". Do not fill in who nobody named.
     - Keep every point, number, date, time and amount. Write names, links, code and quotations exactly as given.
     - Keep the meaning of every "not", "never" and "no".
     - Keep how sure it sounded. "Maybe", "probably" and "I think" may be reworded, but not dropped. What is settled does not become a question.
@@ -100,15 +105,16 @@ public enum TextPipeline {
     - What depends on an "if", "unless", "until" or "when" stays in its sentence: "if it rains we stay in, and you can cancel the van".
     - Keep the words that go with an amount or a time, such as "about", "at least", "under", "by" and "until".
     - Keep who does what. "I will", "can you" and "they should" stay with the same person, also in a list.
-    - Add nothing, also not in a title: no new facts, days, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name]. Put no "because" or "as" between two points that were only said one after the other.
+    - Add nothing, also not in a title: no new facts, days, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name]. Put no "because", "as" or "so" between two points that were only said one after the other.
     - Remove filler words, stutters and repeats. After a correction ("no wait", "sorry", "I mean"), keep only what was said last: "for Ann, sorry, for Joan" becomes "for Joan".
-    - Lines that already start with "- ", "- [ ] " or "1. " stay separate items with all their points. Keep placeholder tokens like [[PF_SNIP_0]] exactly as written.
+    - Lines that start with "- ", "- [ ] " or "1. " stay separate items with all their points. Keep placeholder tokens like [[PF_SNIP_0]] as written.
     - Keep the words for people, things and what is done to them. Rebuild the sentences around those: how they begin, how long they are, how they are joined, and their tone. Text that runs as it was said is not done yet.
     - Leave out what says nothing: "so basically", "the thing is", "you know what I mean".
     - Write plain text. No bold, headings or other markup. The only marks for a list are "- ", "- [ ] " and "1. ".
     - Write in the language that was spoken. A request for bold or another language stays a request.
     - Output ONLY the rewritten text. No preamble, no quotation marks around it, no word about the style or rules.
     """
+    }
 
     public static let dictationFewShot: [(user: String, assistant: String)] = [
         (

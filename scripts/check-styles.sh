@@ -1,6 +1,6 @@
 #!/bin/bash
-# Try every cleanup style that rewrites, released or not, on made-up dictations with the installed app and its
-# own saved key for Claude. Every dictation in the file goes through 7 styles, once each, and a long one through light
+# Try every cleanup style that rewrites, released or not, on made-up dictations with the app's own saved key
+# for Claude. Every dictation in the file goes through 7 styles, once each, and a long one through light
 # cleanup too, so 40 of them are 280 to 320 short texts by Claude Haiku 5.5, the only model that writes these styles.
 # No other service is asked, so Groq's allowance stays free for dictation. Expect less than 0.15 USD for 40. It stops by
 # itself at 0.40 USD or 1,500 requests. When Claude is too busy, the check waits as long as it asks and tries the same
@@ -25,6 +25,12 @@
 # The report file holds the made-up sentences and what came back. It grows with every result, so a run that ends
 # early leaves what it measured. It is never written over: choose a new name for each run.
 # Before it reads the keys it makes sure every style is there with the instruction it ships with.
+#
+# It measures the instructions inside one app, and that must be the version of this checkout. A version is measured before it is
+# installed, so build it without installing and name it:
+#   bash scripts/build-macapp.sh --build-only
+#   PF_APP="the path that prints" bash scripts/check-styles.sh REPORT.json CASES.json
+# Without PF_APP it takes the installed app. The report holds the version and build.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLE="${PF_APP:-/Applications/Personal Flow.app}"
@@ -37,9 +43,13 @@ if [ ! -r "$CASES" ] || ! grep -q '"say"' "$CASES"; then
 fi
 # An app before 2.9 would open as a second Personal Flow. The one in 2.9 also asks Groq, and would use up the new sentences.
 # Raise this number here and in build-macapp.sh whenever a report from an older check would not count.
-if [ "$(plutil -extract PFStyleCheck raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" != 4 ]; then
-  VERSION="$(plutil -extract CFBundleShortVersionString raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" || VERSION="that is missing"
-  echo "The installed Personal Flow $VERSION does not have this style check. Install 2.13 or later, then run this again. Nothing was sent." >&2
+from_app() { plutil -extract "$1" raw "$BUNDLE/Contents/Info.plist" 2>/dev/null || echo "none"; }
+from_checkout() { sed -n "s/.*<key>$1<\/key><string>\(.*\)<\/string>.*/\1/p" "$ROOT/scripts/build-macapp.sh"; }
+FOUND="$(from_app CFBundleShortVersionString) ($(from_app CFBundleVersion))"
+WANTED="$(from_checkout CFBundleShortVersionString) ($(from_checkout CFBundleVersion))"
+if [ "$(from_app PFStyleCheck)" != 5 ] || [ "$FOUND" != "$WANTED" ]; then
+  echo "This checkout is Personal Flow $WANTED, and the app at $BUNDLE is $FOUND. Build it with scripts/build-macapp.sh --build-only and name that app in PF_APP. Nothing was sent." >&2
   exit 1
 fi
+echo "Measuring Personal Flow $FOUND."
 "$APP" --check-styles "$CASES" "$REPORT"

@@ -799,7 +799,8 @@ struct CleanupStyleTests {
             let work = try #require(style("work", in: keyboard))
             #expect(work.name == "Business" && work.summary == "A line from elsewhere.")
             #expect(work.isHidden == true && work.instructions == opened.instructions)
-            #expect(app.listTones().map(\.id) == ids.reversed())
+            // The old Professional is back, because the new one is hidden.
+            #expect(app.listTones().map(\.id).filter { $0 != "writing-professional" } == ids.reversed())
 
             // Both changed the same part, so the person chooses.
             var clash = StyleDraft(opened)
@@ -1693,11 +1694,28 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("On the Mac, an edited old Professional counts as built in: it can be put back or hidden, not deleted", .stylesOnMac)
-    func macDoesNotDeleteOldProfessional() {
-        #expect(ToneProfile.original(id: "writing-professional") == nil)
-        #expect(ToneProfile.shipped(id: "writing-professional")?.instructions == WritingTransformPreset.professional.spec.instruction)
-        #expect(ToneProfile.shipped(id: "mine") == nil && ToneProfile.shipped(id: "precise") == nil)
+    @Test("On the Mac, an edited old Professional can be hidden or put back, and not deleted. Put back, it leaves the list again", .stylesOnMac)
+    @MainActor func macDoesNotDeleteOldProfessional() async throws {
+        try await withBench("unused", replies: []) { bench in
+            // A new Mac has it too, for whoever hides the new one.
+            #expect(style("writing-professional", in: bench.db) == nil)
+            try bench.db.setStyleHidden("work", true)
+            var draft = StyleDraft(try #require(style("writing-professional", in: bench.db)))
+            (draft.edited.instructions, draft.edited.summary) = ("The way I write to clients.", "My line.")
+            #expect(try bench.db.saveStyle(draft))
+            try bench.db.setStyleHidden("work", false)
+            let edited = try #require(style("writing-professional", in: bench.db)), model = model(bench)
+            model.delete(edited)
+            model.commitDelete()
+            #expect(model.pendingDelete == nil && style("writing-professional", in: bench.db) == edited)
+
+            draft = StyleDraft(edited)
+            StyleEditorView.restore(&draft, to: try #require(ToneProfile.shipped(id: "writing-professional")))
+            #expect(try bench.db.saveStyle(draft))
+            #expect(bench.db.rewriteStyles().filter { $0.name == "Professional" }.map(\.id) == ["work"])
+            try bench.db.setStyleHidden("work", true)
+            #expect(style("writing-professional", in: bench.db)?.summary == "")
+        }
     }
 
     @Test("On the Mac, a tone somebody edited before styles stays light cleanup in their own words", .stylesOnMac, arguments: ["work", "email"])

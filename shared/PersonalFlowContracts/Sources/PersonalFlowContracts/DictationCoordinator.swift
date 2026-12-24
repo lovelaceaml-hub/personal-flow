@@ -601,7 +601,7 @@ public final class DictationCoordinator: Sendable {
         if !tokens.isEmpty, !TextPipeline.snippetTokensIntact(tokens, in: written) { return "snippet_token" }
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
-        if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
+        if let style, style.rewrites { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab, followsRequests: style.followsRequests)?.rawValue }
         if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
         // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
         let mayAddLists = style?.hasOwnInstructions ?? false
