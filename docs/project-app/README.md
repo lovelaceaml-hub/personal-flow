@@ -47,6 +47,7 @@ D, Q, R, S and B numbers are never reused. Take the next free one after reading 
 ### Documents a run writes
 
 - `waiting/D7`: `id`, `kind`, `title`, `severity`, `facts`, `cost`, `recommend`, `since`, and when true `by` with `byWhy`, `worth`, `assume` (Q), `where` and `unblocks` (R), `links` (register entries), `money`, `build` with `tip` (a release decision), `closed: {at, how}`.
+- `said: {value, words, at, how, shown}` on a waiting item is an answer Anthony gave in a chat, written only by the thread it was said to: the exact words, the moment, what they were answering, and `R.shownOf(item)` from `rules.js`. The item then shows as answered and planned, with `next` as the plan. If the question changes, it asks again. A scheduled run never writes it, and it never releases a build.
 - `builds/B1`: `id`, `status` (one of the nine words), `at`, `session`, `sessionTitle`, `branch`, `pr`, `tip`, `checks`, `tried`, `pics`, `note`, `next`, `closed`, and `request` when Claude suggested it.
 - `activity/<id>`: one line, or `rows` with many. Each has `id`, `at` (UTC), `who`, `kind`, `what`, and `ref` or `link`.
 
