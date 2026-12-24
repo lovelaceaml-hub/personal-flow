@@ -186,7 +186,7 @@ public struct StyleEditorView: View {
                     }
                     // A row, because a Mac form aligns footers to the right.
                     Text(style.allowedFreedom.explanation + (forSelections ? " You see the result before it replaces anything."
-                        : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
+                        : " A new name, number, day or link gives you your own words instead. Other mistakes can get through, so read the result."))
                         .font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

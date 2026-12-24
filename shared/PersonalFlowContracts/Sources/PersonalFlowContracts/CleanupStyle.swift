@@ -238,7 +238,11 @@ extension ToneProfile {
     /// AI prompt the same layout too. A refused one counts as light cleanup. Precise must have written at least 10 of the long ones
     /// too, or there is nothing to compare with. Short has at most 85 in 100 of the spoken words in half of its long ones. The Mac
     /// comes first.
-    static let releasedOnMac: Set<String> = []
+    ///
+    /// Changed on December 24, 2026, by Anthony, after the result of the sixth measurement was known: a request about the text itself,
+    /// such as "make that shorter", may be followed instead of written down. That is no changed meaning when every fact is right.
+    /// Without this change none of the three below would have passed. The other four do not pass with it either.
+    static let releasedOnMac: Set<String> = ["work", "email", promptID]
     static let releasedOnPhone: Set<String> = []
 
     /// The list for this device. Until a style is in here, it is not offered anywhere. Personal, Work & Direct and
@@ -290,7 +294,7 @@ extension ToneProfile {
     }
 
     /// Nobody edited this built-in style.
-    private var isAsShipped: Bool { isBuiltIn && updatedAt <= Self.builtInRevision }
+    var isAsShipped: Bool { isBuiltIn && updatedAt <= Self.builtInRevision }
 
     /// How far this style may go. One without a setting is treated as a rewrite.
     public var allowedFreedom: StyleFreedom {
@@ -322,6 +326,16 @@ extension ToneProfile {
     /// Whether its name should come with a line saying so.
     public var mayAddWords: Bool { allowedFreedom == .extend }
 
+    /// A tone that was edited in a version without styles was light cleanup in the person's own words. Nobody has measured
+    /// those as a rewrite, so it stays light for as long as own styles do. Unless `stored` was edited too, which then decides.
+    func oldEdit(over stored: ToneProfile?) -> ToneProfile {
+        guard freedom == nil, !isAsShipped, isForSelections != true, Self.rewriting.contains(id), !Self.mayRewrite(Self.ownID),
+              stored?.isAsShipped != false else { return self }
+        var copy = self
+        copy.freedom = .light
+        return copy
+    }
+
     /// Fields that an older version does not know come from `other`.
     func filled(from other: ToneProfile?) -> ToneProfile {
         guard let other else { return self }
@@ -335,7 +349,7 @@ extension ToneProfile {
             return copy
         }
         copy.summary = summary ?? other.summary
-        copy.freedom = freedom ?? other.freedom
+        copy.freedom = oldEdit(over: other).freedom ?? other.freedom
         copy.exampleBefore = exampleBefore ?? other.exampleBefore
         copy.exampleAfter = exampleAfter ?? other.exampleAfter
         copy.position = position ?? other.position

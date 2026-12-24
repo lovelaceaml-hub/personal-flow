@@ -3,7 +3,7 @@ import Testing
 @testable import PersonalFlowContracts
 
 /// Selected text is live, so a style that came with the app may change its words and not what it holds.
-@Suite("Selected text in a light style", .stylesAsShipped) struct LightStylesTests {
+@Suite("Selected text in a light style", .noStylesReleased) struct LightStylesTests {
     private func rewrite(_ said: String, _ wrote: String, status: Int = 200) async throws -> (result: Result<CommandPipelineResult, any Error>, stored: HistoryItem?) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
