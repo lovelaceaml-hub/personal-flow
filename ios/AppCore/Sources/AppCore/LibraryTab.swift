@@ -1,0 +1,296 @@
+#if os(iOS)
+import PersonalFlowContracts
+import SwiftUI
+import UIKit
+
+/// What Personal Flow knows about the person's words and how it writes them.
+struct LibraryTab: View {
+    enum Part: String, CaseIterable, Identifiable {
+        case words = "Words", snippets = "Snippets", writing = "Writing"
+        var id: Self { self }
+    }
+
+    enum Page: Equatable {
+        case newWord
+        case word(VocabEntry)
+        /// Only which one. What it says now is read from the library.
+        case snippet(String)
+    }
+
+    let host: SessionHost
+    @State private var part: Part = .words
+    @State private var search = ""
+    @State private var snippetSearch = ""
+    @State private var page: Page?
+    @State private var newWord = WordDraft()
+    @State private var newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""), isNew: true)
+    @State private var problem: String?
+
+    var body: some View {
+        Panes(host: host, showsMain: Binding(get: { page != nil }, set: { if !$0 { page = nil } })) { arrangement in
+            Group {
+                switch part {
+                case .words: words(arrangement)
+                case .snippets:
+                    PersonalLibraryView(
+                        database: host.database, entries: host.shownSnippets, selected: arrangement == .single ? nil : openSnippetID,
+                        search: $snippetSearch, save: host.saveSnippet, willImport: host.records.finishSnippetDelete, delete: delete, reload: host.reloadAll, edit: {
+                            UIApplication.endTyping()
+                            page = .snippet($0.id)
+                        }
+                    )
+                case .writing:
+                    List {
+                        WritingSections(database: host.database, problem: $problem)
+                        if arrangement == .single { tones }
+                    }
+                }
+            }
+            .paneList()
+            .safeAreaBar(edge: .top) {
+                ListHeader(search: listSearch, prompt: part == .words ? "Find a word" : "Find a snippet") {
+                    Picker("Show", selection: $part) {
+                        ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                }
+            }
+            .navigationTitle("Library")
+            .toolbar {
+                if part != .writing {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(part == .words ? "Add Word" : "Add Snippet", systemImage: "plus") {
+                            page = part == .words ? .newWord : .snippet(newSnippet.original.id)
+                        }
+                    }
+                }
+            }
+            .refreshable {
+                host.reloadLibrary()
+                await host.syncNow()
+            }
+        } main: { arrangement in
+            if part == .writing, arrangement != .single {
+                List { tones }.paneList()
+            } else {
+                Lingering(value: page, isOn: arrangement == .single) { detail($0) }.paneList()
+            }
+        }
+        .problemAlert($problem)
+        .onAppear(perform: host.reloadLibrary)
+        .onChange(of: part) { page = nil }
+    }
+
+    /// The one field every list uses, because it tells the pages that the keyboard belongs to the list.
+    private var listSearch: Binding<String>? {
+        switch part {
+        case .words: host.shownWords.isEmpty ? nil : $search
+        case .snippets: host.shownSnippets.isEmpty ? nil : $snippetSearch
+        case .writing: nil
+        }
+    }
+
+    // MARK: Words
+
+    private var matching: [VocabEntry] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return host.shownWords }
+        return host.shownWords.filter {
+            $0.correct.localizedStandardContains(query) || $0.wrong.localizedStandardContains(query)
+        }
+    }
+
+    private func words(_ arrangement: PaneArrangement) -> some View {
+        List {
+            Section {
+                if matching.isEmpty {
+                    Text(host.shownWords.isEmpty ? "Add a name or word that dictation gets wrong." : "No matching words.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(matching) { entry in
+                    Button {
+                        UIApplication.endTyping()
+                        page = .word(entry)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.correct)
+                            if entry.hasCorrection {
+                                Text("Heard as \(entry.wrong)").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
+                    }
+                    .buttonStyle(.plain)
+                    .selectedRow(arrangement != .single && page == .word(entry))
+                    .swipeActions { Button("Remove", role: .destructive) { remove(entry) }.tint(FlowTheme.deleteSwipe) }
+                }
+            }
+        }
+    }
+
+    private func remove(_ entry: VocabEntry) {
+        host.records.remove(entry)
+        if page == .word(entry) { page = nil }
+    }
+
+    // MARK: Snippets
+
+    private var openSnippetID: String? {
+        if case .snippet(let id) = page { id } else { nil }
+    }
+
+    /// An edit that waits here, or the saved snippet as it is now.
+    private func draft(_ id: String) -> Binding<SnippetDraft> {
+        Binding(
+            get: {
+                if id == newSnippet.original.id { return newSnippet }
+                return host.records.snippetDrafts[id] ?? SnippetDraft(host.snippets.first { $0.id == id } ?? SnippetEntry(id: id, trigger: "", expansion: ""))
+            },
+            set: { if id == newSnippet.original.id { newSnippet = $0 } else { host.records.snippetDrafts[id] = $0.isChanged ? $0 : nil } }
+        )
+    }
+
+    private func closeSnippet(_ id: String) {
+        page = nil
+        host.records.snippetDrafts[id] = nil
+        if id == newSnippet.original.id { newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""), isNew: true) }
+    }
+
+    private func delete(_ entry: SnippetEntry) {
+        host.records.delete(entry)
+        if openSnippetID == entry.id { page = nil } // The edit waits, so Undo brings it back too.
+    }
+
+    // MARK: Writing
+
+    private var tones: some View {
+        Section {
+            ForEach(host.tones) { tone in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tone.name)
+                    Text(tone.instructions).font(.footnote).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        } header: {
+            Text("Tones")
+        } footer: {
+            Text("Choose a tone on the keyboard.")
+        }
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder private func detail(_ page: Page?) -> some View {
+        switch page {
+        case .newWord:
+            NewWordPage(draft: $newWord, problem: $problem) { word, correction in
+                try host.saveLibraryWord(word, replacing: correction)
+                newWord = WordDraft()
+                search = ""
+                self.page = nil
+            }
+            .navigationTitle("New Word")
+        case .word(let entry):
+            WordPage(entry: entry) { remove(entry) }.navigationTitle("Word")
+        case .snippet(let id):
+            SnippetEditorView(draft: draft(id), existing: host.shownSnippets, save: host.saveSnippet,
+                              delete: delete, close: { closeSnippet(id) })
+                .id(id)
+                .navigationTitle(id == newSnippet.original.id ? "New Snippet" : "Snippet")
+        case nil:
+            ContentUnavailableView(part == .words ? "Choose a word" : "Choose a snippet", systemImage: "character.book.closed")
+        }
+    }
+}
+
+private extension VocabEntry {
+    var hasCorrection: Bool { !wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+private struct WordDraft: Equatable {
+    var word = ""
+    var heard = ""
+}
+
+private struct NewWordPage: View {
+    @Binding var draft: WordDraft
+    @Binding var problem: String?
+    let save: (String, String) throws -> Void
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Word or name", text: $draft.word)
+                TextField("Often heard as (optional)", text: $draft.heard)
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            Button("Save") {
+                do { try save(draft.word, draft.heard) } catch {
+                    problem = "The word could not be saved. Check available storage and try again."
+                }
+            }
+            .disabled(draft.word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+}
+
+private struct WordPage: View {
+    let entry: VocabEntry
+    let remove: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("Spelling", value: entry.correct)
+                if entry.hasCorrection { LabeledContent("Heard as", value: entry.wrong) }
+            }
+            Button("Remove Word", role: .destructive) { confirming = true }
+                .confirmationDialog("Remove “\(entry.correct)”?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Remove Word", role: .destructive, action: remove)
+                }
+        }
+    }
+}
+
+/// How dictation is cleaned up. Changes save themselves.
+private struct WritingSections: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let database: FlowDatabase
+    @Binding var problem: String?
+    @State private var changes = 0
+
+    /// Read each time, because the keyboard's own settings change the same choices.
+    private var current: WritingProfile { database.resolveWritingProfile(forBundleID: nil) }
+
+    var body: some View {
+        // Draws again after a change here and when the person comes back from the keyboard.
+        let _ = (changes, scenePhase)
+        Section {
+            Picker("Cleanup", selection: value(\.strength)) {
+                ForEach(CleanupStrength.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+        } footer: {
+            Text("Verbatim keeps your words. Light fixes punctuation and grammar. Concise also removes filler.")
+        }
+        Section {
+            Toggle("Smart formatting and lists", isOn: value(\.smartFormatting)).disabled(current.strength == .verbatim)
+            Toggle("Structure spoken prompts", isOn: value(\.structurePrompts))
+        } footer: {
+            Text("Say “new paragraph,” “bullet point” or “checklist item” while you dictate.")
+        }
+    }
+
+    private func value<T>(_ key: WritableKeyPath<WritingProfile, T>) -> Binding<T> {
+        Binding(get: { current[keyPath: key] }, set: { new in
+            do {
+                try database.updateWritingProfile { $0[keyPath: key] = new }
+                changes += 1
+            } catch { problem = "Your writing settings could not be saved." }
+        })
+    }
+}
+#endif

@@ -316,7 +316,7 @@ public final class KeyboardDictation {
     }
 
     private static func interruptedFailure(savedID: String?) -> DictationFailure {
-        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in History.",
+        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in Records.",
                          retryID: savedID)
     }
 
@@ -553,7 +553,7 @@ public final class KeyboardDictation {
             self.activeStreamer?.cancel()
             let saved = self.retryable(reqID)
             self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(
-                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in History.", retryID: saved)))
+                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in Records.", retryID: saved)))
         }
     }
 

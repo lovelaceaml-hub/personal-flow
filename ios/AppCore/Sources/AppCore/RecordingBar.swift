@@ -8,10 +8,14 @@ enum RecordingBarState: Equatable {
     case transcribing
     case problem(String)
     case notice(String)
+    /// Something was deleted and can still come back.
+    case deleted(String)
 
-    init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?) {
+    init(isRecording: Bool, isTranscribing: Bool, seconds: Double, problem: String?, notice: String?, deleted: String? = nil) {
         if isRecording { self = .recording(seconds: seconds) }
         else if isTranscribing { self = .transcribing }
+        // Undo goes away by itself and a problem waits, so Undo comes first.
+        else if let deleted { self = .deleted(deleted) }
         else if let problem { self = .problem(problem) }
         else if let notice { self = .notice(notice) }
         else { self = .hidden }
@@ -30,7 +34,7 @@ struct RecordingMessages: Equatable {
         var recordingID: String?
     }
 
-    static let cancelled = "Cancelled. Kept in History."
+    static let cancelled = "Cancelled. Kept in Records."
 
     private(set) var problem: Message?
     private(set) var notice: Message?
@@ -67,21 +71,24 @@ import UIKit
 
 extension View {
     /// Puts the recording bar above the tab bar for a whole tab, including every page pushed in it.
-    func recordingBar(_ host: SessionHost) -> some View {
-        modifier(RecordingBarInset(host: host))
+    func recordingBar(_ host: SessionHost, isShown: Bool = true) -> some View {
+        modifier(RecordingBarInset(host: host, isShown: isShown))
     }
 }
 
 private struct RecordingBarInset: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let host: SessionHost
+    let isShown: Bool
 
     private var state: RecordingBarState {
+        guard isShown else { return .hidden }
         #if DEBUG
         if let sample = RecordingBarPreview.state { return sample }
         #endif
         return RecordingBarState(isRecording: host.activity == .recording, isTranscribing: host.activity == .processing,
-                                 seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text)
+                                 seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text,
+                                 deleted: host.records.pendingDelete?.message)
     }
 
     func body(content: Content) -> some View {
@@ -90,16 +97,18 @@ private struct RecordingBarInset: ViewModifier {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if state != .hidden {
                     RecordingBar(host: host, state: state)
-                        // Keeps the bar on one side of the hinge when the Duo is open on its side.
-                        .frame(maxWidth: 440)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .scenePadding(.horizontal)
+                        .padding(.horizontal, 16) // In line with the cards.
                         .padding(.vertical, 8)
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
             .animation(.easeOut(duration: 0.2), value: state == .hidden)
     }
+}
+
+private struct Shown: Equatable {
+    let state: RecordingBarState
+    let deleted: String?
 }
 
 private struct RecordingBar: View {
@@ -142,9 +151,10 @@ private struct RecordingBar: View {
         // The bar covers the page, so like the tab bar it stops growing before it hides what is under it.
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
-        .onChange(of: state, initial: true) { _, next in
-            switch next {
-            case .problem(let text), .notice(let text): AccessibilityNotification.Announcement(text).post()
+        // A second delete says the same words, and is news all the same.
+        .onChange(of: Shown(state: state, deleted: host.records.pendingDelete?.id), initial: true) { _, next in
+            switch next.state {
+            case .problem(let text), .notice(let text), .deleted(let text): AccessibilityNotification.Announcement(text).post()
             case .hidden, .recording, .transcribing: break
             }
         }
@@ -152,13 +162,13 @@ private struct RecordingBar: View {
 
     private var hasMainAction: Bool {
         switch state {
-        case .recording: true
+        case .recording, .deleted: true
         case .problem(let text): text == SessionHost.microphoneOff || retryID != nil
         case .hidden, .transcribing, .notice: false
         }
     }
 
-    private var retryID: String? { host.messages.retryID(in: host.history) }
+    private var retryID: String? { host.messages.retryID(in: host.records.history) }
 
     @ViewBuilder private var status: some View {
         switch state {
@@ -181,6 +191,8 @@ private struct RecordingBar: View {
             message(text, symbol: "exclamationmark.triangle.fill", style: FlowTheme.attention)
         case .notice(let text):
             message(text, symbol: "info.circle", style: .secondary)
+        case .deleted(let text):
+            message(text, symbol: "trash", style: .secondary)
         }
     }
 
@@ -222,6 +234,8 @@ private struct RecordingBar: View {
             }
         case .notice:
             closeButton("Dismiss") { host.dismissMessage() }
+        case .deleted:
+            fix("Undo") { host.records.undoDelete() }
         }
     }
 

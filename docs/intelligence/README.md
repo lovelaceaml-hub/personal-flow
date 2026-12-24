@@ -36,7 +36,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-7 | Same five places on Mac and iPhone, two panes on the open Duo | In progress | Built, checked on each screen and released | Finish Records and Insights on the claude/app-records branch |
+| W-7 | Same five places on Mac and iPhone, two panes on the open Duo | In progress | Built, checked on each screen and released | The coordinating session reviews, merges and releases the claude/app-records pull request. Then try folding, sync and a real recording on the devices |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | Start after W-7 is released |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
@@ -84,6 +84,7 @@ flowchart LR
 | D-14 | The correction watcher ignores the Context Awareness setting | Identified | reported |  | Check the setting before starting the watcher, with a test |
 | D-16 | The pull request check never runs most iPhone code | Identified | reported | W-9 | Decide with W-9 |
 | D-18 | Opening an older database copy can replace good text with empty items | Identified | read in the source by two readers, not reproduced |  | Write a failing test, then stamp the added item with the recording's own time or let sync win. Until then docs/RECOVERY.md moves the recordings away first |
+| D-20 | Folding the Duo ends a running microphone check | Identified | verified |  | Move the running check out of its page if anyone meets this. A fold also changes the distance to the microphone, so a check that went on would mix two readings |
 
 ## Risks and assumptions
 

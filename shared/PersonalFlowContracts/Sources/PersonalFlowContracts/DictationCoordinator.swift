@@ -52,10 +52,12 @@ public final class DictationCoordinator: Sendable {
     private let stopReasons = OSAllocatedUnfairLock(initialState: [String: FlowDatabase.StopReason]())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
     private let lastSweep = OSAllocatedUnfairLock(initialState: Date.distantPast)
-    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
+    /// Posted when no sync is running or waiting any more. A change made during one is sent by the next.
+    public static let syncsDidEnd = Notification.Name("PersonalFlowSyncsDidEnd")
 
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
@@ -209,7 +211,7 @@ public final class DictationCoordinator: Sendable {
                 if claim != .inProgress { return claim }
             }
             guard ContinuousClock.now < deadline else {
-                throw CloudError(code: "busy_timeout", message: "This dictation is still being transcribed. Look for it in History.",
+                throw CloudError(code: "busy_timeout", message: "This dictation is still being transcribed. It will be in Personal Flow when it is done.",
                                  retryable: true)
             }
             waited = true
@@ -682,6 +684,11 @@ public final class DictationCoordinator: Sendable {
     /// The reason the last background sync failed, or nil when it worked.
     public var lastSyncError: String? { syncStatus.withLock { $0.error } }
 
+    public var isSyncing: Bool { syncStatus.withLock { $0.running > 0 } }
+
+    /// iOS is about to suspend the app in the middle of a sync, so the next return tries again at once.
+    public func syncWasCutOff() { syncStatus.withLock { $0.attempted = .distantPast } }
+
     /// Sync when an app comes to the front, but not on every glance at it.
     public func syncIfStale(after interval: TimeInterval = 60) {
         guard Date().timeIntervalSince(syncStatus.withLock { $0.attempted }) >= interval else { return }
@@ -695,7 +702,10 @@ public final class DictationCoordinator: Sendable {
         let syncClient = self.sync
         let gate = self.syncGate
         let status = self.syncStatus
-        status.withLock { $0.attempted = Date() }
+        status.withLock {
+            $0.attempted = Date()
+            $0.running += 1
+        }
         Task.detached(priority: .utility) {
             await gate.schedule {
                 do {
@@ -706,6 +716,11 @@ public final class DictationCoordinator: Sendable {
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }
+            let isLast = status.withLock {
+                $0.running -= 1
+                return $0.running == 0
+            }
+            if isLast { await MainActor.run { NotificationCenter.default.post(name: Self.syncsDidEnd, object: nil) } }
         }
     }
 
