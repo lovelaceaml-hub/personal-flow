@@ -1,0 +1,97 @@
+// Breaks each rule on purpose, one at a time, in a copy, and confirms that a test catches it.
+// Run from the repository root:  node docs/project-app/tests/break-rules.mjs
+// It prints one line per rule and exits 1 if any broken rule went unnoticed.
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ONLY = process.argv[2]; // part of a rule's name, to break just that one
+const BREAKS = [
+  ["One matter is one row, and an earlier date stays", "rules.js", "soonest(w.id) <= row.date", "true"],
+  ["A finding asked about is not shown twice", "rules.js", "if (double.size) rows", "if (false) rows"],
+  ["A decision is never read as a defect", "rules.js", 'ASK_NOUN[item.ask] || "Item" : item.kindWord', '"Defect" : item.kindWord'],
+  ["First five are the soonest, then the biggest", "rules.js", "const all = [...soon, ...rest];", "const all = [...rest, ...soon];"],
+  ["No list is cut short", "rules.js", "rest: all.slice(5),", "rest: all.slice(5, 6),"],
+  ["Seven days means seven days", "rules.js", "const isSoon = (i) => i.daysLeft != null && i.daysLeft <= 7;", "const isSoon = (i) => i.daysLeft != null && i.daysLeft < 7;"],
+  ["Only Anthony's own words are a yes", "rules.js", 'if (!a || a.by !== "anthony" || !a.at) return null;', "if (!a || !a.at) return null;"],
+  ["An answer needs one of the known values", "rules.js", 'if (!["yes", "no", "text", "done", "later"].includes(a.value)) return null;', ""],
+  ["Silence is pending", "rules.js", 'word || "Awaiting authorization",', '"Planned",'],
+  ["A yes covers only what was shown", "rules.js", "a.shown === R.shownOf(item)) ? a : null;", "true) ? a : null;"],
+  ["Newer work after a yes needs a new yes", "rules.js", "if (head && head !== build.tip)", "if (false)"],
+  ["An answered item does not read as running", "rules.js", 'yes: "Planned"', 'yes: "In progress"'],
+  ["Closed is closed", "rules.js", 'w.closed ? (word && !R.isOpen(word) ? word : "Closed") : a ?', "a ?"],
+  ["Answers not read are not silence", "rules.js", 'waiting: ["waiting", "answers", "holds"],', 'waiting: ["waiting"],'],
+  ["Sleeping alerts are not counted", "rules.js", "fn(r) && !r.asleep).length", "fn(r)).length"],
+  ["A sum with a missing part is not a number", "rules.js", "figs.some((f) => f.value == null) ? null :", ""],
+  ["A no does not release", "rules.js", 'if (a.value !== "yes") return { ok: false, why: "You did not say yes." };', ""],
+  ["A yes covers only the exact build shown", "rules.js", "if (!build.tip || a.forTip !== build.tip)", "if (false)"],
+  ["A yes covers only its own build", "rules.js", "if (decision.build !== build.id)", "if (false)"],
+  ["Made is Implemented, not Verified", "rules.js", '      done: "Implemented",\n      verified:', '      done: "Verified",\n      verified:'],
+  ["Verified needs a recorded check", "rules.js", 'if (word === "Implemented" && entry.verified) return "Verified";', 'if (word === "Implemented") return "Verified";'],
+  ["An unknown status is never guessed", "rules.js", "if (!word) return null;", 'if (!word) return "Identified";'],
+  ["A source not read is not counted", "rules.js", "R.figure(null, null, name));", "R.figure(0, null, name));"],
+  ["Every figure says its day", "rules.js", "R.figure(fn(), src[name] || null, name)", "R.figure(fn(), null, name)"],
+  ["No up or down from figures that are behind", "pf_record.py", "elif through.get(source, newest) < newest:", "elif False:"],
+  ["Evenings and weekends are in a report", "pf_record.py", 'begin = moment(previous["to"]) if previous and previous.get("to") else \\\n        start_of(', "begin = start_of("],
+  ["What Anthony asked for is not listed as done", "pf_record.py", 'line.get("who") != "Anthony" and ', ""],
+  ["Withdrawn is not answered", "pf_record.py", '("done" if ref in answers else "changed")', '"done"'],
+  ["The device id stays on the Mac", "pf_record.py", '("expires_at", "build", "version", "refreshed_at", "source_commit")}', '("expires_at", "build", "version", "refreshed_at", "source_commit", "device_id")}; signing["source_commit"] = signing["device_id"]'],
+  ["A lost record stops the run", "pf_record.py", "if args.previous and previous is None:", "if False:"],
+  ["Each app has its own installed commit", "pf_record.py", 'commits.get("mac" if item.get("app") == "mac" else "iphone")', 'commits.get("iphone")'],
+  ["A picture is live only while its code is installed", "pf_record.py", 'item["state"] = "live" if alike else "preview"', 'item["state"] = "live"'],
+  ["Numbers are never reused", "rules.js", "if (m) max = Math.max(max, +m[1]);", "if (m) max = ids.length - 1;"],
+  ["A held item leaves the lists", "rules.js", "it.held = R.heldOf(it.id, holds);", "it.held = null;"],
+  ["A hold needs Anthony's words", "rules.js", 'return hold && String(hold.words || "").trim() ? hold : null;', "return hold || null;"],
+  ["A close deadline cannot be put to sleep", "rules.js", "row.asleep = asleep && !(row.firm && left != null && left <= 3);", "row.asleep = asleep;"],
+  ["A date that may have been renewed is not called missed", "rules.js", 'row.state = "unknown";', ""],
+  ["Late means its date has passed", "rules.js", "it.late = it.open && left != null && left < 0;", "it.late = left != null && left < 0;"],
+  ["Nothing shows as running without a named thread", "rules.js", "if (!b.session || !b.at)", "if (false)"],
+  ["Nothing shows as running after hours of silence", "rules.js", "if (!(hours >= 0) || hours > 6)", "if (false)"],
+  ["A request nobody picked up is Identified", "rules.js", 'if (!b || !R.STATUS.includes(b.status)) return "Identified";', 'if (!b || !R.STATUS.includes(b.status)) return "In progress";'],
+  ["A build and its decision count once", "rules.js", "!it.held && !asked.has(it.id);", "!it.held;"],
+  ["Today leaves nothing out", "rules.js", "    return out;\n  };\n\n  // ------------------------------------------------------------------ the counts", "    return out.slice(0, 3);\n  };\n\n  // ------------------------------------------------------------------ the counts"],
+  ["Two windows cannot take one number", "store.js", 'await lease("number-" + letter);', ""],
+  ["A save reads what is stored now", "store.js", "e.before = (await readNow(path)) || undefined;", "e.before = kept[coll].get(id);"],
+  ["A new number looks at what is stored", "store.js", "ids.push(...snap.docs.map((d) => d.id));", ""],
+  ["A failed save stays listed", "store.js", "failed.set(path, { why, again: () => PF.edit(coll, id, change) });", ""],
+  ["Saved is said only when it is", "store.js", "done.then((ok) => (ok ? PF.toast(text, done.undo)", "done.then((ok) => (true ? PF.toast(text, done.undo)"],
+  ["A moment has its day in Las Vegas", "util.js", "    iso = R.localDay(iso, PF.ZONE);\n", ""],
+  ["The app cannot write the record", "store.js", 'if (!MINE.includes(coll)) throw new Error("The app writes only to its own collections, not to " + coll);', ""],
+  ["The assistant cannot answer for Anthony", "ask.js", "PF.used(\"action\", \"ask\");", "PF.used(\"action\", \"ask\"); PF.answer(about, \"yes\");"],
+  ["No markup from data", "parts.js", "P.id = (id) => h(\"span.num\", {}, id);", "P.id = (id) => { const e = h(\"span.num\"); e.innerHTML = id; return e; };"],
+  ["Screens do not count for themselves", "screens-run.js", 'P.figure("already bad on Watch", c.watchBad,', 'P.figure("already bad on Watch", bad.length,'],
+];
+
+let missed = 0;
+const chosen = BREAKS.filter(([rule]) => !ONLY || rule.includes(ONLY));
+for (const [rule, file, from, to] of chosen) {
+  const dir = mkdtempSync(join(tmpdir(), "pf-break-"));
+  try {
+    for (const part of ["app", "tools", "tests"]) cpSync(join(HERE, "..", part), join(dir, part), { recursive: true });
+    const python = file.endsWith(".py");
+    const path = python ? join(dir, "tools", file) : join(dir, "app/js", file);
+    const text = readFileSync(path, "utf8");
+    if (text.split(from).length !== 2) {
+      console.log(`CANNOT BREAK  ${rule}: its line was not found once in ${file}`);
+      missed++;
+      continue;
+    }
+    writeFileSync(path, text.replace(from, () => to));
+    let caught = false;
+    try {
+      if (python) execFileSync("python3", ["-m", "unittest", "test_pf_record"], { cwd: join(dir, "tests"), stdio: "pipe" });
+      else execFileSync("node", ["--test", join(dir, "tests/rules.test.js"), join(dir, "tests/store.test.js")], { stdio: "pipe" });
+    } catch {
+      caught = true;
+    }
+    console.log(`${caught ? "caught        " : "NOT CAUGHT    "}${rule}`);
+    if (!caught) missed++;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+console.log(missed ? `${missed} of ${chosen.length} went unnoticed` : `All ${chosen.length} broken rules were caught`);
+process.exit(missed ? 1 : 0);
