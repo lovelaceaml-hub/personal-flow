@@ -30,7 +30,7 @@ How to use it: [the manual](USER-MANUAL.md#iphone-controls).
 
 ## 3. Automated 7-Day Renewal
 
-The Mac checks at 10:15 AM and 8:15 PM and renews about every other day, over Wi-Fi when the phone is on the same network. With fewer than 126 of the 168 hours left, it checks the paired phone, builds the optimized release, and verifies all three signatures and profiles. It only records a successful install after the phone reports the expected app version and build.
+The Mac checks at 8:00 AM and 11:30 PM, over Wi-Fi when the phone is on the same network. It renews about every other day, once fewer than 126 of the 168 hours are left. When `main` holds a newer build than the phone, it installs that at the next check and renews at the same time. For either, it checks the paired phone, builds the optimized release, and verifies all three signatures and profiles. It only records a successful install after the phone reports the expected app version and build.
 
 A scheduled renewal stops, installs nothing and says why when:
 
