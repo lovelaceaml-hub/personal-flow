@@ -18,7 +18,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | G-22 | Should deleting a note, snippet or word erase its text everywhere? | No money. A deleted note could no longer be recovered | Yes |
 | G-24 | Is zero data retention on in the Groq console? | 0 USD | Turn it on |
 | G-25 | Delete the August recordings, or keep 8 of them for the on-device speech test? | No money. Deleted recordings cannot be brought back | Keep 8 until the P-3 test, then delete all |
-| G-32 | Remove OpenAI live transcription instead of moving it to the new model? | 0 USD. Moving it would cost about 2.8 times more a minute | Remove it |
 | G-35 | Is a Wispr Flow subscription still being paid? | Its fee, if any (not known) | Cancel it if there is one |
 | G-14 | Does the family phone still use home mode, or can the relay be switched off? | No money. It can be switched on again | Switch it off |
 | G-30 | Which copy of the directive stays? | No money | The projects-index copy, with a short link here |
@@ -37,6 +36,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
 | W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
+| W-13 | Remove the one-time tool that moved the old iPhone to the Duo | Planned | The tool in scripts/duo and the import in the apps are gone, and the transferred records are still there after a cleanup | Remove it after pull request 71. Keep what protects the transferred records from the 30 day cleanup, with its tests (TransferRetentionTests) |
 
 ```mermaid
 flowchart LR
@@ -46,6 +46,7 @@ flowchart LR
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
   W12["W-12 Measure one added safety instruction in Automatic"]
+  W13["W-13 Remove the one-time tool that moved the old iPhone to the Duo"]
   W4 --> W8
   W11 --> W12
 ```
@@ -86,7 +87,7 @@ flowchart LR
 | D-27 | Silent meeting parts are sent to the speech service | Identified | reported |  | Skip parts without sound as dictation does, and show a notice when the microphone is lost. Do it with P-2 |
 | D-28 | Choosing words to send along compares the whole word library with the whole text | Identified | reported |  | Measure it with 1,000 words and a ten minute dictation |
 | D-29 | The app and the keyboard can both change the database after an update | Identified | reported |  | Make adding a column safe to do twice, before the next version that needs a new one |
-| D-30 | Live audio for OpenAI has no limit until the connection is ready | Identified | reported |  | None if G-32 removes this path. Otherwise count from the first sound |
+| D-30 | Live audio for OpenAI has no limit until the connection is ready | Identified | reported |  | It goes away with G-32 |
 | D-31 | The family service counts every compressed recording as ten minutes | Identified | reported |  | Count the real length from the answer, with a test |
 
 ## Risks and assumptions
@@ -112,7 +113,7 @@ flowchart LR
 - **P-7** Let Claude read a rewrite once more and say only whether the meaning changed. Parked on December 24, 2026, when the check was loosened instead (C-8). It is built and was reviewed once, outside main, and never measured with a paid run. A free trial gave many texts to a reader at once, so it measured neither the wait nor the cost: a Claude Sonnet model, version not recorded, flagged 15 of 15 changed meanings, 35 of 36 planted mistakes, 12 of 26 arguable ones and 2 of 267 good ones, and Haiku 6 of the 15. It comes back if the next measurement of W-11 finds too many changed meanings. The second opinion of the first measurement noticed none of 4 and was dropped.
 - **P-8** Remove the staged update path from the iPhone renewal script. B1. Still there. Nothing in the repository makes the folder it looks for. Ask first whether a script outside the repository does. About 95 lines.
 - **P-9** Move the remaining Python out of the iPhone renewal script. B2, partly done. scripts/iphone_signing.py exists since pull request 29. Seven blocks of Python are still inside resign-iphone.sh.
-- **P-10** Use one description of the swipe settings for the keyboard and the move to a new phone. B3. The missing Split layout that this caused is fixed. The second copy is still in KeyboardPreferenceTransfer.swift, so the next new field can be forgotten again.
+- **P-10** Use one description of the swipe settings for the keyboard and the move to a new phone. B3. The missing Split layout that this caused is fixed. The second copy is in KeyboardPreferenceTransfer.swift, which belongs to the one-time move to the Duo and can go with it (W-13).
 - **P-11** Use one shared way to store words, snippets, styles and notes. B4. FlowDatabase.swift repeats the same steps for each of them. By estimate 180 lines less.
 - **P-12** Remove two answers the Mac can never receive. B5. DictateResponse and CommandResponse carry the id they are compared with, and AppController builds both from the same id. The check for another id and its tests can never apply. The check for a cancelled dictation is separate and stays.
 - **P-13** Make the Mac's recording and pasting code testable without the app. B6. AppController.swift has 1,505 lines at c080a2c, and dictation and Voice Edit repeat much of it.
@@ -191,7 +192,7 @@ The change is in. Nobody has yet seen the real result it was for.
 - **D-12** Old audio and remote deletions are cleared only at launch. The sweep also runs daily and after a sync that brings a deletion. DailyRetentionTests and DeletionSyncTests. Next: Count recordings older than 14 days in the weekly review.
 - **D-14** The correction watcher ignores the Context Awareness setting. Made in pull request 63. With Context Awareness off, a password field or a password manager in front, the watcher reads nothing, and it asks again before each look. Tests failed before the change. Backtrack, Voice Edit and Quick Text still look when asked for. Next: Switch Context Awareness off in the installed app and correct a pasted word: no offer to learn may come.
 - **D-17** Cancel on an iPhone Quick Note deletes the recording. From 3 seconds on, Cancel keeps the note in History with Retry, by the same rule and code as Esc on the Mac. RecordingTests cancelKeepsLongerNotes. Next: Cancel a note longer than 3 seconds on the iPhone.
-- **D-18** Opening an older database copy can replace good text with empty items. Reproduced with a test: the empty item replaced good text on both devices, and it also brought a deleted dictation back. An item found this way now carries the oldest possible time, an attempt that waits, runs or failed never replaces text or a deletion, and the iPhone sends such a recording again by itself only after the first sync that works. foundRecordingLosesToTheRealItem, attemptsNeverReplaceText and foundRecordingWaitsForSync. Accepted: a Retry tapped by hand before the first sync, and an iPhone 3.8 that fails again on something the Mac deleted. RECOVERY.md says to sync first, and the second ends with the update. Next: Rehearse one restore with a copy of the library after Mac 2.14 is installed.
+- **D-18** Opening an older database copy can replace good text with empty items. Reproduced with a test: the empty item replaced good text on both devices, and it also brought a deleted dictation back. An item found this way now carries the oldest possible time, an attempt that waits, runs or failed never replaces text or a deletion, and the iPhone sends such a recording again by itself only after the first sync that works. foundRecordingLosesToTheRealItem, attemptsNeverReplaceText and foundRecordingWaitsForSync. Accepted: a Retry tapped by hand before the first sync, and an iPhone 3.8 that fails again on something the Mac deleted. RECOVERY.md says to sync first, and the second ends with the update. Next: Mac 2.14 and iPhone 3.9 have the fix since December 24, 2026. Rehearse one restore with a copy of the library.
 - **D-19** Live words leave the screen while speaking. One shared view, LiveWords, keeps a fixed height and always ends with the newest word. LiveWordsTests and LiveCaptionPillTests, plus drawn keyboard pictures at every width. Installed in Mac 2.7 build 20 and iPhone 3.7 build 36 on December 23, 2026. Not yet seen with a real microphone. Next: Anthony dictates for 30 seconds on the Mac and on the iPhone and watches the newest words.
 - **D-13** Every word typed in a Mac app asks the database for snippets. Made in pull request 63. Snippets stay in memory and are read again only after one was written, or when a read failed. Without snippets nothing is read from the screen either. A test fails without the change. Not tried in the installed app. Next: Type for a minute in the installed app with no snippet saved.
 
