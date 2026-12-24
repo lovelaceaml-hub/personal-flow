@@ -731,7 +731,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.deadlineWork?.cancel()
                 FlowLog.measurement("dictation.answer_ms", requestID: requestID, value: Int((self.now() - self.submittedAt) * 1000))
                 self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
-                if let notice = res.styleNotice { self.pill.addNotice(notice) }
+                // An answer that came after its dictation was cancelled was not used, so it has nothing to say.
+                if let notice = res.styleNotice, self.machine.lastDictation?.requestID == requestID { self.pill.addNotice(notice) }
                 self.hubModel.reloadHistory()
             } catch is CancellationError {
                 guard !Task.isCancelled else { return }

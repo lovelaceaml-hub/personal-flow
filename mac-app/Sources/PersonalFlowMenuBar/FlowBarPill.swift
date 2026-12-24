@@ -396,9 +396,12 @@ final class FlowBarPill {
 
     /// Says why a style was not used. What is already on the pill, such as "Copied", stays and comes first.
     func addNotice(_ message: String) {
-        if case .toast(let shown, let title, let isError) = model.mode {
+        switch model.mode {
+        case .recording, .commandRecording:
+            return
+        case .toast(let shown, let title, let isError):
             showToast(shown + "\n" + message, actionTitle: title, isError: isError, duration: 6, onAction: model.onToastAction)
-        } else {
+        case .hidden, .processing:
             showToast(message, isError: true, duration: 5)
         }
     }
