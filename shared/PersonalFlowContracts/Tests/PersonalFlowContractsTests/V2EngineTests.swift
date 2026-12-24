@@ -4,7 +4,7 @@ import SQLite3
 import Testing
 @testable import PersonalFlowContracts
 
-final class MockKeychainBackend: KeychainBackend, @unchecked Sendable {
+private final class MockKeychainBackend: KeychainBackend, @unchecked Sendable {
     private var storage: [String: Data] = [:]
     func readData(service: String, account: String, accessGroup: String?) throws -> Data? {
         storage["\(service)|\(account)|\(accessGroup ?? "")"]
@@ -14,7 +14,7 @@ final class MockKeychainBackend: KeychainBackend, @unchecked Sendable {
     }
 }
 
-final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Sendable {
+private final class MockCloudHTTPTransport: CloudHTTPTransport, @unchecked Sendable {
     let handler: @Sendable (URLRequest) async throws -> HTTPResponse
     init(handler: @escaping @Sendable (URLRequest) async throws -> HTTPResponse) {
         self.handler = handler
