@@ -40,11 +40,12 @@ if "--json-output" in args:
 GIT = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false")
 
 
-def make_app(app, build, expiry, prefix="TEST"):
+def make_app(app, build, expiry):
     for label, suffix in (("App", ""), ("Keyboard", ".keyboard"), ("Widgets", ".widgets")):
         bundle = app / f"PlugIns/PersonalFlow{label}.appex" if suffix else app
         bundle.mkdir(parents=True, exist_ok=True)
-        ent = {"application-identifier": f"{prefix}{suffix}", "com.apple.developer.team-identifier": "TEST"}
+        ent = {"application-identifier": f"TEST.com.example.flow{suffix}",
+               "com.apple.developer.team-identifier": "TEST"}
         for name, value in (
             ("Info.plist", {"CFBundleIdentifier": "com.example.flow" + suffix, "CFBundleVersion": build,
                             "CFBundleShortVersionString": "3.1"}),
@@ -54,8 +55,8 @@ def make_app(app, build, expiry, prefix="TEST"):
             (bundle / name).write_bytes(plistlib.dumps(value))
 
 
-def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, pending=False, bad_identity=False,
-        built=None, build="", install="", away=False, readback=True, version="3.1", device=None,
+def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120,
+        built=None, build="", install="", away=False, readback=True,
         branch="main", edit=None, locked=False, busy=False):
     """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty."""
     with tempfile.TemporaryDirectory(prefix="test-flow-update-") as tmp:
@@ -83,15 +84,11 @@ def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, p
 
         now = datetime.now(timezone.utc).replace(tzinfo=None)
         status = state_dir / "iphone-signing-status.json"
-        status.write_text(json.dumps(dict(device_id="owner", version=version, build=receipt,
+        status.write_text(json.dumps(dict(device_id="owner", version="3.1", build=receipt,
                                           expires_at=(now + timedelta(hours=hours)).isoformat() + "Z")))
-        staged = state_dir / f"Pending-{target}/Personal Flow.app"
         derived = root / "derived"
         product = derived / "Build/Products/Release-iphoneos/Personal Flow.app"
-        prefix = "TEST.other" if bad_identity else "TEST.com.example.flow"
-        if pending:
-            make_app(staged, target, now + timedelta(hours=new_hours), prefix)
-        make_app(product, built or target, now + timedelta(hours=new_hours), prefix)
+        make_app(product, built or target, now + timedelta(hours=new_hours))
 
         for name, body in {
             "codesign": 'if [ "$1" = "-d" ]; then cat "${@: -1}/signed.plist"; fi',
@@ -109,8 +106,6 @@ def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, p
                    READBACK="yes" if readback else "no", PF_IOS_DERIVED_DATA=str(derived))
         for name in ("PF_IOS_DEVICE", "PF_SIGNER_LOCKED", "MAC_BUILD_LOCKED"):
             env.pop(name, None)
-        if device:
-            env["PF_IOS_DEVICE"] = device
         with open(state_dir / ".iphone-signing.lock", "w") as lock, open(home / ".mac-build.lock", "w") as turn:
             if locked:
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -122,7 +117,7 @@ def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120, p
         notices = home / "notices"
         return SimpleNamespace(
             ok=result.returncode == 0, installed=(home / "installed").exists(),
-            built=(home / "build-called").exists(), receipt=json.loads(status.read_text()), pending=staged.exists(),
+            built=(home / "build-called").exists(), receipt=json.loads(status.read_text()),
             notices=notices.read_text().splitlines() if notices.exists() else [], commit=commit,
             output=result.stdout + result.stderr)
 
@@ -149,32 +144,6 @@ class InstallerTests(unittest.TestCase):
                 self.check(expected, notice=notice, result=result, **options)
 
 
-class StagedUpdateTests(InstallerTests):
-    defaults = dict(pending=True)
-
-    def test_staged_update_installs(self):
-        result = self.check(dict(ok=True, installed=True, built=False, build="25", pending=False), notice="")
-        self.assertNotIn("source_commit", result.receipt)
-
-    def test_unsafe_updates_stop(self):
-        self.check_each(dict(ok=False, installed=False, built=False, build="24", pending=True), [
-            (options, None) for options in (
-                dict(bad_identity=True), dict(new_hours=80), dict(device="other"), dict(phone="26"),
-                dict(phone="23"), dict(edit="ios/New.swift"), dict(branch="feature"))])
-
-    def test_receipt_needs_readback(self):
-        self.check(dict(ok=False, installed=True, build="24", pending=True), readback=False,
-                   notice="did not confirm")
-
-    def test_nothing_to_install(self):
-        self.check_each(dict(ok=True, installed=False, built=False, build="24"), [
-            (dict(target="24"), ""), (dict(pending=False), ""), (dict(version="3.0"), "")])
-
-    def test_expired_profile_rebuilds(self):
-        self.check(dict(ok=False, installed=False, built=True, build="24", pending=True), hours=-1, build="exit 1",
-                   notice="has expired")
-
-
 class RenewalTests(InstallerTests):
     """Scheduled renewals with 20 hours left unless a test says otherwise."""
     defaults = dict(hours=20)
@@ -185,6 +154,21 @@ class RenewalTests(InstallerTests):
         result = self.check(dict(ok=True, installed=True, built=True, build="25"), edit="docs/note.md", notice="")
         self.assertEqual((result.receipt.get("source_commit"), result.receipt.get("source_dirty")),
                          (result.commit, False))
+
+    def test_nothing_happens_before_the_window(self):
+        self.check(dict(ok=True, installed=False, built=False, build="24"), hours=96, notice="")
+
+    def test_expired_profile_rebuilds(self):
+        self.check(dict(self.stopped, built=True, build="24"), hours=-1, build="exit 1", notice="has expired")
+
+    def test_receipt_needs_readback(self):
+        self.check(dict(ok=False, installed=True, build="24"), readback=False, notice="did not confirm")
+
+    def test_receipt_lost_during_the_build_is_not_blamed_on_the_profile(self):
+        # The old expiry cannot be compared, so the run stops without saying Apple did not extend it.
+        spoil = 'printf \'{"build": "24"}\' > "$HOME/.personal-flow/iphone-signing-status.json"'
+        result = self.check(dict(self.stopped, built=True), build=spoil, notice="did not pass its checks")
+        self.assertNotIn("did not extend", result.output)
 
     def test_same_build_renews(self):
         self.check(dict(ok=True, installed=True, build="24"), target="24", notice="")
