@@ -35,7 +35,13 @@
     opened,
     isOpen = false;
   const whenOpen = new Promise((r) => (opened = r));
-  const changed = PF.debounce(() => PF.changed && PF.changed(), 40);
+  // several changes together make one redraw, 30 ms after the first of them: later ones never put it off
+  let due = false;
+  const changed = () => {
+    if (due) return;
+    due = true;
+    setTimeout(() => ((due = false), PF.changed && PF.changed()), 30);
+  };
 
   function show(coll, id) {
     let v = kept[coll].get(id);
