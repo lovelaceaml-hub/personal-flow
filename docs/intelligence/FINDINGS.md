@@ -35,6 +35,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
 | [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
+| [G-46](#g-46) | No record says whether the family speech service runs the merged fixes | Medium | Identified | 2027-01-10 |
+| [G-47](#g-47) | The Mac's library is not encrypted by the app | Medium | Identified | 2027-01-31 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
 | [G-14](#g-14) | A family relay still runs on the Mac although the cloud relay replaced it | Low | Awaiting authorization | 2027-01-04 |
@@ -495,6 +497,34 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: At most 3 in 100 rewrites over all styles and at most 2 in any one style change the meaning, and none a number, amount, day, name or “not”. Measured: In the sixth measurement 32 of the 411 rewrites that got through had changed the meaning, and the check stopped 1 of 33. 21 of the 32 are requests about the text itself with every fact right (C-9), and the other 11 are 2.7 in 100 (W-11). On the texts of the fifth measurement the small check refuses 0 of 267 good rewrites, 1 of 26 arguable ones, 3 of 15 changed ones and 2 of 36 planted mistakes. Those texts were known while it was written, so this says nothing about new dictations. Of the 308 rewrites 15 had changed the meaning, about 5 in 100, before the instructions were changed. That is over the limit of 3. From Mac 2.14 on it affects whoever chooses Professional, Email or AI prompt on the Mac. Their own words stay in Records. In selected text the light styles that came with the app have the small check today, together with the protection of quotes, code and “not”, and the result is shown before it is used
 - Check: scripts/check-styles.sh on new dictations, with every rewrite read by somebody who does not work on the styles. Result: Not fixed
 - Next: Change the instructions and measure again (W-11). Over the limit, the second reader is measured (P-7). Do not add word rules. Last review: 2026-12-24
+
+## G-46
+
+**No record says whether the family speech service runs the merged fixes**
+
+- Found: 2026-12-24. Where: family/worker
+- Evidence: Fixes to the service were merged on December 23, 2026 (7078e83): every speech service is tried and cleanup has a time limit. Neither the repository nor this register says that they were put online. The code may differ from what runs
+- Severity Medium, priority 2. Status: **Identified**
+- Cause: Putting the service online is a step by hand, and nothing asks for a record of it
+- Action: Compare what runs with main, put it online if it differs, and write down the commit and the date
+- Owner: Coordinating session. Due: 2027-01-10. Blocked by: Putting it online needs a person who signs in
+- Expected: The record names the commit that is online. Measured: Not measured
+- Check: Read the version online and compare it with main. Result: Not checked
+- Next: Look at what runs. Add the commit and date to the installed table in docs/HANDOFF.md. Last review: 2026-12-24
+
+## G-47
+
+**The Mac's library is not encrypted by the app**
+
+- Found: 2026-12-24. Where: FlowDatabase.swift
+- Evidence: Dictations, notes and words are in an ordinary database file. Only this Mac account may open it, but the app adds no encryption of its own. No document says so. What syncs is encrypted
+- Severity Medium, priority 3. Status: **Identified**
+- Cause: The local file was never part of a privacy decision
+- Action: Say it in the manual, and decide whether the protection of the Mac itself is enough
+- Owner: Coordinating session. Due: 2027-01-31. Blocked by: None
+- Expected: Anthony knows how the file is protected and has decided if that is enough. Measured: Not measured
+- Check: The manual says it, and a decision is in this register. Result: Not checked
+- Next: Write the line for the manual and prepare the choice with its cost. Last review: 2026-12-24
 
 ## G-7
 
