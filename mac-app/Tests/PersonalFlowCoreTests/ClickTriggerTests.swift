@@ -8,7 +8,8 @@ private func makeMachine() -> DictationStateMachine { DictationStateMachine(make
 
 private let finalize = [DictationEffect.finalizeRecording(requestID: first)]
 private let locked = [DictationEffect.modeEngaged(requestID: first, mode: .handsFree)]
-private let dropped = [DictationEffect.deleteRecording(requestID: first), .notify(DictationStateMachine.doubleClickMessage)]
+/// The recording is gone before the command is listened to.
+private func dropped(at time: Double) -> [DictationEffect] { [.deleteRecording(requestID: first), .startControl(at: time)] }
 
 @Suite("The click trigger")
 struct ClickGestureTests {
@@ -50,7 +51,7 @@ struct ClickGestureTests {
         var machine = makeMachine()
         machine.handle(.clickDown(at: 10))
         machine.handle(.clickUp(at: 10.05))
-        #expect(machine.handle(.clickDown(at: 10 + gap)) == dropped)
+        #expect(machine.handle(.clickDown(at: 10 + gap)) == dropped(at: 10 + gap))
         #expect(machine.handle(.clickUp(at: 10.05 + gap)).isEmpty)
         #expect(machine.handle(.clickDown(at: 10.2 + gap)).isEmpty, "a third click is not a new dictation")
         #expect(machine.state == .idle && machine.retryableRequestID == nil)
@@ -315,7 +316,7 @@ struct TriggerRulesTests {
     func olderMouseKey() {
         #expect(HotkeyBindings(dictate: .mouseButton(3), clickToDictate: .middleButton).clickButtons == [2, 3])
         #expect(HotkeyBindings(clickToDictate: chord(79)).clickButtons.isEmpty)
-        #expect(HotkeyBindings(clickToDictate: chord(79)).clickChord?.keyCode == 79)
+        #expect(HotkeyBindings(clickToDictate: chord(79)).chord(for: .dictate)?.keyCode == 79)
     }
 }
 

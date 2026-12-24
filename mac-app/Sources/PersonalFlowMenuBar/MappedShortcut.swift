@@ -9,9 +9,13 @@ final class MappedShortcut {
     var onPress: ((_ down: Bool, Timestamp) -> Void)?
 
     private static let signature: OSType = 0x50464D50
+    /// Tells the shortcuts of this app apart. Each has its own handler, and all of them are asked.
+    private let id: UInt32
     private var handler: EventHandlerRef?
     private var hotKey: EventHotKeyRef?
     private(set) var chord: KeyChord?
+
+    init(id: UInt32 = 1) { self.id = id }
 
     /// Returns false when macOS refuses, for example because another app holds the shortcut.
     @discardableResult
@@ -22,7 +26,7 @@ final class MappedShortcut {
         guard installHandler() else { return false }
         var reference: EventHotKeyRef?
         let status = RegisterEventHotKey(UInt32(wanted.keyCode), Self.carbon(wanted.modifiers),
-                                         EventHotKeyID(signature: Self.signature, id: 1), GetApplicationEventTarget(),
+                                         EventHotKeyID(signature: Self.signature, id: id), GetApplicationEventTarget(),
                                          OptionBits(kEventHotKeyExclusive), &reference)
         guard status == noErr, let reference else { return false }
         hotKey = reference
@@ -53,6 +57,8 @@ final class MappedShortcut {
             let read = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                          nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             guard read == noErr, id.signature == MappedShortcut.signature else { return OSStatus(eventNotHandledErr) }
+            let mine = MainActor.assumeIsolated { Unmanaged<MappedShortcut>.fromOpaque(context).takeUnretainedValue().id }
+            guard id.id == mine else { return OSStatus(eventNotHandledErr) }
             let down = GetEventKind(event) == UInt32(kEventHotKeyPressed)
             // Seconds since the Mac started, so a busy main thread cannot turn a pulse into a hold.
             let happened = GetEventTime(event), now = ProcessInfo.processInfo.systemUptime

@@ -41,27 +41,38 @@ public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// What a mouse button or mapped shortcut does.
+public enum ClickPurpose: Sendable, CaseIterable {
+    case dictate
+    /// Listens for one command for the Mac.
+    case control
+}
+
 public struct HotkeyBindings: Codable, Sendable, Equatable {
     public var dictate: TriggerBinding
     /// One click starts, the next stops. Works next to the dictation key.
     public var clickToDictate: ClickTrigger?
+    /// Does what a double click of `clickToDictate` does, with one press.
+    public var controlMac: ClickTrigger?
     public var commandAndPaste: TriggerBinding
     public var cancelKeyCode: UInt16
 
     public init(
         dictate: TriggerBinding = .fnGlobe,
         clickToDictate: ClickTrigger? = nil,
+        controlMac: ClickTrigger? = nil,
         commandAndPaste: TriggerBinding = .rightOption,
         cancelKeyCode: UInt16 = KeyCodes.escape
     ) {
         self.dictate = dictate
         self.clickToDictate = clickToDictate
+        self.controlMac = controlMac
         self.commandAndPaste = commandAndPaste
         self.cancelKeyCode = cancelKeyCode
     }
 
     private enum CodingKeys: String, CodingKey {
-        case dictate, clickToDictate, commandAndPaste, cancelKeyCode
+        case dictate, clickToDictate, controlMac, commandAndPaste, cancelKeyCode
         /// Build 30 kept the number of the mouse button here.
         case dictateMouseButton
     }
@@ -72,6 +83,7 @@ public struct HotkeyBindings: Codable, Sendable, Equatable {
         // One trigger this version cannot read must not take the other keys with it.
         clickToDictate = (try? c.decodeIfPresent(ClickTrigger.self, forKey: .clickToDictate))
             ?? (try? c.decodeIfPresent(Int.self, forKey: .dictateMouseButton)).map(ClickTrigger.mouse)
+        controlMac = try? c.decodeIfPresent(ClickTrigger.self, forKey: .controlMac)
         commandAndPaste = try c.decode(TriggerBinding.self, forKey: .commandAndPaste)
         cancelKeyCode = try c.decode(UInt16.self, forKey: .cancelKeyCode)
     }
@@ -80,20 +92,40 @@ public struct HotkeyBindings: Codable, Sendable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(dictate, forKey: .dictate)
         try c.encodeIfPresent(clickToDictate, forKey: .clickToDictate)
+        try c.encodeIfPresent(controlMac, forKey: .controlMac)
         try c.encode(commandAndPaste, forKey: .commandAndPaste)
         try c.encode(cancelKeyCode, forKey: .cancelKeyCode)
     }
 
-    /// Mouse buttons that act as a click trigger. One chosen as the dictation key in an older version is one too.
+    /// What a mouse button does. One chosen as the dictation key in an older version is a click trigger too.
+    public func purpose(ofButton button: Int) -> ClickPurpose? {
+        if clickToDictate == .mouse(button) || dictate == .mouseButton(button) { return .dictate }
+        return controlMac == .mouse(button) ? .control : nil
+    }
+
     public var clickButtons: Set<Int> {
         var buttons: Set<Int> = []
-        if case .mouse(let button) = clickToDictate { buttons.insert(button) }
+        for case .mouse(let button)? in [clickToDictate, controlMac] { buttons.insert(button) }
         if case .mouseButton(let button) = dictate { buttons.insert(button) }
         return buttons
     }
 
-    public var clickChord: KeyChord? {
-        if case .keys(let chord) = clickToDictate { chord } else { nil }
+    public func trigger(for purpose: ClickPurpose) -> ClickTrigger? {
+        switch purpose {
+        case .dictate: clickToDictate
+        case .control: controlMac
+        }
+    }
+
+    public mutating func setTrigger(_ trigger: ClickTrigger?, for purpose: ClickPurpose) {
+        switch purpose {
+        case .dictate: clickToDictate = trigger
+        case .control: controlMac = trigger
+        }
+    }
+
+    public func chord(for purpose: ClickPurpose) -> KeyChord? {
+        if case .keys(let chord) = trigger(for: purpose) { chord } else { nil }
     }
 
     public static let `default` = HotkeyBindings()
