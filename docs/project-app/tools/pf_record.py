@@ -1,0 +1,633 @@
+#!/usr/bin/env python3
+"""Build the record that the Personal Flow Desk app reads, from the real project. Code only: it writes its
+results to a folder you name, and a Claude run then saves them to the app's private database. Nothing here
+is committed, and nothing here reads dictated text, the app's database on the Mac, or any key.
+
+  python3 docs/project-app/tools/pf_record.py record OUT [--repo DIR] [--ref origin/main] [--github FILE]
+                                              [--signing-status FILE] [--mac-app APP] [--previous DIR]
+  python3 docs/project-app/tools/pf_record.py activity OUT --github FILE [--have FILE]
+  python3 docs/project-app/tools/pf_record.py report OUT --record DIR --waiting FILE --kind daily|weekly --day YYYY-MM-DD
+                                              [--activity FILE] [--previous FILE]
+
+`record` writes one JSON file per document of the collection `record`:
+  register.json  every entry of docs/intelligence/register.jsonl at the ref, as written
+  github.json    pull requests and checks of the last 30 days (from --github, or fetched with gh, or the public API)
+  product.json   dated facts that can be missed, installed versions, costs and the scorecard
+  studio.json    the map of the product read from the Swift source: apps, places, views, shared styles, features
+  meta.json      when this was built and from which commit
+Documents it cannot build from the repository alone (jobs, previews, plan) are written by the run itself;
+docs/README of the app says how.
+
+`activity` writes one small document per new line of the Activity feed (merged pull requests, failed checks on
+main), with an id that is the same on every run, so a line is never added twice.
+
+`report` writes the daily or weekly report from the record, and checks the plan of the report before it.
+
+Standard library only, so it runs in a cloud session and on the Mac alike.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import plistlib
+import re
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+REPO = "lovelaceaml-hub/personal-flow"
+try:
+    from zoneinfo import ZoneInfo
+
+    VEGAS: dt.tzinfo = ZoneInfo("America/Los_Angeles")
+except Exception:  # a Python with no time zone data: standard time is close enough to name the day
+    VEGAS = dt.timezone(dt.timedelta(hours=-8))
+
+MONTHS = {m: i + 1 for i, m in enumerate(
+    "January February March April May June July August September October November December".split())}
+
+
+def now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def stamp(when: dt.datetime | None = None) -> str:
+    return (when or now()).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def local_day(at: str) -> str:
+    """The Las Vegas day of a UTC moment."""
+    if len(at) == 10:
+        return at
+    return dt.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(VEGAS).date().isoformat()
+
+
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
+
+
+def show(repo: Path, ref: str, path: str) -> str | None:
+    done = subprocess.run(["git", "-C", str(repo), "show", f"{ref}:{path}"], capture_output=True, text=True)
+    return done.stdout if done.returncode == 0 else None
+
+
+def files(repo: Path, ref: str, prefix: str) -> list[str]:
+    return [p for p in git(repo, "ls-tree", "-r", "--name-only", ref, prefix).splitlines() if p]
+
+
+# --------------------------------------------------------------------------------------------- register
+def merged(repo: Path, ref: str, into: str) -> bool:
+    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", ref, into], capture_output=True).returncode == 0
+
+
+def register(repo: Path, ref: str, where: str = "main") -> dict:
+    text = show(repo, ref, "docs/intelligence/register.jsonl")
+    if text is None:
+        raise SystemExit("docs/intelligence/register.jsonl is not at " + ref)
+    items = [json.loads(line) for line in text.splitlines() if line.strip()]
+    when = git(repo, "log", "-1", "--format=%cI", ref).strip()
+    return {"through": local_day(when), "commit": git(repo, "rev-parse", ref).strip(), "built": stamp(), "from": where, "items": items}
+
+
+# --------------------------------------------------------------------------------------------- GitHub
+def api(path: str):
+    """GitHub's API: the signed-in gh if there is one, else the public API (the repository is public)."""
+    try:
+        done = subprocess.run(["gh", "api", path], capture_output=True, text=True, timeout=60)
+        if done.returncode == 0:
+            return json.loads(done.stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    request = urllib.request.Request("https://api.github.com/" + path, headers={"User-Agent": "pf-record"})
+    with urllib.request.urlopen(request, timeout=60) as reply:
+        return json.load(reply)
+
+
+WHO = (("claude/", "Claude"), ("codex/", "Codex"), ("copilot/", "Copilot"), ("dependabot/", "Dependabot"))
+
+
+def who(branch: str) -> str:
+    """Who did the work, from the branch name each assistant uses. Anything else is not named."""
+    for prefix, name in WHO:
+        if branch.startswith(prefix):
+            return name
+    return "Not named"
+
+
+def github(days: int = 30) -> dict:
+    since = (now() - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pulls = api(f"repos/{REPO}/pulls?state=all&per_page=100&sort=updated&direction=desc")
+    prs = []
+    for p in pulls:
+        if p["state"] != "open" and (p.get("merged_at") or p["updated_at"]) < since:
+            continue
+        prs.append({"n": p["number"], "title": p["title"], "state": "open" if p["state"] == "open" else
+                    ("merged" if p.get("merged_at") else "closed"), "draft": bool(p.get("draft")),
+                    "head": p["head"]["ref"], "by": who(p["head"]["ref"]), "createdAt": p["created_at"],
+                    "updatedAt": p["updated_at"], "mergedAt": p.get("merged_at"), "url": p["html_url"]})
+    runs = []
+    for page in (1, 2, 3):
+        got = api(f"repos/{REPO}/actions/runs?per_page=100&page={page}&created=%3E{since}").get("workflow_runs", [])
+        for r in got:
+            start, end = r.get("run_started_at") or r["created_at"], r["updated_at"]
+            minutes = max(0, round((dt.datetime.fromisoformat(end.replace("Z", "+00:00")) -
+                                    dt.datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds() / 60))
+            runs.append({"id": r["id"], "wf": r["name"], "event": r["event"], "status": r["status"],
+                         "conclusion": r.get("conclusion"), "createdAt": r["created_at"], "updatedAt": end,
+                         "branch": r.get("head_branch") or "", "sha": r["head_sha"][:7],
+                         "minutes": minutes if r["status"] == "completed" else 0, "url": r["html_url"]})
+        if len(got) < 100:
+            break
+    main = api(f"repos/{REPO}/commits/main")
+    return {"through": local_day(stamp()), "built": stamp(), "days": days, "prs": prs, "runs": runs,
+            "main": {"sha": main["sha"], "at": main["commit"]["committer"]["date"],
+                     "title": main["commit"]["message"].splitlines()[0]}}
+
+
+# --------------------------------------------------------------------------------------------- product
+DATE = re.compile(r"\b(" + "|".join(MONTHS) + r") (\d{1,2}), (\d{4})\b")
+
+
+def dates_in(text: str) -> list[str]:
+    return [f"{int(y):04d}-{MONTHS[m]:02d}-{int(d):02d}" for m, d, y in DATE.findall(text or "")]
+
+
+def handoff_installed(text: str | None) -> list[dict]:
+    """The Installed table of docs/HANDOFF.md."""
+    rows = []
+    for line in (text or "").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 3 and cells[0] in ("Owner iPhone", "Mac", "Family iPhone"):
+            rows.append({"device": cells[0], "version": cells[1], "note": cells[2].replace("`", ""),
+                         "kind": "Measured", "source": "docs/HANDOFF.md"})
+    return rows
+
+
+SCORE = {"O-1": ["M-1"], "O-2": [], "O-3": ["M-2", "M-3", "M-4"], "O-4": [], "O-5": []}  # objective -> measurements
+
+
+def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | None, mac_app: Path | None,
+            previous: dict | None) -> dict:
+    items = {e["id"]: e for e in reg["items"]}
+    out: dict = {"through": reg["through"], "built": stamp(), "dates": [], "installed": [], "costs": [], "scorecard": []}
+
+    # what is installed: the handoff page, corrected by anything read later from the Mac itself
+    installed = handoff_installed(show(repo, ref, "docs/HANDOFF.md"))
+    old = {d["device"]: d for d in (previous or {}).get("installed", [])}
+    for row in installed:
+        was = old.get(row["device"])
+        if was and was.get("source", "").startswith("Read on the Mac") and row["device"] != "Family iPhone":
+            row.update({k: was[k] for k in ("version", "source", "readAt") if k in was})
+            row["note"] = "Read on the Mac. docs/HANDOFF.md may still show an older build."
+    if signing:
+        for row in installed:
+            if row["device"] == "Owner iPhone":
+                row.update(version=f"{signing['version']} build {signing['build']}", source="Read on the Mac: the signing status file",
+                           readAt=signing.get("refreshed_at"), note="Read on the Mac. docs/HANDOFF.md may still show an older build.")
+        out["liveCommit"] = signing.get("source_commit")
+    elif previous and previous.get("liveCommit"):
+        out["liveCommit"] = previous["liveCommit"]
+    if mac_app and (mac_app / "Contents/Info.plist").exists():
+        info = plistlib.loads((mac_app / "Contents/Info.plist").read_bytes())
+        for row in installed:
+            if row["device"] == "Mac":
+                row.update(version=f"{info.get('CFBundleShortVersionString')} build {info.get('CFBundleVersion')}",
+                           source="Read on the Mac: the installed app", readAt=stamp(),
+                           note="Read on the Mac. docs/HANDOFF.md may still show an older build.")
+    out["installed"] = installed
+
+    # dates that can be missed. The signing date comes from the Mac; a cloud run keeps the last one read and says when.
+    sign = None
+    if signing and signing.get("expires_at"):
+        sign = {"date": local_day(signing["expires_at"]), "readAt": signing.get("refreshed_at") or stamp()}
+    else:
+        sign = next(({"date": d["date"], "readAt": d.get("readAt")} for d in (previous or {}).get("dates", []) if d["id"] == "signing"), None)
+    if sign:
+        out["dates"].append({"id": "signing", "what": "The iPhone app and keyboard stop opening unless the signing is renewed",
+                             "date": sign["date"], "readAt": sign["readAt"], "item": "R-1" if "R-1" in items else None,
+                             "detail": "Free Apple signing lasts 7 days. The Mac tries to renew it at 10:15 AM and 8:15 PM in the last 72 hours."})
+    for d in (previous or {}).get("dates", []):
+        if d.get("keep"):  # a dated fact a run added by hand, with its source
+            out["dates"].append(d)
+    for e in reg["items"]:
+        if e["type"] != "risk" or e.get("status") == "gone" or e["id"] == "R-1":
+            continue
+        found = dates_in(e.get("title", ""))
+        if found:
+            out["dates"].append({"id": e["id"], "what": e["title"], "date": found[0], "item": e["id"],
+                                 "detail": e.get("impact", ""), "readAt": reg["through"]})
+
+    # costs: only what the record can stand behind
+    if gh:
+        mins = sum(r["minutes"] for r in gh["runs"] if r["wf"] == "Verify")
+        out["costs"].append({"what": f"Verify check run time, last {gh['days']} days", "value": f"{mins} minutes",
+                             "kind": "Measured", "through": gh["through"],
+                             "source": "GitHub, start to end of each run. Not billed minutes: the repository is public, so GitHub charges nothing for them."})
+    for row in (previous or {}).get("costs", []):
+        if row.get("keep"):
+            out["costs"].append(row)
+
+    # scorecard: each objective against the measurements the register holds for it
+    for oid, mids in SCORE.items():
+        if oid not in items:
+            continue
+        have = [items[m] for m in mids if m in items]
+        if have:
+            out["scorecard"].append({"objective": oid, "now": "; ".join(f"{m['title']}: {m['value']}" for m in have),
+                                     "note": "; ".join(sorted({m["evidence"] for m in have})), "kind": "Measured"})
+        elif oid == "O-5":
+            running = [e for e in reg["items"] if e["type"] in ("initiative", "experiment") and word(e) == "In progress"]
+            said = sum(1 for e in running if e.get("expected"))
+            checked = sum(1 for e in reg["items"] if e["type"] in ("initiative", "experiment") and word(e) == "Verified")
+            out["scorecard"].append({"objective": oid, "now": f"{said} of {len(running)} changes under way state what they expect. {checked} have a checked result",
+                                     "note": "Counted from the register", "kind": "Counted"})
+        else:
+            out["scorecard"].append({"objective": oid, "now": "", "note": "Nothing records this yet.",
+                                     "kind": "Not measured yet"})
+    return out
+
+
+def table_after(text: str | None, heading: str) -> list[list[str]]:
+    """The rows of the first markdown table under a heading that starts with `heading`."""
+    rows, inside = [], False
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            inside = line[3:].strip().startswith(heading)
+            continue
+        if inside and line.strip().startswith("|"):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if set("".join(cells)) <= set("-: "):
+                continue
+            rows.append(cells)
+    return rows[1:]  # without the header row
+
+
+def governance_page(repo: Path, ref: str) -> tuple[list[dict], list[dict], str | None]:
+    """The job list and the measurements of docs/intelligence/GOVERNANCE.md, when that page exists at the ref."""
+    text = show(repo, ref, "docs/intelligence/GOVERNANCE.md")
+    if text is None:
+        return [], [], None
+    clean = lambda cell: cell.replace("`", "")
+    jobs = []
+    for cells in table_after(text, "What runs by itself"):
+        if len(cells) < 6:
+            continue
+        name, where, when, last, nxt, state = (clean(c) for c in cells[:6])
+        jobs.append({"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48], "name": name.split(",")[0], "what": name,
+                     "where": where, "when": when, "lastGood": last, "next": nxt, "state": state,
+                     "on": state.lower().startswith("on"), "ok": not re.search(r"error|fail", state, re.I),
+                     "source": "docs/intelligence/GOVERNANCE.md"})
+    heading = next((line for line in text.splitlines() if line.startswith("## Measurements")), "")
+    day = (dates_in(heading) or [None])[0]
+    measures = []
+    for c in table_after(text, "Measurements"):
+        if len(c) < 3:
+            continue
+        value, how = clean(c[1]), clean(c[2])
+        kind = "Not available" if value.lower().startswith("not available") else "Estimate" if how.lower().startswith("estimat") else "Measured"
+        measures.append({"what": clean(c[0]), "value": value, "kind": kind, "how": how, "through": day,
+                         "source": "docs/intelligence/GOVERNANCE.md"})
+    return jobs, measures, day
+
+
+# --------------------------------------------------------------------------------------------- studio map
+APPS = [
+    ("iphone", "iPhone app", ["ios/AppCore/Sources/", "ios/App/"]),
+    ("keyboard", "iPhone keyboard", ["ios/KeyboardCore/Sources/", "ios/Keyboard/"]),
+    ("widgets", "Widgets and Live Activity", ["ios/Widgets/"]),
+    ("mac", "Mac app", ["mac-app/Sources/"]),
+    ("shared", "Shared by both", ["shared/"]),
+]
+VIEW = re.compile(r"^\s*(?:(?:public|private|fileprivate|internal)\s+)?struct\s+(\w+)\s*:\s*([^{]*)\{", re.M)
+TOP = re.compile(r"^(?:(?:public|private|fileprivate|internal|final|@\w+(?:\([^)]*\))?)\s+)*(?:struct|class|enum|extension|actor|protocol)\s", re.M)
+PAGE = re.compile(r"(Tab|View|Page|Screen|Sheet|Panel|Window|Editor|Picker)$")
+SPACING = re.compile(r"(?:\.padding\((?:\.\w+,\s*)?|spacing:\s*)(\d+(?:\.\d+)?)\)?")
+CORNER = re.compile(r"cornerRadius[:(]\s*(\d+(?:\.\d+)?)")
+FONT = re.compile(r"\.font\(\.(\w+)")
+COLOR = re.compile(r"FlowTheme\.(\w+)|\.foregroundStyle\(\.(\w+)\)")
+TOKEN = re.compile(r"public static let (\w+)\s*=\s*FlowColor\(\s*light:\s*(.+?),\s*dark:\s*(.+?)\)\s*$", re.M | re.S)
+RGB = re.compile(r"Color\(red:\s*([\d./ ]+),\s*green:\s*([\d./ ]+),\s*blue:\s*([\d./ ]+)\)")
+
+
+def channel(text: str) -> int:
+    text = text.strip()
+    if "/" in text:
+        a, b = text.split("/")
+        return round(float(a) / float(b) * 255)
+    value = float(text)
+    return round(value * 255) if value <= 1 else round(value)
+
+
+def colour(text: str) -> str | None:
+    text = text.strip()
+    if text.startswith(".white"):
+        return "#ffffff"
+    if text.startswith(".black"):
+        return "#000000"
+    m = RGB.search(text)
+    return "#{:02x}{:02x}{:02x}".format(*(channel(m[i]) for i in (1, 2, 3))) if m else None
+
+
+def tally(found) -> list[list]:
+    counts: dict[str, int] = {}
+    for value in found:
+        counts[value] = counts.get(value, 0) + 1
+    def key(pair):
+        try:
+            return (0, float(pair[0]))
+        except ValueError:
+            return (1, pair[0])
+    return [[k, v] for k, v in sorted(counts.items(), key=key)]
+
+
+def plain(name: str) -> str:
+    """A view's name in plain words: HomeIOSTab reads "Home tab", HistoryHubView reads "History window page"."""
+    words = re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+", name)
+    text = " ".join(words)
+    for old, new in ((" IOS Tab", " tab"), (" Hub View", " window page"), (" View", " view")):
+        if text.endswith(old):
+            text = text[: -len(old)] + new
+    first, *rest = text.split(" ")
+    return " ".join([first] + [w if w.isupper() else w.lower() for w in rest])
+
+
+def studio(repo: Path, ref: str) -> dict:
+    commit = git(repo, "rev-parse", ref).strip()
+    when = local_day(git(repo, "log", "-1", "--format=%cI", ref).strip())
+    nodes: list[dict] = []
+    bodies: dict[str, str] = {}
+    sources: dict[str, str] = {}
+    for app, name, roots in APPS:
+        nodes.append({"id": app, "name": name, "kind": "app", "app": app})
+        for root in roots:
+            for path in files(repo, ref, root):
+                if not path.endswith(".swift") or "/Tests/" in path:
+                    continue
+                text = show(repo, ref, path) or ""
+                sources[path] = text
+                for m in VIEW.finditer(text):
+                    conforms = [c.strip() for c in m[2].split(",")]
+                    if "View" not in conforms:
+                        continue
+                    start = m.start()
+                    # the view runs to the next top-level type in the file
+                    end = len(text)
+                    for nxt in TOP.finditer(text, m.end()):
+                        if text.rfind("\n", 0, nxt.start()) + 1 == nxt.start():
+                            end = nxt.start()
+                            break
+                    body = text[start:end]
+                    node_id = f"{app}.{m[1]}"
+                    if any(n["id"] == node_id for n in nodes):
+                        continue
+                    bodies[node_id] = body
+                    nodes.append({"id": node_id, "name": m[1], "label": plain(m[1]), "kind": "page" if PAGE.search(m[1]) else "component",
+                                  "app": app, "file": path, "line": text.count("\n", 0, start) + 1,
+                                  "lines": body.count("\n") + 1,
+                                  "styles": {"spacing": tally(SPACING.findall(body)), "corners": tally(CORNER.findall(body)),
+                                             "fonts": tally(FONT.findall(body)),
+                                             "colors": tally(a or b for a, b in COLOR.findall(body))}})
+    # what uses what: a view that names another view in its body
+    names = {n["name"]: n["id"] for n in nodes if n["kind"] in ("page", "component")}
+    for n in nodes:
+        if n["id"] not in bodies:
+            continue
+        body = bodies[n["id"]]
+        n["uses"] = sorted({other for name, other in names.items() if other != n["id"] and re.search(rf"\b{name}\(", body)})
+    for n in nodes:
+        n["usedBy"] = sorted(o["id"] for o in nodes if n["id"] in o.get("uses", []))
+    # places: the iPhone's tabs and the Mac window's sections, in their order
+    order = 0
+    for path, text in sources.items():
+        for m in re.finditer(r"\.tabItem\s*\{\s*Label\(\"([^\"]+)\"", text):
+            before = text[: m.start()].rstrip().splitlines()
+            root = next((re.match(r"\s*(\w+)\(", line) for line in reversed(before[-6:]) if re.match(r"\s*[A-Z]\w+\(", line)), None)
+            order += 1
+            nodes.append({"id": f"iphone.place.{m[1]}", "name": m[1], "kind": "place", "app": "iphone", "order": order,
+                          "file": path, "line": text.count("\n", 0, m.start()) + 1,
+                          "uses": [names[root[1]]] if root and root[1] in names else [], "usedBy": []})
+        for block in re.finditer(r"enum\s+(Section|Tab|Place)\s*:\s*String[^{]*\{(.*?)\n\s*\n", text, re.S):
+            if not path.startswith("mac-app/"):
+                continue
+            for i, case in enumerate(re.finditer(r"case\s+(\w+)\s*=\s*\"([^\"]+)\"", block[2])):
+                nodes.append({"id": f"mac.place.{case[2]}", "name": case[2], "kind": "place", "app": "mac", "order": i + 1,
+                              "file": path, "line": text.count("\n", 0, block.start() + block[0].find(case[0])) + 1,
+                              "uses": [], "usedBy": []})
+    # shared styles: the colours both apps take from FlowTheme
+    for path, text in sources.items():
+        if not path.endswith("FlowTheme.swift"):
+            continue
+        for m in TOKEN.finditer(text):
+            light, dark = colour(m[2]), colour(m[3])
+            if not light or not dark:
+                continue
+            used = sum(1 for p, t in sources.items() if p != path and f"FlowTheme.{m[1]}" in t)
+            doc = text[: m.start()].rstrip().splitlines()[-1].strip().lstrip("/ ").strip() if text[: m.start()].strip() else ""
+            nodes.append({"id": f"shared.style.{m[1]}", "name": f"{m[1][0].upper()}{m[1][1:]} colour", "kind": "style", "app": "shared",
+                          "file": path, "line": text.count("\n", 0, m.start()) + 1, "light": light, "dark": dark,
+                          "usedIn": used, "doc": doc, "uses": [], "usedBy": []})
+    # features: what the user manual says the product does
+    manual = show(repo, ref, "docs/USER-MANUAL.md") or ""
+    section_app = "shared"
+    for line in manual.splitlines():
+        m = re.match(r"(#{2,3})\s+(.+)", line)
+        if not m:
+            continue
+        title = m[2].strip()
+        if m[1] == "##":
+            section_app = "mac" if "Mac" in title else "iphone" if "iPhone" in title else "shared"
+        app = "keyboard" if "eyboard" in title else section_app
+        nodes.append({"id": f"{app}.feature.{title}", "name": title, "kind": "feature", "app": app,
+                      "file": "docs/USER-MANUAL.md", "doc": f"User manual, “{title}”", "uses": [], "usedBy": []})
+    return {"through": when, "commit": commit, "built": stamp(),
+            "apps": [{"id": a, "name": n} for a, n, _ in APPS], "nodes": nodes,
+            "roles": [{"id": "owner", "name": "Owner"},
+                      {"id": "family", "name": "Family phone", "note": "Its build lives on other branches and has no pictures."}]}
+
+
+# --------------------------------------------------------------------------------------------- activity
+def activity(gh: dict, have: set[str]) -> list[dict]:
+    """New lines for the feed, each with an id that never changes, so a rerun adds nothing twice."""
+    lines = []
+    for p in gh["prs"]:
+        if p["mergedAt"]:
+            lines.append({"id": f"gh-pr-{p['n']}-merged", "at": p["mergedAt"], "who": p["by"], "kind": "done",
+                          "what": f"Pull request {p['n']} merged: {p['title']}", "link": p["url"]})
+        if p["state"] == "open":
+            lines.append({"id": f"gh-pr-{p['n']}-opened", "at": p["createdAt"], "who": p["by"], "kind": "doing",
+                          "what": f"Pull request {p['n']} opened{' as a draft' if p['draft'] else ''}: {p['title']}", "link": p["url"]})
+    for r in gh["runs"]:
+        if r["wf"] == "Verify" and r["conclusion"] == "failure" and r["branch"] == "main":
+            lines.append({"id": f"gh-run-{r['id']}", "at": r["updatedAt"], "who": "GitHub", "kind": "received",
+                          "what": f"The Verify check failed on main at {r['sha']}", "link": r["url"]})
+    return [line for line in lines if line["id"] not in have]
+
+
+# --------------------------------------------------------------------------------------------- reports
+STATUS = ["Identified", "Investigating", "Planned", "In progress", "Awaiting authorization", "Blocked",
+          "Implemented", "Verified", "Closed"]
+OLD_WORDS = {"planned": "Planned", "active": "In progress", "needs-anthony": "Awaiting authorization", "paused": "Blocked",
+             "done": "Implemented", "stopped": "Closed", "open": "Identified", "investigating": "Investigating",
+             "fixed": "Implemented", "verified": "Verified", "not-a-defect": "Closed"}
+
+
+def word(entry: dict) -> str | None:
+    """The status word of a work item or defect. The same mapping as app/js/rules.js; a test keeps the two alike."""
+    status = entry.get("status")
+    found = status if status in STATUS else OLD_WORDS.get(status)
+    return "Verified" if found == "Implemented" and entry.get("verified") else found
+
+
+def report(kind: str, day: str, record: dict, waiting: list[dict], lines: list[dict], previous: dict | None) -> dict:
+    reg, gh = record["register"], record.get("github")
+    first = day if kind == "daily" else (dt.date.fromisoformat(day) - dt.timedelta(days=6)).isoformat()
+    in_span = lambda at: at and first <= local_day(at) <= day
+    done = [{"what": line["what"], "ref": line.get("ref", ""), "link": line.get("link", "")}
+            for line in sorted(lines, key=lambda x: x["at"]) if line.get("kind") in ("done", "corrected", "changed") and in_span(line["at"])]
+    open_wait = [w for w in waiting if not w.get("closed") and not w.get("answered")]
+    kinds = {k: sum(1 for w in open_wait if w["kind"] == k) for k in "DQRS"}
+    items = reg["items"]
+    count = lambda fn: sum(1 for e in items if fn(e))
+    figures = {
+        "Pull requests merged": sum(1 for p in gh["prs"] if in_span(p.get("mergedAt"))) if gh else None,
+        "Checks run on GitHub": sum(1 for r in gh["runs"] if r["wf"] == "Verify" and in_span(r["createdAt"])) if gh else None,
+        "Checks that failed": sum(1 for r in gh["runs"] if r["wf"] == "Verify" and r["conclusion"] == "failure" and in_span(r["createdAt"])) if gh else None,
+        "Open defects": count(lambda e: e["type"] == "defect" and word(e) in STATUS[:6]),
+        "Defects fixed, not yet checked": count(lambda e: e["type"] == "defect" and word(e) == "Implemented"),
+        "Work items open": count(lambda e: e["type"] == "initiative" and word(e) in STATUS[:6]),
+        "Waiting on you": len(open_wait),
+        "Decisions waiting": kinds["D"],
+    }
+    through = {"register": reg["through"], **({"github": gh["through"]} if gh else {})}
+    compare = {"with": previous["day"] if previous else None, "rows": []}
+    if previous:
+        before = {b["label"]: b["value"] for b in previous.get("breakdown", [])}
+        newer = max(through.values())
+        for label, value in figures.items():
+            was = before.get(label)
+            # a per-day count is compared day with day; a standing total needs both to run through the later day
+            behind = min(through.values()) < newer and label in ("Open defects", "Defects fixed, not yet checked", "Work items open")
+            if was is None or value is None:
+                compare["rows"].append({"label": label, "before": was, "now": value, "delta": None, "why": "One of the two was not counted"})
+            elif behind:
+                compare["rows"].append({"label": label, "before": was, "now": value, "delta": None,
+                                        "why": f"The register runs through {reg['through']}, behind GitHub, so no up or down is shown"})
+            else:
+                compare["rows"].append({"label": label, "before": was, "now": value, "delta": value - was})
+    else:
+        compare["why"] = "This is the first report, so there is nothing to compare with yet."
+    # the plan: what is dated soonest, then the active work
+    plan = []
+    for w in sorted((w for w in open_wait if w.get("by")), key=lambda w: w["by"])[:3]:
+        plan.append({"what": f"Your answer on {w['id']} by {w['by']}: {w['title']}", "ref": w["id"]})
+    for e in items:
+        if e["type"] == "initiative" and word(e) == "In progress":
+            plan.append({"what": f"Carry on with {e['title']}", "ref": e["id"]})
+    last_plan = []
+    by_id = {e["id"]: e for e in items}
+    answered = {w["id"] for w in waiting if w.get("answered") or w.get("closed")}
+    for p in (previous or {}).get("plan", []):
+        ref = p.get("ref", "")
+        if ref in answered:
+            last_plan.append({**p, "outcome": "done", "note": "You answered it"})
+        elif ref in by_id and word(by_id[ref]) in STATUS[6:]:
+            last_plan.append({**p, "outcome": "done", "note": "The register shows it made"})
+        else:
+            last_plan.append({**p, "outcome": "open", "note": "Still open in the record"})
+    n_done = len(done)
+    lead = (f"{n_done} thing{'s' if n_done != 1 else ''} recorded as done. " if n_done else "Nothing was recorded as done. ") + \
+           (f"{len(open_wait)} waiting on you." if open_wait else "Nothing is waiting on you.")
+    return {"id": f"{kind}-{day}", "kind": kind, "day": day, "built": stamp(), "through": through, "lead": lead,
+            "done": done, "breakdown": [{"label": k, "value": v, "note": ""} for k, v in figures.items()],
+            "compare": compare, "waiting": {"n": len(open_wait), "top": [{"id": w["id"], "title": w["title"]} for w in open_wait[:5]]},
+            "plan": plan, "lastPlan": last_plan,
+            "notChecked": ["Whether text landed where it was meant to: nothing records it yet (W-4).",
+                           "The iPhone itself: no run can see the device."]}
+
+
+# --------------------------------------------------------------------------------------------- command line
+def write(folder: Path, name: str, doc) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")
+
+
+def load(path: str | None):
+    return json.loads(Path(path).read_text()) if path and Path(path).exists() else None
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    rec = sub.add_parser("record")
+    rec.add_argument("out")
+    rec.add_argument("--repo", default=".")
+    rec.add_argument("--ref", default="origin/main")
+    rec.add_argument("--github")
+    rec.add_argument("--signing-status")
+    rec.add_argument("--mac-app")
+    rec.add_argument("--previous")
+    rec.add_argument("--records-ref", help="a branch that holds newer project records (docs/intelligence) and is not merged yet. "
+                                           "Used for the register, the job list and the measurements only, and said so in the app. "
+                                           "Ignored once it is merged or gone")
+    act = sub.add_parser("activity")
+    act.add_argument("out")
+    act.add_argument("--github", required=True)
+    act.add_argument("--have")
+    rep = sub.add_parser("report")
+    rep.add_argument("out")
+    rep.add_argument("--record", required=True)
+    rep.add_argument("--waiting", required=True)
+    rep.add_argument("--kind", choices=("daily", "weekly"), required=True)
+    rep.add_argument("--day", required=True)
+    rep.add_argument("--activity")
+    rep.add_argument("--previous")
+    args = parser.parse_args(argv)
+    out = Path(args.out)
+
+    if args.cmd == "record":
+        repo = Path(args.repo)
+        records, where = args.ref, "main"
+        if args.records_ref:
+            known = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", args.records_ref], capture_output=True)
+            if known.returncode == 0 and not merged(repo, args.records_ref, args.ref):
+                records, where = args.records_ref, args.records_ref.removeprefix("origin/") + ", not merged yet"
+        reg = register(repo, records, where)
+        gh = load(args.github) or github()
+        previous = load(str(Path(args.previous) / "product.json")) if args.previous else None
+        signing = load(args.signing_status)
+        if signing:
+            signing = {k: signing.get(k) for k in ("expires_at", "build", "version", "refreshed_at", "source_commit")}  # never the device id
+        prod = product(repo, args.ref, reg, gh, signing, Path(args.mac_app) if args.mac_app else None, previous)
+        write(out, "register.json", reg)
+        write(out, "github.json", gh)
+        write(out, "product.json", prod)
+        write(out, "studio.json", studio(repo, args.ref))
+        jobs, measures, day = governance_page(repo, records)
+        if jobs:
+            # jobs a run added itself (the app's own schedules) are kept beside the project's list
+            before = load(str(Path(args.previous) / "jobs.json")) if args.previous else None
+            own = [j for j in (before or {}).get("jobs", []) if j.get("keep")]
+            write(out, "jobs.json", {"through": day or reg["through"], "built": stamp(), "from": where, "jobs": jobs + own})
+            write(out, "measures.json", {"through": day or reg["through"], "built": stamp(), "from": where, "rows": measures})
+        write(out, "meta.json", {"built": stamp(), "through": max(reg["through"], gh["through"]), "commit": reg["commit"]})
+        print(f"register {len(reg['items'])} entries through {reg['through']}; github {len(gh['prs'])} pull requests, "
+              f"{len(gh['runs'])} runs through {gh['through']}; product {len(prod['dates'])} dates")
+    elif args.cmd == "activity":
+        have = set(load(args.have) or [])
+        lines = activity(load(args.github), have)
+        for line in lines:
+            write(out, line["id"] + ".json", {k: v for k, v in line.items() if k != "id"})
+        print(f"{len(lines)} new lines")
+    else:
+        folder = Path(args.record)
+        record = {name: load(str(folder / f"{name}.json")) for name in ("register", "github")}
+        doc = report(args.kind, args.day, record, load(args.waiting) or [], load(args.activity) or [], load(args.previous))
+        write(out, doc["id"] + ".json", doc)
+        print(doc["id"], doc["lead"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

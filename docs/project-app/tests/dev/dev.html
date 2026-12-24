@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Personal Flow Desk, test harness</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<base href="/app/">
+<link rel="stylesheet" href="app.css">
+<!-- The test harness only. It stands in for Claude's database with the documents the test server is given,
+     so every control can be pressed in a real browser. It is never published. -->
+<script src="/dev-shim.js"></script>
+</head>
+<body>
+<div id="app">
+  <header id="side"></header>
+  <main id="main" tabindex="-1"><div class="state" role="status"><i class="spin"></i><p>Reading the record</p></div></main>
+  <aside id="panel" tabindex="-1" aria-label="Item" hidden></aside>
+  <nav id="tabbar" aria-label="Main screens"></nav>
+</div>
+<div id="more" class="sheet" hidden></div>
+<div id="keys" class="sheet" hidden></div>
+<div id="palette" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="js/rules.js"></script>
+<script src="js/util.js"></script>
+<script src="js/store.js"></script>
+<script src="js/parts.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/screens-run.js"></script>
+<script src="js/screens-more.js"></script>
+<script src="js/studio.js"></script>
+<script src="js/ask.js"></script>
+<script src="js/palette.js"></script>
+<script src="js/desktop.js"></script>
+<script src="js/app.js"></script>
+<script src="/press-all.js"></script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+// The app's rules, tested on made-up data. Run from the repository root:
+//   node --test docs/project-app/tests/rules.test.js
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const R = require(process.env.PF_RULES || "../app/js/rules.js");
+
+const TODAY = "2026-12-23";
+const wait = (id, o) => ({ id, kind: id[0], title: "Item " + id, since: "2026-12-20", severity: "Medium", ...o });
+const reg = (id, type, status, o) => ({ id, type, status, title: "Entry " + id, added: "2026-12-01", ...o });
+const said = (id, value, o) => ({ id, value, text: "", at: "2026-12-23T18:00:00Z", by: "anthony", ...o });
+const data = (o) => ({ register: [], waiting: [], answers: {}, changes: [], builds: {}, reminders: [], holds: {}, github: { prs: [], runs: [], through: TODAY }, dates: [], through: { register: TODAY, waiting: TODAY, github: TODAY, changes: TODAY, reminders: TODAY }, ...o });
+const view = (o, quiet) => R.counts(data(o), TODAY, quiet || {});
+
+test("first five: due within 7 days by date, then the biggest; the rest follows and nothing is cut", () => {
+  const w = [wait("D1", { severity: "Low" }), wait("D2", { severity: "Critical" }), wait("D3", { by: "2026-12-30", severity: "Low" }), wait("D4", { by: "2026-12-24", severity: "Low" }), wait("D5", { by: "2027-02-01", severity: "High" }), wait("Q1"), wait("R1"), wait("S1", { severity: "Low" }), wait("D10")];
+  const v = view({ waiting: w });
+  assert.deepEqual(v.waiting.top.map((i) => i.id), ["D4", "D3", "D2", "D5", "D10"]);
+  assert.equal(v.waiting.top.length + v.waiting.rest.length, w.length);
+  assert.equal(v.c.waiting.value, w.length);
+});
+
+test("a day exactly 7 days off is soon, 8 days off is not", () => {
+  const v = view({ waiting: [wait("D1", { by: "2026-12-30" }), wait("D2", { by: "2026-12-31" })] });
+  assert.equal(v.c.waitingSoon.value, 1);
+});
+
+test("only their own words are a yes", () => {
+  assert.equal(R.answerOf("D1", {}), null);
+  assert.equal(R.answerOf("D1", { D1: said("D1", "yes", { by: "claude" }) }), null);
+  assert.equal(R.answerOf("D1", { D1: { id: "D1", value: "yes", at: "2026-12-23T18:00:00Z" } }), null);
+  assert.equal(R.answerOf("D1", { D1: said("D1", "maybe") }), null);
+  assert.equal(R.answerOf("D1", { D1: said("D1", "text") }), null, "an empty text is no answer");
+  assert.equal(R.answerOf("D1", { D1: said("D1", "yes") }).value, "yes");
+});
+
+test("silence, a recommendation and an assumption all stay pending", () => {
+  const v = view({ waiting: [wait("D1", { recommend: "Yes", cost: "Nothing" }), wait("Q1", { assume: "It stays on" })] });
+  assert.deepEqual(v.waiting.all.map((i) => [i.id, i.status]), [["D1", "Awaiting authorization"], ["Q1", "Awaiting authorization"]]);
+  assert.equal(R.isPending("D1", {}), true);
+});
+
+test("an answered item leaves the waiting count and shows as answered", () => {
+  const v = view({ waiting: [wait("D1"), wait("D2")], answers: { D1: said("D1", "yes") } });
+  assert.equal(v.c.waiting.value, 1);
+  assert.deepEqual(v.waiting.answered.map((i) => i.id), ["D1"]);
+});
+
+test("release needs their yes, on the decision for this build, for exactly this build", () => {
+  const b = { id: "B1", tip: "abc" },
+    d = wait("D9", { build: "B1" });
+  const ok = (answers, build = b, dec = d) => R.mayRelease(build, dec, answers).ok;
+  assert.equal(ok({}), false);
+  assert.equal(ok({ D9: said("D9", "no", { forTip: "abc" }) }), false);
+  assert.equal(ok({ D9: said("D9", "text", { text: "looks fine", forTip: "abc" }) }), false);
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "old" }) }), false, "the build changed after the yes");
+  assert.equal(ok({ D9: said("D9", "yes") }), false);
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc", by: "claude" }) }), false);
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }, { id: "B2", tip: "abc" }), false);
+  assert.equal(R.mayRelease(b, null, {}).ok, false);
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }), true);
+});
+
+test("made is Implemented; Verified only when a check is recorded", () => {
+  assert.equal(R.word(reg("W-1", "initiative", "done")), "Implemented");
+  assert.equal(R.word(reg("D-1", "defect", "fixed")), "Implemented");
+  assert.equal(R.word(reg("D-1", "defect", "fixed", { verified: "Seen on the phone" })), "Verified");
+  assert.equal(R.word(reg("G-1", "governance", "Verified")), "Verified");
+  assert.equal(R.word(reg("W-1", "initiative", "In progress")), "In progress");
+});
+
+test("a status word the app does not know is said to be unread, never guessed", () => {
+  const v = view({ register: [reg("D-1", "defect", "sideways"), reg("D-2", "defect", "open")] });
+  assert.equal(v.items[0].status, null);
+  assert.equal(v.c.workUnread.value, 1);
+  assert.equal(v.c.workOpen.value, 1);
+});
+
+test("the nine status words, in order", () => {
+  assert.deepEqual(R.STATUS, ["Identified", "Investigating", "Planned", "In progress", "Awaiting authorization", "Blocked", "Implemented", "Verified", "Closed"]);
+});
+
+test("a source that was not read counts as not counted, never as zero", () => {
+  const v = view({ register: null, waiting: null, github: null });
+  for (const k of ["waiting", "workOpen", "defectsOpen", "prsOpen", "needsYou"]) assert.equal(v.c[k].value, null, k);
+});
+
+test("every figure carries the day it runs through", () => {
+  const v = view({ through: { register: "2026-12-21", waiting: TODAY, github: "2026-12-22", changes: TODAY, reminders: TODAY } });
+  for (const [k, f] of Object.entries(v.c)) assert.ok(f.through, k + " has no day");
+  assert.equal(v.c.workOpen.through, "2026-12-21");
+});
+
+test("no up or down from figures that may be behind", () => {
+  const f = (value, through) => R.figure(value, through, "x");
+  assert.equal(R.compare(f(5, "2026-12-21"), f(3, "2026-12-22"), "2026-12-23").ok, false);
+  assert.equal(R.compare(f(5, "2026-12-22"), f(3, "2026-12-22"), "2026-12-22").ok, false);
+  assert.equal(R.compare(f(null, "2026-12-21"), f(3, "2026-12-22")).ok, false);
+  assert.deepEqual(R.compare(f(5, "2026-12-21"), f(3, "2026-12-23"), "2026-12-23"), { ok: true, delta: -2, dir: "down", through: "2026-12-23" });
+});
+
+test("numbers are never reused, not even after an item is closed or cancelled", () => {
+  assert.equal(R.nextNumber("B", ["B1", "B2", "B10"]), "B11");
+  assert.equal(R.nextNumber("B", []), "B1");
+  assert.equal(R.nextNumber("D", ["D-18", "D16", "BD40"]), "D17", "register entries with a dash are a different series");
+});
+
+test("a held item leaves every list and count, and keeps their exact words", () => {
+  const o = { waiting: [wait("D1", { by: "2026-12-24" }), wait("D2")], holds: { D1: { words: "not before January" } } };
+  const v = view(o);
+  assert.equal(v.c.waiting.value, 1);
+  assert.equal(v.waiting.held[0].held.words, "not before January");
+  assert.ok(!R.today(data(o), v.items, TODAY, {}).some((r) => r.id === "D1"));
+  assert.ok(!v.watch.some((r) => r.item === "D1"));
+  assert.equal(R.heldOf("D1", { D1: { words: "  " } }), null, "a hold without words is no hold");
+});
+
+test("a firm deadline cannot sleep inside its last 3 days or once it is past", () => {
+  const dates = [{ id: "a", what: "Signing ends", date: "2026-12-26" }, { id: "b", what: "Later", date: "2027-01-20" }, { id: "c", what: "Past", date: "2026-12-20" }];
+  const quiet = Object.fromEntries(["date-a", "date-b", "date-c"].map((k) => [k, { until: "2027-01-10" }]));
+  const by = Object.fromEntries(view({ dates }, quiet).watch.map((r) => [r.id, r]));
+  assert.equal(by["date-a"].asleep, false);
+  assert.equal(by["date-c"].asleep, false);
+  assert.equal(by["date-b"].asleep, true);
+  assert.equal(view({ dates }, { "date-b": { until: TODAY } }).watch.find((r) => r.id === "date-b").asleep, false, "a sleep that ended is over");
+});
+
+test("watch keeps every row, asleep or not", () => {
+  const dates = Array.from({ length: 40 }, (_, i) => ({ id: "n" + i, what: "Date " + i, date: R.addDays(TODAY, i) }));
+  const quiet = Object.fromEntries(dates.map((d) => ["date-" + d.id, { until: "2027-03-01" }]));
+  assert.equal(view({ dates }, quiet).watch.length, 40);
+});
+
+test("a date read before it passed is not called missed: it is not known", () => {
+  const row = (d) => view({ dates: [d] }).watch[0];
+  assert.equal(row({ id: "s", what: "Signing", date: "2026-12-20", readAt: "2026-12-18T18:00:00Z" }).state, "unknown");
+  assert.equal(row({ id: "s", what: "Signing", date: "2026-12-20", readAt: "2026-12-22T18:00:00Z" }).state, "bad");
+  assert.equal(row({ id: "s", what: "Signing", date: "2026-12-20" }).state, "bad");
+});
+
+test("today keeps everything that waits, each once, with a reason", () => {
+  const o = { waiting: [wait("D1"), wait("D2", { by: "2026-12-25" }), wait("Q1"), wait("S1")], reminders: [{ id: "T1", title: "Call", due: "2026-12-22" }], dates: [{ id: "x", what: "Signing", date: "2026-12-29" }] };
+  const list = R.today(data(o), view(o).items, TODAY, {});
+  assert.deepEqual(list.map((r) => r.id), ["T1", "D2", "date-x", "D1", "Q1", "S1"]);
+  assert.ok(list.every((r) => r.reason));
+});
+
+test("late and at risk", () => {
+  const v = view({ register: [reg("W-1", "initiative", "active", { review_by: "2026-12-22" }), reg("W-2", "initiative", "active", { review_by: "2026-12-30" }), reg("W-3", "initiative", "paused"), reg("W-4", "initiative", "done", { review_by: "2026-12-01" }), reg("W-5", "initiative", "active", { review_by: "2027-03-01" })] });
+  assert.equal(v.c.workLate.value, 1);
+  assert.equal(v.c.workAtRisk.value, 2);
+});
+
+test("a build request is Identified until a thread writes, and runs only with a named thread heard from lately", () => {
+  const now = Date.parse("2026-12-23T20:00:00Z");
+  assert.equal(R.buildWord(null), "Identified");
+  assert.equal(R.buildWord({ status: "busy" }), "Identified");
+  const b = { status: "In progress", session: "local_x", at: "2026-12-23T19:00:00Z" };
+  assert.equal(R.buildRunning(b, now).running, true);
+  assert.equal(R.buildRunning({ ...b, session: "" }, now).running, false);
+  assert.equal(R.buildRunning({ ...b, at: "2026-12-23T12:00:00Z" }, now).running, false);
+  assert.equal(R.buildRunning({ ...b, status: "Implemented" }, now).running, false);
+  assert.equal(R.buildRunning(null, now).running, false);
+});
+
+test("the count on the side bar is waiting plus builds to try plus reminders due", () => {
+  const v = view({ waiting: [wait("D1")], changes: [{ id: "B1", title: "x", created: TODAY }], builds: { B1: { status: "Awaiting authorization" } }, reminders: [{ id: "T1", title: "a", due: TODAY }, { id: "T2", title: "b", due: "2027-01-01" }] });
+  assert.equal(v.c.needsYou.value, 3);
+});
+
+test("output per day: quiet days are zero, days are Las Vegas days", () => {
+  const out = R.output({ through: TODAY, prs: [{ mergedAt: "2026-12-20T07:30:00Z", by: "Claude" }, { mergedAt: "2026-12-22T20:00:00Z", by: "Codex" }], runs: [{ wf: "Verify", createdAt: "2026-12-22T20:00:00Z", conclusion: "failure", minutes: 7 }, { wf: "Copilot", createdAt: "2026-12-22T20:00:00Z", conclusion: "success", minutes: 9 }] });
+  assert.deepEqual(out.days.map((d) => [d.day, d.merged, d.failed, d.minutes]), [["2026-12-19", 1, 0, 0], ["2026-12-20", 0, 0, 0], ["2026-12-21", 0, 0, 0], ["2026-12-22", 1, 1, 7]]);
+  assert.equal(out.merged.value, 2);
+});
+
+// ------------------------------------------------------------------ rules about the source itself
+const absent = (text, re, f) => assert.ok(!re.test(text), `${f} has ${(re.exec(text) || [""])[0]}`);
+const APP = process.env.PF_APP || path.join(__dirname, "../app");
+const js = Object.fromEntries(fs.readdirSync(path.join(APP, "js")).map((f) => [f, fs.readFileSync(path.join(APP, "js", f), "utf8")]));
+
+test("the app writes only their own collections and activity lines, never the record", () => {
+  const mine = /const MINE = \[([^\]]+)\]/.exec(js["store.js"])[1].match(/"(\w+)"/g).map((x) => x.slice(1, -1));
+  for (const name of ["record", "waiting", "builds", "reports", "activity"]) assert.ok(!mine.includes(name), name + " belongs to the runs");
+  assert.match(js["store.js"], /if \(!MINE\.includes\(coll\)\) throw/);
+  for (const [f, text] of Object.entries(js)) if (f !== "store.js") assert.ok(!/\bdb\b|\.collection\(|use\("db"\)/.test(text), f + " must save through store.js");
+  const direct = js["store.js"].match(/db\.doc\([^)]*\)\.(set|delete|update)/g);
+  assert.deepEqual([...new Set(direct)].sort(), ["db.doc(\"activity/\" + id).set", "db.doc(path).delete", "db.doc(path).set"].sort());
+});
+
+test("nothing in the app can merge, release, send or run a command", () => {
+  const all = Object.values(js).join("\n");
+  assert.doesNotMatch(all, /childProcess|\.pty|desk\.fs|desktop\.fs|full-access|use\("mcp"\)|fetch\(/);
+  const page = fs.readFileSync(path.join(APP, "index.html"), "utf8");
+  assert.deepEqual(JSON.parse(/claude-artifacts-manifest">(.*?)<\/script>/.exec(page)[1]).permissions, ["notifications", "shortcuts", "menu-bar"]);
+});
+
+test("only the answer function writes an answer, and the assistant cannot", () => {
+  const writers = Object.entries(js).flatMap(([f, t]) => (t.match(/(put|edit)\("answers"/g) || []).map(() => f));
+  assert.deepEqual(writers, ["store.js", "store.js"]); // PF.answer and PF.unanswer
+  assert.doesNotMatch(js["ask.js"], /PF\.answer\(|PF\.put\(|PF\.edit\(/);
+});
+
+test("text goes on the page as text, never as markup", () => {
+  for (const [f, t] of Object.entries(js)) absent(t, /innerHTML|insertAdjacentHTML|outerHTML|document\.write/, f);
+});
+
+test("screens do not count for themselves: every figure tile takes a figure from rules.js", () => {
+  for (const f of ["screens-run.js", "screens-more.js", "studio.js"]) for (const m of js[f].matchAll(/P\.figure\("[^"]+", ([\w.]+)/g)) assert.match(m[1], /^(c|out)\.\w+$/, `${f}: ${m[0]}`);
+});
+
+test("no sample data in the app: the page holds no record of its own", () => {
+  for (const [f, t] of Object.entries(js)) absent(t, /lorem|sample data|placeholder data|@gmail\.com|\b[DQRS]1?\d: /i, f);
+});
+
+test("plain words: no long dashes in the app", () => {
+  for (const [f, t] of Object.entries(js)) absent(t, /[\u2013\u2014]/, f);
+});
