@@ -86,6 +86,15 @@ public enum KeyboardSelfTest {
             target.field.removeFromSuperview()
         }
 
+        /// The host reports that its text changed under the keyboard.
+        func hostChanged() {
+            target.documentRevision += 1
+            input.hostFieldDidChange()
+        }
+        func clearField() {
+            target.field.text = ""
+            hostChanged()
+        }
         func waitFor(_ condition: () -> Bool) async -> Bool {
             for _ in 0..<100 {
                 if condition() { return true }
@@ -129,8 +138,7 @@ public enum KeyboardSelfTest {
         func selectMessage(_ text: String) async {
             target.field.text = text
             target.field.selectedRange = NSRange(location: 0, length: text.utf16.count)
-            target.documentRevision += 1
-            input.hostFieldDidChange()
+            hostChanged()
             try? await Task.sleep(for: .milliseconds(150))
         }
         let draft = "hello  team,we meet at 7:30 PM.please bring notes"
@@ -180,15 +188,13 @@ public enum KeyboardSelfTest {
         try? db.saveLibraryWord("Alderwick")
         input.refreshSwipeWords(enabled: true)
         target.field.text = "a"
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         checks["ordinarySingleLetter"] = await waitFor {
             visibleWords.map { $0.lowercased() } == ["and", "are"]
         }
         preview("single-letter")
         target.field.text = "alde"
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         checks["specificPersonalPrefix"] = await waitFor { visibleWords.contains("Alderwick") }
         preview("specific-prefix")
         inspectWords = nil
@@ -200,9 +206,7 @@ public enum KeyboardSelfTest {
         // Exercise the real symbol-key path with a temporary database and literal case.
         try? db.upsertSnippet(SnippetEntry(trigger: "ab", expansion: "Synthetic expansion"))
         input.setTypedSnippetsEnabled(true)
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         try? await Task.sleep(for: .milliseconds(100))
         input.testAction = .typeSnippet
         let typedLiteral = await waitFor { target.field.text == ";Ab" }
@@ -215,28 +219,22 @@ public enum KeyboardSelfTest {
         // A pasted token and a token from a different field must remain literal.
         target.field.text = ";Ab"
         target.field.selectedRange = NSRange(location: 3, length: 0)
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(100))
         input.testAction = .typeSpace
         checks["pastedSnippetUntouched"] = await waitFor { target.field.text == ";Ab " }
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .typeSnippet
         _ = await waitFor { target.field.text == ";Ab" }
         target.documentID = UUID()
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(100))
         input.testAction = .typeSpace
         checks["snippetFieldChangeSafe"] = await waitFor { target.field.text == ";Ab " }
 
         defaults.set(true, forKey: "privateTyping")
         try? await Task.sleep(for: .milliseconds(150))
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .typeSnippet
         _ = await waitFor { target.field.text == ";Ab" }
         input.testAction = .typeSpace
@@ -244,38 +242,30 @@ public enum KeyboardSelfTest {
         defaults.set(false, forKey: "privateTyping")
         target.field.text = ""
         target.field.isSecureTextEntry = true
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(150))
         input.testAction = .typeSnippet
         _ = await waitFor { target.field.text == ";Ab" }
         input.testAction = .typeSpace
         checks["secureSnippetBlocked"] = await waitFor { target.field.text == ";Ab " }
         target.field.isSecureTextEntry = false
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         try? await Task.sleep(for: .milliseconds(100))
 
         // Undo must never delete in a different document.
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .typeSnippet
         _ = await waitFor { target.field.text == ";Ab" }
         input.testAction = .typeSpace
         _ = await waitFor { target.field.text == "Synthetic expansion " }
         target.documentID = UUID()
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         input.testAction = .undoReplacement
         try? await Task.sleep(for: .milliseconds(120))
         checks["snippetUndoFieldSafe"] = target.field.text == "Synthetic expansion "
         input.setTypedSnippetsEnabled(false)
         try? db.upsertSnippet(SnippetEntry(trigger: "brb", expansion: "Be right back", quickText: true))
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .typeQuickText
         let quickTyped = await waitFor { target.field.text == "BrB" }
         input.testAction = .typeSpace
@@ -284,9 +274,7 @@ public enum KeyboardSelfTest {
         input.testAction = .undoReplacement
         checks["quickTextUndo"] = await waitFor { target.field.text == "BrB " }
 
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .typeQuickText
         _ = await waitFor { target.field.text == "BrB" }
         input.testAction = .typePeriod
@@ -294,27 +282,21 @@ public enum KeyboardSelfTest {
 
         target.field.text = "BrB"
         target.field.selectedRange = NSRange(location: 3, length: 0)
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(100))
         input.testAction = .typeSpace
         checks["quickTextPasteBlocked"] = await waitFor { target.field.text == "BrB " }
 
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .typeQuickText
         _ = await waitFor { target.field.text == "BrB" }
         target.documentID = UUID()
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         input.testAction = .typeSpace
         checks["quickTextFieldBlocked"] = await waitFor { target.field.text == "BrB " }
 
         input.setTypedSnippetsEnabled(false)
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         try? await Task.sleep(for: .milliseconds(200))
         input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(200))
@@ -331,17 +313,13 @@ public enum KeyboardSelfTest {
         preview("predictions")
         input.testAction = .chooseYou
         checks["predictionInsert"] = await waitFor { target.field.text == "Thank you " }
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .numbers
         try? await Task.sleep(for: .milliseconds(180))
         preview("numbers")
         input.testAction = .typeDigits
         checks["digits"] = await waitFor { target.field.text == "123" }
-        target.field.text = ""
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        clearField()
         input.testAction = .symbols
         try? await Task.sleep(for: .milliseconds(180))
         preview("symbols")
@@ -420,14 +398,12 @@ public enum KeyboardSelfTest {
         target.laggingBefore = expected + " help"
         let caughtUp = replaySwipe("thank", in: host.view, beforeLift: {
             target.laggingBefore = nil
-            target.documentRevision += 1
-            input.hostFieldDidChange()
+            hostChanged()
         })
         checks["delayedSwipeContext"] = caughtUp && target.field.text == afterManual + " thank"
         try? await Task.sleep(for: .milliseconds(45))
         let refreshed = replaySwipe("you", in: host.view, beforeLift: {
-            target.documentRevision += 1
-            input.hostFieldDidChange()
+            hostChanged()
         })
         checks["refreshedSwipe"] = refreshed && target.field.text == afterManual + " thank you"
         // The host can still expose the pre-insertion context even on lift.
@@ -445,8 +421,7 @@ public enum KeyboardSelfTest {
         try? await Task.sleep(for: .milliseconds(260))
         let heldAfterTimeout = target.field.text == afterManual + " thank you world"
         target.laggingBefore = nil
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
         checks["lateTapChoice"] = await waitFor { target.field.text == afterManual + " thank you world good" }
@@ -474,8 +449,7 @@ public enum KeyboardSelfTest {
         try? await Task.sleep(for: .milliseconds(100))
         for _ in 0..<2 {
             _ = replaySwipe("hello", in: host.view, offset: CGPoint(x: 0.30, y: 0.23))
-            target.documentRevision += 1
-            input.hostFieldDidChange()
+            hostChanged()
             try? await Task.sleep(for: .milliseconds(75))
         }
         let repeated = target.field.text == "Hello hello"
@@ -709,11 +683,9 @@ public enum KeyboardSelfTest {
         await freshField()
         input.testAction = .typeExample("canyou")
         _ = await waitFor { target.field.text == "canyou" }
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(90))
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(90))
         input.testAction = .typeSpace
         checks["typedCallbacks"] = await waitFor { target.field.text == "can you " }
@@ -840,8 +812,7 @@ public enum KeyboardSelfTest {
         checks["warmSwipeUnder100ms"] = p95 < 100
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
-        target.documentRevision += 1
-        input.hostFieldDidChange()
+        hostChanged()
         try? await Task.sleep(for: .milliseconds(80))
         input.testAction = .acceptFirstSwipe
         try? await Task.sleep(for: .milliseconds(80))

@@ -31,11 +31,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-25](#g-25) | Test recordings from August are still on the Mac | Medium | Awaiting authorization | 2027-01-15 |
 | [G-28](#g-28) | Documents did not match what is installed | Medium | Implemented | 2027-01-10 |
 | [G-29](#g-29) | A session that starts from GitHub could not find the rules | Medium | Implemented | 2027-01-04 |
-| [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | Awaiting authorization | 2027-01-15 |
+| [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | In progress | 2027-01-15 |
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
 | [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
-| [G-46](#g-46) | Light cleanup by Claude can write the letter that somebody else was asked to write | Medium | Identified | 2027-01-10 |
+| [G-46](#g-46) | No record says whether the family speech service runs the merged fixes | Medium | Identified | 2027-01-10 |
+| [G-48](#g-48) | Light cleanup by Claude can write the letter that somebody else was asked to write | Medium | Identified | 2027-01-10 |
+| [G-47](#g-47) | How the libraries on the devices are protected is not written down | Medium | Identified | 2027-01-31 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
 | [G-14](#g-14) | A family relay still runs on the Mac although the cloud relay replaced it | Low | Awaiting authorization | 2027-01-04 |
@@ -444,15 +446,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **OpenAI's live transcription path stops working on February 26, 2027**
 
 - Found: 2026-12-23. Where: shared/PersonalFlowContracts OpenAIRealtimeStreamer
-- Evidence: 616 lines, used only without a Deepgram key. 0 uses since December 12
-- Severity Medium, priority 2. Status: **Awaiting authorization**
+- Evidence: 616 lines, used only without a Deepgram key. 0 uses since December 12. Anthony decided on December 24, 2026 to remove it, as recommended. Moving to the new model would have cost about 2.8 times more a minute
+- Severity Medium, priority 2. Status: **In progress**
 - Cause: OpenAI retires the model
 - Action: Remove the path. Without a Deepgram key the saved recording is transcribed instead
-- Owner: Anthony. Due: 2027-01-15. Blocked by: None
+- Owner: Refactor thread. Due: 2027-01-15. Blocked by: None
 - Expected: 616 fewer lines and nothing to migrate. Measured: 0 uses since December 12
 - Check: A dictation without a Deepgram key still returns text. Result: OpenAI's page read December 23, 2026
-- Choice: Remove OpenAI live transcription instead of moving it to the new model? Cost: 0 USD. Moving it would cost about 2.8 times more a minute. Recommended: Remove it
-- Next: Anthony says yes, then one pull request. Last review: 2026-12-23
+- Next: The refactor thread removes the path in one pull request. Last review: 2026-12-24
 
 ## G-34
 
@@ -499,6 +500,20 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## G-46
 
+**No record says whether the family speech service runs the merged fixes**
+
+- Found: 2026-12-24. Where: family/worker
+- Evidence: Fixes to the service were merged on December 23, 2026 (7078e83): every speech service is tried and cleanup has a time limit. Neither the repository nor this register says that they were put online. The code may differ from what runs
+- Severity Medium, priority 2. Status: **Identified**
+- Cause: Putting the service online is a step by hand, and nothing asks for a record of it
+- Action: Compare what runs with main, put it online if it differs, and write down the commit and the date
+- Owner: Coordinating session. Due: 2027-01-10. Blocked by: Putting it online needs a person who signs in
+- Expected: The record names the commit that is online. Measured: Not measured
+- Check: Read the version online and compare it with main. Result: Not checked
+- Next: Look at what runs. Add the commit and date to the installed table in docs/HANDOFF.md. Last review: 2026-12-24
+
+## G-48
+
 **Light cleanup by Claude can write the letter that somebody else was asked to write**
 
 - Found: 2026-12-24. Where: TextPipeline, the request for light cleanup
@@ -510,6 +525,20 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: A request to somebody stays a request in light cleanup. Measured: 6 of 23 known dictations, not a fair sample
 - Check: The style check saves the light cleanup of long dictations in its report. Result: Not fixed
 - Next: Give it to whoever works on light cleanup. Last review: 2026-12-24
+
+## G-47
+
+**How the libraries on the devices are protected is not written down**
+
+- Found: 2026-12-24. Where: The apps on the Mac and the iPhone
+- Evidence: No document says it, and no decision is recorded. The details are in the private governance notes
+- Severity Medium, priority 3. Status: **Identified**
+- Cause: It was never part of a privacy decision
+- Action: Prepare the choice for Anthony, then write the line for the manual
+- Owner: Coordinating session. Due: 2027-01-31. Blocked by: None
+- Expected: Anthony has decided, and the manual says it. Measured: Not measured
+- Check: The manual says it, and the decision is in this register. Result: Not checked
+- Next: Prepare the choice for Anthony. Last review: 2026-12-24
 
 ## G-7
 
@@ -665,7 +694,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Coordinating session. Due: 2027-01-23. Blocked by: None
 - Expected: Retry writes such a recording as the last version would have. Measured: The Mac took this step with 2.9, before the fix. The iPhone takes it with 3.9, which has the fix
 - Check: A test with an app’s own Verbatim, Light and Concise. Result: December 24, 2026: a test with Verbatim, Light, Concise and no strength for the app, and with Concise for all apps, failed before the change and passes now. Only recordings on the device itself are changed, and a style deleted on the other device stays deleted. A second reader found both of these points. The tests use the Mac's settings, not a real iPhone
-- Next: None after iPhone 3.9 is installed. Last review: 2026-12-24
+- Next: iPhone 3.9 build 38 with the fix is installed since December 24, 2026. Look at one real Retry of a recording that waited through the update. Last review: 2026-12-24
 
 ## G-42
 

@@ -107,38 +107,14 @@ refuse_older() {
   fi
 }
 
-# A staged release can be installed with the current valid profile. Normal
-# renewal still requires a later expiry and keeps its existing schedule.
 TARGET_BUILD="$(awk '$1 == "CURRENT_PROJECT_VERSION" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
 TARGET_VERSION="$(awk '$1 == "MARKETING_VERSION" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
 [[ "$TARGET_BUILD" =~ ^[0-9]+$ && "$TARGET_VERSION" =~ ^[0-9]+[.][0-9]+$ ]] || stop "Shared.xcconfig has no usable version or build."
 TARGET_BUNDLE="$(awk '$1 == "PF_BUNDLE_ID_PREFIX" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
 [[ "$TARGET_BUNDLE" =~ ^[a-zA-Z0-9]+([.][a-zA-Z0-9-]+)+$ ]] || stop "Shared.xcconfig has no usable bundle id."
 export TARGET_BUNDLE
-PENDING="$STATUS_DIR/Pending-$TARGET_BUILD/Personal Flow.app"
-UPGRADE=0
-if [ "$MODE" = "--auto" ] && [ -d "$PENDING" ] && [ -f "$STATUS_FILE" ]; then
-  if python3 - "$STATUS_FILE" "$TARGET_BUILD" "$TARGET_VERSION" <<'PYUP'
-import json, sys
-from datetime import datetime, timezone
-from pathlib import Path
-state = json.loads(Path(sys.argv[1]).read_text())
-old = str(state.get("build", ""))
-try:
-    expires = datetime.fromisoformat(state["expires_at"].replace("Z", "+00:00"))
-    valid = (expires - datetime.now(timezone.utc)).total_seconds() > 12 * 3600
-except (KeyError, TypeError, ValueError):
-    valid = False
-ok = (valid and bool(state.get("device_id")) and old.isdigit()
-      and int(old) < int(sys.argv[2]) and state.get("version") == sys.argv[3])
-sys.exit(0 if ok else 1)
-PYUP
-  then
-    UPGRADE=1
-  fi
-fi
 
-if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && ! in_window; then
+if [ "$MODE" = "--auto" ] && ! in_window; then
   echo "Provisioning has $REMAINING_HOURS hours remaining."
   exit 0
 fi
@@ -156,14 +132,6 @@ fi
 WARNING="This Mac could not look for your iPhone. $SEE_LOG"
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
-if [ "$UPGRADE" = 1 ] && [ -n "${PF_IOS_DEVICE:-}" ]; then
-  python3 - "$STATUS_FILE" "$PF_IOS_DEVICE" <<'PYID'
-import json, sys
-from pathlib import Path
-if json.loads(Path(sys.argv[1]).read_text()).get("device_id") != sys.argv[2]:
-    sys.exit("Staged update requires the pinned owner device.")
-PYID
-fi
 DEVICE_ID="$(python3 - "$DEV_JSON" "$STATUS_FILE" "${PF_IOS_DEVICE:-}" <<'PY'
 import json
 import sys
@@ -215,71 +183,46 @@ if [ "$MODE" != "--build-only" ]; then
   refuse_older "$NEWEST_BUILD"
 fi
 
-if [ "$UPGRADE" = 1 ]; then
-  ALWAYS_NOTIFY=1
-  WARNING="The staged iPhone update did not pass its checks. $SEE_LOG"
-  # Recheck the actual installed version before using a staged release.
-  xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id "$TARGET_BUNDLE" \
-    --timeout 20 --json-output "$DEV_JSON" >"$XCODE_LOG" 2>&1
-  python3 - "$DEV_JSON" "$STATUS_FILE" "$DEVICE_ID" "$TARGET_BUILD" "$TARGET_VERSION" <<'PYINST'
-import json, os, sys
-from pathlib import Path
-apps = json.loads(Path(sys.argv[1]).read_text())["result"]["apps"]
-state = json.loads(Path(sys.argv[2]).read_text())
-if state.get("device_id") != sys.argv[3]:
-    sys.exit("Unexpected device.")
-matches = [a for a in apps if a.get("bundleIdentifier") == os.environ["TARGET_BUNDLE"]]
-if len(matches) != 1:
-    sys.exit("Owner app is missing or ambiguous. Staged update stopped.")
-app = matches[0]
-if (app.get("version"), str(app.get("bundleVersion"))) != (state["version"], str(state["build"])):
-    sys.exit("Installed version differs from the signing receipt. Staged update stopped.")
-if app["version"] != sys.argv[5] or int(app["bundleVersion"]) >= int(sys.argv[4]):
-    sys.exit("Staged update would downgrade the app.")
-PYINST
-  APP="$PENDING"
-else
-  echo "Building and signing Personal Flow..."
-  TEAM="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
-  [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || stop "Shared.xcconfig has no usable signing team."
-  # This Mac runs one heavy build at a time (see verify.sh). The limit is only on waiting for a turn,
-  # so a build that is waiting for the keychain is never interrupted.
-  TURN=(lockf -k -s -t "${PF_BUILD_WAIT:-1800}" "$HOME/.mac-build.lock")
-  if [ "${MAC_BUILD_LOCKED:-}" = "1" ]; then
-    TURN=(env)
-  elif ! lockf -k -s -t 0 "$HOME/.mac-build.lock" true; then
-    echo "Another build is running on this Mac. Waiting for it."
-  fi
-  status=0
-  "${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$TEAM" "$TARGET_BUNDLE" \
-    xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
-    -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
-    -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1 || status=$?
-  if [ "$status" -eq 75 ]; then
-    stop "Another build kept this Mac busy, so the iPhone build did not start."
-  elif [ "$status" -ne 0 ]; then
-    show_errors
-    if [ "$(decide build-failure "$XCODE_LOG")" = "signing" ]; then
-      stop "Apple account or signing failed. Check your account in Xcode Settings." "$SEE_LOG"
-    fi
-    stop "The iPhone app did not build. Your iPhone is not the problem." "$SEE_LOG"
-  fi
-  # Someone may have edited or switched the checkout while Xcode was reading it.
-  BUILT_COMMIT="$SOURCE_COMMIT"
-  read_source
-  if [ "$SOURCE_COMMIT" != "$BUILT_COMMIT" ]; then
-    SOURCE_PROBLEM="The Mac checkout changed during the build."
-    SOURCE_COMMIT="$BUILT_COMMIT"
-    SOURCE_DIRTY=1
-  fi
-  if [ "$MODE" = "--auto" ] && [ -n "$SOURCE_PROBLEM" ]; then refuse "$SOURCE_PROBLEM"; fi
-
-  APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
+echo "Building and signing Personal Flow..."
+TEAM="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
+[[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || stop "Shared.xcconfig has no usable signing team."
+# This Mac runs one heavy build at a time (see verify.sh). The limit is only on waiting for a turn,
+# so a build that is waiting for the keychain is never interrupted.
+TURN=(lockf -k -s -t "${PF_BUILD_WAIT:-1800}" "$HOME/.mac-build.lock")
+if [ "${MAC_BUILD_LOCKED:-}" = "1" ]; then
+  TURN=(env)
+elif ! lockf -k -s -t 0 "$HOME/.mac-build.lock" true; then
+  echo "Another build is running on this Mac. Waiting for it."
 fi
+status=0
+"${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$TEAM" "$TARGET_BUNDLE" \
+  xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
+  -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
+  -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1 || status=$?
+if [ "$status" -eq 75 ]; then
+  stop "Another build kept this Mac busy, so the iPhone build did not start."
+elif [ "$status" -ne 0 ]; then
+  show_errors
+  if [ "$(decide build-failure "$XCODE_LOG")" = "signing" ]; then
+    stop "Apple account or signing failed. Check your account in Xcode Settings." "$SEE_LOG"
+  fi
+  stop "The iPhone app did not build. Your iPhone is not the problem." "$SEE_LOG"
+fi
+# Someone may have edited or switched the checkout while Xcode was reading it.
+BUILT_COMMIT="$SOURCE_COMMIT"
+read_source
+if [ "$SOURCE_COMMIT" != "$BUILT_COMMIT" ]; then
+  SOURCE_PROBLEM="The Mac checkout changed during the build."
+  SOURCE_COMMIT="$BUILT_COMMIT"
+  SOURCE_DIRTY=1
+fi
+if [ "$MODE" = "--auto" ] && [ -n "$SOURCE_PROBLEM" ]; then refuse "$SOURCE_PROBLEM"; fi
+
+APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
 WARNING="The signature or profile in the new iPhone app did not pass its checks. $SEE_LOG"
 codesign --verify --deep --strict "$APP"
 
-EXPIRES_AT="$(python3 - "$APP" "$ROOT" "$UPGRADE" "$TARGET_BUILD" "$TARGET_VERSION" <<'PY'
+EXPIRES_AT="$(python3 - "$APP" "$ROOT" "$TARGET_BUILD" "$TARGET_VERSION" <<'PY'
 import fnmatch
 import os
 import plistlib
@@ -289,7 +232,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 app, root = map(Path, sys.argv[1:3])
-upgrade, target_build, target_version = sys.argv[3:]
+target_build, target_version = sys.argv[3:]
 expires_at = []
 for bundle, config in (
     (app, "App"),
@@ -307,12 +250,6 @@ for bundle, config in (
     bid = os.environ["TARGET_BUNDLE"] + suffix
     if (info.get("CFBundleIdentifier"), str(info.get("CFBundleVersion")), info.get("CFBundleShortVersionString")) != (bid, target_build, target_version):
         sys.exit(f"{config} is not version {target_version} build {target_build}.")
-    if upgrade == "1":
-        prefix = granted["ApplicationIdentifierPrefix"][0] + "."
-        if signed.get("application-identifier") != prefix + bid or granted["Entitlements"].get("application-identifier") != prefix + bid:
-            sys.exit("Staged signing identity mismatch.")
-        if signed.get("com.apple.developer.team-identifier") != granted["Entitlements"].get("com.apple.developer.team-identifier"):
-            sys.exit("Staged signing team mismatch.")
     expiry = granted["ExpirationDate"].replace(tzinfo=timezone.utc)
     if expiry <= datetime.now(timezone.utc):
         sys.exit(f"{config} provisioning profile is expired.")
@@ -338,10 +275,8 @@ fi
 # intact, report failure to the scheduled job and retry on the next check.
 if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ]; then
   EXPIRY="$(decide expiry "$STATUS_FILE" "$EXPIRES_AT")"
-  if [ "$UPGRADE" = 0 ] && [ "$EXPIRY" != "later" ]; then
+  if [ "$EXPIRY" != "later" ]; then
     stop "Apple did not extend the 7-day profile. Nothing was installed. The next check tries again."
-  elif [ "$EXPIRY" = "earlier" ]; then
-    refuse "The staged update would shorten the current profile."
   fi
 fi
 
@@ -359,8 +294,6 @@ if ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id "$TARGET
   echo "The iPhone did not confirm the installation. Signing status was not updated." >&2
   exit 1
 fi
-# A staged app was built earlier, so this checkout cannot name its source.
-if [ "$UPGRADE" = 1 ]; then SOURCE_COMMIT= SOURCE_DIRTY=; fi
 python3 - "$STATUS_FILE" "$DEVICE_ID" "$EXPIRES_AT" "$DEV_JSON" "$APP" "$SOURCE_COMMIT" "$SOURCE_DIRTY" <<'PY'
 import json
 import os
@@ -391,14 +324,5 @@ with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as o
     output.write("\n")
 os.replace(output.name, target)
 PY
-if [ "$UPGRADE" = 1 ]; then
-  python3 - "$PENDING" <<'PYCLEAN'
-import shutil, sys
-from pathlib import Path
-app = Path(sys.argv[1])
-if app.name == "Personal Flow.app" and not app.is_symlink():
-    shutil.rmtree(app)
-PYCLEAN
-fi
 WARNING=
 echo "Installed. Earliest profile expiry: $EXPIRES_AT."
