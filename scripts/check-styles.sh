@@ -6,7 +6,9 @@
 # A style fails when one wrong rewrite got past its guard, or when it refused more than 1 in 5.
 # If macOS would ask for a password to read the keys, it stops with one line. Do not run it again then.
 # It reads no dictation, database or clipboard, and prints counts and waits.
-# The report file holds the made-up sentences and what came back.
+# The report file holds the made-up sentences and what came back. It grows with every result, so a run that ends
+# early leaves what it measured. It is never written over: choose a new name for each run.
+# Before it reads the keys it makes sure every style is there with the instruction it ships with.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLE="${PF_APP:-/Applications/Personal Flow.app}"
