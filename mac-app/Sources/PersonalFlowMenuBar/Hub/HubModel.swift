@@ -6,45 +6,60 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class HubModel: NSObject, AVAudioPlayerDelegate {
+final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
+    /// The same five places as the iPhone tabs.
     enum Section: String, CaseIterable, Identifiable {
         case home = "Home"
-        case history = "History"
-        case notes = "Quick Notes"
-        case library = "Dictionary & Snippets"
-        case tones = "Writing & Transforms"
-        case meetings = "Meetings"
+        case records = "Records"
+        case library = "Library"
         case insights = "Insights"
         case settings = "Settings"
 
         var id: String { rawValue }
         var icon: String {
             switch self {
-            case .home: return "waveform.circle.fill"
-            case .history: return "clock.arrow.circlepath"
-            case .notes: return "note.text"
-            case .library: return "character.book.closed.fill"
-            case .tones: return "sparkles"
-            case .meetings: return "person.2.wave.2"
-            case .insights: return "chart.bar.xaxis"
-            case .settings: return "gearshape"
+            case .home: "waveform"
+            case .records: "tray"
+            case .library: "character.book.closed"
+            case .insights: "chart.bar"
+            case .settings: "gearshape"
             }
         }
     }
 
-    var selectedSection: Section = .home
-    var stats = DictationStats()
-    var history: [HistoryItem] = []
-    var notes: [QuickNote] = []
-    struct NoteDraft {
-        let original: QuickNote
-        var edited: QuickNote
+    enum LibraryPage: String, CaseIterable, Identifiable {
+        case words = "Words"
+        case snippets = "Snippets"
+        case writing = "Writing"
+
+        var id: Self { self }
     }
-    // Unsaved edits survive switching Hub sections and filtering the note list.
-    var noteDrafts: [String: NoteDraft] = [:]
-    /// A note whose saved version changed underneath the one being edited.
-    var conflictedNoteID: String?
-    private var draftSaves: [String: Task<Void, Never>] = [:]
+
+    enum SettingsPage: String, CaseIterable, Identifiable {
+        case dictation = "Dictation"
+        case providers = "Providers"
+        case devices = "Devices"
+        case privacy = "Privacy and startup"
+
+        var id: Self { self }
+    }
+
+    var selectedSection: Section = .home
+    var libraryPage: LibraryPage = .words
+    /// Words typed on the Words page and not added yet. They wait while another page is open.
+    var newWord = NewWord()
+
+    struct NewWord {
+        var correct = ""
+        var heard = ""
+        /// Pasted into Import.
+        var pasted = ""
+    }
+    var settingsPage: SettingsPage = .dictation
+    /// Notes, dictations and meetings, with the open item and everything not saved yet.
+    let records: RecordsModel
+    /// The sheet that records a meeting is up.
+    var recordingMeeting = false
     var vocabulary: [VocabEntry] = []
     var snippets: [SnippetEntry] = []
     var tones: [ToneProfile] = []
@@ -57,14 +72,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var bindings: HotkeyBindings = .default
     var launchAtLoginEnabled = false
     var soundCuesEnabled = true
-    private(set) var retryingIDs: Set<String> = []
 
     var wisprRunning = false
     var fnEmojiPopupActive = false
     var lastSyncAt: String = "Never"
     var isSyncing = false
     var syncError: String?
+    /// Something that did not work. It stays until it is dismissed.
     var statusBanner: String?
+    /// A confirmation. It clears itself.
+    var toast: String?
 
     var playingHistoryID: String?
     private var audioPlayer: AVAudioPlayer?
@@ -79,14 +96,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     var transformShortcutStatus = "Disabled"
     var onTransformShortcutChange: ((TransformShortcutPreference) -> Void)?
     var proposedMeetingTitle = ""
-    var meetingArchive: MeetingArchive?
+    var meetingArchive: MeetingArchive { records.archive }
     var meetingCapture: MeetingCaptureService?
 
     let coordinator: DictationCoordinator
+    let insights: InsightsModel
     let isPreview: Bool
     var onBindingsChanged: ((HotkeyBindings) -> Void)?
     var onTogglePause: ((Bool) -> Void)?
     var onRecordQuickNote: (() -> Void)?
+    var onSoundCuesChanged: ((Bool) -> Void)?
     var canCheckMicrophone: (() -> Bool)?
     private(set) var checkingMicrophone = false
 
@@ -98,10 +117,18 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
 
     func endMicrophoneCheck() { checkingMicrophone = false }
 
-    init(coordinator: DictationCoordinator, isPreview: Bool = false) {
+    init(coordinator: DictationCoordinator, archive: MeetingArchive, isPreview: Bool = false) {
         self.isPreview = isPreview
         self.coordinator = coordinator
+        insights = InsightsModel(database: coordinator.database)
+        records = RecordsModel(coordinator: coordinator, archive: archive)
         super.init()
+        records.actions = self
+        records.onChange = { [weak self, coordinator] in
+            self?.reloadLibrary()
+            coordinator.triggerBackgroundSync()
+        }
+        records.beforeMeetingDelete = { [weak self] id in try self?.prepareMeetingDelete(id) }
         // The menu bar starts without a window. Defer fetching the Hub collections until show().
         config = coordinator.vault.loadConfig()
         NotificationCenter.default.addObserver(
@@ -124,23 +151,92 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     }
 
     func didClose() {
-        saveNoteDrafts()
+        records.saveEverything()
         isPresented = false
     }
 
     func reloadHistory() {
         guard isPresented else { return }
-        let db = coordinator.database
-        stats = db.computeStats()
-        history = db.listHistory(limit: 250)
-        notes = db.listNotes()
+        records.reload()
+    }
+
+    // MARK: - Places
+
+    /// Opens Records on one kind of item, from the top.
+    func show(_ filter: RecordFilter) {
+        records.show(filter)
+        selectedSection = .records
+    }
+
+    func open(_ record: FlowRecord) {
+        records.show(.all)
+        records.open(record.id)
+        selectedSection = .records
+    }
+
+    func showAttention() {
+        records.showAttention()
+        selectedSection = .records
+    }
+
+    func showSettings(_ page: SettingsPage) {
+        settingsPage = page
+        selectedSection = .settings
+    }
+
+    // MARK: - What needs attention
+
+    var attention: [HubAttention] {
+        var state = HubAttention.State()
+        state.hotkeysPaused = hotkeysPaused
+        state.globeOpensEmoji = fnEmojiPopupActive && bindings.dictate == .fnGlobe
+        state.otherDictationAppRunning = wisprRunning
+        state.canTranscribe = config.hasAnyTranscriptionKey
+        state.waiting = records.attention
+        state.syncError = syncError
+        state.iPhoneAppExpires = iphoneProfileExpiresAt
+        return HubAttention.items(state)
+    }
+
+    var statusLine: String {
+        HubAttention.statusLine(paused: hotkeysPaused, needsAttention: !attention.isEmpty, syncs: config.hasSyncConfig,
+                                isSyncing: isSyncing, syncFailed: syncError != nil, lastSync: lastSyncAt)
+    }
+
+    func act(_ fix: HubAttention.Fix) {
+        switch fix {
+        case .globeKey: disableMacOSFnEmojiPopup()
+        case .resumeHotkeys, .pauseHotkeys:
+            hotkeysPaused = fix == .pauseHotkeys
+            onTogglePause?(hotkeysPaused)
+        case .providers: showSettings(.providers)
+        case .retry(let id):
+            if let item = records.attention.first(where: { $0.id == id }) { Task { await records.retry(item) } }
+        case .showRecordings: showAttention()
+        case .sync: Task { await syncNow() }
+        case .devices: showSettings(.devices)
+        }
+    }
+
+    /// Asks to record a meeting, with a title from the calendar when there is one.
+    func startMeeting(title: String = "") {
+        proposedMeetingTitle = title
+        recordingMeeting = true
+    }
+
+    /// A meeting still being recorded or recovered is not deleted. Its shared copy and retained audio go with it.
+    private func prepareMeetingDelete(_ id: UUID) throws {
+        guard let capture = meetingCapture else { return }
+        guard capture.canDeleteMeeting(id: id) else { throw RecordsModel.meetingInUse }
+        try MeetingShareStore(profileID: MeetingArchive.defaultProfileID).revoke(id)
+        capture.refreshRecovery()
+        if capture.recoverableRecords.contains(where: { $0.id == id }) { try capture.discardRecovery(id: id) }
     }
 
     func reloadAll() {
         reloadHistory()
+        reloadLibrary()
         let db = coordinator.database
-        vocabulary = db.listVocabulary()
-        snippets = db.listSnippets()
         tones = db.listTones()
         appMappings = db.listAppToneMappings()
         transforms = db.listTransforms()
@@ -158,6 +254,15 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         checkEnvironmentHelpers()
         loadIPhoneSigningStatus()
     }
+
+    func reloadLibrary() {
+        vocabulary = coordinator.database.listVocabulary()
+        snippets = coordinator.database.listSnippets()
+    }
+
+    /// The library without what waits for its delete.
+    var shownWords: [VocabEntry] { vocabulary.filter { !records.isLeaving($0) } }
+    var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
 
     func checkEnvironmentHelpers() {
         // Query Launch Services directly. Reading every application's bundle
@@ -179,7 +284,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         try? p.run()
         p.waitUntilExit()
         fnEmojiPopupActive = false
-        statusBanner = "Tapping Globe no longer opens Emoji & Symbols."
+        toast = "Tapping Globe no longer opens Emoji & Symbols."
     }
 
     /// Applies one change to the keys as stored now, never to a copy that may have failed to load.
@@ -187,7 +292,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     func updateConfig(saved message: String? = nil, _ change: (inout CloudConfig) -> Void) -> Bool {
         do {
             config = try coordinator.vault.updateConfig(change)
-            if let message { statusBanner = message }
+            if let message { toast = message }
             return true
         } catch {
             statusBanner = "Your keys could not be saved. Nothing was changed."
@@ -212,6 +317,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     func setSoundCues(_ enabled: Bool) {
         soundCuesEnabled = enabled
         try? coordinator.database.setSettings(["sound_cues_enabled": enabled ? "1" : "0"])
+        onSoundCuesChanged?(enabled)
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -231,7 +337,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
             } else {
                 lastSyncAt = coordinator.database.getSetting("last_sync_at") ?? "Never"
             }
-            statusBanner = "Synced."
+            toast = "Synced."
         } catch {
             syncError = error.localizedDescription
         }
@@ -253,8 +359,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
                 tones: tones,
                 appToneMappings: appMappings,
                 transforms: transforms,
-                notes: notes,
-                recentHistory: Array(history.prefix(200))
+                notes: coordinator.database.listNotes(),
+                recentHistory: coordinator.database.listHistory(limit: 200)
             )
             let gistID = try await coordinator.sync.createSecretGist(
                 token: config.githubToken,
@@ -292,15 +398,9 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     @discardableResult
     func addVocabulary(wrong: String, correct: String) -> Bool {
         guard !correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        records.finishWordDelete()
         return persist { db in
             try db.saveLibraryWord(correct, replacing: wrong)
-            vocabulary = db.listVocabulary()
-        }
-    }
-
-    func deleteVocabulary(_ entry: VocabEntry) {
-        _ = persist { db in
-            try db.removeLibraryEntry(entry)
             vocabulary = db.listVocabulary()
         }
     }
@@ -309,115 +409,16 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
     func importVocabularyCSV(_ csv: String) throws -> Int {
         let entries = try VocabEntry.parseCSV(csv)
         guard !entries.isEmpty else { return 0 }
+        records.finishWordDelete()
         try coordinator.database.importVocabulary(entries)
         vocabulary = coordinator.database.listVocabulary()
         coordinator.triggerBackgroundSync()
         return entries.count
     }
 
-    @discardableResult
-    func saveSnippet(_ entry: SnippetEntry) -> Bool {
-        persist { db in
-            try db.upsertSnippet(entry)
-            snippets = db.listSnippets()
-        }
-    }
-
-    func deleteSnippet(_ entry: SnippetEntry) {
-        var copy = entry
-        copy.deletedAt = Date()
-        copy.updatedAt = Date()
-        saveSnippet(copy)
-    }
-
-    @discardableResult
-    func createNote(_ note: QuickNote) -> Bool {
-        persist { db in
-            try db.upsertNote(note)
-            notes = db.listNotes()
-        }
-    }
-
-    enum NoteResult: Equatable { case saved, conflict, failed }
-
-    @discardableResult
-    func commitNote(_ draft: NoteDraft, delete: Bool = false) -> NoteResult {
-        let db = coordinator.database
-        var copy = delete ? draft.original : draft.edited
-        copy.updatedAt = Date()
-        if delete { copy.deletedAt = copy.updatedAt }
-        do {
-            let saved = try db.replaceNote(copy, ifUnchanged: draft.original)
-            notes = db.listNotes()
-            guard saved else {
-                conflictedNoteID = copy.id
-                return .conflict
-            }
-            noteDrafts[copy.id] = nil
-            coordinator.triggerBackgroundSync()
-            return .saved
-        } catch {
-            statusBanner = "Changes could not be saved. Check available storage and try again."
-            return .failed
-        }
-    }
-
-    /// Edits save themselves shortly after he stops typing.
-    func editNote(_ draft: NoteDraft) {
-        let id = draft.original.id
-        noteDrafts[id] = draft.edited == draft.original ? nil : draft
-        draftSaves[id]?.cancel()
-        draftSaves[id] = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1.2))
-            guard !Task.isCancelled, let self else { return }
-            self.draftSaves[id] = nil
-            guard self.conflictedNoteID != id, let draft = self.noteDrafts[id] else { return }
-            self.commitNote(draft)
-        }
-    }
-
-    /// Before the window closes or the app quits. An edit that conflicts with a newer version from
-    /// another device is kept as a separate note.
-    func saveNoteDrafts() {
-        draftSaves.values.forEach { $0.cancel() }
-        draftSaves = [:]
-        for draft in Array(noteDrafts.values) where commitNote(draft) == .conflict {
-            let copy = QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned)
-            if createNote(copy) { noteDrafts[draft.original.id] = nil }
-        }
-        conflictedNoteID = nil
-    }
-
-    @discardableResult
-    func toggleNotePin(_ note: QuickNote) -> NoteResult {
-        let db = coordinator.database
-        guard let current = db.listNotes().first(where: { $0.id == note.id }) else { return .conflict }
-        guard current == note, noteDrafts[note.id].map({ $0.original == current }) ?? true else {
-            notes = db.listNotes()
-            return .conflict
-        }
-        var pinnedVersion = current
-        pinnedVersion.pinned.toggle()
-        pinnedVersion.updatedAt = Date()
-        do {
-            guard try db.replaceNote(pinnedVersion, ifUnchanged: current) else {
-                notes = db.listNotes()
-                return .conflict
-            }
-            notes = db.listNotes()
-            if let draft = noteDrafts[note.id], let persisted = notes.first(where: { $0.id == note.id }) {
-                var edited = draft.edited
-                edited.pinned = persisted.pinned
-                edited.updatedAt = persisted.updatedAt
-                let rebased = NoteDraft(original: persisted, edited: edited)
-                noteDrafts[note.id] = rebased.edited == rebased.original ? nil : rebased
-            }
-            coordinator.triggerBackgroundSync()
-            return .saved
-        } catch {
-            statusBanner = "Changes could not be saved. Check available storage and try again."
-            return .failed
-        }
+    func saveSnippet(_ draft: SnippetDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() } // Also after a clash, so the page can show the newer one.
+        return records.save(draft, overriding: overriding)
     }
 
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {
@@ -444,30 +445,6 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         saveTransform(copy)
     }
 
-    // MARK: - History
-
-    func retry(_ item: HistoryItem) {
-        guard retryingIDs.insert(item.id).inserted else { return }
-        Task {
-            defer { retryingIDs.remove(item.id) }
-            do {
-                _ = try await coordinator.retryFailedItem(id: item.id)
-                statusBanner = "Transcribed. The text is in History."
-            } catch { statusBanner = error.localizedDescription }
-            reloadHistory()
-        }
-    }
-
-    func deleteHistory(_ item: HistoryItem) {
-        do {
-            try coordinator.database.softDeleteHistory(id: item.id)
-            reloadHistory()
-            coordinator.triggerBackgroundSync()
-        } catch {
-            statusBanner = "Couldn’t delete the recording."
-        }
-    }
-
     @discardableResult
     func saveTransform(_ spec: TransformSpec) -> Bool {
         var copy = spec
@@ -478,30 +455,48 @@ final class HubModel: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    // MARK: - Audio Playback
+    // MARK: - What Records asks of this Mac
 
-    func toggleAudioPlayback(for item: HistoryItem) {
-        guard !checkingMicrophone else { return }
+    /// Plays or stops a saved recording. Returns the reason when it cannot play.
+    func togglePlayback(for item: HistoryItem) -> String? {
         if playingHistoryID == item.id {
             audioPlayer?.stop()
             playingHistoryID = nil
-            return
+            return nil
         }
-        guard let rel = item.audioRelPath else { return }
-        let url = coordinator.database.recordingsDirectory.appendingPathComponent(rel)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            statusBanner = "The audio is no longer on this Mac. Recordings are kept for 14 days."
-            return
+        guard !checkingMicrophone else { return "Finish the microphone check first." }
+        audioPlayer?.stop()
+        playingHistoryID = nil
+        guard let name = item.audioRelPath,
+              case let url = coordinator.database.recordingsDirectory.appendingPathComponent(name),
+              FileManager.default.fileExists(atPath: url.path) else {
+            return "This recording is no longer on this Mac. Audio is kept for 14 days."
         }
         do {
             let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = self
-            player.play()
+            guard player.play() else { throw CocoaError(.fileReadCorruptFile) }
             audioPlayer = player
             playingHistoryID = item.id
+            return nil
         } catch {
-            statusBanner = "This recording couldn’t be played."
+            return "This recording couldn’t be played."
         }
+    }
+
+    /// Returns the reason when the recording still could not be transcribed.
+    func retryRecording(id: String) async -> String? {
+        do {
+            _ = try await coordinator.retryFailedItem(id: id)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func copyText(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {

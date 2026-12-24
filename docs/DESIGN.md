@@ -16,7 +16,7 @@ Approved by Anthony on December 16, 2026 for the owner iPhone. Keep these choice
 
 ## App layout, approved December 23, 2026
 
-Anthony approved these choices for the iPhone app and the Mac app. The recording bar, colors and wording are built first. The places and pages follow in the next change.
+Anthony approved these choices for the iPhone app and the Mac app. The recording bar, colors and wording were built first. The places and pages followed.
 
 | Item | Decision |
 | --- | --- |
@@ -29,11 +29,28 @@ Anthony approved these choices for the iPhone app and the Mac app. The recording
 | Colors | `FlowTheme` in the shared package holds the teal, warning and failure colors for both apps. The keyboard keeps its own copy of the same teal. |
 | Density | Compact rows, short labels and one clear action. Status is shown once and only exceptions are marked. |
 
+How it is built, so the next change keeps it:
+
+| Item | Decision |
+| --- | --- |
+| One owner | `RecordsModel` in the shared package owns the list, search, filter, open item, drafts, delete with Undo, retry, rewrite and Teach word on both devices. `RecordRow`, `RecordMenu` and `RecordDetailView` are the only row, menu and open page. |
+| Rows | Where it came from, the words, the time. A status only when there is a problem. Copy is on the row where the open item is not beside it. |
+| Actions | On the open item. On iPhone also swipe (Copy, Delete) and long press. On the Mac also right-click. |
+| Delete | A note, dictation, snippet or word goes at once with Undo for 8 seconds. The database marks a recording that waits for its delete, on this device only, so no retry sends it and no late transcription turns it into a note. A note that changed on another device meanwhile stays. A meeting asks first. |
+| iPhone pages | `Panes` puts the list and the open item on one page or two. Open sideways, the pages part at the hinge with a 24 point gutter. Open upright, they share the width with only page margins. Half open upright, the item stands on top and the list lies below. When the keyboard leaves the list too little room, the page being typed in or the search takes the upper half, with the recording bar. While the phone unfolds, iOS can leave its tab bar stretched over the whole screen. `Panes` notices that its pages have no height and has the tabs laid out again. |
+| What survives folding | The open item, drafts, the search, the filter, the list's place and the cursor, because they live in `RecordsModel` and not in the views. |
+| Mac window | Sidebar: Home, Records (Notes, Dictations, Meetings), Library (Words, Snippets, Writing), Insights, Settings, with one status line at the bottom. Material on the sidebar only. A confirmation clears itself. A failure stays and offers the fix. |
+| Mac Settings | Dictation, Providers, Devices, Privacy and startup. A saved key reads "Key saved · Change" and is never shown again. |
+| Mac menu | State and sync age, what needs fixing, Paste Last Dictation, Undo Last Quick Text, Record Quick Note, Transform Selection…, Tone, Pause Hotkeys, Open Personal Flow…, Quit. Sounds and Sync Now are in Settings. |
+| Old links | `personalflow://notes`, `history` and `meetings` open Records on that kind. |
+| Left out | Anything without data behind it: "Fixed by hand", suggestion cards, a 90 day range (text is kept 30 days) and "most used" tones in the menu. Also gone from the Mac: the Mac or iPhone filter of History, because the row's icon shows the device, and the list of every matching passage in meetings, because a found meeting opens at its first match. |
+
 Words both apps use: Original and Polished, Play, Copy, Retry, Teach word, Tone, Cleanup, Sync, Setup code. Messages are plain sentences. Codes, file formats and service terms stay out of the interface.
 
 ## Rules
 
 - The keyboard shows provisional words only inside its recording panel. Final text is inserted once, after the delivery checks.
+- Live words keep a fixed height and always show the newest words.
 - When words will not appear live, the panel says "Words appear after you tap Done".
 - A saved key alone never reads as "Connected".
 - Use native controls and system symbols. Avoid permanent overlays, decorative cards and pill clutter.

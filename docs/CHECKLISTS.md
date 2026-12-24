@@ -24,7 +24,7 @@ Download only a successful run for the intended commit. Compare each SHA-256 dig
 
 ## Mac
 
-Run the diagnostics from the signed bundle. Each uses a temporary database. The Hub check is offline. It displays the eight sections, saves and deletes sample content, reopens the window, and tests insertion and restoration on a private pasteboard.
+Run the diagnostics from the signed bundle. Each uses a temporary database. The window check is offline. It displays the five places, saves and deletes sample content, undoes a delete, opens Records by kind, reopens the window, and tests insertion and restoration on a private pasteboard.
 
 ```bash
 "/Applications/Personal Flow.app/Contents/MacOS/Personal Flow" --check-hub
@@ -63,24 +63,24 @@ For the hardware and host app checks, use disposable text.
 
 14. Swipe two words with alternatives, including identical adjacent words. Allow a host text callback after each. Use the previous-word arrow and change the older word. Check that the second word, spaces and capitalization survive, then change the latest word. Repeat with a delayed proxy, a cursor move, and a different field.
 15. In a test keyboard profile, enable **Learn swipe corrections**. Change a close match, swipe the same path again, then disable learning and compare. Forget the pair and check after restarting. Check that the switch is off on a clean install. Verify that **Let me know** suggests **if** and a line break resets the phrase.
-16. Pin and unpin a test note on each device. Verify pin order after sync and that the iPhone **Pin** button leaves the clipboard unchanged. On the Mac, pin while editing, wait for the draft to save, then reopen the Hub. Test a stale edit as well.
+16. Pin and unpin a test note on each device. Verify pin order after sync and that the iPhone **Pin** button leaves the clipboard unchanged. On the Mac, pin while editing, wait for the draft to save, then reopen the window. Test a stale edit as well.
 
 17. Swipe **Hello world good morning** twice without tapping Space. On the final word, lift roughly one and a half keys to the left of G. Confirm eight words were inserted. Try a short lift to the right, a deliberate drag off the letter rows, and manual choice mode. Hold the host field one insertion behind beyond the retry window. Confirm the keyboard offers choices, waits for a valid tap and never inserts after a cursor move.
 
 18. Type quickly with two thumbs. Press Space, Shift and Delete while a letter is still held. No letter may be missing or out of order. Hold Space for a quarter second, then slide to move the cursor.
-19. Hide the keyboard, or take a call, during a dictation. Confirm the speech is in History with **Retry** and nothing was inserted. Then start another dictation.
+19. Hide the keyboard, or take a call, during a dictation. Confirm the speech is in Records with **Retry** and nothing was inserted. Then start another dictation.
 20. Start a Quick Note from the Control Center control with the app closed. Stop it from the Lock Screen. Repeat with an incoming call, Siri and AirPods connecting or disconnecting. Each must leave a saved note.
 21. Record a meeting past twenty seconds with the phone locked. Decline a call and confirm the recording resumes. Compare the transcript around the interruption.
 
 ## Mac recording
 
 - Start speaking the moment the key goes down and stop as it comes up. The first and last words must be there.
-- During a dictation, connect or disconnect AirPods, quit the app, and close the lid. Each time the speech must be in History with **Retry**.
+- During a dictation, connect or disconnect AirPods, quit the app, and close the lid. Each time the speech must be in Records with **Retry**.
 - Tap another key while dictating hands-free. The recording must continue.
 
 ## Microphone check on both devices
 
-- In Settings → Audio, deny access in a test profile, then allow and start a check. Watch the level, cancel midway and start again. Close the panel and test a normal dictation. Confirm no diagnostic recording or text appears in History.
+- In Settings → Dictation → Microphone, deny access in a test profile, then allow and start a check. Watch the level, cancel midway and start again. Close the panel and test a normal dictation. Confirm no diagnostic recording or text appears in Records.
 - Verify that a busy recorder or player blocks the check. Test normal voice, quiet input, clipping and a route change. Check that ordinary pauses are distinct from capture gaps. On iPhone, send the app to the background during a check.
 
 ## Keep the repository lean
@@ -95,7 +95,7 @@ Personal Flow runs as two private, signed native installations. Simulator previe
 
 1. Match the release source to the successful run. Use the same signing identities, bundle IDs, and entitlements. The Mac script keeps four replaced versions in `~/.personal-flow/previous-apps`.
 2. Copy the database before installing on the Mac: `mkdir -p ~/.personal-flow/backups && sqlite3 ~/.personal-flow/personal-flow.db ".backup '$HOME/.personal-flow/backups/before-VERSION.db'"`. Check it with `pragma integrity_check`.
-3. Stage the Mac app with `--build-only`, which prints where the signed app is. Run its Hub check from there, and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately. Then update the table in [HANDOFF.md](HANDOFF.md#installed).
+3. Stage the Mac app with `--build-only`, which prints where the signed app is. Run its window check (`--check-hub`) from there, and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately. Then update the table in [HANDOFF.md](HANDOFF.md#installed).
 4. Compare the new keyboard screenshots with the previous set. Retire only superseded `keyboard-previews` artifacts. Keep release packages, test logs and recovery bundles separate.
 5. With VoiceOver on and the largest text size, open each screen that changed on both devices. Every control has a name and nothing is cut off. Record the result with the release.
 6. Remove finished worktrees with their build folders: `bash scripts/clean-worktree.sh PATH`.

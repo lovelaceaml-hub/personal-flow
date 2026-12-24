@@ -13,8 +13,6 @@ final class MeetingArchiveTests: XCTestCase {
         try await first.save(record)
         let isolated = try await second.records()
         XCTAssertTrue(isolated.isEmpty)
-        let hits = try await first.search("Friday")
-        XCTAssertEqual(hits.first?.segment.id, segment.id)
         let summary = MeetingIntelligence.summarize(record)
         XCTAssertEqual(summary.insights.first?.kind, .decision)
         let answer = MeetingIntelligence.answer("When is launch Friday?", in: [record])

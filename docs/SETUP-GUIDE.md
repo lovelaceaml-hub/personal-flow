@@ -4,10 +4,10 @@
 
 1. Launch `/Applications/Personal Flow.app` .
 2. Grant **Microphone** and **Accessibility** permissions when macOS prompts.
-3. Open **Settings** in the Personal Flow Hub:
-   - If `Fn` / Globe opens the Emoji picker, click the 1-click **Set Fn to Do Nothing** button in Home or Settings.
-   - Use the **Pause Hotkeys** toggle in the menu bar or Hub anytime you want Wispr Flow to handle hotkeys without conflict.
-   - Provider and sync keys are stored in macOS Keychain (`com.anthony.personalflow.cloud`). Change them under **Settings > Provider keys** and **Settings > Sync and iPhone setup**.
+3. Open the Personal Flow window from the menu bar:
+   - If `Fn` / Globe opens the Emoji picker, Home lists it under **Needs attention**. Click **Fix**.
+   - Use **Pause Hotkeys** in the menu bar anytime you want Wispr Flow to handle hotkeys without conflict. While paused, Home offers **Resume**.
+   - Provider and sync keys are stored in macOS Keychain (`com.anthony.personalflow.cloud`). Change them under **Settings > Providers** and **Settings > Devices**.
 
 ### If dictation copies instead of pasting
 
@@ -18,7 +18,7 @@ If it keeps happening, close any password prompts, click into a blank TextEdit d
 ## 2. iPhone Setup (Free Apple ID Personal Team)
 
 1. Unlock your iPhone and connect it on the same Wi-Fi network or via USB.
-2. Click **Renew Now** under **Settings > iPhone app renewal** on the Mac (or run `bash scripts/resign-iphone.sh --force`).
+2. Click **Renew Now** under **Settings > Devices** on the Mac (or run `bash scripts/resign-iphone.sh --force`).
 3. On iPhone:
    - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
    - Open **Personal Flow**, tap **Set Up from Mac** in **Settings**, and scan the code from **Show Setup Code** in Mac Settings.

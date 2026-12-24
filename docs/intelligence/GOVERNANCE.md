@@ -62,7 +62,7 @@ Las Vegas time. "Last good" is what was seen on December 23, 2026.
 | Dependabot, for GitHub Actions versions | GitHub | Monthly | Dec 9 | January | On |
 | Copilot Agent Merge | GitHub | What starts it is not known | Dec 23, 8 runs | Not known | On (G-15) |
 | Codex review | GitHub | On a pull request | Not established | Next pull request | On, stops when its allowance runs out (G-16) |
-| Weekly, monthly and quarterly review | Claude | See below | Never | Not scheduled | Text ready, no schedule yet (G-33) |
+| Weekly, monthly and quarterly review, "Personal Flow: weekly review" | Claude, in the cloud | Mondays, 1:41 PM. The first Monday of a month and of a quarter adds the longer steps | Never run | Dec 28, 1:41 PM | On since Dec 23 (G-33) |
 
 Update this table in each review. When a job is added, switched off or moved, change its row in the same pull request and tell the workspace register.
 
@@ -75,14 +75,14 @@ Update this table in each review. When a job is added, switched off or moved, ch
 | Actions on December 23 | 444 Mac minutes in 64 jobs: 279 passed, 99 failed, 66 cancelled | Measured, GitHub job times |
 | Mac minutes in failed or cancelled jobs, December | 32 percent (603 of 1,898, each job rounded up) | Measured |
 | One passing pull request check | 6.9 minutes on average | Measured |
-| Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 93 percent used | Measured |
+| Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 56 GiB at 4:35 PM | Measured |
 | Build folders of this project on the Mac | 0.8 GiB for the main checkout and one active worktree, plus this work's own | Measured |
 | Mac load average, 10 cores | 611 at the first reading, 15 at 3:41 PM | Measured, two moments |
 | Heavy local builds on December 23 | About 137 commands and 28 full runs | Estimated from session logs |
 | Speech and cleanup services | About 0.69 USD a month | Estimated from History and list prices |
 | iPhone profile | Ends December 30, 12:00 AM | Measured, signing receipt |
 | Family iPhone profile | Ends December 28, 4:05 PM | Measured, signing receipt |
-| Register | 38 findings, 2 Verified, 18 waiting for Anthony | Measured |
+| Register | 38 findings, 4 Verified, 18 waiting for Anthony | Measured |
 | Claude and Codex usage for this project | Not available | The plans do not report it by project |
 | Mac battery, network and memory over time | Not available | Nobody records them |
 
@@ -199,7 +199,11 @@ ls ~/.personal-flow/previous-apps
 
 ### The report
 
-Send it in the session, and put it on Personal Flow's page for the week if that tool is available. At most one screen, in this order:
+Always finish with the report in the session. That is the required one. If the session can also write to Personal Flow Desk, Anthony's private app for this project, add it there too. Make no separate page. The scheduled cloud run has no connectors, so it may not reach the app. Do not ask for access and do not count that as a failure.
+
+End the report with one of these two lines: "Also added to Personal Flow Desk", only after reading it back there, or "Not added to Personal Flow Desk: this session cannot reach it."
+
+At most one screen, in this order:
 
 1. What needs Anthony, each with the choice, the cost and a recommendation.
 2. What changed since the last review, with old and new numbers.
@@ -212,3 +216,5 @@ Send it in the session, and put it on Personal Flow's page for the week if that 
 | Date | Change |
 | --- | --- |
 | 2026-12-23 | First version, from the audit of December 23 |
+| 2026-12-23 | The reviews are scheduled, and the first release after the audit is recorded |
+| 2026-12-23 | The review report goes in the session, and to Personal Flow Desk when it can be reached |

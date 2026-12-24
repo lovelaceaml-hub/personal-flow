@@ -6,14 +6,18 @@ import Testing
 @Suite("Recording bar")
 struct RecordingBarTests {
     private func state(recording: Bool = false, transcribing: Bool = false, problem: String? = nil,
-                       notice: String? = nil) -> RecordingBarState {
-        RecordingBarState(isRecording: recording, isTranscribing: transcribing, seconds: 14, problem: problem, notice: notice)
+                       notice: String? = nil, deleted: String? = nil) -> RecordingBarState {
+        RecordingBarState(isRecording: recording, isTranscribing: transcribing, seconds: 14, problem: problem, notice: notice,
+                          deleted: deleted)
     }
 
     @Test func showsTheMostUrgentThing() {
         #expect(state() == .hidden)
         #expect(state(notice: "n") == .notice("n"))
         #expect(state(problem: "p", notice: "n") == .problem("p"))
+        // Undo is only offered for a few seconds, so it goes before a notice that waits.
+        #expect(state(notice: "n", deleted: "d") == .deleted("d"))
+        #expect(state(problem: "p", deleted: "d") == .deleted("d"))
         #expect(state(transcribing: true, problem: "p") == .transcribing)
         // Cancel and Done must never be hidden by an older message.
         #expect(state(recording: true, problem: "p", notice: "n") == .recording(seconds: 14))
@@ -40,7 +44,7 @@ struct RecordingBarTests {
             messages.showProblem(offline, recordingID: "old")
             messages.clear() // A new note starts while the old one is tried again.
             messages.showProblem(offline, recordingID: "new")
-            messages.showNotice("Cancelled. Kept in History.", recordingID: "newest")
+            messages.showNotice("Cancelled. Kept in Records.", recordingID: "newest")
             let before = messages
             messages.retried("old", stillFailing: reason)
             #expect(messages == before)
@@ -53,7 +57,7 @@ struct RecordingBarTests {
 
     @Test func closingAProblemShowsTheNoticeBehindIt() {
         var messages = RecordingMessages()
-        messages.showNotice("Cancelled. Kept in History.", recordingID: "new")
+        messages.showNotice("Cancelled. Kept in Records.", recordingID: "new")
         messages.showProblem("Could not reach the service.", recordingID: "old")
         messages.dismiss()
         #expect(messages.problem == nil)

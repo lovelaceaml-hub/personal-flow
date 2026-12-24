@@ -160,6 +160,13 @@ extension FlowDatabase {
         return try? JSONDecoder().decode(WritingProfile.self, from: data)
     }
 
+    /// Changes one thing in the shared settings as they are stored now. The keyboard changes them too.
+    public func updateWritingProfile(_ change: (inout WritingProfile) -> Void) throws {
+        var profile = resolveWritingProfile(forBundleID: nil)
+        change(&profile)
+        try setWritingProfile(profile)
+    }
+
     /// Pass nil with a bundle ID to restore inheritance.
     public func setWritingProfile(_ profile: WritingProfile?, forBundleID bundleID: String? = nil) throws {
         let value = try profile.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) } ?? ""

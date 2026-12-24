@@ -246,15 +246,30 @@ struct SwipePracticeHistory: Codable, Equatable {
 import PersonalFlowContracts
 import SwiftUI
 
+/// A practice run that is not finished. It belongs to Settings, because folding the phone builds the page again.
+struct SwipePracticeSession {
+    fileprivate struct ActiveRun {
+        var summary: SwipePracticeSummary
+        var promptStartedAtUptime: TimeInterval
+        var currentResult: SwipePractice?
+    }
+
+    fileprivate var run: ActiveRun?
+    fileprivate var attempt = ""
+    fileprivate var correctionCount = 0
+    fileprivate var selectedKeyboard: SwipePracticeKeyboard = .personalFlow
+    fileprivate var trackCorrections = false
+}
+
 struct SwipePracticeView: View {
-    @State private var selectedKeyboard: SwipePracticeKeyboard = .personalFlow
+    @Binding private var session: SwipePracticeSession
     @State private var dashboardSize: SwipePracticeSize = .eightWords
-    @State private var trackCorrections = false
     @State private var maskLabels = false
     @State private var history: SwipePracticeHistory
     private var isPreview = false
 
-    init() {
+    init(session: Binding<SwipePracticeSession>) {
+        _session = session
         _history = State(initialValue: SwipePracticeHistory.load(from: .standard))
     }
 
@@ -262,28 +277,36 @@ struct SwipePracticeView: View {
     fileprivate init(previewActive: Bool) {
         isPreview = true
         _history = State(initialValue: SwipePracticeHistory())
+        var session = SwipePracticeSession()
         if previewActive {
-            _run = State(initialValue: ActiveRun(
+            session.run = .init(
                 summary: SwipePracticeSummary(keyboard: .personalFlow, size: .tapSpaces),
                 promptStartedAtUptime: ProcessInfo.processInfo.systemUptime,
                 currentResult: nil
-            ))
+            )
         }
+        _session = .constant(session)
     }
     #endif
-    @State private var run: ActiveRun?
-    @State private var attempt = ""
-    @State private var correctionCount = 0
+    private typealias ActiveRun = SwipePracticeSession.ActiveRun
+    private var run: ActiveRun? {
+        get { session.run }
+        nonmutating set { session.run = newValue }
+    }
+    private var attempt: String {
+        get { session.attempt }
+        nonmutating set { session.attempt = newValue }
+    }
+    private var correctionCount: Int {
+        get { session.correctionCount }
+        nonmutating set { session.correctionCount = newValue }
+    }
+    private var selectedKeyboard: SwipePracticeKeyboard { session.selectedKeyboard }
+    private var trackCorrections: Bool { session.trackCorrections }
     @State private var invalidAttempt = false
     @State private var confirmRestart = false
     @State private var confirmClear = false
     @FocusState private var editing: Bool
-
-    private struct ActiveRun {
-        var summary: SwipePracticeSummary
-        var promptStartedAtUptime: TimeInterval
-        var currentResult: SwipePractice?
-    }
 
     private var currentPrompt: String? {
         guard let run else { return nil }
@@ -311,11 +334,6 @@ struct SwipePracticeView: View {
         .navigationTitle("Typing & Swipe Check")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if !isPreview { editing = run != nil && run?.currentResult == nil } }
-        .onDisappear {
-            // Unfinished input is transient; a run is saved only when completed.
-            attempt = ""
-            run = nil
-        }
         .confirmationDialog("Restart and discard this unfinished run?", isPresented: $confirmRestart) {
             Button("Restart run", role: .destructive) {
                 if let size = run?.summary.size { startRun(size) }
@@ -339,14 +357,14 @@ struct SwipePracticeView: View {
     private var setupSection: some View {
         Group {
             Section("Compare keyboards") {
-                Picker("Keyboard used", selection: $selectedKeyboard) {
+                Picker("Keyboard used", selection: $session.selectedKeyboard) {
                     ForEach(SwipePracticeKeyboard.allCases) { keyboard in
                         Text(keyboard.title).tag(keyboard)
                     }
                 }
                 Text("Select a label, then use the globe to switch keyboards. The app cannot detect which keyboard you use.")
                     .font(.footnote).foregroundStyle(.secondary)
-                Toggle("Track manual corrections", isOn: $trackCorrections)
+                Toggle("Track manual corrections", isOn: $session.trackCorrections)
                 Text("Score before editing. Turn this on to count fixes after scoring.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -378,7 +396,7 @@ struct SwipePracticeView: View {
                 } else {
                     Text(prompt).font(.title3.weight(.semibold)).textSelection(.disabled)
                 }
-                TextField(activeRun.summary.size.isTap ? "Tap the input above" : "Swipe the words above", text: $attempt, axis: .vertical)
+                TextField(activeRun.summary.size.isTap ? "Tap the input above" : "Swipe the words above", text: $session.attempt, axis: .vertical)
                     .autocorrectionDisabled(false)
                     .lineLimit(2...4)
                     .focused($editing)
@@ -397,7 +415,7 @@ struct SwipePracticeView: View {
                     Text("Your score is saved for this sentence. You can now make and count corrections if you enabled correction tracking.")
                         .font(.footnote).foregroundStyle(.secondary)
                     if activeRun.summary.manualCorrections != nil {
-                        Stepper("Corrections after scoring: \(correctionCount)", value: $correctionCount, in: 0...32)
+                        Stepper("Corrections after scoring: \(correctionCount)", value: $session.correctionCount, in: 0...32)
                     }
                     if activeRun.summary.expectedWords >= activeRun.summary.size.targetWords {
                         Button("Save run results") { completeRun() }

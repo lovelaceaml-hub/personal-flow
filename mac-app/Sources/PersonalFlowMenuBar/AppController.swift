@@ -87,7 +87,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let archive = MeetingArchive.local()
         self.meetingArchive = archive
         self.meetingCapture = MeetingCaptureService(archive: archive, coordinator: coordinator)
-        self.hubModel = HubModel(coordinator: coordinator)
+        self.hubModel = HubModel(coordinator: coordinator, archive: archive)
         self.hubWindow = HubWindowController(model: hubModel)
         super.init()
     }
@@ -107,7 +107,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return !self.machine.isBusy && !self.recorder.isRecording
         }
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
-        hubModel.meetingArchive = meetingArchive
         hubModel.meetingCapture = meetingCapture
         meetingCapture.canStart = { [weak self] in
             guard let self else { return false }
@@ -156,6 +155,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hubModel.onRecordQuickNote = { [weak self] in
             self?.startQuickNoteDictation()
         }
+        hubModel.onSoundCuesChanged = { [weak self] enabled in self?.soundCues.isEnabled = enabled }
 
         hotkeys.onPointerDown = { [weak self] in self?.quickText.cancelPending() }
         hotkeys.onTypingBoundary = { [weak self] boundary in
@@ -250,7 +250,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         keepUnfinishedDictation()
-        hubModel.saveNoteDrafts()
+        hubModel.records.saveEverything()
         quickText.stop()
         hotkeys.stop()
         transformShortcut.stop()
@@ -471,8 +471,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             captureSaveToNotes = false
             guard !shouldSaveNote else {
                 paster.copyOnly(text: text)
-                pill.showToast("Saved to Quick Notes and copied", actionTitle: "Open") { [weak self] in
-                    self?.hubModel.selectedSection = .notes
+                pill.showToast("Saved as a note and copied", actionTitle: "Open") { [weak self] in
+                    self?.hubModel.show(.notes)
                     self?.hubWindow.show()
                 }
                 return
@@ -626,7 +626,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         closeLiveStream(requestID)
         // Closes the file if it is still open. What it holds is kept even if the microphone failed.
         _ = recorder.stopAndFinalize(requestID: requestID)
-        var notice: String? = "Cancelled. Kept in History"
+        var notice: String? = "Cancelled. Kept in Records"
         var failed = false
         do {
             let kept = try coordinator.cancelKeepingRecording(
@@ -640,7 +640,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             // The file is still in the recordings folder, and the next launch adds it to History.
             FlowLog.failure("dictation.cancelled_not_saved", code: .cancelled, requestID: requestID)
-            notice = "Cancelled. The recording is saved but could not be added to History yet."
+            notice = "Cancelled. The recording is saved but could not be added to Records yet."
             failed = true
         }
         inFlight?.cancel()
@@ -1186,33 +1186,61 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // Hotkey events change the icon only. Read settings and build actions when opened.
+    // Order: what state it is in, what needs fixing, the last dictation, new work, how it behaves, the window.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let openItem = NSMenuItem(title: "Open Personal Flow…", action: #selector(openHubWindow), keyEquivalent: "o")
-        openItem.target = self
-        menu.addItem(openItem)
+        func add(_ title: String, _ action: Selector?, key: String = "", enabled: Bool = true) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = action == nil ? nil : self
+            item.isEnabled = enabled && action != nil
+            menu.addItem(item)
+            return item
+        }
+        let busy = meetingCapture.holdsMicrophone || machine.isBusy || commandMachine.isBusy
+
+        // What needs fixing, only when something does.
+        var problems: [NSMenuItem] = []
         if IsSecureEventInputEnabled() {
-            let warning = NSMenuItem(title: "Secure Input is on. Dictations will be copied.", action: nil, keyEquivalent: "")
-            warning.isEnabled = false
-            menu.addItem(warning)
+            problems.append(NSMenuItem(title: "Secure Input is on. Dictations will be copied.", action: nil, keyEquivalent: ""))
+        }
+        if let missing = machine.permissions.missing {
+            let title = missing == .microphone ? "Allow Microphone Access…" : "Allow Accessibility Access…"
+            problems.append(NSMenuItem(title: title, action: #selector(openPermissionSettings), keyEquivalent: ""))
+        }
+        if case .error(let code) = machine.menuStatus {
+            let canRetry = machine.retryableRequestID != nil
+            problems.append(NSMenuItem(title: canRetry ? "\(code.sentence) Retry" : code.sentence,
+                                       action: canRetry ? #selector(retryMenu) : nil, keyEquivalent: ""))
         }
 
-        let noteItem = NSMenuItem(title: "Record Quick Note", action: #selector(recordQuickNoteMenu), keyEquivalent: "n")
-        noteItem.target = self
-        noteItem.isEnabled = !meetingCapture.holdsMicrophone && !machine.isBusy && !commandMachine.isBusy
-        menu.addItem(noteItem)
+        // The same recordings that Home lists, unless the line above is about them already.
+        let waiting = hubModel.records.waitingCount()
+        if waiting > 0, problems.allSatisfy({ $0.action != #selector(retryMenu) }) {
+            problems.append(NSMenuItem(title: waiting == 1 ? "1 Recording Needs Attention…" : "\(waiting) Recordings Need Attention…",
+                                       action: #selector(openAttentionMenu), keyEquivalent: ""))
+        }
 
-        let transformItem = NSMenuItem(title: "Transform Selection…", action: #selector(transformSelectionMenu), keyEquivalent: "")
-        transformItem.target = self
-        transformItem.isEnabled = !meetingCapture.holdsMicrophone && !machine.isBusy && !commandMachine.isBusy && transformSession == nil
-        menu.addItem(transformItem)
+        hubModel.lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
+        _ = add(HubAttention.statusLine(
+            paused: hotkeys.isPaused, needsAttention: !problems.isEmpty, syncs: hubModel.config.hasSyncConfig,
+            isSyncing: hubModel.isSyncing, syncFailed: hubModel.syncError != nil, lastSync: hubModel.lastSyncAt
+        ), nil)
+        for item in problems {
+            item.target = item.action == nil ? nil : self
+            item.isEnabled = item.action != nil
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
 
-        let pauseTitle = hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys"
-        let pauseItem = NSMenuItem(title: pauseTitle, action: #selector(togglePauseHotkeys), keyEquivalent: "")
-        pauseItem.target = self
-        menu.addItem(pauseItem)
+        _ = add("Paste Last Dictation", #selector(pasteLastMenu), enabled: machine.lastDictation != nil && !machine.isBusy)
+        _ = add("Undo Last Quick Text", #selector(undoQuickTextMenu), enabled: quickText.canUndo)
+        menu.addItem(.separator())
 
-        // Active Tone submenu
+        _ = add("Record Quick Note", #selector(recordQuickNoteMenu), key: "n", enabled: !busy)
+        _ = add("Transform Selection…", #selector(transformSelectionMenu), enabled: !busy && transformSession == nil)
+        menu.addItem(.separator())
+
+        let tones = database.listTones().filter { $0.id != "auto" }
         let toneMenu = NSMenu()
         let autoItem = NSMenuItem(title: "Auto (by app)", action: #selector(selectToneOverride(_:)), keyEquivalent: "")
         autoItem.target = self
@@ -1220,65 +1248,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         autoItem.state = (manualToneOverrideID == nil) ? .on : .off
         toneMenu.addItem(autoItem)
         toneMenu.addItem(.separator())
-        for tone in database.listTones() where tone.id != "auto" {
+        for tone in tones {
             let tItem = NSMenuItem(title: tone.name, action: #selector(selectToneOverride(_:)), keyEquivalent: "")
             tItem.target = self
             tItem.representedObject = tone.id
             tItem.state = (manualToneOverrideID == tone.id) ? .on : .off
             toneMenu.addItem(tItem)
         }
-        let toneRoot = NSMenuItem(title: "Tone", action: nil, keyEquivalent: "")
+        let chosen = tones.first { $0.id == manualToneOverrideID }?.name ?? "Auto"
+        let toneRoot = NSMenuItem(title: "Tone: \(chosen)", action: nil, keyEquivalent: "")
         toneRoot.isEnabled = true
         toneRoot.submenu = toneMenu
         menu.addItem(toneRoot)
-
-        soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
-        let soundItem = NSMenuItem(title: "Sound Cues", action: #selector(toggleSoundCues), keyEquivalent: "")
-        soundItem.target = self
-        soundItem.state = soundCues.isEnabled ? .on : .off
-        menu.addItem(soundItem)
-
-        hubModel.lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
-        let syncItem = NSMenuItem(title: "Sync Now (\(FlowWords.syncAge(hubModel.lastSyncAt).lowercased()))", action: #selector(syncNowMenu), keyEquivalent: "")
-        syncItem.target = self
-        syncItem.isEnabled = hubModel.config.hasSyncConfig && !hubModel.isSyncing
-        menu.addItem(syncItem)
-
+        _ = add(hotkeys.isPaused ? "Resume Hotkeys" : "Pause Hotkeys", #selector(togglePauseHotkeys))
         menu.addItem(.separator())
 
-        if case .error(let code) = machine.menuStatus {
-            let errItem = NSMenuItem(title: code.sentence, action: nil, keyEquivalent: "")
-            errItem.isEnabled = false
-            menu.addItem(errItem)
-            if machine.retryableRequestID != nil {
-                let retryItem = NSMenuItem(title: "Retry Last Recording", action: #selector(retryMenu), keyEquivalent: "")
-                retryItem.target = self
-                menu.addItem(retryItem)
-            }
-            menu.addItem(.separator())
-        }
-
-        if let missing = machine.permissions.missing {
-            let permTitle = missing == .microphone ? "Allow Microphone Access…" : "Allow Accessibility Access…"
-            let permItem = NSMenuItem(title: permTitle, action: #selector(openPermissionSettings), keyEquivalent: "")
-            permItem.target = self
-            menu.addItem(permItem)
-            menu.addItem(.separator())
-        }
-
-        let undoQuickText = NSMenuItem(title: "Undo Last Quick Text", action: #selector(undoQuickTextMenu), keyEquivalent: "")
-        undoQuickText.target = self
-        undoQuickText.isEnabled = quickText.canUndo
-        menu.addItem(undoQuickText)
-
-        let pasteItem = NSMenuItem(title: "Paste Last Dictation", action: #selector(pasteLastMenu), keyEquivalent: "")
-        pasteItem.target = self
-        pasteItem.isEnabled = machine.lastDictation != nil && !machine.isBusy
-        menu.addItem(pasteItem)
-
-        let quitItem = NSMenuItem(title: "Quit Personal Flow", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
+        _ = add("Open Personal Flow…", #selector(openHubWindow), key: "o")
+        _ = add("Quit", #selector(quitApp), key: "q")
     }
 
     @objc private func undoQuickTextMenu() {
@@ -1287,6 +1273,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openHubWindow() {
         hubWindow.show()
+    }
+
+    @objc private func openAttentionMenu() {
+        hubWindow.show()
+        hubModel.showAttention()
     }
 
     @objc private func recordQuickNoteMenu() {
@@ -1340,20 +1331,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshStatusIcon()
     }
 
-    @objc private func toggleSoundCues() {
-        let next = !database.getSettingBool("sound_cues_enabled", default: true)
-        try? database.setSettings(["sound_cues_enabled": next ? "1" : "0"])
-        soundCues.isEnabled = next
-        refreshStatusIcon()
-    }
-
-    @objc private func syncNowMenu() {
-        Task {
-            await hubModel.syncNow()
-            refreshStatusIcon()
-        }
-    }
-
     private func watchPasteForVocabulary(pastedText: String) {
         editWatcher.watchAfterPaste(pastedText: pastedText) { [weak self] wrong, correct in
             guard let self else { return }
@@ -1368,9 +1345,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ) { [weak self] in
                 guard let self else { return }
                 if self.hubModel.addVocabulary(wrong: wrong, correct: correct) {
-                    self.pill.showToast("Added to Dictionary", duration: 1.8)
+                    self.pill.showToast("Added to your words", duration: 1.8)
                 } else {
-                    self.pill.showToast("Couldn’t save the dictionary term.", isError: true)
+                    self.pill.showToast("Couldn’t save the word.", isError: true)
                 }
             }
         }

@@ -168,7 +168,7 @@ struct RecordingTests {
             #expect(item.canRetry && !item.needsRetry)
             #expect(item.errorMessage?.contains("The iPhone keeps the recording") == true)
             #expect(FileManager.default.fileExists(atPath: longURL.path))
-            #expect(!PhoneHistoryPresentation.needsRecovery(item) && !PhoneHistoryPresentation.needsAttention(item))
+            #expect(!item.needsRecovery && !item.needsAttention)
             #expect(coordinator.automaticRetryItems().isEmpty)
 
             let (short, shortURL) = try cancel("short", tenths: 20)
