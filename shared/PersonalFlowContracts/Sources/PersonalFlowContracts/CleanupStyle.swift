@@ -350,8 +350,9 @@ extension ToneProfile {
     /// A transform the person wrote, changed or removed, as a style for selected text. Nil when it is one
     /// that shipped, because a built-in style already does the same.
     init?(adopting transform: TransformSpec) {
-        let shipped = (TransformSpec.builtInDefaults + WritingTransformPreset.allCases.map(\.spec))
-            .contains { $0.instruction == transform.instruction }
+        let shipped = (TransformSpec.builtInDefaults + WritingTransformPreset.allCases.map(\.spec)).contains {
+            $0.id == transform.id && $0.name == transform.name && $0.instruction == transform.instruction && $0.isExpanding == transform.isExpanding
+        }
         let style = Self.original(id: transform.id)
         if shipped, transform.deletedAt == nil || style == nil { return nil }
         self.init(id: transform.id, name: shipped ? style!.name : transform.name, instructions: transform.instruction,
@@ -382,30 +383,35 @@ extension FlowDatabase {
     }
 
     public func setDefaultStyle(_ id: String, for place: StylePlace) throws {
-        try setSettings([place.rawValue: id])
+        // The apps that shipped in the list stop following the strength from before styles.
+        try setSettings(place == .mac ? [place.rawValue: id, Self.shippedAppsStyle: ""] : [place.rawValue: id])
     }
 
-    /// Puts these styles in this order. Only the ones that have to move are written: sync takes the newest row,
-    /// so writing the others would undo an edit or a delete that another device has not sent yet.
+    static let shippedAppsStyle = "style_shipped_apps_id"
+
+    /// The style of an entry in the app list. One nobody chose uses Automatic, or on this Mac the strength it
+    /// had before styles. That strength never synced, so it is not written into the list, which does.
+    public func styleID(of app: AppToneMapping) -> String {
+        guard app.isShipped else { return app.toneID }
+        let id = getSetting(Self.shippedAppsStyle) ?? ""
+        return listTones().contains { $0.id == id } ? id : ToneProfile.automaticID
+    }
+
+    /// Puts these styles in this order. Only the ones that have to move are written.
     public func reorderStyles(_ ids: [String]) throws {
         try transaction {
             let stored = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let styles = ids.compactMap { stored[$0] }
             for (index, place) in ToneProfile.newPlaces(styles.map(\.place)) {
-                var style = styles[index]
-                style.position = place
-                style.updatedAt = Date()
-                try upsertTone(style)
+                try arrange(StyleArrangement(id: styles[index].id, position: place, isHidden: styles[index].isHidden))
             }
         }
     }
 
     public func setStyleHidden(_ id: String, _ hidden: Bool) throws {
         try transaction {
-            guard var style = listTones().first(where: { $0.id == id }), style.isShownInPickers == hidden else { return }
-            style.isHidden = hidden
-            style.updatedAt = Date()
-            try upsertTone(style)
+            guard let style = listTones().first(where: { $0.id == id }), style.isShownInPickers == hidden else { return }
+            try arrange(StyleArrangement(id: id, position: style.position, isHidden: hidden))
         }
     }
 
@@ -423,22 +429,28 @@ extension FlowDatabase {
     }
 
     /// The style for a dictation: the one picked for it, then the app's own, then this Mac's default.
-    /// Automatic is tuned to the kind of app, in the way each app worked before styles.
+    /// Automatic is tuned to the kind of app, in the way each app worked before styles. An app whose tone was
+    /// set to Smart Auto or Default back then was not tuned, and stays that way until it gets a new choice.
     public func resolveTone(forBundleID bundleID: String?, overrideToneID: String?) -> ToneProfile? {
         let styles = listTones().filter(\.isForSpeaking)
         func style(_ id: String?) -> ToneProfile? { id.flatMap { id in styles.first { $0.id == id } } }
         let bundle = (bundleID ?? "").lowercased()
-        let app = bundle.isEmpty ? nil : listAppToneMappings().first { $0.bundleID.lowercased() == bundle }
+        let entry = bundle.isEmpty ? nil : listAppToneMappings(includeDeleted: true).first { $0.bundleID.lowercased() == bundle }
+        let app = entry.flatMap { $0.deletedAt == nil ? $0 : nil }
         let chosen = style(overrideToneID)
-            ?? app.flatMap { style($0.isShipped ? ToneProfile.automaticID : $0.toneID) }
+            ?? app.flatMap { style(styleID(of: $0)) }
             ?? style(getSetting(StylePlace.mac.rawValue))
             ?? style(ToneProfile.automaticID)
-        return chosen?.tuned(for: Self.kind(ofApp: bundle))
+        guard let entry, !entry.isShipped, entry.updatedAt < stylesStartedAt else { return chosen?.tuned(for: Self.kind(ofApp: bundle)) }
+        return app == nil ? chosen?.tuned(for: Self.kind(byName: bundle)) : chosen
     }
 
     /// The style that suits an app: from the list that shipped, or by its name.
-    private static func kind(ofApp bundle: String) -> String? {
-        if let listed = AppToneMapping.builtInDefaults.first(where: { $0.bundleID.lowercased() == bundle }) { return listed.toneID }
+    static func kind(ofApp bundle: String) -> String? {
+        AppToneMapping.builtInDefaults.first { $0.bundleID.lowercased() == bundle }?.toneID ?? kind(byName: bundle)
+    }
+
+    private static func kind(byName bundle: String) -> String? {
         func isLike(_ names: String...) -> Bool { names.contains { bundle.contains($0) } }
         if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { return "technical" }
         if isLike("mail", "superhuman", "outlook") { return "email" }

@@ -357,18 +357,9 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         defer { isSyncing = false }
         do {
             let key = config.gistAESKeyBase64.isEmpty ? EncryptedGistSync.generateAESKeyBase64() : config.gistAESKeyBase64
-            let snap = SyncSnapshot(
-                vocabulary: vocabulary,
-                snippets: snippets,
-                tones: tones,
-                appToneMappings: appMappings,
-                transforms: coordinator.database.listTransforms(),
-                notes: coordinator.database.listNotes(),
-                recentHistory: coordinator.database.listHistory(limit: 200)
-            )
             let gistID = try await coordinator.sync.createSecretGist(
                 token: config.githubToken,
-                initialSnapshot: snap,
+                initialSnapshot: coordinator.sync.exportLocalSnapshot(from: coordinator.database),
                 keyBase64: key
             )
             updateConfig(saved: "Private gist created. Sync is on.") {
@@ -475,13 +466,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
     }
 
-    /// Returns the reason when the recording still could not be transcribed.
-    func retryRecording(id: String) async -> String? {
+    func retryRecording(id: String) async -> RetryResult {
         do {
-            _ = try await coordinator.retryFailedItem(id: id)
-            return nil
+            return .done(notice: coordinator.notice(for: try await coordinator.retryFailedItem(id: id)))
         } catch {
-            return error.localizedDescription
+            return .failed(error.localizedDescription)
         }
     }
 

@@ -7,9 +7,15 @@ public protocol RecordActions: AnyObject {
     var playingHistoryID: String? { get }
     /// Plays or stops a saved recording. Returns the reason when it cannot play.
     func togglePlayback(for item: HistoryItem) -> String?
-    /// Returns the reason when the recording still could not be transcribed.
-    func retryRecording(id: String) async -> String?
+    func retryRecording(id: String) async -> RetryResult
     func copyText(_ text: String)
+}
+
+public enum RetryResult: Equatable, Sendable {
+    /// Transcribed, with what to say about its style, if anything.
+    case done(notice: String?)
+    /// The reason it still could not be transcribed.
+    case failed(String)
 }
 
 /// Something deleted that can still come back.
@@ -580,7 +586,7 @@ public final class RecordsModel {
     /// The words on the page are still what was heard or what a style made of it, so a style can start from
     /// what was said. After an edit it works on the edited words.
     private func isAsSpoken(_ item: HistoryItem) -> Bool {
-        item.source != .macCommand && !item.rawText.isEmpty && FlowRequestState.finished.contains(item.state)
+        item.isSpoken && !item.rawText.isEmpty && FlowRequestState.finished.contains(item.state)
             && textDrafts[item.id] == styledTexts[item.id]
     }
 
@@ -616,6 +622,10 @@ public final class RecordsModel {
                 let result = try await coordinator.rewriteSelection(
                     selection: source, instruction: instruction, style: style, source: item.source.isMac ? .macCommand : .iPhoneApp
                 )
+                guard result.verdict.ok else {
+                    outcome = Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true)
+                    return reload()
+                }
                 written = result.rewrittenText
                 isUnchanged = result.unchanged
             }
@@ -640,7 +650,7 @@ public final class RecordsModel {
     /// is never written over.
     public func rewritable(_ note: QuickNote) -> HistoryItem? {
         guard let item = openedRecording, item.id == note.id, noteDrafts[note.id] == nil, note.body == item.deliveredText,
-              item.source != .macCommand, !item.rawText.isEmpty, FlowRequestState.finished.contains(item.state) else { return nil }
+              item.isSpoken, !item.rawText.isEmpty, FlowRequestState.finished.contains(item.state) else { return nil }
         return item
     }
 
@@ -675,13 +685,17 @@ public final class RecordsModel {
     public func retry(_ item: HistoryItem) async {
         let id = FlowRecord.ID.dictation(item.id)
         guard let actions, pendingDelete?.recordID != id, retryingIDs.insert(item.id).inserted else { return }
-        let reason = await actions.retryRecording(id: item.id)
+        let result = await actions.retryRecording(id: item.id)
         retryingIDs.remove(item.id)
         // Deleted while it was being tried again, so how that went no longer matters.
         let isGone = pendingDelete?.recordID == id || database.historyItem(id: item.id)?.deletedAt != nil
-        if let reason, !isGone {
-            outcome = Outcome(recordID: .dictation(item.id), text: reason, isProblem: true)
-            if selection != .dictation(item.id) { problem = reason }
+        let said: String? = switch result {
+        case .done(let notice): notice
+        case .failed(let reason): reason
+        }
+        if let said, !isGone {
+            outcome = Outcome(recordID: .dictation(item.id), text: said, isProblem: true)
+            if selection != .dictation(item.id) { problem = said }
         }
         reload()
     }

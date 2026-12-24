@@ -54,7 +54,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         tone: ToneProfile?,
         vocabularyHint: String,
         context: FieldContext?,
-        config: CloudConfig
+        config: CloudConfig,
+        maxTokens: Int = 4096
     ) async throws -> PolishOutput {
         let rewrites = [.reword, .reshape].contains(tone?.allowedFreedom ?? .light)
         let system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
@@ -72,7 +73,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         let raw = try await runWithFailover(
             system: system,
             messages: turns,
-            maxTokens: max(512, min(4096, text.count * 2)),
+            maxTokens: max(512, min(maxTokens, text.count * 2)),
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicPolishModel,
             groqKey: config.groqTurboEnabled ? config.groqKey : "",

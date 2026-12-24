@@ -31,7 +31,7 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("Moving a style writes that one only, so an edit still on its way from another device is not undone")
+    @Test("Moving or hiding a style leaves its text alone, so an edit still on its way from another device is not undone")
     func movingWritesOne() async throws {
         try await withRoot { root in
             let db = try FlowDatabase(rootDirectory: root)
@@ -42,8 +42,9 @@ struct CleanupStyleTests {
                 try db.reorderStyles(ids)
                 #expect(db.pickerStyles().map(\.id) == ids)
             }
-            let written = db.listTones().filter { $0.updatedAt != before[$0.id] }
-            #expect(written.count <= 3 && !written.contains { !$0.isForSpeaking })
+            try db.setStyleHidden("casual", true)
+            #expect(Dictionary(uniqueKeysWithValues: db.listTones().map { ($0.id, $0.updatedAt) }) == before)
+            #expect(db.listStyleArrangements().count <= 4)
         }
         #expect(ToneProfile.newPlaces([0, 1, 2]).isEmpty)
         #expect(ToneProfile.newPlaces([2, 0, 1]) == [0: -1])
@@ -502,10 +503,14 @@ struct CleanupStyleTests {
             #expect(try await bench.dictate(id).styleNotice?.hasPrefix("Kept your words") == true)
             let first = try await bench.dictate(id)
             #expect(first.text == rewrite && first.refusal == nil)
-            #expect(first.styleNotice == "\(name) now rewrites. For light cleanup, choose Automatic.")
-            #expect(try await bench.dictate(id).styleNotice == nil)
+            // Told once, where somebody asks for it.
+            #expect(first.styleNotice == nil)
+            #expect(bench.coordinator.notice(for: first) == "\(name) now rewrites. For light cleanup, choose Automatic.")
+            let second = try await bench.dictate(id)
+            #expect(bench.coordinator.notice(for: second) == nil)
             // Not again after the next launch either.
-            #expect(try await bench.reopened().dictate(id).styleNotice == nil)
+            let again = try bench.reopened(), third = try await again.dictate(id)
+            #expect(again.coordinator.notice(for: third) == nil)
         }
     }
 
@@ -514,10 +519,12 @@ struct CleanupStyleTests {
         let rewrite = "Tell Omar that the boxes come at 4 on Friday."
         try await withBench(fumbled, replies: [rewrite, rewrite]) { bench in
             try bench.db.setDefaultStyle("work", for: .keyboard)
-            #expect(try await bench.dictate("work").styleNotice == nil)
+            let new = try await bench.dictate("work")
+            #expect(bench.coordinator.notice(for: new) == nil)
             // The app list that shipped is no choice, so an update announces nothing for it.
             let updated = try asBeforeStyles(bench) { try $0.setDefaultStyle("auto", for: .keyboard) }
-            #expect(try await updated.dictate("email").styleNotice == nil)
+            let mail = try await updated.dictate("email")
+            #expect(updated.coordinator.notice(for: mail) == nil)
         }
     }
 
@@ -709,8 +716,9 @@ struct CleanupStyleTests {
             for place in StylePlace.allCases { #expect(bench.db.defaultStyleID(for: place) == "auto") }
             #expect(bench.db.resolveTone(forBundleID: "com.example.mail", overrideToneID: nil)?.id == "auto")
             let first = try await bench.dictate(nil)
-            #expect(first.text == tidy && first.styleNotice == "“Mine” was deleted, so Automatic is used instead.")
-            #expect(try await bench.dictate(nil).styleNotice == nil)
+            #expect(first.text == tidy && bench.coordinator.notice(for: first) == "“Mine” was deleted, so Automatic is used instead.")
+            let second = try await bench.dictate(nil)
+            #expect(bench.coordinator.notice(for: second) == nil)
         }
     }
 
@@ -992,6 +1000,224 @@ struct CleanupStyleTests {
             #expect(mail.id == "kept-auto-light" && mail.tuning == "email" && mail.allowedFreedom == .light)
             let again = ToneProfile.combining(try #require(style("kept-auto-light", in: db)), with: .concise)
             #expect(again.id == "kept-auto-concise" && again.name == "Concise cleanup")
+        }
+    }
+
+    // MARK: From the review
+
+    @Test("Moving and hiding reach the other device, next to an edit and a delete made there")
+    func arrangementSyncsApart() async throws {
+        try await withRoot { root in
+            let mac = try FlowDatabase(rootDirectory: root.appendingPathComponent("a")), phone = try FlowDatabase(rootDirectory: root.appendingPathComponent("b"))
+            let sync = EncryptedGistSync()
+            for id in ["a", "b", "c"] { try mac.upsertTone(ToneProfile(id: id, name: id.uppercased(), instructions: "Old.", freedom: .light)) }
+            try phone.importSnapshot(sync.exportLocalSnapshot(from: mac))
+            var edited = try #require(style("b", in: phone)), gone = try #require(style("c", in: phone))
+            edited.instructions = "New."
+            edited.updatedAt = Date()
+            try phone.upsertTone(edited)
+            #expect(try phone.deleteStyle(ifUnchanged: gone))
+            // Later, on the Mac, which has not heard of either.
+            var ids = mac.pickerStyles().map(\.id)
+            ids.insert(ids.remove(at: try #require(ids.firstIndex(of: "c"))), at: 0)
+            try mac.reorderStyles(ids)
+            try mac.setStyleHidden("work", true)
+            try mac.setStyleHidden("a", true)
+            let sent = sync.exportLocalSnapshot(from: mac)
+            // An older version gets no built-in text from a move, and hands back a snapshot without the order.
+            #expect(!sent.tones.contains { $0.isBuiltIn || $0.position != nil || $0.isHidden != nil })
+            let vault = EncryptedGistSync.merge(local: sync.exportLocalSnapshot(from: phone), remote: sent)
+            for db in [mac, phone] {
+                try db.importSnapshot(vault)
+                #expect(style("b", in: db)?.instructions == "New." && style("c", in: db) == nil)
+                #expect(style("work", in: db)?.isHidden == true && style("a", in: db)?.isHidden == true)
+            }
+            #expect(mac.pickerStyles().map(\.id) == phone.pickerStyles().map(\.id))
+            #expect(EncryptedGistSync.merge(local: sync.exportLocalSnapshot(from: mac), remote: vault).contentEquals(vault))
+            gone.instructions = "Unused."
+        }
+    }
+
+    @Test("Hiding a style in its editor syncs like hiding it in the list")
+    func editorHides() async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            var draft = StyleDraft(try #require(style("work", in: db)))
+            draft.edited.isHidden = true
+            #expect(try db.saveStyle(draft))
+            #expect(EncryptedGistSync().exportLocalSnapshot(from: db).styleArrangements?.map(\.isHidden) == [true])
+        }
+    }
+
+    @Test("One Mac's cleanup strength stays on that Mac, and one switch still changes every app")
+    func strengthStaysHere() async throws {
+        try await withRoot { root in
+            var db = try FlowDatabase(rootDirectory: root)
+            let shipped = db.listAppToneMappings()
+            try save(WritingProfile(strength: .verbatim), in: db)
+            db = try FlowDatabase(rootDirectory: root)
+            #expect(db.listAppToneMappings() == shipped)
+            for app in ["com.apple.mail", "com.tinyspeck.slackmacgap", "com.example.other"] {
+                #expect(db.resolveTone(forBundleID: app, overrideToneID: nil)?.id == "exact")
+            }
+            #expect(db.styleID(of: shipped[0]) == "exact")
+            try db.setDefaultStyle("auto", for: .mac)
+            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.tuning == "email")
+            #expect(db.styleID(of: shipped[0]) == "auto")
+        }
+    }
+
+    @Test("Smart Auto or Default, chosen for an app before the update, is still not tuned to the app")
+    func earlierPlainChoiceStays() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            let bench = try asBeforeStyles(bench) { db in
+                try db.upsertAppToneMapping(AppToneMapping(bundleID: "com.apple.mail", appName: "Mail", toneID: "auto"))
+                try db.upsertAppToneMapping(AppToneMapping(bundleID: "com.hnc.Discord", appName: "Discord", toneID: "casual", deletedAt: Date()))
+                try db.upsertAppToneMapping(AppToneMapping(bundleID: "com.microsoft.Outlook", appName: "Outlook", toneID: "email", deletedAt: Date()))
+            }
+            func tuning(_ app: String) -> String? { bench.db.resolveTone(forBundleID: app, overrideToneID: nil)?.tuning }
+            #expect(tuning("com.apple.mail") == nil && tuning("com.hnc.Discord") == nil)
+            // Default fell back to the name before styles too.
+            #expect(tuning("com.microsoft.Outlook") == "email" && tuning("com.microsoft.teams2") == "work")
+            // A choice made now gets what Automatic does now.
+            try bench.db.upsertAppToneMapping(AppToneMapping(bundleID: "com.apple.mail", appName: "Mail", toneID: "auto"))
+            #expect(tuning("com.apple.mail") == "email")
+        }
+    }
+
+    @Test("A recording that failed before the update is written like a new one, unless its tone was picked for it")
+    func waitingRecordingsForgetGivenTones() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            let bench = try asBeforeStyles(bench) { db in
+                func add(_ id: String, _ tone: String, _ app: String?, _ source: AudioSourceKind = .macDictation, _ state: FlowRequestState = .failedRetryable) throws {
+                    try db.upsertHistory(HistoryItem(id: id, source: source, state: state, rawText: "", audioRelPath: "x.wav", appBundleID: app, toneID: tone))
+                }
+                try db.setDefaultStyle("personal", for: .keyboard)
+                try add("mail", "email", "com.apple.mail")
+                try add("auto", "auto", nil)
+                try add("named", "email", "com.example.superhuman")
+                try add("keyboard", "personal", nil, .iPhoneKeyboard)
+                try add("picked", "work", "com.apple.mail")
+                try add("done", "email", "com.apple.mail", .macDictation, .delivered)
+            }
+            let tones = Dictionary(uniqueKeysWithValues: bench.db.listHistory().map { ($0.id, $0.toneID) })
+            #expect(tones == ["mail": nil, "auto": nil, "named": nil, "keyboard": nil, "picked": "work", "done": "email"])
+        }
+    }
+
+    @Test("A keyboard recording found after a crash uses the keyboard's style")
+    func recoveredRecordingUsesItsDefault() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            try bench.db.setDefaultStyle("exact", for: .keyboard)
+            _ = try bench.coordinator.saveForRetry(requestID: "k", audioURL: bench.audio, source: .iPhoneKeyboard, code: "interrupted", message: "Cut off.")
+            let result = try await bench.coordinator.retryFailedItem(id: "k")
+            #expect(result.item.toneID == "exact" && bench.systemPrompts.isEmpty)
+        }
+    }
+
+    @Test("Saying the colon works as well as pausing for it", arguments: ["Structure prompt: compare the budget sheets for me", "structure prompt colon compare the budget sheets for me",
+                                                                           " Structure prompt colon, compare the budget sheets for me"])
+    func spokenColon(said: String) async throws {
+        try await withBench(said, replies: ["Compare the budget sheets for me."]) { bench in
+            try bench.db.setHearsStructurePrompt(true)
+            let result = try await bench.dictate(nil)
+            #expect(result.item.toneID == "prompt" && result.text == "Compare the budget sheets for me.")
+            let sent = try #require(bench.transport.bodies(host: "api.anthropic.com").last?["messages"] as? [[String: Any]])
+            #expect(!String(describing: sent.last ?? [:]).lowercased().contains("colon"))
+        }
+    }
+
+    @Test("A transform that was renamed or may expand is kept as its owner left it")
+    func adoptsRenamedPreset() async throws {
+        let concise = WritingTransformPreset.concise.spec
+        #expect(ToneProfile(adopting: concise) == nil)
+        let renamed = try #require(ToneProfile(adopting: TransformSpec(id: concise.id, name: "Trim for the board", instruction: concise.instruction, isExpanding: false)))
+        #expect(renamed.name == "Trim for the board" && renamed.instructions == concise.instruction)
+        let bullets = try #require(TransformSpec.builtInDefaults.first { $0.id == "action-bullets" })
+        #expect(ToneProfile(adopting: bullets) == nil)
+        let growing = try #require(ToneProfile(adopting: TransformSpec(id: bullets.id, name: bullets.name, instruction: bullets.instruction, isExpanding: true)))
+        #expect(growing.freedom == .extend)
+    }
+
+    @Test("An edited Action bullets that may expand is not refused for its length")
+    func expandingBulletsMayGrow() async throws {
+        let long = (1...20).map { _ in "- Order the chairs and call the shop, because the old ones are worn and it closes early this week." }.joined(separator: "\n")
+        try await withBench("", replies: [long, long]) { bench in
+            var bullets = try #require(style("action-bullets", in: bench.db))
+            let selection = String(repeating: "Order the chairs and call the shop. ", count: 8)
+            #expect(try await bench.coordinator.rewriteSelection(selection: selection, style: bullets).verdict.ok == false)
+            bullets.instructions = "List the tasks and add a short reason for each."
+            bullets.freedom = .extend
+            #expect(try await bench.coordinator.rewriteSelection(selection: selection, style: bullets).verdict.ok)
+        }
+    }
+
+    @Test("Automatic, chosen again for a saved dictation, is tuned to its app")
+    func restyleIsTuned() async throws {
+        try await withBench(fumbled, replies: [tidy, tidy]) { bench in
+            _ = try await bench.dictate(nil, context: FieldContext(appName: "Mail", bundleID: "com.apple.mail"), id: "m")
+            _ = try await bench.coordinator.restyle(itemID: "m", styleID: "auto")
+            #expect(bench.systemPrompts.count == 2 && bench.systemPrompts.allSatisfy { $0.contains("Style/Tone (Email)") })
+        }
+    }
+
+    @Test("Writing a saved dictation again may take longer than a paste that somebody waits for")
+    func restyleHasTime() async throws {
+        try await withBench(fumbled, replies: [formalBoxes]) { bench in
+            _ = try await bench.dictate("exact", id: "d")
+            let vault = KeychainVault(readOnly: CloudConfig(openAIKey: "o", anthropicKey: "a", groqTurboEnabled: false))
+            let hurried = DictationCoordinator(database: bench.db, vault: vault, transport: bench.transport, polishLimit: { _ in 0.000_001 })
+            #expect(try await hurried.restyle(itemID: "d", styleID: "work").refusal == nil)
+        }
+    }
+
+    private let formalBoxes = "Please tell Omar that the boxes come at 4 on Friday."
+
+    @Test("An edit of selected text is written again from its text, never from its instruction")
+    @MainActor func editIsNotSpeech() async throws {
+        try await withBench("", replies: ["Please order the chairs."]) { bench in
+            try bench.db.upsertHistory(HistoryItem(id: "e", source: .iPhoneKeyboard, state: .delivered, rawText: "Fix only grammar.", deliveredText: "Order the chairs please.",
+                                                   selectionOriginal: "order the chairs pleese"))
+            let model = model(bench)
+            model.reload()
+            let item = try #require(model.history.first)
+            #expect(!model.rewriteStyles(for: item).speaking.map(\.id).contains("exact"))
+            await #expect(throws: CloudError.self) { try await bench.coordinator.restyle(itemID: "e", styleID: "work") }
+            await model.rewrite(item, with: try #require(style("work", in: bench.db)))
+            let sent = try #require(bench.transport.bodies(host: "api.anthropic.com").last?["messages"] as? [[String: Any]])
+            #expect(String(describing: sent.last ?? [:]).contains("Order the chairs please.") && model.text(of: item) == "Please order the chairs.")
+        }
+    }
+
+    @Test("A refused rewrite of edited words says why instead of that nothing needed changing")
+    @MainActor func refusedEditSaysWhy() async throws {
+        try await withBench(fumbled, replies: ["Please order 14 chairs."]) { bench in
+            _ = try await bench.dictate("exact", id: "d")
+            let model = model(bench)
+            model.reload()
+            let item = try #require(model.history.first)
+            model.edit(item, "Order 40 chairs for the hall.")
+            await model.rewrite(item, with: try #require(style("work", in: bench.db)))
+            #expect(model.outcome?.isProblem == true && model.outcome?.text != "Nothing needed changing.")
+            #expect(model.text(of: item) == "Order 40 chairs for the hall.")
+        }
+    }
+
+    @Test("A retry whose style was refused says so, and leaves news that is told once")
+    @MainActor func retryReportsItsStyle() async throws {
+        let rewrite = "Tell Omar that the boxes come at 4 on Friday."
+        try await withBench(fumbled, replies: ["Tell Lena the boxes come at 4 on Friday.", rewrite, rewrite]) { bench in
+            let bench = try asBeforeStyles(bench) { try $0.setDefaultStyle("work", for: .notes) }
+            func retry(_ id: String) async throws -> DictationPipelineResult {
+                try testWAV(seconds: 2).write(to: bench.audio)
+                _ = try bench.coordinator.saveForRetry(requestID: id, audioURL: bench.audio, source: .iPhoneNote, code: "network_unreachable", message: "Offline.")
+                return try await bench.coordinator.retryFailedItem(id: id)
+            }
+            #expect(try await retry("a").styleNotice == "Kept your words. Professional changed a name.")
+            // In the background nobody asks for the news, so it is still there afterwards.
+            #expect(try await retry("b").styleNotice == nil)
+            let seen = try await retry("c")
+            #expect(bench.coordinator.notice(for: seen) == "Professional now rewrites. For light cleanup, choose Automatic.")
         }
     }
 }

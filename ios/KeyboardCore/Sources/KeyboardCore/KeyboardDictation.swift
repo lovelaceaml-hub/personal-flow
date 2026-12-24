@@ -539,7 +539,7 @@ public final class KeyboardDictation {
             guard !Task.isCancelled else { return }
             endProcessing(reqID: reqID, phase: .ready(.init(text: result.text, rawText: result.rawText,
                                                             mayAutoInsert: canAutoInsertNow() && complete,
-                                                            styleNotice: result.styleNotice)))
+                                                            styleNotice: coordinator?.notice(for: result))))
         } catch {
             guard !Task.isCancelled else { return }
             endProcessing(reqID: reqID, phase: .failed(DictationFailure(error, retryID: retryable(reqID))))

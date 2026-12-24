@@ -310,8 +310,8 @@ public final class DictationCoordinator: Sendable {
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
 
-        // A note on the iPhone has no app in front, so it has a default of its own.
-        let picked = toneOverrideID ?? (source == .iPhoneNote ? database.defaultStyleID(for: .notes) : nil)
+        // The iPhone never knows which app is in front, so its keyboard and its notes have a default of their own.
+        let picked = toneOverrideID ?? (source.isMac ? nil : database.defaultStyleID(for: source.stylePlace))
         let tone = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: picked)
         let profile = database.resolveWritingProfile(forBundleID: context?.bundleID)
         var item = HistoryItem(
@@ -407,10 +407,18 @@ public final class DictationCoordinator: Sendable {
             rawText: asrResult.text,
             polished: styled.polished,
             usedFallbackProvider: styled.usedFallbackProvider,
-            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? database.takeStyleNews()
-                ?? (styled.polished ? styled.style.flatMap { database.takeRewriteNews(for: $0) } : nil),
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup"),
             refusal: styled.refusal
         )
+    }
+
+    /// What to say about a finished dictation: that its style was not used, or else news that is told only once.
+    /// Call it where the person sees the answer, because the news counts as told from then on.
+    public func notice(for result: DictationPipelineResult) -> String? {
+        if let notice = result.styleNotice { return notice }
+        if let news = database.takeStyleNews() { return news }
+        guard result.polished, let style = database.listTones().first(where: { $0.id == result.item.toneID }) else { return nil }
+        return database.takeRewriteNews(for: style)
     }
 
     /// What a style made of dictated words.
@@ -442,16 +450,20 @@ public final class DictationCoordinator: Sendable {
     /// Formats the recognizer's text and writes it in a style. Only a cancelled task throws. When the style
     /// is refused or no service answers, the result is the spoken words with their local formatting.
     private func write(
-        _ rawText: String, in tone: ToneProfile?, context: FieldContext?, profile: WritingProfile, config: CloudConfig
+        _ rawText: String, in tone: ToneProfile?, context: FieldContext?, profile: WritingProfile, config: CloudConfig,
+        isPasteWaiting: Bool = true
     ) async throws -> StyledText {
         let vocab = database.listVocabulary()
         var tone = tone
         var spoken = rawText
         // From before the AI prompt style. Still works for whoever had the setting on.
-        let cue = "structure prompt:"
-        if profile.structurePrompts, tone?.allowedFreedom != .exact, rawText.lowercased().hasPrefix(cue) {
+        // The recognizer writes the colon as a mark or as the word.
+        var limit = isPasteWaiting ? polishLimit : { _ in 35 }
+        if profile.structurePrompts, tone?.allowedFreedom != .exact,
+           let cue = rawText.firstMatch(of: /^\s*structure prompt(?:\s*:|\s+colon\b[:,.]?)\s*/.ignoresCase()) {
             tone = database.listTones().first { $0.id == ToneProfile.promptID } ?? tone
-            spoken = String(rawText.dropFirst(cue.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            spoken = String(rawText[cue.range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            limit = { _ in 30 }
         }
         var result = StyledText(style: tone, text: spoken)
         if tone?.allowedFreedom == .exact {
@@ -489,9 +501,10 @@ public final class DictationCoordinator: Sendable {
             let style = tone
             // The words are already known, so a slow service may not hold them back for long.
             answer = try await BoundedSend.run(
-                timeout: polishLimit(source), timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
+                timeout: limit(source), timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
             ) {
-                try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, config: config)
+                try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, config: config,
+                                                   maxTokens: isPasteWaiting ? 4096 : 16384)
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -546,17 +559,19 @@ public final class DictationCoordinator: Sendable {
     /// Styles for selected text go through `rewriteSelection`, whose result is reviewed first.
     public func restyle(itemID: String, styleID: String) async throws -> DictationPipelineResult {
         guard var item = database.historyItem(id: itemID), item.deletedAt == nil, !item.rawText.isEmpty,
-              FlowRequestState.finished.contains(item.state), item.source != .macCommand,
+              FlowRequestState.finished.contains(item.state), item.isSpoken,
               // Waiting for its delete, so its words go nowhere.
               !database.pendingDeleteIDs().contains(itemID),
-              let style = database.listTones().first(where: { $0.id == styleID && $0.isForSpeaking }) else {
+              database.listTones().contains(where: { $0.id == styleID && $0.isForSpeaking }),
+              let style = database.resolveTone(forBundleID: item.appBundleID, overrideToneID: styleID) else {
             throw CloudError(code: "bad_request", message: "This dictation cannot be written in another style.", retryable: false)
         }
         // The text around the field is long gone, so only the app's name is known.
         let context = FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? "")
         var profile = database.resolveWritingProfile(forBundleID: item.appBundleID)
         profile.structurePrompts = false
-        let styled = try await write(item.rawText, in: style, context: context, profile: profile, config: vault.loadConfig())
+        let styled = try await write(item.rawText, in: style, context: context, profile: profile, config: vault.loadConfig(),
+                                     isPasteWaiting: false)
         try Task.checkCancellation()
         if let refusal = styled.refusal {
             return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
@@ -583,7 +598,9 @@ public final class DictationCoordinator: Sendable {
     private static func verdict(
         on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry]
     ) -> GuardVerdict {
-        let mayGrow = style.map { [.reshape, .extend].contains($0.allowedFreedom) && !["writing-organize", "action-bullets"].contains($0.id) } ?? false
+        let mayGrow = style.map {
+            $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
+        } ?? false
         let verdict = TextPipeline.evaluateRewrite(selection: selection, instruction: instruction, output: answer.text,
                                                    truncated: answer.isTruncated, guard: mayGrow ? .expanding : .rewrite)
         guard verdict.ok, let style else { return verdict }

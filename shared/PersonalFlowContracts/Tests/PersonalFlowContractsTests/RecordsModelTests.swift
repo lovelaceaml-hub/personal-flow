@@ -11,16 +11,17 @@ struct RecordsModelTests {
         var playingHistoryID: String?
         var retried: [String] = []
         var failure: String?
+        var notice: String?
         var copied: String?
         var duringRetry: (@MainActor () -> Void)?
         func togglePlayback(for item: HistoryItem) -> String? {
             playingHistoryID = playingHistoryID == item.id ? nil : item.id
             return nil
         }
-        func retryRecording(id: String) async -> String? {
+        func retryRecording(id: String) async -> RetryResult {
             retried.append(id)
             duringRetry?()
-            return failure
+            return failure.map(RetryResult.failed) ?? .done(notice: notice)
         }
         func copyText(_ text: String) { copied = text }
     }
@@ -684,6 +685,16 @@ struct RecordsModelTests {
             #expect(asked == 1 && model.summarizing.isEmpty && model.summaryProblems[garden.id] == "No answer.")
             await model.summarize(garden) { MeetingIntelligence.summarize($0) }
             #expect(model.summaries[garden.id] != nil && model.summaryProblems.isEmpty)
+        }
+    }
+
+    @Test func retryShowsWhatHappenedToTheStyle() async throws {
+        try await withModel { model, database, actions in
+            try add(database, "r", "", audio: "r.wav", state: .failedRetryable)
+            model.reload()
+            actions.notice = "Kept your words. Professional changed a number."
+            await model.retry(try #require(model.history.first))
+            #expect(model.outcome?.text == actions.notice)
         }
     }
 }

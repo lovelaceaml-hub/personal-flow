@@ -15,6 +15,9 @@ public enum AudioSourceKind: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// Whose default style a recording from here uses.
+    var stylePlace: StylePlace { isMac ? .mac : self == .iPhoneNote ? .notes : .keyboard }
+
     public var displayLabel: String {
         switch self {
         case .macDictation: return "Mac"
@@ -164,6 +167,9 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
     /// The code of a dictation or note that was cancelled with its recording kept.
     static let cancelledCode = "cancelled"
 
+    /// Its raw text is what somebody said. An edit of selected text keeps its instruction there, on either device.
+    var isSpoken: Bool { source != .macCommand && selectionOriginal == nil }
+
     /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A dictation
     /// cancelled in the keyboard has no error code and is never offered.
     public var canRetry: Bool {
@@ -293,6 +299,15 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
         self.isHidden = isHidden
         self.isForSelections = isForSelections
     }
+}
+
+/// Where a style stands and whether menus show it. It has a time stamp of its own, so moving or hiding a
+/// style never outranks an edit or a delete of its text, and never sends built-in text to an older version.
+public struct StyleArrangement: Codable, Sendable, Equatable {
+    public let id: String
+    public var position: Double?
+    public var isHidden: Bool?
+    public var updatedAt = Date()
 }
 
 public struct AppToneMapping: Codable, Sendable, Identifiable, Equatable {

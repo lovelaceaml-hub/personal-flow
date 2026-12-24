@@ -268,7 +268,7 @@ public final class FlowDatabase: @unchecked Sendable {
             func missing() throws -> [(String, String)] {
                 let columns = Set(try queryRowsLocked("PRAGMA table_info(tone_profiles)").compactMap { $0[1] as? String })
                 return [("summary", "TEXT"), ("freedom", "TEXT"), ("example_before", "TEXT"), ("example_after", "TEXT"),
-                        ("position", "REAL"), ("is_hidden", "INTEGER"), ("for_selections", "INTEGER")].filter { !columns.contains($0.0) }
+                        ("position", "REAL"), ("is_hidden", "INTEGER"), ("for_selections", "INTEGER"), ("arranged_at", "REAL")].filter { !columns.contains($0.0) }
             }
             if try !missing().isEmpty {
                 try transaction {
@@ -371,17 +371,19 @@ public final class FlowDatabase: @unchecked Sendable {
                     params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970]
                 )
             }
-            let isFirstTime = getSetting(Self.stylesStarted) == nil
-            if isFirstTime { try keepEditedTonesForTheirApps() }
+            guard getSetting(Self.stylesStarted) == nil else { return try adoptOldWritingSettings() }
+            // Before anything below is written, so only choices from before styles are older.
+            try saveSetting(String(Date().timeIntervalSince1970), as: Self.stylesStarted)
+            try releaseWaitingRecordings()
+            try keepEditedTonesForTheirApps()
             try adoptOldWritingSettings()
-            if isFirstTime {
-                try rememberOldChoices()
-                try saveSetting("1", as: Self.stylesStarted)
-            }
+            try rememberOldChoices()
         }
     }
 
     private static let stylesStarted = "styles_started"
+    /// When this device got styles.
+    var stylesStartedAt: Date { Date(timeIntervalSince1970: getSetting(Self.stylesStarted).flatMap(Double.init) ?? 0) }
     private static let rewritesNews = "style_rewrites_news"
 
     /// A tone somebody edited before styles was used in the apps that shipped with it, so it is their choice there.
@@ -393,6 +395,24 @@ public final class FlowDatabase: @unchecked Sendable {
                   tone.instructions != ToneProfile.original(id: tone.id)?.instructions else { continue }
             app.updatedAt = Date()
             try upsertAppToneMapping(app)
+        }
+    }
+
+    /// Every recording used to keep the tone it was going to get, chosen or not. One that still waits for Retry
+    /// forgets a tone that came from its app or a default, so it is written like a new one. A tone picked for it stays.
+    private func releaseWaitingRecordings() throws {
+        let rows = try queryRowsLocked("""
+            SELECT id, tone_id, lower(COALESCE(app_bundle_id, '')), source FROM history_items
+            WHERE tone_id IS NOT NULL AND deleted_at IS NULL AND state NOT IN ('delivered', 'saved_to_notes', 'insertion_uncertain')
+            """)
+        let apps = Dictionary(listAppToneMappings().map { ($0.bundleID.lowercased(), $0.toneID) }, uniquingKeysWith: { first, _ in first })
+        let strength = resolveWritingProfile(forBundleID: nil).strength
+        for row in rows {
+            guard let id = row[0] as? String, let tone = row[1] as? String, let app = row[2] as? String else { continue }
+            let source = (row[3] as? String).flatMap(AudioSourceKind.init(rawValue:))
+            let given = [ToneProfile.automaticID, apps[app], Self.kind(ofApp: app), source.map { defaultStyleID(for: $0.stylePlace) }]
+            let kept = given.contains(tone) ? nil : strength == .verbatim ? ToneProfile.exactID : tone
+            if kept != tone { try runLocked("UPDATE history_items SET tone_id = ? WHERE id = ?", params: [kept, id]) }
         }
     }
 
@@ -1061,6 +1081,7 @@ public final class FlowDatabase: @unchecked Sendable {
             for v in snapshot.vocabulary { try upsertVocabularyLocked(v, onlyIfNewer: true) }
             for s in snapshot.snippets { try upsertSnippetLocked(s, onlyIfNewer: true) }
             for t in snapshot.tones { try upsertTone(t, onlyIfNewer: true) }
+            for a in snapshot.styleArrangements ?? [] { try arrange(a) }
             for m in snapshot.appToneMappings { try upsertAppToneMapping(m, onlyIfNewer: true) }
             for t in snapshot.transforms { try upsertTransform(t, onlyIfNewer: true) }
             try adoptOldWritingSettings()
@@ -1109,6 +1130,25 @@ public final class FlowDatabase: @unchecked Sendable {
         })
     }
 
+    func listStyleArrangements() -> [StyleArrangement] {
+        lock.withLock {
+            let rows = (try? queryRowsLocked("SELECT id, position, is_hidden, arranged_at FROM tone_profiles WHERE arranged_at IS NOT NULL")) ?? []
+            return rows.map { r in
+                StyleArrangement(id: r[0] as? String ?? "", position: r[1] as? Double, isHidden: (r[2] as? Int64).map { $0 != 0 },
+                                 updatedAt: Date(timeIntervalSince1970: r[3] as? Double ?? 0))
+            }
+        }
+    }
+
+    /// Moves or hides a style, unless it was moved or hidden later than this.
+    func arrange(_ style: StyleArrangement) throws {
+        try lock.withLock {
+            try runLocked("UPDATE tone_profiles SET position = ?, is_hidden = ?, arranged_at = ? WHERE id = ? AND COALESCE(arranged_at, 0) < ?",
+                          params: [style.position, style.isHidden.map { $0 ? 1 : 0 }, style.updatedAt.timeIntervalSince1970, style.id,
+                                   style.updatedAt.timeIntervalSince1970])
+        }
+    }
+
     public func upsertTone(_ tone: ToneProfile) throws {
         try upsertTone(tone, onlyIfNewer: false)
     }
@@ -1119,14 +1159,16 @@ public final class FlowDatabase: @unchecked Sendable {
             try runLocked(
                 """
                 INSERT INTO tone_profiles (id, name, instructions, is_built_in, updated_at, deleted_at,
-                                           summary, freedom, example_before, example_after, position, is_hidden, for_selections)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                           summary, freedom, example_before, example_after, position, is_hidden, for_selections, arranged_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instructions = excluded.instructions,
                     is_built_in = excluded.is_built_in, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE tone_profiles.updated_at + 0.001 END), deleted_at = excluded.deleted_at,
                     summary = COALESCE(excluded.summary, summary), freedom = COALESCE(excluded.freedom, freedom),
                     example_before = COALESCE(excluded.example_before, example_before),
                     example_after = COALESCE(excluded.example_after, example_after),
+                    arranged_at = CASE WHEN COALESCE(excluded.position, position) IS position AND COALESCE(excluded.is_hidden, is_hidden) IS is_hidden
+                                       THEN arranged_at ELSE excluded.arranged_at END,
                     position = COALESCE(excluded.position, position), is_hidden = COALESCE(excluded.is_hidden, is_hidden),
                     for_selections = COALESCE(excluded.for_selections, for_selections)
                 WHERE ? = 0 OR excluded.updated_at > tone_profiles.updated_at
@@ -1134,6 +1176,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970,
                          tone.summary, tone.freedom?.rawValue, tone.exampleBefore, tone.exampleAfter, tone.position, tone.isHidden.map { $0 ? 1 : 0 },
                          tone.isForSelections.map { $0 ? 1 : 0 },
+                         tone.position == nil && tone.isHidden == nil ? nil : tone.updatedAt.timeIntervalSince1970,
                          onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
             // An older version stored this style without the newer fields. A copy that has them fills the gaps,
@@ -1143,11 +1186,11 @@ public final class FlowDatabase: @unchecked Sendable {
                 """
                 UPDATE tone_profiles SET summary = COALESCE(summary, ?), freedom = COALESCE(freedom, ?),
                     example_before = COALESCE(example_before, ?), example_after = COALESCE(example_after, ?),
-                    position = COALESCE(position, ?), is_hidden = COALESCE(is_hidden, ?), for_selections = COALESCE(for_selections, ?)
+                    for_selections = COALESCE(for_selections, ?)
                 WHERE id = ? AND (updated_at = ? OR freedom IS NULL)
                 """,
-                params: [tone.summary, tone.freedom?.rawValue, tone.exampleBefore, tone.exampleAfter, tone.position,
-                         tone.isHidden.map { $0 ? 1 : 0 }, tone.isForSelections.map { $0 ? 1 : 0 }, tone.id,
+                params: [tone.summary, tone.freedom?.rawValue, tone.exampleBefore, tone.exampleAfter,
+                         tone.isForSelections.map { $0 ? 1 : 0 }, tone.id,
                          tone.updatedAt.timeIntervalSince1970]
             )
         }
@@ -1182,6 +1225,7 @@ public final class FlowDatabase: @unchecked Sendable {
             for place in onPhone ? [StylePlace.keyboard, .notes] : [.mac] {
                 try saveSetting(combined(defaultStyleID(for: place), everywhere), as: place.rawValue)
             }
+            if !onPhone { try saveSetting(combined(ToneProfile.automaticID, everywhere), as: Self.shippedAppsStyle) }
         }
         // App defaults belong to the Mac. They sync, so a phone never rewrites them.
         if !onPhone {
@@ -1189,12 +1233,19 @@ public final class FlowDatabase: @unchecked Sendable {
             let own = Dictionary(uniqueKeysWithValues: profiles.filter { $0.key.hasPrefix(prefix + "app.") }
                 .map { (String($0.key.dropFirst((prefix + "app.").count)), $0.value.strength) })
             for var mapping in mappings {
-                // Nobody chose a shipped entry, so its app gets Automatic with the strength, tuned as before.
-                let tone = mapping.isShipped ? ToneProfile.automaticID : mapping.toneID
-                let style = try combined(tone, own[mapping.bundleID.lowercased()] ?? everywhere)
-                guard style != tone else { continue }
-                mapping.toneID = style
-                mapping.updatedAt = Date()
+                let strength = own[mapping.bundleID.lowercased()]
+                if mapping.isShipped {
+                    // Nobody chose this entry. Only a strength of its own makes it a choice, tuned to the app as before.
+                    guard let strength, strength != everywhere else { continue }
+                    mapping.toneID = try combined(ToneProfile.automaticID, strength)
+                    mapping.updatedAt = Date()
+                } else {
+                    let style = try combined(mapping.toneID, strength ?? everywhere)
+                    guard style != mapping.toneID else { continue }
+                    mapping.toneID = style
+                    // Newer than the other device's copy, and still a choice from before styles.
+                    mapping.updatedAt += 0.001
+                }
                 try upsertAppToneMapping(mapping)
             }
             // An app with a strength of its own but no tone.

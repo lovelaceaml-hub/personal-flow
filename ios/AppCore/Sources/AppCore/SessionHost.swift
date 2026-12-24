@@ -247,8 +247,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     func dismissMessage() { messages.dismiss() }
 
     func retryFromBar(id: String) async {
-        guard let reason = await retryRecording(id: id) else { return }
-        messages.retried(id, stillFailing: reason)
+        switch await retryRecording(id: id) {
+        case .done(let notice): if let notice { messages.showNotice(notice, recordingID: id) }
+        case .failed(let reason): messages.retried(id, stillFailing: reason)
+        }
     }
 
     // MARK: - Quick Note recording
@@ -391,7 +393,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             var tryAgain = true
             switch result {
             case .success(let done):
-                if let notice = done.styleNotice { messages.showNotice(notice, recordingID: requestID) }
+                if let notice = coordinator.notice(for: done) { messages.showNotice(notice, recordingID: requestID) }
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
                 messages.showProblem(error.localizedDescription, recordingID: requestID)
@@ -475,18 +477,17 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         if error == nil { reloadAll() }
     }
 
-    /// Returns the reason when the recording still could not be transcribed.
-    public func retryRecording(id: String) async -> String? {
+    public func retryRecording(id: String) async -> RetryResult {
         let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id) }
         reloadHistory()
         switch result {
-        case .success:
+        case .success(let done):
             messages.retried(id, stillFailing: nil)
-            return nil
+            return .done(notice: coordinator.notice(for: done))
         case .failure(is CancellationError):
-            return "Personal Flow closed before this finished. The recording is saved. Try again."
+            return .failed("Personal Flow closed before this finished. The recording is saved. Try again.")
         case .failure(let error):
-            return error.localizedDescription
+            return .failed(error.localizedDescription)
         }
     }
 
@@ -496,7 +497,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         defer { retryingOffline = false }
         let failed = coordinator.automaticRetryItems()
         for item in failed {
-            _ = await finishInBackground(item.id) { [coordinator] in try await coordinator.retryFailedItem(id: item.id) }
+            let result = await finishInBackground(item.id) { [coordinator] in try await coordinator.retryFailedItem(id: item.id) }
+            // Only that a style was not used. News that is told once waits for a dictation the person is looking at.
+            if case .success(let done) = result, let notice = done.styleNotice { messages.showNotice(notice, recordingID: item.id) }
         }
         if !failed.isEmpty { reloadHistory() }
     }

@@ -32,7 +32,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let meetingArchive: MeetingArchive
     private let meetingCapture: MeetingCaptureService
     /// A style for this dictation, or for the next one when it is picked in the menu.
-    private var pickedStyleID: String?
+    private var pick = StylePick()
 
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
@@ -141,7 +141,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.rewriteFromPill(style)
         }
         pill.onPickStyle = { [weak self] id in
-            self?.pickedStyleID = id
+            self?.pick = StylePick(id: id, isForThisRecording: true)
             self?.refreshCaptureStyle()
         }
         pill.onMakeDefault = { [weak self] in
@@ -150,7 +150,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         pill.onUseSuited = { [weak self] in
             guard let self, let kind = self.captureStyle.tuning else { return }
-            self.pickedStyleID = nil
+            self.pick = StylePick()
             self.useStyle(kind, inApp: self.captureContext.bundleID, named: self.captureContext.appName)
             self.refreshCaptureStyle()
         }
@@ -286,7 +286,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             _ = try? coordinator.saveForRetry(
                 requestID: Self.key(id), audioURL: recordingURL(id), source: .macDictation,
                 code: "interrupted", message: "Personal Flow closed before this was transcribed.", context: captureContext,
-                styleID: pickedStyleID
+                styleID: pick.id
             )
         case .transcribing(let id):
             coordinator.interrupt(requestID: Self.key(id))
@@ -475,6 +475,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 pill.hide()
                 captureSaveToNotes = false
             }
+            pick.recordingEnded()
             closeLiveStream(requestID)
             recorder.discard(requestID: requestID)
             // Once a dictation has a History row, that row owns the audio.
@@ -647,7 +648,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             let kept = try coordinator.cancelKeepingRecording(
                 requestID: Self.key(requestID), audioURL: recordingURL(requestID),
-                source: captureSaveToNotes ? .macNote : .macDictation, context: captureContext, styleID: pickedStyleID
+                source: captureSaveToNotes ? .macNote : .macDictation, context: captureContext, styleID: pick.id
             )
             if !kept {
                 try? FileManager.default.removeItem(at: recordingURL(requestID))
@@ -662,7 +663,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         inFlight?.cancel()
         inFlight = nil
         captureSaveToNotes = false
-        pickedStyleID = nil
+        pick = StylePick()
         pill.hide()
         if let notice { pill.showToast(notice, isError: failed, duration: 3) }
         hubModel.reloadHistory()
@@ -675,14 +676,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let item = try coordinator.saveForRetry(
                 requestID: Self.key(requestID), audioURL: recordingURL(requestID), source: .macDictation,
                 code: ErrorCode.audioCorrupt.rawValue, message: error.localizedDescription, context: captureContext,
-                styleID: pickedStyleID
+                styleID: pick.id
             )
             recordedDurationMS = item?.durationMS ?? 0
             kept = item != nil
+            // Its row has the style now, for Retry.
+            if kept { pick = StylePick() }
         } catch {
             // The file is still in the recordings folder, and the next launch adds it to History.
             FlowLog.failure("audio.partial_not_saved", code: .audioCorrupt, requestID: requestID)
         }
+        pick.recordingEnded()
         if kept { hubModel.reloadHistory() }
         let message = kept ? AudioRecorder.RecorderError.incomplete : .emptyRecording
         return DictationError(code: .audioCorrupt, message: message.localizedDescription, requestID: requestID, retryable: kept)
@@ -698,8 +702,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let streamer = liveStream?.requestID == requestID ? liveStream?.streamer : nil
         liveStream = nil
         // Sending a failed recording again keeps the style it was made with.
-        let style = pickedStyleID ?? database.historyItem(id: Self.key(requestID))?.toneID
-        pickedStyleID = nil
+        let style = pick.id ?? database.historyItem(id: Self.key(requestID))?.toneID
+        pick = StylePick()
 
         // Long recordings take longer to send. Past this he gets the choice back instead of a
         // spinner, and the audio waits in History.
@@ -740,7 +744,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 FlowLog.measurement("dictation.answer_ms", requestID: requestID, value: Int((self.now() - self.submittedAt) * 1000))
                 self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
                 // An answer that came after its dictation was cancelled was not used, so it has nothing to say.
-                if let notice = res.styleNotice, self.machine.lastDictation?.requestID == requestID { self.pill.addNotice(notice) }
+                if self.machine.lastDictation?.requestID == requestID, let notice = self.coordinator.notice(for: res) { self.pill.addNotice(notice) }
                 self.hubModel.reloadHistory()
             } catch is CancellationError {
                 guard !Task.isCancelled else { return }
@@ -1126,7 +1130,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func refreshCaptureStyle() {
-        captureStyle = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: pickedStyleID) ?? captureStyle
+        captureStyle = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: pick.id) ?? captureStyle
         let suited = captureStyle.tuning.flatMap { kind in database.listTones().first { $0.id == kind } }
         pill.setStyles(database.pickerStyles(current: captureStyle.id), selected: captureStyle.id,
                        tuned: suited.map { .init(app: captureContext.appName, style: $0.name) },
@@ -1362,7 +1366,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The default style, one for the next dictation, and one for the app in front.
     private func styleMenuItem() -> NSMenuItem {
         let defaultID = database.defaultStyleID(for: .mac)
-        let next = pickedStyleID
+        let next = pick.id
         let app = NSWorkspace.shared.frontmostApplication
         let mapping = database.listAppToneMappings().first { $0.bundleID.caseInsensitiveCompare(app?.bundleIdentifier ?? "") == .orderedSame }
 
@@ -1401,7 +1405,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 changed.toneID = id
                 return .app(changed)
             }
-            let current = mapping.map { $0.isShipped ? ToneProfile.automaticID : $0.toneID }
+            let current = mapping.map(database.styleID(of:))
             let inApp = submenu(current, none: ("Use the Default", .appDefault(own)), choice: choice)
             // Automatic does not do what the suited style does, so say that it is tuned and offer the style.
             if let kind = database.resolveTone(forBundleID: bundleID, overrideToneID: nil)?.tuning,
@@ -1434,7 +1438,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             switch choice {
             case .standard(let id): try database.setDefaultStyle(id, for: .mac)
-            case .next(let id): pickedStyleID = id
+            case .next(let id): pick = StylePick(id: id)
             case .app(var mapping), .appDefault(var mapping):
                 mapping.updatedAt = Date()
                 if case .appDefault = choice { mapping.deletedAt = Date() } else { mapping.deletedAt = nil }

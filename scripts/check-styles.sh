@@ -8,6 +8,13 @@
 # The report file holds the made-up sentences and what came back.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="${PF_APP:-/Applications/Personal Flow.app}/Contents/MacOS/Personal Flow"
+BUNDLE="${PF_APP:-/Applications/Personal Flow.app}"
+APP="$BUNDLE/Contents/MacOS/Personal Flow"
 REPORT="${1:?Usage: $0 REPORT.json}"
+# An older app does not know this check and would open as a second Personal Flow.
+if ! plutil -extract PFStyleCheck raw "$BUNDLE/Contents/Info.plist" >/dev/null 2>&1; then
+  VERSION="$(plutil -extract CFBundleShortVersionString raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" || VERSION="that is missing"
+  echo "The installed Personal Flow $VERSION does not have the style check. Install a version that does, then run this again." >&2
+  exit 1
+fi
 "$APP" --check-styles "$ROOT/scripts/style-cases.json" "$REPORT"

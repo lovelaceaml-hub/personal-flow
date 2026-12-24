@@ -39,6 +39,12 @@ if CommandLine.arguments.contains("--pf-import-quick-text") {
     }
 }
 
+// A check this version does not have must not open the real app a second time.
+if let name = CommandLine.arguments.dropFirst().first, name.hasPrefix("--check-"), AppCheck(rawValue: name) == nil {
+    print("This version of Personal Flow has no \(name).")
+    exit(EXIT_FAILURE)
+}
+
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "") {
