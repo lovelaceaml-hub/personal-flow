@@ -1,6 +1,6 @@
 # Personal Flow handoff
 
-What is installed, what still needs a person, and which providers need watching. Release evidence for earlier builds is in Git history and the linked pull requests.
+What is installed, how a dictation is kept safe, and what to watch at the providers.
 
 ## Installed
 
@@ -12,13 +12,13 @@ Checked December 24, 2026 against the installed app and the signing receipt. Upd
 | Mac | 2.14 build 29 | `/Applications/Personal Flow.app`. Installed from `25e990a`. Three styles rewrite in it: Professional, Email and AI prompt (W-11). It also has the fixes for Retry and restore (D-18, G-41). The newest four versions it replaced are in `~/.personal-flow/previous-apps`. |
 | Family iPhone | Its own build and renewal job | Lives on the `codex/family-signing-refresh` branch. Its library is local and never joins the owner's vault. |
 
-`~/.personal-flow/iphone-signing-status.json` holds the current profile expiry. If a renewal fails, run `bash scripts/resign-iphone.sh --force` with the phone unlocked. For a lost device, key or database, see [Recovery](RECOVERY.md).
+`~/.personal-flow/iphone-signing-status.json` holds the current profile expiry. If a renewal fails, or a device, key or database is lost, see [Recovery](RECOVERY.md).
 
 ## How a dictation stays safe
 
 - Recording starts before any lookup, and the audio is on disk before anything is sent.
 - A failed, interrupted or timed-out dictation stays in Records with **Retry**. Hiding the keyboard or taking a call saves the speech there too.
-- On the Mac, text is pasted into the app in front. If that is a different app from where the dictation began and more than 5 seconds have passed since you spoke, or a password field is active, it goes to the clipboard.
+- On the Mac, text is pasted into the app in front. If that is a different app from where the dictation began and more than 5 seconds have passed since the recording ended, or a password field is active, it goes to the clipboard.
 - On the keyboard, any host callback showing the same text around the cursor confirms an edit. Replacing text needs the exact live suffix.
 - A delivered history record means Personal Flow sent the paste. It does not prove that the receiving app accepted it.
 
