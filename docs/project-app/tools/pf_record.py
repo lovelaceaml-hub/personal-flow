@@ -315,7 +315,7 @@ def governance_page(repo: Path, ref: str) -> tuple[list[dict], list[dict], str |
         jobs.append({"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48], "name": re.split(r",\s*[\"`]", cells[0])[0], "what": name,
                      "where": where, "when": when, "lastGood": last, "next": nxt, "state": state,
                      "on": state.lower().startswith("on"), "ok": not re.search(r"error|fail", state, re.I),
-                     "source": "docs/intelligence/GOVERNANCE.md"})
+                     "source": "docs/intelligence/GOVERNANCE.md", **({"desk": True} if "project-app/RUNS.md" in state else {})})
     heading = next((line for line in text.splitlines() if line.startswith("## Measurements")), "")
     day = (dates_in(heading) or [None])[0]
     measures = []
@@ -506,7 +506,9 @@ def studio(repo: Path, ref: str) -> dict:
 # --------------------------------------------------------------------------------------------- pictures
 def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
     """Say again which pictures show what is installed. A picture names the commit it was made from and the source it
-    shows. It is live only while that source is the same in the installed commit. Without both it is never live."""
+    shows. It is live only while that source is the same in the installed commit. Without both it is never live.
+    One made from code that is already part of the installed version, and changed since, is "past": it is no test build.
+    One of a screen that was replaced says so in `gone`, by hand, and is "old" whatever its code says."""
     commits = product.get("liveCommits") or {}
     versions = {"mac": "Mac", "iphone": "Owner iPhone", "keyboard": "Owner iPhone", "widgets": "Owner iPhone"}
     installed = {d["device"]: d["version"] for d in product.get("installed", [])}
@@ -514,12 +516,18 @@ def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
     for item in previews.get("items", []):
         item = dict(item)
         live = commits.get("mac" if item.get("app") == "mac" else "iphone")
-        if item.get("commit") and item.get("files"):
+        if item.get("gone"):
+            item.update(state="old", build=item["gone"])
+        elif item.get("commit") and item.get("files"):
             alike = bool(live) and subprocess.run(["git", "-C", str(repo), "diff", "--quiet", item["commit"], live, "--", *item["files"]],
                                                   capture_output=True).returncode == 0
-            item["state"] = "live" if alike else "preview"
+            earlier = bool(live) and subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", item["commit"], live],
+                                                    capture_output=True).returncode == 0
+            item["state"] = "live" if alike else "past" if earlier else "preview"
             if alike:
                 item["build"] = f"same code as {installed.get(versions.get(item.get('app')), 'the installed app')}"
+            elif earlier:
+                item["build"] = f"made at {item['commit'][:7]}. {installed.get(versions.get(item.get('app')), 'What is installed')} is newer and may look a little different"
             else:
                 item["build"] = f"made at {item['commit'][:7]}, not the same code as what is installed"
         elif item.get("state") == "live":
@@ -807,7 +815,9 @@ def main(argv=None) -> int:
             # jobs a run added itself (the app's own schedules) are kept beside the project's list
             before = load(str(Path(args.previous) / "jobs.json")) if args.previous else None
             own = [j for j in (before or {}).get("jobs", []) if j.get("keep")]
-            write(out, "jobs.json", {"through": day or reg["through"], "built": stamp(), "from": where, "jobs": jobs + own})
+            # the project's one row for those schedules would show them a second time. It stays when the app has no rows of its own
+            listed = [{k: v for k, v in j.items() if k != "desk"} for j in jobs if not (own and j.get("desk"))]
+            write(out, "jobs.json", {"through": day or reg["through"], "built": stamp(), "from": where, "jobs": listed + own})
             write(out, "measures.json", {"through": day or reg["through"], "built": stamp(), "from": where, "rows": measures})
         previews = load(str(Path(args.previous) / "previews.json")) if args.previous else None
         if previews:
