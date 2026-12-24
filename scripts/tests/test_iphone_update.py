@@ -55,7 +55,7 @@ def make_app(app, build, expiry):
             (bundle / name).write_bytes(plistlib.dumps(value))
 
 
-def run(*args, target="25", receipt="24", phone=None, hours=96, new_hours=120,
+def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
         built=None, build="", install="", away=False, readback=True,
         branch="main", edit=None, locked=False, busy=False):
     """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty."""
@@ -156,7 +156,19 @@ class RenewalTests(InstallerTests):
                          (result.commit, False))
 
     def test_nothing_happens_before_the_window(self):
-        self.check(dict(ok=True, installed=False, built=False, build="24"), hours=96, notice="")
+        self.check(dict(ok=True, installed=False, built=False, build="24"), hours=130, notice="")
+
+    def test_a_renewal_happens_every_other_day(self):
+        # Installed at a check, so the later checks see 158, 144, 134 and then 120 hours.
+        for hours in (158, 144, 134):
+            self.check(dict(ok=True, installed=False, built=False), hours=hours, notice="")
+        self.check(dict(ok=True, installed=True, built=True), hours=120, notice="")
+
+    def test_an_early_failure_is_quiet_because_more_tries_follow(self):
+        self.check(dict(self.stopped, built=True), hours=120, build="exit 1", notice="")
+        self.check(dict(self.stopped, built=True), hours=120, new_hours=120, notice="")
+        self.check(dict(ok=True, installed=False), hours=120, away=True, notice="")
+        self.check(dict(self.stopped, built=False), hours=120, branch="feature", notice="on feature")
 
     def test_expired_profile_rebuilds(self):
         self.check(dict(self.stopped, built=True, build="24"), hours=-1, build="exit 1", notice="has expired")
@@ -221,7 +233,7 @@ class RenewalTests(InstallerTests):
     def test_busy_lock_is_reported_in_the_window(self):
         idle = dict(installed=False, built=False)
         self.check(dict(idle, ok=True), locked=True, notice="still running")
-        self.check(dict(idle, ok=True), locked=True, hours=96, notice="")
+        self.check(dict(idle, ok=True), locked=True, hours=120, notice="")
         self.check(dict(idle, ok=False), "--force", locked=True, notice="")
 
     def test_another_build_on_this_mac_goes_first(self):
@@ -255,7 +267,7 @@ class ProfileRefreshTests(unittest.TestCase):
             tool.write_text('#!/bin/bash\ncat "${@: -1}"\n')
             tool.chmod(0o700)
             result = subprocess.run(
-                [sys.executable, "-B", str(SCRIPTS / "refresh_profiles.py"), "TESTTEAM01", "com.example.flow",
+                [sys.executable, "-B", str(SCRIPTS / "refresh_profiles.py"), "126", "TESTTEAM01", "com.example.flow",
                  "/bin/bash", "-c", f'cd "$0"; ls > "$HOME/seen"; {body}', str(cache)],
                 env=dict(os.environ, HOME=str(home), PATH=f"{bin_dir}:/usr/bin:/bin"))
             leftovers = list(cache.parent.glob(".pf-profiles-*"))

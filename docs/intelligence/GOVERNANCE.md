@@ -35,8 +35,8 @@ Las Vegas time. "Last good" is what was seen on December 23, 2026, unless the ro
 
 | Job | Where | When | Last good | Next | State |
 | --- | --- | --- | --- | --- | --- |
-| iPhone renewal, `com.anthony.personal-flow-signer` | Mac | 10:15 AM and 8:15 PM | Dec 24, 10:15 AM. It had nothing to renew | Twice a day. First real renewal Dec 27, about 10:15 AM | On. 4 errors in the last 20 runs (G-12) |
-| Family iPhone renewal, `app.personalflow.family.renew` | Mac | 10:25 AM and 8:25 PM | Dec 21, 8:25 PM, the last time it renewed | First run inside the last 72 hours: Dec 25, 8:25 PM | On. Runs unmerged code and keeps no log (G-13) |
+| iPhone renewal, `com.anthony.personal-flow-signer` | Mac | 10:15 AM and 8:15 PM | Dec 24, 10:15 AM. It had nothing to renew | Twice a day. Renews about every other day. First in the new window: Dec 24, 8:15 PM | On. 4 errors in the last 20 runs (G-12) |
+| Family iPhone renewal, `app.personalflow.family.renew` | Mac | 10:25 AM and 8:25 PM | Dec 21, 8:25 PM, the last time it renewed | Twice a day. Renews about every other day. First in the new window: Dec 24, 8:25 PM | On. Runs unmerged code and keeps no log (G-13) |
 | Family relay, `app.personalflow.family.local` | Mac | Always | Running at 3:41 PM | Always | On. Probably not needed (G-14) |
 | Family speech relay | Cloudflare | On request | Not checked | On request | Not checked |
 | History cleanup, 30 days | Inside the apps | Daily while open | Not checked | Daily | On |
