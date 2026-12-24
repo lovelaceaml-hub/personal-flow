@@ -128,6 +128,7 @@ The keyboard only writes events, after the text is delivered and when it hides. 
 - Before version 3 the app makes a checked copy of the database in the same protected folder and deletes it after 30 days at the latest, because it holds dictated text. If the copy fails, version 3 waits.
 - Backfilled rows are never observed, so they serve only as a baseline for speed and failures.
 - Older builds see unknown tables and ignore them.
+- A failed write is tried again at the next flush, three times at most. Facts that look wrong are deleted and built again from the events.
 
 ### Keeping and syncing
 
@@ -183,7 +184,7 @@ How many dictations each side needs: 10 points from 80 percent clean about 200 (
 
 It adds its own tables, only on the device: changed numbers with their previous value and who set them, trials, findings, and suggestions with what they changed four weeks later. It also adds two events, `tunable.changed` and `trial.state`, and the trial and its side to each fact.
 
-**The analyst** looks once a day, when nothing is recording, for: a change in rates or speed, a change after a release, an app, provider or model that differs, work that is wasted (a second pass that never wins, a retry that never works), words that never match, too little observed, a provider deadline within 60 days, and whether earlier suggestions helped.
+**The analyst** looks once a day, when nothing is recording, for: a change in rates or speed, a change after a release, an app, provider or model that differs, work that is wasted (a second pass that never wins, a retry that never works), words that match nothing in 90 days (a suggestion to look, never a removal), too little observed, a provider deadline within 60 days, and whether earlier suggestions helped.
 
 **The strategist** picks at most three a week by dictations affected, expected change, certainty and effort. Deadlines within 30 days come first. What cannot reach its count in time is listed as not enough data yet. It never changes a setting.
 
@@ -198,8 +199,9 @@ It adds its own tables, only on the device: changed numbers with their previous 
 | Second OpenAI pass | From 1.5 s of audio, for at most 12 s | 1.5 to 20 s, 6 to 20 s |
 | Words given as hints | 50 for cleanup, 30 for recognition | 10 to 80 |
 | Automatic retry | 3 tries, first wait 60 s | 1 to 5, 30 to 300 s |
+| Second look at a pasted text, for Learn | After 7 s | 5 to 15 s |
 
-Only as a suggestion: provider order, provider, model, cleanup strength and the style for an app. **Never tuned by the app:** the meaning checks, protected text, snippets, context limits, delivery checks, how long things are kept, and the keyboard's decoders.
+Only as a suggestion: provider order, provider, model, cleanup strength and the style for an app. A value outside its limits is read as the nearest limit, one that cannot be read as today's number. **Reset tuning** restores every number and ends a running trial. **Never tuned by the app:** the meaning checks, protected text, snippets, context limits, delivery checks, how long things are kept, and the keyboard's decoders.
 
 ### Trials
 
