@@ -111,7 +111,10 @@ struct WritingHubView: View {
         return Binding(
             get: {
                 let _ = changes
-                return stored().map { $0.isShipped ? ToneProfile.automaticID : $0.toneID } ?? ""
+                guard let mapping = stored() else { return "" }
+                if mapping.isShipped { return ToneProfile.automaticID }
+                // One that is only for selected text by now is not used while speaking.
+                return model.tones.contains { $0.id == mapping.toneID && $0.isForSpeaking } ? mapping.toneID : ""
             },
             set: { id in
                 if !id.isEmpty {
