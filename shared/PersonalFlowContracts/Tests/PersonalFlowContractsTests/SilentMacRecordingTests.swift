@@ -24,18 +24,19 @@ struct SilentMacRecordingTests {
     private static func quiet(seconds: Double) -> [Int16] { Array(repeating: 0, count: Int(seconds * 16_000)) }
 
     enum Sound: String, CaseIterable, Sendable {
-        /// Nothing at all, and the hiss of a microphone in a quiet room.
+        /// Nothing at all, and a quiet room with a key click, as loud as the loudest measured silence.
         case nothing, roomNoise
-        /// Six tenths of a second of soft voice in two seconds, and half a second of a normal one.
+        /// A few soft words in eight seconds, softer than the quietest measured voice, and half a second of a normal one.
         case softSentence, shortWord
 
         var samples: [Int16] {
             switch self {
             case .nothing: SilentMacRecordingTests.quiet(seconds: 2)
-            case .roomNoise: (0..<32_000).map { Int16(($0 * 7_919) % 201 - 100) }
+            case .roomNoise:
+                (0..<32_000).map { Int16(($0 * 7_919) % 201 - 100) } + SilentMacRecordingTests.tone(seconds: 0.02, amplitude: 0.024)
             case .softSentence:
-                SilentMacRecordingTests.quiet(seconds: 0.7) + SilentMacRecordingTests.tone(seconds: 0.6, amplitude: 0.02)
-                    + SilentMacRecordingTests.quiet(seconds: 0.7)
+                SilentMacRecordingTests.quiet(seconds: 3.7) + SilentMacRecordingTests.tone(seconds: 0.6, amplitude: 0.035)
+                    + SilentMacRecordingTests.quiet(seconds: 3.7)
             case .shortWord: SilentMacRecordingTests.tone(seconds: 0.5, amplitude: 0.2)
             }
         }
