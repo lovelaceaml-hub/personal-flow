@@ -53,6 +53,7 @@ final class MouseButtonTap: @unchecked Sendable {
         }
         lock.withLock { self.port = port }
         let thread = Thread { [self] in
+            defer { Unmanaged<MouseButtonTap>.fromOpaque(context.toOpaque()).release() }
             guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else { return }
             CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
             let current = lock.withLock { () -> Bool in
@@ -63,7 +64,6 @@ final class MouseButtonTap: @unchecked Sendable {
             if current { CFRunLoopRun() }
             CGEvent.tapEnable(tap: port, enable: false)
             CFMachPortInvalidate(port)
-            Unmanaged<MouseButtonTap>.fromOpaque(context.toOpaque()).release()
         }
         thread.name = "Mouse button"
         thread.qualityOfService = .userInteractive

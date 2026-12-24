@@ -61,7 +61,7 @@ Choose other keys under **Settings → Dictation → Keys**. A mouse button or s
 | Finish and paste | Click again |
 | Talk only while you hold it | Hold it, and release to paste |
 | Cancel | `Esc`, or a double click. A double click does nothing else yet |
-| Make an ordinary middle click | Hold **Option** and click |
+| Make an ordinary middle click | Hold the left **Option** key and click |
 
 While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS uses, and what another app holds for itself alone, is refused with the reason. Shortcuts in the menus of other apps are not checked: this one then wins.
 
