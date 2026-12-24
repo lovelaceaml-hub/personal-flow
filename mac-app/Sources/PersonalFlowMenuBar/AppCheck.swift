@@ -13,18 +13,18 @@ enum AppCheck: String {
     case styles = "--check-styles"
 
     enum Failure: String, Error {
-        case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish, styles
-        case keys = "reading the saved keys without a password prompt"
+        case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish
     }
 
     func run() async throws {
+        if self == .styles { return try await checkStyles() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         switch self {
         case .hub: try await checkHub(db)
         case .dictation: try await checkDictation(db)
-        case .styles: try await checkStyles(db)
+        case .styles: break
         }
     }
 
@@ -186,26 +186,20 @@ enum AppCheck: String {
         if config.hasPolishKey && result.item.polishModel == nil { throw Failure.polish }
     }
 
-    // Only this explicit mode sends made-up sentences to the user's writing service.
-    private func checkStyles(_ db: FlowDatabase) async throws {
-        let paths = CommandLine.arguments.dropFirst(2)
-        guard paths.count == 2, let cases = paths.first, let report = paths.last else { throw Failure.styles }
-        let check = try JSONDecoder().decode(StyleCheck.self, from: Data(contentsOf: URL(fileURLWithPath: cases)))
-        // One read. If macOS would ask for a password it fails here instead, and nothing tries again.
-        SecKeychainSetUserInteractionAllowed(false)
-        defer { SecKeychainSetUserInteractionAllowed(true) }
-        guard var config = try? KeychainVault().loadConfigOrThrow() else { throw Failure.keys }
-        config.githubToken = ""
-        config.gistID = ""
-        config.gistAESKeyBase64 = ""
-        guard config.hasPolishKey, !config.hasSyncConfig else { throw Failure.configuration }
-        let results = try await check.run(database: db, config: config)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(results).write(to: URL(fileURLWithPath: report))
-        let summary = StyleCheck.summary(results)
-        summary.lines.forEach { print($0) }
-        guard summary.passed else { throw Failure.styles }
+    // Only this explicit mode sends made-up sentences to the user's writing service. It makes its own database.
+    private nonisolated func checkStyles() async throws {
+        let paths = CommandLine.arguments.dropFirst(2).map { URL(fileURLWithPath: $0) }
+        guard paths.count == 2 else { throw StyleCheck.Failure.arguments }
+        try await StyleCheck.run(cases: paths[0], report: paths[1], config: {
+            // One read. If macOS would ask for a password it fails here instead, and nothing tries again.
+            SecKeychainSetUserInteractionAllowed(false)
+            defer { SecKeychainSetUserInteractionAllowed(true) }
+            guard var config = try? KeychainVault().loadConfigOrThrow() else { throw StyleCheck.Failure.keys }
+            config.githubToken = ""
+            config.gistID = ""
+            config.gistAESKeyBase64 = ""
+            return config
+        })
     }
 
     private func syntheticAudio(_ wav: URL) throws -> Data {

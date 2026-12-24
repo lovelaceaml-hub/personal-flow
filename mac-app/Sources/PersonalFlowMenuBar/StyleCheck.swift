@@ -5,6 +5,30 @@ import PersonalFlowContracts
 /// Runs made-up dictations through every style with the real writing service, and counts what came back.
 /// Uses a throwaway database. `scripts/check-styles.sh` starts it.
 struct StyleCheck: Decodable {
+    /// Where the check stopped. Fixed text, so nothing a service answered is ever printed.
+    enum Failure: Error, Equatable {
+        case arguments, cases, reportExists, database, keys, configuration, report, notPassed
+        case missing(style: String)
+        case heldBack(style: String)
+        case instruction(style: String)
+
+        var line: String {
+            switch self {
+            case .arguments: "the start: it needs a file with cases and a place for the report. Nothing was sent."
+            case .cases: "reading the file with cases. Nothing was sent."
+            case .reportExists: "the report: that file is already there, and it may hold results. Choose another name. Nothing was sent."
+            case .database: "making its own empty database. Nothing was sent."
+            case .missing(let style): "the style \(style): this version does not have it. Nothing was sent."
+            case .heldBack(let style): "the style \(style): it may not rewrite here. Nothing was sent."
+            case .instruction(let style): "the style \(style): it does not carry the instruction it ships with. Nothing was sent."
+            case .keys: "reading the saved keys without a password prompt. Nothing was sent."
+            case .configuration: "the saved keys: none is for the writing service. Nothing was sent."
+            case .report: "writing the report file."
+            case .notPassed: "the result: not every style passed or was measured. The lines above and the report say which."
+            }
+        }
+    }
+
     struct Case: Decodable {
         let kind, say: String
         /// Each entry must be in the result. Bars separate wordings that are equally good.
@@ -93,6 +117,8 @@ struct StyleCheck: Decodable {
         let stoppedEarly: Bool
         let outcomes: [Outcome]
         var pairs: [PairOutcome] = []
+        /// False in a report that was still being written when the check ended.
+        var isFinished = true
     }
 
     /// Counts what is sent, also when a failed request goes to a second service, and refuses the rest.
@@ -162,14 +188,59 @@ struct StyleCheck: Decodable {
     var planned: Int { styles.count * cases.count }
     var plannedRequests: Int { planned * 2 + pairs.count }
 
+    /// The whole check, from the file with cases to the report. `config` reads the keys, once everything else is right.
+    static func run(
+        cases: URL, report: URL, limit: Limit = Limit(), config: () throws -> CloudConfig, show: (String) -> Void = { print($0) }
+    ) async throws {
+        guard let data = try? Data(contentsOf: cases), let check = try? JSONDecoder().decode(StyleCheck.self, from: data),
+              check.planned > 0 else { throw Failure.cases }
+        guard !FileManager.default.fileExists(atPath: report.path) else { throw Failure.reportExists }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        func save(_ results: Report) throws {
+            do { try encoder.encode(results).write(to: report, options: .atomic) } catch { throw Failure.report }
+        }
+        let results = try await check.run(config: {
+            let config = try config()
+            guard config.hasPolishKey, !config.hasSyncConfig else { throw Failure.configuration }
+            // Before the first request, so nothing is paid for that cannot be kept.
+            try save(Report(planned: check.planned, requests: 0, costAtMostUSD: 0, stoppedEarly: false, outcomes: [], isFinished: false))
+            return config
+        }, limit: limit) { try? save($0) } // The last one below says if it failed.
+        let summary = summary(results)
+        summary.lines.forEach(show)
+        try save(results)
+        guard summary.passed else { throw Failure.notPassed }
+    }
+
     /// Tries every style, also those that are not released: this is what decides whether they can be.
-    func run(database: FlowDatabase, config: CloudConfig, limit: Limit = Limit()) async throws -> Report {
-        try await ToneProfile.$released.withValue(ToneProfile.rewriting) {
-            try await measure(database: database, config: config, limit: limit)
+    /// Its database is made here, because one made before the styles are let through does not have them.
+    /// `progress` gets everything measured so far after each result.
+    func run(config: () throws -> CloudConfig, limit: Limit = Limit(), progress: (Report) -> Void = { _ in }) async throws -> Report {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        return try await ToneProfile.$released.withValue(ToneProfile.rewriting) {
+            guard let database = try? FlowDatabase(rootDirectory: root) else { throw Failure.database }
+            try verifyStyles(in: database)
+            return try await measure(database: database, config: config(), limit: limit, progress: progress)
         }
     }
 
-    private func measure(database: FlowDatabase, config: CloudConfig, limit: Limit) async throws -> Report {
+    /// Every style in the file is there, may rewrite, and is the one that ships. Otherwise the numbers would be about something else.
+    func verifyStyles(in database: FlowDatabase) throws {
+        let known = database.listTones()
+        for id in styles {
+            guard known.contains(where: { $0.id == id }), let shipped = ToneProfile.original(id: id),
+                  // The same way a dictation finds it. Another style would come back for one that cannot be used.
+                  let style = database.resolveTone(forBundleID: nil, overrideToneID: id), style.id == id else { throw Failure.missing(style: id) }
+            guard [.reword, .reshape].contains(style.allowedFreedom), ToneProfile.rewriting.contains(id) else { throw Failure.heldBack(style: id) }
+            guard style.instructions == shipped.instructions, style.name == shipped.name else { throw Failure.instruction(style: id) }
+        }
+    }
+
+    private func measure(
+        database: FlowDatabase, config: CloudConfig, limit: Limit, progress: (Report) -> Void
+    ) async throws -> Report {
         let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: config), transport: limit)
         func ask(_ said: String, _ wrote: String) async -> Opinion? {
             guard !limit.isSpent else { return nil }
@@ -178,14 +249,29 @@ struct StyleCheck: Decodable {
             return Opinion(saysChanged: changed, waitMS: Self.milliseconds(since: start))
         }
         var outcomes: [Outcome] = []
+        var judged: [PairOutcome] = []
+        func soFar(isFinished: Bool = false) -> Report {
+            Report(planned: planned, requests: limit.sent, costAtMostUSD: (limit.spent * 1_000).rounded(.up) / 1_000,
+                   stoppedEarly: limit.isSpent, outcomes: outcomes, pairs: judged, isFinished: isFinished)
+        }
         // One at a time, so each wait is what a single dictation would see. By case, so that stopping early
         // leaves every style with about the same number of results.
         for sample in cases {
             for style in styles where !limit.isSpent {
                 let item = HistoryItem(source: .macDictation, state: .delivered, rawText: sample.say, deliveredText: sample.say)
-                try database.upsertHistory(item)
                 let start = ContinuousClock.now
-                let result = try await coordinator.restyle(itemID: item.id, styleID: style)
+                let result: DictationPipelineResult
+                do {
+                    try database.upsertHistory(item)
+                    result = try await coordinator.restyle(itemID: item.id, styleID: style)
+                } catch {
+                    if limit.isSpent { break }
+                    // One that failed says nothing about the others, and what was measured is paid for.
+                    outcomes.append(Outcome(style: style, kind: sample.kind, said: sample.say, wrote: sample.say, verdict: .providerError,
+                                            reason: "failed", faults: [], waitMS: Self.milliseconds(since: start), model: nil))
+                    progress(soFar())
+                    continue
+                }
                 let wait = Self.milliseconds(since: start)
                 if limit.isSpent { break }
                 // Without an answer from a service there is nothing to judge.
@@ -202,14 +288,21 @@ struct StyleCheck: Decodable {
                     style: style, kind: sample.kind, said: sample.say, wrote: wrote, verdict: verdict,
                     reason: result.refusal?.rawValue ?? (result.polished ? nil : "not sent"), faults: faults,
                     waitMS: wait, model: isWritten ? result.item.polishModel : nil,
-                    opinion: isWritten ? await ask(sample.say, wrote) : nil
+                    opinion: nil
                 ))
+                // The rewrite is kept before its second opinion is asked for.
+                progress(soFar())
+                if isWritten {
+                    outcomes[outcomes.count - 1].opinion = await ask(sample.say, wrote)
+                    progress(soFar())
+                }
             }
         }
-        var judged: [PairOutcome] = []
-        for pair in pairs where !limit.isSpent { judged.append(PairOutcome(pair: pair, opinion: await ask(pair.said, pair.wrote))) }
-        return Report(planned: planned, requests: limit.sent, costAtMostUSD: (limit.spent * 1_000).rounded(.up) / 1_000,
-                      stoppedEarly: limit.isSpent, outcomes: outcomes, pairs: judged)
+        for pair in pairs where !limit.isSpent {
+            judged.append(PairOutcome(pair: pair, opinion: await ask(pair.said, pair.wrote)))
+            progress(soFar())
+        }
+        return soFar(isFinished: true)
     }
 
     private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
