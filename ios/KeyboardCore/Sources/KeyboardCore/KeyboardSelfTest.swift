@@ -33,6 +33,10 @@ public enum KeyboardSelfTest {
                 "personalFlowTopThree": ranked, "personalFlowConfident": committed]
     }
 
+    /// What the last run measured, in milliseconds. Numbers to compare before and after a change, not
+    /// limits: the only timing rule is `warmSwipeUnder100ms`. A value of -1 was not measured.
+    public private(set) static var measuredMS: [String: Double] = [:]
+
     public static func run(in view: UIView) async -> [String: Bool] {
         var checks: [String: Bool] = [:]
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -794,6 +798,19 @@ public enum KeyboardSelfTest {
         input.testAction = .learnLocalWords(false)
         try? await Task.sleep(for: .milliseconds(160))
         await freshField()
+        // Ordinary words through the real key handlers, timed from the request to the last key in the field.
+        let typed = "the quick brown fox jumps over the lazy dog and then the dog sleeps in the warm sun all day long for a week "
+        let typingStart = ProcessInfo.processInfo.systemUptime
+        input.testAction = .typeExample(typed)
+        var typedKeysMS = -1.0
+        for _ in 0..<1_500 {
+            if target.field.text.lowercased() == typed {
+                typedKeysMS = 1000 * (ProcessInfo.processInfo.systemUptime - typingStart)
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        await freshField()
         let cycle = ["hello", "world", "good", "morning"]
         var timings: [Double] = []
         var contiguous = true
@@ -808,8 +825,12 @@ public enum KeyboardSelfTest {
             try? await Task.sleep(for: .milliseconds(30))
         }
         checks["hundredSwipes"] = contiguous
-        let p95 = timings.sorted()[94]
+        let ordered = timings.sorted()
+        let p95 = ordered[94]
         checks["warmSwipeUnder100ms"] = p95 < 100
+        func tenths(_ value: Double) -> Double { value < 0 ? value : (value * 10).rounded() / 10 }
+        measuredMS = ["swipeMedian": tenths(ordered[49]), "swipeP95": tenths(p95), "swipeSlowest": tenths(ordered[99]),
+                      "typedKeys": Double(typed.count), "typedKeysTotal": tenths(typedKeysMS)]
         let stable = target.field.text
         _ = replaySwipe("world", in: host.view, beforeLift: { target.documentID = nil })
         hostChanged()
