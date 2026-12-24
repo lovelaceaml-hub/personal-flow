@@ -116,6 +116,10 @@ extension ToneProfile {
         builtIn("fix-grammar", "Fix grammar", .light, "Fixes grammar, spelling and punctuation only.",
                 before: "Me and Rosa was at the shop.", after: "Rosa and I were at the shop.", selections: true,
                 "Fix only grammar, spelling, and punctuation while keeping the original wording and voice intact."),
+        builtIn("executive-tighten", "Executive tighten", .reword, "About 40% shorter, with every fact kept.",
+                before: "I wanted to mention that the hall is booked for March 9, and that Omar has kindly agreed to open it at 8.",
+                after: "The hall is booked for March 9. Omar will open it at 8.", selections: true,
+                "Tighten this text by ~40% so it is crisp, direct, and executive-ready while keeping every fact, date, name, and number."),
         builtIn("writing-organize", "Organize thoughts", .reshape, "Sorts your points into sections or bullets.",
                 before: "The hall is booked. We need chairs. The hall opens at 8.",
                 after: "Hall\n- Booked\n- Opens at 8\n\nStill needed\n- Chairs", selections: true,
@@ -142,6 +146,11 @@ extension ToneProfile {
                 after: "Goal: Compare the two budget sheets.\nContext: Not given.\nConstraints: Not given.\nOutput Format: Not given.",
                 selections: true,
                 "Structure the supplied idea as an AI prompt with Goal, Context, Constraints, and Output Format. Use only supplied details and identify missing information."),
+        builtIn("prompt-engineer", "Prompt engineer", .extend, "Builds a fuller AI prompt from a rough idea. May add words.",
+                before: "Compare the two budget sheets.",
+                after: "Goal: Compare the two budget sheets and list every difference.\nContext: Two versions of one budget.\nConstraints: Do not change either sheet.\nOutput Format: A short table.",
+                selections: true,
+                "Turn this rough spoken idea into a clear, structured, high-signal AI prompt with Goal, Context, Constraints, and Output Format sections."),
     ]
 
     /// Extra worked examples for the writing service: a question that is not answered and a command that

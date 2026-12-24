@@ -21,8 +21,8 @@ struct CleanupStyleTests {
             let db = try FlowDatabase(rootDirectory: root)
             #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Precise", "Professional", "Friendly", "Short",
                                                       "Email", "Text message", "Notes", "AI prompt", "Technical"])
-            #expect(db.listTones().filter { !$0.isForSpeaking }.map(\.name) == ["Fix grammar", "Organize thoughts", "Action bullets",
-                "Extract tasks", "Create a plan", "Clarify technical", "Structured prompt"])
+            #expect(db.listTones().filter { !$0.isForSpeaking }.map(\.name) == ["Fix grammar", "Executive tighten", "Organize thoughts", "Action bullets",
+                "Extract tasks", "Create a plan", "Clarify technical", "Structured prompt", "Prompt engineer"])
             for style in db.listTones() {
                 #expect(!(style.summary ?? "").isEmpty && style.summary!.count <= 70, "\(style.name)")
                 #expect(style.freedom != nil && !(style.exampleBefore ?? "").isEmpty && !(style.exampleAfter ?? "").isEmpty)
@@ -476,13 +476,16 @@ struct CleanupStyleTests {
             let db = try FlowDatabase(rootDirectory: root)
             let offered = db.rewriteStyles()
             for (id, instruction) in (TransformSpec.builtInDefaults + WritingTransformPreset.allCases.map(\.spec)).map({ ($0.id, $0.instruction) }) {
-                // These four are Professional, Short and Structured prompt under another name.
-                if ["writing-professional", "writing-concise", "executive-tighten", "prompt-engineer"].contains(id) { continue }
+                // These two are Professional and Short now.
+                if ["writing-professional", "writing-concise"].contains(id) { continue }
                 #expect(offered.first { $0.id == id }?.instructions == instruction, "\(id)")
                 #expect(db.resolveTone(forBundleID: nil, overrideToneID: id)?.id == "auto", "\(id) must not write a dictation")
             }
             #expect(!db.pickerStyles(current: "writing-plan").contains { !$0.isForSpeaking })
             for style in offered where style.mayAddWords { #expect(style.summary?.contains("May add words") == true) }
+            // One of those two that was edited stays, as its owner wrote it.
+            try db.upsertTransform(TransformSpec(id: "writing-concise", name: "Make concise", instruction: "Cut it to one line."))
+            #expect(style("writing-concise", in: try FlowDatabase(rootDirectory: root))?.instructions == "Cut it to one line.")
             // Removed in the last version: hidden here, and it can be shown again.
             try db.upsertTransform(TransformSpec(id: "fix-grammar", name: "Fix Grammar Only", instruction: TransformSpec.builtInDefaults[2].instruction,
                                                  isBuiltIn: true, deletedAt: Date()))
@@ -507,6 +510,16 @@ struct CleanupStyleTests {
             #expect(bench.db.historyItem(id: id)?.rawText == said)
             #expect(try await bench.coordinator.restyle(itemID: id, styleID: "exact").text == said)
         }
+    }
+
+    @Test("A menu in the keyboard shows six styles, the one in use, and the rest behind one tap")
+    func shortMenu() {
+        let styles = ToneProfile.builtInDefaults.filter(\.isForSpeaking)
+        let split = StyleMenuItems.split(styles, selected: "technical", first: 6)
+        #expect(split.shown.map(\.name) == ["Automatic", "Exact words", "Precise", "Professional", "Friendly", "Short", "Technical"])
+        #expect(split.more.map(\.name) == ["Email", "Text message", "Notes", "AI prompt"])
+        #expect(StyleMenuItems.split(styles, selected: "auto", first: .max).more.isEmpty)
+        #expect(StyleMenuItems.split(Array(styles.prefix(7)), selected: "auto", first: 6).shown.count == 7)
     }
 
     // MARK: Two devices

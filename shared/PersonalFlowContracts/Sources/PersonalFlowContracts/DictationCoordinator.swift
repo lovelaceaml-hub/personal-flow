@@ -12,14 +12,18 @@ public struct DictationPipelineResult: Sendable, Equatable {
     public let usedFallbackProvider: Bool
     /// One plain sentence when the style was refused and the spoken words were kept.
     public let styleNotice: String?
+    /// Why, for checks that must tell a refusal from a service that did not answer.
+    public let refusal: StyleRefusal?
 
-    public init(item: HistoryItem, text: String, rawText: String, polished: Bool, usedFallbackProvider: Bool, styleNotice: String? = nil) {
+    public init(item: HistoryItem, text: String, rawText: String, polished: Bool, usedFallbackProvider: Bool,
+                styleNotice: String? = nil, refusal: StyleRefusal? = nil) {
         self.item = item
         self.text = text
         self.rawText = rawText
         self.polished = polished
         self.usedFallbackProvider = usedFallbackProvider
         self.styleNotice = styleNotice
+        self.refusal = refusal
     }
 
     /// Words already in History.
@@ -398,7 +402,8 @@ public final class DictationCoordinator: Sendable {
             rawText: asrResult.text,
             polished: styled.polished,
             usedFallbackProvider: styled.usedFallbackProvider,
-            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? database.takeStyleNews()
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? database.takeStyleNews(),
+            refusal: styled.refusal
         )
     }
 
@@ -546,7 +551,7 @@ public final class DictationCoordinator: Sendable {
         try Task.checkCancellation()
         if let refusal = styled.refusal {
             return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
-                                           usedFallbackProvider: false, styleNotice: refusal.notice(style: style.name, rerun: true))
+                                           usedFallbackProvider: false, styleNotice: refusal.notice(style: style.name, rerun: true), refusal: refusal)
         }
         let earlier = item.deliveredText
         styled.record(in: &item)

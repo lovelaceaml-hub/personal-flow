@@ -242,7 +242,7 @@ struct KeyboardSettingsPanel: View {
         case nil:
             settingsCard {
                 settingsPickerRow("Style", value: dictation.styleName) {
-                    StyleMenuItems(styles: dictation.styles, selected: dictation.defaultStyleID, pick: dictation.setDefaultStyle)
+                    StyleMenuItems(styles: dictation.styles, selected: dictation.defaultStyleID, first: 6, pick: dictation.setDefaultStyle)
                 }
             }
             settingsCard {
@@ -304,6 +304,17 @@ struct KeyboardSettingsPanel: View {
                     }
                 ))
                 Text("Say “bullet point” or “new paragraph” to organize your dictation. The Exact words style keeps the original text.")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
+                Divider()
+                settingsToggle("Listen for “structure prompt:”", isOn: Binding(
+                    get: { dictation.writingProfile.structurePrompts },
+                    set: { value in
+                        var profile = dictation.writingProfile
+                        profile.structurePrompts = value
+                        dictation.setWritingProfile(profile)
+                    }
+                ))
+                Text("Say it first to write one dictation as an AI prompt.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
                 Divider()
                 settingsToggle("Typed snippets", isOn: Binding(

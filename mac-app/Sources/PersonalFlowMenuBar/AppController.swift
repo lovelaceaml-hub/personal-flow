@@ -1394,6 +1394,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }))
         }
         menu.addItem(.separator())
+        let listen = NSMenuItem(title: "Listen for “Structure Prompt:”", action: #selector(toggleStructurePrompt), keyEquivalent: "")
+        listen.target = self
+        listen.state = database.hearsStructurePrompt ? .on : .off
+        listen.toolTip = "Say it first to write one dictation as an AI prompt."
+        menu.addItem(listen)
         let edit = NSMenuItem(title: "Edit Styles…", action: #selector(editStyles), keyEquivalent: "")
         edit.target = self
         menu.addItem(edit)
@@ -1416,6 +1421,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } catch { pill.showNotice("The style could not be saved.") }
         if case .recording = machine.state { refreshCaptureStyle() }
+    }
+
+    @objc private func toggleStructurePrompt() {
+        do { try database.setHearsStructurePrompt(!database.hearsStructurePrompt) } catch { pill.showNotice("The setting could not be saved.") }
     }
 
     @objc private func editStyles() {

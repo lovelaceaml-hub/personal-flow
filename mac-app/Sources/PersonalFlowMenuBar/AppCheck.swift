@@ -3,6 +3,7 @@ import AVFoundation
 import os
 import PersonalFlowContracts
 import PersonalFlowCore
+import Security
 
 /// Explicit diagnostics for the signed executable. No hotkeys, user database or clipboard.
 @MainActor
@@ -13,6 +14,7 @@ enum AppCheck: String {
 
     enum Failure: String, Error {
         case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish, styles
+        case keys = "reading the saved keys without a password prompt"
     }
 
     func run() async throws {
@@ -170,16 +172,21 @@ enum AppCheck: String {
         let paths = CommandLine.arguments.dropFirst(2)
         guard paths.count == 2, let cases = paths.first, let report = paths.last else { throw Failure.styles }
         let check = try JSONDecoder().decode(StyleCheck.self, from: Data(contentsOf: URL(fileURLWithPath: cases)))
-        var config = try KeychainVault().loadConfigOrThrow()
+        // One read. If macOS would ask for a password it fails here instead, and nothing tries again.
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(true) }
+        guard var config = try? KeychainVault().loadConfigOrThrow() else { throw Failure.keys }
         config.githubToken = ""
         config.gistID = ""
         config.gistAESKeyBase64 = ""
         guard config.hasPolishKey, !config.hasSyncConfig else { throw Failure.configuration }
-        let outcomes = try await check.run(database: db, config: config)
+        let results = try await check.run(database: db, config: config)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        try encoder.encode(outcomes).write(to: URL(fileURLWithPath: report))
-        StyleCheck.summary(outcomes).forEach { print($0) }
+        try encoder.encode(results).write(to: URL(fileURLWithPath: report))
+        let summary = StyleCheck.summary(results)
+        summary.lines.forEach { print($0) }
+        guard summary.passed else { throw Failure.styles }
     }
 
     private func syntheticAudio(_ wav: URL) throws -> Data {

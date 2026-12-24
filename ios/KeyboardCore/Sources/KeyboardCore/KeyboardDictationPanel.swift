@@ -180,7 +180,7 @@ struct KeyboardDictationPanel: View {
     private var styleMenu: some View {
         if let style {
             Menu {
-                StyleMenuItems(styles: style.choices, selected: style.id, pick: style.pick, makeDefault: style.makeDefault)
+                StyleMenuItems(styles: style.choices, selected: style.id, first: 6, pick: style.pick, makeDefault: style.makeDefault)
             } label: {
                 HStack(spacing: 5) {
                     Text(style.name).lineLimit(1).minimumScaleFactor(0.7)
