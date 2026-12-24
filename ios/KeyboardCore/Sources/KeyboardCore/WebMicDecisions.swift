@@ -1,5 +1,3 @@
-import Foundation
-
 /// Pure decisions the keyboard's WebMic capture makes about the audio it hears. No UIKit or WebKit,
 /// so they are unit tested with `swift test` on the Mac. `WebMicRecorder` (iOS only) calls them.
 enum WebMicDecisions {

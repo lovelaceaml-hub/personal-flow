@@ -139,13 +139,6 @@ private struct ProviderSettings: View {
                 Text(summary).font(.caption).foregroundStyle(.secondary)
             }
             Section("Choices") {
-                Picker("Claude model for cleanup", selection: Binding(
-                    get: { model.config.anthropicPolishModel },
-                    set: { value in model.updateConfig { $0.anthropicPolishModel = value } }
-                )) {
-                    Text("Claude Haiku 5.5 (default)").tag("claude-haiku-5-5")
-                    Text("Claude Haiku 4.5").tag("claude-haiku-4-5")
-                }
                 Toggle("Use Groq first when its key is saved", isOn: Binding(
                     get: { model.config.groqTurboEnabled },
                     set: { value in model.updateConfig { $0.groqTurboEnabled = value } }

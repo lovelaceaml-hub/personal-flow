@@ -2,7 +2,6 @@ import SwiftUI
 @preconcurrency import EventKit
 @preconcurrency import UserNotifications
 import PersonalFlowCore
-import PersonalFlowContracts
 
 /// Reads only the next fifteen minutes while explicitly enabled and the app is running.
 @MainActor

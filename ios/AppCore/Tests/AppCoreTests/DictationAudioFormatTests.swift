@@ -3,23 +3,10 @@ import Foundation
 import Testing
 @testable import AppCore
 
-/// Proves the claim the whole iPhone latency story rests on: the file this app writes is
-/// **already** what the models want, so `daemon/app/audio.py` returns it untouched instead
-/// of shelling out to ffmpeg.
-///
-/// The daemon's `is_target_wav` accepts exactly three things and rejects everything else:
-///
-/// ```python
-/// handle.getnchannels() == 1
-/// handle.getframerate() == 16000
-/// handle.getsampwidth() == 2
-/// ```
-///
-/// …and then checks that the frames the header promises are actually present. This test
-/// writes a real file with the shipping settings and reads the header back byte by byte, so
-/// a settings change that silently pushed every iPhone dictation onto the slow path would
-/// fail here rather than show up as "the phone feels slower than the Mac".
-@Suite("The recording format is the daemon's hot path, not ffmpeg's")
+/// The in-app recorder must write mono, 16 kHz, 16-bit PCM with an honest header, because that
+/// file is uploaded as it is. This test writes a real file with the shipping settings and reads
+/// the header back byte by byte.
+@Suite("The in-app recorder writes the format that is uploaded")
 struct DictationAudioFormatTests {
 
     private func writeSampleFile(seconds: Double = 0.5) throws -> URL {
@@ -89,23 +76,21 @@ struct DictationAudioFormatTests {
         }
     }
 
-    @Test("mono, 16 kHz, 16-bit little-endian PCM — the three things the daemon checks")
-    func matchesTheDaemonsAcceptedFormat() throws {
+    @Test("mono, 16 kHz, 16-bit little-endian PCM — the format that is uploaded")
+    func writesTheUploadedFormat() throws {
         let url = try writeSampleFile()
         defer { try? FileManager.default.removeItem(at: url) }
         let header = try WaveHeader(try Data(contentsOf: url))
 
         #expect(header.audioFormat == 1)          // 1 == uncompressed PCM
-        #expect(header.channels == 1)             // getnchannels() == 1
-        #expect(header.sampleRate == 16_000)      // getframerate() == 16000
-        #expect(header.bitsPerSample == 16)       // getsampwidth() == 2
+        #expect(header.channels == 1)             // mono
+        #expect(header.sampleRate == 16_000)      // 16 kHz
+        #expect(header.bitsPerSample == 16)       // two bytes a sample
     }
 
     @Test("the frames the header promises are really in the file")
     func headerDoesNotOverstateTheAudio() throws {
-        // The other half of is_target_wav. A WAV truncated by a crash keeps a valid-looking
-        // header advertising frames that were never written; the daemon detects that and
-        // routes the file through ffmpeg to salvage it. A file we write must never need it.
+        // A header can promise frames that were never written, and the file is uploaded as it is.
         let url = try writeSampleFile(seconds: 1.0)
         defer { try? FileManager.default.removeItem(at: url) }
         let header = try WaveHeader(try Data(contentsOf: url))

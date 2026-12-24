@@ -1,5 +1,3 @@
-import Foundation
-
 /// Local-only choices. Modifier-only dictation bindings remain independent.
 public enum TransformShortcutPreference: String, CaseIterable, Codable, Sendable {
     case disabled, controlOptionShiftT, controlOptionShiftY, controlOptionShiftU

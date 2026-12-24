@@ -50,10 +50,6 @@ struct FlowInsightsTests {
         #expect(current.dictations == 0)
         #expect(current.speechWPM == nil)
         #expect(current.streak == 0)
-        let retained = db.computeStats()
-        #expect(retained.totalDictations == 1)
-        #expect(retained.totalWords == 100)
-        #expect(retained.averageWPM == 100)
     }
 
     @Test func earlierDaysAreTheSameSpanJustBeforeAndStopWhereHistoryDoes() throws {

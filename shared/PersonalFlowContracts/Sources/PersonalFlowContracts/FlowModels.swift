@@ -463,37 +463,3 @@ extension QuickNote {
         }
     }
 }
-
-public struct DictationStats: Sendable, Equatable {
-    public let totalDictations: Int
-    public let totalWords: Int
-    public let averageWPM: Int
-    public let estimatedMinutesSaved: Int
-    public let streakDays: Int
-    public let topApps: [(name: String, count: Int)]
-
-    public init(
-        totalDictations: Int = 0,
-        totalWords: Int = 0,
-        averageWPM: Int = 0,
-        estimatedMinutesSaved: Int = 0,
-        streakDays: Int = 0,
-        topApps: [(name: String, count: Int)] = []
-    ) {
-        self.totalDictations = totalDictations
-        self.totalWords = totalWords
-        self.averageWPM = averageWPM
-        self.estimatedMinutesSaved = estimatedMinutesSaved
-        self.streakDays = streakDays
-        self.topApps = topApps
-    }
-
-    public static func == (lhs: DictationStats, rhs: DictationStats) -> Bool {
-        lhs.totalDictations == rhs.totalDictations
-            && lhs.totalWords == rhs.totalWords
-            && lhs.averageWPM == rhs.averageWPM
-            && lhs.estimatedMinutesSaved == rhs.estimatedMinutesSaved
-            && lhs.streakDays == rhs.streakDays
-            && lhs.topApps.elementsEqual(rhs.topApps) { $0.name == $1.name && $0.count == $1.count }
-    }
-}

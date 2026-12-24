@@ -59,7 +59,7 @@ struct PasteDecisionTests {
 
     @Test("switching apps mid-dictation still pastes, but the switch is recorded")
     func appChangeIsRecordedNotVetoed() {
-        // He looked something up in Safari while the daemon was working. The app in front
+        // He looked something up in Safari while the service was working. The app in front
         // NOW is the one he is looking at, so that is where the text belongs.
         let decision = ClipboardRestorePolicy.decidePaste(
             secureInputActive: false,

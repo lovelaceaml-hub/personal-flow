@@ -464,11 +464,6 @@ public final class FlowDatabase: @unchecked Sendable {
         return raw == "1" || raw.lowercased() == "true"
     }
 
-    public func getSettingInt(_ key: String, default defaultValue: Int) -> Int {
-        guard let raw = getSetting(key), let val = Int(raw) else { return defaultValue }
-        return val
-    }
-
     public func setSettings(_ pairs: [String: String]) throws {
         try transaction {
             for (k, v) in pairs {
@@ -1623,20 +1618,6 @@ public final class FlowDatabase: @unchecked Sendable {
             }
             return result
         }
-    }
-
-    /// Compatibility summary of retained history. New views use the scoped insights API.
-    public func computeStats() -> DictationStats {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
-        let end = calendar.date(byAdding: .day, value: 1, to: today) ?? Date()
-        guard let stats = try? loadInsights(start: .distantPast, end: end, dates: [],
-                                            today: today, calendar: calendar) else { return DictationStats() }
-        return DictationStats(totalDictations: stats.dictations, totalWords: stats.words,
-                              averageWPM: stats.speechWPM ?? 0,
-                              estimatedMinutesSaved: Int(stats.estimatedMinutesSaved(typingWPM: 55) ?? 0),
-                              streakDays: stats.streak,
-                              topApps: stats.apps.prefix(5).map { (name: $0.name, count: $0.count) })
     }
 
     /// A deletion that arrived by sync leaves this device's own recording behind until the next sweep.

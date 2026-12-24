@@ -1,5 +1,3 @@
-import Foundation
-
 /// A bounded pair of consecutive swipes. Keep the token text separate from
 /// its inserted whitespace so a previous correction preserves the newer word.
 struct SwipeResult {

@@ -1,5 +1,3 @@
-import Foundation
-
 /// Exact, local word and phrase matches. The picker handles broad prefix searches.
 /// Store catalog offsets so suggestions use the same OS availability, names and tones.
 struct EmojiSuggestions: Sendable {
