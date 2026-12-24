@@ -95,7 +95,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         )
     }
 
-    // MARK: - Command Mode & Transforms
+    // MARK: - Selected Text
 
     func rewriteSelection(
         instruction: String,

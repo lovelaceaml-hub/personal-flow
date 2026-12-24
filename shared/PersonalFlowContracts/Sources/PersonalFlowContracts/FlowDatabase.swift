@@ -17,7 +17,7 @@ public enum FlowDatabaseError: Error, LocalizedError, Sendable {
     }
 }
 
-/// Thread-safe SQLite3 ledger for History, Vocabulary, Snippets, Tones, Transforms, Quick Notes, and Settings.
+/// Thread-safe SQLite3 ledger for History, Vocabulary, Snippets, Cleanup Styles, Quick Notes, and Settings.
 /// Enforces owner-only 0700/0600 permissions on macOS and DataProtection on iOS.
 public final class FlowDatabase: @unchecked Sendable {
     public let rootDirectory: URL
@@ -1110,7 +1110,7 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    // MARK: - Tones, App Mappings, Transforms & Notes
+    // MARK: - Cleanup Styles, App Mappings & Notes
 
     /// Cleanup styles, in the order people see them.
     public func listTones(includeDeleted: Bool = false) -> [ToneProfile] {

@@ -193,7 +193,7 @@ final class OpenAITranscriber: Sendable {
     }
 }
 
-/// Used for transcription, cleanup and transforms, so the words must be true for all of them.
+/// Used for transcription, cleanup and selected text, so the words must be true for all of them.
 func mapHTTPError(status: Int, data: Data, provider: String) -> CloudError {
     struct ErrEnvelope: Decodable {
         struct Inner: Decodable { let message: String? }
