@@ -970,8 +970,8 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    /// Turns cleanup strengths and transforms from before styles into styles. Runs at every launch, after
-    /// every sync and when an old setting is saved, and does nothing once they are converted. Call it
+    /// Turns cleanup strengths and transforms from before styles into styles. Runs at every launch and
+    /// after every sync, and does nothing once they are converted. Call it
     /// inside a transaction.
     func adoptOldWritingSettings(onPhone: Bool = FlowDatabase.isPhone) throws {
         for transform in listTransforms(includeDeleted: true) {

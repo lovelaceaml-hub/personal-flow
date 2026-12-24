@@ -10,13 +10,16 @@ public struct DictationPipelineResult: Sendable, Equatable {
     public let rawText: String
     public let polished: Bool
     public let usedFallbackProvider: Bool
+    /// One plain sentence when the style was refused and the spoken words were kept.
+    public let styleNotice: String?
 
-    public init(item: HistoryItem, text: String, rawText: String, polished: Bool, usedFallbackProvider: Bool) {
+    public init(item: HistoryItem, text: String, rawText: String, polished: Bool, usedFallbackProvider: Bool, styleNotice: String? = nil) {
         self.item = item
         self.text = text
         self.rawText = rawText
         self.polished = polished
         self.usedFallbackProvider = usedFallbackProvider
+        self.styleNotice = styleNotice
     }
 
     /// Words already in History.
@@ -326,9 +329,6 @@ public final class DictationCoordinator: Sendable {
             release(requestID)
         }
 
-        let vocab = database.listVocabulary()
-        let snippets = database.listSnippets()
-
         let asrResult: TranscriptionResult
         do {
             asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS, config: config)
@@ -357,108 +357,18 @@ public final class DictationCoordinator: Sendable {
         // Cancelled while transcribing: no polish call (a paid request) and no pasted result.
         try stopIfCancelled(&item)
 
-        let destination = FormattingDestination(context)
-        // Shield spoken triggers before formatting or vocabulary substitutions can change them.
-        let rawShielded = TextPipeline.shieldSnippets(asrResult.text, snippets: snippets)
-        let formatting = TextPipeline.formattedPass(rawShielded.text, vocab: vocab,
-                                                    smart: profile.smartFormatting, isEmail: tone?.id == "email",
-                                                    destination: destination)
-        let shielded = TextPipeline.ShieldedText(text: formatting.text, tokens: rawShielded.tokens)
-
-        var finalText = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
-        var polished = false
-        var usedFallbackProvider = false
-
-        let structurePrompt = profile.structurePrompts && shielded.text.lowercased().hasPrefix("structure prompt:")
-        if profile.strength == .verbatim {
-            finalText = asrResult.text
-            item.polishSkippedReason = "verbatim"
-        } else if !structurePrompt, let skipReason = TextPipeline.shouldSkipPolish(shielded.text, tone: tone, structured: formatting.structured),
-                  profile.strength == .legacy || skipReason == "too_short" {
-            item.polishSkippedReason = skipReason
-        } else if config.hasPolishKey {
-            do {
-                let hint = TextPipeline.vocabularyHint(
-                    vocab.filter { $0.deletedAt == nil && (
-                        !TextPipeline.relevantVocabularyHint([$0], in: shielded.text + " " + (context?.surroundingText ?? "")).isEmpty
-                        || TextPipeline.rawHasSoundAlike(of: $0, in: shielded.text)
-                    ) }
-                )
-                let polisher = self.polisher
-                // The words are already known, so a slow service may not hold them back for long.
-                let polishOut = try await BoundedSend.run(
-                    timeout: structurePrompt ? 30 : polishLimit(shielded.text), timeoutCode: "timeout",
-                    timeoutMessage: "Cleanup took too long."
-                ) {
-                    try await polisher.polishDictation(
-                        text: shielded.text, tone: tone, vocabularyHint: hint, context: context,
-                        profile: profile, structurePrompt: structurePrompt, config: config
-                    )
-                }
-                if polishOut.isTruncated {
-                    item.polishModel = polishOut.model
-                    item.polishMS = polishOut.durationMS
-                    item.polishSkippedReason = "truncated"
-                } else if !TextPipeline.protectedWritingLiteralsIntact(source: shielded.text, candidate: polishOut.text) {
-                    item.polishModel = polishOut.model
-                    item.polishMS = polishOut.durationMS
-                    item.semanticGuardTriggered = true
-                    item.polishSkippedReason = "writing_literal"
-                } else if !shielded.tokens.isEmpty && !TextPipeline.snippetTokensIntact(shielded.tokens, in: polishOut.text) {
-                    // The model dropped, duplicated or invented a snippet placeholder. finalText keeps the
-                    // deterministic text, which already has each verbatim expansion restored.
-                    item.polishModel = polishOut.model
-                    item.polishMS = polishOut.durationMS
-                    item.semanticGuardTriggered = true
-                    item.polishSkippedReason = "snippet_token"
-                } else if !TextPipeline.insertedVocabularyTerms(vocab, raw: shielded.text, output: polishOut.text).isEmpty {
-                    // The model wrote dictionary names that were never said. Paste what was said.
-                    item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
-                    item.polishModel = polishOut.model
-                    item.polishMS = polishOut.durationMS
-                    item.semanticGuardTriggered = true
-                    item.polishSkippedReason = "inserted_terms"
-                } else {
-                    // A style the user wrote may ask for lists. The built-in ones never do.
-                    let usesOwnStyle = tone.map { tone in
-                        !ToneProfile.builtInDefaults.contains { $0.instructions == tone.instructions }
-                    } ?? false
-                    let guardRes = TextPipeline.evaluatePolish(
-                        source: shielded.text,
-                        candidate: polishOut.text,
-                        structured: formatting.structured && !structurePrompt,
-                        mayAddLists: structurePrompt || usesOwnStyle,
-                        allowExpansion: structurePrompt
-                    )
-                    // The writing service may still add a line break that a one-line field would swallow.
-                    let safeText = destination == .singleLine
-                        ? FormattedDocument(layout: guardRes.safeText).text(for: .singleLine) : guardRes.safeText
-                    finalText = TextPipeline.restoreSnippets(safeText, tokens: shielded.tokens)
-                    item.polishedText = TextPipeline.restoreSnippets(polishOut.text, tokens: shielded.tokens)
-                    item.polishModel = polishOut.model
-                    item.polishMS = polishOut.durationMS
-                    item.semanticGuardTriggered = guardRes.triggered
-                    if guardRes.triggered {
-                        item.polishSkippedReason = guardRes.reason
-                    }
-                    polished = !guardRes.triggered
-                    usedFallbackProvider = polishOut.usedFallbackProvider
-                }
-            } catch is CancellationError {
-                markCancelled(&item)
-                throw CancellationError()
-            } catch {
-                item.polishSkippedReason = "polish_" + ((error as? CloudError)?.code ?? "failed")
-            }
-        } else {
-            item.polishSkippedReason = "disabled"
+        let styled: StyledText
+        do {
+            styled = try await write(asrResult.text, in: tone, context: context, profile: profile, config: config)
+        } catch {
+            markCancelled(&item)
+            throw CancellationError()
         }
+        let finalText = styled.text
+        styled.record(in: &item)
 
         // A provider may finish as Cancel arrives. Commit only while the request is active.
         try stopIfCancelled(&item)
-        if item.polishedText.isEmpty {
-            item.polishedText = finalText
-        }
         item.deliveredText = finalText
         item.wordCount = finalText.split(whereSeparator: { $0.isWhitespace }).count
         item.state = saveToNotes ? .savedToNotes : .delivered
@@ -486,21 +396,182 @@ public final class DictationCoordinator: Sendable {
             item: item,
             text: finalText,
             rawText: asrResult.text,
-            polished: polished,
-            usedFallbackProvider: usedFallbackProvider
+            polished: styled.polished,
+            usedFallbackProvider: styled.usedFallbackProvider,
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup")
         )
+    }
+
+    /// What a style made of dictated words.
+    private struct StyledText {
+        /// The style that was used. Saying "structure prompt:" can change it.
+        var style: ToneProfile?
+        /// What to deliver: the style's text, or the spoken words when it was refused.
+        var text: String
+        var written: String?
+        var model: String?
+        var durationMS = 0
+        var skippedReason: String?
+        var refusedByGuard = false
+        var usedFallbackProvider = false
+
+        var polished: Bool { written != nil && skippedReason == nil }
+        var refusal: StyleRefusal? { skippedReason.flatMap(StyleRefusal.init(code:)) }
+
+        func record(in item: inout HistoryItem) {
+            item.toneID = style?.id
+            item.polishedText = written ?? text
+            item.polishModel = model
+            item.polishMS = durationMS
+            item.polishSkippedReason = skippedReason
+            item.semanticGuardTriggered = refusedByGuard
+        }
+    }
+
+    /// Formats the recognizer's text and writes it in a style. Only a cancelled task throws. When the style
+    /// is refused or no service answers, the result is the spoken words with their local formatting.
+    private func write(
+        _ rawText: String, in tone: ToneProfile?, context: FieldContext?, profile: WritingProfile, config: CloudConfig
+    ) async throws -> StyledText {
+        let vocab = database.listVocabulary()
+        var tone = tone
+        var spoken = rawText
+        // From before the AI prompt style. Still works for whoever had the setting on.
+        let cue = "structure prompt:"
+        if profile.structurePrompts, tone?.allowedFreedom != .exact, rawText.lowercased().hasPrefix(cue) {
+            tone = database.listTones().first { $0.id == ToneProfile.promptID } ?? tone
+            spoken = String(rawText.dropFirst(cue.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var result = StyledText(style: tone, text: spoken)
+        if tone?.allowedFreedom == .exact {
+            result.skippedReason = "verbatim"
+            return result
+        }
+        let destination = FormattingDestination(context)
+        // Shield spoken triggers before formatting or vocabulary substitutions can change them.
+        let rawShielded = TextPipeline.shieldSnippets(spoken, snippets: database.listSnippets())
+        let formatting = TextPipeline.formattedPass(rawShielded.text, vocab: vocab,
+                                                    smart: profile.smartFormatting, isEmail: tone?.id == "email",
+                                                    destination: destination)
+        let source = formatting.text, tokens = rawShielded.tokens
+        result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
+        if let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured) {
+            result.skippedReason = reason
+            return result
+        }
+        guard config.hasPolishKey else {
+            result.skippedReason = "disabled"
+            return result
+        }
+
+        let hint = TextPipeline.vocabularyHint(
+            vocab.filter { $0.deletedAt == nil && (
+                !TextPipeline.relevantVocabularyHint([$0], in: source + " " + (context?.surroundingText ?? "")).isEmpty
+                || TextPipeline.rawHasSoundAlike(of: $0, in: source)
+            ) }
+        )
+        let answer: PolishOutput
+        do {
+            let polisher = self.polisher
+            let style = tone
+            // The words are already known, so a slow service may not hold them back for long.
+            answer = try await BoundedSend.run(
+                timeout: polishLimit(source), timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
+            ) {
+                try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, config: config)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            result.skippedReason = "polish_" + ((error as? CloudError)?.code ?? "failed")
+            return result
+        }
+        result.model = answer.model
+        result.durationMS = answer.durationMS
+        guard !answer.isTruncated else {
+            result.skippedReason = "truncated"
+            return result
+        }
+        result.usedFallbackProvider = answer.usedFallbackProvider
+        result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
+        if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
+                                       structured: formatting.structured, vocab: vocab) {
+            result.skippedReason = reason
+            result.refusedByGuard = true
+            return result
+        }
+        let written = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The writing service may still add a line break that a one-line field would swallow.
+        let fitted = destination == .singleLine ? FormattedDocument(layout: written).text(for: .singleLine) : written
+        result.text = TextPipeline.restoreSnippets(fitted, tokens: tokens)
+        return result
+    }
+
+    /// Why a style's text may not replace the spoken words, or nil when it may.
+    private static func objection(
+        to written: String, from source: String, tokens: [TextPipeline.ShieldToken], style: ToneProfile?,
+        structured: Bool, vocab: [VocabEntry]
+    ) -> String? {
+        // The service dropped, duplicated or invented a snippet placeholder.
+        if !tokens.isEmpty, !TextPipeline.snippetTokensIntact(tokens, in: written) { return "snippet_token" }
+        // It wrote dictionary names that were never said.
+        if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
+        // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
+        let mayAddLists = style.map { ToneProfile.original(id: $0.id)?.instructions != $0.instructions } ?? false
+        let freedom = style?.allowedFreedom ?? .light
+        if freedom == .reword || freedom == .reshape {
+            return StyleGuard.refusal(source: source, candidate: written, freedom: freedom, structured: structured,
+                                      mayAddLists: mayAddLists, vocabulary: vocab)?.rawValue
+        }
+        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
+        let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured, mayAddLists: mayAddLists)
+        return verdict.triggered ? verdict.reason : nil
+    }
+
+    /// Writes a saved dictation again in another style. What was heard is never changed, so this can be
+    /// repeated or undone with another style. When the style is refused, the record stays as it was.
+    public func restyle(itemID: String, styleID: String) async throws -> DictationPipelineResult {
+        guard var item = database.historyItem(id: itemID), item.deletedAt == nil, !item.rawText.isEmpty,
+              FlowRequestState.finished.contains(item.state), item.source != .macCommand,
+              let style = database.listTones().first(where: { $0.id == styleID }) else {
+            throw CloudError(code: "bad_request", message: "This dictation cannot be written in another style.", retryable: false)
+        }
+        // The text around the field is long gone, so only the app's name is known.
+        let context = FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? "")
+        var profile = database.resolveWritingProfile(forBundleID: item.appBundleID)
+        profile.structurePrompts = false
+        let styled = try await write(item.rawText, in: style, context: context, profile: profile, config: vault.loadConfig())
+        try Task.checkCancellation()
+        if let refusal = styled.refusal {
+            return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
+                                           usedFallbackProvider: false, styleNotice: refusal.notice(style: style.name, rerun: true))
+        }
+        let earlier = item.deliveredText
+        styled.record(in: &item)
+        item.deliveredText = styled.text
+        item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
+        item.updatedAt = Date()
+        // A note that was edited by hand keeps the edits.
+        var note = database.listNotes().first { $0.id == item.id && $0.body == earlier }
+        note?.body = styled.text
+        note?.title = makeNoteTitle(from: styled.text)
+        note?.updatedAt = item.updatedAt
+        try database.savePipelineHistory(item, note: note)
+        triggerBackgroundSync()
+        return DictationPipelineResult(item: item, text: styled.text, rawText: item.rawText,
+                                       polished: styled.polished, usedFallbackProvider: styled.usedFallbackProvider)
     }
 
     /// Shared selection rewrite entry point. A rejected result always carries the original text.
     public func rewriteSelection(
         selection: String,
-        instruction: String,
-        transform: TransformSpec? = nil,
+        instruction: String = "",
+        style: ToneProfile? = nil,
         source: AudioSourceKind = .macCommand,
         includeVocabularyHint: Bool = true
     ) async throws -> CommandPipelineResult {
         try await processCommand(typedInstruction: instruction, selectionText: selection,
-                                 transform: transform, source: source, includeVocabularyHint: includeVocabularyHint)
+                                 style: style, source: source, includeVocabularyHint: includeVocabularyHint)
     }
 
     public func processCommand(
@@ -508,7 +579,7 @@ public final class DictationCoordinator: Sendable {
         audioURL: URL? = nil,
         typedInstruction: String? = nil,
         selectionText: String,
-        transform: TransformSpec? = nil,
+        style: ToneProfile? = nil,
         context: FieldContext? = nil,
         source: AudioSourceKind = .macCommand,
         includeVocabularyHint: Bool = true,
@@ -532,8 +603,8 @@ public final class DictationCoordinator: Sendable {
         let instruction: String
         let polishOut: PolishOutput
         do {
-            if let transform {
-                instruction = transform.instruction
+            if let style {
+                instruction = style.instructions
             } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
                 instruction = typed
             } else if let audioURL {
@@ -571,18 +642,19 @@ public final class DictationCoordinator: Sendable {
             throw error
         }
 
-        let policy: GuardPolicy = (transform?.isExpanding == true) ? .expanding : .rewrite
         var verdict = TextPipeline.evaluateRewrite(
             selection: selectionText,
             instruction: instruction,
             output: polishOut.text,
             truncated: polishOut.isTruncated,
-            guard: policy
+            guard: style?.allowedFreedom == .reshape ? .expanding : .rewrite
         )
-        if let transform, WritingTransformPreset.allCases.contains(where: { $0.spec.id == transform.id }),
-           (!TextPipeline.protectedWritingLiteralsIntact(source: selectionText, candidate: polishOut.text)
-            || !TextPipeline.protectedValuesIntact(source: selectionText, candidate: polishOut.text)) {
-            verdict = GuardVerdict(ok: false, reason: "writing_literal")
+        // A style someone wrote may be asked to change facts here ("translate this"), because the result is
+        // reviewed before it replaces anything. A built-in style never is.
+        if verdict.ok, let style, let original = ToneProfile.original(id: style.id), original.instructions == style.instructions,
+           let refusal = StyleGuard.refusal(source: selectionText, candidate: polishOut.text, freedom: style.allowedFreedom,
+                                            structured: FormattedDocument(layout: selectionText).hasLayout, vocabulary: vocab) {
+            verdict = GuardVerdict(ok: false, reason: refusal.rawValue)
         }
         let unchanged = TextPipeline.isUnchanged(selection: selectionText, output: polishOut.text)
 

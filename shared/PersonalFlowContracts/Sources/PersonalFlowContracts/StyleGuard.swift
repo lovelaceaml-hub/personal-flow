@@ -6,7 +6,7 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
     case invented, layout, dropped, tooLong = "too_long", empty, truncated, unavailable, slow
 
     /// Reads after the style's name: "Friendly changed a number."
-    private var happened: String {
+    var happened: String {
         switch self {
         case .number: "changed a number"
         case .name: "changed a name"
@@ -27,7 +27,10 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
         }
     }
 
-    public func notice(style: String) -> String { "Kept your words. \(style) \(happened)." }
+    /// What a refused style says to the person, in one sentence for a small space.
+    public func notice(style: String, rerun: Bool = false) -> String {
+        "\(rerun ? "Nothing changed" : "Kept your words"). \(style) \(happened)."
+    }
 
     /// Reads the code stored with a dictation, including codes from before styles.
     init?(code: String) {
@@ -59,8 +62,8 @@ enum StyleGuard {
         guard !written.isEmpty else { return .empty }
         let said = Speech(source), out = Speech(written)
 
-        if !TextPipeline.literalsIntact(source: source, candidate: written) { return .literal }
         if TextPipeline.separatingAddresses(source).addresses != TextPipeline.separatingAddresses(written).addresses { return .link }
+        if !TextPipeline.literalsIntact(source: source, candidate: written) { return .literal }
         if !numbersKept(source, written) { return .number }
         if !datesKept(said, out) { return .date }
         if hasPlaceholder(written), !hasPlaceholder(source) { return .invented }
@@ -391,7 +394,9 @@ enum StyleGuard {
         var roots: Set<String> = [], count = 0
         for index in words.indices where negatives.contains(words[index]) {
             count += 1
-            if let about = words[(index + 1)...].prefix(4).first(where: { !small.contains($0) }) { roots.insert(root(about)) }
+            let after = words[(index + 1)...].prefix(6).filter { !small.contains($0) }.map(root)
+            // "Do not tell Lena but do tell Theo": "tell" says nothing here, "Lena" does.
+            if let about = after.prefix(2).first(where: { !isAffirmed($0, in: words) }) { roots.insert(about) }
         }
         return (roots, count)
     }
@@ -417,7 +422,7 @@ enum StyleGuard {
             return false
         }
         // Said "do not ship", so "ship" may not turn up on its own. And the other way round.
-        for about in saidNo.roots where !isAffirmed(about, in: before) && isAffirmed(about, in: after) { return false }
+        for about in saidNo.roots where isAffirmed(about, in: after) { return false }
         for about in writtenNo.roots where before.map(root).contains(about) && !saidNo.roots.contains(about) {
             if !before.indices.contains(where: { root(before[$0]) == about && before[max(0, $0 - 7)..<$0].contains(where: isNegative) }) { return false }
         }
@@ -440,7 +445,7 @@ enum StyleGuard {
         }
         // "Can you send it" may not turn into "I will send it".
         if out.containsAny(mine + ["i guarantee", "we guarantee"]) {
-            return said.containsAny(["will", "going to", "shall", "promise", "can", "let me", "let us", "plan", "planning", "i am", "we are", "gotta", "have to"])
+            return said.containsAny(["i", "we", "let me", "let us", "will", "going to"])
         }
         return true
     }
@@ -449,7 +454,9 @@ enum StyleGuard {
                                                    "would", "will", "should", "has", "have", "which", "whose"]
 
     private static func questionsKept(_ said: Speech, _ out: Speech) -> Bool {
-        let asked = said.text.contains("?") || said.words.first(where: { !fillers.contains($0.text) }).map { askingWords.contains($0.text) } == true
+        let opening = said.texts.drop(while: fillers.contains).prefix(2)
+        // "Don't tell Lena" opens like a question and is not one.
+        let asked = said.text.contains("?") || opening.first.map(askingWords.contains) == true && opening.last != "not"
         guard asked else {
             // A question nobody asked is usually the service asking for more detail.
             return !out.text.contains("?") || said.containsAny(["can you", "could you", "would you", "wondering", "ask", "should", "what", "when", "where", "why", "how", "who", "which", "whether", "if", "please", "will you", "do you", "are you", "is it", "is there"])

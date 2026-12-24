@@ -336,7 +336,7 @@ public final class EncryptedGistSync: Sendable {
         }
     }
 
-    private func exportLocalSnapshot(from db: FlowDatabase) -> SyncSnapshot {
+    func exportLocalSnapshot(from db: FlowDatabase) -> SyncSnapshot {
         let expiresISO = db.getSetting("iphone_profile_expires_at")
         let expiresDate = expiresISO.flatMap { ISO8601DateFormatter().date(from: $0) }
         return SyncSnapshot(

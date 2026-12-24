@@ -1,5 +1,6 @@
 import Foundation
 
+/// From before styles. Read once, to turn it into a style (`ToneProfile.combining`).
 public enum CleanupStrength: String, Codable, CaseIterable, Sendable {
     case legacy, verbatim, light, concise
 
@@ -45,6 +46,7 @@ public struct WritingProfile: Codable, Sendable, Equatable {
     }
 }
 
+/// From before styles. Kept to tell a transform someone wrote from one that styles replaced.
 public enum WritingTransformPreset: String, CaseIterable, Sendable {
     case organize, plan, professional, concise, task, technical, structuredPrompt
 

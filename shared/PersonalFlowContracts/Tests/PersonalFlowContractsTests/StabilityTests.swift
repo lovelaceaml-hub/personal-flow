@@ -376,7 +376,6 @@ struct StabilityTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-slow-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
-        try db.setWritingProfile(WritingProfile(strength: .light))
         let audio = root.appendingPathComponent("a.wav")
         try testWAV(seconds: 2).write(to: audio)
         let vault = KeychainVault(backend: FlakyKeychain(CloudConfig(anthropicKey: "a", deepgramKey: "d")), accessGroup: nil)
@@ -385,6 +384,7 @@ struct StabilityTests {
         #expect(result.text == said)
         #expect(result.item.state == .delivered)
         #expect(result.item.polishSkippedReason == "polish_timeout")
+        #expect(result.styleNotice == "Kept your words. Automatic took too long.")
     }
 
     @Test("Groq is passed over for a while after it fails, unless nothing else is set up")
