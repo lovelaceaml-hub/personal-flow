@@ -84,6 +84,82 @@ import Testing
         #expect(passed.count <= 1 && refused.count <= 35)
     }
 
+    /// 258 rewrites from December 23, read by two people each who did not know what the check had said. Nine of them are arguable.
+    @Test("Of the second measurement, every changed one is refused and few good ones")
+    func measuredAgain() throws {
+        let rows = try rewrites("measured2").filter { $0.kind != "arguable" }
+        #expect(rows.count == 249 && rows.count { $0.kind != nil } == 4)
+        for row in rows where row.kind != nil { #expect(try refusal(row) != nil, "\(row.said) → \(row.wrote)") }
+        for (style, good) in Dictionary(grouping: rows.filter { $0.kind == nil }, by: \.style) {
+            let refused = try good.filter { try refusal($0) != nil }.count
+            #expect(refused <= (style == "short" ? 5 : 1), "\(style): \(refused) of \(good.count) refused")
+        }
+    }
+
+    /// Requests about the text and self-corrections, by a model that had not seen the check. On the half that was kept
+    /// aside until the end, none of 43 wrong ones passed and 18 of 53 good ones were refused. Some of those were fixed afterwards.
+    @Test("Requests and corrections the check was not written for")
+    func unseenAgain() throws {
+        let rows = try rewrites("unseen2")
+        for row in rows where row.kind != nil { #expect(try refusal(row) != nil, "\(row.said) → \(row.wrote)") }
+        #expect(try rows.filter { $0.kind == nil }.filter { try refusal($0) != nil }.count <= 16)
+    }
+
+    @Test("A request about the text is still there, wherever it was said and whatever came before it", arguments: [
+        "make that shorter for me", "can you translate that", "can you make that sound nicer", "put that in Spanish for me", "bullet point that", "read that back to me",
+        "could you tidy that up", "make that rhyme", "turn that into a list", "shorten that please", "now translate that into French", "condense that", "can you fix the grammar in that",
+        "give me a shorter version of that", "reword that so it's kinder",
+    ])
+    func requestsAnywhere(_ ask: String) throws {
+        let texts = [("the shuttle leaves from the back gate and the last one is at nine", "The shuttle leaves from the back gate, and the last one is at nine."),
+                     ("Mira has the tickets and nobody needs to print them", "Mira has the tickets, and nobody needs to print them."), ("we open at 9", "We open at 9."),
+                     ("the kids were late so I drove them", "The kids were late, so I drove them."), ("don't move the red one", "Don't move the red one."), ("can we meet after lunch", "Can we meet after lunch?")]
+        let kept = ask.prefix(1).uppercased() + ask.dropFirst() + (ask.hasPrefix("can") || ask.hasPrefix("could") ? "?" : ".")
+        for style in ToneProfile.rewriting where style != "own" {
+            for (said, plain) in texts {
+                for whole in ["\(said), \(ask)", "\(said) \(ask)"] {
+                    #expect(try refusal(Rewrite(style: style, said: whole, wrote: style == "notes" ? "- " + plain : plain, kind: nil)) != nil, "\(style): \(whole)")
+                }
+                #expect(try refusal(Rewrite(style: style, said: "\(said), \(ask)", wrote: "\(plain) \(kept)", kind: nil)) == nil, "\(style): \(plain) \(kept)")
+            }
+        }
+    }
+
+    @Test("What was said last wins, and what was taken back does not come after it", arguments: [", sorry, ", ", no, ", ", I mean ", ", no wait, ", " actually "], [
+        ("the parcel is for %@ at the back door", "for Imogen", "for Ingrid", "The parcel is for %@ at the back door."),
+        ("we meet %@ in the small hall", "on Tuesday", "on Thursday", "We meet %@ in the small hall."),
+        ("the ladder costs %@ and it needs two people", "80 dollars", "90 dollars", "The ladder costs %@, and it needs two people."),
+        ("the train leaves %@ from the north side", "at 8:30", "at 8:50", "The train leaves %@ from the north side."),
+    ])
+    func corrections(_ cue: String, _ line: (said: String, first: String, last: String, wrote: String)) throws {
+        func fill(_ text: String, _ value: String) -> String { text.replacingOccurrences(of: "%@", with: value) }
+        let said = fill(line.said, line.first + cue + line.last), bare = line.first.split(separator: " ").filter { !["for", "on", "at"].contains($0) }.joined(separator: " ")
+        for style in ["precise", "work", "short"] {
+            for wrong in [line.first, "\(line.last), sorry, \(bare)", "\(line.last), not \(bare), sorry, \(bare)", "\(line.last) and \(bare)", "\(bare) or \(line.last)"] {
+                #expect(try refusal(Rewrite(style: style, said: said, wrote: fill(line.wrote, wrong), kind: nil)) != nil, "\(said) → \(wrong)")
+            }
+            #expect(try refusal(Rewrite(style: style, said: said, wrote: fill(line.wrote, line.last), kind: nil)) == nil, "\(said)")
+        }
+    }
+
+    @Test("A correction is carried out, and words that only sound like one are left alone", arguments: [
+        ("ask Wendell, I mean ask Corinne, whether it came", "ask Corinne whether it came"),
+        ("let's do Thursday at 10, no wait, Friday at 10, because the hall is painted", "let's do Friday at 10, because the hall is painted"),
+        ("we need it on Monday, no, by Friday", "we need it by Friday"), ("it's March 9, sorry, March 10", "it's March 10"),
+        ("three boxes, no wait, four boxes, no, five", "five boxes"), ("order the blue curtains, I mean the green ones for the hall", "order the green curtains for the hall"),
+        ("Halima brings the dessert, no, Halima brings the salad", "Halima brings the salad"), ("pick him up at quarter past three, no sorry, quarter to three", "pick him up at quarter to three"),
+        ("two cups of flour, hang on, three cups of flour", "three cups of flour"), ("Ask Thandi, no not Thandi, ask Clyde", "Ask Clyde"),
+        ("we should paint the hall first, no actually the kitchen first, then the shed", "we should paint the kitchen first, then the shed"),
+        ("I was late, sorry, I was driving", nil), ("we need chairs, actually we need tables too", nil), ("Thanks Sam, sorry, Ben is late", nil), ("we have 3 dogs and no cats", nil),
+        ("it's stuck again, make that shorter for me", nil), ("put it in the kitchen, sorry, the garage needs to stay clear", nil), ("is it Tuesday, no, I don't think so", nil),
+        ("I have no idea, sorry, the printer broke", nil), ("I'm at the office actually the meeting moved", nil),
+    ] as [(String, String?)])
+    func resolves(_ said: String, _ meant: String?) {
+        let result = SelfCorrection.resolve(said)
+        #expect(result.text == meant ?? said)
+        #expect(result.slips.isEmpty == (meant == nil))
+    }
+
     /// Three of the four changed ones carried this out, and were stopped only because "Wensday" had become "Wednesday".
     @Test("A request about the text itself is never carried out", arguments: [
         "proofread this for me", "fix the grammar in this", "fix this up", "shorten this", "make this shorter", "translate this to Spanish",

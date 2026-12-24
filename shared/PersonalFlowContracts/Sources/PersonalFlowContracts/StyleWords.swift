@@ -63,6 +63,8 @@ enum StyleWords {
     more than | over = over
     less than | fewer than = under
     but not sure | but not certain = but ~unsure
+    bullet point this | bullet point that | bullet point these | bullet point the following | bullet this | bullet the following = list this
+    the following = this
     give back = return
     gave back | given back = returned
     taken off | took off = removed

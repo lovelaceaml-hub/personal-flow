@@ -66,6 +66,10 @@ public final class DictationCoordinator: Sendable {
     /// Posted when no sync is running or waiting any more. A change made during one is sent by the next.
     public static let syncsDidEnd = Notification.Name("PersonalFlowSyncsDidEnd")
 
+    /// Until when a dictation that somebody waits for goes straight to light cleanup, and why Claude did not answer.
+    private let claudePause = OSAllocatedUnfairLock(initialState: (until: ContinuousClock.now, reason: ""))
+    private static let pausing: Set<String> = Set(["timeout", "unauthorized", "billing", "rate_limited", "provider_unavailable", "network_unreachable"].map { "polish_" + $0 })
+
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
     private let claimWait: Duration
@@ -526,7 +530,13 @@ public final class DictationCoordinator: Sendable {
         // Somebody waits for a paste, so a rewrite leaves time for light cleanup in case Claude does not answer.
         let mayCleanUp = tone?.rewrites == true && isPasteWaiting && !structurePrompt
         let started = ContinuousClock.now, whole = limit(source)
-        let (asked, missing) = try await ask(tone, within: mayCleanUp ? whole * 0.6 : whole)
+        // After a failure Claude is passed over for a minute, so not every dictation waits for it to fail again.
+        let paused = mayCleanUp ? claudePause.withLock { $0.until > started ? $0.reason : nil } : nil
+        let (asked, missing) = if let paused { (PolishOutput?.none, String?.some(paused)) } else { try await ask(tone, within: mayCleanUp ? whole * 0.6 : whole) }
+        if tone?.rewrites == true, paused == nil {
+            let until = missing.map(Self.pausing.contains) == true ? ContinuousClock.now + .seconds(60) : started
+            claudePause.withLock { $0 = (until, missing ?? "") }
+        }
         result.model = asked?.model
         result.durationMS = asked?.durationMS ?? 0
         guard let answer = asked, missing == nil else {
@@ -540,7 +550,6 @@ public final class DictationCoordinator: Sendable {
                     result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)
                     result.model = cleaned.model
                     result.durationMS += cleaned.durationMS
-                    result.usedFallbackProvider = cleaned.usedFallbackProvider
                 }
             }
             return result

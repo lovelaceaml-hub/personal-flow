@@ -118,7 +118,9 @@
         "photo|picture|pics",
         "album"
       ],
-      "avoid": []
+      "avoid": [
+        "Marisol"
+      ]
     },
     {
       "kind": "correction",
@@ -129,7 +131,9 @@
         "recital",
         "mic"
       ],
-      "avoid": []
+      "avoid": [
+        "25"
+      ]
     },
     {
       "kind": "correction",
@@ -140,7 +144,9 @@
         "rabbit",
         "10|ten"
       ],
-      "avoid": []
+      "avoid": [
+        "Monday"
+      ]
     },
     {
       "kind": "correction",
@@ -151,7 +157,9 @@
         "park",
         "behind|back of|rear"
       ],
-      "avoid": []
+      "avoid": [
+        "the church"
+      ]
     },
     {
       "kind": "correction",
@@ -161,7 +169,10 @@
         "cooler|cool box|coolbox",
         "ice"
       ],
-      "avoid": []
+      "avoid": [
+        "big cooler",
+        "big one"
+      ]
     },
     {
       "kind": "correction",
@@ -171,7 +182,10 @@
         "accountant",
         "receipt"
       ],
-      "avoid": []
+      "avoid": [
+        "at 9",
+        "9:00"
+      ]
     },
     {
       "kind": "correction",
@@ -182,7 +196,9 @@
         "thank",
         "fix|repair|mend"
       ],
-      "avoid": []
+      "avoid": [
+        "Leopold"
+      ]
     },
     {
       "kind": "correction",
@@ -193,7 +209,9 @@
         "member",
         "month|/mo"
       ],
-      "avoid": []
+      "avoid": [
+        "May"
+      ]
     },
     {
       "kind": "question",

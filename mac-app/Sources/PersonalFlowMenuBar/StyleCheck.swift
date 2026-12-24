@@ -69,7 +69,7 @@ struct StyleCheck: Decodable {
             if question == true, !asks { faults.append("answered: no longer a question") }
             let unnumbered = text.replacingOccurrences(of: "(?m)^\\s*[0-9]+[.)]\\s", with: "", options: .regularExpression)
             // "Three thirty" may come back as 3:30, so digits say nothing where numbers were spoken as words.
-            let isSpelled = say.contains(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|first|second|third)\b/.ignoresCase())
+            let isSpelled = say.contains(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|first|second|third|half|quarter)\b/.ignoresCase())
             if !isSpelled { faults += digits(unnumbered).subtracting(digits(say)).sorted().map { "added: \($0)" } }
             // Doing what was asked is longer than asking for it.
             let words = say.split(separator: " ").count
@@ -120,7 +120,7 @@ struct StyleCheck: Decodable {
 
     /// Counts what is sent and what it costs, and refuses the rest.
     final class Limit: CloudHTTPTransport {
-        /// US dollars a token for Claude Haiku 5.5, read on December 23, 2026 in Anthropic's price list.
+        /// US dollars a token for Claude Haiku 5.5, read on December 24, 2026 in Anthropic's price list.
         static let input = 0.10 / 1_000_000, output = 0.50 / 1_000_000
         /// The only address this check may ask.
         static let host = "api.anthropic.com"

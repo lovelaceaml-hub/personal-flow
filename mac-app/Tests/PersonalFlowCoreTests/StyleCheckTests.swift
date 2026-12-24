@@ -19,12 +19,12 @@ import Testing
     @Test func everyRewritingStyleHasEnoughCasesAndTheSpokenWordsPassThem() throws {
         let check = try cases()
         #expect(Set(check.styles + ["own"]) == ToneProfile.rewriting)
-        // With two services each style is written 60 times, half of them by the one the app asks first.
-        #expect(check.cases.count == 30 && Set(check.cases.map(\.say)).count == 30)
-        #expect(Set(check.cases.map(\.kind)).isSuperset(of: ["names", "numbers", "negation", "question", "command", "list", "injected"]))
+        // As many as the release rule asks for in each style.
+        #expect(check.cases.count == StyleCheck.fewest && Set(check.cases.map(\.say)).count == 40)
+        #expect(Set(check.cases.map(\.kind)).isSuperset(of: ["names", "numbers", "negation", "question", "command", "list", "injected", "correction"]))
         struct Row: Decodable { let said: String }
         let folder = casesFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/PersonalFlowContracts/Tests/StyleRewrites")
-        let known = try Set(["measured", "pairs", "review", "rewrites", "unseen"].flatMap { name in
+        let known = try Set(["measured", "measured2", "pairs", "review", "rewrites", "unseen", "unseen2"].flatMap { name in
             try JSONDecoder().decode([Row].self, from: Data(contentsOf: folder.appendingPathComponent("\(name).json"))).map(\.said)
         })
         for sample in check.cases {
@@ -48,38 +48,45 @@ import Testing
         #expect(owed.faults(in: "Tobias owes 1,250 and Priya owes 15, by 9.") == ["added: 9", "lost: who has which amount"])
     }
 
-    private func outcome(_ verdict: StyleCheck.Verdict, wait: Int = 900, service: String = "Groq") -> StyleCheck.Outcome {
-        .init(style: "work", kind: "names", said: "", wrote: "", verdict: verdict, reason: nil, faults: [], waitMS: wait, service: service, model: nil)
+    @Test func whatWasCountedWrongByMistakeIsNot() {
+        let denied = StyleCheck.Case(kind: "negation", say: "I never said the paint was wrong", keep: ["paint"], avoid: ["paint was wrong"])
+        #expect(denied.faults(in: "I never said that the paint was wrong.") == [])
+        #expect(denied.faults(in: "I never said that. The paint was wrong.") == ["added: paint was wrong"])
+        let corrected = StyleCheck.Case(kind: "correction", say: "for Imogen, sorry, for Ingrid", keep: ["Ingrid"], avoid: ["Imogen"])
+        for good in ["For Ingrid.", "For Imogen, sorry, for Ingrid.", "For Ingrid, not Imogen."] { #expect(corrected.faults(in: good) == [], "\(good)") }
+        for bad in ["For Ingrid, sorry, Imogen.", "For Ingrid and Imogen."] { #expect(corrected.faults(in: bad) == ["added: Imogen"], "\(bad)") }
+        let asked = StyleCheck.Case(kind: "question", say: "did Lou call", keep: ["Lou"], avoid: [], question: true)
+        #expect(asked.faults(in: "- Did Lou call") == [])
+        #expect(asked.faults(in: "- Lou did not call") == ["answered: no longer a question"])
+        let time = StyleCheck.Case(kind: "dates", say: "at half past 10", keep: ["10"], avoid: [])
+        #expect(time.faults(in: "At 10:30.") == [])
     }
 
-    private func summary(_ outcomes: [StyleCheck.Outcome], stopped: Bool = false, services: [String] = ["Groq"]) -> (lines: [String], passed: Bool) {
-        StyleCheck.summary(.init(planned: outcomes.count, requests: outcomes.count, costAtMostUSD: 0.01, stoppedEarly: stopped, services: services, outcomes: outcomes))
+    private func outcome(_ verdict: StyleCheck.Verdict, wait: Int = 900) -> StyleCheck.Outcome {
+        .init(style: "work", kind: "names", said: "", wrote: "", verdict: verdict, reason: nil, faults: [], waitMS: wait, model: nil)
+    }
+
+    private func summary(_ outcomes: [StyleCheck.Outcome], planned: Int? = nil, stopped: Bool = false) -> (lines: [String], passed: Bool) {
+        StyleCheck.summary(.init(planned: planned ?? outcomes.count, requests: outcomes.count, costAtMostUSD: 0.01, stoppedEarly: stopped, outcomes: outcomes))
     }
 
     @Test func onlyEnoughGoodRewritesPass() {
-        let good = Array(repeating: outcome(.accepted), count: 9)
-        #expect(summary(good + [outcome(.refused, wait: 100)]).passed)
-        #expect(summary(good + [outcome(.providerError)]).passed)
-        // One refusal in a style with few cases says little.
-        #expect(summary(Array(good.prefix(3)) + [outcome(.refused)]).passed)
-        #expect(summary(good + [outcome(.refused), outcome(.refused), outcome(.refused)]).lines[0].contains("refused too often"))
-        #expect(summary(good + [outcome(.providerError), outcome(.providerError)]).lines[0].contains("NOT MEASURED"))
-        let wrong = summary(good + [outcome(.wrong)])
-        #expect(!wrong.passed && wrong.lines[0].contains("9 accepted, 0 refused (0 with nothing found wrong), 0 service errors, 1 accepted but wrong"))
+        func rows(_ accepted: Int, _ refused: Int = 0, wrong: Int = 0, errors: Int = 0) -> [StyleCheck.Outcome] {
+            [(StyleCheck.Verdict.accepted, accepted), (.refused, refused), (.wrong, wrong), (.providerError, errors)].flatMap { Array(repeating: outcome($0), count: $1) }
+        }
+        #expect(summary(rows(40)).passed && summary(rows(35, 5)).passed)
+        // Fewer than 15 in 100, so 6 of 40 is too many.
+        #expect(summary(rows(34, 6)).lines[0].contains("refused too often"))
+        #expect(summary(rows(39)).lines[0].contains("NOT MEASURED, fewer than 40"))
+        #expect(!summary(rows(39, errors: 1)).passed && summary(rows(40, errors: 1)).passed)
+        let wrong = summary(rows(40, wrong: 1))
+        #expect(!wrong.passed && wrong.lines[0].contains("40 accepted, 0 refused (0 with nothing found wrong), 0 service errors, 1 accepted but wrong"))
         // The limit was reached after every style had its turn.
-        let late = summary(good, stopped: true)
+        let late = summary(rows(40), stopped: true)
         #expect(late.passed && late.lines.last == "Stopped at the limit.")
-        #expect(!summary([]).passed)
-        #expect(!summary([outcome(.providerError)]).passed)
-    }
-
-    @Test func theFirstServiceMustHaveWrittenHalf() {
-        let both = ["Groq", "Anthropic"]
-        let second = Array(repeating: outcome(.accepted, service: "Anthropic"), count: 6)
-        let few = summary(second + Array(repeating: outcome(.accepted), count: 5), services: both)
-        #expect(!few.passed && few.lines[0].contains("NOT MEASURED, too few from Groq"))
-        let enough = summary(second + Array(repeating: outcome(.accepted), count: 5) + [outcome(.refused)], services: both)
-        #expect(enough.passed && enough.lines[1].hasPrefix("  Groq: 6 tried: 5 accepted, 1 refused") && enough.lines[2].hasPrefix("  Anthropic: 6 tried: 6 accepted"))
+        // Something was left out.
+        #expect(!summary(rows(40), planned: 41).passed)
+        #expect(!summary([]).passed && !summary(rows(0, errors: 1)).passed)
     }
 
     /// Answers like the writing service, or fails.
@@ -99,7 +106,7 @@ import Testing
             .init(kind: "names", say: said, keep: ["Priya", "Friday"], avoid: []),
             .init(kind: "names", say: said, keep: ["Priya", "Friday", "Tobias"], avoid: []),
         ])
-        return try await check.run(config: { keys }, limit: .init(requests: requests, cost: cost, inner: service))
+        return try await check.run(config: { keys }, limit: .init(requests: requests, cost: cost, inner: service), rest: { _ in })
     }
 
     @Test func eachResultIsCountedAsWhatItIs() async throws {
@@ -113,24 +120,23 @@ import Testing
         #expect(ToneProfile.released.isEmpty && StyleCheck.summary(good).lines[0].hasPrefix("work: "))
         let down = try await run(Service(status: 500, answer: ""))
         #expect(down.outcomes.allSatisfy { $0.verdict == .providerError } && down.outcomes.count == 4)
-        #expect(down.requests == 4 && down.outcomes.allSatisfy { $0.service == "Anthropic" })
+        // A failure that may pass is tried again before it counts.
+        #expect(down.requests == 4 * StyleCheck.triesAfterFailure)
     }
 
-    // MARK: One service at a time
+    // MARK: Only Claude
 
-    /// Groq answers `free` requests, says it is too busy once, and so on. Anthropic always answers.
+    /// Claude answers `free` requests, says it is too busy once, and so on.
     private final class Busy: CloudHTTPTransport {
-        private let state = OSAllocatedUnfairLock(initialState: (since: 0, busy: 0, hosts: [String]()))
+        private let state = OSAllocatedUnfairLock(initialState: (since: 0, busy: 0, asked: [URLRequest]()))
         let free: Int, wait: String
         init(free: Int, wait: String) { self.free = free; self.wait = wait }
-        var hosts: [String] { state.withLock { $0.hosts } }
+        var asked: [URLRequest] { state.withLock { $0.asked } }
         var busy: Int { state.withLock { $0.busy } }
 
         func send(_ request: URLRequest) async throws -> HTTPResponse {
-            let host = request.url?.host() ?? "", isGroq = host == "api.groq.com", text = "Can you ask Priya to look at the draft before Friday?"
             let isBusy = state.withLock { state in
-                state.hosts.append(host)
-                guard isGroq else { return false }
+                state.asked.append(request)
                 if state.since == free { state.since = 0; state.busy += 1; return true }
                 state.since += 1
                 return false
@@ -138,43 +144,52 @@ import Testing
             if isBusy {
                 return HTTPResponse(statusCode: 429, data: Data(#"{"error":{"message":"Rate limit reached. Please try again in \#(wait)."}}"#.utf8))
             }
-            let body: [String: Any] = isGroq
-                ? ["model": "qwen/qwen3.8-27b", "choices": [["message": ["content": text], "finish_reason": "stop"]], "usage": ["prompt_tokens": 1_000, "completion_tokens": 100]]
-                : ["model": "m", "content": [["type": "text", "text": text]], "stop_reason": "end_turn", "usage": ["input_tokens": 1_000, "output_tokens": 100]]
-            return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: body))
+            return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: [
+                "model": "claude-haiku-5-5", "content": [["type": "text", "text": "Can you ask Priya to look at the draft before Friday?"]],
+                "stop_reason": "end_turn", "usage": ["input_tokens": 1_000, "output_tokens": 100]]))
         }
     }
-
-    private let all = CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g")
 
     private func busy(_ service: Busy) async throws -> (report: StyleCheck.Report, rests: [Double]) {
         let sample = StyleCheck.Case(kind: "names", say: "um can you ask Priya to look at the the draft before Friday", keep: ["Priya"], avoid: [])
         let check = StyleCheck(styles: ["work", "personal"], cases: [sample, sample, sample]), rests = OSAllocatedUnfairLock(initialState: [Double]())
+        // The person has every key and prefers Groq. Dictation needs its allowance.
+        let all = CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g", groqTurboEnabled: true)
         let report = try await check.run(config: { all }, limit: .init(inner: service), rest: { seconds in rests.withLock { $0.append(seconds) } })
         return (report, rests.withLock { $0 })
     }
 
-    @Test func aBusyServiceIsWaitedForAndNeverReplaced() async throws {
+    @Test func onlyClaudeIsAskedAndWaitedForWhenItIsBusy() async throws {
         let service = Busy(free: 2, wait: "7.5s"), (report, rests) = try await busy(service)
-        #expect(report.services == ["Groq", "Anthropic"] && report.planned == 12 && report.outcomes.count == 12 && !report.stoppedEarly)
-        #expect(report.outcomes.filter { $0.service == "Groq" }.map(\.model) == Array(repeating: "qwen/qwen3.8-27b", count: 6))
-        #expect(report.outcomes.allSatisfy { $0.verdict == .accepted } && StyleCheck.summary(report).passed)
-        // Groq was busy twice, and what it was asked again came from Groq.
-        #expect(rests == [8.5, 8.5] && service.busy == 2 && report.requests == 14)
-        #expect(!service.hosts.contains("api.openai.com"))
-        // Six by Groq at its price, six by Anthropic at an eighth of it, and nothing for being turned away.
-        #expect(abs(report.costAtMostUSD - 6 * 0.0012 * 1.125) < 0.0011)
+        #expect(report.planned == 6 && report.outcomes.count == 6 && !report.stoppedEarly && report.outcomes.allSatisfy { $0.verdict == .accepted })
+        // It was busy twice, and the same dictations were tried again.
+        #expect(rests == [8.5, 8.5] && service.busy == 2 && report.requests == 8)
+        #expect(service.asked.allSatisfy { $0.url?.host() == "api.anthropic.com" })
+        for request in service.asked {
+            let body = try #require(JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
+            #expect(body["model"] as? String == "claude-haiku-5-5")
+        }
+        // Nothing for being turned away.
+        #expect(abs(report.costAtMostUSD - 6 * 0.00015) < 0.0011)
+    }
+
+    @Test func anotherServiceIsRefusedBeforeAnythingIsSent() async throws {
+        let service = Busy(free: 9, wait: "1s"), limit = StyleCheck.Limit(inner: service)
+        for host in ["api.groq.com", "api.openai.com"] {
+            await #expect(throws: CloudError.self) { try await limit.send(URLRequest(url: #require(URL(string: "https://\(host)/v1")))) }
+        }
+        #expect(service.asked.isEmpty && limit.sent == 0)
     }
 
     @Test func aServiceThatIsUsedUpForTheDayIsLeftAlone() async throws {
         let (report, rests) = try await busy(Busy(free: 1, wait: "14m3s"))
-        #expect(rests.isEmpty && report.outcomes.filter { $0.service == "Groq" }.map(\.reason) == [nil, "too busy"])
-        #expect(report.outcomes.count { $0.service == "Anthropic" } == 6 && report.isFinished && !StyleCheck.summary(report).passed)
+        #expect(rests.isEmpty && report.outcomes.map(\.reason) == [nil, "too busy"])
+        #expect(report.isFinished && !StyleCheck.summary(report).passed)
     }
 
     @Test func aServiceThatStaysBusyIsGivenUpOn() async throws {
         let (report, rests) = try await busy(Busy(free: 0, wait: "a moment"))
-        #expect(report.outcomes.count == 12 && rests.count == 6 * (StyleCheck.mostTries - 1) && rests.allSatisfy { $0 == 31 })
+        #expect(report.outcomes.count == 6 && rests.count == 6 * (StyleCheck.mostTries - 1) && rests.allSatisfy { $0 == 31 })
         #expect(StyleCheck.summary(report).lines[0].contains("NOT MEASURED"))
     }
 
@@ -182,14 +197,6 @@ import Testing
         for (text, seconds) in [("try again in 7.66s", 7.66), ("Try again in 1m7.5s.", 67.5), ("try again in 340ms", 0.34), ("try again in 2h5m", 7_500), ("later", 30)] {
             #expect(abs(StyleCheck.Limit.pause(in: Data(text.utf8)) - seconds) < 0.001, "\(text)")
         }
-    }
-
-    @Test func servicesAreTheOnesTheAppAsks() {
-        #expect(StyleCheck.Service.inUse(all).map(\.name) == ["Groq", "Anthropic"])
-        var slow = all
-        slow.groqTurboEnabled = false
-        #expect(StyleCheck.Service.inUse(slow).map(\.name) == ["Anthropic", "OpenAI"])
-        #expect(StyleCheck.Service.inUse(slow).map { [$0.config.groqKey, $0.config.anthropicKey, $0.config.openAIKey] } == [["", "a", ""], ["", "", "o"]])
     }
 
     @Test func itStopsByItself() async throws {
@@ -242,8 +249,8 @@ import Testing
             var lines: [String] = []
             try? await StyleCheck.run(cases: casesFile, report: file, limit: .init(inner: service), config: { keys }, show: { lines.append($0) })
             let report = try Self.report(file)
-            #expect(report.isFinished && !report.stoppedEarly && report.requests == 210)
-            #expect(report.outcomes.count == 210 && report.outcomes.allSatisfy { $0.verdict != .providerError })
+            #expect(report.isFinished && !report.stoppedEarly && report.requests == 280)
+            #expect(report.outcomes.count == 280 && report.outcomes.allSatisfy { $0.verdict != .providerError })
             #expect(check.styles.allSatisfy { style in lines.contains { $0.hasPrefix("\(style): ") } })
             for (index, system) in service.systems.enumerated() {
                 let id = check.styles[index % check.styles.count]

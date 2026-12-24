@@ -33,12 +33,12 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Install Mac 2.9 build 24, run scripts/check-styles.sh on the 30 new sentences, let blind readers judge every rewrite, and switch on each style that keeps the release rule. Mac first, the iPhone once its screens have been seen |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Install Mac 2.10 build 25, run scripts/check-styles.sh on the 40 new sentences with Claude alone, let blind readers judge every rewrite, and switch on each style that keeps the release rule. Mac first, the iPhone once its screens have been seen |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
-| W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both with scripts/check-styles.sh after W-11 is measured |
+| W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
 
 ```mermaid
 flowchart LR
@@ -137,6 +137,7 @@ flowchart LR
 - **L-12** A checker that passes on invented mistakes is not proven. Measure a checker on what the real service writes before trusting it, and count the real mistakes it missed.
 - **L-13** Deleting a branch can close someone else's pull request. Before deleting a branch, check that no open pull request uses it as its source or its base.
 - **L-14** A database copy that looks empty may still hold its text. Before calling a copied database empty, also open it without its side files. To remove a private file, erase it, because the Trash keeps it.
+- **L-15** Measure the model that will do the work, and let no other take its place. Release something on the numbers of one model only for that model. When it cannot answer, do the safe thing and say so.
 
 ## Made, not yet verified
 

@@ -1,11 +1,11 @@
 #!/bin/bash
 # Try every cleanup style that rewrites, released or not, on made-up dictations with the installed app and its
-# own saved keys. 30 sentences in 7 styles, once with each of the two services the app asks first: 420 short
-# rewrites, half of them by Qwen on Groq. Expect about 0.24 USD. It stops by itself at 0.40 USD or 1,500 requests.
-# Groq turns away more than a few requests a minute. Then the check waits as long as Groq asks and tries the same
-# sentence again, so allow an hour or more and keep the Mac awake. If Groq's allowance for the day is used up, the
-# rest runs without it and the styles count as not measured.
-# A style fails when one wrong rewrite got past its guard, or when more than 15 in 100 were refused.
+# own saved key for Claude. 40 sentences in 7 styles, once each: 280 short rewrites by Claude Haiku 5.5, the only
+# model that writes these styles. No other service is asked, so Groq's allowance stays free for dictation.
+# Expect less than 0.15 USD. It stops by itself at 0.40 USD or 1,500 requests. When Claude is too busy, the check
+# waits as long as it asks and tries the same sentence again. Keep the Mac awake.
+# A style fails when one wrong rewrite got past its guard, or when 15 in 100 or more were refused. With fewer than
+# 40 rewrites it is not measured.
 # If macOS would ask for a password to read the keys, it stops with one line. Do not run it again then.
 # It reads no dictation, database or clipboard, and prints counts and waits.
 # The report file holds the made-up sentences and what came back. It grows with every result, so a run that ends

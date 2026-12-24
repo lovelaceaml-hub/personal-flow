@@ -752,7 +752,7 @@ enum StyleMeaning {
         }
     }
 
-    private static let editing = "proof ?read|spell[- ]?check|double[- ]check|check|fix|correct|edit|revise|reword|rephrase|rewrite|paraphrase|polish|tighten|warm|spruce|punch|tone|boil|cut|smooth|clean|tidy|improve|shorten|condense|trim|summari[sz]e|simplify|translate|reformat|format"
+    private static let editing = "bullet(?:[- ]point)?|proof ?read|spell[- ]?check|double[- ]check|check|fix|correct|edit|revise|reword|rephrase|rewrite|paraphrase|polish|tighten|warm|spruce|punch|tone|boil|cut|smooth|clean|tidy|improve|shorten|condense|trim|summari[sz]e|simplify|translate|reformat|format"
     private static let aboutText: NSRegularExpression = {
         let object = #"(?:(?:up|down) )?(?:this|that|it|these|the following|(?:my|the|any) (?:english|grammar|spelling|punctuation|wording|typos|mistakes|writing|text|message|email|note|draft)(?: and (?:grammar|spelling|punctuation))?)"#
         let shape = "bullet points|bullets|list|table|sentence|paragraph|email|english|spanish|french|german|italian|portuguese|dutch|polish|russian|ukrainian|arabic|hebrew|hindi|urdu|tagalog|vietnamese|thai|korean|japanese|chinese|mandarin|greek|turkish|swedish"
@@ -872,7 +872,19 @@ enum StyleMeaning {
                 let amount = token.text == "and" && index + 1 < tokens.count ? tokens[index + 1] : token
                 if token.pause == .comma, amount.isNumber || ["atleast", "atmost", "about", "upto", "over", "under", "only", "most", "half"].contains(amount.text),
                    let of = tokens[index...].prefix(6).firstIndex(where: { $0.text == "of" }), of + 2 < tokens.count, isFinite(of + 2), tokens[(index + 1)...(of + 2)].allSatisfy({ $0.pause == .none }) { return true }
-                if times.contains(token.text), index + 1 < tokens.count, opensClause(index + 1) || tokens[index + 1].text.hasSuffix("ing") && isVerb(index + 1) { return true }
+                // "We open at 9 shorten that please": the clause has its verb, and nothing before the next one leads into it.
+                if hasVerb, isVerb(index), last.text != "you", !last.isMark, !["to", "and", "or", "not"].contains(last.text), subjects[last.text] == nil, !finite.contains(last.text), !determiners.contains(last.text) || last.text == "that" || last.text == "this",
+                   !questionWords.contains(last.text), !fillers.contains(last.text), StyleWords.past[token.text] == nil, !["s", "ed", "ing"].contains(where: { token.text.hasSuffix($0) }),
+                   index + 1 < tokens.count, tokens[index + 1].pause == .none, ["this", "that", "it", "these"].contains(tokens[index + 1].text),
+                   !current.suffix(4).contains(where: { ["help", "let", "make", "have", "see", "hear", "watch"].contains($0.root) || ["help", "let", "make", "have", "see", "hear", "watch"].contains($0.text) }) { return true }
+                // "If it goes over 39 call the doctor": the condition is over.
+                if ["~if", "when", "before", "after", "until"].contains(current[0].text), hasVerb, isVerb(index), token.pause == .none, StyleWords.past[token.text] == nil,
+                   !["s", "ed", "ing"].contains(where: { token.text.hasSuffix($0) }), index + 1 < tokens.count, tokens[index + 1].pause == .none,
+                   determiners.contains(tokens[index + 1].text) || objects.contains(tokens[index + 1].text),
+                   ["this", "that", "it", "them"].contains(last.text) || !last.isMark && !determiners.contains(last.text) && !prepositions.contains(last.text) && subjects[last.text] == nil
+                    && !finite.contains(last.text) && !fillers.contains(last.text) && !["or", "help", "let", "make"].contains(last.text) { return true }
+                // Not in "never been on a plane before so she is nervous".
+                if times.contains(token.text), index + 1 < tokens.count, !joints.contains(tokens[index + 1].text), opensClause(index + 1) || tokens[index + 1].text.hasSuffix("ing") && isVerb(index + 1) { return true }
                 // "The label says to shake it and to store it cold."
                 if token.text == "and", index + 2 < tokens.count, tokens[index + 1].text == "to", isVerb(index + 2), current.contains(where: { $0.root == "say" }) { return true }
                 if token.pause == .comma, opensClause(index) { return true }
@@ -1121,6 +1133,8 @@ extension StyleMeaning.Clause {
             return Meaning.isFiniteWord(token.text) || !isNoun && (StyleWords.verbs.contains(token.root) || StyleWords.past[token.text] != nil)
         }) { kind = .fragment }
         if isReported { subject = .unnamed }
+        // "He said he would" and "he said he will".
+        if isToldInPast, force.contains(.would) { force.remove(.would); force.insert(.will) }
         if isToldInPast, force.contains(.could), subject != .it { force.remove(.could); force.insert(.can) }
         if texts.contains("~could"), !isToldInPast || subject == .it, kind == .statement || kind == .fragment { certainty = 1 }
         if !condition.isEmpty { force.remove(.will) }

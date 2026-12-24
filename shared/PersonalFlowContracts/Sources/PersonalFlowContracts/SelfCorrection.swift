@@ -23,6 +23,8 @@ enum SelfCorrection {
     /// The text with every correction carried out, and what was corrected.
     static func resolve(_ source: String) -> (text: String, slips: [Slip]) {
         var text = source.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
+            // "Ask Ann, no, not Ann, ask Joan".
+            .replacingOccurrences(of: #"(?i)\b(\p{L}+)(,?\s+no),?\s+not\s+\1\b"#, with: "$1$2", options: .regularExpression)
         var slips: [Slip] = [], from = 0
         // Each step makes the text shorter or moves on.
         while let cue = cue.firstMatch(in: text, range: NSRange(location: from, length: (text as NSString).length - from)) {
@@ -40,8 +42,8 @@ enum SelfCorrection {
 
     /// One or more correcting phrases in a row, with the pauses around them.
     private static let cue: NSRegularExpression = {
-        let real = #"no|wait|sorry|i\s+mean|i\s+meant|actually|or\s+rather|scratch\s+that|correction|make\s+that"#
-        let around = #"(?:(?:um|uh|oh|well|hang\s+on|hold\s+on|make\s+it)\b[,\s]*)*"#
+        let real = #"no|wait|sorry|i\s+mean|i\s+meant|actually|or\s+rather|scratch\s+that|correction|make\s+that|hang\s+on|hold\s+on"#
+        let around = #"(?:(?:um|uh|oh|well|make\s+it)\b[,\s]*)*"#
         return try! NSRegularExpression(pattern: #"(?i)[,.;\s–—-]+"# + around + #"(?:(?:"# + real + #")\b(?!')[,.;\s–—-]*"# + around + ")+")
     }()
     private static let firm = try! NSRegularExpression(pattern: #"(?i)\b(?:no,?\s+wait|wait,?\s+no|scratch\s+that|or\s+rather|correction|make\s+that|i\s+mean|i\s+meant)\b"#)
@@ -149,10 +151,10 @@ enum SelfCorrection {
             }
             guard var first else { continue }
             // "March 9, sorry, March 10": what differs comes after the same word.
-            let rest = own.count - 1 - first.upperBound
-            if own[first].map(\.text) == after[last].map(\.text), found != .thing, rest > 0, last.upperBound + rest < after.count {
-                (first, last) = (first.lowerBound...own.count - 1, last.lowerBound...last.upperBound + rest)
-                guard zip(own[first], after[last]).allSatisfy({ $0.text == $1.text || Self.kind($0) == Self.kind($1) && (Self.kind($0) != nil || rest == 1 && !isVerb($0.text) && !isVerb($1.text)) }) else { return nil }
+            let more = own.count - 1 - first.upperBound
+            if own[first].map(\.text) == after[last].map(\.text), found != .thing, more > 0, last.upperBound + more < after.count {
+                (first, last) = (first.lowerBound...own.count - 1, last.lowerBound...last.upperBound + more)
+                guard zip(own[first], after[last]).allSatisfy({ $0.text == $1.text || Self.kind($0) == Self.kind($1) && (Self.kind($0) != nil || more == 1 && !isVerb($0.text) && !isVerb($1.text)) }) else { return nil }
             }
             let old = own[first].map(\.text).joined(separator: " "), new = after[last].map(\.text).joined(separator: " ")
             guard old != new else { return nil }
@@ -181,7 +183,10 @@ enum SelfCorrection {
             }
             let value = ns.substring(with: NSRange(location: after[last.lowerBound].range.location, length: NSMaxRange(after[last.upperBound].range) - after[last.lowerBound].range.location))
             let kept = isRepeated || tail.isEmpty ? "" : ns.substring(with: NSRange(location: NSMaxRange(own[first.upperBound].range), length: NSMaxRange(own[own.count - 1].range) - NSMaxRange(own[first.upperBound].range)))
-            let fixed = ns.substring(to: cut) + link + value + kept + ns.substring(from: NSMaxRange(after[last.upperBound + standsFor].range))
+            // "Ask Ann, I mean ask Joan, whether it came": the second comma only closed the correction.
+            let rest = ns.substring(from: NSMaxRange(after[last.upperBound + standsFor].range))
+                .replacingOccurrences(of: #"(?i)^,(?=\s+(?:whether|if|that|to|for|at|on|in|by|with|from|about|until|before|after)\b)"#, with: "", options: .regularExpression)
+            let fixed = ns.substring(to: cut) + link + value + kept + rest
             return (fixed, Slip(first: old, last: new, kind: found))
         }
         return nil
