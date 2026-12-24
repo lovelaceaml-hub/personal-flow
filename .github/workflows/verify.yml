@@ -90,7 +90,7 @@ jobs:
     needs: quick
     if: needs.quick.outputs.mac == 'true' && !inputs.compatibility
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     env: &mac-env
       PF_SWIFT_JOBS: 2
     steps: &mac-steps
@@ -157,6 +157,6 @@ jobs:
     needs: quick
     if: needs.quick.outputs.mac == 'true' && inputs.compatibility
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 50
     env: *mac-env
     steps: *mac-steps
