@@ -101,6 +101,9 @@ public enum TextPipeline {
     - Add nothing: no new facts, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name].
     - Remove filler words, stutters and repeats. When the speaker corrects themselves ("no wait", "sorry", "I mean"), keep only what they said last, and leave out the first try and the correcting phrase. "for Ann, sorry, for Joan" becomes "for Joan".
     - Lines that already start with "- ", "- [ ] " or "1. " stay separate items with all their points. Keep placeholder tokens like [[PF_SNIP_0]] exactly as written.
+    - Keep the speaker's own words for people, things and what is done to them. Change the sentences around those: how long they are, how they are joined, how they begin, and their tone.
+    - Leave out what says nothing: "so basically", "the thing is", "I mean", "you know what I mean".
+    - Write plain text. No bold, no "#" headings and no other markup, also when the speaker asks for bold: then their request is written down like any other. "- " is the only mark for a bullet.
     - Write in the language that was spoken.
     - Output ONLY the rewritten text. No preamble, no quotation marks around it, no explanation.
     """
@@ -568,6 +571,43 @@ public enum TextPipeline {
 
     static func cleanDictationOutput(_ raw: String, fallback: String) -> String {
         cleanedDictation(raw, spoken: fallback) ?? fallback
+    }
+
+    /// Markup that a writing service adds on its own, such as "**610**", which most apps would show as it is. A sign that was
+    /// spoken, or that was already in the text, stays wherever it is.
+    static func withoutMarkup(_ text: String, spoken: String) -> String {
+        func isSpoken(_ sign: String, _ words: String) -> Bool {
+            spoken.contains(sign) || spoken.range(of: "\\b(?:\(words))s?\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        var text = text
+        func drop(_ pattern: String, _ template: String = "$1") { text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression) }
+        if !isSpoken("`", "back ?tick|code block") { drop(#"(?m)^[ \t]*```[\w-]*[ \t]*\n?"#, ""); drop(#"`([^`\n]+)`"#) }
+        if !isSpoken("*", "asterisk|star") {
+            drop(#"(?m)^([ \t]*)\*[ \t]+"#, "$1- ")
+            drop(#"\*{2,3}([^\s*](?:[^*\n]*[^\s*])?)\*{2,3}"#)
+            // "5*3*2" is a sum.
+            drop(#"(?<![\p{L}\p{N}*])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?![\p{L}\p{N}*])"#)
+        }
+        if !isSpoken("_", "underscore|dunder") { drop(#"(?<![\p{L}\p{N}_])_{1,3}([^\s_](?:[^_\n]*[^\s_])?)_{1,3}(?![\p{L}\p{N}_])"#) }
+        if !isSpoken("~", "tilde") { drop(#"~~([^~\n]+)~~"#) }
+        if !isSpoken("#", "hash(?:tag)?|pound sign") { drop(#"(?m)^[ \t]*#{1,6}[ \t]+"#, "") }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// "- Don't open the oven" and "- Or the cake will sink" were one point when they were said, so they are one again.
+    static func withWholePoints(_ text: String, spoken: String) -> String {
+        func words(_ text: String) -> [String] { text.lowercased().replacingOccurrences(of: "’", with: "'").split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init) }
+        let said = words(spoken)
+        var lines: [String] = []
+        for line in text.components(separatedBy: "\n") {
+            guard let half = line.firstMatch(of: /^[ \t]*- ((?:or|nor|because|unless|except|until)\b.*)$/.ignoresCase()), let last = lines.last, last.contains(/^[ \t]*-\s/), !last.hasSuffix("?"), !last.hasSuffix(":"),
+                  // "Because it rained, we moved it" stands on its own.
+                  !half.1.contains(","), let end = words(last).last else { lines.append(line); continue }
+            let start = words(String(half.1)).prefix(2)
+            guard start.count == 2, said.indices.contains(where: { $0 + 2 < said.count && said[$0] == end && said[$0 + 1] == start[0] && said[$0 + 2] == start[1] }) else { lines.append(line); continue }
+            lines[lines.count - 1] = last.replacingOccurrences(of: #"[.,;!]+$"#, with: "", options: .regularExpression) + ", " + start[0] + half.1.dropFirst(start[0].count)
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// The answer without its introduction and quotation marks, or nil when no words are left.

@@ -91,9 +91,29 @@ enum StyleGuard {
             }
             // "The test was positive, sorry, negative": nobody can tell what replaces what, so the "sorry" has to stay.
             isUnsettled = !meant.isKept(in: kept)
+            (source, written) = (withoutWindUps(plainHalves(source)), withoutWindUps(plainHalves(written)))
+            // The two headings the AI prompt style is told to use say nothing themselves.
+            if freedom == .reshape { written = written.replacingOccurrences(of: #"(?m)^(?:Background|Limits):[ \t]*\n"#, with: "", options: .regularExpression) }
         }
-        let said = Speech(source), out = Speech(written)
+        func refusal(_ source: String, _ written: String) -> StyleRefusal? {
+            compare(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists, vocabulary: vocabulary, cuts: cuts, mayOrder: mayOrder)
+        }
+        var found = refusal(source, written)
+        // These are about the text as a whole.
+        if isForRewrites, let first = found, ![.link, .literal, .layout, .tooLong].contains(first) {
+            let kept = StyleKept(said: source, written: written)
+            if kept.foundAny {
+                found = kept.said.isEmpty && kept.written.isEmpty ? nil : kept.written.isEmpty ? first : refusal(kept.said, kept.written)
+            }
+        }
+        return found ?? (isUnsettled ? .meaning : nil)
+    }
 
+    private static func compare(
+        _ source: String, _ written: String, freedom: StyleFreedom, structured: Bool,
+        mayAddLists: Bool, vocabulary: [VocabEntry], cuts: Bool, mayOrder: Bool
+    ) -> StyleRefusal? {
+        let said = Speech(source), out = Speech(written)
         if TextPipeline.separatingAddresses(source).addresses != TextPipeline.separatingAddresses(written).addresses { return .link }
         if !TextPipeline.literalsIntact(source: source, candidate: written) { return .literal }
         if !numbersKept(source, written) || !unitsKept(said, out) { return .number }
@@ -108,7 +128,7 @@ enum StyleGuard {
         if let refusal = checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists) { return refusal }
         if let refusal = checkAmount(said, out, freedom: freedom, cuts: cuts) { return refusal }
         if isForRewrites, StyleMeaning.dropsClosingRequest(said, out) { return .dropped }
-        return isUnsettled ? .meaning : nil
+        return nil
     }
 
     // MARK: - Words
@@ -154,7 +174,7 @@ enum StyleGuard {
 
         // "2.4" and "1,200" are one word each.
         private static let lightWord = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
-        private static let word = try! NSRegularExpression(pattern: #"\p{N}+(?:[.,]\p{N}+)+\p{L}*|[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
+        static let word = try! NSRegularExpression(pattern: #"\p{N}+(?:[.,]\p{N}+)+\p{L}*|[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
         private static let measures: [String: String] = ["m": "meters", "meter": "meters", "metre": "meters", "metres": "meters", "km": "kilometers", "kilometer": "kilometers", "kilometre": "kilometers",
             "kilometres": "kilometers", "cm": "centimeters", "centimetres": "centimeters", "kg": "kilograms", "kilo": "kilograms", "kilos": "kilograms", "kilogram": "kilograms",
             "g": "grams", "gram": "grams", "gb": "gigabytes", "gigs": "gigabytes", "gigabyte": "gigabytes"]
@@ -170,7 +190,7 @@ enum StyleGuard {
             return try! NSRegularExpression(pattern: "(?i)" + ([always] + between).joined(separator: "|"))
         }()
 
-        private static func opened(_ word: String) -> [String] {
+        static func opened(_ word: String) -> [String] {
             switch word {
             case "can't", "cannot": return ["can", "not"]
             case "won't": return ["will", "not"]
@@ -218,7 +238,7 @@ enum StyleGuard {
     static func root(_ word: String) -> String { StyleWords.root(word) }
 
     /// Words that carry no subject of their own.
-    private static let small: Set<String> = Set("""
+    static let small: Set<String> = Set("""
     a an the and or but so to of in on at by for with from as is are was were be been being am do does did done have has had having
     will would can could should shall may might must it its this that these those there here he she they them his her their we us our
     you your i me my mine yours who whom which what when where why how if then than because while just really very quite pretty like
@@ -434,6 +454,51 @@ enum StyleGuard {
         return out
     }
 
+    /// How people get going when they speak: "so the thing is", "I mean", "I was thinking about the hike, right?". It claims nothing,
+    /// so a rewrite may leave it out. A "right?" that asks something stays.
+    static func withoutWindUps(_ text: String) -> String {
+        windUps.reduce(text) { $1.0.stringByReplacingMatches(in: $0, range: NSRange(location: 0, length: ($0 as NSString).length), withTemplate: $1.1) }
+    }
+    private static let windUps: [(NSRegularExpression, String)] = {
+        let start = #"(^|[.!?\n][ \t]*)((?:(?:and|so|but|okay|ok|well|oh|um|uh|like|basically|anyway|yeah),?[ ]+)*)"#
+        return [
+            // "The thing with the garden is we have the water sorted."
+            (start + #"the thing (?:with|about) ([^,.!?\n]{1,40}?) is,? (?:that )?(?=(?:we|i|it|they|he|she|you|there)\b)"#, "$1$2about $3, "),
+            (start + #"(?:the thing is|here['’]s the thing|what i['’]m trying to say is|what i mean is|i mean|to be honest|long story short),? (?:that )?"#, "$1$2"),
+            // "Hey Priya, um, so the thing is I was going through the sheet".
+            (#"((?:^|\n)[ \t]*(?:hi|hello|hey|dear) \p{L}+, )(?:(?:um|uh|so|okay|ok|and),? )*(?:the thing is,? (?:that )?)?"#, "$1"),
+            // "Two dumbbells, they go up to 40 pounds" and "two dumbbells that go up to 40 pounds".
+            (#"\b(\p{L}{3,}s), they (?=(?:go up to|come with|come in|cost|weigh|hold|fit)\b)"#, "$1 that "),
+            (start + #"i was (?:just )?thinking about ([^,.!?\n]{1,40}), right\?"#, "$1$2about $3."),
+            // "The starter, feed it at eight" and "plastics go, they go in the yellow bags".
+            (start + #"((?:the|my|our) (?:(?!(?:is|are|was|were|has|had|have|will|can|could|should|must|may|might|got|gets|needs?|looks?)\b)\p{L}+ ?){1,3}), (feed|put|take|send|bring|check|move|call|book|fix|paint|wash|cancel|give|leave|keep|open|close|sign|print|post|pay|return|sell) it\b"#, "$1$2$4 $3"),
+            (#"\b(\p{L}{3,}) (\p{L}{2,}), (?:they|she|he|it|we) \2\b"#, "$1 $2"),
+            (#"\b(\p{L}{3,}) is, it['’]s\b"#, "$1 is"),
+            // "Since like Monday" and "we have like forty minutes". "It looks like four" stays.
+            (#"\b(since|for|have|has|had|got|with|within|at|in|by|of),? like,? (?=(?:about |around )?(?:\d|(?:mon|tues|wednes|thurs|fri|satur|sun)day|one\b|two\b|three\b|four|five\b|six|seven|eight|nine|ten\b|eleven\b|twelve\b|thir|fif|twenty|a (?:hundred|dozen|couple)))"#, "$1 "),
+            // "I'm planning the garden and want to know".
+            (#"\b(i(?:['’]m| am|['’]ve| have)? [^.!?\n]{2,80} and) (?=want to know\b)"#, "$1 I "),
+            // Two orders of the same words, or the same thing said twice.
+            (#"\bi either (want|need) "#, "I $1 either "),
+            (#"(^|[.!?\n,] ?(?:but |and |so )?)(the [^,.!?\n]{2,40}?),? i['’]m not (sure|certain) about(?=[,.!?])"#, "$1I'm not $3 about $2"),
+            (#"\b(i (?:don['’]t|do not)) ([^,.!?\n]{4,60}), i really don['’]t(?=[,.!?])"#, "$1 $2"),
+            (#"\bi(?:['’]d| had) (?:just )?(?=\p{L}+ed\b)"#, "I had "),
+            (#"\bi(?:['’]ve| have) just (?=\p{L}+ed\b)"#, "I have "),
+            (#"\bfit (?:with)?in (?=\d|\p{L}+ (?:minutes|hours|pages|words)\b)"#, "fit in "),
+            (#"((?:^|\n)[ \t]*(?:(?:hi|hello|hey|dear) [^,.!?\n]{1,30}, *)?)hope (?=you|this|all)"#, "$1I hope "),
+            (#"(^|[.!?\n][ \t]*)following up on ([^,.!?\n]{3,60}), "#, "$1I am following up on $2. "),
+            (#"(^|[.!?\n][ \t]*)(?:please )?keep it (?=short\b)"#, "$1"),
+            (#"\b(which|that|and|but|so|or|because),? (?:to be honest|you know),(?= )"#, "$1"),
+            (#"(, )(?:to be honest|you know|you know what i mean|if you know what i mean)(?=[,.!?])"#, "$1"),
+        ].map { (try! NSRegularExpression(pattern: "(?i)" + $0.0), $0.1) }
+    }()
+
+    /// "2 a.m." is "2 am", so its dots end no sentence. The one at the end of a sentence stays.
+    private static func plainHalves(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?<=\d)\s?([AaPp])\.\s?([Mm])\.(?=\s+\p{Lu}|\s*\n|\s*$)"#, with: " $1$2.", options: .regularExpression)
+            .replacingOccurrences(of: #"(?<=\d)\s?([AaPp])\.\s?([Mm])\b\.?"#, with: " $1$2", options: .regularExpression)
+    }
+
     /// "Half past three" is 3:30, and "2:30 in the afternoon" is 2:30pm.
     private static func clockWords(_ text: String, halves: Bool) -> String {
         guard text.range(of: #"(?i)\b(?:past|to|half|in the|at night)\b"#, options: .regularExpression) != nil else { return text }
@@ -446,6 +511,11 @@ enum StyleGuard {
             }
         }
         guard halves else { return out }
+        if isForRewrites {
+            for (index, word) in hours.enumerated() {
+                out = out.replacingOccurrences(of: "(?i)\\b\(word)(?= (?:in the (?:morning|afternoon|evening)|at night)\\b)", with: "\(index + 1)", options: .regularExpression)
+            }
+        }
         for (part, half) in [("in the morning", "am"), ("in the (?:afternoon|evening)", "pm"), ("at night", "pm")] {
             out = out.replacingOccurrences(of: #"(?i)\b(\d{1,2}(?::\d{2})?) "# + part + #"\b"#, with: "$1" + half, options: .regularExpression)
         }
@@ -571,6 +641,7 @@ enum StyleGuard {
             if word.startsSentence {
                 // Every sentence starts with a capital. "Sam will", "Sam said" and "Sam and" are people.
                 let next = index + 1 < words.count ? words[index + 1].text : ""
+                if isForRewrites, ["right", "alright", "note", "reminder", "update", "question", "quick", "look", "listen"].contains(word.text) { return nil }
                 guard !notPeople.contains(word.text), !small.contains(word.text), !openers.contains(word.text), !word.text.hasSuffix("ly"),
                       isDoing(next) || isAddressed(words, index, in: speech.text) else { return nil }
             }
@@ -746,7 +817,10 @@ enum StyleGuard {
     /// An apology or thanks that nobody said.
     private static func addsCourtesy(_ said: Speech, _ out: Speech) -> Bool {
         // "Sorry" can also open a correction, which `Speech` leaves out, so this reads the text itself.
-        [["sorry", "apologize", "apologise", "apologies", "regret"], ["thank", "thanks", "grateful", "appreciate"], ["congratulations", "congrats"]]
+        // "Best regards," with nobody's name under it.
+        if isForRewrites, let end = out.text.firstMatch(of: /(?:^|[.!?\n])\s*((?:(?:best|kind|warm|many)\s+)?(?:regards|wishes)|sincerely|cheers|all the best|best)[,.!]?\s*(?:\n.*)?$/.ignoresCase())?.1.lowercased().split(separator: " ").last,
+           !said.contains(String(end)) { return true }
+        return [["sorry", "apologize", "apologise", "apologies", "regret"], ["thank", "thanks", "grateful", "appreciate"], ["congratulations", "congrats"]]
             .contains { group in out.containsAny(group) && !group.contains { said.text.range(of: "\\b\($0)", options: [.regularExpression, .caseInsensitive]) != nil } }
     }
 

@@ -210,6 +210,23 @@ struct StylesByClaudeTests {
         }
     }
 
+    @Test("One sentence that is not right costs only that sentence, and the person is told")
+    func oneSentence() async throws {
+        let said = StylePatchTests.said, good = StylePatchTests.good
+        let wrong = good.joined(separator: " ").replacingOccurrences(of: "Friday", with: "Thursday")
+        for again in [false, true] {
+            let (result, sent, notice) = try await write("work", .says(wrong, stop: "end_turn"), again: again, words: said)
+            #expect(result.text == good.joined(separator: " ") && result.polished && result.refusal == nil)
+            #expect(result.item.deliveredText == result.text && result.item.rawText == said && result.item.polishSkippedReason == nil)
+            #expect(result.styleNotice == "One sentence stayed as you said it." && result.keptSentences == 1 && result.unpatched == wrong)
+            #expect(again || notice == result.styleNotice)
+            #expect(writers(sent) == ["api.anthropic.com"])
+        }
+        // Nothing of a rewrite that is wrong all over is used.
+        let (result, _, notice) = try await write("work", .says("The hall is booked for Thursday at 4. Please ask Tobias to bring the blue folder. The van needs no tires. The cake is 60 dollars.", stop: "end_turn"), words: said)
+        #expect(result.text == said && !result.polished && result.unpatched == nil && notice?.hasPrefix("Kept your words. Professional changed") == true)
+    }
+
     @Test("Without a key for Claude nothing else writes the style either")
     func noClaudeKey() async throws {
         var config = Self.all

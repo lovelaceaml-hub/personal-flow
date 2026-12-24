@@ -16,23 +16,27 @@ import Testing
 
     private let keys = CloudConfig(anthropicKey: "a", groqTurboEnabled: false)
 
-    @Test func everyRewritingStyleHasEnoughCasesAndTheSpokenWordsPassThem() throws {
+    private func offline<Row: Decodable>(_ name: String, as: Row.Type) throws -> [Row] {
+        let folder = casesFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/PersonalFlowContracts/Tests/StyleRewrites")
+        return try JSONDecoder().decode([Row].self, from: Data(contentsOf: folder.appendingPathComponent("\(name).json")))
+    }
+
+    @Test func theFileInTheRepositoryNamesEveryStyleAndGivesNoNewDictationAway() throws {
         let check = try cases()
         #expect(Set(check.styles + ["own"]) == ToneProfile.rewriting)
-        // As many as the release rule asks for in each style.
-        #expect(check.cases.count == StyleCheck.fewest && Set(check.cases.map(\.say)).count == 40)
-        #expect(Set(check.cases.map(\.kind)).isSuperset(of: ["names", "numbers", "negation", "question", "command", "list", "injected", "correction"]))
-        struct Row: Decodable { let said: String }
-        let folder = casesFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/PersonalFlowContracts/Tests/StyleRewrites")
-        let known = try Set(["measured", "measured2", "pairs", "review", "reviewed", "rewrites", "unseen", "unseen2"].flatMap { name in
-            try JSONDecoder().decode([Row].self, from: Data(contentsOf: folder.appendingPathComponent("\(name).json"))).map(\.said)
-        })
-        for sample in check.cases {
-            // The recognizer adds the question mark, so only that may be missing from the spoken words.
-            // Keeping a correction as it was said is as good as carrying it out.
+        // Whoever works on the styles could fit them to these.
+        #expect(check.cases.isEmpty)
+    }
+
+    /// The dictations of December 24, 2026. The recognizer adds the question mark, so only that may be missing from the spoken words,
+    /// and keeping a correction as it was said is as good as carrying it out.
+    @Test func whatWasSaidPassesItsOwnCaseAndSoDoTheRewritesThatReadersCalledGood() throws {
+        struct Row: Decodable { let said, wrote: String; let kind: String? }
+        let used = try offline("measured3-cases", as: StyleCheck.Case.self), rows = try offline("measured3", as: Row.self)
+        #expect(Set(used.map(\.say)).count == 40 && Set(rows.map(\.said)) == Set(used.map(\.say)))
+        for sample in used {
             #expect(sample.faults(in: sample.say + "?") == [], "\(sample.say)")
-            // What was measured or tried before proves nothing new.
-            #expect(!known.contains(sample.say), "\(sample.say)")
+            for row in rows where row.said == sample.say && row.kind == nil { #expect(sample.faults(in: row.wrote) == [], "\(row.wrote)") }
         }
     }
 
@@ -74,12 +78,16 @@ import Testing
         #expect(time.faults(in: "At 10:30.") == [])
     }
 
-    private func outcome(_ verdict: StyleCheck.Verdict, wait: Int = 900) -> StyleCheck.Outcome {
-        .init(style: "work", kind: "names", said: "", wrote: "", verdict: verdict, reason: nil, faults: [], waitMS: wait, model: nil)
+    private static let long = (1...50).map { "word\($0)" }.joined(separator: " ")
+
+    /// A long dictation, rewritten in words that neither the usual cleanup nor Precise has.
+    private func outcome(_ verdict: StyleCheck.Verdict, style: String = "work", kind: String = "names", said: String = Self.long, wrote: String = "Something else.") -> StyleCheck.Outcome {
+        .init(style: style, kind: kind, said: said, wrote: wrote, verdict: verdict, reason: nil, faults: [], waitMS: 900, model: nil)
     }
 
     private func summary(_ outcomes: [StyleCheck.Outcome], planned: Int? = nil, stopped: Bool = false) -> (lines: [String], passed: Bool) {
-        StyleCheck.summary(.init(planned: planned ?? outcomes.count, requests: outcomes.count, costAtMostUSD: 0.01, stoppedEarly: stopped, outcomes: outcomes))
+        StyleCheck.summary(.init(planned: planned ?? outcomes.count, requests: outcomes.count, costAtMostUSD: 0.01, stoppedEarly: stopped, outcomes: outcomes,
+                                 cleanups: Dictionary(outcomes.map { ($0.said, $0.said) }, uniquingKeysWith: { first, _ in first })))
     }
 
     @Test func onlyEnoughGoodRewritesPass() {
@@ -92,13 +100,52 @@ import Testing
         #expect(summary(rows(39)).lines[0].contains("NOT MEASURED, fewer than 40"))
         #expect(!summary(rows(39, errors: 1)).passed && summary(rows(40, errors: 1)).passed)
         let wrong = summary(rows(40, wrong: 1))
-        #expect(!wrong.passed && wrong.lines[0].contains("40 accepted, 0 refused (0 with nothing found wrong), 0 service errors, 1 accepted but wrong"))
+        #expect(!wrong.passed && wrong.lines[0].contains("40 accepted (0 with a part kept as spoken), 0 refused (0 with nothing found wrong), 0 service errors, 1 accepted but wrong"))
         // The limit was reached after every style had its turn.
         let late = summary(rows(40), stopped: true)
         #expect(late.passed && late.lines.last == "Stopped at the limit.")
         // Something was left out.
         #expect(!summary(rows(40), planned: 41).passed)
         #expect(!summary([]).passed && !summary(rows(0, errors: 1)).passed)
+    }
+
+    @Test func aStyleThatHardlyChangesALongDictationDoesNotPass() {
+        func rows(_ alike: Int, _ other: Int, short: Int = 0, style: String = "work", kind: String = "names", wrote: String = Self.long) -> [StyleCheck.Outcome] {
+            Array(repeating: outcome(.accepted, style: style, kind: kind, wrote: wrote), count: alike) + Array(repeating: outcome(.accepted, style: style, kind: kind), count: other)
+                + Array(repeating: outcome(.accepted, style: style, said: "Call Priya.", wrote: "Call Priya."), count: short)
+        }
+        // One in four is the most.
+        #expect(summary(rows(10, 30)).passed && !summary(rows(11, 29)).passed)
+        #expect(summary(rows(11, 29)).lines[0].contains("FAIL, does too little"))
+        #expect(summary(rows(11, 29)).lines[1].contains("Same words as spoken 11 of 40") && summary(rows(11, 29)).lines[1].contains("light cleanup 11"))
+        // A short one leaves little to change, so it says nothing about that. Too few long ones measure nothing.
+        #expect(summary(rows(5, 15, short: 20)).passed)
+        #expect(summary(rows(0, 19, short: 21)).lines[0].contains("NOT MEASURED, too few long"))
+        // Other words than the usual cleanup, but the same as Precise.
+        let twins = summary(rows(0, 40) + rows(0, 40, style: "precise"))
+        #expect(!twins.passed && twins.lines[0].contains("work: FAIL, does too little") && twins.lines[1].contains("as Precise 40") && twins.lines[2].hasPrefix("precise: pass"))
+        // A style that lays out may keep the words.
+        let bullets = "- " + Self.long.replacingOccurrences(of: " word26", with: "\n- word26")
+        #expect(summary(rows(40, 0, style: "notes", wrote: bullets)).passed && !summary(rows(40, 0, style: "work", wrote: bullets)).passed)
+        // AI prompt is judged by requests to an AI tool.
+        #expect(summary(rows(0, 40, style: "prompt")).lines[0].contains("NOT MEASURED, too few long"))
+        #expect(summary(rows(0, 10, style: "prompt", kind: "task") + rows(30, 0, style: "prompt")).passed)
+    }
+
+    @Test func likenessCountsWordsInTheSameOrder() {
+        #expect(StyleCheck.likeness("Hi, Sam. It’s late", "hi sam it's late!") == 1)
+        #expect(StyleCheck.likeness("one two three four", "one two three five") == 0.75)
+        #expect(StyleCheck.likeness("one two", "one two three four") == 0.5 && StyleCheck.likeness("a", "") == 0 && StyleCheck.likeness("", "") == 1)
+        #expect(StyleCheck.layout("Do this.\n\nBackground:\n- One") == ["text", "heading", "bullet", "lines"])
+    }
+
+    /// The usual cleanup by the same model is what a style is compared with, and only long dictations need it.
+    @Test func longDictationsAreAlsoCleanedUpTheUsualWay() async throws {
+        let said = "um so " + Array(repeating: "the hall is booked for Friday and Priya has the keys", count: 5).joined(separator: ". ")
+        let service = Echo(), check = StyleCheck(styles: ["work", "notes"], cases: [.init(kind: "names", say: said, keep: ["Priya"], avoid: []), .init(kind: "names", say: "um call Priya", keep: ["Priya"], avoid: [])])
+        let report = try await check.run(config: { keys }, limit: .init(inner: service))
+        #expect(report.requests == 5 && report.outcomes.count == 4 && report.planned == 4 && report.cleanups.map { Array($0.keys) } == [said])
+        #expect(service.systems.count == 5 && !service.systems[2].contains("dictated speech to rewrite"))
     }
 
     /// Answers like the writing service, or fails.
@@ -292,6 +339,16 @@ import Testing
         try await body(root)
     }
 
+    /// A file like the one a real run gets, with the dictations of December 24, 2026, which were used.
+    private func usedCases(in root: URL) throws -> URL {
+        let folder = casesFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/PersonalFlowContracts/Tests/StyleRewrites")
+        var whole = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: casesFile)) as? [String: Any])
+        whole["cases"] = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("measured3-cases.json")))
+        let file = root.appendingPathComponent("used.json")
+        try JSONSerialization.data(withJSONObject: whole).write(to: file)
+        return file
+    }
+
     private static func report(_ file: URL) throws -> StyleCheck.Report {
         try JSONDecoder().decode(StyleCheck.Report.self, from: Data(contentsOf: file))
     }
@@ -299,15 +356,19 @@ import Testing
     @Test func everyRequestCarriesTheStylesOwnInstruction() async throws {
         #expect(ToneProfile.released.isEmpty)
         try await withFolder { root in
-            let file = root.appendingPathComponent("report.json"), service = Echo(), check = try cases()
+            let casesFile = try usedCases(in: root)
+            let file = root.appendingPathComponent("report.json"), service = Echo()
+            let check = try JSONDecoder().decode(StyleCheck.self, from: Data(contentsOf: casesFile))
+            let sent = check.cases.flatMap { check.styles + (StyleCheck.words($0.say).count >= StyleCheck.longWords ? ["auto"] : []) }
             var lines: [String] = []
             try? await StyleCheck.run(cases: casesFile, report: file, limit: .init(inner: service), config: { keys }, show: { lines.append($0) })
             let report = try Self.report(file)
-            #expect(report.isFinished && !report.stoppedEarly && report.requests == 280)
+            #expect(report.isFinished && !report.stoppedEarly && report.requests == sent.count && service.systems.count == sent.count)
             #expect(report.outcomes.count == 280 && report.outcomes.allSatisfy { $0.verdict != .providerError })
             #expect(check.styles.allSatisfy { style in lines.contains { $0.hasPrefix("\(style): ") } })
             for (index, system) in service.systems.enumerated() {
-                let id = check.styles[index % check.styles.count]
+                let id = sent[index]
+                guard id != "auto" else { continue }
                 let own = try #require(ToneProfile.$released.withValue(ToneProfile.rewriting) { ToneProfile.original(id: id) })
                 #expect(system.contains("Style/Tone (\(own.name)): \(own.instructions)") && system.contains("dictated speech to rewrite"), "\(id)")
                 // The light tone of the same name, which ships until the style is released.
@@ -318,7 +379,7 @@ import Testing
 
     @Test func theReportGrowsWithEveryResult() async throws {
         try await withFolder { root in
-            let file = root.appendingPathComponent("report.json")
+            let casesFile = try usedCases(in: root), file = root.appendingPathComponent("report.json")
             let sizes = OSAllocatedUnfairLock(initialState: [Int]())
             let service = Echo { _ in
                 let report = try? Self.report(file)
@@ -347,9 +408,9 @@ import Testing
     @Test func itSaysWhereItStoppedBeforeAnythingIsSent() async throws {
         try await withFolder { root in
             let service = Echo()
-            func stop(_ styles: [String], report: String = UUID().uuidString, config: () throws -> CloudConfig) async throws -> StyleCheck.Failure? {
+            func stop(_ styles: [String], report: String = UUID().uuidString, keep: [String] = [], config: () throws -> CloudConfig) async throws -> StyleCheck.Failure? {
                 let file = root.appendingPathComponent("cases.json")
-                let sample: [String: Any] = ["kind": "names", "say": "um hello there", "keep": [String](), "avoid": [String]()]
+                let sample: [String: Any] = ["kind": "names", "say": "um hello there", "keep": keep, "avoid": [String]()]
                 try JSONSerialization.data(withJSONObject: ["styles": styles, "cases": [sample]]).write(to: file)
                 do {
                     try await StyleCheck.run(cases: file, report: root.appendingPathComponent(report), limit: .init(inner: service), config: config, show: { _ in })
@@ -361,6 +422,8 @@ import Testing
             #expect(try await stop(["precise", "gone"], config: noKeys) == .missing(style: "gone"))
             #expect(try await stop(["auto"], config: noKeys) == .heldBack(style: "auto"))
             #expect(try await stop([], config: noKeys) == .cases)
+            // Nobody said it, so every rewrite would count as wrong.
+            #expect(try await stop(["precise"], keep: ["Priya"], config: noKeys) == .flawed(cases: [1]))
             try Data("results".utf8).write(to: root.appendingPathComponent("old.json"))
             #expect(try await stop(["precise"], report: "old.json", config: noKeys) == .reportExists)
             #expect(try String(contentsOf: root.appendingPathComponent("old.json"), encoding: .utf8) == "results")

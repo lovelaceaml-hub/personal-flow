@@ -110,12 +110,13 @@ final class AnthropicPolisher: @unchecked Sendable {
         )
         // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite, also when
         // only quotation marks or "Here is the text:" came back.
-        let written = TextPipeline.cleanedDictation(raw.text, spoken: text)
+        var written = TextPipeline.cleanedDictation(raw.text, spoken: text)
+        if rewrites, let plain = written.map({ TextPipeline.withoutMarkup($0, spoken: text) }) { written = plain.isEmpty ? nil : plain }
         if rewrites || isInstead, written == nil {
             throw CloudError(code: "no_text", message: "The service sent an answer without text.", retryable: true)
         }
         let answer = written ?? text
-        let cleaned = tone?.alwaysBullets == true ? ToneProfile.bullets(answer) : answer
+        let cleaned = tone?.alwaysBullets == true ? TextPipeline.withWholePoints(ToneProfile.bullets(answer), spoken: text) : answer
         return PolishOutput(
             text: cleaned,
             model: raw.model,

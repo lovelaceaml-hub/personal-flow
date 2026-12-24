@@ -494,7 +494,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Styles thread. Due: 2027-01-10. Blocked by: None
 - Expected: No wrong rewrite of this kind passes, and fewer than 15 in 100 good ones are refused. Measured: 2 of 23 probes passed in Professional and in Short. In the second review 42 of 616 forms of 65 requests passed, and 4 of 93 wrong rewrites that were not aimed at a rule, all 4 swaps. Of 92 good rewrites that a reader wrote freely, about half were refused, much as before. Of 507 good ones by the services, 10. Nobody is affected while the styles are off
 - Check: The examples above and scripts/check-styles.sh. Result: Not fixed
-- Next: Look at all of them in the results of the next run (W-11). Do not loosen the check for the good ones before that. Last review: 2026-12-24
+- Next: Still open. The run of December 24, 2026 had no swaps, no correction without a correcting word and no “in a table”, so it says nothing about these. Put them in the next set of dictations (W-11). Do not loosen the check for the good ones before that. Last review: 2026-12-24
 
 ## G-7
 

@@ -26,6 +26,8 @@ enum StyleWords {
     but not sure | but not certain = but ~unsure
     bullet point this | bullet point that | bullet point these | bullet point the following | bullet this | bullet the following = list this
     the following = this
+    if that is ok with you | if that is okay with you | if that ok with you | if that okay with you | if it is ok with you | if it is okay with you | if it ok with you | if it okay with you = ~polite
+    i want to know | i would like to know | i just want to know = tell me
     give back = return
     gave back | given back = returned
     taken off | took off = removed

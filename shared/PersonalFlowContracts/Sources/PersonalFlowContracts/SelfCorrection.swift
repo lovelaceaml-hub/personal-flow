@@ -55,7 +55,16 @@ enum SelfCorrection {
     static func resolve(_ source: String) -> Reading {
         var text = source.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
             // "Ask Ann, no, not Ann, ask Joan".
-            .replacingOccurrences(of: #"(?i)\b(\p{L}+)(,?\s+no),?\s+not\s+\1\b"#, with: "$1$2", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\b((?:the\s+|a\s+|an\s+|my\s+)?\p{L}+)(,?\s+no),?\s+not\s+\1\b"#, with: "$1$2", options: .regularExpression)
+        // "And then the beans, no, not the beans, the peas go in first".
+        if StyleGuard.isForRewrites {
+            text = text.replacingOccurrences(of: #"(?i)\b(the|a|an|my|our)\s+(\p{L}+),?\s+no,?\s+not\s+\1\s+\2,\s+(?=\1\s+\p{L})"#, with: "", options: .regularExpression)
+        }
+        // "Can you look at it before Thursday? Actually no, before Wednesday": the recognizer hears the pause as the end of a sentence.
+        // The same small word before both, and two correcting words, leave no doubt.
+        if StyleGuard.isForRewrites {
+            text = text.replacingOccurrences(of: #"(?i)\b(before|by|on|at|until|after)\s+(\p{L}+|\d[\d:]*)[.?]\s+((?:actually|sorry|wait|oh),?\s+no|no,?\s+(?:sorry|wait|actually)),?\s+(?=\1\s+(?:\p{L}+|\d))"#, with: "$1 $2, no wait, ", options: .regularExpression)
+        }
         var slips: [Slip] = [], open: [Open] = [], from = 0
         var words = words(text)
         // An apology that opens the text may not vanish either.
@@ -89,20 +98,30 @@ enum SelfCorrection {
     // MARK: - Words
 
     private enum Gap { case none, pause, stop }
-    private struct Word { let text: String, range: NSRange, isCapital: Bool, before: Gap }
+    private struct Word {
+        let text: String, range: NSRange, isCapital: Bool, before: Gap
+        /// "In May", not "you may".
+        var isMay = false
+    }
 
     private static let word = try! NSRegularExpression(pattern: #"[$£€]?\d+(?:[.,:]\d+)*[\p{L}%]*|[\p{L}]+(?:['-][\p{L}]+)*"#)
 
     private static func words(_ text: String) -> [Word] {
         let ns = text as NSString
         var end = -1
-        return word.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { match in
+        var words = word.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { match in
             let original = ns.substring(with: match.range)
             let gap = end < 0 ? "\n" : ns.substring(with: NSRange(location: end, length: match.range.location - end))
             end = NSMaxRange(match.range)
             return Word(text: original.lowercased(), range: match.range, isCapital: original.first?.isUppercase == true,
                         before: gap.contains { ".!?\n".contains($0) } ? .stop : gap.contains { ",;:–—-(".contains($0) } ? .pause : .none)
         }
+        for place in words.indices where words[place].text == "may" {
+            let last = place > 0 ? words[place - 1].text : "", next = place + 1 < words.count ? words[place + 1].text : ""
+            words[place].isMay = words[place].isCapital && words[place].before != .stop || ["in", "by", "until", "till", "since", "next", "last", "early", "late", "of"].contains(last)
+                || words[place].isCapital && next.first?.isNumber == true
+        }
+        return words
     }
 
     // MARK: - Correcting phrases
@@ -189,7 +208,7 @@ enum SelfCorrection {
     private static let subjects: Set<String> = ["it's", "it", "is", "was", "that's", "say"]
 
     private static func kind(_ word: Word) -> Kind? {
-        if days.contains(word.text) { return .day }
+        if days.contains(word.text) || word.isMay { return .day }
         if word.text.contains(where: \.isNumber) || numbers.contains(word.text) || word.text.split(separator: "-").allSatisfy({ numbers.contains(String($0)) }) { return .number }
         let plain = word.text.hasSuffix("'s") ? String(word.text.dropLast(2)) : word.text
         return word.isCapital && !["i", "i'm", "i'll", "i've", "i'd", "ok", "okay"].contains(word.text) && !StyleWords.verbs.contains(StyleWords.root(plain)) && !links.contains(word.text) ? .name : nil
@@ -214,6 +233,11 @@ enum SelfCorrection {
         return false
     }
 
+    /// "It was", "it is" or "it's" from here on.
+    private static func isCleft(_ words: [Word], _ place: Int) -> Bool {
+        words[place].text == "it's" || words[place].text == "it" && place + 1 < words.count && ["was", "is"].contains(words[place + 1].text)
+    }
+
     /// Whether this comes on top of what was said, so it takes nothing back: "no, he can't come on Tuesday either".
     private static func addsMore(_ after: [Word]) -> Bool {
         let end = clause(after, from: 0).upperBound
@@ -231,6 +255,8 @@ enum SelfCorrection {
         let own = Array(words[(words[..<cue.words.lowerBound].lastIndex { $0.before == .stop } ?? 0)..<cue.words.lowerBound])
         let after = Array(words[cue.words.upperBound..<(words[(cue.words.upperBound + 1)...].firstIndex { $0.before == .stop } ?? words.count)])
         guard !own.isEmpty, !addsMore(after) else { return nil }
+        // "Renew the passport, no wait, the passport's fine" takes back the errand and not the passport.
+        if after.prefix(3).contains(where: { word in word.text.hasSuffix("'s") && own.suffix(4).contains { $0.text + "'s" == word.text && !subjects.contains($0.text) } }) { return nil }
 
         /// Neighbours of one kind that make one value: "twelve hundred", "Dana Reyes".
         func run(_ words: [Word], around index: Int, _ kind: Kind) -> ClosedRange<Int> {
@@ -248,9 +274,24 @@ enum SelfCorrection {
             return low...high
         }
 
+        let opening = cue.isFirm || words[cue.words].contains { $0.text == "no" }
+        // "It was Emil who painted the shed, no, it was Tove, so thank her": only the name is taken back.
+        if opening, let place = own.indices.last(where: { isCleft(own, $0) }), isCleft(after, 0) {
+            func name(_ words: [Word], _ start: Int) -> ClosedRange<Int>? { start < words.count && kind(words[start]) == .name ? run(words, around: start, .name) : nil }
+            let start = place + (own[place].text == "it's" ? 1 : 2), first = after[0].text == "it's" ? 1 : 2
+            if let old = name(own, start), let new = name(after, first), old.upperBound + 1 < own.count, ["who", "that"].contains(own[old.upperBound + 1].text), old.lowerBound == start, new.lowerBound == first,
+               new.upperBound + 1 == after.count || after[new.upperBound + 1].before != .none {
+                let was = own[old].map(\.text).joined(separator: " "), now = after[new].map(\.text).joined(separator: " ")
+                guard was != now else { return nil }
+                func part(_ from: Int, _ to: Int) -> String { ns.substring(with: NSRange(location: from, length: to - from)) }
+                let fixed = ns.substring(to: own[old.lowerBound].range.location) + part(after[new.lowerBound].range.location, NSMaxRange(after[new.upperBound].range))
+                    + part(NSMaxRange(own[old.upperBound].range), NSMaxRange(own[own.count - 1].range)) + ns.substring(from: NSMaxRange(after[new.upperBound].range))
+                return (fixed, Slip(first: was, last: now, kind: .name))
+            }
+        }
+
         // "Ann brings dessert, no, Ann brings the salad": the sentence starts over, so its first try is gone.
         // "I was late, sorry, I was driving" only begins alike.
-        let opening = cue.isFirm || words[cue.words].contains { $0.text == "no" }
         for size in stride(from: min(6, after.count - 1), through: 2, by: -1) {
             guard let place = own.indices.last(where: { $0 + size < own.count && own[$0..<($0 + size)].map(\.text) == after[..<size].map(\.text) }),
                   own.count - place - size <= 6, opening || !["i", "we", "he", "she", "they", "you", "it", "there", "that", "this"].contains(own[place].text) else { continue }
