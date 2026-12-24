@@ -525,6 +525,37 @@ struct RecordsModelTests {
         }
     }
 
+    @Test func dictatedWordsGoBelowWhatANoteSaysWhileItIsEdited() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Lamps", body: "Two"))
+            model.reload()
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Two warm ones"
+            model.editNote(draft)
+            #expect(model.append("And a timer.", toNote: "n"))
+            #expect(database.listNotes().map(\.body) == ["Two warm ones\nAnd a timer."])
+            model.newNote()
+            guard case .note(let blank)? = model.selection else { return #expect(Bool(false), "A new note is open") }
+            #expect(model.append("First words.", toNote: blank))
+            #expect(database.listNotes().first { $0.id == blank }?.body == "First words.")
+            model.delete(.note(model.notes.first { $0.id == "n" }!))
+            #expect(!model.append("Too late", toNote: "n") && !model.append("Nowhere", toNote: "gone"))
+        }
+    }
+
+    @Test func aListIsSplitByDayWithPinnedNotesFirst() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 0, minute: 30)))
+        func note(_ id: String, ago hours: Double, pinned: Bool = false) -> FlowRecord {
+            .note(QuickNote(id: id, title: id, body: "", pinned: pinned, updatedAt: now.addingTimeInterval(-hours * 3600)))
+        }
+        let rows = [note("p", ago: 90, pinned: true), note("a", ago: 0.2), note("b", ago: 1), note("c", ago: 50), note("d", ago: 24 * 400)]
+        let days = RecordList.byDay(rows, now: now, calendar: calendar)
+        #expect(days.map(\.title) == ["Pinned", "Today", "Yesterday", "Monday, December 21", "November 19, 2025"])
+        #expect(days.flatMap(\.records) == rows)
+    }
+
     // MARK: Deletes and transcriptions that cross
 
     private func pipelineNote(_ database: FlowDatabase, _ id: String, _ words: String) throws {

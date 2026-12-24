@@ -28,6 +28,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// The style picked for one Quick Note. The next one uses the default again.
     private var pickedStyleID: String?
     private(set) var defaultStyleID = ToneProfile.automaticID
+    private(set) var keyboardStyleID = ToneProfile.automaticID
+    /// The note that gets the words being recorded.
+    private var targetNoteID: String?
     private(set) var config = CloudConfig()
     /// The Keychain refused a read. The keys still exist, so nothing should ask for new ones.
     private(set) var keysUnavailable = false
@@ -289,7 +292,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     // MARK: - Quick Note recording
 
-    func startQuickNote() async {
+    /// `note` gets the words when they are ready. Without one they become a note of their own.
+    func startQuickNote(into note: String? = nil) async {
         if let reason = NoteActivity.refusal(meeting: meetingCaptureActive, microphoneCheck: checkingMicrophone) {
             messages.showProblem(reason)
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -308,6 +312,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else { return }
         stopPlayback()
+        targetNoteID = note
         beginRecording()
     }
 
@@ -413,7 +418,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
         noteActivity.stopRecording(transcribing: true)
-        let styleID = pickedStyle?.id
+        let styleID = pickedStyle?.id, noteID = targetNoteID
         updateLiveActivity(phase: "processing", statusText: "Transcribing…")
         let shownActivity = liveActivity?.id
         Task {
@@ -421,13 +426,16 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
                 try await coordinator.processRecording(
                     requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
                     durationMS: max(200, Int(seconds * 1000)), toneOverrideID: styleID,
-                    saveToNotes: true, activeStreamer: streamer
+                    saveToNotes: noteID == nil, activeStreamer: streamer
                 )
             }
             var tryAgain = true
             switch result {
             case .success(let done):
                 if let notice = coordinator.notice(for: done) { messages.showNotice(notice, recordingID: requestID) }
+                if let noteID, !records.append(done.text, toNote: noteID) {
+                    messages.showNotice("That note is gone. Your words are in Today.", recordingID: requestID)
+                }
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
                 messages.showProblem(error.localizedDescription, recordingID: requestID)
@@ -549,6 +557,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         snippets = database.listSnippets()
         tones = database.listTones()
         defaultStyleID = database.defaultStyleID(for: .notes)
+        keyboardStyleID = database.defaultStyleID(for: .keyboard)
     }
 
     // MARK: - Styles
@@ -564,6 +573,20 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     var noteStyleIsDefault: Bool { noteStyle.id == defaultStyleID }
 
     func pickNoteStyle(_ id: String) { pickedStyleID = id == defaultStyleID ? nil : id }
+
+    /// Where a style is in use on this iPhone, by its id. Without words it is in use everywhere.
+    var stylesInUse: [String: String] {
+        keyboardStyleID == defaultStyleID ? [defaultStyleID: ""] : [keyboardStyleID: "Keyboard", defaultStyleID: "Quick Notes"]
+    }
+
+    /// From now on the keyboard and Quick Notes both write in this style.
+    func useStyle(_ style: ToneProfile) {
+        do {
+            for place in [StylePlace.keyboard, .notes] { try database.setDefaultStyle(style.id, for: place) }
+            pickedStyleID = nil
+        } catch { messages.showProblem("This style could not be made the default. Check available storage.") }
+        reloadLibrary()
+    }
 
     func alwaysUseNoteStyle() {
         do {

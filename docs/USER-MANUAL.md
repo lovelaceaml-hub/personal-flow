@@ -13,9 +13,9 @@ You speak, and Personal Flow writes. This page covers the Mac app and the iPhone
 The iPhone app has four places in the bar.
 
 - **Notetaker:** recorded meetings, **Ask about meetings** and the button that records one.
-- **Today:** what needs your attention and every dictation, newest first. The words of this week open Insights. The round button records a Quick Note, and the wand beside it picks the style.
-- **My Voice:** Words, Snippets and Writing, where the styles are.
-- **Scratchpad:** your notes. **+** writes one and the round button speaks one.
+- **Today:** what needs your attention and every dictation by day, newest first. Tap a dictation to copy it. The arrow opens it. The words of this week open Insights. The round button records a Quick Note, and the wand beside it picks the style.
+- **My Voice:** Dictionary, Snippets and Styles, each with its count.
+- **Scratchpad:** your notes by day. **+** writes one and the round button speaks one. On the page of a note, the round button adds what you say to that note.
 
 **Insights** and **Settings** are behind the three lines at the top left. Each place has its own search and keeps what was open in it.
 
@@ -94,7 +94,7 @@ A cancelled note of 3 seconds or more stays in Today with **Retry**, and its rec
 
 **Record a meeting:** the round button in **Notetaker**. Ask everyone first. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings**, behind the three lines, has live transcription, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
+**Settings**, behind the three lines, has live transcription, smart formatting, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
 
 ### Typing and swipe practice
 
@@ -173,7 +173,7 @@ All of this is under **Gear → Privacy**, stays on the phone and can be cleared
 
 #### Your own words
 
-Add a word under **My Voice → Words** in the iPhone app or **Library → Words** on the Mac: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
+Add a word under **My Voice → Dictionary** in the iPhone app or **Library → Words** on the Mac: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
 
 With Full Access it goes into your one library, which follows you to your other devices. Without it, the keyboard keeps up to 128 words itself and hands them over the next time it has Full Access. Rules for misheard words are managed in the app. [When a saved word is suggested](design/word-library.md).
 

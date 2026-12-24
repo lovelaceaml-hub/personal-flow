@@ -33,35 +33,30 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
                 RecordDetailView(model: records, page: page, config: host.config)
                     // A record names itself on its page.
                     .navigationTitle(page == .ask ? "Meetings" : "")
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if case .record(.note(let note)) = page, host.activity != .recording {
+                            RoundRecordButton(label: "Dictate into this note") { Task { await host.startQuickNote(into: note.id) } }
+                                .padding(.vertical, 8)
+                        }
+                    }
             }
         }
     }
 
     private func list(_ arrangement: PaneArrangement) -> some View {
-        // The copy button brings its own room.
-        let insets = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: arrangement == .single ? 8 : 16)
+        // The arrow of a dictation brings its own room.
+        let insets = EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: kind == .dictations ? 4 : 16)
         let search = Binding(get: { query }, set: { if records.filter == kind { records.query = $0 } })
         return List {
             top(arrangement)
-            Section {
-                ForEach(rows) { record in
-                    RecordRow(record, showsCopy: arrangement == .single, isRetrying: isRetrying(record),
-                              open: { open(record.id) }, copy: host.copyText, retry: { item in Task { await records.retry(item) } }) {
-                        RecordMenu(model: records, record: record, delete: remove)
-                    }
-                    .listRowInsets(insets)
-                    .selectedRow(records.selection == record.id && arrangement != .single)
-                    .swipeActions(edge: .leading) {
-                        if let text = record.copyText {
-                            Button("Copy", systemImage: "doc.on.doc") { host.copyText(text) }.tint(FlowTheme.swipe)
-                        }
-                    }
-                    .swipeActions(edge: .trailing) {
-                        // One that asks first must not slide away as if it were gone.
-                        Button("Delete", systemImage: "trash", role: delete == nil ? .destructive : nil) { remove(record) }
-                            .tint(FlowTheme.deleteSwipe)
+            if query.isEmpty {
+                ForEach(RecordList.byDay(rows)) { day in
+                    Section(day.title) {
+                        ForEach(day.records) { row($0, showsDay: day.title == "Pinned", insets, arrangement) }
                     }
                 }
+            } else {
+                ForEach(rows) { row($0, showsDay: true, insets, arrangement) }
             }
             if kind == .dictations, records.filter == kind, records.hasMore, query.isEmpty, !records.showsAttention {
                 ProgressView()
@@ -87,6 +82,25 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
         .refreshable {
             await records.reloadMeetings()
             await host.syncNow()
+        }
+    }
+
+    private func row(_ record: FlowRecord, showsDay: Bool, _ insets: EdgeInsets, _ arrangement: PaneArrangement) -> some View {
+        DayRow(record: record, showsDay: showsDay, isRetrying: isRetrying(record), open: { open(record.id) }, copy: host.copyText,
+               retry: { item in Task { await records.retry(item) } }) {
+            RecordMenu(model: records, record: record, delete: remove)
+        }
+        .listRowInsets(insets)
+        .selectedRow(records.selection == record.id && arrangement != .single)
+        .swipeActions(edge: .leading) {
+            if let text = record.copyText {
+                Button("Copy", systemImage: "doc.on.doc") { host.copyText(text) }.tint(FlowTheme.swipe)
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            // One that asks first must not slide away as if it were gone.
+            Button("Delete", systemImage: "trash", role: delete == nil ? .destructive : nil) { remove(record) }
+                .tint(FlowTheme.deleteSwipe)
         }
     }
 

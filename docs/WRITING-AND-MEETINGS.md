@@ -4,7 +4,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 ## Dictation and writing
 
-- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **My Voice → Writing** on iPhone and **Library → Writing** on the Mac, or with the gear on the keyboard.
+- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **My Voice → Styles** and in **Settings** on iPhone and under **Library → Writing** on the Mac, or with the gear on the keyboard.
 - **Rewrite Selection** in the Mac menu writes selected text in a style. Compare the result before you apply it, and keep the same text selected. Its shortcut starts switched off. Turn it on under **Library → Writing → Rewrite Selection → Shortcut**. If another app uses that shortcut, choose a different one or use the menu.
 - **Rewrite in a style** on the keyboard works on selected text or the last dictation, while the cursor is still there. It needs a writing service. Private typing and password fields switch it off.
 
@@ -40,7 +40,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 **Quick Notes on iPhone.** The wand beside the round button names the style. Pick another for the next note, or choose **Always use**.
 
-**Change the list.** **My Voice → Writing** on iPhone and **Library → Writing** on the Mac have every style on both devices. Open one to change its name, its line, how far it may go, its instructions and its example. Hold a style, or right-click it on the Mac, to move it or hide it from menus. Styles you add can be deleted, with **Undo** for 8 seconds. The ones that came with the app can be hidden or put back with **Restore Original**. If the same part was changed on another device while you were editing, you are asked which version to keep. On the Mac the same page sets the usual style and the style and formatting for one app.
+**Change the list.** **My Voice → Styles** on iPhone and **Library → Writing** on the Mac have every style on both devices. Open one to change its name, its line, how far it may go, its instructions and its example. Hold a style, or right-click it on the Mac, to move it or hide it from menus. Styles you add can be deleted, with **Undo** for 8 seconds. The ones that came with the app can be hidden or put back with **Restore Original**. If the same part was changed on another device while you were editing, you are asked which version to keep. On the Mac the same page sets the usual style and the style and formatting for one app.
 
 **Write a saved one again.** Open a dictation or voice note and use **Rewrite**. A style always starts from what you said, not from the last result. On a dictation the result is an edit you can copy, reset or save as a note. A voice note is saved in the new style, and **Original** keeps your spoken words. A title you typed stays. Once you edit the words of a voice note by hand, it can no longer be rewritten, so your edits are safe. A dictation you edited is rewritten from your edited words.
 
@@ -56,7 +56,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 ### Smart formatting and lists
 
-Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **Smart formatting and lists** in writing settings or **Smart dictation formatting** on the keyboard. Existing writing profiles default to on. The Exact words style keeps the original transcription.
+Dictation on Mac and iPhone can turn spoken structure into plain text. Turn on **Smart formatting** in **Settings** on iPhone, **Smart formatting and lists** under **Library → Writing** on the Mac, or **Smart dictation formatting** on the keyboard. Existing writing profiles default to on. The Exact words style keeps the original transcription.
 
 | To get | Say |
 | --- | --- |

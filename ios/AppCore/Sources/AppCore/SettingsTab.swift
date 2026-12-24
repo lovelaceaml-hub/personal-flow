@@ -20,22 +20,18 @@ struct SettingsTab: View {
         )) { arrangement in
             let open = arrangement == .single ? nil : host.settingsPage ?? .keyboard
             List {
-                Section {
-                    Toggle(isOn: liveTranscription) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Live transcription")
-                            Text(liveStatus).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
+                Section("Dictation") {
+                    SettingsSwitch(title: "Live transcription", line: liveStatus, isOn: liveTranscription)
+                    WritingSwitches(database: host.database, problem: $problem)
                 }
                 Section {
-                    row("Keyboard", host.appGroup.isUsable ? nil : "Not connected", page: .keyboard, open: open,
+                    row("Keyboard", host.appGroup.isUsable ? "Turn it on and try it" : "Not connected", page: .keyboard, open: open,
                         needsAttention: !host.appGroup.isUsable)
                     row("Microphone", microphone, page: .microphone, open: open, needsAttention: host.microphone == .denied)
                     row("Sync", sync, page: .sync, open: open, needsAttention: host.syncError != nil)
-                    Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", value: "Scan code") }
+                    Button { scanning = true } label: { SettingsRow(title: "Set up from Mac", line: "Scan the code on your Mac") }
                         .buttonStyle(.plain)
-                    row("Typing and swipe practice", nil, page: .practice, open: open)
+                    row("Typing and swipe practice", "See how many words come out right", page: .practice, open: open)
                 } header: {
                     Text("This iPhone")
                 } footer: {
@@ -119,7 +115,7 @@ struct SettingsTab: View {
 
     private func row(_ title: String, _ value: String?, page: SettingsPage, open: SettingsPage?, needsAttention: Bool = false) -> some View {
         Button { host.settingsPage = page } label: {
-            SettingsRow(title: title, value: value, needsAttention: needsAttention)
+            SettingsRow(title: title, line: value, needsAttention: needsAttention)
         }
         .buttonStyle(.plain)
         .selectedRow(open == page)
@@ -154,34 +150,69 @@ struct SettingsTab: View {
 
 private struct SettingsRow: View {
     let title: String
-    let value: String?
+    let line: String?
     var needsAttention = false
 
     var body: some View {
         HStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Text(title).fixedSize()
-                    Spacer(minLength: 8)
-                    status.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    status
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            SettingsWords(title: title, line: line, needsAttention: needsAttention)
+            Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .frame(minHeight: 24)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
+}
 
-    @ViewBuilder private var status: some View {
-        if let value {
-            Text(value).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+/// The name of a setting, and one line that says how it stands or what it does.
+private struct SettingsWords: View {
+    let title: String
+    let line: String?
+    var needsAttention = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            if let line {
+                Text(line).font(.footnote).foregroundStyle(needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+            }
         }
+    }
+}
+
+private struct SettingsSwitch: View {
+    let title: String
+    let line: String
+    let isOn: Binding<Bool>
+
+    var body: some View { Toggle(isOn: isOn) { SettingsWords(title: title, line: line) } }
+}
+
+/// How spoken layout is handled. Changes save themselves.
+private struct WritingSwitches: View {
+    @Environment(\.scenePhase) private var scenePhase
+    let database: FlowDatabase
+    @Binding var problem: String?
+    @State private var changes = 0
+
+    /// Read each time, because the keyboard's own settings change the same choices.
+    private var current: WritingProfile { database.resolveWritingProfile(forBundleID: nil) }
+
+    var body: some View {
+        // Draws again after a change here and when the person comes back from the keyboard.
+        let _ = (changes, scenePhase)
+        SettingsSwitch(title: "Smart formatting", line: "Say “new paragraph,” “bullet point” or “checklist item”", isOn: value(\.smartFormatting))
+        SettingsSwitch(title: "Listen for “structure prompt:”", line: "Say it first to write one dictation as an AI prompt", isOn: value(\.structurePrompts))
+    }
+
+    private func value(_ key: WritableKeyPath<WritingProfile, Bool>) -> Binding<Bool> {
+        Binding(get: { current[keyPath: key] }, set: { new in
+            do {
+                try database.updateWritingProfile { $0[keyPath: key] = new }
+                changes += 1
+            } catch { problem = "Your writing settings could not be saved." }
+        })
     }
 }
 

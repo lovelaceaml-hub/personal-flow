@@ -112,6 +112,14 @@ public struct MeetingListing: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One day in a list of records.
+public struct RecordDay: Identifiable, Equatable, Sendable {
+    public let title: String
+    public internal(set) var records: [FlowRecord]
+    /// The first record, because two parts of a list can carry the same title.
+    public var id: FlowRecord.ID? { records.first?.id }
+}
+
 /// Decides what Records shows and in what order.
 public enum RecordList {
     /// `complete` is false while older dictations are not loaded. All then stops at the oldest loaded
@@ -142,6 +150,17 @@ public enum RecordList {
         let found = notes.filter { matching.contains($0.id) || spokenIDs.contains($0.id) }
         let noteIDs = Set(found.map(\.id))
         return merged(found, dictations.filter { !noteIDs.contains($0.id) }, meetings)
+    }
+
+    /// The records under the day they are from, in the order they came. Pinned notes stay first, under "Pinned".
+    public static func byDay(_ rows: [FlowRecord], now: Date = Date(), calendar: Calendar = .current) -> [RecordDay] {
+        var days: [RecordDay] = []
+        for row in rows {
+            let isPinned = if case .note(let note) = row { note.pinned } else { false }
+            let title = isPinned ? "Pinned" : FlowWords.day(row.date, now: now, calendar: calendar)
+            if days.last?.title == title { days[days.count - 1].records.append(row) } else { days.append(RecordDay(title: title, records: [row])) }
+        }
+        return days
     }
 
     private static func merged(_ notes: [QuickNote], _ dictations: [HistoryItem], _ meetings: [MeetingListing]) -> [FlowRecord] {

@@ -543,6 +543,16 @@ public final class RecordsModel {
         }
     }
 
+    /// Adds dictated words below what a note says, also while it is being edited. False when the note is gone.
+    public func append(_ words: String, toNote id: String) -> Bool {
+        guard pendingDelete?.recordID != .note(id), var draft = noteDrafts[id] ?? notes.first(where: { $0.id == id }).map(draft(of:)) else { return false }
+        let body = draft.edited.body
+        draft.edited.body = body.isEmpty || body.hasSuffix("\n") ? body + words : body + "\n" + words
+        editNote(draft)
+        saveDraft(id)
+        return true
+    }
+
     @discardableResult
     private func saveDraft(_ id: String) -> NoteResult? {
         draftSaves[id]?.cancel()

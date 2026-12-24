@@ -5,14 +5,16 @@ import UIKit
 
 extension View {
     /// The three lines at the top left of each place.
-    func sideMenuButton(_ host: SessionHost) -> some View {
+    func sideMenuButton(_ host: SessionHost, isShown: Bool = true) -> some View {
         toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Menu", systemImage: "line.3.horizontal") {
-                    UIApplication.endTyping()
-                    host.showsSideMenu = true
+            if isShown {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Menu", systemImage: "line.3.horizontal") {
+                        UIApplication.endTyping()
+                        host.showsSideMenu = true
+                    }
+                    .accessibilityHint("Insights and Settings")
                 }
-                .accessibilityHint("Insights and Settings")
             }
         }
     }

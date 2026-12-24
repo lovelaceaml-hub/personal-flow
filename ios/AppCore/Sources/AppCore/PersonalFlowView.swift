@@ -21,7 +21,7 @@ public struct PersonalFlowView: View {
             TabView(selection: Binding(get: { host.selectedTab }, set: { host.go(to: .tab($0)) })) {
                 Tab("Notetaker", systemImage: "person.2.wave.2", value: AppTab.notetaker) { NotetakerTab(host: host, records: host.records) }
                 Tab("Today", systemImage: "waveform", value: AppTab.today) { TodayTab(host: host, records: host.records) }
-                Tab("My Voice", systemImage: "character.book.closed", value: AppTab.myVoice) { LibraryTab(host: host) }
+                Tab("My Voice", systemImage: "character.book.closed", value: AppTab.myVoice) { MyVoiceTab(host: host) }
                 Tab("Scratchpad", systemImage: "note.text", value: AppTab.scratchpad) { ScratchpadTab(host: host, records: host.records) }
             }
             .accessibilityHidden(host.sidePage != nil || host.showsSideMenu)
