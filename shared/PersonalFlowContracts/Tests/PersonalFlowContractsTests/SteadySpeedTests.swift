@@ -125,18 +125,19 @@ struct SilentServiceTests {
             let transcriber = OpenAITranscriber(transport: transport)
             let result = try await transcriber.transcribeWithConfig(audioURL: audio, config: config, silence: 10, deadline: .now + .seconds(30))
             #expect(result.text == "Call Sam.")
-            // Without time for it, the failure is reported at once.
+            // Without clearly more time than it had, the failure is reported at once.
             await #expect(throws: CloudError.self) {
                 try await OpenAITranscriber(transport: transport)
-                    .transcribeWithConfig(audioURL: audio, config: config, silence: 10, deadline: .now + .seconds(3))
+                    .transcribeWithConfig(audioURL: audio, config: config, silence: 10, deadline: .now + .seconds(6))
             }
         }
         #expect(hosts(transport) == ["api.openai.com", "api.deepgram.com", "api.openai.com", "api.openai.com", "api.deepgram.com"])
     }
 
-    @Test("With three cleanup services a hanging Claude still leaves time for OpenAI")
-    func threeCleanups() async throws {
-        for groqHangs in [false, true] {
+    @Test("With three cleanup services a hanging Claude still leaves time for OpenAI, which is then asked before it",
+          arguments: [false, true])
+    func threeCleanups(groqHangs: Bool) async throws {
+        do {
             let transport = ScriptedTransport { request in
                 switch request.url?.host() {
                 case "api.openai.com": return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}"#.utf8))
@@ -147,16 +148,37 @@ struct SilentServiceTests {
                 }
             }
             let polisher = AnthropicPolisher(transport: transport)
-            let answer = try await BoundedSend.run(timeout: 3, timeoutMessage: "Too late") {
+            let answer = try await BoundedSend.run(timeout: 9, timeoutMessage: "Too late") {
                 try await polisher.polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil,
-                                                   config: CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g"), within: 3)
+                                                   config: CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g"), within: 9)
             }
             #expect(answer.text == "Hi.")
             #expect(hosts(transport) == ["api.groq.com", "api.anthropic.com", "api.openai.com"])
         }
     }
 
-    @Test("Claude is not passed over when nobody else can answer")
+    @Test("When Claude hangs and OpenAI needs longer than what was left, the next text gets to OpenAI in time")
+    func outageHealsItself() async throws {
+        let hurried = OSAllocatedUnfairLock(initialState: true)
+        let transport = ScriptedTransport { request in
+            // OpenAI needs 3 seconds, which it does not have after Claude. Claude never answers.
+            guard request.url?.host() == "api.openai.com", !hurried.withLock({ $0 }), request.timeoutInterval > 3 else { throw URLError(.timedOut) }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}"#.utf8))
+        }
+        let polisher = AnthropicPolisher(transport: transport)
+        func polish() async throws -> String {
+            try await polisher.polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil,
+                                               config: CloudConfig(openAIKey: "o", anthropicKey: "a"), within: 6).text
+        }
+        await #expect(throws: CloudError.self) { _ = try await polish() }
+        hurried.withLock { $0 = false }
+        let text = try await polish()
+        #expect(text == "Hi.")
+        #expect(hosts(transport) == ["api.anthropic.com", "api.openai.com", "api.openai.com"])
+        #expect((3.5...4).contains(try #require(transport.requests.last?.timeoutInterval)))
+    }
+
+    @Test("Claude is still asked when nobody else can answer")
     func noPauseWithoutAnother() async throws {
         let offline = OSAllocatedUnfairLock(initialState: true)
         let transport = ScriptedTransport { request in
@@ -191,7 +213,8 @@ struct SilentServiceTests {
         }
         #expect(hosts(transport) == ["api.anthropic.com", "api.openai.com", "api.openai.com"])
         #expect((3.5...4).contains(try #require(transport.requests.first?.timeoutInterval)))
-        #expect(transport.requests.last?.timeoutInterval == 35)
+        // Asked first now, with Claude behind it.
+        #expect((3.5...4).contains(try #require(transport.requests.last?.timeoutInterval)))
         // Alone it has all the time there is.
         _ = try? await AnthropicPolisher(transport: transport)
             .polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil, config: CloudConfig(anthropicKey: "a"), within: 6)

@@ -70,7 +70,7 @@ final class OpenAITranscriber: Sendable {
 
         var failure: CloudError?, last: CloudError?
         /// The first one that was given up on so that others could be asked.
-        var hurried: ((TimeInterval) async throws -> TranscriptionResult)?
+        var hurried: (wait: TimeInterval, send: (TimeInterval) async throws -> TranscriptionResult)?
         for (index, attempt) in attempts.enumerated() {
             let left = attempts.count - index
             var wait = Self.longestSilence
@@ -84,7 +84,7 @@ final class OpenAITranscriber: Sendable {
                 // The file itself is the problem, so another service would say the same.
                 if ["no_speech", "audio_invalid"].contains(error.code) { throw error }
                 last = error
-                if left > 1, hurried == nil, error.code == "network_unreachable" { hurried = attempt.send }
+                if left > 1, hurried == nil, error.code == "network_unreachable" { hurried = (wait, attempt.send) }
                 // Report the failure that a later retry could still get past.
                 if failure == nil || (failure?.retryable == false && error.retryable) { failure = error }
             }
@@ -92,7 +92,8 @@ final class OpenAITranscriber: Sendable {
         // The others can be reached and do not help, a wrong key for example. So the slow one gets the rest of the time.
         if let hurried, last?.code != "network_unreachable" {
             let left = deadline.map { ($0 - .now) / .seconds(1) } ?? Self.longestSilence
-            if left >= 5 { return try await hurried(min(left, Self.longestSilence)) }
+            // The same time again would end the same way.
+            if left >= hurried.wait * 1.5 { return try await hurried.send(min(left, Self.longestSilence)) }
         }
         throw failure ?? CloudError(code: "unauthorized", message: "No speech service is set up in Settings.", retryable: false)
     }

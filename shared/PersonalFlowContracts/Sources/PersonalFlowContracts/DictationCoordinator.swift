@@ -69,7 +69,7 @@ public final class DictationCoordinator: Sendable {
     private let waitingSync = OSAllocatedUnfairLock(initialState: Task<Void, Never>?.none)
     /// The shortest time between two syncs that only dictations asked for.
     private let dictationSyncGap: TimeInterval
-    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0))
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0, failures: 0))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
@@ -910,8 +910,19 @@ public final class DictationCoordinator: Sendable {
         let last = max(lastSync, syncStatus.withLock { $0.attempted })
         let wait = min(dictationSyncGap, dictationSyncGap - Date().timeIntervalSince(last))
         guard wait > 0 else { return triggerBackgroundSync() }
+        sync(in: wait)
+    }
+
+    /// The dictations of a sync that failed wait for another one. The wait doubles each time, up to an hour, because a
+    /// key that was withdrawn does not come back. A new dictation does not wait for that.
+    private func trySyncAgain(after failures: Int) {
+        guard database.hasDictation(since: lastSync) else { return }
+        sync(in: min(max(3600, dictationSyncGap), dictationSyncGap * pow(2, Double(min(failures, 12) - 1))))
+    }
+
+    private func sync(in wait: TimeInterval) {
         waitingSync.withLock { waiting in
-            guard waiting == nil else { return }
+            waiting?.cancel()
             waiting = Task.detached(priority: .utility) { [weak self] in
                 do { try await Task.sleep(for: .seconds(wait), clock: .continuous) } catch { return }
                 self?.sendWaitingSync()
@@ -965,11 +976,17 @@ public final class DictationCoordinator: Sendable {
             await gate.schedule { [weak self] in
                 do {
                     _ = try await syncClient.syncNow(database: db, config: config)
-                    status.withLock { $0.error = nil }
+                    status.withLock {
+                        $0.error = nil
+                        $0.failures = 0
+                    }
                 } catch {
-                    status.withLock { $0.error = error.localizedDescription }
-                    // What it was to send waits for another try.
-                    self?.syncUnsentDictations()
+                    let failures = status.withLock {
+                        $0.error = error.localizedDescription
+                        $0.failures += 1
+                        return $0.failures
+                    }
+                    self?.trySyncAgain(after: failures)
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }

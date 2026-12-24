@@ -27,6 +27,8 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     private let lock = NSLock()
     private var anthropicDisabledUntil: Date?
+    /// Claude did not answer a moment ago, so OpenAI is asked before it.
+    private var anthropicLastUntil: Date?
     private var groqDisabledUntil: Date?
     private var modelFallbackMap: [String: String] = [:]
 
@@ -211,6 +213,10 @@ final class AnthropicPolisher: @unchecked Sendable {
         modelFallbackMap[from] = to
     }
 
+    private var isAnthropicLast: Bool {
+        lock.withLock { anthropicLastUntil.map { Date() < $0 } ?? false }
+    }
+
     private func tripAnthropicCircuitBreaker(seconds: TimeInterval = 900) {
         lock.lock()
         defer { lock.unlock() }
@@ -255,7 +261,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         }
         let ant = anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Groq Turbo (when enabled) runs first for fast LPU polish latency without reasoning overhead.
         // A pause only matters when another service can answer instead.
@@ -302,6 +308,25 @@ final class AnthropicPolisher: @unchecked Sendable {
             }
         }
 
+        if !ant.isEmpty, !oai.isEmpty, isAnthropicLast, !isAnthropicCircuitOpen {
+            do {
+                return try await callOpenAIWithFallback(
+                    system: system,
+                    messages: messages,
+                    maxTokens: maxTokens,
+                    apiKey: oai,
+                    model: openAIModel,
+                    isFallback: true,
+                    silence: silence(before: ant)
+                )
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                // It has had its turn.
+                oai = ""
+            }
+        }
+
         if !ant.isEmpty && !(isAnthropicCircuitOpen && !oai.isEmpty) {
             let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
@@ -336,9 +361,11 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
+                } else if (error as? CloudError)?.code == "network_unreachable" {
+                    lock.withLock { anthropicLastUntil = Date().addingTimeInterval(60) }
                 }
                 if !oai.isEmpty {
-                    let answer = try await callOpenAIWithFallback(
+                    return try await callOpenAIWithFallback(
                         system: system,
                         messages: messages,
                         maxTokens: maxTokens,
@@ -346,9 +373,6 @@ final class AnthropicPolisher: @unchecked Sendable {
                         model: openAIModel,
                         isFallback: true
                     )
-                    // Only now is it known that somebody else can answer while Claude is passed over.
-                    if (error as? CloudError)?.code == "network_unreachable" { tripAnthropicCircuitBreaker(seconds: 60) }
-                    return answer
                 }
                 throw error
             }
@@ -373,7 +397,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         maxTokens: Int,
         apiKey: String,
         model: String,
-        isFallback: Bool
+        isFallback: Bool,
+        silence: TimeInterval = longestSilence
     ) async throws -> PolishOutput {
         let resolvedModel = effectiveAnthropicModel(model)
         do {
@@ -385,7 +410,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                 maxTokens: maxTokens,
                 apiKey: apiKey,
                 model: resolvedModel,
-                isFallback: isFallback
+                isFallback: isFallback,
+                silence: silence
             )
         } catch {
             let fallback: String? = switch resolvedModel {
@@ -404,7 +430,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                 maxTokens: maxTokens,
                 apiKey: apiKey,
                 model: fallback,
-                isFallback: isFallback
+                isFallback: isFallback,
+                silence: silence
             )
         }
     }
