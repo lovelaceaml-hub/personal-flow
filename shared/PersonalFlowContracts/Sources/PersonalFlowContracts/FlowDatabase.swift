@@ -447,6 +447,8 @@ public final class FlowDatabase: @unchecked Sendable {
             return before.contains(style.id)
         }
         guard isFirst == true else { return nil }
+        // Set to keep the wording since then, it does not.
+        guard style.rewrites else { return nil }
         return "\(style.name) now rewrites. For light cleanup, choose Automatic."
     }
 
@@ -1088,7 +1090,7 @@ public final class FlowDatabase: @unchecked Sendable {
         try transaction {
             for v in snapshot.vocabulary { try upsertVocabularyLocked(v, onlyIfNewer: true) }
             for s in snapshot.snippets { try upsertSnippetLocked(s, onlyIfNewer: true) }
-            for t in snapshot.tones { try upsertTone(t, onlyIfNewer: true) }
+            for t in snapshot.tones where !ToneProfile.differing.contains(t.id) { try upsertTone(t, onlyIfNewer: true) }
             for a in snapshot.styleArrangements ?? [] { try arrange(a) }
             for m in snapshot.appToneMappings { try upsertAppToneMapping(m, onlyIfNewer: true) }
             for t in snapshot.transforms { try upsertTransform(t, onlyIfNewer: true) }
@@ -1118,7 +1120,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 """
             )) ?? []
         }
-        return ToneProfile.inOrder(rows.map { r -> ToneProfile in
+        let styles = rows.map { r -> ToneProfile in
             let id = r[0] as? String ?? ""
             return ToneProfile(
                 id: id,
@@ -1134,8 +1136,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 position: r[10] as? Double,
                 isHidden: (r[11] as? Int64).map { $0 != 0 },
                 isForSelections: (r[12] as? Int64).map { $0 != 0 }
-            ).filled(from: ToneProfile.original(id: id))
-        }.filter { !$0.isHeldBack })
+            ).filled(from: ToneProfile.shipped(id: id))
+        }
+        return ToneProfile.inOrder(styles.filter { !$0.isHeldBack(among: styles) })
     }
 
     func listStyleArrangements() -> [StyleArrangement] {
@@ -1168,8 +1171,6 @@ public final class FlowDatabase: @unchecked Sendable {
     /// An older version sends a style without the newer fields. Those keep what is stored here.
     func upsertTone(_ tone: ToneProfile, onlyIfNewer: Bool) throws {
         try lock.withLock {
-            func stored() -> ToneProfile? { listTones(includeDeleted: true).first { $0.id == tone.id } }
-            let tone = tone.freedom == nil ? tone.oldEdit(over: stored()) : tone
             try runLocked(
                 """
                 INSERT INTO tone_profiles (id, name, instructions, is_built_in, updated_at, deleted_at,
@@ -1196,8 +1197,9 @@ public final class FlowDatabase: @unchecked Sendable {
             // An older version stored this style without the newer fields. A copy that has them fills the gaps,
             // also when both were changed at the same time or this one is older.
             guard onlyIfNewer else { return }
-            // An old edit does not get the freedom of the style that ships now.
-            let freedom = tone.isAsShipped && ToneProfile.rewriting.contains(tone.id) ? stored()?.freedom ?? tone.freedom : tone.freedom
+            // An old edit does not get the freedom of the style that ships now, nor its line and example.
+            let freedom = tone.isAsShipped && ToneProfile.rewriting.contains(tone.id) ? listTones(includeDeleted: true).first { $0.id == tone.id }?.freedom ?? tone.freedom : tone.freedom
+            let isSameKind = freedom == tone.freedom
             try runLocked(
                 """
                 UPDATE tone_profiles SET summary = COALESCE(summary, ?), freedom = COALESCE(freedom, ?),
@@ -1205,7 +1207,7 @@ public final class FlowDatabase: @unchecked Sendable {
                     for_selections = COALESCE(for_selections, ?)
                 WHERE id = ? AND (updated_at = ? OR freedom IS NULL)
                 """,
-                params: [tone.summary, freedom?.rawValue, tone.exampleBefore, tone.exampleAfter,
+                params: [isSameKind ? tone.summary : nil, freedom?.rawValue, isSameKind ? tone.exampleBefore : nil, isSameKind ? tone.exampleAfter : nil,
                          tone.isForSelections.map { $0 ? 1 : 0 }, tone.id,
                          tone.updatedAt.timeIntervalSince1970]
             )

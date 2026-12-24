@@ -653,7 +653,7 @@ public final class DictationCoordinator: Sendable {
 
     /// Whether a rewrite may be offered in place of selected text.
     private static func verdict(
-        on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry]
+        on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry], isShownFirst: Bool
     ) -> GuardVerdict {
         let mayGrow = style.map {
             $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
@@ -670,8 +670,8 @@ public final class DictationCoordinator: Sendable {
         // A style someone wrote may be asked to change facts here ("translate this"), because the result is
         // reviewed before it replaces anything. A built-in style never is.
         if style.isForSpeaking, ToneProfile.original(id: style.id)?.instructions == style.instructions {
-            // Light cleanup also leaves a "not", a quote and code as they are.
-            if !style.rewrites, !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text) {
+            // Light cleanup also leaves a "not", a quote and code as they are. So does a rewrite that nobody sees before it replaces the text.
+            if !style.rewrites || !isShownFirst, !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text) {
                 return GuardVerdict(ok: false, reason: "writing_literal")
             }
             if let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, vocabulary: vocab) {
@@ -681,16 +681,18 @@ public final class DictationCoordinator: Sendable {
         return verdict
     }
 
-    /// Shared selection rewrite entry point. A rejected result always carries the original text.
+    /// Shared selection rewrite entry point. A rejected result always carries the original text. `isShownFirst` says that the
+    /// person sees the result before it replaces anything, which allows a rewriting style more.
     public func rewriteSelection(
         selection: String,
         instruction: String = "",
         style: ToneProfile? = nil,
         source: AudioSourceKind = .macCommand,
-        includeVocabularyHint: Bool = true
+        includeVocabularyHint: Bool = true,
+        isShownFirst: Bool = false
     ) async throws -> CommandPipelineResult {
         try await processCommand(typedInstruction: instruction, selectionText: selection,
-                                 style: style, source: source, includeVocabularyHint: includeVocabularyHint)
+                                 style: style, source: source, includeVocabularyHint: includeVocabularyHint, isShownFirst: isShownFirst)
     }
 
     public func processCommand(
@@ -702,6 +704,7 @@ public final class DictationCoordinator: Sendable {
         context: FieldContext? = nil,
         source: AudioSourceKind = .macCommand,
         includeVocabularyHint: Bool = true,
+        isShownFirst: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> CommandPipelineResult {
         defer { activeStreamer?.cancel() }
@@ -761,7 +764,7 @@ public final class DictationCoordinator: Sendable {
             throw error
         }
 
-        let verdict = Self.verdict(on: polishOut, selection: selectionText, instruction: instruction, style: style, vocab: vocab)
+        let verdict = Self.verdict(on: polishOut, selection: selectionText, instruction: instruction, style: style, vocab: vocab, isShownFirst: isShownFirst)
         let unchanged = TextPipeline.isUnchanged(selection: selectionText, output: polishOut.text)
 
         item.polishedText = polishOut.text

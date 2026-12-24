@@ -93,8 +93,9 @@ enum StyleGuard {
     }
 
     /// "Make that Wednesday" takes something back. "Make that shorter" does not, and every fact has to stay.
-    private static var correction: Regex<Substring> {
-        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)(?! (?:short|long|sound|more|less|into))|scratch that|rather|actually|hang on|hold on|correction)\b|\d(?:st|nd|rd|th)?\W+(?:uh|um|er|no)\W+(?:(?:the|a|at|on|to|by|for|from|about|until)\W+){0,2}\d/#.ignoresCase().wordBoundaryKind(.simple)
+    /// Around a pause, the two numbers have to be of one kind: "the 12th, uh, the 13th" or "at 3, um, at 4", and not "at 4, um, for 30 people".
+    private static var correction: some RegexComponent {
+        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)(?! (?:short|long|sound|more|less|into))|scratch that|rather|actually|hang on|hold on|correction)\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d/#.ignoresCase().wordBoundaryKind(.simple)
     }
 
     private static func plain(_ text: String) -> String {

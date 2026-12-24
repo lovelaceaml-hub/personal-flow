@@ -67,6 +67,9 @@ struct StyleGuardTests {
         // Asking for a shorter text takes nothing back.
         ("we have 12 chairs and 4 tables for lunch, make that shorter", "We have chairs and 4 tables for lunch.", .number),
         ("Omar and Ines bring the chairs, make it more cheerful", "Omar will bring the chairs!", .name),
+        // A pause between two numbers that have nothing to do with each other takes nothing back.
+        ("we need 12 chairs at 4, um, for 30 people", "We need chairs at 4 for 30 people.", .number),
+        ("the 12 chairs come on the 4th, uh, by 30 minutes past", "The chairs come on the 4th, by 30 minutes past.", .number),
         ("the invoice is ready to send", "The invoice, number 7, is ready to send.", .number),
         ("the shop shuts at half past five", "The shop shuts at 6:30.", .number),
         ("take 15 mg with food", "Take 50 mg with food.", .number),
@@ -99,7 +102,7 @@ struct StyleGuardTests {
             }
             // Neither done nor left in the text is the one wrong way to treat a wish.
             for said in ["write to the manager", "keep it light", "half a page", "poem about cats", "tell Ines"] {
-                let example = try #require(examples.first { $0.before.contains(said) || said.contains("poem") && $0.before.contains("poem") }, "\(style.name)")
+                let example = try #require(examples.first { $0.before.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said) }, "\(style.name)")
                 #expect(example.after.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said), "\(style.name)")
             }
         }

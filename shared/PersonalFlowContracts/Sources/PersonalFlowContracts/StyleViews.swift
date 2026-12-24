@@ -82,7 +82,7 @@ public struct StyleSections: View {
 
     private func rows(_ part: [ToneProfile]) -> some View {
         ForEach(part) { style in
-            let isOwn = ToneProfile.original(id: style.id) == nil
+            let isOwn = ToneProfile.shipped(id: style.id) == nil
             let hide = style.isShownInPickers ? "Hide from menus" : "Show in menus"
             // The menu belongs to the button. Around it, a long press only opens the style.
             Button { open(style) } label: { label(style) }
@@ -185,8 +185,9 @@ public struct StyleEditorView: View {
                         }
                     }
                     // A row, because a Mac form aligns footers to the right.
-                    Text(style.allowedFreedom.explanation + (forSelections ? " You see the result before it replaces anything."
-                        : " A new name, number, day or link gives you your own words instead. Other mistakes can get through, so read the result."))
+                    Text(style.allowedFreedom.explanation + (forSelections ? Self.whenSelected
+                        : style.rewrites ? " If a number or link changes, you get your own words. Other mistakes can get through, so read the result."
+                        : " If a number, link, quote or \u{201C}not\u{201D} changes, you get your own words."))
                         .font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -201,7 +202,7 @@ public struct StyleEditorView: View {
             Section {
                 Button("Save") { commit() }.disabled(!isComplete)
                 Button("Cancel", action: close)
-                if let original = ToneProfile.original(id: style.id) {
+                if let original = ToneProfile.shipped(id: style.id) {
                     Button("Restore Original") { restore(original) }
                 } else if saved != nil {
                     Button("Delete Style", role: .destructive) { confirmsDelete = true }
@@ -238,6 +239,14 @@ public struct StyleEditorView: View {
                 .multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static var whenSelected: String {
+        #if os(macOS)
+        " Voice Edit replaces the text at once. Elsewhere you see the result first."
+        #else
+        " You see the result before it replaces anything."
+        #endif
     }
 
     private func restore(_ original: ToneProfile) {

@@ -355,7 +355,7 @@ public final class EncryptedGistSync: Sendable {
             vocabulary: db.listVocabulary(includeDeleted: true),
             snippets: db.listSnippets(includeDeleted: true),
             // Every version has its own built-in styles. Sending an untouched one would change an older version's text.
-            tones: db.listTones(includeDeleted: true).filter { !$0.isBuiltIn || $0.updatedAt > ToneProfile.builtInRevision }.map {
+            tones: db.listTones(includeDeleted: true).filter { !$0.isAsShipped && !ToneProfile.differing.contains($0.id) }.map {
                 var style = $0
                 (style.position, style.isHidden) = (nil, nil)
                 return style

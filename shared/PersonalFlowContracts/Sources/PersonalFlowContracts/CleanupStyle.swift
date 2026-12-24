@@ -256,6 +256,10 @@ extension ToneProfile {
         #endif
     }()
 
+    /// Released on the Mac or the iPhone only, so the same id is a rewrite here and a light tone there. An edit of one would put a
+    /// rewriting instruction into the other's light cleanup, or the old tone in place of the rewrite. It stays on the device it was made on.
+    @TaskLocal static var differing: Set<String> = releasedOnMac.symmetricDifference(releasedOnPhone)
+
     /// Stands for every style the person wrote.
     static let ownID = "own"
     /// Every style that would rewrite a dictation.
@@ -284,14 +288,20 @@ extension ToneProfile {
         return standIns.first { !mayRewrite($0.0) && $0.1.id == id }?.1
     }
 
+    /// The same, with the two old rewrites of selected text that Professional and Short replace. Another device may still ship
+    /// them, so they are never deleted, only hidden.
+    static func shipped(id: String) -> ToneProfile? { original(id: id) ?? standIns.first { $0.1.id == id }?.1 }
+
     /// The built-in styles, in the order people see them.
     public static var builtInDefaults: [ToneProfile] { (designs.map(\.id) + standIns.map(\.1.id)).compactMap(original) }
 
     /// Whether this version knows the style and holds it back. Another device may have a version that offers it.
-    /// A rewrite of selected text that somebody edited stays, also after its successor is released.
-    var isHeldBack: Bool {
+    /// An old rewrite of selected text goes once its successor rewrites and is in the menus. One that somebody edited stays.
+    func isHeldBack(among styles: [ToneProfile]) -> Bool {
         guard Self.original(id: id) == nil else { return false }
-        return Self.design[id] != nil || (Self.standIns.contains { $0.1.id == id } && isAsShipped)
+        if Self.design[id] != nil { return true }
+        guard isAsShipped, let successor = Self.standIns.first(where: { $0.1.id == id })?.0 else { return false }
+        return styles.contains { $0.id == successor && $0.rewrites && $0.isShownInPickers }
     }
 
     /// Nobody edited this built-in style.
@@ -349,13 +359,15 @@ extension ToneProfile {
             copy.isHidden = isHidden ?? other.isHidden
             return copy
         }
-        copy.summary = summary ?? other.summary
         copy.freedom = oldEdit(over: other).freedom ?? other.freedom
-        copy.exampleBefore = exampleBefore ?? other.exampleBefore
-        copy.exampleAfter = exampleAfter ?? other.exampleAfter
         copy.position = position ?? other.position
         copy.isHidden = isHidden ?? other.isHidden
         copy.isForSelections = isForSelections ?? other.isForSelections
+        // The line and the example of a rewrite say nothing true about a tone that only cleans up.
+        guard copy.rewrites == other.rewrites else { return copy }
+        copy.summary = summary ?? other.summary
+        copy.exampleBefore = exampleBefore ?? other.exampleBefore
+        copy.exampleAfter = exampleAfter ?? other.exampleAfter
         return copy
     }
 
