@@ -15,13 +15,18 @@ final class FlowPillModel {
 
     var mode: Mode = .hidden
     var levels: [Float] = Array(repeating: 0.08, count: 22)
-    var transforms: [TransformSpec] = []
+    /// The choices in the menu that is on screen: for a dictation, or for selected text.
+    var styles: [ToneProfile] = []
+    var styleID = ToneProfile.automaticID
+    var defaultStyleID = ToneProfile.automaticID
     var liveTranscript: String = ""
 
     var onStop: (() -> Void)?
     var onCancel: (() -> Void)?
     var onToastAction: (() -> Void)?
-    var onRunTransform: ((TransformSpec) -> Void)?
+    var onPickStyle: ((String) -> Void)?
+    var onMakeDefault: (() -> Void)?
+    var onRewrite: ((ToneProfile) -> Void)?
 
     func pushLevel(_ level: Float) {
         var next = levels
@@ -67,14 +72,7 @@ struct FlowPillView: View {
                                     .foregroundStyle(.white.opacity(0.65))
                                     .lineLimit(1)
                             }
-                            if !toneName.isEmpty && toneName != "Smart Auto" {
-                                Text(toneName)
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(.white.opacity(0.14), in: Capsule())
-                                    .foregroundStyle(.white.opacity(0.9))
-                            }
+                            styleMenu(toneName)
                         }
                         Text(micName)
                             .font(.system(size: 10, weight: .regular))
@@ -135,12 +133,10 @@ struct FlowPillView: View {
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.75))
 
-                    if !model.transforms.isEmpty {
+                    if !model.styles.isEmpty {
                         Menu {
-                            ForEach(model.transforms.filter { $0.deletedAt == nil }) { spec in
-                                Button(spec.name) {
-                                    model.onRunTransform?(spec)
-                                }
+                            ForEach(model.styles) { style in
+                                Button(style.name) { model.onRewrite?(style) }
                             }
                         } label: {
                             Image(systemName: "sparkles")
@@ -151,6 +147,8 @@ struct FlowPillView: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
+                        .help("Rewrite in a style")
+                        .accessibilityLabel("Rewrite in a style")
                     }
 
                     Button {
@@ -206,6 +204,32 @@ struct FlowPillView: View {
             .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
         }
         .padding(8)
+    }
+
+    /// The style of this dictation, always by name. A click opens the others.
+    private func styleMenu(_ name: String) -> some View {
+        Menu {
+            StyleMenuItems(styles: model.styles, selected: model.styleID, pick: { model.onPickStyle?($0) },
+                           makeDefault: model.styleID == model.defaultStyleID ? nil : { model.onMakeDefault?() })
+        } label: {
+            HStack(spacing: 3) {
+                Text(name)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 7, weight: .bold))
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.white.opacity(0.14), in: Capsule())
+            .foregroundStyle(.white.opacity(0.9))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Style for this dictation")
+        .accessibilityLabel("Style")
+        .accessibilityValue(name)
     }
 
     private var showLiveCaption: Bool {
@@ -286,13 +310,23 @@ final class FlowBarPill {
         get { model.onCancel }
         set { model.onCancel = newValue }
     }
-    var onRunTransform: ((TransformSpec) -> Void)? {
-        get { model.onRunTransform }
-        set { model.onRunTransform = newValue }
+    var onPickStyle: ((String) -> Void)? {
+        get { model.onPickStyle }
+        set { model.onPickStyle = newValue }
+    }
+    var onMakeDefault: (() -> Void)? {
+        get { model.onMakeDefault }
+        set { model.onMakeDefault = newValue }
+    }
+    var onRewrite: ((ToneProfile) -> Void)? {
+        get { model.onRewrite }
+        set { model.onRewrite = newValue }
     }
 
-    func setTransforms(_ transforms: [TransformSpec]) {
-        model.transforms = transforms
+    func setStyles(_ styles: [ToneProfile], selected: String = ToneProfile.automaticID, defaultID: String = ToneProfile.automaticID) {
+        model.styles = styles
+        model.styleID = selected
+        model.defaultStyleID = defaultID
     }
 
     func pushLevel(_ level: Float) {
@@ -357,6 +391,15 @@ final class FlowBarPill {
             }
         case .hidden, .toast:
             showToast(message, isError: true, duration: 3)
+        }
+    }
+
+    /// Says why a style was not used. What is already on the pill, such as "Copied", stays and comes first.
+    func addNotice(_ message: String) {
+        if case .toast(let shown, let title, let isError) = model.mode {
+            showToast(shown + "\n" + message, actionTitle: title, isError: isError, duration: 6, onAction: model.onToastAction)
+        } else {
+            showToast(message, isError: true, duration: 5)
         }
     }
 

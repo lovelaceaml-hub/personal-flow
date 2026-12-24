@@ -6,21 +6,21 @@ import PersonalFlowContracts
 @MainActor
 final class TransformReviewPanel {
     private var panel: NSPanel?
-    var onChoose: ((TransformSpec) -> Void)?
+    var onChoose: ((ToneProfile) -> Void)?
     var onApply: (() -> Void)?
     var onCancel: (() -> Void)?
 
-    func choose(_ transforms: [TransformSpec], original: String) {
+    func choose(_ styles: [ToneProfile], original: String) {
         show(AnyView(VStack(alignment: .leading, spacing: 12) {
-            Text("Transform selection").font(.title2.bold())
+            Text("Rewrite selection").font(.title2.bold())
             comparison("Selected text", text: original)
-            Text("Choose a transform to send this selection to your configured provider.")
+            Text("Choose a style. This sends the selected text to your writing service.")
                 .font(.callout).foregroundStyle(.secondary)
-            if transforms.isEmpty { Text("Add a transform in Personal Flow first.") }
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    ForEach(transforms) { [weak self] spec in
-                        Button(spec.name) { [weak self] in self?.onChoose?(spec) }
+                    ForEach(styles) { [weak self] style in
+                        Button(style.name) { [weak self] in self?.onChoose?(style) }
+                            .help(style.summary ?? "")
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -32,7 +32,7 @@ final class TransformReviewPanel {
 
     func review(original: String, result: String) {
         show(AnyView(VStack(alignment: .leading, spacing: 12) {
-            Text("Review transform").font(.title2.bold())
+            Text("Review rewrite").font(.title2.bold())
             comparison("Original", text: original)
             comparison("Result", text: result)
             HStack {

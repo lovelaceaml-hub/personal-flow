@@ -31,7 +31,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let hubWindow: HubWindowController
     private let meetingArchive: MeetingArchive
     private let meetingCapture: MeetingCaptureService
-    private var manualToneOverrideID: String?
+    /// A style for this dictation, or for the next one when it is picked in the menu.
+    private var pickedStyleID: String?
 
     private var statusItem: NSStatusItem?
     private var permissionTimer: Timer?
@@ -61,7 +62,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var captureSaveToNotes = false
     private var captureStartBundleID: String?
     private var lastMeterSecond = -1
-    private var cachedToneName = "Smart Auto"
+    private var captureStyle = ToneProfile.builtInDefaults[0]
     private var cachedMicRouteName = "Default Microphone"
     private var commandBundleID: String?
     private var commandStartTime: Date?
@@ -137,8 +138,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.send(.escPressed(at: self.now()))
             self.sendCommand(.escPressed(at: self.now()))
         }
-        pill.onRunTransform = { [weak self] spec in
-            self?.runSavedTransformFromPill(spec)
+        pill.onRewrite = { [weak self] style in
+            self?.rewriteFromPill(style)
+        }
+        pill.onPickStyle = { [weak self] id in
+            self?.pickedStyleID = id
+            self?.refreshCaptureStyle()
+        }
+        pill.onMakeDefault = { [weak self] in
+            guard let self else { return }
+            self.setDefaultStyle(self.captureStyle.id)
         }
 
         hubModel.onBindingsChanged = { [weak self] newBindings in
@@ -172,7 +181,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !self.hotkeys.isPaused else { return }
             self.beginTransform()
         }
-        transformPanel.onChoose = { [weak self] spec in self?.runTransform(spec) }
+        transformPanel.onChoose = { [weak self] style in self?.runTransform(style) }
         transformPanel.onCancel = { [weak self] in self?.cancelTransform() }
         transformPanel.onApply = { [weak self] in self?.applyTransform() }
         let savedShortcut = UserDefaults.standard.string(forKey: "selection_transform_shortcut")
@@ -583,7 +592,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func prepareDictation(_ requestID: UUID, relay: ChunkRelay) {
         captureContext = AXContextReader.captureContext(enabled: readsFields)
         cachedMicRouteName = recorder.currentRouteName
-        refreshCaptureTone()
+        refreshCaptureStyle()
         let streamer = coordinator.startStreamingSession(context: captureContext) { [weak self] partial in
             Task { @MainActor in
                 guard let self, self.liveStream?.requestID == requestID else { return }
@@ -646,6 +655,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         inFlight?.cancel()
         inFlight = nil
         captureSaveToNotes = false
+        pickedStyleID = nil
         pill.hide()
         if let notice { pill.showToast(notice, isError: failed, duration: 3) }
         hubModel.reloadHistory()
@@ -679,7 +689,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let saveToNotes = captureSaveToNotes || !context.isEditableField
         let streamer = liveStream?.requestID == requestID ? liveStream?.streamer : nil
         liveStream = nil
-        let toneOverride = manualToneOverrideID
+        // Sending a failed recording again keeps the style it was made with.
+        let style = pickedStyleID ?? database.historyItem(id: Self.key(requestID))?.toneID
+        pickedStyleID = nil
 
         // Long recordings take longer to send. Past this he gets the choice back instead of a
         // spinner, and the audio waits in History.
@@ -705,7 +717,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     source: .macDictation,
                     durationMS: max(200, durationMS),
                     context: context,
-                    toneOverrideID: toneOverride,
+                    toneOverrideID: style,
                     saveToNotes: saveToNotes,
                     activeStreamer: streamer
                 )
@@ -719,6 +731,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.deadlineWork?.cancel()
                 FlowLog.measurement("dictation.answer_ms", requestID: requestID, value: Int((self.now() - self.submittedAt) * 1000))
                 self.send(.responseReceived(requestID: requestID, response: response, at: self.now()))
+                if let notice = res.styleNotice { self.pill.addNotice(notice) }
                 self.hubModel.reloadHistory()
             } catch is CancellationError {
                 guard !Task.isCancelled else { return }
@@ -864,7 +877,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         soundCues.play(.start)
-        pill.setTransforms(database.listTransforms())
+        pill.setStyles(database.rewriteStyles())
         startPillMeter(isCommand: true)
         updateCommandPill(elapsed: 0)
 
@@ -907,7 +920,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func submitCommand(_ requestID: UUID, selection: String, transform: TransformSpec? = nil) {
+    private func submitCommand(_ requestID: UUID, selection: String, style: ToneProfile? = nil) {
         commandInFlight?.cancel()
         let audioURL = commandURL(requestID)
         let streamer = commandStream?.requestID == requestID ? commandStream?.streamer : nil
@@ -929,9 +942,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 let res = try await coordinator.processCommand(
                     requestID: Self.key(requestID),
-                    audioURL: transform == nil ? audioURL : nil,
+                    audioURL: style == nil ? audioURL : nil,
                     selectionText: selection,
-                    transform: transform,
+                    style: style,
                     context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? ""),
                     activeStreamer: streamer
                 )
@@ -960,17 +973,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func runSavedTransformFromPill(_ spec: TransformSpec) {
+    private func rewriteFromPill(_ style: ToneProfile) {
         guard case .recording(let requestID, let selection) = commandMachine.state else { return }
         sendCommand(.savedTransformChosen(requestID: requestID))
         dropCommandAudio(requestID)
         commandMaxDurationWork?.cancel()
         stopPillMeter()
-        pill.showProcessing("Running \(spec.name)…")
-        submitCommand(requestID, selection: selection, transform: spec)
+        pill.showProcessing("Writing in \(style.name)…")
+        submitCommand(requestID, selection: selection, style: style)
     }
 
-    /// Capture only on an explicit shortcut or menu action. Choosing a transform sends
+    /// Capture only on an explicit shortcut or menu action. Choosing a style sends
     /// the selection to the configured provider. Applying the result is a separate action.
     private func beginTransform() {
         guard !hubModel.checkingMicrophone, !meetingCapture.holdsMicrophone, !machine.isBusy, !commandMachine.isBusy,
@@ -991,15 +1004,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             self.transformOriginal = text
-            self.transformPanel.choose(self.database.listTransforms(), original: text)
+            self.transformPanel.choose(self.database.rewriteStyles(), original: text)
         }
     }
 
-    private func runTransform(_ spec: TransformSpec) {
+    private func runTransform(_ style: ToneProfile) {
         guard let session = transformSession, let original = transformOriginal,
               let focus = transformFocus, transformTask == nil else { return }
         transformPanel.close()
-        pill.showProcessing("Running \(spec.name)…")
+        pill.showProcessing("Writing in \(style.name)…")
         transformTask = Task { [weak self] in
             guard let self else { return }
             // Restore the target's focus after dismissing the chooser. A changed
@@ -1015,7 +1028,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             do {
                 let result = try await coordinator.rewriteSelection(
-                    selection: original, instruction: spec.instruction, transform: spec
+                    selection: original, style: style
                 )
                 guard !Task.isCancelled, transformSession == session else { return }
                 transformTask = nil
@@ -1023,7 +1036,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 hubModel.reloadHistory()
                 guard result.verdict.ok else {
                     cancelTransform()
-                    pill.showToast(result.verdict.message ?? "Transform rejected.", isError: true)
+                    pill.showToast(result.verdict.message ?? "The rewrite could not be checked, so your text was left alone.", isError: true)
                     return
                 }
                 transformResult = result.rewrittenText
@@ -1031,7 +1044,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } catch {
                 guard !Task.isCancelled, transformSession == session else { return }
                 cancelTransform()
-                pill.showToast("Couldn’t complete the transform.", isError: true)
+                pill.showToast("Couldn’t rewrite the selection.", isError: true)
             }
         }
     }
@@ -1055,7 +1068,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 capturedInBundleID: focus.bundleID, selectionNow: selected, selectionAtCapture: original)
             cancelTransform()
             if case .replace = outcome {
-                pill.showToast("Transform applied. Use Undo to restore the original.", duration: 3)
+                pill.showToast("Rewritten. Use Undo to restore the original.", duration: 3)
             } else {
                 pill.showToast("Paste could not start. Result is on the clipboard.", isError: true)
             }
@@ -1103,10 +1116,26 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pillMeterTimer = nil
     }
 
-    private func refreshCaptureTone() {
-        cachedToneName = database.resolveTone(
-            forBundleID: captureContext.bundleID, overrideToneID: manualToneOverrideID
-        )?.name ?? "Smart Auto"
+    private func refreshCaptureStyle() {
+        captureStyle = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: pickedStyleID) ?? captureStyle
+        pill.setStyles(database.pickerStyles(current: captureStyle.id), selected: captureStyle.id,
+                       defaultID: database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: nil)?.id ?? captureStyle.id)
+        if case .recording(_, let mode, _) = machine.state { updateRecordingPill(isHandsFree: mode == .handsFree) }
+    }
+
+    /// In an app that has a style of its own, that style changes. Everywhere else it is the Mac's default.
+    private func setDefaultStyle(_ id: String) {
+        do {
+            if var app = database.listAppToneMappings().first(where: { $0.bundleID.caseInsensitiveCompare(captureContext.bundleID) == .orderedSame }) {
+                app.toneID = id
+                app.updatedAt = Date()
+                try database.upsertAppToneMapping(app)
+            } else {
+                try database.setDefaultStyle(id, for: .mac)
+            }
+            coordinator.triggerBackgroundSync()
+        } catch { pill.showNotice("The style could not be saved.") }
+        refreshCaptureStyle()
     }
 
     private func updateRecordingPill(isHandsFree: Bool) {
@@ -1115,7 +1144,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pill.showRecording(
             isHandsFree: isHandsFree,
             appLabel: captureContext.appName,
-            toneName: cachedToneName,
+            toneName: captureStyle.name,
             micName: recorder.trouble ?? (copying ? "Secure Input is on. Clipboard only." : cachedMicRouteName),
             elapsedSeconds: elapsed,
             maxSeconds: Int(machine.timing.maxRecordingSeconds)
@@ -1202,7 +1231,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         noteItem.isEnabled = !meetingCapture.holdsMicrophone && !machine.isBusy && !commandMachine.isBusy
         menu.addItem(noteItem)
 
-        let transformItem = NSMenuItem(title: "Transform Selection…", action: #selector(transformSelectionMenu), keyEquivalent: "")
+        let transformItem = NSMenuItem(title: "Rewrite Selection…", action: #selector(transformSelectionMenu), keyEquivalent: "")
         transformItem.target = self
         transformItem.isEnabled = !meetingCapture.holdsMicrophone && !machine.isBusy && !commandMachine.isBusy && transformSession == nil
         menu.addItem(transformItem)
@@ -1212,25 +1241,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pauseItem.target = self
         menu.addItem(pauseItem)
 
-        // Active Tone submenu
-        let toneMenu = NSMenu()
-        let autoItem = NSMenuItem(title: "Auto (by app)", action: #selector(selectToneOverride(_:)), keyEquivalent: "")
-        autoItem.target = self
-        autoItem.representedObject = ""
-        autoItem.state = (manualToneOverrideID == nil) ? .on : .off
-        toneMenu.addItem(autoItem)
-        toneMenu.addItem(.separator())
-        for tone in database.listTones() where tone.id != "auto" {
-            let tItem = NSMenuItem(title: tone.name, action: #selector(selectToneOverride(_:)), keyEquivalent: "")
-            tItem.target = self
-            tItem.representedObject = tone.id
-            tItem.state = (manualToneOverrideID == tone.id) ? .on : .off
-            toneMenu.addItem(tItem)
-        }
-        let toneRoot = NSMenuItem(title: "Tone", action: nil, keyEquivalent: "")
-        toneRoot.isEnabled = true
-        toneRoot.submenu = toneMenu
-        menu.addItem(toneRoot)
+        menu.addItem(styleMenuItem())
 
         soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
         let soundItem = NSMenuItem(title: "Sound Cues", action: #selector(toggleSoundCues), keyEquivalent: "")
@@ -1333,11 +1344,82 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.set(preference.rawValue, forKey: "selection_transform_shortcut")
     }
 
-    @objc private func selectToneOverride(_ sender: NSMenuItem) {
-        let id = sender.representedObject as? String ?? ""
-        manualToneOverrideID = id.isEmpty ? nil : id
-        if case .recording = machine.state { refreshCaptureTone() }
-        refreshStatusIcon()
+    /// What a click in the Style menu sets.
+    private enum StyleChoice {
+        case standard(String), next(String?), app(AppToneMapping), appDefault(AppToneMapping)
+    }
+
+    /// The default style, one for the next dictation, and one for the app in front.
+    private func styleMenuItem() -> NSMenuItem {
+        let defaultID = database.defaultStyleID(for: .mac)
+        let next = pickedStyleID
+        let app = NSWorkspace.shared.frontmostApplication
+        let mapping = database.listAppToneMappings().first { $0.bundleID.caseInsensitiveCompare(app?.bundleIdentifier ?? "") == .orderedSame }
+
+        func submenu(_ current: String?, none: (String, StyleChoice)? = nil, choice: (String) -> StyleChoice) -> NSMenu {
+            let menu = NSMenu()
+            func add(_ title: String, _ choice: StyleChoice, on: Bool, help: String? = nil) {
+                let item = NSMenuItem(title: title, action: #selector(chooseStyle(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = choice
+                item.state = on ? .on : .off
+                item.toolTip = help
+                menu.addItem(item)
+            }
+            if let none {
+                add(none.0, none.1, on: current == nil)
+                menu.addItem(.separator())
+            }
+            for style in database.pickerStyles(current: current) {
+                add(style.name, choice(style.id), on: style.id == current, help: style.summary)
+            }
+            return menu
+        }
+        func item(_ title: String, _ submenu: NSMenu) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = submenu
+            return item
+        }
+
+        let menu = submenu(defaultID) { .standard($0) }
+        menu.addItem(.separator())
+        menu.addItem(item("Next Dictation Only", submenu(next, none: ("Use the Usual Style", .next(nil))) { .next($0) }))
+        if let app, let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier, let name = app.localizedName {
+            let own = mapping ?? AppToneMapping(bundleID: bundleID, appName: name, toneID: defaultID)
+            menu.addItem(item("In \(name)", submenu(mapping?.toneID, none: ("Use the Default", .appDefault(own))) { id in
+                var changed = own
+                changed.toneID = id
+                return .app(changed)
+            }))
+        }
+        menu.addItem(.separator())
+        let edit = NSMenuItem(title: "Edit Styles…", action: #selector(editStyles), keyEquivalent: "")
+        edit.target = self
+        menu.addItem(edit)
+        let name = database.listTones().first { $0.id == next ?? defaultID }?.name ?? captureStyle.name
+        return item(next == nil ? "Style: \(name)" : "Style: \(name) (Next Only)", menu)
+    }
+
+    @objc private func chooseStyle(_ sender: NSMenuItem) {
+        guard let choice = sender.representedObject as? StyleChoice else { return }
+        do {
+            switch choice {
+            case .standard(let id): try database.setDefaultStyle(id, for: .mac)
+            case .next(let id): pickedStyleID = id
+            case .app(var mapping), .appDefault(var mapping):
+                mapping.updatedAt = Date()
+                if case .appDefault = choice { mapping.deletedAt = Date() } else { mapping.deletedAt = nil }
+                try database.upsertAppToneMapping(mapping)
+                hubModel.appMappings = database.listAppToneMappings()
+                coordinator.triggerBackgroundSync()
+            }
+        } catch { pill.showNotice("The style could not be saved.") }
+        if case .recording = machine.state { refreshCaptureStyle() }
+    }
+
+    @objc private func editStyles() {
+        hubModel.selectedSection = .tones
+        hubWindow.show()
     }
 
     @objc private func toggleSoundCues() {

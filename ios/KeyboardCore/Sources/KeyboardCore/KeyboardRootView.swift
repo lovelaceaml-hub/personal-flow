@@ -142,7 +142,7 @@ public struct KeyboardRootView: View {
     public var body: some View {
         Group {
             if editor.showingPanel {
-                MessageEditPanel(editor: editor, canUseService: dictation.canRewrite && !preferences.privateTyping,
+                MessageEditPanel(editor: editor, styles: dictation.canRewrite && !preferences.privateTyping ? dictation.rewriteStyles : [],
                                  run: runQuickEdit, rewrite: requestRewrite, apply: applyRewrite)
             } else {
             switch dictation.phase {
@@ -160,15 +160,19 @@ public struct KeyboardRootView: View {
                         if preferences.keyboardHaptics { impactLight.impactOccurred() }
                         dictation.stopDictation()
                     },
+                    style: .init(name: dictation.styleName, id: dictation.styleID, choices: dictation.styles,
+                                 pick: dictation.pickStyle,
+                                 makeDefault: dictation.styleID == dictation.defaultStyleID
+                                    ? nil : { dictation.setDefaultStyle(dictation.styleID) }),
                     nextKeyboard: panelKeyboardSwitch
                 )
                 .accentColor(dictationTeal)
                 .padding(.horizontal, 6)
             case .ready(let result) where !result.mayAutoInsert:
                 KeyboardDictationPanel(
-                    content: .review(text: result.text, insertFailed: result.insertFailed),
+                    content: .review(text: result.text, insertFailed: result.insertFailed, notice: result.styleNotice),
                     cancel: { dictation.dismissResult() },
-                    confirm: { insertSmart(result.text, rawText: result.rawText) },
+                    confirm: { insertSmart(result.text, rawText: result.rawText, styleNotice: result.styleNotice) },
                     nextKeyboard: panelKeyboardSwitch
                 )
                 .accentColor(dictationTeal)
@@ -334,7 +338,7 @@ public struct KeyboardRootView: View {
             case .undo: replaceLastInserted(with: "")
             case .insert:
                 if case .ready(let result) = dictation.phase {
-                    insertSmart(result.text, rawText: result.rawText)
+                    insertSmart(result.text, rawText: result.rawText, styleNotice: result.styleNotice)
                 }
             case .letters: switchPlane(to: .letters)
             case .numbers: switchPlane(to: .numbers)
@@ -665,9 +669,15 @@ public struct KeyboardRootView: View {
         case .dictationUndo:
             HStack(spacing: 0) {
                 keyboardSettings
-                barEdits(compact: true)
-                Spacer(minLength: 0)
-                if let undo = dictation.lastInsertedUndoInfo, undo.rawText != undo.insertedText {
+                if let notice = dictation.lastInsertedUndoInfo?.styleNotice {
+                    // These are already the spoken words, so there is no Use Raw to offer.
+                    Text(notice).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    barEdits(compact: true)
+                    Spacer(minLength: 0)
+                }
+                if let undo = dictation.lastInsertedUndoInfo, undo.styleNotice == nil, undo.rawText != undo.insertedText {
                     Button("Use Raw") { replaceLastInserted(with: undo.rawText) }
                         .font(.caption.weight(.medium)).frame(minWidth: 56, minHeight: 44)
                 }
@@ -922,9 +932,9 @@ public struct KeyboardRootView: View {
                    isCurrent: sourceIsCurrent, apply: applyRewrite)
     }
 
-    private func requestRewrite(_ preset: WritingTransformPreset) {
+    private func requestRewrite(_ style: ToneProfile) {
         guard !preferences.privateTyping else { editor.invalidate(); return }
-        editor.request(preset, using: dictation, isCurrent: sourceIsCurrent)
+        editor.request(style, using: dictation, isCurrent: sourceIsCurrent)
     }
 
     private func applyRewrite() {
@@ -2276,14 +2286,14 @@ public struct KeyboardRootView: View {
             dictation.keepResultForManualInsert()
             return
         }
-        insertSmart(ready.text, rawText: ready.rawText)
+        insertSmart(ready.text, rawText: ready.rawText, styleNotice: ready.styleNotice)
     }
 
     private var isSingleLineField: Bool {
         (target as? UIInputViewController)?.textDocumentProxy.isSingleLineField == true
     }
 
-    private func insertSmart(_ text: String, rawText: String) {
+    private func insertSmart(_ text: String, rawText: String, styleNotice: String?) {
         guard let target, let document = currentDocument else {
             dictation.insertionFailed()
             return
@@ -2297,7 +2307,8 @@ public struct KeyboardRootView: View {
         let inserted = document.afterInserting(formatted, revision: target.documentRevision)
         pending.dictation = KeyboardEditReceipt(inserted)
         lastDictation = (formatted, inserted)
-        dictation.markInserted(text: formatted, rawText: formattedRaw)
+        dictation.markInserted(text: formatted, rawText: formattedRaw, styleNotice: styleNotice)
+        if let styleNotice { UIAccessibility.post(notification: .announcement, argument: styleNotice) }
         refreshAfterEdit()
 
         undoHideWork?.cancel()

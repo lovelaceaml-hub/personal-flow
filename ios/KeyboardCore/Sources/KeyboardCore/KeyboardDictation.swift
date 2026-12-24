@@ -24,6 +24,8 @@ public final class KeyboardDictation {
             var mayAutoInsert: Bool
             /// Set when Insert found no field to type into, so the tap is never silent.
             var insertFailed = false
+            /// Why the style was not used and the spoken words were kept.
+            var styleNotice: String?
         }
         var isBusy: Bool {
             switch self {
@@ -61,14 +63,21 @@ public final class KeyboardDictation {
 
     private(set) var phase: Phase = .warmIdle
     private(set) var blocker: Blocker?
-    private(set) var activeToneID: String = "auto"
+    /// The style every dictation starts with.
+    private(set) var defaultStyleID = ToneProfile.automaticID
+    /// A style picked for the dictation in progress only.
+    private var pickedStyleID: String?
+    var styleID: String { pickedStyleID ?? defaultStyleID }
+    /// Read when the keyboard opens, not on every frame of a recording.
+    private(set) var styles: [ToneProfile] = ToneProfile.builtInDefaults.filter(\.isShownInPickers)
+    var styleName: String { styles.first { $0.id == styleID }?.name ?? "Automatic" }
     private(set) var recordedSeconds: Double = 0
     private(set) var inputLevel: Float = 0
     private(set) var isMicrophoneReady = false
     private(set) var partialTranscript: String = ""
     /// Available after capture starts. This reflects route selection, not connection health.
     var showsWordsAfterRecording: Bool { isMicrophoneReady && activeStreamer == nil }
-    private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String)?
+    private(set) var lastInsertedUndoInfo: (insertedText: String, rawText: String, styleNotice: String?)?
 
     let appLaunch = KeyboardAppLaunch()
     private(set) var hasFullAccess: Bool
@@ -237,10 +246,7 @@ public final class KeyboardDictation {
         self.database = hasFullAccess && appGroup.isUsable ? (try? FlowDatabase.defaultDatabase()) : nil
         self.coordinator = database.map { DictationCoordinator(database: $0, vault: credentials) }
 
-        if let savedTone = database?.getSetting("ios_active_tone_id"), !savedTone.isEmpty {
-            self.activeToneID = savedTone
-        }
-
+        loadStyles()
     }
 
     #if DEBUG
@@ -272,7 +278,8 @@ public final class KeyboardDictation {
     }
 
     /// Shows a dictation surface with made-up words, without a microphone or a provider.
-    func preview(_ phase: Phase, seconds: Double = 0, caption: String = "") {
+    func preview(_ phase: Phase, seconds: Double = 0, caption: String = "", style: String? = nil) {
+        pickedStyleID = style
         isMicrophoneReady = phase == .recording
         recordedSeconds = seconds
         partialTranscript = caption
@@ -344,11 +351,11 @@ public final class KeyboardDictation {
         let swipeEnabled = UserDefaults.standard.object(forKey: "swipeTypingEnabled") as? Bool ?? true
         refreshSwipeWords(enabled: swipeEnabled)
         // The companion app can rotate or remove keys while iOS keeps this extension alive.
-        guard hasFullAccess, appGroupProbe.isUsable, let database else {
+        guard hasFullAccess, appGroupProbe.isUsable, database != nil else {
             updateBlocker(provisioned: false)
             return
         }
-        activeToneID = database.getSetting("ios_active_tone_id").flatMap { $0.isEmpty ? nil : $0 } ?? "auto"
+        loadStyles()
         updateBlocker(provisioned: (try? credentials.loadConfigOrThrow().hasAnyTranscriptionKey) == true)
     }
 
@@ -464,7 +471,7 @@ public final class KeyboardDictation {
         isMicrophoneReady = false
         phase = .processing
 
-        let tone = activeToneID
+        let style = styleID
         processingTask?.cancel()
         processingTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -502,7 +509,7 @@ public final class KeyboardDictation {
                     source: .iPhoneKeyboard,
                     durationMS: durationMS,
                     context: context,
-                    toneOverrideID: tone,
+                    toneOverrideID: style,
                     saveToNotes: false,
                     activeStreamer: streamer
                 )
@@ -531,7 +538,8 @@ public final class KeyboardDictation {
             let result = try await transcribe()
             guard !Task.isCancelled else { return }
             endProcessing(reqID: reqID, phase: .ready(.init(text: result.text, rawText: result.rawText,
-                                                            mayAutoInsert: canAutoInsertNow() && complete)))
+                                                            mayAutoInsert: canAutoInsertNow() && complete,
+                                                            styleNotice: result.styleNotice)))
         } catch {
             guard !Task.isCancelled else { return }
             endProcessing(reqID: reqID, phase: .failed(DictationFailure(error, retryID: retryable(reqID))))
@@ -597,15 +605,17 @@ public final class KeyboardDictation {
         inputLevel = 0
         recordedSeconds = 0
         isMicrophoneReady = false
+        pickedStyleID = nil
     }
 
     var canRewrite: Bool { coordinator != nil && !privateTypingEnabled }
     var hasWritingSettings: Bool { database != nil }
 
-    func rewrite(_ source: String, preset: WritingTransformPreset) async throws -> CommandPipelineResult {
+    var rewriteStyles: [ToneProfile] { database?.rewriteStyles() ?? [] }
+
+    func rewrite(_ source: String, style: ToneProfile) async throws -> CommandPipelineResult {
         guard canRewrite, let coordinator else { throw CancellationError() }
-        return try await coordinator.rewriteSelection(selection: source, instruction: preset.spec.instruction,
-                                                       transform: preset.spec, source: .iPhoneKeyboard,
+        return try await coordinator.rewriteSelection(selection: source, style: style, source: .iPhoneKeyboard,
                                                        includeVocabularyHint: false)
     }
 
@@ -637,14 +647,24 @@ public final class KeyboardDictation {
         return SnippetExpansion.typedMatch(in: text, snippets: database.listSnippets(), enabled: typedSnippetsEnabled)
     }
 
-    func setTone(_ toneID: String) {
-        activeToneID = toneID
-        try? database?.setSettings(["ios_active_tone_id": toneID])
+    private func loadStyles() {
+        guard let database else { return }
+        defaultStyleID = database.defaultStyleID(for: .keyboard)
+        styles = database.pickerStyles(current: defaultStyleID)
     }
 
-    func markInserted(text: String, rawText: String) {
+    func setDefaultStyle(_ id: String) {
+        try? database?.setDefaultStyle(id, for: .keyboard)
+        defaultStyleID = id
+        pickedStyleID = nil
+    }
+
+    /// For this dictation. The default stays as it is.
+    func pickStyle(_ id: String) { pickedStyleID = id }
+
+    func markInserted(text: String, rawText: String, styleNotice: String? = nil) {
         place = DictationPlace()
-        lastInsertedUndoInfo = (text, rawText)
+        lastInsertedUndoInfo = (text, rawText, styleNotice)
         phase = .warmIdle
     }
 

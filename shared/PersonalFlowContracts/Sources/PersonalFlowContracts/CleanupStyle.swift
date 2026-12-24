@@ -211,6 +211,11 @@ extension FlowDatabase {
         listTones().filter { $0.isShownInPickers || $0.id == current }
     }
 
+    /// Styles that make sense for text that is already written.
+    public func rewriteStyles() -> [ToneProfile] {
+        pickerStyles().filter { $0.allowedFreedom != .exact && $0.id != ToneProfile.automaticID }
+    }
+
     public func defaultStyleID(for place: StylePlace) -> String {
         guard let id = getSetting(place.rawValue), !id.isEmpty, listTones().contains(where: { $0.id == id }) else {
             return ToneProfile.automaticID
