@@ -77,7 +77,8 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
     }
 
-    // The persisted model still selects Realtime. File transcription has a separate successor.
+    // The saved name is the one older versions chose for live transcription, which is gone.
+    // A saved recording goes to its successor. Keep every name an installed version may have saved.
     var openAIFileASRModel: String {
         switch openAIASRModel {
         case "gpt-4o-transcribe", "gpt-4o-transcribe-2025-03-20", "gpt-live-transcribe":

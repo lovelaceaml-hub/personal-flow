@@ -307,7 +307,7 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
     if sign:
         out["dates"].append({"id": "signing", "what": "The iPhone app and keyboard stop opening unless the signing is renewed",
                              "date": sign["date"], "readAt": sign["readAt"], "item": "R-1" if "R-1" in items else None,
-                             "detail": "Free Apple signing lasts 7 days. The Mac tries to renew it every other day, at 10:15 AM or 8:15 PM."})
+                             "detail": "Free Apple signing lasts 7 days. The Mac tries to renew it every other day, at 8:00 AM or 11:30 PM, and with every update."})
     for d in (previous or {}).get("dates", []):
         if d.get("keep"):  # a dated fact a run added by hand, with its source
             out["dates"].append(d)

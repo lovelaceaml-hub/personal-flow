@@ -25,20 +25,6 @@ if CommandLine.arguments.dropFirst().first == "--pf-preview-styles" {
     #endif
 }
 
-if CommandLine.arguments.contains("--pf-import-quick-text") {
-    do {
-        let db = try FlowDatabase.defaultDatabase()
-        guard try OwnerQuickText.consumeIfRequested(in: db, directory: db.rootDirectory) else {
-            exit(EXIT_FAILURE)
-        }
-        print("Quick Text confirmed.")
-        exit(EXIT_SUCCESS)
-    } catch {
-        print("Check the shortcut and existing library for conflicts.")
-        exit(EXIT_FAILURE)
-    }
-}
-
 // A check this version does not have must not open the real app a second time.
 if let name = CommandLine.arguments.dropFirst().first, name.hasPrefix("--check-"), AppCheck(rawValue: name) == nil {
     print("This version of Personal Flow has no \(name).")

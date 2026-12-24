@@ -202,13 +202,17 @@ verify_simulator() {
   local sim_build app data report
   sim_build="$(pf_scratch ios-sim)"
   app="$sim_build/Build/Products/Debug-iphonesimulator/Personal Flow.app"
-  # Start the simulator before compiling so a fresh runtime can initialize its services.
+  # Start the simulator before compiling so a fresh runtime can initialize its services. On GitHub that
+  # slows this build from 3 minutes to between 14 and 18. Compiling first was tried on December 24, 2026:
+  # the build took 3 minutes, but install and launch then timed out on the simulator that had just started.
   if perl -e 'alarm 20; exec @ARGV' xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
   build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" Debug >"$LOG_DIR/sim-build.log" 2>&1 || return
+  echo "Simulator build finished $SECONDS seconds into the check."
   perl -e 'alarm 480; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
     { echo "Simulator did not become ready."; return 1; }
+  echo "Simulator ready $SECONDS seconds into the check."
   # On cold runners, installation services may still be starting after bootstatus.
   if ! perl -e 'alarm 90; exec @ARGV' xcrun simctl install "$SIMULATOR" "$app"; then
     echo "Retrying simulator installation once."
