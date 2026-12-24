@@ -14,7 +14,7 @@ struct StylesByClaudeTests {
 
     /// Claude rewrites or fails. Every other service cleans up, unless it is down too.
     private func write(_ style: String, _ claude: Claude, config: CloudConfig = all, isOtherDown: Bool = false, again: Bool = false,
-                       words: String? = nil, app: String? = nil, times: Int = 1, cleanup: (text: String, finish: String?)? = nil, hearsCue: Bool = false, library: [VocabEntry] = [])
+                       words: String? = nil, app: String? = nil, times: Int = 1, cleanup: (text: String, finish: String?)? = nil, hearsCue: Bool = false, library: [VocabEntry] = [], silent: String? = nil, limit: TimeInterval = 2)
         async throws -> (result: DictationPipelineResult, sent: ScriptedTransport, notice: String?) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -37,6 +37,7 @@ struct StylesByClaudeTests {
                 }
             }
             if request.url?.host()?.contains("deepgram") == true { return try json(["results": ["channels": [["alternatives": [["transcript": said]]]]]]) }
+            if let silent, request.url?.host() == silent { try await Task.sleep(for: .seconds(request.timeoutInterval)); throw URLError(.timedOut) }
             if isOtherDown { return try json(["error": ["message": "down"]], 500) }
             var choice: [String: Any] = ["message": ["content": cleaned]]
             choice["finish_reason"] = finish
@@ -45,7 +46,7 @@ struct StylesByClaudeTests {
         let database = try FlowDatabase(rootDirectory: root)
         for entry in library { try database.upsertVocabulary(entry) }
         if hearsCue { try database.setHearsStructurePrompt(true) }
-        let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: config), transport: transport, polishLimit: { _ in 2 })
+        let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: config), transport: transport, polishLimit: { _ in limit })
         if again {
             let item = HistoryItem(source: .macDictation, state: .delivered, rawText: said, deliveredText: said)
             try database.upsertHistory(item)
@@ -229,6 +230,18 @@ struct StylesByClaudeTests {
         config.openAIKey = ""
         config.deepgramKey = "d"
         #expect(writers(try await write("work", .fails(500), config: config).sent) == ["api.anthropic.com", "api.anthropic.com"])
+    }
+
+    @Test("A rewrite has all of its time, and light cleanup after it shares what is left")
+    func sharesWhatIsLeft() async throws {
+        let (result, sent, notice) = try await write("work", .hangs, silent: "api.groq.com", limit: 5)
+        #expect(result.text == cleaned && notice == "Kept your words. Professional took too long.")
+        #expect(writers(sent) == ["api.anthropic.com", "api.groq.com", "api.openai.com"])
+        let waits = sent.requests.suffix(3).map(\.timeoutInterval)
+        // Nobody stands behind a rewrite, so only the 3 of the 5 seconds that the caller waits end it.
+        #expect(waits.first == 35)
+        // Groq gets two thirds of the other 2, and OpenAI the rest.
+        #expect((1...1.4).contains(waits[1]), "\(waits)")
     }
 
     @Test("Claude is also left alone for a minute after an empty balance, a missing model or an answer nobody can read")
