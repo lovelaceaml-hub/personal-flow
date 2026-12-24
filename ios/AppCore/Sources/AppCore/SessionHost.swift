@@ -185,6 +185,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// other device.
     func wentToBackground() {
         records.saveEverything()
+        syncInBackground()
+    }
+
+    private func syncInBackground() {
+        coordinator.sendWaitingSync()
         guard coordinator.isSyncing, syncTime == nil else { return }
         syncTime = BackgroundTime("Finish sync") { [weak self] in
             self?.coordinator.syncWasCutOff()
@@ -418,7 +423,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             work.cancel()
         }
         defer { background.end() }
-        return await work.result
+        let result = await work.result
+        // It ended after the person left, so nothing else will send it before they return.
+        if UIApplication.shared.applicationState == .background { syncInBackground() }
+        return result
     }
 
     private func startMeter() {
