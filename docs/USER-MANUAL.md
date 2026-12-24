@@ -12,7 +12,7 @@ You speak, and Personal Flow writes. This page covers the Mac app and the iPhone
 
 The iPhone app has four places in the bar.
 
-- **Notetaker:** recorded meetings, **Ask about meetings** and the button that records one.
+- **Notetaker:** what is coming up in your calendar, your meetings by day and the round button that records one. **Search** and **Ask AI** are at the top right.
 - **Today:** what needs your attention and every dictation, newest first. The words of this week open Insights. The round button records a Quick Note, and the wand beside it picks the style.
 - **My Voice:** Words, Snippets and Writing, where the styles are.
 - **Scratchpad:** your notes. **+** writes one and the round button speaks one.
@@ -92,7 +92,7 @@ The result says whether you were too quiet or too loud or sound was missing, and
 
 A cancelled note of 3 seconds or more stays in Today with **Retry**, and its recording stays 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what, with **Retry** or **Settings** when that helps.
 
-**Record a meeting:** the round button in **Notetaker**. Ask everyone first. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
+**Record a meeting:** the round button in **Notetaker**, or tap an event under **Coming up**. Ask everyone first. Write your own thoughts while it records, and pull the page down to use the rest of the app. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
 **Settings**, behind the three lines, has live transcription, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
 
@@ -192,6 +192,7 @@ With Full Access it goes into your one library, which follows you to your other 
 - **What syncs:** words, snippets, styles, app choices, notes and your latest 200 dictations. They are encrypted on the device with AES-256-GCM and kept in an unlisted gist in your own GitHub account. Recordings and meetings are never synced.
 - **When dictations sync:** the first after a quiet spell goes out at once. The next ones share one sync about five minutes later, and one that fails is tried again by itself. An edit or a deletion goes out at once, and leaving the iPhone app sends what is waiting. If iOS closes the keyboard first, or you quit the Mac app, the dictation stays on that device and goes out the next time you use the keyboard or the app there.
 - **What is sent:** dictation sends audio to your speech service, and text to your writing service when it needs cleanup or a rewrite. To help with spelling, some of the text around the cursor goes along, on the Mac with the name of the app and window. On the Mac, **Settings → Privacy and startup** switches off the text and the window name. The name of the app is still sent. Deepgram is told not to use it for training (`mip_opt_out=true`), and OpenAI is told not to store cleanup text (`store: false`). What Groq keeps is set in the Groq console.
+- **Ask AI** sends your question and the passages that fit it, after you say yes. [What exactly](WRITING-AND-MEETINGS.md#search-and-ask-ai). Calendar events never leave the iPhone.
 - **If the app or keyboard is stopped while you speak,** the recording is saved. It is in Records, or in Today on iPhone, when you next open the app, there up to 15 minutes after the recording stopped. The iPhone app usually transcribes it by itself then. Otherwise tap **Retry**. When the Mac goes to sleep, the dictation ends normally and is transcribed. Recordings too short or damaged to use are kept for a week.
 - **If a retry fails** because a service rejects your key, check it under **Settings → Providers**. The Mac's alert offers **Retry** only when trying again can help.
 - **If sync says the library is missing or incomplete,** check the setup and the network. The app stops before it uploads anything.
@@ -205,7 +206,7 @@ With Full Access it goes into your one library, which follows you to your other 
 | The saved recording: without live words, for **Retry** and for meetings | Groq with **Use Groq first when its key is saved** on, then OpenAI, then Deepgram |
 | Light cleanup | Groq (`qwen/qwen3.8-27b`) with the same switch on, then Claude (`claude-haiku-5-5`), then OpenAI (`gpt-6-luna`) |
 | Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |
-| Changing selected text | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
+| Changing selected text, and Ask AI | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
 
 In the Automatic, Text message and Technical styles, text that needs no cleanup is not sent for it.
 
