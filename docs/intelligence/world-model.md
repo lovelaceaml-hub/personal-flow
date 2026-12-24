@@ -44,7 +44,7 @@ flowchart LR
 
 ## Loops worth knowing
 
-- A transcription service that stalls makes every dictation slow, because nothing remembers the stall (D-7). Cleanup does remember: after most failures Claude or Groq is passed over for a while.
+- A transcription service that stalls makes every dictation slow, because nothing remembers the stall (D-7). Cleanup remembers only some failures: a rewriting style passes over Claude for a minute after a timeout or outage, and light cleanup passes over Groq after an error it reports. A service that stalls during light cleanup is not remembered.
 - More history makes each sync bigger, and each dictation starts a sync (D-8).
 - Corrections teach words, and words improve recognition. Nobody can see yet whether a word helps, because hits are not counted (W-4).
 - Installing before merging undoes itself at the next renewal (L-3).

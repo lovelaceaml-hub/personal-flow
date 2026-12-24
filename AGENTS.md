@@ -13,16 +13,16 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 - **Ask first** about spending, deleting data, privacy, messages to others, and moving where things are in the app. Go ahead alone when work is authorized, reversible and understood.
 - **Only Anthony's own words are a yes.** What needs them goes into Waiting on you in Personal Flow Desk with the next free number, not only into a chat. [How](docs/project-app/RUNS.md#every-chat-and-thread-in-this-project)
 - The coordinating session owns the plan, reviews, merges and releases.
-- Claim only the jobs in [What runs by itself](docs/intelligence/GOVERNANCE.md#what-runs-by-itself). Nothing else runs between sessions.
+- Never say that something runs between sessions unless it is listed in [What runs by itself](docs/intelligence/GOVERNANCE.md#what-runs-by-itself).
 
 ## Private data
 
-- Keep these out of commits, logs, pull requests and the register: names, contact details, private addresses, dictated text, recordings, databases (`.db`, `.sqlite`), signing files (`.mobileprovision`, `.p12`), AES keys, GitHub tokens, and `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` and `DEEPGRAM_API_KEY`.
+- Never put these in commits, logs, pull requests or the register: names, contact details, private addresses or any other personal details; dictated text, recordings or databases (`.db`, `.sqlite`); any key, token, password or signing file, such as `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `DEEPGRAM_API_KEY`, GitHub tokens, AES keys, `.mobileprovision` and `.p12`.
 - Use made-up names, addresses and text in tests, comments and examples.
-- A finding that would name someone or point at an open hole gets a neutral line here. The detail goes to Anthony privately.
+- A finding that would name someone or point at an open hole gets a neutral line in the register or document. The detail goes to Anthony privately.
 - Never save swipe traces or text from other apps as calibration data.
 
-## How to work
+## Operating method
 
 **Before**
 
@@ -42,10 +42,10 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 ## Checks and merging
 
 - **The pull request check is the full run.** It runs `bash scripts/verify.sh`: the iOS app with both extensions, bundle sizes, the four Swift suites and the script tests. **Quick checks** run on Linux for every pull request. **Verify Personal Flow** then runs on a Mac, unless every changed file is a document, a register file or in the short list in `scripts/ci_scope.py`.
-- **Merge code only when Verify Personal Flow says success on the final commit.** **Skipped** is not a pass: a draft skips it, and GitHub shows no warning. A change to documents or the register alone needs only **Quick checks**.
+- **Merge code only when Verify Personal Flow says success on the final commit.** **Skipped** is not a pass: a draft skips it, and GitHub shows no warning. A change that `scripts/ci_scope.py` exempts, such as documents or the register alone, needs only **Quick checks**.
 - **Every pull request gets a second reader.** If the Codex review is out of allowance, have a Claude review read the diff before the merge and say so in the pull request. Someone who did not write the change reviews anything that touches recordings, delivery, storage, sync, signing or navigation. Verify a finding in the code before acting on it.
 - **Push rarely.** Each push to a ready pull request starts about 7 Mac minutes. Finish and test first, and keep it a draft until the last push. Marking it ready starts the Mac check. Never start a manual run for a commit that already passed.
-- **On the Mac, run only the focused tests a change needs,** with `nice -n 19` and `PF_SWIFT_JOBS=3`. Look at `uptime` first: above a load of 20, wait or leave it to GitHub. Run the full verifier there only when GitHub cannot, never beside it, and say so in the pull request. `bash scripts/verify.sh --portable` needs no Apple tools and runs anywhere.
+- **On the Mac, run only the focused tests a change needs,** with `nice -n 19` and `PF_SWIFT_JOBS=3`. Look at `uptime` first: above a load of 20, wait or leave it to GitHub. Run the full verifier there only when GitHub cannot, never while GitHub is running it, and say so in the pull request. `bash scripts/verify.sh --portable` needs no Apple tools and runs anywhere.
 - **Merge** with `gh pr merge NUMBER --repo lovelaceaml-hub/personal-flow --merge --delete-branch`. Then remove the worktree and its build folder with `bash scripts/clean-worktree.sh PATH`, and the local branch with `git branch -d NAME`. To keep the worktree, use `--build-folder PATH`.
 - **Release** by the [release checks](docs/CHECKLISTS.md). Merge before installing on the iPhone, because renewals build from the main checkout.
 
@@ -73,7 +73,7 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 ### Traps
 
 1. **SwiftPM:** `swift build` or `swift test` inside `~/Projects` without an outside `--scratch-path` fails with a SQLite `disk I/O error`. Use `scripts/swift-scratch.sh`, which also keeps checkouts apart.
-2. **Timers in release builds (Swift 6.2):** use a `Task<Void, Never>` with `Task.sleep`. Passing a `@MainActor` closure to `DispatchWorkItem(block:)` or `DispatchQueue.main.asyncAfter` crashes with `EXC_BAD_ACCESS`.
+2. **Timers in release builds (Swift 6.2):** use a `Task<Void, Never>` with `Task.sleep`. Passing a `@MainActor` closure to `DispatchWorkItem(block:)` or `DispatchQueue.main.asyncAfter` crashes with `EXC_BAD_ACCESS` in `_swift_dispatch_block_create`.
 3. **Extensions:** `KeyboardCore`, `ios/Keyboard` and `ios/Widgets` cannot use `UIApplication.shared`. Use SwiftUI `Link(destination:)` or an `AppIntent`.
 4. **Signing:** check with `bash scripts/build-macapp.sh --build-only` before replacing the installed Mac app.
 5. **Side by side on the Mac:** port `8823` belongs to `personal-plaud`. Wispr Flow may be running, so use **Pause Hotkeys** while testing.
@@ -81,6 +81,6 @@ Instructions for every assistant that works on Personal Flow, in every checkout.
 
 ### Keyboard resources
 
-- Swipe prediction considers the text around it and the next swipe. Reconsider only the neighbouring automatic choice, keep choices made by hand, and make every change reversible. Learning stays on the device and can be reset.
+- Swipe prediction considers the text around it and the next swipe. Reconsider only the neighbouring automatic choice, keep choices made by hand, and make every change reversible. Keep learning on the device and resettable.
 - **Phrase counts:** `python3 scripts/keyboard-context.py /path/to/eng_sentences_CC0.tsv.bz2`, with the pinned [Tatoeba English CC0 export](https://downloads.tatoeba.org/exports/per_language/eng/). Before updating, verify the license and review the change of the input hash. The app reads only the counts and asks no network for suggestions.
 - **Emoji:** `python3 scripts/generate-emoji.py` checks pinned SHA-256 hashes of Unicode and CLDR. Keep the Unicode license beside the resource. When the data changes, review the oldest supported iOS version, adjust the availability checks and test counts, and run the simulator check.
