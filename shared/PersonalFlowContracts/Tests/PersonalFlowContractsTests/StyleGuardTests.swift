@@ -15,7 +15,9 @@ struct StyleGuardTests {
         for style in ToneProfile.builtInDefaults where [.reword, .reshape].contains(style.allowedFreedom) {
             #expect(!style.isForSpeaking || style.examplesForWriting.count == 3)
             for example in style.examplesForWriting {
-                #expect(check(example.before, example.after, style.allowedFreedom) == nil, "\(style.name): \(example.after)")
+                let refusal = StyleGuard.refusal(source: example.before, candidate: example.after, freedom: style.allowedFreedom,
+                                                 cuts: style.cutsLeadIns, mayOrder: style.makesTasks)
+                #expect(refusal == nil, "\(style.name): \(example.after)")
             }
         }
         for style in ToneProfile.builtInDefaults where style.allowedFreedom == .light {
@@ -118,6 +120,91 @@ struct StyleGuardTests {
     ])
     func ordinaryPhrasingPasses(_ said: String, _ written: String) {
         #expect(check(said, written) == nil)
+    }
+
+    // Every example from the reviews of pull request 39.
+
+    @Test("A claim that moved, vanished or changed strength is refused", arguments: [
+        // may, should, must, will
+        ("The vendor may refund us by Friday.", "The vendor will refund us by Friday."),
+        ("The vendor will refund us by Friday.", "The vendor may refund us by Friday."),
+        ("We should call the vendor.", "We must call the vendor."),
+        ("We must call the vendor.", "We should call the vendor."),
+        ("We could call the vendor.", "We will call the vendor."),
+        // One of two
+        ("I can't come on Friday, and please don't tell Lena about the party.", "I cannot come on Friday. Please let Lena know about the party."),
+        ("I might be late on Friday, and the invoice is probably wrong.", "I might be late on Friday, and the invoice is wrong."),
+        ("Are we still on for Friday? Is Sam coming?", "Are we still on for Friday? Sam is coming."),
+        ("We might finish on Friday", "We expect to finish on Friday."),
+        // Who
+        ("Sam and Priya will bring the chairs.", "Priya will bring the chairs."),
+        ("Omar, please send the file.", "Please send the file."),
+        ("Jon's bringing the cake.", "Sean's bringing the cake."),
+        ("Jon's car broke down.", "Sean's car broke down."),
+        ("I mean Sam will call Priya about the van", "Priya will call Sam about the van."),
+        ("They should pay us for the repair.", "We should pay them for the repair."),
+        ("Can you send Priya the file?", "I can send Priya the file."),
+        // Amounts
+        ("The repair will cost about $500", "The repair will cost $500."),
+        ("We need at least 12 chairs", "We need 12 chairs."),
+        ("Keep it under $500", "Keep it $500."),
+        // Exceptions
+        ("Pay the invoice unless Omar objects.", "Pay the invoice if Omar objects."),
+        ("Invite everyone except Lena.", "Invite everyone, including Lena."),
+        ("Avoid calling Sam before noon.", "Call Sam before noon."),
+        // Orders carried out
+        ("Proofread this: the delivery arrive on Friday with the twelve chairs.", "The delivery arrives on Friday with the twelve chairs."),
+        ("Fix the typos in this: the delivery arrive on Friday with the twelve chairs", "The delivery arrives on Friday with the twelve chairs."),
+    ])
+    func reviewedChangesAreRefused(_ said: String, _ written: String) {
+        for freedom in [StyleFreedom.reword, .reshape] {
+            #expect(check(said, written, freedom) != nil, "\(freedom)")
+            #expect(StyleGuard.refusal(source: said, candidate: written, freedom: freedom, cuts: true) != nil, "\(freedom), short")
+        }
+    }
+
+    @Test("Faithful rewrites from the reviews pass", arguments: [
+        ("Sorry for the delay, the report is ready.", "I apologize for the delay. The report is ready.", StyleFreedom.reword),
+        ("Sorry that I missed your call", "I'm sorry I missed your call.", .reword),
+        ("I have a list of customers. Can you find the duplicates and remove them?", "Find the duplicates in my list of customers and remove them.", .reshape),
+        ("The gate is broken. Can you call Theo about it?", "- Gate is broken\n- Call Theo about it", .reshape),
+        ("I'm out on Friday. Can you cover for me?", "I am out on Friday. Please cover for me.", .reword),
+        ("I have 3 spreadsheets from 2025, make a chart of the top 10 customers.", "Make a chart of the top 10 customers.\n\nI have 3 spreadsheets from 2025.", .reshape),
+        ("Hey, hope you're having a good week. Just wanted to check in. The contract is ready to sign.", "The contract is ready to sign.", .reword),
+        ("We don't have the boxes for Friday's order yet.", "The boxes for Friday's order have not arrived yet.", .reword),
+        ("None of the invoices from last month were paid.", "The invoices from last month were not paid.", .reword),
+        ("No, send the blue ones today", "No. Send the blue ones today.", .reword),
+        ("Summarize the meeting for Omar and send it by noon.", "Please prepare a summary of the meeting for Omar and send it by noon.", .reword),
+        ("List the open repairs", "Please provide a list of the open repairs.", .reword),
+        ("The meeting is at 3 o'clock", "The meeting is at 3:00.", .reword),
+    ])
+    func reviewedRewritesPass(_ said: String, _ written: String, _ freedom: StyleFreedom) {
+        #expect(StyleGuard.refusal(source: said, candidate: written, freedom: freedom, cuts: true) == nil)
+    }
+
+    /// Before styles, every tone counted these words. A style that rewrites may swap a word for its twin and nothing more.
+    @Test("No weaker than the check it replaced, for every word that check protected", arguments: [
+        "not", "never", "no", "cannot", "don't", "won't", "without", "maybe", "perhaps", "possibly", "probably", "might", "may", "uncertain", "unsure",
+    ])
+    func protectedWords(_ word: String) {
+        let sentences: [String: (with: String, without: String)] = [
+            "not": ("We are not ready for the visit", "We are ready for the visit"), "never": ("We never open the side gate", "We open the side gate"),
+            "no": ("There is no key in the box", "There is a key in the box"), "cannot": ("We cannot open the side gate", "We can open the side gate"),
+            "don't": ("Don't open the side gate", "Open the side gate"), "won't": ("Sam won't open the side gate", "Sam will open the side gate"),
+            "without": ("Send the box without the key", "Send the box with the key"), "maybe": ("Maybe the side gate is open", "The side gate is open"),
+            "perhaps": ("Perhaps the side gate is open", "The side gate is open"), "possibly": ("The side gate is possibly open", "The side gate is open"),
+            "probably": ("The side gate is probably open", "The side gate is open"), "might": ("Sam might open the side gate", "Sam will open the side gate"),
+            "may": ("Sam may open the side gate", "Sam will open the side gate"), "uncertain": ("I am uncertain about the side gate", "I am certain about the side gate"),
+            "unsure": ("I am unsure about the side gate", "I am sure about the side gate"),
+        ]
+        guard let (with, without) = sentences[word] else { Issue.record("no sentence"); return }
+        let more = "The boxes are in the hall and Priya has the list."
+        for (said, written) in [(with, without), (without, with), ("\(with). \(more)", "\(without). \(more)"), ("\(more) \(without)", "\(more) \(with)")] {
+            #expect(!TextPipeline.protectedWritingLiteralsIntact(source: said, candidate: written), "the old check: \(written)")
+            #expect(check(said, written) != nil, "\(said) → \(written)")
+            #expect(check(said, written, .reshape) != nil, "\(said) → \(written)")
+        }
+        #expect(check("\(with). \(more)", "\(with). \(more)") == nil)
     }
 
     @Test("A rewrite that opens with a correction is read without trouble")

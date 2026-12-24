@@ -78,7 +78,7 @@ extension ToneProfile {
                 "Fix punctuation and capitalization only. Keep every word, including fillers and repeated words."),
         builtIn("precise", "Precise", .reword, "Clear and specific, with each point made once.",
                 before: "so basically the thing with the door is it sort of sticks when it's wet out and I've told them twice",
-                after: "The door sticks in wet weather. I have told them twice.",
+                after: "The door sticks when it is wet outside. I have told them twice.",
                 "Write plainly and exactly. Use concrete words and short, complete sentences. Make each point once. Cut hedging that carries no meaning, but keep real doubt. When the speaker was vague, stay as vague as they were."),
         builtIn("work", "Professional", .reword, "Polite and businesslike, ready for a colleague or client.",
                 before: "hey tell Marcus we can't do the demo Tuesday the room's double booked",
@@ -90,7 +90,7 @@ extension ToneProfile {
                 "Write the way a kind person talks to somebody they like. Use contractions and everyday words. At most one exclamation mark. Add no compliments, thanks or emoji that were not said."),
         builtIn(shortID, "Short", .reword, "The same points in as few words as possible.",
                 before: "I just wanted to let you know that I'm probably going to be about 10 minutes late to lunch today",
-                after: "I'll probably be 10 minutes late to lunch today.",
+                after: "I'll probably be about 10 minutes late to lunch today.",
                 "Say it in as few words as possible. Drop lead-ins, repetition and anything that adds no information. Keep every point."),
         builtIn("email", "Email", .reword, "Tidy paragraphs, with a greeting and sign-off if you said them.",
                 before: "hi Dana thanks for the draft I read it last night and I don't have any changes best Sam",
@@ -103,7 +103,7 @@ extension ToneProfile {
         builtIn("notes", "Notes", .reshape, "Short bullets, one for each point.",
                 before: "ok so the plumber's coming Friday at 9 and we still don't have the part oh and ask Theo about the keys",
                 after: "- Plumber is coming Friday at 9\n- We still don't have the part\n- Ask Theo about the keys",
-                "Turn it into short bullets that start with \"- \", one for each point, in the order they were said. Say who does what. Add short headings only when there are clearly separate subjects."),
+                "Turn it into short bullets that start with \"- \", one for each point, in the order they were said. Say who does what, and keep \"we need to\", \"I'll\", \"maybe\" and \"can you\" as they were said. Add short headings only when there are clearly separate subjects."),
         builtIn(promptID, "AI prompt", .reshape, "A clear request for an AI tool. It is written, never answered.",
                 before: "I want it to look at my budget sheet and tell me where I'm overspending but don't change any numbers",
                 after: "Review my budget sheet and tell me where I am overspending.\n\nDo not change any numbers.",
@@ -138,7 +138,7 @@ extension ToneProfile {
                 selections: true,
                 "Organize the supplied ideas into a practical plan. Preserve constraints and distinguish proposed steps from facts."),
         builtIn("writing-technical", "Clarify technical", .reword, "Makes a technical text easier to follow.",
-                before: "The --force flag it skips the check so careful.", after: "The --force flag skips the check, so be careful.",
+                before: "The --force flag it skips the check so be careful.", after: "The --force flag skips the check, so be careful.",
                 selections: true,
                 "Clarify the technical explanation while preserving identifiers, commands, paths, uncertainty, and meaning exactly."),
         builtIn("writing-structuredPrompt", "Structured prompt", .extend, "An AI prompt with set headings. May add words.",
@@ -189,6 +189,12 @@ extension ToneProfile {
     public var isShownInPickers: Bool { !(isHidden ?? false) }
     /// Whether it can write a dictation. The others work on text that is already there.
     public var isForSpeaking: Bool { !(isForSelections ?? false) && allowedFreedom != .extend }
+
+    /// Told to drop lead-ins, so "hope you're having a good week" may go. Facts may not.
+    var cutsLeadIns: Bool { ["precise", Self.shortID, Self.promptID, "notes", "executive-tighten"].contains(id) }
+
+    /// Its whole job is to turn what was said into tasks, and the result is reviewed before it replaces anything.
+    var makesTasks: Bool { id == "action-bullets" }
 
     /// Whether its name should come with a line saying so.
     public var mayAddWords: Bool { allowedFreedom == .extend }

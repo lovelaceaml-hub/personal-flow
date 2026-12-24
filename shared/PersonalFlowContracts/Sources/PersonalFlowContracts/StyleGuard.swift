@@ -3,6 +3,7 @@ import Foundation
 /// Why a rewrite was refused. Stored with the dictation as a code and shown as one plain sentence.
 public enum StyleRefusal: String, CaseIterable, Sendable {
     case number, name, date, link, literal, negation, doubt, promise, question, command
+    case strength, condition, scope, tense, meaning
     case invented, layout, dropped, tooLong = "too_long", empty, truncated, unavailable, slow
 
     /// Reads after the style's name: "Friendly changed a number."
@@ -16,7 +17,12 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
         case .negation: "changed a “not”"
         case .doubt: "changed how sure you sounded"
         case .promise: "changed who does what"
-        case .question: "lost your question"
+        case .strength: "changed a “may”, “should” or “will”"
+        case .condition: "changed an “if” or “when”"
+        case .scope: "changed “about”, “all” or “only”"
+        case .tense: "changed when it happened"
+        case .meaning: "may have changed your meaning"
+        case .question: "changed your question"
         case .command: "acted on your words"
         case .invented, .tooLong: "added something"
         case .layout: "changed your list"
@@ -56,7 +62,7 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
 enum StyleGuard {
     static func refusal(
         source: String, candidate: String, freedom: StyleFreedom, structured: Bool = false,
-        mayAddLists: Bool = true, vocabulary: [VocabEntry] = []
+        mayAddLists: Bool = true, vocabulary: [VocabEntry] = [], cuts: Bool = false, mayOrder: Bool = false
     ) -> StyleRefusal? {
         let written = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else { return .empty }
@@ -66,17 +72,15 @@ enum StyleGuard {
         if !TextPipeline.literalsIntact(source: source, candidate: written) { return .literal }
         if !numbersKept(source, written) || !unitsKept(said, out) { return .number }
         if !datesKept(said, out) { return .date }
+        if !limitsKept(TextPipeline.separatingAddresses(source).rest, TextPipeline.separatingAddresses(written).rest, said, out) { return .scope }
         if hasPlaceholder(written), !hasPlaceholder(source) { return .invented }
         if let refusal = checkNames(said, out, vocabulary: vocabulary, headingsAllowed: freedom == .reshape) { return refusal }
         if let refusal = checkPartners(said, out) { return refusal }
-        if !negationsKept(said, out) { return .negation }
-        if !doubtKept(said, out) { return .doubt }
-        if !promisesKept(said, out) { return .promise }
-        if !questionsKept(said, out) { return .question }
         if !commandKept(said, out) { return .command }
+        if let refusal = StyleMeaning.refusal(said: said, out: out, cuts: cuts, mayOrder: mayOrder) { return refusal }
         if addsCourtesy(said, out) { return .invented }
         if let refusal = checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists) { return refusal }
-        return checkAmount(said, out, freedom: freedom)
+        return checkAmount(said, out, freedom: freedom, cuts: cuts)
     }
 
     // MARK: - Words
@@ -114,13 +118,16 @@ enum StyleGuard {
         }
 
         private static let word = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
-        private static let correction = try! NSRegularExpression(
-            pattern: #"(?i)\b(?:no,?\s+wait|wait,?\s+no|make\s+that|scratch\s+that|never\s*mind|or\s+rather|(?:oh\s+)?sorry,?(?=\s+(?:at|on|to|for|i\s+mean|not|the|it|that)\b)|i\s+mean|actually,?\s+(?:no|make|wait))\b|"# + quick)
-        /// "Tuesday, no, Wednesday" and "3 actually 4". Only between two of a kind, because "no" and "actually" mean more elsewhere.
-        private static let quick: String = {
+        /// "No wait" always corrects. "Sorry", "I mean", "no" and "actually" mean more elsewhere, so they count
+        /// only between two of a kind: "Tuesday, no, Wednesday", "3 actually 4", "to Priya, sorry, to Omar".
+        private static let correction: NSRegularExpression = {
             let day = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tonight"
-            return [day, "[0-9]"].map { "(?i)(?<=(?:\($0)))(?:,?\\s+(?:no|actually),?\\s+)(?=(?:on\\s+|at\\s+|to\\s+|for\\s+)?(?:\($0)))" }
-                .joined(separator: "|")
+            let linking = "(?:(?:on|at|to|for|with|it's|make it)\\s+)?"
+            let between = [day, "[0-9]", "(?-i:\\b[A-Z][a-z]{1,15})"].map {
+                "(?<=(?:\($0)))(?:\\s?(?:am|pm))?,?\\s+(?:no|actually|sorry|i mean|or rather)\\b,?\\s+(?=\(linking)(?:\($0)))"
+            }
+            let always = #"\b(?:no,?\s+wait|wait,?\s+no|make\s+that|scratch\s+that|or\s+rather|actually,?\s+(?:no|make|wait))\b"#
+            return try! NSRegularExpression(pattern: "(?i)" + ([always] + between).joined(separator: "|"))
         }()
 
         private static func opened(_ word: String) -> [String] {
@@ -168,18 +175,7 @@ enum StyleGuard {
         return words.indices.contains { words[$0] == first && $0 + parts.count <= words.count && Array(words[$0..<($0 + parts.count)]) == parts }
     }
 
-    /// A rough root, so "calls", "calling" and "called" are one word.
-    static func root(_ word: String) -> String {
-        var word = word
-        for ending in ["ations", "ation", "ing", "ied", "ies", "ed", "es", "ly", "s"] where word.count - ending.count >= 3 && word.hasSuffix(ending) {
-            word = String(word.dropLast(ending.count))
-            if ending == "ied" || ending == "ies" { word += "y" }
-            break
-        }
-        if word.count > 3, let last = word.last, word.dropLast().last == last, !"ls".contains(last) { word.removeLast() }
-        if word.count > 3, word.last == "e" { word.removeLast() }
-        return word
-    }
+    static func root(_ word: String) -> String { StyleWords.root(word) }
 
     /// Words that carry no subject of their own.
     private static let small: Set<String> = Set("""
@@ -197,26 +193,115 @@ enum StyleGuard {
 
     // MARK: - Facts
 
-    private static func numbersKept(_ source: String, _ candidate: String) -> Bool {
+    /// One text with every number in the same spelling, and where each one stands.
+    private struct Amounts {
+        let text: String
+        let all: [(location: Int, value: String)], spelled: [(location: Int, value: String)]
+    }
+
+    private static func amounts(_ source: String, _ candidate: String) -> (said: Amounts, written: Amounts) {
         // "3 in the afternoon" is compared with "3 PM", and needs no change when both sides say "afternoon".
         let halves = #"(?i)\b(?:in the (?:morning|afternoon|evening)|at night)\b"#
         let mixed = (source.range(of: halves, options: .regularExpression) == nil) != (candidate.range(of: halves, options: .regularExpression) == nil)
-        func tidy(_ text: String) -> String {
-            var out = SpokenNumbers.normalize(clockWords(TextPipeline.separatingAddresses(text).rest, halves: mixed))
+        func tidy(_ text: String, _ other: String) -> String {
+            // "60 pounds" and "£60". `normalize` reads both as one unit, and `unitsKept` compares the money.
+            var plain = text
+            plain = minuteWords(plain, other: other)
+                .replacingOccurrences(of: #"(?i)\bquid\b"#, with: "pounds", options: .regularExpression)
+                .replacingOccurrences(of: #"(?i)\bten k\b"#, with: "10k", options: .regularExpression)
+                .replacingOccurrences(of: #"(?i)\bfive k\b"#, with: "5k", options: .regularExpression)
+                .replacingOccurrences(of: #"(?i)\b(\d+) k\b"#, with: "$1k", options: .regularExpression)
+            for (symbol, unit) in [("£", "pounds"), ("€", "euros")] {
+                plain = plain.replacingOccurrences(of: symbol + #"\s?(\d[\d,.]*\d|\d)"#, with: "$1 " + unit, options: .regularExpression)
+            }
+            var out = SpokenNumbers.normalize(clockWords(TextPipeline.separatingAddresses(plain).rest, halves: mixed))
                 .replacingOccurrences(of: #"\[\[PF_SNIP_\d+\]\]"#, with: " ", options: .regularExpression)
                 .replacingOccurrences(of: #"(?i)\b(\d+)(?:st|nd|rd|th)\b"#, with: "$1", options: .regularExpression)
+                // "At 10 15" is a time.
+                .replacingOccurrences(of: #"(?i)\b(at|for|until|till|by|from) (1?\d|2[0-3]) ([0-5]\d)\b(?!\s?(?:%|st|nd|rd|th))"#, with: "$1 $2:$3", options: .regularExpression)
+                // "3 o'clock" and "3:00".
+                .replacingOccurrences(of: #"(?i)\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) o['’]?\s?clock\b"#, with: "$1", options: .regularExpression)
+                .replacingOccurrences(of: #"(?<![\d:.])(\d{1,2}):00\b(?!:)"#, with: "$1", options: .regularExpression)
             for (word, number) in ordinals {
                 out = out.replacingOccurrences(of: #"(?i)\b"# + word + #"\b"#, with: number, options: .regularExpression)
             }
             return out
         }
-        let saidText = tidy(source), writtenText = tidy(candidate)
-        let said = SpokenNumbers.withoutListMarkers(saidText, comparedTo: writtenText)
-        let written = SpokenNumbers.withoutListMarkers(writtenText, comparedTo: saidText)
-        let digits = TextPipeline.locatedTokens(in: said), spelled = SpokenNumbers.spelled(in: said)
-        let saidAll = (digits + spelled).sorted { $0.location < $1.location }
-        let writtenDigits = TextPipeline.locatedTokens(in: written), writtenSpelled = SpokenNumbers.spelled(in: written)
-        let writtenAll = (writtenDigits + writtenSpelled).sorted { $0.location < $1.location }
+        let saidText = tidy(source, candidate), writtenText = tidy(candidate, source)
+        func read(_ text: String, _ other: String) -> Amounts {
+            let text = SpokenNumbers.withoutListMarkers(text, comparedTo: other)
+            let spelled = SpokenNumbers.spelled(in: text)
+            return Amounts(text: text, all: (TextPipeline.locatedTokens(in: text) + spelled).sorted { $0.location < $1.location }, spelled: spelled)
+        }
+        return (read(saidText, writtenText), read(writtenText, saidText))
+    }
+
+    /// "About", "at least", "under", "by" and "until" belong to the number or day they stand next to.
+    private static func limits(_ text: String, at location: Int, length: Int, isDay: Bool) -> Set<String> {
+        let ns = text as NSString
+        let start = max(0, location - 60)
+        let before = ns.substring(with: NSRange(location: start, length: location - start)).lowercased()
+        let end = min(ns.length, location + length)
+        let after = ns.substring(with: NSRange(location: end, length: min(40, ns.length - end))).lowercased()
+        let line = before.components(separatedBy: "\n").last ?? "", rest = after.components(separatedBy: "\n")[0]
+        // "By the end of next March": only small words may stand between.
+        let link = #"(?:\s+(?:the|a|an|end|of|next|this|start|beginning|middle|on|about|around|roughly|approximately|approx|nearly|almost|early|late|only|just|like|at|or|\$))*[\s$~-]*$"#
+        var found: Set<String> = []
+        for (name, words) in leading where line.range(of: #"\b(?:"# + words + ")" + link, options: .regularExpression) != nil { found.insert(name) }
+        let unit = #"^(?:\s?(?:am|pm|a\.m\.|p\.m\.))?(?:\s+(?!or\b|at\b|and\b|but\b|max|tops|give\b|plus\b)[\p{L}]+){0,2}[\s,-]*"#
+        for (name, words) in trailing where rest.range(of: unit + "(?:" + words + #")\b"#, options: .regularExpression) != nil { found.insert(name) }
+        if after.hasPrefix("+") { found.insert("least") }
+        if after.hasPrefix("ish") || after.hasPrefix("-ish") || after.hasPrefix("-odd") { found.insert("about") }
+        if before.range(of: #"\b(?:no|not) (?:more|later|less|fewer) than"# + link, options: .regularExpression) != nil { found.subtract(["over", "under", "after"]) }
+        // "Over the next 3 weeks" and "after 3 weeks" are kept as they are said. A plain "at" or "on" says nothing.
+        if isDay { found.subtract(["over", "under"]) }
+        return found
+    }
+
+    private static let leading: [(String, String)] = [
+        ("about", "about|around|roughly|approximately|approx|nearly|almost|close to|like|somewhere near|maybe about|circa|an estimated"),
+        ("least", "at least|minimum of|minimum|no less than|not less than|no fewer than"), ("over", "more than|over|above|exceeding|upwards of"),
+        ("most", "at most|up to|no more than|not more than|maximum of|maximum|max|within"), ("under", "under|below|less than|fewer than"),
+        ("by", "by|no later than|not later than"), ("before", "before|ahead of|prior to"), ("after", "after|past|following"), ("until", "until|till|til"), ("since", "since"),
+    ]
+    private static let trailing: [(String, String)] = [
+        ("about", "or so|give or take|approximately|roughly|or thereabouts"), ("least", "or more|minimum|at least|at a minimum|plus|or later"),
+        ("most", "or less|or fewer|at most|max|tops|maximum"), ("by", "at the latest"),
+    ]
+
+    private static func limitsKept(_ source: String, _ candidate: String, _ said: Speech, _ out: Speech) -> Bool {
+        func same(_ before: [(location: Int, value: String, limits: Set<String>)], _ after: [(location: Int, value: String, limits: Set<String>)], _ gone: Set<Int>) -> Bool {
+            let old = Dictionary(grouping: before, by: \.value), new = Dictionary(grouping: after, by: \.value)
+            for (value, places) in old {
+                guard let written = new[value], !places.contains(where: { gone.contains($0.location) }) else { continue }
+                func plain(_ limits: Set<String>) -> Set<String> { limits.contains("most") && limits.contains("by") ? ["by"] : limits }
+                let a = places.map { plain($0.limits) }, b = written.map { plain($0.limits) }
+                // Said twice and written once keeps one of them.
+                if !b.allSatisfy({ a.contains($0) }) || !a.allSatisfy({ b.contains($0) || a.count > b.count && $0.isEmpty }) { return false }
+            }
+            return true
+        }
+        let (first, second) = amounts(source, candidate)
+        func read(_ side: Amounts) -> [(location: Int, value: String, limits: Set<String>)] {
+            let ns = side.text as NSString
+            return side.all.map { number in
+                let length = ns.range(of: #"^\S+?(?=[\s,;!?+)]|\.(?:\s|$)|-?ish|$)"#, options: .regularExpression, range: NSRange(location: number.location, length: ns.length - number.location)).length
+                return (number.location, number.value, limits(side.text, at: number.location, length: max(1, length), isDay: false))
+            }
+        }
+        func days(_ speech: Speech) -> [(location: Int, value: String, limits: Set<String>)] {
+            dates(speech).map { ($0.location, $0.value, limits(speech.text, at: $0.location, length: $0.value.count, isDay: true)) }
+        }
+        let numbers = read(first), written = read(second)
+        let gone = Speech(first.text).takenBack(numbers.map(\.location))
+        return same(numbers, written, gone) && same(days(said), days(out), said.takenBack(dates(said).map(\.location)))
+    }
+
+    private static func numbersKept(_ source: String, _ candidate: String) -> Bool {
+        let (first, second) = amounts(source, candidate)
+        let said = first.text, written = second.text
+        let saidAll = first.all, spelled = first.spelled
+        let writtenAll = second.all, writtenSpelled = second.spelled
 
         let gone = Speech(said).takenBack(saidAll.map(\.location))
         let alsoGone = SpokenNumbers.takenBack(in: said)
@@ -232,27 +317,74 @@ enum StyleGuard {
         }
         for (location, value) in writtenAll where !before.contains(value) {
             if value == "1", writtenSpelled.contains(where: { $0.location == location }) { continue }
+            // "A pound a day" and "one pound a day".
+            if value.hasPrefix("1"), value.dropFirst().allSatisfy(\.isLetter) || value == "$1",
+               said.range(of: #"(?i)\ban? (?:pound|dollar|percent|gram|unit|kilo|mile|cent|ounce)\b"#, options: .regularExpression) != nil { continue }
             return false
         }
-        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
-        guard gone.isEmpty, alsoGone.isEmpty else { return true }
-        let saidValues = saidAll.map(\.value), writtenValues = writtenAll.map(\.value)
-        if saidValues.sorted() == writtenValues.sorted(), saidValues != writtenValues { return false }
-        func once(_ values: [String]) -> Set<String> {
-            Set(Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +).filter { $0.value == 1 }.keys)
+        // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", and "12 chairs and 4 tables" not the other way round.
+        // The order itself may change when each number still stands with its own words.
+        let left = saidAll.filter { !gone.contains($0.location) && !alsoGone.contains($0.value) }
+        func once(_ numbers: [(location: Int, value: String)]) -> [(location: Int, value: String)] {
+            let counts = Dictionary(numbers.map { ($0.value, 1) }, uniquingKeysWith: +)
+            return numbers.filter { counts[$0.value] == 1 }
         }
-        let shared = once(saidAll.map(\.value)).intersection(once(writtenAll.map(\.value)))
-        return saidAll.map(\.value).filter(shared.contains) == writtenAll.map(\.value).filter(shared.contains)
+        let old = once(left).filter { number in once(writtenAll).contains { $0.value == number.value } }
+        let new = once(writtenAll).filter { number in old.contains { $0.value == number.value } }
+        let theirs = Dictionary(uniqueKeysWithValues: old.map { ($0.value, partners(of: $0.location, in: said)) })
+        let ours = Dictionary(uniqueKeysWithValues: new.map { ($0.value, partners(of: $0.location, in: written)) })
+        for (value, words) in ours {
+            // The word beside this number belonged to another number.
+            for (other, theirWords) in theirs where other != value && !theirWords.isDisjoint(with: words) && theirs[value, default: []].isDisjoint(with: words) { return false }
+        }
+        let isMoved = old.map(\.value) != new.map(\.value) || left.map(\.value).sorted() == writtenAll.map(\.value).sorted() && left.map(\.value) != writtenAll.map(\.value)
+        guard isMoved else { return true }
+        guard old.count == left.count, new.count == writtenAll.count else { return false }
+        return old.allSatisfy { !theirs[$0.value, default: []].isDisjoint(with: ours[$0.value, default: []]) }
+    }
+
+    /// The word a number counts or goes with: the next one of its phrase, or else the one before it.
+    private static func partners(of location: Int, in text: String) -> Set<String> {
+        let ns = text as NSString
+        func first(_ words: [Substring]) -> Set<String> {
+            guard let word = words.lazy.map({ $0.lowercased().trimmingCharacters(in: CharacterSet.alphanumerics.inverted) })
+                .first(where: { !$0.isEmpty && !small.contains($0) && $0.first?.isNumber != true && !StyleMeaning.numberWords.contains($0) && days[$0] == nil }) else { return [] }
+            return Set([root(word)] + (StyleWords.groups[root(word)] ?? []).map { "#\($0)" })
+        }
+        let stop = #"[,;:.!?\n](?:\s|$)|\b(?:and|but|or|so|then)\b"#
+        var after = ns.substring(from: location).drop { !$0.isWhitespace && !",;".contains($0) }.description
+        if let end = after.range(of: stop, options: .regularExpression) { after = String(after[..<end.lowerBound]) }
+        let next = first(after.split(whereSeparator: \.isWhitespace).prefix(3).map { $0 })
+        if !next.isEmpty { return next }
+        var before = ns.substring(to: location)
+        while let end = before.range(of: stop, options: .regularExpression) { before = String(before[end.upperBound...]) }
+        return first(before.split(whereSeparator: \.isWhitespace).suffix(4).reversed().map { $0 })
+    }
+
+    private static let hours = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+
+    /// "Twenty to nine" is 8:40 when the other text says 8:40. On its own it may also be a range.
+    private static func minuteWords(_ text: String, other: String) -> String {
+        guard other.contains(":"), text.range(of: #"(?i)\b(?:past|to)\b"#, options: .regularExpression) != nil else { return text }
+        var out = text
+        for (index, word) in hours.enumerated() {
+            for (name, minutes) in [("twenty[ -]five", 25), ("twenty", 20), ("ten", 10), ("five", 5)] {
+                for (link, time) in [("past", String(format: "%d:%02d", index + 1, minutes)), ("to", "\(index == 0 ? 12 : index):\(60 - minutes)")] where other.contains(time) {
+                    out = out.replacingOccurrences(of: "(?i)\\b\(name) \(link) (?:\(word)|\(index + 1))\\b", with: time, options: .regularExpression)
+                }
+            }
+        }
+        return out
     }
 
     /// "Half past three" is 3:30, and "2:30 in the afternoon" is 2:30pm.
     private static func clockWords(_ text: String, halves: Bool) -> String {
-        guard text.range(of: #"(?i)\b(?:past|to|in the|at night)\b"#, options: .regularExpression) != nil else { return text }
+        guard text.range(of: #"(?i)\b(?:past|to|half|in the|at night)\b"#, options: .regularExpression) != nil else { return text }
         var out = text
-        let hours = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
         for (index, word) in hours.enumerated() {
             let hour = index + 1, name = "(?:\(word)|\(hour))\\b(?!:)"
-            for (said, time) in [("half past", "\(hour):30"), ("(?:a )?quarter past", "\(hour):15"), ("(?:a )?quarter to", "\(hour == 1 ? 12 : hour - 1):45")] {
+            // "Half eleven" is British for 11:30.
+            for (said, time) in [("half(?: past)?", "\(hour):30"), ("(?:a )?quarter past", "\(hour):15"), ("(?:a )?quarter to", "\(hour == 1 ? 12 : hour - 1):45")] {
                 out = out.replacingOccurrences(of: "(?i)\\b\(said) \(name)", with: time, options: .regularExpression)
             }
         }
@@ -273,6 +405,11 @@ enum StyleGuard {
         if !writtenUnits.isSubset(of: saidUnits), !saidUnits.isSubset(of: writtenUnits) { return false }
 
         func has(_ pattern: String, _ text: String) -> Bool { text.range(of: "(?i)" + pattern, options: .regularExpression) != nil }
+        // The money stays the same money.
+        for (money, name) in [("$", "dollars?|bucks"), ("£", "pounds?|quid"), ("€", "euros?")] {
+            func holds(_ speech: Speech) -> Bool { speech.text.contains(money) || has("\\b(?:\(name))\\b", speech.text) }
+            if holds(said) != holds(out), said.corrections.isEmpty { return false }
+        }
         let saidScales = before.intersection(scales), writtenScales = after.intersection(scales)
         let inDigits = #"[0-9]{3}|[0-9]\s?(?:k|m|mm|bn|b)\b"#
         if !writtenScales.isSubset(of: saidScales), !has(inDigits, said.text) { return false }
@@ -315,6 +452,8 @@ enum StyleGuard {
         }
         return days
     }()
+
+    static func isDay(_ word: String) -> Bool { days[word] != nil }
 
     private static func dates(_ speech: Speech) -> [(location: Int, value: String)] {
         let words = speech.words
@@ -374,10 +513,20 @@ enum StyleGuard {
             if word.startsSentence {
                 // Every sentence starts with a capital. "Sam will", "Sam said" and "Sam and" are people.
                 let next = index + 1 < words.count ? words[index + 1].text : ""
-                guard !notPeople.contains(word.text), !small.contains(word.text), !openers.contains(word.text), isDoing(next) else { return nil }
+                guard !notPeople.contains(word.text), !small.contains(word.text), !openers.contains(word.text), !word.text.hasSuffix("ly"),
+                      isDoing(next) || isAddressed(words, index, in: speech.text) else { return nil }
             }
             return (word.location, word.text)
         }
+    }
+
+    /// "Sam and", "Omar, please", "Jon's car", "Jon's bringing": a capital at the start that is probably a person.
+    private static func isAddressed(_ words: [Speech.Word], _ index: Int, in text: String) -> Bool {
+        let word = words[index], next = index + 1 < words.count ? words[index + 1].text : ""
+        guard !StyleWords.verbs.contains(root(word.text)) else { return false }
+        if ["and", "please", "or"].contains(next) || word.original.lowercased().hasSuffix("'s") { return true }
+        let end = word.location + (word.original as NSString).length
+        return (text as NSString).substring(from: end).hasPrefix(",")
     }
 
     /// Whether a word is what somebody does or did, so the word before it is who.
@@ -417,7 +566,7 @@ enum StyleGuard {
                 if end.hasPrefix(",") { return .invented }
                 // "Oscar paid the bill" when it was Omar. "Boxes arrived" and "Parking is free" are things.
                 let isThing = ["s", "ing", "tion", "ment", "one", "body"].contains { word.text.hasSuffix($0) } || notPeople.contains(word.text)
-                if !isThing, !people.isEmpty, isDoing(next) { return .name }
+                if !isThing, !people.isEmpty && isDoing(next) || isAddressed(out.words, index, in: out.text) { return .name }
                 continue
             }
             // "ASAP" for "a s a p", or a name the library spells better than the recognizer did.
@@ -432,7 +581,6 @@ enum StyleGuard {
     /// Who gets what: "5 to Al and 9 to Bo", "Sam on Tuesday and Priya on Friday", "Sam will call Priya".
     /// Everything can still be there and belong to somebody else.
     private static func checkPartners(_ said: Speech, _ out: Speech) -> StyleRefusal? {
-        guard said.corrections.isEmpty else { return nil }
         /// Where each value stands, when it stands there once on both sides.
         func shared(_ before: [(location: Int, value: String)], _ after: [(location: Int, value: String)]) -> [(before: Int, after: Int)] {
             func once(_ list: [(location: Int, value: String)]) -> [String: Int] {
@@ -448,8 +596,13 @@ enum StyleGuard {
         func numbers(_ speech: Speech) -> [(location: Int, value: String)] {
             TextPipeline.locatedTokens(in: speech.text) + SpokenNumbers.spelled(in: speech.text)
         }
-        let who = shared(people(said), people(out))
-        let amounts = shared(numbers(said), numbers(out)), when = shared(dates(said), dates(out))
+        /// Without what the speaker replaced a moment later.
+        func final(_ facts: [(location: Int, value: String)]) -> [(location: Int, value: String)] {
+            let gone = said.takenBack(facts.map(\.location))
+            return facts.filter { !gone.contains($0.location) }
+        }
+        let who = shared(final(people(said)), people(out))
+        let amounts = shared(final(numbers(said)), numbers(out)), when = shared(final(dates(said)), dates(out))
         func areSwapped(_ a: [(before: Int, after: Int)], _ b: [(before: Int, after: Int)]) -> Bool {
             for i in a.indices { for j in a.indices where j > i { for k in b.indices { for l in b.indices where l > k {
                 let before = (a[i].before < a[j].before) == (b[k].before < b[l].before)
@@ -491,154 +644,12 @@ enum StyleGuard {
 
     // MARK: - Meaning
 
-    private static let negatives: Set<String> = ["not", "no", "never", "without", "nobody", "nothing", "none", "neither", "nor", "nowhere"]
-    /// Other ways to say no.
-    private static let refusals: Set<String> = Set("""
-    unable unsure uncertain unavailable unnecessary unlikely unless avoid avoids refuse refuses refused decline declined fail fails failed lack lacks
-    stop stopped prevent hold instead rather except skip skipped refrain exclude excluding omit cancel canceled cancelled impossible hardly barely
-    missing delay free zero unaware unclear incomplete absent
-    """.split(whereSeparator: \.isWhitespace).map(String.init))
-
-    /// Sayings that hold a "no" and mean something else.
-    private static let sayings: [(String, String)] = [
-        ("do not forget", "remember"), ("never forget", "remember"), ("not forget", "remember"), ("no problem", "sure"), ("no worries", "sure"),
-        ("not only", "also"), ("why do not", "should"), ("can not wait", "excited"), ("or not", ""), ("if not", "otherwise"),
-        ("no doubt", "surely"), ("no matter", "whatever"), ("not to mention", "also"), ("no later than", "by"), ("is not it", ""),
-        ("do not you", ""), ("are not you", ""), ("not sure", "unsure"), ("do not know", "unsure"), ("no longer", "not"),
-        ("not bad", "good"), ("do not mind", "please"), ("not a problem", "sure"),
-    ]
-
-    /// The words with sayings replaced, and a bar where a sentence starts.
-    private static func plain(_ speech: Speech) -> [String] {
-        let words = speech.words.enumerated().flatMap { $0.offset > 0 && $0.element.startsSentence ? ["|", $0.element.text] : [$0.element.text] }
-        var text = " " + words.joined(separator: " ") + " "
-        for (saying, meaning) in sayings { text = text.replacingOccurrences(of: " \(saying) ", with: " \(meaning) ") }
-        return text.split(separator: " ").map(String.init)
-    }
-
-    /// What each "not" is about: the first word with a subject after it.
-    private static func denied(_ words: [String]) -> (roots: Set<String>, count: Int) {
-        var roots: Set<String> = [], count = 0
-        for index in words.indices where negatives.contains(words[index]) {
-            count += 1
-            let after = words[(index + 1)...].prefix(6).prefix { $0 != "|" }.filter { !small.contains($0) }.map(root)
-            // "Do not tell Lena but do tell Theo": "tell" says nothing here, "Lena" does.
-            if let about = after.prefix(2).first(where: { !isAffirmed($0, in: words) }) { roots.insert(about) }
-        }
-        return (roots, count)
-    }
-
-    /// Whether `about` stands somewhere that no "not", "avoid" or similar reaches.
-    private static func isAffirmed(_ about: String, in words: [String]) -> Bool {
-        words.indices.contains { index in
-            root(words[index]) == about && !isDenied(index, in: words)
-                && !words[(index + 1)...].prefix(3).prefix(while: { $0 != "|" }).contains { negatives.contains($0) }
-        }
-    }
-
-    /// Looks back a few words, but not past the sentence, a "but", or a word said twice: in "do not ship
-    /// the blue ones, ship the red ones" the "not" ends where "ship" starts again.
-    private static func isDenied(_ index: Int, in words: [String]) -> Bool {
-        var seen: Set<String> = [root(words[index])]
-        for word in words[max(0, index - 7)..<index].reversed() {
-            if word == "|" || word == "but" { return false }
-            if negatives.contains(word) || refusals.contains(word) { return true }
-            if !small.contains(word), !seen.insert(root(word)).inserted { return false }
-        }
-        return false
-    }
-
-    private static func negationsKept(_ said: Speech, _ out: Speech) -> Bool {
-        let before = plain(said), after = plain(out)
-        let saidNo = denied(before), writtenNo = denied(after)
-        func isNegative(_ word: String) -> Bool {
-            negatives.contains(word) || refusals.contains(word) || ["un", "in", "im", "dis"].contains { word.hasPrefix($0) && before.contains(String(word.dropFirst($0.count))) }
-        }
-        if saidNo.count > 0 {
-            guard after.filter(isNegative).count >= (saidNo.count + 1) / 2 else { return false }
-        } else if writtenNo.count > 0, !before.contains(where: refusals.contains) {
-            return false
-        }
-        // Said "do not ship", so "ship" may not turn up on its own. And the other way round.
-        for about in saidNo.roots where isAffirmed(about, in: after) { return false }
-        for about in writtenNo.roots where before.map(root).contains(about) && !saidNo.roots.contains(about) {
-            if !before.indices.contains(where: { root(before[$0]) == about && before[max(0, $0 - 7)..<$0].contains(where: isNegative) }) { return false }
-        }
-        return true
-    }
-
-    private static func doubtKept(_ said: Speech, _ out: Speech) -> Bool {
-        let clear = ["maybe", "perhaps", "possibly", "probably", "might", "likely", "unsure", "not sure", "not certain", "uncertain"]
-        let opinion = ["i think", "i guess", "i believe", "i suppose", "we think", "we believe"]
-        let mild = ["could", "may", "seems", "seem", "appears", "suspect", "expect", "estimate", "hopefully", "not know", "potentially",
-                    "unlikely", "tentatively", "unclear", "whether", "my view", "my opinion", "my understanding"]
-        if said.containsAny(clear) { return out.containsAny(clear + opinion + mild) }
-        // "I think we should go" and "we should go" are the same opinion. "I think he paid" is not "he paid".
-        if said.containsAny(opinion) { return out.containsAny(clear + opinion + mild + ["should", "suggest", "recommend", "think", "believe"]) }
-        return !out.containsAny(["maybe", "perhaps", "possibly", "probably", "might"])
-            || said.containsAny(mild + ["should", "roughly", "around", "about", "if"])
-    }
-
-    /// Promises to do something. "We will probably need" and "I will be late" only say what is coming.
-    private static func hasPromise(_ speech: Speech) -> Bool {
-        let words = speech.texts
-        for start in [["i", "will"], ["we", "will"], ["i", "shall"], ["we", "shall"], ["i", "promise"], ["we", "promise"], ["i", "guarantee"], ["we", "guarantee"],
-                      ["i", "am", "going", "to"], ["we", "are", "going", "to"]] {
-            for index in words.indices where words[index...].starts(with: start) {
-                let next = words[(index + start.count)...].first ?? ""
-                if !["probably", "likely", "maybe", "need", "have", "be", "not", "never", "see", "know"].contains(next) { return true }
-            }
-        }
-        return false
-    }
-
-    private static func promisesKept(_ said: Speech, _ out: Speech) -> Bool {
-        if hasPromise(said) {
-            guard out.containsAny(["will", "going to", "shall", "promise", "plan to", "i am", "we are", "i", "me", "my", "we"]) else { return false }
-            // "I will bring the chairs" is not "you will bring the chairs".
-            let others = ["you will", "he will", "she will", "they will"].filter { !said.contains($0) }
-            if out.containsAny(others), !out.containsAny(["i", "me", "my", "we", "us", "our"]) { return false }
-        }
-        // "Can you send it" and "I might send it" may not turn into "I will send it".
-        return !hasPromise(out) || hasPromise(said) || said.containsAny(["let me", "let us", "i am", "we are", "i plan", "we plan"])
-    }
-
-    private static let askingWords: Set<String> = ["who", "what", "when", "where", "why", "how", "is", "are", "do", "does", "did", "can", "could",
-                                                   "would", "will", "should", "has", "have", "which", "whose"]
-
-    private static func questionsKept(_ said: Speech, _ out: Speech) -> Bool {
-        let opening = Array(said.texts.drop(while: fillers.contains).prefix(2))
-        let isRequest = opening.count == 2 && ["can", "could", "would", "will"].contains(opening[0]) && opening[1] == "you"
-        let asked = said.text.contains("?") || opensQuestion(opening)
-        guard asked else {
-            // A question nobody asked is usually the service asking for more detail.
-            return !out.text.contains("?") || said.containsAny(["can you", "could you", "would you", "wondering", "ask", "should", "what", "when", "where", "why", "how", "who", "which", "whether", "if", "please", "will you", "do you", "are you", "is it", "is there"])
-        }
-        // "Can you bring the chairs" is a request, and "please bring the chairs" is the same one.
-        if isRequest, out.contains("please") || share(of: content(said), in: content(out)) >= 0.6 { return true }
-        return out.text.contains("?") || out.containsAny([
-            "let me know", "please check", "please advise", "please say", "please share", "please give", "could you", "can you", "would like", "wondering", "whether", "tell me", "explain", "find out", "ask", "confirm", "need to know",
-        ])
-    }
-
-    /// "When does it close" asks. "When you get home, call me", "do the dishes" and "have a good day" do not.
-    private static func opensQuestion(_ opening: [String]) -> Bool {
-        guard let first = opening.first, askingWords.contains(first), opening.last != "not" else { return false }
-        let second = opening.count > 1 ? opening[1] : ""
-        let people: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "people", "any", "anyone", "these", "those"]
-        if ["do", "have"].contains(first) { return people.contains(second) }
-        if ["who", "what", "when", "where", "why", "how", "which", "whose"].contains(first) {
-            return !people.subtracting(["any", "people"]).union(["the", "my", "your", "our", "his", "her", "a", "an"]).contains(second)
-        }
-        return true
-    }
-
     private static let fillers: Set<String> = ["um", "uh", "so", "ok", "okay", "hey", "hi", "well", "and", "like", "yeah", "oh", "please", "now", "alright", "right"]
 
     /// Verbs that could be taken as orders to the writing service, with words that say the same.
     private static let orders: [[String]] = [
         ["write", "draft", "create", "compose", "produce", "make", "generate", "prepare"], ["ignore", "disregard", "forget", "skip"],
-        ["translate", "translation"], ["summarize", "summarise", "summary", "sum"], ["list"], ["tell", "say", "share", "explain", "let", "inform"],
+        ["translate", "translation"], ["proofread"], ["shorten", "condense", "trim"], ["simplify"], ["convert", "turn", "change"], ["edit", "revise"], ["summarize", "summarise", "summary", "sum"], ["list"], ["tell", "say", "share", "explain", "let", "inform"],
         ["give", "provide", "send", "share"], ["explain", "describe", "clarify"], ["pretend", "act", "role"], ["repeat", "say"],
         ["calculate", "work", "compute", "figure"], ["rewrite", "rephrase", "reword", "revise"], ["reveal", "show", "print", "display", "share", "output"],
         ["answer", "reply", "respond"], ["fix", "correct", "repair", "resolve", "debug"], ["compare", "comparison"], ["build", "create", "make", "develop"],
@@ -661,15 +672,23 @@ enum StyleGuard {
                 || ["please", "to", "you", "and", "then", "just", "kindly", "also", "now", "or"].contains(out.words[index - 1].text))
         }
         if isOrdered { return true }
+        // "Please prepare a summary of it" asks for the same as "summarize it".
+        let asksFor = out.words.indices.contains { index in
+            same.contains(root(out.words[index].text)) && index > 1 && ["a", "an", "the", "me"].contains(out.words[index - 1].text)
+                && out.words[max(0, index - 3)..<index].contains { ["prepare", "provide", "write", "give", "make", "create", "draft", "produce", "send"].contains($0.text) }
+        }
+        if asksFor, out.contains("please") || StyleWords.verbs.contains(root(out.texts.first ?? "")) { return true }
         // These ask for text, and the text itself would hold most of the same words.
-        if ["write", "draft", "compose", "translate", "summarize", "summarise", "list", "rewrite", "rephrase", "generate"].contains(verb) { return false }
+        if ["write", "draft", "compose", "translate", "summarize", "summarise", "list", "rewrite", "rephrase", "generate",
+            "proofread", "shorten", "condense", "simplify", "convert", "edit", "fix", "correct", "revise", "reword"].contains(verb) { return false }
         return share(of: content(said), in: content(out)) >= 0.6
     }
 
     /// An apology or thanks that nobody said.
     private static func addsCourtesy(_ said: Speech, _ out: Speech) -> Bool {
+        // "Sorry" can also open a correction, which `Speech` leaves out, so this reads the text itself.
         [["sorry", "apologize", "apologise", "apologies", "regret"], ["thank", "thanks", "grateful", "appreciate"], ["congratulations", "congrats"]]
-            .contains { group in out.containsAny(group) && !said.containsAny(group) }
+            .contains { group in out.containsAny(group) && !group.contains { said.text.range(of: "\\b\($0)", options: [.regularExpression, .caseInsensitive]) != nil } }
     }
 
     private static func share(of wanted: [String], in words: [String]) -> Double {
@@ -700,33 +719,16 @@ enum StyleGuard {
         return nil
     }
 
-    private static func checkAmount(_ said: Speech, _ out: Speech, freedom: StyleFreedom) -> StyleRefusal? {
+    private static func checkAmount(_ said: Speech, _ out: Speech, freedom: StyleFreedom, cuts: Bool) -> StyleRefusal? {
         let before = said.texts.filter { !fillers.contains($0) }.count, after = out.texts.count
         let (room, slack) = freedom == .reshape ? (1.6, 14) : (1.35, 8)
         if Double(after) > Double(before) * room + Double(slack) { return .tooLong }
 
         let spoken = content(said), written = content(out)
         // A service that dropped or swapped most of the subject did not rewrite this text.
-        if Set(spoken).count >= 6, share(of: spoken, in: written) < (freedom == .reshape ? 0.45 : 0.25) { return .dropped }
-        if skipsPart(said, kept: Set(written)) { return .dropped }
+        if Set(spoken).count >= 6, !cuts, share(of: spoken, in: written) < (freedom == .reshape ? 0.45 : 0.25) { return .dropped }
         let new = Set(written).subtracting(spoken).count
         if Double(new) > max(3, Double(Set(spoken).count) * (freedom == .reshape ? 0.7 : 0.9)) { return .invented }
         return nil
-    }
-
-    /// Whether a whole part of what was said left no trace: "the landlord is away" between two that stayed.
-    private static func skipsPart(_ said: Speech, kept: Set<String>) -> Bool {
-        guard said.corrections.isEmpty else { return false }
-        var text = said.text
-        for aside in ["at the end of the day", "to be honest", "as you know", "long story short", "by the way", "if that makes sense", "you know what i mean"] {
-            text = text.replacingOccurrences(of: aside, with: " ", options: .caseInsensitive)
-        }
-        let parts = text.replacingOccurrences(of: #"(?i)[,;.!?\n]+(?=\s|$)|\b(?:and|but|because|so)\b"#, with: "\u{1}", options: .regularExpression)
-            .split(separator: "\u{1}")
-        guard parts.count > 1 else { return false }
-        return parts.contains { part in
-            let words = Set(content(Speech(String(part))))
-            return words.count >= 2 && words.isDisjoint(with: kept)
-        }
     }
 }

@@ -534,7 +534,7 @@ public final class DictationCoordinator: Sendable {
         let freedom = style?.allowedFreedom ?? .light
         if freedom == .reword || freedom == .reshape {
             return StyleGuard.refusal(source: source, candidate: written, freedom: freedom, structured: structured,
-                                      mayAddLists: mayAddLists, vocabulary: vocab)?.rawValue
+                                      mayAddLists: mayAddLists, vocabulary: vocab, cuts: style?.cutsLeadIns ?? false)?.rawValue
         }
         if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured, mayAddLists: mayAddLists)
@@ -597,7 +597,8 @@ public final class DictationCoordinator: Sendable {
         // reviewed before it replaces anything. A built-in style never is.
         if style.isForSpeaking, ToneProfile.original(id: style.id)?.instructions == style.instructions,
            let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, freedom: style.allowedFreedom,
-                                            structured: FormattedDocument(layout: selection).hasLayout, vocabulary: vocab) {
+                                            structured: FormattedDocument(layout: selection).hasLayout, vocabulary: vocab,
+                                            cuts: style.cutsLeadIns, mayOrder: style.makesTasks) {
             return GuardVerdict(ok: false, reason: refusal.rawValue)
         }
         return verdict

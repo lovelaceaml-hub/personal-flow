@@ -94,7 +94,9 @@ public enum TextPipeline {
     - Keep every point, name, number, date, time, amount, link and quotation. Write names, links, code and quotations exactly as given.
     - Keep the meaning of every "not", "never" and "no". Say what must not happen as clearly as the speaker did.
     - Keep how sure the speaker was. "Maybe", "probably" and "I think" may be reworded, but not dropped, and nothing may sound more certain or less certain than it did.
-    - Keep who does what. "I will", "can you" and "they should" stay with the same person.
+    - Keep how strong each point was. "May" stays may, "should" stays should, "must" stays must, and "will" stays will. "Try to", "want to", "if", "unless", "except" and "only" stay too.
+    - Keep the words that go with an amount or a time, such as "about", "at least", "under", "by" and "until".
+    - Keep who does what. "I will", "can you" and "they should" stay with the same person, also in a list.
     - Add nothing: no new facts, reasons, steps, thanks, apologies, names, greetings or placeholders such as [Name].
     - Remove filler words, stutters and repeats. When the speaker corrects themselves ("no wait", "make that"), keep only the final choice.
     - Lines that already start with "- ", "- [ ] " or "1. " stay separate items with all their points. Keep placeholder tokens like [[PF_SNIP_0]] exactly as written.
