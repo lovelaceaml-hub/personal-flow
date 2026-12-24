@@ -1,0 +1,77 @@
+#if DEBUG
+import AppKit
+import PersonalFlowContracts
+import SwiftUI
+
+/// Pictures of the style picker in the pill and of the style pages. Built-in example text only.
+@MainActor
+enum StylePreview {
+    private enum Failure: Error { case arguments, bitmap }
+
+    static func run(arguments: [String]) -> Never {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        Task { @MainActor in
+            do {
+                guard arguments.count == 3 else { throw Failure.arguments }
+                try await render(to: URL(fileURLWithPath: arguments[2], isDirectory: true))
+                exit(EXIT_SUCCESS)
+            } catch {
+                print("Usage: --pf-preview-styles EXISTING_DIR")
+                exit(EXIT_FAILURE)
+            }
+        }
+        app.run()
+        exit(EXIT_FAILURE)
+    }
+
+    private static func render(to output: URL) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        let styles = db.listTones()
+
+        func pill(_ mode: FlowPillModel.Mode, words: String = "") -> some View {
+            let model = FlowPillModel()
+            model.mode = mode
+            model.styles = styles
+            model.liveTranscript = words
+            model.levels = (0..<22).map { 0.2 + 0.6 * abs(sin(Float($0) * 0.7)) }
+            return FlowPillView(model: model).frame(width: 640, height: 190)
+        }
+        func recording(_ style: String, handsFree: Bool = false) -> FlowPillModel.Mode {
+            .recording(isHandsFree: handsFree, appLabel: "Example Editor", toneName: style, micName: "Built-in Microphone",
+                       elapsedSeconds: 7, maxSeconds: 1200)
+        }
+        let pillSize = NSSize(width: 640, height: 190)
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            try await save(pill(recording("Automatic")), "mac-pill-\(look)", pillSize, dark, output)
+            try await save(pill(recording("Professional", handsFree: true), words: "Please send the blue folder to Dana before noon"),
+                           "mac-pill-words-\(look)", pillSize, dark, output)
+            try await save(pill(.toast(message: "Kept your words. Friendly changed a number.", actionTitle: nil, isError: true)),
+                           "mac-pill-refused-\(look)", pillSize, dark, output)
+            try await save(NavigationStack { StyleListView(database: db) }, "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
+            try await save(StyleEditor(style: styles.first { $0.id == "work" }!, isNew: false) { _ in },
+                           "mac-style-edit-\(look)", NSSize(width: 480, height: 560), dark, output)
+        }
+    }
+
+    private static func save(_ content: some View, _ name: String, _ size: NSSize, _ dark: Bool, _ output: URL) async throws {
+        let view = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = view
+        window.orderBack(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure.bitmap }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw Failure.bitmap }
+        try png.write(to: output.appendingPathComponent(name + ".png"))
+    }
+}
+#endif

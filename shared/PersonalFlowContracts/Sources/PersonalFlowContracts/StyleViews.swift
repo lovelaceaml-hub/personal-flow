@@ -58,7 +58,7 @@ public struct StyleListView: View {
                     save { try database.reorderStyles(ids) }
                 }
             } footer: {
-                Text("Drag to change the order in menus.")
+                Text("Drag to change the order in menus.").font(.footnote).foregroundStyle(.secondary)
             }
             Button("New style", systemImage: "plus") {
                 editing = ToneProfile(name: "", instructions: "", freedom: .reword)
@@ -110,7 +110,7 @@ public struct StyleListView: View {
 }
 
 /// One style: what it is for, how far it may go, and what it is told.
-struct StyleEditor: View {
+public struct StyleEditor: View {
     let isNew: Bool
     let save: (ToneProfile) -> Void
     @State private var style: ToneProfile
@@ -122,7 +122,7 @@ struct StyleEditor: View {
     @State private var confirmsDelete = false
     @Environment(\.dismiss) private var dismiss
 
-    init(style: ToneProfile, isNew: Bool, save: @escaping (ToneProfile) -> Void) {
+    public init(style: ToneProfile, isNew: Bool, save: @escaping (ToneProfile) -> Void) {
         self.isNew = isNew
         self.save = save
         _style = State(initialValue: style)
@@ -138,7 +138,7 @@ struct StyleEditor: View {
         ![style.name, isExact ? "-" : style.instructions].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    var body: some View {
+    public var body: some View {
         NavigationStack {
             Form {
                 Section {
@@ -169,6 +169,7 @@ struct StyleEditor: View {
                 }
             }
             .formStyle(.grouped)
+            .multilineTextAlignment(.leading)
             .navigationTitle(isNew ? "New style" : "Edit style")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

@@ -9,9 +9,10 @@ import PersonalFlowCore
 enum AppCheck: String {
     case hub = "--check-hub"
     case dictation = "--check-dictation"
+    case styles = "--check-styles"
 
     enum Failure: String, Error {
-        case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish
+        case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish, styles
     }
 
     func run() async throws {
@@ -21,6 +22,7 @@ enum AppCheck: String {
         switch self {
         case .hub: try await checkHub(db)
         case .dictation: try await checkDictation(db)
+        case .styles: try await checkStyles(db)
         }
     }
 
@@ -161,6 +163,23 @@ enum AppCheck: String {
         guard matched, db.listHistory().first?.state == .delivered else { throw Failure.transcription }
         if streamer != nil && !live { throw Failure.streaming }
         if config.hasPolishKey && result.item.polishModel == nil { throw Failure.polish }
+    }
+
+    // Only this explicit mode sends made-up sentences to the user's writing service.
+    private func checkStyles(_ db: FlowDatabase) async throws {
+        let paths = CommandLine.arguments.dropFirst(2)
+        guard paths.count == 2, let cases = paths.first, let report = paths.last else { throw Failure.styles }
+        let check = try JSONDecoder().decode(StyleCheck.self, from: Data(contentsOf: URL(fileURLWithPath: cases)))
+        var config = try KeychainVault().loadConfigOrThrow()
+        config.githubToken = ""
+        config.gistID = ""
+        config.gistAESKeyBase64 = ""
+        guard config.hasPolishKey, !config.hasSyncConfig else { throw Failure.configuration }
+        let outcomes = try await check.run(database: db, config: config)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(outcomes).write(to: URL(fileURLWithPath: report))
+        StyleCheck.summary(outcomes).forEach { print($0) }
     }
 
     private func syntheticAudio(_ wav: URL) throws -> Data {

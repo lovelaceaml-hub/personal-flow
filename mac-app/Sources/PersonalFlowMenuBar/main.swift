@@ -16,6 +16,15 @@ if CommandLine.arguments.contains("--pf-preview-hub") {
     #endif
 }
 
+if CommandLine.arguments.dropFirst().first == "--pf-preview-styles" {
+    #if DEBUG
+    StylePreview.run(arguments: CommandLine.arguments)
+    #else
+    print("Style preview requires a debug build.")
+    exit(EXIT_FAILURE)
+    #endif
+}
+
 if CommandLine.arguments.contains("--pf-import-quick-text") {
     do {
         let db = try FlowDatabase.defaultDatabase()

@@ -574,6 +574,16 @@ public final class DictationCoordinator: Sendable {
                                  style: style, source: source, includeVocabularyHint: includeVocabularyHint)
     }
 
+    /// For screens that still offer transforms. Goes away with them.
+    public func rewriteSelection(
+        selection: String, instruction: String, transform: TransformSpec?, source: AudioSourceKind = .macCommand
+    ) async throws -> CommandPipelineResult {
+        let style = transform.map {
+            ToneProfile(name: $0.name, instructions: $0.instruction, freedom: $0.isExpanding ? .reshape : .reword)
+        }
+        return try await rewriteSelection(selection: selection, instruction: instruction, style: style, source: source)
+    }
+
     public func processCommand(
         requestID: String = UUID().uuidString.lowercased(),
         audioURL: URL? = nil,
