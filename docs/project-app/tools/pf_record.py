@@ -9,6 +9,8 @@ is committed, and nothing here reads dictated text, the app's database on the Ma
   python3 docs/project-app/tools/pf_record.py pack OUT NEW --have FOLDER [--collection record]
   python3 docs/project-app/tools/pf_record.py activity OUT --github FILE [--have FOLDER]
   python3 docs/project-app/tools/pf_record.py report OUT --record FOLDER --have FOLDER --kind daily|weekly [--day YYYY-MM-DD]
+  python3 docs/project-app/tools/pf_record.py links OUT --have FOLDER [--write]
+  python3 docs/project-app/tools/pf_record.py commits OUT --have FOLDER --map FILE [--repo DIR] [--write]
   python3 docs/project-app/tools/pf_record.py today
 
 `record` writes one JSON file per document of the collection `record`:
@@ -17,6 +19,7 @@ is committed, and nothing here reads dictated text, the app's database on the Ma
   product.json   dated facts that can be missed, installed versions, costs and the scorecard
   studio.json    the map of the product read from the Swift source: apps, places, views, shared styles, features
   meta.json      when this was built and from which commit
+  archive.json   only once the repository was replaced: the pull requests and checks of the one before it
 Documents it cannot build from the repository alone (jobs, previews, plan) are written by the run itself;
 docs/README of the app says how.
 
@@ -30,6 +33,12 @@ the collection `activity`, so a line is never added twice.
 
 `report` writes the daily or weekly report and checks the plan of the one before it. --have holds one folder for each
 collection: waiting, answers, holds, activity and reports. Each report covers everything since the last of its kind.
+
+`links` and `commits` are for the one day the repository is replaced by a new one with the same name; RUNS.md has the
+order. `links` points stored pull request and check links at the archived repository. `commits` translates commit
+numbers with the commit-map that git filter-repo writes. Both only show what they would change, unless --write is given.
+Then they write the changed documents and OUT/files.json, the `files` argument of db_write_files. --have holds one
+folder for each collection, written by `unpack`. They read and write only what Claude runs write, never Anthony's own.
 
 `today` prints the day in Las Vegas and its weekday. A cloud computer's own clock is hours ahead: never use its day.
 
@@ -48,6 +57,7 @@ import urllib.request
 from pathlib import Path
 
 REPO = "lovelaceaml-hub/personal-flow"
+ARCHIVE = REPO + "-archive"  # what the old repository is called once a new one has taken its name
 try:
     from zoneinfo import ZoneInfo
 
@@ -127,6 +137,9 @@ def who(branch: str) -> str:
 
 
 def github(days: int = 30) -> dict:
+    here = api(f"repos/{REPO}")
+    if here["full_name"] != REPO:
+        raise SystemExit(f"{REPO} was renamed to {here['full_name']} and the new repository is not there yet, so nothing was written")
     since = (now() - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     pulls = []
     for page in range(1, 11):
@@ -157,8 +170,54 @@ def github(days: int = 30) -> dict:
     main = api(f"repos/{REPO}/commits/main")
     first = (dt.datetime.now(VEGAS).date() - dt.timedelta(days=days - 1)).isoformat()
     return {"through": local_day(stamp()), "from": first, "built": stamp(), "days": days, "prs": prs, "runs": runs,
+            "repo": {"id": here["id"], "name": REPO},  # the number stays with a repository when its name does not
             "main": {"sha": main["sha"], "at": main["commit"]["committer"]["date"],
                      "title": main["commit"]["message"].splitlines()[0]}}
+
+
+OLD_LINK = re.compile(rf"https://github\.com/{re.escape(REPO)}(?=/(?:pull|actions/runs)/\d)")
+
+
+def replaced(before: dict, gh: dict) -> bool:
+    """Is this another repository than the one read before? Its number says so. A record from before the number was
+    kept is the same repository when the two share a pull request: the same number, opened at the same moment."""
+    old, new = (before.get("repo") or {}).get("id"), (gh.get("repo") or {}).get("id")
+    if old and new:
+        return old != new
+    ids = lambda doc: {(p["n"], p["createdAt"]) for p in doc["prs"]}
+    return bool(ids(before)) and not ids(before) & ids(gh)
+
+
+def keep_history(gh: dict, before: dict | None, archive: dict | None) -> tuple[dict, dict | None]:
+    """The new GitHub record, and the archive: what the old repository held when it was last read. The archive is
+    written once, when the repository was replaced, and is only carried along after that."""
+    if before and before.get("archive") and not archive:
+        raise SystemExit("record/archive could not be read. Without it the older pull requests would disappear, so nothing "
+                         "was written. Read the collection `record` again")
+    if before and replaced(before, gh):
+        same = lambda doc: sorted(p["url"] for p in doc["prs"])
+        if archive and same(archive) == same(before):  # it was stored, and the new GitHub record beside it was not yet
+            archive = None
+        if archive:
+            raise SystemExit("the repository was replaced a second time, and this tool keeps one archive. Nothing was written")
+        if any(OLD_LINK.match(x["url"] or "") for x in before["prs"] + before["runs"]):
+            raise SystemExit("the repository was replaced, and the stored links still have the old address. A thread on the Mac "
+                             "does the steps in RUNS.md, \"The day the repository is replaced\". Nothing was written")
+        archive = {**{k: before[k] for k in ("through", "from", "main") if k in before}, "built": stamp(), "name": ARCHIVE, "runs": before["runs"],
+                   # one that was still open there can never be finished there
+                   "prs": [{**p, "state": "archived"} if p["state"] == "open" else p for p in before["prs"]]}
+    if archive:
+        gh = {**gh, "archive": {"name": archive["name"], "prs": len(archive["prs"]), "runs": len(archive["runs"])}}
+    return gh, archive
+
+
+def with_archive(gh: dict | None, archive: dict | None) -> dict | None:
+    """Both repositories side by side, for counting. The same as R.withArchive in app/js/rules.js."""
+    if not gh or not gh.get("archive"):
+        return gh
+    if not archive:
+        raise SystemExit("record/archive is missing, so a count would leave out the older pull requests. Nothing was written")
+    return {**gh, "prs": gh["prs"] + archive["prs"], "runs": gh["runs"] + archive["runs"]}
 
 
 # --------------------------------------------------------------------------------------------- product
@@ -220,9 +279,14 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
             if row["device"] == "Owner iPhone":
                 row.update(version=f"{signing['version']} build {signing['build']}", source="Read on the Mac: the signing status file",
                            readAt=signing.get("refreshed_at"), note="Read on the Mac. docs/HANDOFF.md may still show an older build.")
-        out["liveCommit"] = signing.get("source_commit")
-    elif previous and previous.get("liveCommit"):
-        out["liveCommit"] = previous["liveCommit"]
+        # the file on the Mac names the old commit until the next install, also after the numbers were translated
+        moved = (previous or {}).get("movedCommits") or {}
+        source = signing.get("source_commit")
+        out["liveCommit"] = moved.get(source, source)
+        if source in moved:
+            out["movedCommits"] = moved
+    elif previous:
+        out.update({k: previous[k] for k in ("liveCommit", "movedCommits") if previous.get(k)})
     if mac_app and (mac_app / "Contents/Info.plist").exists():
         info = plistlib.loads((mac_app / "Contents/Info.plist").read_bytes())
         for row in installed:
@@ -258,7 +322,7 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
 
     # costs: only what the record can stand behind
     if gh:
-        mins = sum(r["minutes"] for r in gh["runs"] if r["wf"] == "Verify")
+        mins = sum(r["minutes"] for r in gh["runs"] if r["wf"] == "Verify" and local_day(r["createdAt"]) >= gh.get("from", ""))
         out["costs"].append({"what": f"Verify check run time, last {gh['days']} days", "value": f"{mins} minutes",
                              "kind": "Measured", "through": gh["through"],
                              "source": "GitHub, start to end of each run. Not billed minutes: the repository is public, so GitHub charges nothing for them."})
@@ -508,17 +572,20 @@ def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
     """Say again which pictures show what is installed. A picture names the commit it was made from and the source it
     shows. It is live only while that source is the same in the installed commit. Without both it is never live.
     One made from code that is already part of the installed version, and changed since, is "past": it is no test build.
-    One of a screen that was replaced says so in `gone`, by hand, and is "old" whatever its code says."""
+    One of a screen that was replaced says so in `gone`, by hand, and is "old" whatever its code says.
+    A commit that this copy of the repository does not have proves nothing: the picture keeps the word it had, but not "live"."""
     commits = product.get("liveCommits") or {}
     versions = {"mac": "Mac", "iphone": "Owner iPhone", "keyboard": "Owner iPhone", "widgets": "Owner iPhone"}
     installed = {d["device"]: d["version"] for d in product.get("installed", [])}
+    known = lambda commit: subprocess.run(["git", "-C", str(repo), "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode == 0
+    here = {app: not live or known(live) for app, live in commits.items()}
     items = []
     for item in previews.get("items", []):
         item = dict(item)
         live = commits.get("mac" if item.get("app") == "mac" else "iphone")
         if item.get("gone"):
             item.update(state="old", build=item["gone"])
-        elif item.get("commit") and item.get("files"):
+        elif item.get("commit") and item.get("files") and here.get("mac" if item.get("app") == "mac" else "iphone", True) and known(item["commit"]):
             alike = bool(live) and subprocess.run(["git", "-C", str(repo), "diff", "--quiet", item["commit"], live, "--", *item["files"]],
                                                   capture_output=True).returncode == 0
             earlier = bool(live) and subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", item["commit"], live],
@@ -537,33 +604,141 @@ def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
 
 
 # --------------------------------------------------------------------------------------------- activity
-def known_lines(have: list) -> set[str]:
-    """The line ids in a list of ids, or in a list of activity documents (with or without a "data" wrapper)."""
-    ids = set()
-    for x in have:
-        if isinstance(x, str):
-            ids.add(x)
-        else:
-            doc = x.get("data", x)
-            ids |= {row["id"] for row in doc.get("rows", [doc]) if row.get("id")}
-    return ids
+def known_lines(have: list) -> set[tuple]:
+    """The lines in a list of activity documents (with or without a "data" wrapper): each id with its moment."""
+    docs = [x.get("data", x) for x in have]
+    return {(row["id"], row.get("at")) for doc in docs for row in doc.get("rows", [doc]) if row.get("id")}
 
 
-def activity(gh: dict, have: set[str]) -> list[dict]:
-    """New lines for the feed, each with an id that never changes, so a rerun adds nothing twice."""
-    lines = []
+def activity(gh: dict, have: set[tuple]) -> list[dict]:
+    """New lines for the feed, each with an id that never changes, so a rerun adds nothing twice. A pull request is named
+    by its number and the moment it was opened, because a new repository starts at number 1 again. Older lines have the
+    number alone. One of those is the same line only when its moment is the same too."""
+    lines, ids = [], {i for i, _ in have}
+    opened = lambda p: re.sub(r"\D", "", p["createdAt"])
+    old = lambda line: (re.sub(r"^(gh-pr-\d+)-\d+-", r"\1-", line["id"]), line["at"])
     for p in gh["prs"]:
         if p["mergedAt"]:
-            lines.append({"id": f"gh-pr-{p['n']}-merged", "at": p["mergedAt"], "who": p["by"], "kind": "done",
+            lines.append({"id": f"gh-pr-{p['n']}-{opened(p)}-merged", "at": p["mergedAt"], "who": p["by"], "kind": "done",
                           "what": f"Pull request {p['n']} merged: {p['title']}", "link": p["url"]})
         if p["state"] == "open":
-            lines.append({"id": f"gh-pr-{p['n']}-opened", "at": p["createdAt"], "who": p["by"], "kind": "doing",
+            lines.append({"id": f"gh-pr-{p['n']}-{opened(p)}-opened", "at": p["createdAt"], "who": p["by"], "kind": "doing",
                           "what": f"Pull request {p['n']} opened{' as a draft' if p['draft'] else ''}: {p['title']}", "link": p["url"]})
     for r in gh["runs"]:
         if r["wf"] == "Verify" and r["conclusion"] == "failure" and r["branch"] == "main":
             lines.append({"id": f"gh-run-{r['id']}", "at": r["updatedAt"], "who": "GitHub", "kind": "received",
                           "what": f"The Verify check failed on main at {r['sha']}", "link": r["url"]})
-    return [line for line in lines if line["id"] not in have]
+    return [line for line in lines if line["id"] not in ids and old(line) not in have]
+
+
+# --------------------------------------------------------------------------------------------- the day the repository is replaced
+CLAUDES = ("record", "waiting", "builds", "reports", "activity")  # what Claude runs write. Every other collection is Anthony's
+
+
+def point_links(docs: dict[str, dict], until: str | None = None) -> tuple[dict[str, dict], list[str], list[str]]:
+    """Point stored pull request and check links at the archive. Gives the changed documents, one line per change, and
+    one per link left alone, for a person to look at: inside a sentence, in words that an answer covers, or written after `until`,
+    the moment the new repository was made, because it can be about a new pull request with an old number."""
+    changed, did, left = {}, [], []
+
+    def walk(value, where, late):
+        if isinstance(value, dict):
+            # its own moment counts first. A report or a plan has no `at`, only when it was built
+            moment_of = value.get("at") or value.get("built")
+            if until and isinstance(moment_of, str):
+                late = moment_of >= until
+            return {k: walk(v, f"{where}.{k}", late) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(v, f"{where}[{i}]", late) for i, v in enumerate(value)]
+        if not isinstance(value, str) or not OLD_LINK.search(value):
+            return value
+        # an answer covers the exact words of these parts, so a change there would ask Anthony again
+        words = re.match(r"waiting/[^.]+\.(title|facts|cost|recommend|assume|where|build|tip|said)\b", where)
+        if late or words or not re.fullmatch(OLD_LINK.pattern + r"\S+", value):
+            left.append(f"{where}: " + ("written after the new repository was made" if late else "part of what an answer covers" if words else "inside a sentence"))
+            return value
+        new = OLD_LINK.sub(f"https://github.com/{ARCHIVE}", value)
+        did.append(f"{where}: {value} -> {new}")
+        return new
+    for path, doc in docs.items():
+        new = walk(doc, path, False)
+        if new != doc:
+            changed[path] = new
+    return changed, did, left
+
+
+def was_replaced(old_id: int | None) -> tuple[str | None, str | None]:
+    """Why the links cannot be changed yet, or None, and the moment the new repository was made."""
+    def read(name):
+        try:
+            return api("repos/" + name)
+        except OSError:
+            return {}
+    archive, new = read(ARCHIVE), read(REPO)
+    if archive.get("full_name") != ARCHIVE:
+        return f"{ARCHIVE} cannot be read from here", None
+    if not old_id or archive["id"] != old_id:
+        return f"{ARCHIVE} is not the repository that the stored record was read from", None
+    if new.get("full_name") != REPO or new["id"] == old_id:
+        return f"no new repository has the name {REPO} yet", None
+    return None, new["created_at"]
+
+
+def read_map(text: str) -> dict[str, str | None]:
+    """git filter-repo's commit-map: old number, new number. All zeros is a commit that was left out: None."""
+    pairs = [m.groups() for m in re.finditer(r"^([0-9a-f]{40})\s+([0-9a-f]{40})\s*$", text, re.M)]
+    if not pairs:
+        raise SystemExit("no commit numbers were found in the map, so nothing was changed")
+    return {old: None if set(new) == {"0"} else new for old, new in pairs}
+
+
+def translate(previews: dict | None, prod: dict, table: dict[str, str | None]) -> tuple[dict | None, dict, list[str], list[str]]:
+    """The pictures and the installed commits with their new numbers. A number that is new already stays, so a second
+    run changes nothing. One the map does not know stays too and is named. Only one the map says was left out goes."""
+    did, left = [], []
+    olds, news = sorted(table), {n for n in table.values() if n}
+
+    def new_of(commit, where):
+        hits = [old for old in olds if old.startswith(commit)]
+        if len(hits) == 1:
+            new = table[hits[0]] and table[hits[0]][:len(commit)]
+            if new != commit:
+                did.append(f"{where}: {commit} -> {new or 'left out of the new history'}")
+            return new
+        if not any(n.startswith(commit) for n in news):
+            left.append(f"{where}: {commit} " + ("fits more than one commit" if hits else "is not in the map"))
+        return commit
+    prod = json.loads(json.dumps(prod))
+    source = prod.get("liveCommit")
+    if source:
+        prod["liveCommit"] = new_of(source, "record/product.liveCommit")
+        if prod["liveCommit"] != source:
+            prod["movedCommits"] = {source: prod["liveCommit"]}
+    for app, commit in (prod.get("liveCommits") or {}).items():
+        if commit:
+            prod["liveCommits"][app] = new_of(commit, f"record/product.liveCommits.{app}")
+    if previews:
+        items = []
+        for p in previews["items"]:
+            new = new_of(p["commit"], f"record/previews {p.get('id', '')}") if p.get("commit") else None
+            items.append({**p, "commit": new} if new else {k: v for k, v in p.items() if k != "commit"})
+        previews = {**previews, "items": items}
+    return previews, prod, did, left
+
+
+def hand_over(out: Path, have: Path, changed: dict[str, dict]) -> None:
+    """Write the changed documents and the list for db_write_files, each over the version that was read."""
+    listed = []
+    # record/github goes last: until it is stored, a refresh stops, so a save that was cut short can be done again
+    for path, doc in sorted(changed.items(), key=lambda x: (x[0] == "record/github", x[0])):
+        collection, name = path.split("/")
+        version = (load(str(have / collection / "_versions.json")) or {}).get(name)
+        if not version:
+            raise SystemExit(f"the version of {path} is not known, so it could overwrite newer work. Nothing was written")
+        listed.append({"op": "set", "path": path, "file_path": str((out / collection / f"{name}.json").resolve()), "ifVersion": version})
+    for path, doc in changed.items():
+        write(out / path.split("/")[0], path.split("/")[1] + ".json", doc)
+    write(out, "files.json", listed)
 
 
 # --------------------------------------------------------------------------------------------- reports
@@ -588,9 +763,13 @@ def shown_of(w: dict) -> str:
 
 
 def answered(w: dict, answers: dict) -> dict | None:
-    """Anthony's answer to what the item says now, or None. Silence, and an answer to older words, are None."""
-    a = answers.get(w["id"])
-    return a if a and a.get("by") == "anthony" and a.get("at") and a.get("shown") == shown_of(w) else None
+    """Anthony's answer to what the item says now, given in the app or in a chat, or None. Silence, and an answer to
+    older words, are None. The same as R.answerOf and R.chatAnswerOf in app/js/rules.js."""
+    a, s = answers.get(w["id"]), w.get("said") or {}
+    if a and a.get("by") == "anthony" and a.get("at") and a.get("shown") == shown_of(w):
+        return a
+    whole = all(str(s.get(k) or "").strip() for k in ("at", "words", "how"))
+    return s if whole and s.get("value") in ("yes", "no", "text", "done", "later") and s.get("shown") == shown_of(w) else None
 
 
 def moment(text: str) -> dt.datetime:
@@ -660,7 +839,7 @@ def report(kind: str, day: str, record: dict, waiting: list[dict], answers: dict
         if ref in waits:
             w = waits[ref]
             if w.get("closed"):
-                outcome, note = ("done" if ref in answers else "changed"), w["closed"].get("how", "Closed")
+                outcome, note = ("done" if ref in answers or w.get("said") else "changed"), w["closed"].get("how", "Closed")
             elif answered(w, answers):
                 outcome, note = "done", "You answered it"
             elif ref in holds:
@@ -777,6 +956,14 @@ def main(argv=None) -> int:
     act.add_argument("out")
     act.add_argument("--github", required=True)
     act.add_argument("--have")
+    lin = sub.add_parser("links")
+    com = sub.add_parser("commits")
+    for step in (lin, com):
+        step.add_argument("out")
+        step.add_argument("--have", required=True)
+        step.add_argument("--write", action="store_true", help="write the changed documents. Without it they are only shown")
+    com.add_argument("--map", required=True)
+    com.add_argument("--repo", default=".")
     sub.add_parser("today")
     rep = sub.add_parser("report")
     rep.add_argument("out")
@@ -788,6 +975,8 @@ def main(argv=None) -> int:
     out = Path(getattr(args, "out", "."))
 
     if args.cmd == "record":
+        if any(out.glob("*.json")):
+            raise SystemExit(f"{out} holds the files of an earlier run, and old ones could be saved over newer ones. Give a new, empty folder")
         repo = Path(args.repo)
         records, where = args.ref, "main"
         if args.records_ref:
@@ -805,9 +994,19 @@ def main(argv=None) -> int:
             signing = {k: signing.get(k) for k in ("expires_at", "build", "version", "refreshed_at", "source_commit")}  # never the device id
         if not signing and not any(d["id"] == "signing" for d in (previous or {}).get("dates", [])):
             print("WARNING: no signing date is known. Say so in the report", file=sys.stderr)
-        prod = product(repo, args.ref, reg, gh, signing, Path(args.mac_app) if args.mac_app else None, previous)
+        if args.previous:
+            before = load(str(Path(args.previous) / "github.json"))
+            if before is None:
+                raise SystemExit(f"{args.previous}/github.json could not be read, so it is not known whether older pull requests would be "
+                                 "lost. Nothing was written. Read the collection `record` again")
+            gh, archive = keep_history(gh, before, load(str(Path(args.previous) / "archive.json")))
+        else:
+            archive = None
+        prod = product(repo, args.ref, reg, with_archive(gh, archive), signing, Path(args.mac_app) if args.mac_app else None, previous)
         write(out, "register.json", reg)
         write(out, "github.json", gh)
+        if archive:
+            write(out, "archive.json", archive)
         write(out, "product.json", prod)
         write(out, "studio.json", studio(repo, args.ref))
         jobs, measures, day = governance_page(repo, records)
@@ -847,6 +1046,46 @@ def main(argv=None) -> int:
             name = "github-" + now().strftime("%Y%m%d-%H%M%S")
             write(out, name + ".json", {"id": name, "at": stamp(), "rows": lines})
         print(f"{len(lines)} new lines")
+    elif args.cmd in ("links", "commits"):
+        have = Path(args.have)
+        needed = CLAUDES if args.cmd == "links" else ("record",)
+        for name in needed:
+            if not (have / name).is_dir():
+                raise SystemExit(f"{have / name} is missing, so something would be left behind. Nothing was written")
+        docs = {f"{name}/{p.stem}": load(str(p)) for name in needed for p in sorted((have / name).glob("*.json")) if not p.name.startswith("_")}
+        stop = None
+        if args.cmd == "links":
+            if "record/archive" in docs:
+                raise SystemExit("record/archive is there already: this was done, and links stored since then are the new repository's")
+            stop, made = was_replaced((docs.get("record/github", {}).get("repo") or {}).get("id"))
+            changed, did, left = point_links(docs, made)
+        else:
+            table = read_map(Path(args.map).read_text())
+            previews, prod, did, left = translate(docs.get("record/previews"), docs["record/product"], table)
+            new = {"record/previews": previews, "record/product": prod}
+            changed = {k: v for k, v in new.items() if v and v != docs[k]}
+            new_ones = [n for n in table.values() if n]
+            installed = {c for c in (prod.get("liveCommits") or {}).values() if c}
+            numbers = {c for c in installed | {p.get("commit") for p in (previews or {}).get("items", [])} if c and any(n.startswith(c) for n in new_ones)}
+            gone = {c for c in numbers if subprocess.run(["git", "-C", args.repo, "cat-file", "-e", c + "^{commit}"], capture_output=True).returncode}
+            # an installed commit is on main, so it has to be there. A picture can be from a branch that was not carried over
+            if gone and (gone & installed or gone == numbers):
+                stop = f"{len(gone)} of the {len(numbers)} new commit numbers are not in {args.repo}. Is this map from that repository, and is it up to date?"
+            else:
+                left += [f"the picture of {c}: that commit is not in {args.repo}, so it keeps the word it has" for c in sorted(gone)]
+        for line in did:
+            print("change  " + line)
+        for line in left:
+            print("leave   " + line)
+        print(f"{len(did)} changes in {len(changed)} documents, {len(left)} left as they are")
+        if stop:
+            print("NOT YET: " + stop)
+        if args.write:
+            if stop:
+                raise SystemExit("Nothing was written")
+            hand_over(out, have, changed)
+        else:
+            print("Only shown. Nothing was written")
     elif args.cmd == "today":
         day = local_day(stamp())
         print(day, dt.date.fromisoformat(day).strftime("%A"))
@@ -859,6 +1098,7 @@ def main(argv=None) -> int:
         by_id = lambda name: {d.get("id"): d for d in folder_of(have / name)}
         lines = [row for d in folder_of(have / "activity") for row in d.get("rows", [d])]
         old = sorted((d for d in folder_of(have / "reports") if d["kind"] == args.kind and d["day"] < args.day), key=lambda d: d["day"])
+        record["github"] = with_archive(record["github"], load(str(Path(args.record) / "archive.json")))
         doc = report(args.kind, args.day, record, folder_of(have / "waiting"), by_id("answers"), by_id("holds"), lines, old[-1] if old else None)
         write(out, doc["id"] + ".json", doc)
         print(doc["id"], doc["lead"])

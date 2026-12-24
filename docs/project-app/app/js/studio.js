@@ -429,7 +429,7 @@
   // ------------------------------------------------------------------ a build request in the side panel
   /** Where the pull request of a build ended when GitHub was last read. */
   const headOf = (b) => {
-    const prs = (PF.store.record.github && PF.store.record.github.prs) || [];
+    const prs = (PF.github() || { prs: [] }).prs;
     const pr = b && b.pr && prs.find((p) => p.url === b.pr);
     return pr ? pr.sha : null;
   };
@@ -494,7 +494,7 @@
     draw() {
       const s = ST(),
         product = PF.store.record.product,
-        gh = PF.store.record.github,
+        gh = PF.github(),
         v = PF.view();
       const tag = (st) => h("span.state-tag", { data: { state: st } }, STATE_WORD[st]);
       const previews = pics().filter((p) => p.state === "preview");

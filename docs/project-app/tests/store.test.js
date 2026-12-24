@@ -205,6 +205,18 @@ test("the store refuses to write anything but Anthony's own collections", async 
   assert.ok(db.writes.every((p) => /^(reminders|notes|activity)\//.test(p)), db.writes.join());
 });
 
+test("the archive is read beside the GitHub record, and its absence is not a zero", async () => {
+  const gh = { prs: [{ n: 1, state: "open" }], runs: [], through: "2026-12-23", archive: { prs: 1 } };
+  const db = database({ "record/github": gh });
+  const w = await openWindow(db);
+  assert.equal(w.github(), null);
+  assert.equal(w.view().c.prsOpen.value, null);
+  db.docs["record/archive"] = { prs: [{ n: 1, state: "archived" }], runs: [] };
+  const again = await openWindow(db);
+  assert.equal(again.github().prs.length, 2);
+  assert.equal(again.view().c.prsOpen.value, 1);
+});
+
 test("a moment late in the day is dated in Las Vegas, not a day ahead", () => {
   const w = { document: { addEventListener() {}, documentElement: {} }, addEventListener() {}, console, Intl, Date, setTimeout };
   w.window = w;

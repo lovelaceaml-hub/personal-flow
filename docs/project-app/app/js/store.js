@@ -16,7 +16,7 @@
   const PF = window.PF,
     R = window.PFRules;
 
-  const RECORD = ["register", "github", "product", "jobs", "studio", "previews", "plan", "measures", "meta"];
+  const RECORD = ["register", "github", "archive", "product", "jobs", "studio", "previews", "plan", "measures", "meta"];
   const LISTS = ["waiting", "builds", "reports", "activity"];
   const MINE = ["answers", "notes", "reminders", "views", "settings", "quiet", "holds", "changes", "versions", "drafts", "usage"];
   PF.MINE = MINE;
@@ -280,6 +280,8 @@
   // ------------------------------------------------------------------ what the rules read
   const list = (name) => (lists[name] ? [...lists[name].values()] : null);
   const asObj = (map) => Object.fromEntries(map);
+  /** The GitHub record, with the archive's beside it when there is one. */
+  PF.github = () => R.withArchive(record.github, record.archive);
   /** The data the rules count from. A source that did not load is null, so its counts read "Not counted". */
   PF.data = function () {
     const reg = record.register,
@@ -292,7 +294,7 @@
       builds: lists.builds ? asObj(lists.builds) : null,
       reminders: heardMine.has("reminders") ? [...mine.reminders.values()] : null,
       holds: heardMine.has("holds") ? asObj(mine.holds) : null,
-      github: record.github || null,
+      github: PF.github(),
       dates: product ? product.dates : null,
       through: {
         register: reg && reg.through,
