@@ -140,6 +140,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.sendCommand(.escPressed(at: self.now()))
             self.voice.cancel()
         }
+        hotkeys.onOtherInput = { [weak self] isPointer in
+            guard let self, !(isPointer && self.pill.contains(NSEvent.mouseLocation)) else { return }
+            self.voice.distracted()
+        }
         pill.onApprove = { [weak self] in self?.voice.approve() }
         voice.onChange = { [weak self] in self?.refreshStatusIcon() }
         pill.onRewrite = { [weak self] style in
@@ -365,6 +369,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sendCommand(.escPressed(at: timestamp))
             voice.cancel()
         case .pasteLast:
+            // It would take the pill away while the microphone is on or a question waits.
+            if voice.isBusy { return }
             send(.pasteLastRequested(at: timestamp))
             sendCommand(.pasteLastFired(at: timestamp))
         case .commandDown:
@@ -385,6 +391,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             commandBusy: commandMachine.isBusy
         ) ?? (machine.isBusy ? FlowGate.commandBusyMessage : nil)
         if let refusal { return pill.showNotice(refusal) }
+        // Its question would come over the pill.
+        editWatcher.cancel()
         voice.start(at: timestamp)
     }
 
@@ -1331,7 +1339,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        _ = add("Paste Last Dictation", #selector(pasteLastMenu), enabled: machine.lastDictation != nil && !machine.isBusy)
+        _ = add("Paste Last Dictation", #selector(pasteLastMenu), enabled: machine.lastDictation != nil && !machine.isBusy && !voice.isBusy)
         _ = add("Undo Last Quick Text", #selector(undoQuickTextMenu), enabled: quickText.canUndo)
         menu.addItem(.separator())
 
@@ -1534,10 +1542,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func retryMenu() {
+        guard !voice.isBusy else { return }
         send(.retryRequested(at: now()))
     }
 
     @objc private func pasteLastMenu() {
+        guard !voice.isBusy else { return }
         send(.pasteLastRequested(at: now()))
     }
 

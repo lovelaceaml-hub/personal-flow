@@ -312,6 +312,17 @@ struct TriggerRulesTests {
         }
     }
 
+    @Test("one trigger does one thing")
+    func oneTriggerOneThing() {
+        let bindings = HotkeyBindings(dictate: .mouseButton(3), clickToDictate: .middleButton, controlMac: chord(79),
+                                      commandAndPaste: .mouseButton(5))
+        #expect(bindings.purpose(ofButton: 2) == .dictate && bindings.purpose(ofButton: 3) == .dictate)
+        #expect(bindings.purpose(ofButton: 4) == nil)
+        for taken in [ClickTrigger.middleButton, .mouse(3), .mouse(5)] { #expect(bindings.isUsed(taken, besides: .control)) }
+        #expect(!bindings.isUsed(chord(79), besides: .control) && bindings.isUsed(chord(79), besides: .dictate))
+        #expect(!bindings.isUsed(.mouse(4), besides: .control))
+    }
+
     @Test("a mouse button chosen as the dictation key in an older version clicks as well")
     func olderMouseKey() {
         #expect(HotkeyBindings(dictate: .mouseButton(3), clickToDictate: .middleButton).clickButtons == [2, 3])

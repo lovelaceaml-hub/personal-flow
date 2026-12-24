@@ -3,8 +3,8 @@ import Foundation
 /// Everything that can be done to the Mac by voice. Nothing outside this list exists: no shell, no scripts.
 public enum VoiceCommand: Equatable, Sendable {
     public enum Scroll: Sendable { case up, down, top, bottom }
-    public enum Window: Sendable { case minimize, fullScreen, leftHalf, rightHalf, fill }
-    public enum Sound: Sendable { case louder, quieter, mute, playPause, next, previous }
+    public enum Window: Sendable { case minimize, fullScreen, leaveFullScreen, leftHalf, rightHalf, fill }
+    public enum Sound: Sendable { case louder, quieter, mute, unmute, playPause, next, previous }
 
     case open(app: String)
     case click(name: String)
@@ -31,7 +31,7 @@ public enum VoiceCommandRules {
         "new tab": .newTab, "open new tab": .newTab, "open a new tab": .newTab,
         "next tab": .nextTab, "previous tab": .previousTab, "close tab": .closeTab, "close this tab": .closeTab, "close the tab": .closeTab,
         "minimize": .window(.minimize), "minimize window": .window(.minimize), "minimize the window": .window(.minimize),
-        "full screen": .window(.fullScreen), "enter full screen": .window(.fullScreen), "exit full screen": .window(.fullScreen),
+        "full screen": .window(.fullScreen), "enter full screen": .window(.fullScreen), "exit full screen": .window(.leaveFullScreen), "leave full screen": .window(.leaveFullScreen),
         "left half": .window(.leftHalf), "window left": .window(.leftHalf), "move window left": .window(.leftHalf),
         "right half": .window(.rightHalf), "window right": .window(.rightHalf), "move window right": .window(.rightHalf),
         "fill the screen": .window(.fill), "maximize": .window(.fill), "maximize window": .window(.fill),
@@ -39,7 +39,7 @@ public enum VoiceCommandRules {
         "quit": .quit, "quit app": .quit, "quit this app": .quit,
         "louder": .sound(.louder), "volume up": .sound(.louder), "turn it up": .sound(.louder),
         "quieter": .sound(.quieter), "volume down": .sound(.quieter), "turn it down": .sound(.quieter),
-        "mute": .sound(.mute), "unmute": .sound(.mute),
+        "mute": .sound(.mute), "unmute": .sound(.unmute),
         "play": .sound(.playPause), "pause": .sound(.playPause), "play music": .sound(.playPause), "pause music": .sound(.playPause),
         "next song": .sound(.next), "next track": .sound(.next), "previous song": .sound(.previous), "previous track": .sound(.previous),
         "select all": .selectAll, "select everything": .selectAll,
@@ -65,6 +65,15 @@ public enum VoiceCommandRules {
         for (index, code) in KeyChord.functionKeys.enumerated() { keys["f\(index + 1)"] = code }
         return keys
     }()
+
+    /// The letter or number this app expects on a key. Nil for keys that are the same on every keyboard.
+    public static func letter(onKey code: UInt16) -> String? {
+        switch code {
+        case 30: "]"
+        case 33: "["
+        default: keys.first { $0.value == code && $0.key.count == 1 }?.key
+        }
+    }
 
     private static let modifiers: [String: KeyChord.Modifiers] = [
         "command": .command, "cmd": .command, "control": .control, "ctrl": .control,
@@ -128,9 +137,17 @@ public enum VoiceCommandRisk: Equatable, Sendable {
 
 public enum VoiceCommandPolicy {
     /// Buttons that only look around. Every other name asks first, so an unknown one can never send, delete or buy.
+    /// "Reply" is not here: in a comment box it is the button that posts.
     private static let harmless: Set<String> = [
-        "back", "forward", "close menu", "search", "find", "reply", "home", "inbox", "today",
-        "show more", "show less", "more", "zoom in", "zoom out", "sidebar", "show sidebar", "hide sidebar", "reload", "refresh"
+        "search", "find", "home", "inbox", "today", "show more", "show less", "more", "zoom in", "zoom out",
+        "sidebar", "show sidebar", "hide sidebar"
+    ]
+
+    /// Letters and a paste can start something there without Return.
+    private static let terminals: Set<String> = [
+        "com.apple.terminal", "com.googlecode.iterm2", "dev.warp.warp-stable", "com.mitchellh.ghostty", "net.kovidgoyal.kitty",
+        "org.alacritty", "io.alacritty", "com.github.wez.wezterm", "co.zeit.hyper", "com.microsoft.vscode",
+        "com.todesktop.230313mzl4w4u92", "dev.zed.zed"
     ]
 
     private static let harmlessKeys: Set<KeyChord> = {
@@ -140,12 +157,13 @@ public enum VoiceCommandPolicy {
         return Set(alone.map { KeyChord(keyCode: $0) } + withCommand.map { KeyChord(keyCode: $0, modifiers: .command) })
     }()
 
-    public static func risk(of command: VoiceCommand) -> VoiceCommandRisk {
+    public static func risk(of command: VoiceCommand, inFront bundleID: String? = nil) -> VoiceCommandRisk {
         switch command {
-        case .open, .scroll, .back, .forward, .newTab, .nextTab, .previousTab, .window, .sound, .selectAll, .copy, .paste,
-             .undo, .redo, .type:
+        case .open, .scroll, .back, .forward, .newTab, .nextTab, .previousTab, .window, .sound, .selectAll, .copy, .undo:
             .runsAtOnce
-        case .closeTab, .closeWindow, .quit: .asks
+        case .paste, .type: terminals.contains(bundleID?.lowercased() ?? "") ? .asks : .runsAtOnce
+        // Redo can repeat a deletion that was just taken back.
+        case .closeTab, .closeWindow, .quit, .redo: .asks
         case .press(let chord): harmlessKeys.contains(chord) ? .runsAtOnce : .asks
         case .click(let name): harmless.contains(comparable(name)) ? .runsAtOnce : .asks
         }
@@ -158,11 +176,10 @@ public enum VoiceCommandPolicy {
             .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
-    /// Where nothing is done by voice, whatever was said: password managers, and windows that give permissions.
-    private static let closedApps: Set<String> = [
-        "com.apple.systempreferences", "com.apple.keychainaccess", "com.apple.passwords", "com.apple.securityagent",
-        "com.apple.coreservices.uiagent", "com.apple.usernotificationcenter", "com.apple.localauthentication.uiagent",
-        "com.1password.1password", "com.bitwarden.desktop", "com.lastpass.lastpass"
+    /// Windows that give permissions.
+    private static let permissionApps: Set<String> = [
+        "com.apple.systempreferences", "com.apple.securityagent", "com.apple.coreservices.uiagent",
+        "com.apple.usernotificationcenter", "com.apple.localauthentication.uiagent"
     ]
 
     /// Nil when the command may act there. `bundleID` is the app in front, and nil when nobody knows.
@@ -174,6 +191,19 @@ public enum VoiceCommandPolicy {
         }
         if secureInput { return "Not while a password is being typed." }
         guard let bundleID else { return "No app is in front." }
-        return closedApps.contains(bundleID.lowercased()) ? "Not in this window. It holds passwords or permissions." : nil
+        return permissionApps.contains(bundleID.lowercased()) || PasswordApps.contains(bundleID) ? "Not in this window. It holds passwords or permissions." : nil
+    }
+}
+
+/// Password managers. Nothing in them is read, clicked or typed.
+public enum PasswordApps {
+    private static let makers = [
+        "com.1password.", "com.agilebits.", "com.apple.keychainaccess", "com.apple.passwords", "com.bitwarden.", "com.lastpass.",
+        "com.dashlane.", "org.keepassxc.", "in.sinew.enpass", "me.proton.pass", "com.markmcguill.strongbox", "com.nordsec.nordpass"
+    ]
+
+    public static func contains(_ bundleID: String?) -> Bool {
+        guard let bundleID = bundleID?.lowercased() else { return false }
+        return makers.contains { bundleID.hasPrefix($0) }
     }
 }

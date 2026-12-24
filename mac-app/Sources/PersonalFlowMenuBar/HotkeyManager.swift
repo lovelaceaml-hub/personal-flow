@@ -25,6 +25,8 @@ final class HotkeyManager {
     var onAction: ((Action, Timestamp) -> Void)?
     var onTypingBoundary: ((Bool) -> Void)?
     var onPointerDown: (() -> Void)?
+    /// A key or a click that is not one of the triggers. Return is left out, because it may be an answer.
+    var onOtherInput: ((_ isPointer: Bool) -> Void)?
     /// Set while Settings tests the triggers. The presses go there and start nothing.
     var onTest: ((String) -> Void)? {
         didSet {
@@ -186,6 +188,7 @@ final class HotkeyManager {
         let mask = (1 << CGEventType.flagsChanged.rawValue)
             | (1 << CGEventType.keyDown.rawValue)
             | (1 << CGEventType.leftMouseDown.rawValue)
+            | (1 << CGEventType.rightMouseDown.rawValue)
             | (1 << CGEventType.otherMouseDown.rawValue)
             | (1 << CGEventType.otherMouseUp.rawValue)
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -282,9 +285,12 @@ final class HotkeyManager {
 
         let now = HotkeyTap.eventTime(event)
 
-        if type == .leftMouseDown || type == .otherMouseDown {
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             lastTypingTime = nil
             onPointerDown?()
+            let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+            if type != .otherMouseDown || bindings.purpose(ofButton: button) == nil { onOtherInput?(true) }
+            if type != .otherMouseDown { return }
         }
 
         if type == .otherMouseDown || type == .otherMouseUp {
@@ -317,6 +323,7 @@ final class HotkeyManager {
             onAction?(.cancel, now)
 
         case .keyDown:
+            if keyCode != 36 { onOtherInput?(false) }
             let modifiers = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn])
             let boundaryCodes: Set<UInt16> = [49, 43, 47, 41, 44, 18]
             let boundary = boundaryCodes.contains(keyCode) && (keyCode != 18 || event.flags.contains(.maskShift))

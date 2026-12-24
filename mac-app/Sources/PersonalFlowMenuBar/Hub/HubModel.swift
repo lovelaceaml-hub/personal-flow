@@ -322,9 +322,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// Why this trigger cannot be used, or nil once it is saved.
     func setClickTrigger(_ trigger: ClickTrigger?, for purpose: ClickPurpose = .dictate) -> String? {
         if let trigger {
-            if ClickPurpose.allCases.contains(where: { $0 != purpose && bindings.trigger(for: $0) == trigger }) {
-                return "\(trigger.displayName) already does the other one."
-            }
+            if bindings.isUsed(trigger, besides: purpose) { return "\(trigger.displayName) already does something else here." }
             var used: Set<KeyChord> = []
             if let key = transformShortcut.keyCode {
                 used.insert(KeyChord(keyCode: UInt16(key), modifiers: [.control, .option, .shift]))

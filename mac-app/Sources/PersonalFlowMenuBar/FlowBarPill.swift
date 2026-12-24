@@ -437,6 +437,17 @@ final class FlowBarPill {
         presentPanel()
     }
 
+    /// The question is what the person sees now, not something that came over it.
+    func isShowing(question: String) -> Bool {
+        if case .control(_, let shown?) = model.mode { shown == question } else { false }
+    }
+
+    var isShowingControl: Bool {
+        if case .control = model.mode { true } else { false }
+    }
+
+    func contains(_ point: NSPoint) -> Bool { panel.map { $0.isVisible && $0.frame.contains(point) } ?? false }
+
     func showControl(appLabel: String, question: String? = nil) {
         hideWork?.cancel()
         model.mode = .control(appLabel: appLabel, question: question)

@@ -11,6 +11,7 @@ struct VoiceCommandRulesTests {
         ("Open Notes.", .open(app: "Notes")), ("Switch to Example Editor", .open(app: "Example Editor")),
         ("Click Reply.", .click(name: "Reply")), ("click on Show Details", .click(name: "Show Details")),
         ("Volume up", .sound(.louder)), ("Copy that.", .copy), ("Close this window", .closeWindow),
+        ("Exit full screen", .window(.leaveFullScreen)), ("Unmute", .sound(.unmute)),
         ("Press Return", .press(KeyChord(keyCode: 36))),
         ("Press Command S.", .press(KeyChord(keyCode: 1, modifiers: .command))),
         ("press Command+Shift+Left Arrow", .press(KeyChord(keyCode: 123, modifiers: [.command, .shift])))
@@ -39,10 +40,10 @@ struct VoiceCommandRulesTests {
 struct VoiceCommandPolicyTests {
     @Test("anything that sends, deletes, buys, closes or is unknown asks first")
     func asks() {
-        for name in ["Send", "Next", "Cancel", "Delete", "Buy Now", "Post", "Pay", "Submit", "OK", "Allow", "Reply All", "Next and send", "Frobnicate"] {
+        for name in ["Send", "Reply", "Next", "Cancel", "Delete", "Buy Now", "Post", "Pay", "Submit", "OK", "Allow", "Reply All", "Next and send", "Frobnicate"] {
             #expect(VoiceCommandPolicy.risk(of: .click(name: name)) == .asks, "\(name)")
         }
-        for command in [VoiceCommand.closeTab, .closeWindow, .quit, .press(KeyChord(keyCode: 36)), .press(KeyChord(keyCode: 51)),
+        for command in [VoiceCommand.closeTab, .closeWindow, .quit, .redo, .press(KeyChord(keyCode: 36)), .press(KeyChord(keyCode: 51)),
                         .press(KeyChord(keyCode: 49)), .press(KeyChord(keyCode: 12, modifiers: .command)),
                         .press(KeyChord(keyCode: 36, modifiers: .command)), .press(KeyChord(keyCode: 6, modifiers: [.command, .shift]))] {
             #expect(VoiceCommandPolicy.risk(of: command) == .asks, "\(command)")
@@ -51,15 +52,40 @@ struct VoiceCommandPolicyTests {
 
     @Test("looking around does not ask")
     func atOnce() {
-        for command in [VoiceCommand.scroll(.down), .open(app: "Notes"), .click(name: "reply"), .click(name: "Back"), .copy, .undo,
+        for command in [VoiceCommand.scroll(.down), .open(app: "Notes"), .click(name: "search"), .click(name: "Show More"), .paste, .type("word"), .copy, .undo,
                         .press(KeyChord(keyCode: 8, modifiers: .command)), .press(KeyChord(keyCode: 125))] {
             #expect(VoiceCommandPolicy.risk(of: command) == .runsAtOnce, "\(command)")
         }
     }
 
+    @Test("in a terminal, typing and pasting ask first")
+    func terminals() {
+        for command in [VoiceCommand.paste, .type("y")] {
+            #expect(VoiceCommandPolicy.risk(of: command, inFront: "com.apple.Terminal") == .asks)
+            #expect(VoiceCommandPolicy.risk(of: command, inFront: "com.example.editor") == .runsAtOnce)
+        }
+    }
+
+    @Test("a command that is also a shortcut is as careful as the shortcut")
+    func sameRisk() {
+        let pairs: [(VoiceCommand, String)] = [(.redo, "Command Shift Z"), (.undo, "Command Z"), (.closeTab, "Command W"),
+                                               (.quit, "Command Q"), (.copy, "Command C"), (.selectAll, "Command A")]
+        for (command, keys) in pairs {
+            let pressed = VoiceCommandRules.command(from: "Press " + keys)
+            #expect(pressed.map { VoiceCommandPolicy.risk(of: $0) } == VoiceCommandPolicy.risk(of: command), "\(keys)")
+        }
+    }
+
+    @Test("letters are known by the key they sit on, and other keys are the same everywhere")
+    func letters() {
+        #expect(VoiceCommandRules.letter(onKey: 0) == "a" && VoiceCommandRules.letter(onKey: 33) == "[")
+        #expect(VoiceCommandRules.letter(onKey: 36) == nil && VoiceCommandRules.letter(onKey: 125) == nil)
+    }
+
     @Test("nothing acts on passwords, permissions or an unknown window")
     func closedPlaces() {
-        for app in ["com.apple.systempreferences", "com.apple.Passwords", "com.apple.SecurityAgent", "com.1password.1password"] {
+        for app in ["com.apple.systempreferences", "com.apple.Passwords", "com.apple.SecurityAgent", "com.1password.1password",
+                    "com.agilebits.onepassword7", "org.keepassxc.keepassxc"] {
             #expect(VoiceCommandPolicy.refusal(of: .click(name: "Back"), inFront: app, secureInput: false) != nil, "\(app)")
         }
         #expect(VoiceCommandPolicy.refusal(of: .type("word"), inFront: "com.example.editor", secureInput: true) != nil)
@@ -92,9 +118,34 @@ struct ControlStateMachineTests {
         #expect(machine.handle(.level(0.02, at: 3.8)).isEmpty)
         #expect(machine.handle(.level(0.02, at: 4.1)) == [.transcribe(requestID: id)])
         #expect(machine.handle(.level(0.02, at: 4.2)).isEmpty)
-        #expect(machine.handle(.heard(requestID: id, "Scroll down")) == [.drop(requestID: id), .hidePill, .run(.scroll(.down))])
-        #expect(machine.handle(.heard(requestID: id, "Scroll down")).isEmpty)
-        #expect(!machine.isBusy)
+        #expect(machine.handle(.heard(requestID: id, "Scroll down", bundleID: "com.example.editor")) == [.drop(requestID: id), .hidePill, .run(requestID: id, .scroll(.down))])
+        #expect(machine.handle(.heard(requestID: id, "Scroll down", bundleID: "com.example.editor")).isEmpty)
+        #expect(machine.isBusy, "nothing else starts while it is carried out")
+        _ = machine.handle(.finished(requestID: UUID()))
+        #expect(machine.isBusy)
+        #expect(machine.handle(.finished(requestID: id)).isEmpty && !machine.isBusy)
+    }
+
+    @Test("Esc still stops a command that is being carried out, and a refusal is told")
+    func whileRunning() {
+        for ending in [ControlEvent.cancel, .failed(requestID: id, message: "Not there.")] {
+            var machine = listening()
+            _ = machine.handle(.stop(at: 1))
+            _ = machine.handle(.heard(requestID: id, "Click Search", bundleID: "com.example.editor"))
+            #expect(machine.handle(ending).first == .drop(requestID: id))
+            #expect(!machine.isBusy)
+        }
+    }
+
+    @Test("typing, clicking elsewhere or another app takes the question away")
+    func distracted() {
+        var machine = listening()
+        #expect(machine.handle(.distracted).isEmpty, "listening goes on")
+        _ = machine.handle(.stop(at: 1))
+        _ = machine.handle(.heard(requestID: id, "Quit", bundleID: "com.example.editor"))
+        _ = machine.handle(.questionShown(requestID: id, at: 2))
+        #expect(machine.handle(.distracted) == [.drop(requestID: id), .hidePill])
+        #expect(machine.handle(.approve(requestID: id, at: 5)).isEmpty)
     }
 
     @Test("silence, a click and the limit all turn the microphone off")
@@ -112,14 +163,14 @@ struct ControlStateMachineTests {
     func asksFirst() {
         var machine = listening()
         _ = machine.handle(.stop(at: 1))
-        #expect(machine.handle(.heard(requestID: id, "Click Send"))
+        #expect(machine.handle(.heard(requestID: id, "Click Send", bundleID: "com.example.editor"))
             == [.drop(requestID: id), .ask(requestID: id, .click(name: "Send"))])
-        #expect(machine.handle(.heard(requestID: id, "yes")).isEmpty, "speech is no yes")
+        #expect(machine.handle(.heard(requestID: id, "yes", bundleID: "com.example.editor")).isEmpty, "speech is no yes")
         #expect(machine.handle(.approve(requestID: id, at: 9)).isEmpty, "the question is not on the screen yet")
         _ = machine.handle(.questionShown(requestID: id, at: 10))
         #expect(machine.handle(.approve(requestID: id, at: 10.3)).isEmpty, "too soon to have read it")
         #expect(machine.handle(.approve(requestID: UUID(), at: 12)).isEmpty)
-        #expect(machine.handle(.approve(requestID: id, at: 12)) == [.hidePill, .run(.click(name: "Send"))])
+        #expect(machine.handle(.approve(requestID: id, at: 12)) == [.hidePill, .run(requestID: id, .click(name: "Send"))])
         #expect(machine.handle(.approve(requestID: id, at: 13)).isEmpty)
     }
 
@@ -152,7 +203,7 @@ struct ControlStateMachineTests {
         #expect(machine.press(at: 2) == .endsListening)
         _ = machine.handle(.stop(at: 2))
         machine.released()
-        _ = machine.handle(.heard(requestID: id, "Quit"))
+        _ = machine.handle(.heard(requestID: id, "Quit", bundleID: "com.example.editor"))
         #expect(machine.press(at: 4) == .dismisses, "a click of the trigger is no yes")
         _ = machine.handle(.cancel)
         #expect(machine.press(at: 4.2) == .ignored, "nor the start of a dictation")
@@ -166,9 +217,9 @@ struct ControlStateMachineTests {
         for steps in 0...2 {
             var machine = listening()
             if steps > 0 { _ = machine.handle(.stop(at: 1)) }
-            if steps > 1 { _ = machine.handle(.heard(requestID: id, "Quit")) }
+            if steps > 1 { _ = machine.handle(.heard(requestID: id, "Quit", bundleID: "com.example.editor")) }
             #expect(machine.handle(.cancel) == [.drop(requestID: id), .hidePill])
-            #expect(machine.handle(.heard(requestID: id, "Scroll down")).isEmpty)
+            #expect(machine.handle(.heard(requestID: id, "Scroll down", bundleID: "com.example.editor")).isEmpty)
             #expect(machine.handle(.approve(requestID: id, at: 20)).isEmpty)
         }
     }
@@ -177,7 +228,7 @@ struct ControlStateMachineTests {
     func notUnderstood() {
         var machine = listening()
         _ = machine.handle(.stop(at: 1))
-        #expect(machine.handle(.heard(requestID: id, "Make me a sandwich"))
+        #expect(machine.handle(.heard(requestID: id, "Make me a sandwich", bundleID: "com.example.editor"))
             == [.drop(requestID: id), .tell("No command: “Make me a sandwich”")])
         #expect(!machine.isBusy)
     }

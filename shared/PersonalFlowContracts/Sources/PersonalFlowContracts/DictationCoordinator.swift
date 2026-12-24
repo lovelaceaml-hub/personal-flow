@@ -1023,9 +1023,11 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// The words of a spoken command for the Mac. They are returned and kept nowhere: no history row, no cleanup.
-    public func transcribeSpokenCommand(audioURL: URL, streamer: (any RealtimeTranscriptionStreamer)?) async throws -> String {
+    public func transcribeSpokenCommand(
+        audioURL: URL, durationMS: Int, streamer: (any RealtimeTranscriptionStreamer)?
+    ) async throws -> String {
         defer { streamer?.cancel() }
-        return try await transcribe(streamer: streamer, audioURL: audioURL, durationMS: 0, config: vault.loadConfig()).text
+        return try await transcribe(streamer: streamer, audioURL: audioURL, durationMS: durationMS, config: vault.loadConfig()).text
     }
 
     private func transcribeSavedAudio(

@@ -11,6 +11,8 @@ public enum ControlState: Equatable, Sendable {
     case understanding(requestID: UUID)
     /// Waits for a click or Return. Speech cannot answer.
     case asking(requestID: UUID, VoiceCommand)
+    /// Being carried out. Looking for a button takes a moment, and Esc still stops it.
+    case running(requestID: UUID)
 }
 
 public enum ControlEffect: Equatable, Sendable {
@@ -20,7 +22,7 @@ public enum ControlEffect: Equatable, Sendable {
     /// Stops the microphone and the request, and deletes the sound file.
     case drop(requestID: UUID)
     case ask(requestID: UUID, VoiceCommand)
-    case run(VoiceCommand)
+    case run(requestID: UUID, VoiceCommand)
     case tell(String)
     case hidePill
 }
@@ -31,11 +33,15 @@ public enum ControlEvent: Sendable {
     case level(Float, at: Timestamp)
     case stop(at: Timestamp)
     case limitReached(requestID: UUID)
-    case heard(requestID: UUID, String)
+    /// `bundleID` is the app the command is for.
+    case heard(requestID: UUID, String, bundleID: String?)
     case failed(requestID: UUID, message: String)
     /// The question can be read now.
     case questionShown(requestID: UUID, at: Timestamp)
     case approve(requestID: UUID, at: Timestamp)
+    /// Typing, a click elsewhere or another app in front. Whoever goes on working did not say yes.
+    case distracted
+    case finished(requestID: UUID)
     case cancel
 }
 
@@ -80,7 +86,7 @@ public struct ControlStateMachine: Sendable {
     public var requestID: UUID? {
         switch state {
         case .idle: nil
-        case .listening(let id), .understanding(let id), .asking(let id, _): id
+        case .listening(let id), .understanding(let id), .asking(let id, _), .running(let id): id
         }
     }
 
@@ -146,17 +152,17 @@ public struct ControlStateMachine: Sendable {
             guard state == .listening(requestID: id) else { return [] }
             return finish(id)
 
-        case .heard(let id, let words):
+        case .heard(let id, let words, let bundleID):
             guard state == .understanding(requestID: id) else { return [] }
             guard let command = VoiceCommandRules.command(from: words) else {
                 state = .idle
                 let heard = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 return [.drop(requestID: id), .tell(heard.isEmpty ? "Heard nothing." : "No command: “\(heard.prefix(60))”")]
             }
-            switch VoiceCommandPolicy.risk(of: command) {
+            switch VoiceCommandPolicy.risk(of: command, inFront: bundleID) {
             case .runsAtOnce:
-                state = .idle
-                return [.drop(requestID: id), .hidePill, .run(command)]
+                state = .running(requestID: id)
+                return [.drop(requestID: id), .hidePill, .run(requestID: id, command)]
             case .asks:
                 state = .asking(requestID: id, command)
                 return [.drop(requestID: id), .ask(requestID: id, command)]
@@ -173,8 +179,17 @@ public struct ControlStateMachine: Sendable {
 
         case .approve(let id, let now):
             guard case .asking(id, let command) = state, let shownAt, now - shownAt >= timing.readingTime else { return [] }
+            state = .running(requestID: id)
+            return [.hidePill, .run(requestID: id, command)]
+
+        case .distracted:
+            guard case .asking(let id, _) = state else { return [] }
             state = .idle
-            return [.hidePill, .run(command)]
+            return [.drop(requestID: id), .hidePill]
+
+        case .finished(let id):
+            if state == .running(requestID: id) { state = .idle }
+            return []
 
         case .cancel:
             guard let id = requestID else { return [] }

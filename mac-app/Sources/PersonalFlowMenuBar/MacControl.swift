@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import CoreAudio
 import PersonalFlowCore
 
 /// Carries out the commands of `VoiceCommand`, and nothing else. It never types into, reads or clicks in a password
@@ -22,29 +23,45 @@ final class MacControl {
         }
     }
 
-    /// Looks whether the command could run, before the question is shown.
-    func check(_ command: VoiceCommand, in place: Place?) async throws {
-        try refuse(command, in: place)
-        if case .click(let name) = command, let place { _ = try await target(name, in: place) }
+    /// The window and the button a question was about. The yes is for these and no others.
+    struct Checked: @unchecked Sendable {
+        let window: AXUIElement?
+        let target: ControlTree.Target?
     }
 
-    func run(_ command: VoiceCommand, in place: Place?) async throws {
+    /// Looks whether the command could run, before the question is shown.
+    func check(_ command: VoiceCommand, in place: Place?) async throws -> Checked {
+        try refuse(command, in: place)
+        guard let place else { return Checked(window: nil, target: nil) }
+        let window = Self.window(of: place)
+        guard case .click(let name) = command else { return Checked(window: window, target: nil) }
+        return Checked(window: window, target: try await target(name, in: place))
+    }
+
+    func run(_ command: VoiceCommand, in place: Place?, checked: Checked?) async throws {
         guard place == Self.place() else { throw Failure(message: "Another app came to the front. Nothing was done.") }
+        if let checked, let place, !Self.same(checked.window, Self.window(of: place)) {
+            throw Failure(message: "Another window came to the front. Nothing was done.")
+        }
         try refuse(command, in: place)
         switch command {
         case .open(let app): try await open(app)
         case .click(let name):
             guard let place else { return }
-            let target = try await target(name, in: place)
-            // Looking took a moment, so what is in front is asked again.
-            guard place == Self.place(), !IsSecureEventInputEnabled() else {
-                throw Failure(message: "Another app came to the front. Nothing was done.")
+            let target = if let known = checked?.target { known } else { try await target(name, in: place) }
+            // Looking took a moment, and Esc or another app may have come in between.
+            try Task.checkCancellation()
+            guard place == Self.place(), !IsSecureEventInputEnabled(), ControlTree.isStill(target, called: name) else {
+                throw Failure(message: "The window changed. Nothing was done.")
             }
-            guard AXUIElementPerformAction(target.element, kAXPressAction as CFString) == .success else {
-                throw Failure(message: "\(place.name) did not accept the click.")
+            switch AXUIElementPerformAction(target.element, kAXPressAction as CFString) {
+            case .success: break
+            // A button that opens a menu or a window often answers too late.
+            case .cannotComplete: throw Failure(message: "\(place.name) did not answer. It may have been clicked, so look before you repeat it.")
+            default: throw Failure(message: "\(place.name) did not accept the click.")
             }
-        case .scroll(.up): scroll(12)
-        case .scroll(.down): scroll(-12)
+        case .scroll(.up): try press(kVK_PageUp)
+        case .scroll(.down): try press(kVK_PageDown)
         case .scroll(.top): try press(kVK_Home)
         case .scroll(.bottom): try press(kVK_End)
         case .back: try press(kVK_ANSI_LeftBracket, .command)
@@ -76,12 +93,19 @@ final class MacControl {
             throw Failure(message: refusal)
         }
         switch command {
-        case .type, .paste, .press, .selectAll, .copy, .undo, .redo:
-            if let field = AXFocus.current(), ControlTree.isPassword(field) {
-                throw Failure(message: "Not in a password field.")
+        case .type, .paste, .press, .selectAll, .copy, .undo, .redo, .scroll, .back, .forward, .newTab, .nextTab, .previousTab,
+             .closeTab:
+            // A panel of another app can have the keyboard while this one is in front. The app is asked for and not the
+            // field, because a field in a web page can belong to a process of its own.
+            var owner: pid_t = 0
+            if let holder = AXFocus.element(AXFocus.attribute(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute)),
+               AXUIElementGetPid(holder, &owner) == .success, owner != place?.pid {
+                throw Failure(message: "The keyboard is in another app. Nothing was done.")
             }
+            let field = AXFocus.current()
+            if let field, ControlTree.isPassword(field) { throw Failure(message: "Not in a password field.") }
             // Elsewhere the letters would be shortcuts of the app, and some of those delete.
-            if case .type = command, !Self.isTextField(AXFocus.current()) {
+            if case .type = command, !Self.isTextField(field) {
                 throw Failure(message: "Click into a text field first.")
             }
         default: break
@@ -136,16 +160,24 @@ final class MacControl {
         case .one(let target): return target
         case .none: throw Failure(message: "“\(name.prefix(40))” is not in this window.")
         case .several(let count): throw Failure(message: "“\(name.prefix(40))” is there \(count) times. Click it yourself.")
+        case .unreadable: throw Failure(message: "\(place.name) did not answer in time. Nothing was clicked.")
         case .tooLarge: throw Failure(message: "This window has too much in it to look through. Nothing was clicked.")
         }
     }
 
     // MARK: - Windows
 
+    private static func window(of place: Place) -> AXUIElement? {
+        AXFocus.element(AXFocus.attribute(AXUIElementCreateApplication(place.pid), kAXFocusedWindowAttribute))
+    }
+
+    private static func same(_ one: AXUIElement?, _ other: AXUIElement?) -> Bool {
+        guard let one, let other else { return one == nil && other == nil }
+        return CFEqual(one, other)
+    }
+
     private func focusedWindow(in place: Place?) throws -> AXUIElement {
-        guard let place, let window = AXFocus.element(
-            AXFocus.attribute(AXUIElementCreateApplication(place.pid), kAXFocusedWindowAttribute)
-        ) else { throw Failure(message: "No window is in front.") }
+        guard let place, let window = Self.window(of: place) else { throw Failure(message: "No window is in front.") }
         return window
     }
 
@@ -162,9 +194,9 @@ final class MacControl {
         switch change {
         case .minimize:
             done = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) == .success
-        case .fullScreen:
-            let isFull = AXFocus.attribute(window, "AXFullScreen") as? Bool ?? false
-            done = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, (isFull ? kCFBooleanFalse : kCFBooleanTrue)!) == .success
+        case .fullScreen, .leaveFullScreen:
+            let wanted: CFBoolean = change == .fullScreen ? kCFBooleanTrue : kCFBooleanFalse
+            done = AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, wanted) == .success
         case .leftHalf, .rightHalf, .fill:
             guard let primary = NSScreen.screens.first, let screen = Self.screen(of: window, primary: primary) else {
                 throw Failure(message: "The window did not move.")
@@ -195,6 +227,10 @@ final class MacControl {
     // MARK: - Keys
 
     private func press(_ key: Int, _ modifiers: KeyChord.Modifiers = []) throws {
+        // Letters are looked for where a US keyboard has them. Elsewhere Command A could be Command Q.
+        if let letter = VoiceCommandRules.letter(onKey: UInt16(key)), Self.printed(on: UInt16(key)) != letter {
+            throw Failure(message: "This shortcut is not possible with your keyboard layout.")
+        }
         var flags: CGEventFlags = []
         if modifiers.contains(.command) { flags.insert(.maskCommand) }
         if modifiers.contains(.control) { flags.insert(.maskControl) }
@@ -203,20 +239,33 @@ final class MacControl {
         guard PersonalFlowInputEvent.post(key: CGKeyCode(key), flags: flags) else { throw Failure(message: "The key could not be sent.") }
     }
 
+    /// What the keyboard layout in use prints on a key.
+    private static func printed(on key: UInt16) -> String? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+        var dead: UInt32 = 0, length = 0
+        var characters = [UniChar](repeating: 0, count: 4)
+        let status = data.withUnsafeBytes { bytes -> OSStatus in
+            guard let layout = bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress else { return -1 }
+            return UCKeyTranslate(layout, key, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+                                  OptionBits(kUCKeyTranslateNoDeadKeysMask), &dead, characters.count, &length, &characters)
+        }
+        return status == noErr ? String(utf16CodeUnits: characters, count: length).lowercased() : nil
+    }
+
     private func type(_ text: String) throws {
         guard PersonalFlowInputEvent.type(text) else { throw Failure(message: "The words could not be typed.") }
     }
 
-    private func scroll(_ lines: Int32) {
-        CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
-    }
-
     /// The keys above the numbers, so macOS shows its own volume picture.
     private func sound(_ change: VoiceCommand.Sound) {
+        // The key only switches between the two, so it is left alone when the sound already is as asked.
+        if change == .mute || change == .unmute, let muted = Self.isMuted(), muted == (change == .mute) { return }
         let key: Int = switch change {
         case .louder: 0
         case .quieter: 1
-        case .mute: 7
+        case .mute, .unmute: 7
         case .playPause: 16
         case .next: 17
         case .previous: 18
@@ -229,11 +278,25 @@ final class MacControl {
     }
 }
 
+extension MacControl {
+    fileprivate static func isMuted() -> Bool? {
+        func read<Value>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope,
+                         _ start: Value) -> Value? {
+            var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+            var value = start, size = UInt32(MemoryLayout<Value>.size)
+            return AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value) == noErr ? value : nil
+        }
+        guard let device = read(AudioObjectID(kAudioObjectSystemObject), kAudioHardwarePropertyDefaultOutputDevice,
+                                kAudioObjectPropertyScopeGlobal, AudioObjectID(0)) else { return nil }
+        return read(device, kAudioDevicePropertyMute, kAudioObjectPropertyScopeOutput, UInt32(0)).map { $0 != 0 }
+    }
+}
+
 /// Looks through the window in front, then the menus, for something that can be pressed and has exactly this name.
 /// Names are compared and forgotten. They are not logged, saved or sent.
 enum ControlTree {
     struct Target: @unchecked Sendable { let element: AXUIElement }
-    enum Found: Sendable { case none, one(Target), several(Int), tooLarge }
+    enum Found: Sendable { case none, one(Target), several(Int), tooLarge, unreadable }
 
     private static let roles: Set<String> = [
         kAXButtonRole, "AXLink", kAXMenuItemRole, kAXMenuBarItemRole, kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole,
@@ -251,6 +314,8 @@ enum ControlTree {
         AXUIElementSetMessagingTimeout(app, 0.25)
         let deadline = ContinuousClock.now + .seconds(seconds)
         var looked = 0
+        // A part that did not answer could hold a second button of the same name.
+        var missed = false
         for root in [kAXFocusedWindowAttribute, kAXMenuBarAttribute] {
             guard let start = element(app, root) else { continue }
             var queue = [start], next = 0, matches: [AXUIElement] = []
@@ -260,44 +325,60 @@ enum ControlTree {
                 let here = queue[next]
                 next += 1
                 looked += 1
-                if let role = string(here, kAXRoleAttribute), roles.contains(role), isEnabled(here),
-                   names(here).contains(where: { VoiceCommandPolicy.comparable($0) == wanted }) {
+                if let role = value(here, kAXRoleAttribute, missed: &missed) as? String, roles.contains(role), isEnabled(here),
+                   names(here, missed: &missed).contains(where: { VoiceCommandPolicy.comparable($0) == wanted }) {
                     matches.append(here)
                     continue
                 }
-                queue += children(here)
+                queue += children(here, missed: &missed)
             }
+            if missed { return .unreadable }
             if matches.count == 1 { return .one(Target(element: matches[0])) }
             if matches.count > 1 { return .several(matches.count) }
         }
         return .none
     }
 
-    private static func names(_ element: AXUIElement) -> [String] {
-        var names = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { string(element, $0) }.filter { !$0.isEmpty }
+    /// The button a question was about, unless it is gone, switched off or renamed.
+    static func isStill(_ target: Target, called name: String) -> Bool {
+        var missed = false
+        return isEnabled(target.element) && names(target.element, missed: &missed).contains {
+            VoiceCommandPolicy.comparable($0) == VoiceCommandPolicy.comparable(name)
+        }
+    }
+
+    private static func names(_ element: AXUIElement, missed: inout Bool) -> [String] {
+        var names: [String] = []
+        for attribute in [kAXTitleAttribute, kAXDescriptionAttribute] {
+            if let name = value(element, attribute, missed: &missed) as? String, !name.isEmpty { names.append(name) }
+        }
         if names.isEmpty {
             // A link often has its words in a text inside it.
-            names = children(element).prefix(4).compactMap { string($0, kAXValueAttribute) ?? string($0, kAXTitleAttribute) }
+            for child in children(element, missed: &missed).prefix(4) {
+                if let name = string(child, kAXValueAttribute) ?? string(child, kAXTitleAttribute) { names.append(name) }
+            }
         }
         return names
     }
 
-    private static func isEnabled(_ element: AXUIElement) -> Bool { value(element, kAXEnabledAttribute) as? Bool ?? true }
+    private static func isEnabled(_ element: AXUIElement) -> Bool {
+        AXFocus.attribute(element, kAXEnabledAttribute) as? Bool ?? true
+    }
 
-    private static func children(_ element: AXUIElement) -> [AXUIElement] {
+    private static func children(_ element: AXUIElement, missed: inout Bool) -> [AXUIElement] {
         // Lists give only the rows on screen, when they can.
-        (value(element, kAXVisibleChildrenAttribute) ?? value(element, kAXChildrenAttribute)) as? [AXUIElement] ?? []
+        (value(element, kAXVisibleChildrenAttribute, missed: &missed)
+            ?? value(element, kAXChildrenAttribute, missed: &missed)) as? [AXUIElement] ?? []
     }
 
-    private static func element(_ parent: AXUIElement, _ name: String) -> AXUIElement? {
-        guard let found = value(parent, name), CFGetTypeID(found) == AXUIElementGetTypeID() else { return nil }
-        return unsafeDowncast(found as AnyObject, to: AXUIElement.self)
-    }
+    private static func element(_ parent: AXUIElement, _ name: String) -> AXUIElement? { AXFocus.element(AXFocus.attribute(parent, name)) }
 
-    private static func string(_ element: AXUIElement, _ name: String) -> String? { value(element, name) as? String }
+    private static func string(_ element: AXUIElement, _ name: String) -> String? { AXFocus.string(element, name) }
 
-    private static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    private static func value(_ element: AXUIElement, _ name: String, missed: inout Bool) -> CFTypeRef? {
         var result: CFTypeRef?
-        return AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success ? result : nil
+        let answer = AXUIElementCopyAttributeValue(element, name as CFString, &result)
+        if answer == .cannotComplete { missed = true }
+        return answer == .success ? result : nil
     }
 }

@@ -117,6 +117,13 @@ public struct HotkeyBindings: Codable, Sendable, Equatable {
         }
     }
 
+    /// Whether something other than `purpose` uses this trigger, with the mouse keys of older versions.
+    public func isUsed(_ trigger: ClickTrigger, besides purpose: ClickPurpose) -> Bool {
+        if ClickPurpose.allCases.contains(where: { $0 != purpose && self.trigger(for: $0) == trigger }) { return true }
+        guard case .mouse(let button) = trigger else { return false }
+        return commandAndPaste == .mouseButton(button) || (purpose == .control && dictate == .mouseButton(button))
+    }
+
     public mutating func setTrigger(_ trigger: ClickTrigger?, for purpose: ClickPurpose) {
         switch purpose {
         case .dictate: clickToDictate = trigger

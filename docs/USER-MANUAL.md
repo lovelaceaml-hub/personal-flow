@@ -83,22 +83,24 @@ While it is on, the click does not reach the app under the pointer, so it closes
 
 ### Control the Mac by voice
 
-Double click the button or shortcut of **Click to dictate**, or give **Control the Mac** in the same place one of its own. The pill says **Control the Mac**. Say one command. It ends after a second of silence, or with the next click. `Esc` cancels.
+Double click the button or shortcut of **Click to dictate**, or give **Control the Mac** in the same place one of its own. The pill says **Control the Mac**. Say one command. It ends after a second of silence, or with the next click. If you say nothing, it ends after 5 seconds, and always after 15. `Esc` cancels, also while it is looking for a button.
 
 | To do this | Say |
 | --- | --- |
 | Open or switch to an app | “Open Notes”, “Switch to Calendar” |
-| Press a button, link or menu item | “Click Reply”. Say its whole name as it is written |
+| Press a button, link or menu item | “Click Show Details”. Say its whole name as it is written |
 | Move around | “Scroll down”, “Page up”, “Go to the top”, “Go back”, “Go forward” |
 | Tabs | “New tab”, “Next tab”, “Previous tab”, “Close tab” |
 | Windows | “Left half”, “Right half”, “Maximize”, “Minimize”, “Full screen”, “Close window”, “Quit” |
 | Press a key | “Press Return”, “Press Command S” |
-| Sound | “Louder”, “Quieter”, “Mute”, “Play”, “Pause”, “Next song” |
+| Sound | “Louder”, “Quieter”, “Mute”, “Unmute”, “Next song”. “Play” and “Pause” are one key, which switches between the two |
 | Text | “Select all”, “Copy”, “Paste”, “Undo”, “Redo”, “Type see you at noon” |
 
-- **It asks first** before it closes or quits something, presses a key that can change something, or clicks a button. Only a few buttons that just look around, such as **Back** and **Search**, are clicked at once. Press Return or click **Do It**. After 12 seconds, or with `Esc`, nothing happens.
-- **It does nothing** when it does not know the command, when the button is not there or is there twice, or when another app came to the front. The pill says why.
-- **It keeps out** of password fields, password managers, System Settings and permission windows. “Type” needs a text field.
+- **It asks first** before it closes or quits something, repeats something with “Redo”, presses a key that can change something, or clicks a button. Only a few buttons that look around, such as **Search**, **Inbox** and **Show More**, are clicked at once. In a terminal it also asks before “Type” and “Paste”.
+- **To say yes,** press Return or click **Do It**. Anything else takes the question away and does nothing: `Esc`, typing, a click elsewhere, another app, or 12 seconds.
+- **At once,** without a question: opening apps, moving around, new tabs, window sizes, sound, and “Select all”, “Copy”, “Paste”, “Undo” and “Type”.
+- **It does nothing** when it does not know the command, when the button is not there or is there twice, or when another app or window came to the front. The pill says why.
+- **It keeps out** of password fields, System Settings and permission windows. The same goes for the password managers it knows: Passwords, Keychain Access, 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Proton Pass, Strongbox and NordPass. “Type” needs a text field.
 - **What is sent:** the sound of the command goes to your speech service, like a dictation. The names on your screen stay on the Mac. The recording is deleted right away, and commands are not in Records.
 
 **Quick Note:** choose it in the menu bar or on Home. It records hands-free at once. Click the green checkmark to save the note, or press `Esc` to cancel. **Retry** in the alert keeps it a note. **Retry** in Records stores the text there and pastes nothing.
