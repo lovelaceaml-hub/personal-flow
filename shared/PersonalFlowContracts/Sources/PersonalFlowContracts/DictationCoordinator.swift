@@ -65,7 +65,11 @@ public final class DictationCoordinator: Sendable {
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
     private let started = Date()
     private let lastSweep = OSAllocatedUnfairLock(initialState: Date.distantPast)
-    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0))
+    /// The one sync that the dictations since the last one share.
+    private let waitingSync = OSAllocatedUnfairLock(initialState: Task<Void, Never>?.none)
+    /// The shortest time between two syncs that only dictations asked for.
+    private let dictationSyncGap: TimeInterval
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0, failures: 0, counted: Date.distantPast))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
@@ -94,8 +98,10 @@ public final class DictationCoordinator: Sendable {
         vault: KeychainVault = KeychainVault(),
         transport: CloudHTTPTransport = URLSessionCloudTransport(),
         polishLimit: @escaping @Sendable (String) -> TimeInterval,
-        claimWait: Duration = .seconds(60)
+        claimWait: Duration = .seconds(60),
+        dictationSyncGap: TimeInterval = 300
     ) {
+        self.dictationSyncGap = dictationSyncGap
         self.claimWait = claimWait
         self.polishLimit = polishLimit
         self.database = database
@@ -186,6 +192,12 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
+    /// How long somebody waits for selected text to be rewritten.
+    public static let commandTimeLimit: TimeInterval = 60
+
+    /// How long somebody waits for a dictation before the recording is kept for Retry. A longer one takes longer to send.
+    public static func timeLimit(durationMS: Int) -> TimeInterval { 40 + Double(durationMS) / 4000 }
+
     /// Ends processing without giving up the recording: the row becomes retryable instead of cancelled.
     /// Call it just before cancelling the task, for a timeout or an app about to be suspended.
     public func interrupt(requestID: String) { stop(requestID, .interrupted) }
@@ -272,7 +284,11 @@ public final class DictationCoordinator: Sendable {
     private func transcribe(
         streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig
     ) async throws -> TranscriptionResult {
-        guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config) }
+        // Cleanup comes after this and needs a few seconds too.
+        let deadline = ContinuousClock.now + .seconds(Self.timeLimit(durationMS: durationMS) - 10)
+        // A service works on a long recording for longer before it says anything.
+        let silence = 10 + Double(durationMS) / 10_000
+        guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline) }
         do {
             let live = try await streamer.finish()
             try Task.checkCancellation()
@@ -282,7 +298,7 @@ public final class DictationCoordinator: Sendable {
             throw CancellationError()
         } catch {
             if (error as? CloudError)?.code == "no_speech", !RecordedSound.mayHoldSpeech(audioURL) { throw error }
-            return try await transcribeSavedAudio(audioURL, config: config)
+            return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
         }
     }
 
@@ -411,7 +427,7 @@ public final class DictationCoordinator: Sendable {
             throw error
         }
 
-        triggerBackgroundSync()
+        syncAfterDictation()
         return DictationPipelineResult(
             item: item,
             text: finalText,
@@ -522,7 +538,7 @@ public final class DictationCoordinator: Sendable {
                     timeout: seconds, timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
                 ) {
                     try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, structurePrompt: structurePrompt && !isInstead,
-                                                       config: config, maxTokens: isPasteWaiting ? 4096 : 16384, isInstead: isInstead)
+                                                       config: config, maxTokens: isPasteWaiting ? 4096 : 16384, isInstead: isInstead, within: seconds)
                 }
                 let isPartial = answer.isTruncated || style?.rewrites == true && !answer.isFinishedByClaude || isInstead && !answer.isFinished
                 return (answer, isPartial ? "truncated" : nil, false)
@@ -709,6 +725,7 @@ public final class DictationCoordinator: Sendable {
     ) async throws -> CommandPipelineResult {
         defer { activeStreamer?.cancel() }
         try Task.checkCancellation()
+        let started = ContinuousClock.now
         let config = vault.loadConfig()
         let vocab = database.listVocabulary()
 
@@ -751,7 +768,8 @@ public final class DictationCoordinator: Sendable {
                 vocabularyHint: includeVocabularyHint
                     ? TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText)
                     : "",
-                config: config
+                config: config,
+                within: max(5, Self.commandTimeLimit - 2 - (.now - started) / .seconds(1))
             )
             try Task.checkCancellation()
         } catch {
@@ -782,7 +800,7 @@ public final class DictationCoordinator: Sendable {
         item.updatedAt = Date()
         try database.savePipelineHistory(item)
 
-        if verdict.ok { triggerBackgroundSync() }
+        if verdict.ok { syncAfterDictation() }
         return CommandPipelineResult(item: item, rewrittenText: verdict.ok ? polishOut.text : selectionText,
                                      verdict: verdict, unchanged: verdict.ok ? unchanged : true)
     }
@@ -821,7 +839,6 @@ public final class DictationCoordinator: Sendable {
         // styles, it waits for a tap instead of being sent in the wrong one.
         let isUnclear = database.defaultStyleID(for: .keyboard) != database.defaultStyleID(for: .notes)
         // The other device may still have its text or know that it was deleted, so the first sync goes before it.
-        let lastSync = database.getSetting("last_sync_at").flatMap { ISO8601DateFormatter().date(from: $0) } ?? .distantPast
         // That time has no fractions of a second.
         let waitsForSync = lastSync < started.addingTimeInterval(-1) && vault.loadConfig().hasSyncConfig
         let items = database.listRetryableHistory(limit: 50).filter {
@@ -884,9 +901,79 @@ public final class DictationCoordinator: Sendable {
         triggerBackgroundSync()
     }
 
+    /// Every sync sends the whole library, so dictations do not each start one. The first goes out at once and the ones
+    /// that follow share the next, five minutes later. Everything is in the database already: a sync that never comes,
+    /// because the app or the keyboard was closed, is made up for by the next one. An edit or a deletion does not wait.
+    private func syncAfterDictation() {
+        guard vault.loadConfig().hasSyncConfig else { return }
+        // The time in the database is shared by the app and its keyboard. The other is for a sync that did not work.
+        let last = max(lastSync, syncStatus.withLock { $0.attempted })
+        let wait = min(dictationSyncGap, dictationSyncGap - Date().timeIntervalSince(last))
+        guard wait > 0 else { return triggerBackgroundSync() }
+        sync(in: wait)
+    }
+
+    /// The dictations of a sync that failed wait for another one. The wait doubles each time, up to an hour, because a
+    /// key that was withdrawn does not come back. A new dictation does not wait for that.
+    private func trySyncAgain() {
+        guard database.hasDictation(since: lastSync) else { return }
+        let failures = syncStatus.withLock {
+            // Several edits in a row without a network are one failure.
+            if abs(Date().timeIntervalSince($0.counted)) >= dictationSyncGap {
+                $0.failures += 1
+                $0.counted = Date()
+            }
+            return $0.failures
+        }
+        sync(in: min(max(3600, dictationSyncGap), dictationSyncGap * pow(2, Double(min(failures, 12) - 1))), unlessWaiting: true)
+    }
+
+    private func sync(in wait: TimeInterval, unlessWaiting: Bool = false) {
+        waitingSync.withLock { waiting in
+            // One that a dictation asked for in the meantime comes sooner.
+            if unlessWaiting, waiting != nil { return }
+            waiting?.cancel()
+            waiting = Task.detached(priority: .utility) { [weak self] in
+                do { try await Task.sleep(for: .seconds(wait), clock: .continuous) } catch { return }
+                self?.sendWaitingSync()
+            }
+        }
+    }
+
+    /// Sends what waits for the shared sync now, because the app is about to be suspended.
+    public func sendWaitingSync() {
+        let waited = waitingSync.withLock { waiting in
+            defer { waiting = nil }
+            waiting?.cancel()
+            return waiting != nil
+        }
+        // The app or the keyboard may have sent it in the meantime.
+        if waited, database.hasDictation(since: lastSync) { triggerBackgroundSync() }
+    }
+
+    /// iOS closes a keyboard without notice, and a waiting sync with it. Call this when the keyboard opens.
+    @discardableResult
+    public func syncUnsentDictations() -> Task<Void, Never> {
+        Task.detached(priority: .utility) { [weak self] in
+            guard let self, database.hasDictation(since: lastSync) else { return }
+            syncAfterDictation()
+        }
+    }
+
+    private var lastSync: Date {
+        let stored = database.getSetting("last_sync_at").flatMap { ISO8601DateFormatter().date(from: $0) } ?? .distantPast
+        // A time in the future was written before the clock was set back, and would hide every new dictation.
+        return stored > Date() ? .distantPast : stored
+    }
+
     public func triggerBackgroundSync() {
         let config = vault.loadConfig()
         guard config.hasSyncConfig else { return }
+        // This one takes the waiting dictations along.
+        waitingSync.withLock { waiting in
+            waiting?.cancel()
+            waiting = nil
+        }
         let db = self.database
         let syncClient = self.sync
         let gate = self.syncGate
@@ -895,13 +982,17 @@ public final class DictationCoordinator: Sendable {
             $0.attempted = Date()
             $0.running += 1
         }
-        Task.detached(priority: .utility) {
-            await gate.schedule {
+        Task.detached(priority: .utility) { [weak self] in
+            await gate.schedule { [weak self] in
                 do {
                     _ = try await syncClient.syncNow(database: db, config: config)
-                    status.withLock { $0.error = nil }
+                    status.withLock {
+                        $0.error = nil
+                        $0.failures = 0
+                    }
                 } catch {
                     status.withLock { $0.error = error.localizedDescription }
+                    self?.trySyncAgain()
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }
@@ -933,12 +1024,14 @@ public final class DictationCoordinator: Sendable {
 
     private func transcribeSavedAudio(
         _ audioURL: URL,
-        config: CloudConfig
+        config: CloudConfig,
+        silence: TimeInterval = 30,
+        deadline: ContinuousClock.Instant? = nil
     ) async throws -> TranscriptionResult {
         try Task.checkCancellation()
         let uploadURL = await compressIfLarge(url: audioURL)
         defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config)
+        return try await transcriber.transcribeWithConfig(audioURL: uploadURL, config: config, silence: silence, deadline: deadline)
     }
 
     func persistAudioToDatabaseFolder(requestID: String, sourceURL: URL) throws -> String {

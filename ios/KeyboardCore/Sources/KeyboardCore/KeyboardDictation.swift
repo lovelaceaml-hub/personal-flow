@@ -356,6 +356,7 @@ public final class KeyboardDictation {
             return
         }
         loadStyles()
+        coordinator?.syncUnsentDictations()
         updateBlocker(provisioned: (try? credentials.loadConfigOrThrow().hasAnyTranscriptionKey) == true)
     }
 
