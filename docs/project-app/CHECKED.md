@@ -6,8 +6,8 @@ First version, December 23, 2026. Made is not the same as checked: this page lis
 
 | What | How | Result |
 | --- | --- | --- |
-| The rules and the saves | 47 tests in Node, 21 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
-| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests | BREAKS |
+| The rules and the saves | 48 tests in Node, 21 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
+| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 48 caught |
 | Every control on every screen | `tests/dev/press-all.js` in a real browser with the real record. It reports an error, a control that does nothing, a stray "null", sideways scrolling, and targets too small to touch. A button repeated on every row was pressed on three rows | See below |
 | Failed saves | The stand-in database refused saves. The answer went back to waiting, a strip stayed until Try again worked, and a form kept its text | Pass |
 | Coming back after an update | Reload while typing an answer: same screen, same open item, same words | Pass, with a stand-in for Claude's hand-over |
@@ -17,15 +17,18 @@ First version, December 23, 2026. Made is not the same as checked: this page lis
 | One real change through the loop | B1, plain words in the microphone check, pull request 37. Built and tested on GitHub, then D18 asks Anthony | Stopped before release, as it should |
 | Reading by someone else | An independent agent read all of it and found 10 high, 17 medium and 10 low problems. The high and medium ones were fixed, each with a test where a test can hold it | Fixed, not read a second time |
 
-Presses on the reviewed code:
+Presses after the review's fixes. "Own things" means made-up reminders, drafts, a saved version, a hold and answers, in the test page only.
 
 | Width | Look | Screens | Side panels | Problems |
 | --- | --- | --- | --- | --- |
 | 1440 | Light | 528 | 110 | 0 |
-| 900, with made-up reminders, drafts, a saved version, a hold and answers | Light | 599 | 118 | 1 flagged: "Not now" on a suggestion. It worked on all three when pressed again, so this was the check being too quick on a busy Mac |
+| 1440, own things | Dark | 552 | 118 | 0 |
+| 900, own things | Light | 549 | 118 | 1, see below |
+| 900, own things | Dark | 545 | 118 | 0 |
 | 390 | Dark | 437 | 110 | 0 |
+| 390, own things | Light | 457 | 118 | 0 |
 
-Dark at 1440 and 900 and light at 390 were pressed on the code before the review, and looked at after it.
+The one problem was "Not now" on a suggestion, seen while the Mac was very busy. It worked on all three suggestions when pressed again. Looking into it showed that answers could take about 0.3 seconds to show, because each new change put the redraw off. That is fixed. In three timed presses afterwards, two showed in about 0.05 seconds and one still took 0.3. The check itself now waits up to 3 seconds for an effect, and was shown to catch a dead button planted on purpose.
 
 ## Not checked
 

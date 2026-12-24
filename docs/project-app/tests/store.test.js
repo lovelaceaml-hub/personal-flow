@@ -82,6 +82,14 @@ test("a reminder made before the list has loaded does not replace a stored one",
   assert.equal(db.docs["reminders/T1"].title, "Stored");
 });
 
+test("a change made before the list has loaded is laid over what is stored, not over nothing", async () => {
+  const db = database({ "settings/main": { theme: "dark", morning: "07:00" } });
+  db.silent.add("settings");
+  const w = await openWindow(db);
+  await w.setSetting({ notify: false });
+  assert.deepEqual(plain(db.docs["settings/main"]), { theme: "dark", morning: "07:00", notify: false });
+});
+
 test("two windows at once: both reminders and both build requests are kept, with their own numbers", async () => {
   const db = database();
   const [a, b] = [await openWindow(db), await openWindow(db)];
@@ -191,7 +199,7 @@ test("taking an answer back is written in the feed as a correction", async () =>
 test("the store refuses to write anything but Anthony's own collections", async () => {
   const db = database();
   const w = await openWindow(db);
-  for (const c of ["record", "waiting", "builds", "reports", "activity"]) assert.throws(() => w.put(c, "x", { a: 1 }));
+  for (const c of ["record", "waiting", "builds", "reports", "activity"]) assert.throws(() => w.put(c, "x", { a: 1 }), /only to its own collections/, c);
   await w.addReminder({ title: "x" });
   await w.addNote("D1", "x");
   assert.ok(db.writes.every((p) => /^(reminders|notes|activity)\//.test(p)), db.writes.join());

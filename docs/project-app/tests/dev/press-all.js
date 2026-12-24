@@ -43,6 +43,15 @@
         }
     for (const e of errors.splice(0)) out.push(`${where}: error ${e}`);
   }
+  // a late redraw must finish first, or it would pass for the next control's effect
+  async function settle() {
+    for (let i = 0, was = state(); i < 20; i++) {
+      await wait(40);
+      const now = state();
+      if (now === was) return;
+      was = now;
+    }
+  }
   async function pressEach(where, rootSel, prepare, out) {
     await prepare();
     const n = document.querySelectorAll(`${rootSel} :is(${SEL})`).length;
@@ -50,6 +59,7 @@
     const times = {}; // a button that repeats on every row is pressed on three rows, everything else once
     for (let i = 0; i < n; i++) {
       await prepare();
+      await settle();
       const el = document.querySelectorAll(`${rootSel} :is(${SEL})`)[i];
       if (!el || !seen(el) || el.disabled) continue;
       if (el.tagName === "A" && /^https:/.test(el.href) && !el.getAttribute("href").startsWith("#")) continue; // opens outside
@@ -68,10 +78,7 @@
       } else el.click();
       await wait(25);
       let after = state();
-      if (after === before) {
-        await wait(200);
-        after = state();
-      }
+      for (const until = performance.now() + 3000; after === before && performance.now() < until; after = state()) await wait(60); // a busy computer is slow, not broken
       pressed++;
       if (after === before) out.push(`${where}: "${label}" did nothing`);
       look(`${where} > ${label}`, out);

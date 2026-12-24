@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const ONLY = process.argv[2]; // part of a rule's name, to break just that one
 const BREAKS = [
   ["First five are the soonest, then the biggest", "rules.js", "const all = [...soon, ...rest];", "const all = [...rest, ...soon];"],
   ["No list is cut short", "rules.js", "rest: all.slice(5),", "rest: all.slice(5, 6),"],
@@ -55,11 +56,12 @@ const BREAKS = [
   ["The app cannot write the record", "store.js", 'if (!MINE.includes(coll)) throw new Error("The app writes only to its own collections, not to " + coll);', ""],
   ["The assistant cannot answer for Anthony", "ask.js", "PF.used(\"action\", \"ask\");", "PF.used(\"action\", \"ask\"); PF.answer(about, \"yes\");"],
   ["No markup from data", "parts.js", "P.id = (id) => h(\"span.num\", {}, id);", "P.id = (id) => { const e = h(\"span.num\"); e.innerHTML = id; return e; };"],
-  ["Screens do not count for themselves", "screens-run.js", 'P.figure("open work items", c.workOpen,', 'P.figure("open work items", mine.length,'],
+  ["Screens do not count for themselves", "screens-run.js", 'P.figure("already bad on Watch", c.watchBad,', 'P.figure("already bad on Watch", bad.length,'],
 ];
 
 let missed = 0;
-for (const [rule, file, from, to] of BREAKS) {
+const chosen = BREAKS.filter(([rule]) => !ONLY || rule.includes(ONLY));
+for (const [rule, file, from, to] of chosen) {
   const dir = mkdtempSync(join(tmpdir(), "pf-break-"));
   try {
     for (const part of ["app", "tools", "tests"]) cpSync(join(HERE, "..", part), join(dir, part), { recursive: true });
@@ -85,5 +87,5 @@ for (const [rule, file, from, to] of BREAKS) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-console.log(missed ? `${missed} of ${BREAKS.length} went unnoticed` : `All ${BREAKS.length} broken rules were caught`);
+console.log(missed ? `${missed} of ${chosen.length} went unnoticed` : `All ${chosen.length} broken rules were caught`);
 process.exit(missed ? 1 : 0);
