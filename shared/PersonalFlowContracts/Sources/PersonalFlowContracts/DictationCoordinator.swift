@@ -9,27 +9,39 @@ public struct DictationPipelineResult: Sendable, Equatable {
     public let text: String
     public let rawText: String
     public let polished: Bool
-    /// One plain sentence when the style was refused and the spoken words were kept.
+    /// One plain sentence when the style was refused and the spoken words were kept, or when some sentences were.
     public let styleNotice: String?
     /// Why, for checks that must tell a refusal from a service that did not answer.
     public let refusal: StyleRefusal?
+    /// How many sentences are the spoken ones, and what the service had written when anything of it was not used. For the style check.
+    public let keptSentences: Int
+    public let unpatched: String?
+    /// How many sentences were spoken.
+    public var spokenSentences: Int { StylePatch.count(rawText) }
+    /// How many of them stand word for word in a text.
+    public func unchangedSentences(in written: String) -> Int { StylePatch.unchanged(rawText, in: written) }
+    /// The digits of what was spoken, also of numbers that were spoken as words.
+    public static func digits(spoken: String, beside written: String) -> Set<String> { StyleGuard.spokenDigits(spoken, beside: written) }
 
     public init(item: HistoryItem, text: String, rawText: String, polished: Bool,
-                styleNotice: String? = nil, refusal: StyleRefusal? = nil) {
+                styleNotice: String? = nil, refusal: StyleRefusal? = nil, keptSentences: Int = 0, unpatched: String? = nil) {
         self.item = item
         self.text = text
         self.rawText = rawText
         self.polished = polished
         self.styleNotice = styleNotice
         self.refusal = refusal
+        self.keptSentences = keptSentences
+        self.unpatched = unpatched
     }
 
     /// Words already in History.
     init(stored item: HistoryItem, styles: [ToneProfile]) {
         let refusal = item.polishSkippedReason.flatMap(StyleRefusal.init(code:))
+        let partly = StylePatch.Result.notice(code: item.polishSkippedReason)
         self.init(item: item, text: item.deliveredText, rawText: item.rawText,
-                  polished: item.polishModel != nil && item.polishSkippedReason == nil,
-                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup"), refusal: refusal)
+                  polished: item.polishModel != nil && (item.polishSkippedReason == nil || partly != nil),
+                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup") ?? partly, refusal: refusal)
     }
 }
 
@@ -412,8 +424,9 @@ public final class DictationCoordinator: Sendable {
             text: finalText,
             rawText: asrResult.text,
             polished: styled.polished,
-            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup"),
-            refusal: styled.refusal
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? styled.patch?.notice,
+            refusal: styled.refusal,
+            keptSentences: styled.patch?.kept ?? 0, unpatched: styled.unpatched
         )
     }
 
@@ -437,6 +450,10 @@ public final class DictationCoordinator: Sendable {
         var durationMS = 0
         var skippedReason: String?
         var refusedByGuard = false
+        /// Set when some sentences are the spoken ones, because the check could not vouch for how they were rewritten.
+        var patch: StylePatch.Result?
+        /// The service's own text, when `patch` is set.
+        var unpatched: String?
 
         var polished: Bool { written != nil && skippedReason == nil }
         var refusal: StyleRefusal? { skippedReason.flatMap(StyleRefusal.init(code:)) }
@@ -446,7 +463,7 @@ public final class DictationCoordinator: Sendable {
             item.polishedText = written ?? text
             item.polishModel = model
             item.polishMS = durationMS
-            item.polishSkippedReason = skippedReason
+            item.polishSkippedReason = skippedReason ?? patch?.code
             item.semanticGuardTriggered = refusedByGuard
         }
     }
@@ -574,6 +591,16 @@ public final class DictationCoordinator: Sendable {
         result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
         if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
                                        structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
+            // A dictation that was not laid out when it was spoken is judged again, sentence by sentence.
+            if let tone, tone.rewrites, !formatting.structured,
+               let patch = StylePatch.patched(source: source, written: answer.text, freedom: tone.allowedFreedom, vocabulary: vocab, cuts: tone.cutsLeadIns),
+               tokens.isEmpty || TextPipeline.snippetTokensIntact(tokens, in: patch.text), TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: patch.text).isEmpty {
+                result.unpatched = result.written
+                result.patch = patch
+                result.text = TextPipeline.restoreSnippets(fitted(patch.text), tokens: tokens)
+                result.written = result.text
+                return result
+            }
             result.skippedReason = reason
             result.refusedByGuard = true
             return result
@@ -638,7 +665,8 @@ public final class DictationCoordinator: Sendable {
         item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
         item.updatedAt = Date()
         return DictationPipelineResult(item: item, text: styled.text, rawText: item.rawText,
-                                       polished: styled.polished)
+                                       polished: styled.polished, styleNotice: styled.patch?.notice,
+                                       keptSentences: styled.patch?.kept ?? 0, unpatched: styled.unpatched)
     }
 
     /// Saves what `restyle` wrote. Returns whether the note changed too: one edited by hand keeps the edits.

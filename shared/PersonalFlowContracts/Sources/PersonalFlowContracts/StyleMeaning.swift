@@ -656,7 +656,8 @@ enum StyleMeaning {
             // "May I" asks, "that may" does not know.
             if word.text == "may", next == "i" || next == "we", stop != .none || out.isEmpty { add("~can", stop); index += 1; continue }
             if ["need", "needs"].contains(word.text), next.hasSuffix("ing"), next.count > 4 { add("~must", stop); index += 1; continue }
-            if word.text == "may", next.first?.isNumber == true || ["in", "by", "until", "since", "last", "next", "early", "late", "of"].contains(last) {
+            if word.text == "may", next.first?.isNumber == true || ["in", "by", "until", "since", "last", "next", "early", "late", "of"].contains(last)
+                || StyleGuard.isForRewrites && word.original == "May" && ["mid", "after", "before", "through", "around"].contains(last) {
                 add("month-may", stop); index += 1; continue
             }
             // "Mini bus" and "minibus".
@@ -903,6 +904,8 @@ enum StyleMeaning {
             let starts: Bool = {
                 guard let last else { return false }
                 if token.pause == .stop { return true }
+                // "Maybe we should just fix it".
+                let isLed = isForRewrites && last.text == "just" && current.dropLast().last?.isMark == true
                 // "Draft a note saying swimming is cancelled": the note is one thing, what it says is another.
                 if token.text == "saying", !["~not", "am", "is", "are", "was", "just"].contains(last.text), opensClause(index + 1) { return true }
                 // "Could you go instead, maybe?" and "by Thursday, I think."
@@ -928,7 +931,7 @@ enum StyleMeaning {
                 if token.pause == .comma, amount.isNumber || ["atleast", "atmost", "about", "upto", "over", "under", "only", "most", "half"].contains(amount.text),
                    let of = tokens[index...].prefix(6).firstIndex(where: { $0.text == "of" }), of + 2 < tokens.count, isFinite(of + 2), tokens[(index + 1)...(of + 2)].allSatisfy({ $0.pause == .none }) { return true }
                 // "We open at 9 shorten that please": the clause has its verb, and nothing before the next one leads into it.
-                if isForRewrites, hasVerb, isVerb(index), last.text != "you", !last.isMark, !["to", "and", "or", "not"].contains(last.text), subjects[last.text] == nil, !finite.contains(last.text), !determiners.contains(last.text) || last.text == "that" || last.text == "this",
+                if isForRewrites, hasVerb, isVerb(index), last.text != "you", !last.isMark, !isLed, !["to", "and", "or", "not"].contains(last.text), subjects[last.text] == nil, !finite.contains(last.text), !determiners.contains(last.text) || last.text == "that" || last.text == "this",
                    !questionWords.contains(last.text), !fillers.contains(last.text), StyleWords.past[token.text] == nil, !["s", "ed", "ing"].contains(where: { token.text.hasSuffix($0) }),
                    index + 1 < tokens.count, tokens[index + 1].pause == .none, ["this", "that", "it", "these"].contains(tokens[index + 1].text),
                    !current.suffix(4).contains(where: { ["help", "let", "make", "have", "see", "hear", "watch"].contains($0.root) || ["help", "let", "make", "have", "see", "hear", "watch"].contains($0.text) }) { return true }
@@ -977,7 +980,7 @@ enum StyleMeaning {
                 // "What time does the library close": its verb is still to come.
                 if current.contains(where: { ["do", "does", "did"].contains($0.text) }), !current.contains(where: { StyleWords.verbs.contains($0.root) && $0.text != "do" }) { return false }
                 // "… the bigger pack ask Ruth how much": an order that follows without a break.
-                if isVerb(index), !token.text.hasSuffix("ing"), !token.text.hasSuffix("s"), StyleWords.past[token.text] == nil, !token.text.hasSuffix("ed"),
+                if isVerb(index), !isLed, !token.text.hasSuffix("ing"), !token.text.hasSuffix("s"), StyleWords.past[token.text] == nil, !token.text.hasSuffix("ed"),
                    index + 1 < tokens.count, tokens[index + 1].pause == .none, !last.isNumber, tokens[index + 1].isCapital || objects.contains(tokens[index + 1].text) || determiners.contains(tokens[index + 1].text),
                    !prepositions.contains(last.text), !determiners.contains(last.text), !StyleWords.verbs.contains(last.root) || ["~if", "when", "before", "after", "until"].contains(current[0].text) || current.dropLast().last.map({ determiners.contains($0.text) || $0.isNumber }) ?? false, subjects[last.text] == nil,
                    !objects.contains(last.text), !finite.contains(last.text), !questionWords.contains(last.text),
@@ -995,7 +998,8 @@ enum StyleMeaning {
         for clause in list {
             if let previous = merged.last, clause.tokens[0].pause == .comma, isLoose(previous.tokens), !greetings.contains(previous.tokens[0].text),
                // "Firm but friendly, and I'd like": the "but" belongs to what came before.
-               !(StyleGuard.isForRewrites && clause.tokens[0].text == "and" && previous.tokens[0].text == "but") {
+               !(StyleGuard.isForRewrites && clause.tokens[0].text == "and" && previous.tokens[0].text == "but"),
+               !(StyleGuard.isForRewrites && asksOnItsOwn(clause.tokens)) {
                 merged[merged.count - 1].tokens += clause.tokens
             } else {
                 merged.append(clause)
@@ -1032,6 +1036,12 @@ enum StyleMeaning {
             lastKind = clause.kind
             return clause
         }
+    }
+
+    /// "Because of her ankle, is there a better way": what comes after the comma asks something, and the part before it does not.
+    private static func asksOnItsOwn(_ tokens: [Token]) -> Bool {
+        guard tokens.count > 2, ["is", "are", "was", "were", "do", "does", "did"].contains(tokens[0].text) else { return false }
+        return subjects[tokens[1].text] != nil || ["it", "there", "anyone", "anybody", "someone", "somebody"].contains(tokens[1].text)
     }
 
     private static let objects: Set<String> = ["me", "us", "him", "them", "it", "you", "everyone", "everybody", "someone", "her"]
@@ -1174,7 +1184,8 @@ extension StyleMeaning.Clause {
         }()
         if texts.contains("~ask") && !indirect { kind = .order }
         // "Can you find them and remove them?" asks for two things.
-        else if followsOrder, !asks, !indirect, orderly.first.map({ StyleWords.verbs.contains($0.root) }) ?? false { kind = .order }
+        // "And parking is free" does not.
+        else if followsOrder, !asks, !indirect, let first = orderly.first, StyleWords.verbs.contains(first.root), !(StyleGuard.isForRewrites && first.text.hasSuffix("ing") && orderly.dropFirst().first.map { ["is", "are", "was", "were"].contains($0.text) } ?? false) { kind = .order }
         else if asks || endsInQuestion || indirect || texts.contains("~tag") { kind = .question }
         else if isReported { kind = .statement }
         else if isAsked, !remindsOfFact { kind = .order }
@@ -1219,6 +1230,8 @@ extension StyleMeaning.Clause {
                 guard StyleWords.verbs.contains(token.root) || StyleWords.past[token.text] != nil, !token.text.hasSuffix("ing"), !StyleMeaning.determiners.contains(texts[index - 1]), !StyleMeaning.prepositions.contains(texts[index - 1]) else { continue }
                 let front = who(tokens[..<index].filter { !$0.isMark }[...]), back = tokens[(index + 1)...]
                 let isPassive = isPast && tokens[..<index].suffix(3).contains { ["is", "are", "was", "were", "be", "been", "being", "am"].contains($0.text) }
+                    // "It was Petra who broke the lamp".
+                    && !(StyleGuard.isForRewrites && texts[index - 1] == "who")
                 if isPassive {
                     let by = back.firstIndex { $0.text == "by" }
                     let agent = by.map { who(tokens[($0 + 1)...]) } ?? []

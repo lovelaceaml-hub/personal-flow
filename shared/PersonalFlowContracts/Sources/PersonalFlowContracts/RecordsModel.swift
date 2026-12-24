@@ -609,6 +609,7 @@ public final class RecordsModel {
         defer { rewritingID = nil }
         do {
             let written: String, isUnchanged: Bool
+            var aside: String?
             let isSpoken = style?.isForSpeaking == true && isAsSpoken(item)
             if isSpoken, let style {
                 let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
@@ -617,6 +618,7 @@ public final class RecordsModel {
                     return
                 }
                 written = result.text
+                aside = result.styleNotice
                 isUnchanged = written == source
             } else {
                 let result = try await coordinator.rewriteSelection(
@@ -637,7 +639,7 @@ public final class RecordsModel {
             if isSpoken { styledTexts[item.id] = written == item.bestText ? nil : written }
             edit(item, written)
             showingOriginal.remove(id)
-            outcome = Outcome(recordID: id, text: isUnchanged ? "Nothing needed changing." : "Rewritten. Check it before you copy.", isProblem: false)
+            outcome = Outcome(recordID: id, text: isUnchanged ? "Nothing needed changing." : ["Rewritten.", aside, "Check it before you copy."].compactMap { $0 }.joined(separator: " "), isProblem: false)
         } catch {
             outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
         }
@@ -675,7 +677,7 @@ public final class RecordsModel {
                 return
             }
             showingOriginal.remove(id)
-            outcome = Outcome(recordID: id, text: result.text == note.body ? "Nothing needed changing." : "Rewritten and saved. Original keeps what you said.", isProblem: false)
+            outcome = Outcome(recordID: id, text: result.text == note.body ? "Nothing needed changing." : ["Rewritten and saved.", result.styleNotice, "Original keeps what you said."].compactMap { $0 }.joined(separator: " "), isProblem: false)
         } catch {
             outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
         }

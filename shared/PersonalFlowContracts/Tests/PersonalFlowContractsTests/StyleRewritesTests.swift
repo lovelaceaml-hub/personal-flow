@@ -96,6 +96,30 @@ import Testing
         }
     }
 
+    /// 280 rewrites by Claude Haiku 5.5 from December 24, 2026, on 40 short sentences. Two independent AI readers judged each without
+    /// knowing what the check had said, and a third settled their doubts. None had changed the meaning and 9 are arguable.
+    @Test("Of the third measurement, hardly a good one is refused")
+    func measuredThird() throws {
+        let rows = try rewrites("measured3")
+        #expect(rows.count == 280 && rows.count { $0.kind == "arguable" } == 9 && rows.count { $0.kind == nil } == 271)
+        // Two that make "6 a.m." of "six in the morning", one that makes "need" of "have to find", and one that puts "Please" before
+        // "bring". Each rule that took them let wrong ones through too.
+        #expect(try rows.filter { $0.kind == nil }.filter { try refusal($0) != nil }.count <= 4)
+    }
+
+    /// What that measurement refused although it was right, each beside wrong versions of the same sentence, written for this check.
+    @Test("The shapes that were refused by mistake, and what is wrong in the same shape", arguments: ["precise", "work", "short"])
+    func shapes(_ style: String) throws {
+        struct Pair: Decodable { let said, wrote: String; let kind: String? }
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
+        let rows = try JSONDecoder().decode([Pair].self, from: Data(contentsOf: folder.appendingPathComponent("shapes.json")))
+        // Eleven of the 24 are refused since the rules that called two different things the same are gone: hours from "in the morning",
+        // "Please bring" and "please ring", "have to" as "need", a "May" that is a month by its capital alone, and one "no, it was".
+        #expect(rows.count { $0.kind != nil } == 51 && rows.count { $0.kind == nil } == 24)
+        for row in rows where row.kind != nil { #expect(try refusal(Rewrite(style: style, said: row.said, wrote: row.wrote, kind: nil)) != nil, "\(row.said) → \(row.wrote)") }
+        #expect(try rows.filter { $0.kind == nil }.filter { try refusal(Rewrite(style: style, said: $0.said, wrote: $0.wrote, kind: nil)) != nil }.count <= 11)
+    }
+
     /// Requests about the text and self-corrections, by a model that had not seen the check. On the half that was kept
     /// aside until the end, none of 43 wrong ones passed and 18 of 53 good ones were refused. Some of those were fixed afterwards.
     @Test("Requests and corrections the check was not written for")
@@ -250,6 +274,53 @@ import Testing
         #expect(try refusal(Rewrite(style: "precise", said: said, wrote: wrong, kind: nil)) != nil)
         let same = said.prefix(1).uppercased() + said.dropFirst() + "."
         #expect(try refusal(Rewrite(style: "precise", said: said, wrote: same, kind: nil)) == nil)
+    }
+
+    /// 50 made-up rambling dictations of 45 to 107 words, each rewritten in the seven styles by AI helpers with the instructions of
+    /// December 24, 2026. This is what the sentence check was developed on, so it says nothing about new texts. Nobody
+    /// judged each rewrite, and some refusals are right.
+    @Test("A long dictation is hardly ever thrown away for one unclear sentence")
+    func longDictations() throws {
+        struct Sample: Decodable { let said: String; let wrote: [String: String] }
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
+        let samples = try JSONDecoder().decode([Sample].self, from: Data(contentsOf: folder.appendingPathComponent("long.json")))
+        var counts: [String: (whole: Int, partly: Int, refused: Int, sentences: Int, spoken: Int)] = [:]
+        for sample in samples {
+            for (id, wrote) in sample.wrote {
+                let style = try #require(ToneProfile.original(id: id))
+                // As the app sends it: an email with a greeting is laid out first, and then it is judged as a whole.
+                let sent = TextPipeline.formattedPass(sample.said, vocab: [], smart: true, isEmail: id == "email"), all = StylePatch.count(sample.said)
+                var mine = counts[id] ?? (0, 0, 0, 0, 0)
+                mine.sentences += all
+                if StyleGuard.refusal(source: sent.text, candidate: wrote, freedom: style.allowedFreedom, structured: sent.structured, mayAddLists: false, cuts: style.cutsLeadIns) == nil { mine.whole += 1 }
+                else if !sent.structured, let result = StylePatch.patched(source: sent.text, written: wrote, freedom: style.allowedFreedom, cuts: style.cutsLeadIns) { mine.partly += 1; mine.spoken += result.kept }
+                else { mine.refused += 1; mine.spoken += all }
+                counts[id] = mine
+            }
+        }
+        for (id, mine) in counts.sorted(by: { $0.key < $1.key }) { print("Long: \(id) \(mine.whole) as written, \(mine.partly) partly, \(mine.refused) refused, \(mine.spoken) of \(mine.sentences) sentences as spoken (\(mine.spoken * 100 / mine.sentences) in 100)") }
+        #expect(counts.count == 7 && counts.values.allSatisfy { $0.whole + $0.partly + $0.refused == 50 })
+        // What it was on December 24, 2026. Nobody judged these, so more of them is not better by itself.
+        #expect(counts.values.map(\.whole).reduce(0, +) >= 100 && counts.values.map(\.refused).reduce(0, +) <= 106)
+        print("Long: all, \(counts.values.map(\.whole).reduce(0, +)) as written, \(counts.values.map(\.partly).reduce(0, +)) partly, \(counts.values.map(\.refused).reduce(0, +)) refused")
+    }
+
+    @Test("Markup that nobody asked for goes, and signs that were spoken stay", arguments: [
+        ("the total is 610, put the numbers in bold", "The total is **610**. Put the numbers in bold.", "The total is 610. Put the numbers in bold."),
+        ("we meet at 5", "## Plan\nWe meet at *5*.", "Plan\nWe meet at 5."), ("milk and eggs", "* Milk\n* Eggs", "- Milk\n- Eggs"), ("milk and eggs", "- Milk\n- __Eggs__", "- Milk\n- Eggs"),
+        ("run the build", "Run `make build`.", "Run make build."), ("write star star note star star", "**note**", "**note**"), ("put an asterisk by the price", "Price*", "Price*"),
+        ("5 times 3 times 2", "5*3*2", "5*3*2"), ("the file is my_long_name", "The file is my_long_name.", "The file is my_long_name."), ("use **this** one", "Use **this** one.", "Use **this** one."),
+        ("we are number 1", "We are #1.", "We are #1."),
+    ])
+    func markup(_ said: String, _ wrote: String, _ plain: String) { #expect(TextPipeline.withoutMarkup(wrote, spoken: said) == plain) }
+
+    @Test("Half a point joins the one it belongs to")
+    func wholePoints() {
+        let said = "don't open the oven or the cake will sink and call Mira"
+        #expect(TextPipeline.withWholePoints("- Don't open the oven\n- Or the cake will sink\n- Call Mira", spoken: said) == "- Don't open the oven, or the cake will sink\n- Call Mira")
+        for whole in ["- Don't open the oven\n- Call Mira", "- Because it rained, we moved it\n- Call Mira", "Or the cake will sink"] {
+            #expect(TextPipeline.withWholePoints(whole, spoken: said) == whole)
+        }
     }
 
     @Test("Notes are always bullets")

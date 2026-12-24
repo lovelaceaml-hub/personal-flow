@@ -31,7 +31,7 @@ struct StyleGuardTests {
             for example in style.examplesForWriting {
                 let refusal = StyleGuard.refusal(source: example.before, candidate: example.after, freedom: style.allowedFreedom,
                                                  cuts: style.cutsLeadIns, mayOrder: style.makesTasks)
-                #expect(refusal == nil, "\(style.name): \(example.after)")
+                #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
         for style in ToneProfile.builtInDefaults where style.allowedFreedom == .light {
