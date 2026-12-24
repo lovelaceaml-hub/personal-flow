@@ -169,7 +169,7 @@ struct SpeechCleanupTests {
             #expect(!SpokenNumbers.spelled(in: text).isEmpty)
             #expect(!TextPipeline.evaluatePolish(source: text, candidate: text, structured: false).triggered, "\(count) times")
             // Another number is still a change.
-            #expect(count > 50 || StyleGuard.refusal(source: text, candidate: "eight " + text, freedom: .reword) != nil, "\(count) times")
+            #expect(count > 50 || StyleGuard.refusal(source: text, candidate: "eight " + text) != nil, "\(count) times")
         }
     }
 }

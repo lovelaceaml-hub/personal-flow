@@ -9,39 +9,32 @@ public struct DictationPipelineResult: Sendable, Equatable {
     public let text: String
     public let rawText: String
     public let polished: Bool
-    /// One plain sentence when the style was refused and the spoken words were kept, or when some sentences were.
+    /// One plain sentence when the style was refused and the spoken words were kept.
     public let styleNotice: String?
     /// Why, for checks that must tell a refusal from a service that did not answer.
     public let refusal: StyleRefusal?
-    /// How many sentences are the spoken ones, and what the service had written when anything of it was not used. For the style check.
-    public let keptSentences: Int
-    public let unpatched: String?
-    /// How many sentences were spoken.
-    public var spokenSentences: Int { StylePatch.count(rawText) }
-    /// How many of them stand word for word in a text.
-    public func unchangedSentences(in written: String) -> Int { StylePatch.unchanged(rawText, in: written) }
-    /// The digits of what was spoken, also of numbers that were spoken as words.
-    public static func digits(spoken: String, beside written: String) -> Set<String> { StyleGuard.spokenDigits(spoken, beside: written) }
+    /// The digits that may stand for what was spoken, for the style check: "fifteen" is 15, and "one" is 1, 1:00 or 13:00.
+    public static func digits(spoken: String, beside written: String) -> Set<String> {
+        let numbers = StyleGuard.numbers(in: spoken, beside: written)
+        return Set(numbers + numbers.compactMap(Int.init).filter { $0 < 12 }.map { String($0 + 12) } + ["1", "00"])
+    }
 
     public init(item: HistoryItem, text: String, rawText: String, polished: Bool,
-                styleNotice: String? = nil, refusal: StyleRefusal? = nil, keptSentences: Int = 0, unpatched: String? = nil) {
+                styleNotice: String? = nil, refusal: StyleRefusal? = nil) {
         self.item = item
         self.text = text
         self.rawText = rawText
         self.polished = polished
         self.styleNotice = styleNotice
         self.refusal = refusal
-        self.keptSentences = keptSentences
-        self.unpatched = unpatched
     }
 
     /// Words already in History.
     init(stored item: HistoryItem, styles: [ToneProfile]) {
         let refusal = item.polishSkippedReason.flatMap(StyleRefusal.init(code:))
-        let partly = StylePatch.Result.notice(code: item.polishSkippedReason)
         self.init(item: item, text: item.deliveredText, rawText: item.rawText,
-                  polished: item.polishModel != nil && (item.polishSkippedReason == nil || partly != nil),
-                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup") ?? partly, refusal: refusal)
+                  polished: item.polishModel != nil && item.polishSkippedReason == nil,
+                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup"), refusal: refusal)
     }
 }
 
@@ -424,9 +417,8 @@ public final class DictationCoordinator: Sendable {
             text: finalText,
             rawText: asrResult.text,
             polished: styled.polished,
-            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? styled.patch?.notice,
-            refusal: styled.refusal,
-            keptSentences: styled.patch?.kept ?? 0, unpatched: styled.unpatched
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup"),
+            refusal: styled.refusal
         )
     }
 
@@ -450,10 +442,6 @@ public final class DictationCoordinator: Sendable {
         var durationMS = 0
         var skippedReason: String?
         var refusedByGuard = false
-        /// Set when some sentences are the spoken ones, because the check could not vouch for how they were rewritten.
-        var patch: StylePatch.Result?
-        /// The service's own text, when `patch` is set.
-        var unpatched: String?
 
         var polished: Bool { written != nil && skippedReason == nil }
         var refusal: StyleRefusal? { skippedReason.flatMap(StyleRefusal.init(code:)) }
@@ -463,7 +451,7 @@ public final class DictationCoordinator: Sendable {
             item.polishedText = written ?? text
             item.polishModel = model
             item.polishMS = durationMS
-            item.polishSkippedReason = skippedReason ?? patch?.code
+            item.polishSkippedReason = skippedReason
             item.semanticGuardTriggered = refusedByGuard
         }
     }
@@ -591,16 +579,6 @@ public final class DictationCoordinator: Sendable {
         result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
         if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
                                        structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
-            // A dictation that was not laid out when it was spoken is judged again, sentence by sentence.
-            if let tone, tone.rewrites, !formatting.structured,
-               let patch = StylePatch.patched(source: source, written: answer.text, freedom: tone.allowedFreedom, vocabulary: vocab, cuts: tone.cutsLeadIns),
-               tokens.isEmpty || TextPipeline.snippetTokensIntact(tokens, in: patch.text), TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: patch.text).isEmpty {
-                result.unpatched = result.written
-                result.patch = patch
-                result.text = TextPipeline.restoreSnippets(fitted(patch.text), tokens: tokens)
-                result.written = result.text
-                return result
-            }
             result.skippedReason = reason
             result.refusedByGuard = true
             return result
@@ -623,14 +601,10 @@ public final class DictationCoordinator: Sendable {
         if !tokens.isEmpty, !TextPipeline.snippetTokensIntact(tokens, in: written) { return "snippet_token" }
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
+        if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
+        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
         // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
         let mayAddLists = style?.hasOwnInstructions ?? false
-        let freedom = style?.allowedFreedom ?? .light
-        if freedom == .reword || freedom == .reshape {
-            return StyleGuard.refusal(source: source, candidate: written, freedom: freedom, structured: structured,
-                                      mayAddLists: mayAddLists, vocabulary: vocab, cuts: style?.cutsLeadIns ?? false)?.rawValue
-        }
-        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,
                                                   mayAddLists: mayAddLists || structurePrompt, allowExpansion: structurePrompt)
         return verdict.triggered ? verdict.reason : nil
@@ -665,8 +639,7 @@ public final class DictationCoordinator: Sendable {
         item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
         item.updatedAt = Date()
         return DictationPipelineResult(item: item, text: styled.text, rawText: item.rawText,
-                                       polished: styled.polished, styleNotice: styled.patch?.notice,
-                                       keptSentences: styled.patch?.kept ?? 0, unpatched: styled.unpatched)
+                                       polished: styled.polished)
     }
 
     /// Saves what `restyle` wrote. Returns whether the note changed too: one edited by hand keeps the edits.
@@ -696,11 +669,14 @@ public final class DictationCoordinator: Sendable {
         }
         // A style someone wrote may be asked to change facts here ("translate this"), because the result is
         // reviewed before it replaces anything. A built-in style never is.
-        if style.isForSpeaking, ToneProfile.original(id: style.id)?.instructions == style.instructions,
-           let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, freedom: style.allowedFreedom,
-                                            structured: FormattedDocument(layout: selection).hasLayout, vocabulary: vocab,
-                                            cuts: style.cutsLeadIns, mayOrder: style.makesTasks) {
-            return GuardVerdict(ok: false, reason: refusal.rawValue)
+        if style.isForSpeaking, ToneProfile.original(id: style.id)?.instructions == style.instructions {
+            // Light cleanup also leaves a "not", a quote and code as they are.
+            if !style.rewrites, !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text) {
+                return GuardVerdict(ok: false, reason: "writing_literal")
+            }
+            if let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, vocabulary: vocab) {
+                return GuardVerdict(ok: false, reason: refusal.rawValue)
+            }
         }
         return verdict
     }

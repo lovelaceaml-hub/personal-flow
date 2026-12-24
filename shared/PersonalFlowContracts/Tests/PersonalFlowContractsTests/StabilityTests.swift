@@ -487,36 +487,16 @@ struct StabilityTests {
         }
     }
 
-    @Test("A rewrite with a sentence as it was spoken was used, and a refused one was not")
-    func partlyRewrittenIsUsed() async throws {
+    @Test("A refused rewrite was not used")
+    func refusedIsNotUsed() async throws {
         try await withDatabase { db in
-            for reason in [nil, "as_spoken_1", "as_spoken_0_out", "style_guard_number"] {
+            for reason in [nil, StyleRefusal.number.rawValue] {
                 var item = HistoryItem(source: .iPhoneKeyboard, state: .delivered, wordCount: 5)
                 item.polishSkippedReason = reason
                 try db.upsertHistory(item)
             }
             let stats = try db.insights(days: 7)
-            #expect(stats.dictations == 4 && stats.skippedPolish == 1)
-        }
-    }
-
-    @Test("When every sentence passes and the whole does not, history and insights both say that the style was not used", .allStylesReleased)
-    func nothingPutBackIsNotUsed() async throws {
-        try await withDatabase { db in
-            let said = "I hope this works. Hope you agree. The plans are with Ruth."
-            let transport = ScriptedTransport { _ in
-                HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: ["content": [["type": "text", "text": "I hope this works. I hope you agree. The plans are with Ruth."]], "stop_reason": "end_turn"]))
-            }
-            let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: CloudConfig(anthropicKey: "a")), transport: transport)
-            let item = HistoryItem(source: .macDictation, state: .delivered, rawText: said, deliveredText: said)
-            try db.upsertHistory(item)
-            let result = try await coordinator.restyle(itemID: item.id, styleID: "work")
-            #expect(result.text == said && result.refusal != nil && result.keptSentences == 0)
-            #expect(result.item.polishSkippedReason.map { !$0.hasPrefix("as_spoken") } == true)
-            var stored = item
-            stored.polishSkippedReason = result.item.polishSkippedReason
-            try db.upsertHistory(stored)
-            #expect(try db.insights(days: 7).skippedPolish == 1)
+            #expect(stats.dictations == 2 && stats.skippedPolish == 1)
         }
     }
 

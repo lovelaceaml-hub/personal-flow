@@ -108,7 +108,7 @@ extension TextPipeline {
         return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
     }
 
-    /// Code, paths, links and quoted text are written exactly as they were said. Every style keeps this.
+    /// Code, paths, links and quoted text are written exactly as they were said.
     /// Case and curly quotes are cleanup, not a change.
     static func literalsIntact(source: String, candidate: String) -> Bool {
         let said = plainQuotes(source), written = plainQuotes(candidate)

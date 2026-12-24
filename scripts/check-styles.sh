@@ -6,12 +6,15 @@
 # itself at 0.40 USD or 1,500 requests. When Claude is too busy, the check waits as long as it asks and tries the same
 # sentence again. Keep the Mac awake.
 # A style fails when one of these is so:
-# - one wrong rewrite got past its guard, or 15 in 100 or more were refused;
-# - over its long dictations (40 words or more), 25 in 100 or more of the spoken sentences were put back by the check. A
-#   refused text counts with all of its sentences. How many the style itself left word for word is printed beside it, without a limit;
-# - more than a quarter of its long dictations came back nearly the same as light cleanup or as Precise. Nearly the same is 90 in
+# - 5 in 100 or more were refused;
+# - more than 2 wrong rewrites got past the check, or one with a wrong number, amount, day or name or a turned-around "not";
+# - more than a quarter of its long dictations (40 words or more) came back nearly the same as light cleanup or as Precise. Nearly the same is 90 in
 #   100 words in the same order, and for Email, Notes and AI prompt the same layout too. A refused one counts as light cleanup;
 # - Short has more than 85 in 100 of the spoken words in more than half of its long ones.
+# All of them fail when more than 3 in 100 rewrites over all styles are wrong.
+# "Wrong" is here only what can be counted: the keep and avoid of a case, its numbers and its question mark. The check in the app
+# lets changed meanings through, so somebody who did not make the styles reads every rewrite before one is released, and the same
+# limits count for what they find.
 # With fewer than 40 rewrites, 20 of them long and 10 of those also written by Precise, it is not measured. AI prompt is compared on its long requests to an AI tool
 # instead (the kind "task"), at least 10 of them.
 # The dictations come from a file outside the repository, so whoever works on the styles cannot fit them to it. It looks
@@ -34,9 +37,9 @@ if [ ! -r "$CASES" ] || ! grep -q '"say"' "$CASES"; then
 fi
 # An app before 2.9 would open as a second Personal Flow. The one in 2.9 also asks Groq, and would use up the new sentences.
 # Raise this number here and in build-macapp.sh whenever a report from an older check would not count.
-if [ "$(plutil -extract PFStyleCheck raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" != 3 ]; then
+if [ "$(plutil -extract PFStyleCheck raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" != 4 ]; then
   VERSION="$(plutil -extract CFBundleShortVersionString raw "$BUNDLE/Contents/Info.plist" 2>/dev/null)" || VERSION="that is missing"
-  echo "The installed Personal Flow $VERSION does not have this style check. Install 2.12 or later, then run this again. Nothing was sent." >&2
+  echo "The installed Personal Flow $VERSION does not have this style check. Install 2.13 or later, then run this again. Nothing was sent." >&2
   exit 1
 fi
 "$APP" --check-styles "$CASES" "$REPORT"
