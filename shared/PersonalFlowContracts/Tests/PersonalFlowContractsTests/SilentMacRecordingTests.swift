@@ -43,11 +43,14 @@ struct SilentMacRecordingTests {
         }
     }
 
+    /// A live stream that ends with an error: it broke, or it heard no speech.
     private final class FailedStream: RealtimeTranscriptionStreamer {
+        let code: String
+        init(_ code: String = "stream_failed") { self.code = code }
         func start() async {}
         func enqueuePCM16_16kHz(_ data: Data) {}
         func finish(timeoutSeconds: TimeInterval) async throws -> TranscriptionResult {
-            throw CloudError(code: "stream_failed", message: "", retryable: true)
+            throw CloudError(code: code, message: "No speech was heard in this recording.", retryable: code != "no_speech")
         }
         func cancel() {}
     }
@@ -167,6 +170,22 @@ struct SilentMacRecordingTests {
             let result = try await coordinator.processRecording(requestID: "held", audioURL: stored(), source: .macDictation, durationMS: 2000)
             #expect(result.text == "Thank you.")
             #expect(uploads(transport) == 1)
+        }
+    }
+
+    @Test("The everyday case: live transcription heard no speech, so nothing is sent, pasted or left to deal with",
+          arguments: [Sound.nothing, .roomNoise])
+    func liveSilenceLeavesNothingToDo(sound: Sound) async throws {
+        try await withCoordinator(sound) { coordinator, db, audio, transport in
+            #expect(await failure { _ = try await coordinator.processRecording(
+                requestID: "hold", audioURL: audio, source: .macDictation, durationMS: 2000,
+                activeStreamer: FailedStream("no_speech")) } == "no_speech")
+            #expect(uploads(transport) == 0)
+            let item = try #require(db.historyItem(id: "hold"))
+            #expect(item.state == .cancelled)
+            #expect(item.errorCode == "no_speech")
+            #expect(!item.needsRetry)
+            #expect(db.historyNeedingAttention().isEmpty)
         }
     }
 
