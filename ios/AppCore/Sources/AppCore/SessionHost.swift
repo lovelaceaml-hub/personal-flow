@@ -77,6 +77,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         self.microphone = DictationRecorder.microphoneStatus()
         super.init()
         records.actions = self
+        records.cleaner = { text, protected in
+            await Task.detached(priority: .userInitiated) { KeyboardCleanup.clean(text, protected: protected) }.value
+        }
         records.beforeMeetingDelete = { id in
             guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
         }

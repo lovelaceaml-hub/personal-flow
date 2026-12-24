@@ -8,7 +8,7 @@ struct DictationFailureTests {
     @Test("A failed dictation is shown whatever else the bar could show")
     func failureFirst() {
         let flags: [WritableKeyPath<TopBar.Conditions, Bool>] = [
-            \.blocked, \.editing, \.editMessage, \.selection, \.editUndo, \.replacementUndo, \.correction,
+            \.blocked, \.editing, \.editMessage, \.styles, \.selection, \.editUndo, \.replacementUndo, \.correction,
             \.swipeMissed, \.swipeChoices, \.finishedMessage, \.emoji, \.typingMessage, \.dictationUndo
         ]
         for flag in flags {
@@ -37,6 +37,10 @@ struct DictationFailureTests {
         #expect(TopBar.showing(now) == .editUndo)
         now.selection = true
         #expect(TopBar.showing(now) == .selection)
+        now.styles = true
+        #expect(TopBar.showing(now) == .styles)
+        now.editMessage = true
+        #expect(TopBar.showing(now) == .editMessage)
 
         now = TopBar.Conditions(typing: false, processing: true, swipeChoices: true)
         #expect(TopBar.showing(now) == .processing)

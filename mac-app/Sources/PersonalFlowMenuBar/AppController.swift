@@ -137,8 +137,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.send(.escPressed(at: self.now()))
             self.sendCommand(.escPressed(at: self.now()))
         }
-        pill.onRewrite = { [weak self] style in
-            self?.rewriteFromPill(style)
+        pill.onWand = { [weak self] in
+            guard let self, case .recording = self.commandMachine.state else { return }
+            // The choice is made by hand now, so what was being said is dropped.
+            self.sendCommand(.escPressed(at: self.now()))
+            self.beginTransform()
         }
         pill.onPickStyle = { [weak self] id in
             self?.pick = StylePick(id: id, isForThisRecording: true)
@@ -187,9 +190,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !self.hotkeys.isPaused else { return }
             self.beginTransform()
         }
-        transformPanel.onChoose = { [weak self] style in self?.runTransform(style) }
-        transformPanel.onCancel = { [weak self] in self?.cancelTransform() }
-        transformPanel.onApply = { [weak self] in self?.applyTransform() }
+        transformPanel.model.onCleanUp = { [weak self] in self?.cleanUpTransform() }
+        transformPanel.model.onChoose = { [weak self] style in self?.runTransform(style) }
+        transformPanel.model.onCancel = { [weak self] in self?.cancelTransform() }
+        transformPanel.model.onApply = { [weak self] in self?.applyTransform() }
+        transformPanel.model.onBack = { [weak self] in self?.offerTransforms() }
         let savedShortcut = UserDefaults.standard.string(forKey: "selection_transform_shortcut")
             .flatMap(TransformShortcutPreference.init(rawValue:)) ?? .disabled
         hubModel.transformShortcut = savedShortcut
@@ -312,7 +317,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Input
 
     private func handle(_ action: HotkeyManager.Action, at timestamp: Timestamp) {
-        if transformSession != nil { cancelTransform() }
+        switch action {
+        // The wand on the pill is clicked while the key is still held. Letting go of it closes nothing.
+        case .dictateUp, .commandUp, .commandChord, .commandTapped: break
+        default: cancelTransform()
+        }
         switch action {
         case .dictateDown:
             soundCues.isEnabled = database.getSettingBool("sound_cues_enabled", default: true)
@@ -351,6 +360,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sendCommand(.keyUp(at: timestamp))
         case .commandChord:
             sendCommand(.triggerUsedInShortcut(at: timestamp))
+        case .commandTapped:
+            beginTransform(byTap: true)
         }
     }
 
@@ -900,7 +911,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         soundCues.play(.start)
-        pill.setStyles(database.rewriteStyles())
         startPillMeter(isCommand: true)
         updateCommandPill(elapsed: 0)
 
@@ -943,7 +953,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func submitCommand(_ requestID: UUID, selection: String, style: ToneProfile? = nil) {
+    private func submitCommand(_ requestID: UUID, selection: String) {
         commandInFlight?.cancel()
         let audioURL = commandURL(requestID)
         let streamer = commandStream?.requestID == requestID ? commandStream?.streamer : nil
@@ -965,9 +975,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 let res = try await coordinator.processCommand(
                     requestID: Self.key(requestID),
-                    audioURL: style == nil ? audioURL : nil,
+                    audioURL: audioURL,
                     selectionText: selection,
-                    style: style,
                     context: FieldContext(appName: NSWorkspace.shared.frontmostApplication?.localizedName ?? "", bundleID: commandBundleID ?? ""),
                     activeStreamer: streamer
                 )
@@ -996,50 +1005,52 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func rewriteFromPill(_ style: ToneProfile) {
-        guard case .recording(let requestID, let selection) = commandMachine.state else { return }
-        sendCommand(.savedTransformChosen(requestID: requestID))
-        dropCommandAudio(requestID)
-        commandMaxDurationWork?.cancel()
-        stopPillMeter()
-        pill.showProcessing("Writing in \(style.name)…")
-        submitCommand(requestID, selection: selection, style: style)
-    }
-
-    /// Capture only on an explicit shortcut or menu action. Choosing a style sends
-    /// the selection to the configured provider. Applying the result is a separate action.
-    private func beginTransform() {
-        guard !hubModel.checkingMicrophone, !meetingCapture.holdsMicrophone, !machine.isBusy, !commandMachine.isBusy,
+    /// Opens the wand beside the selected text. Nothing is read before the shortcut, the menu, the tap or the pill
+    /// asks for it, and nothing is sent before a style is chosen. A tap with nothing selected stays silent.
+    private func beginTransform(byTap: Bool = false) {
+        guard microphoneInUse == nil, !recorder.isRecording, !machine.isBusy, !commandMachine.isBusy,
               transformSession == nil else { return }
-        guard let focus = TransformFocus.current() else {
-            pill.showToast("Select text in an editable field first.", isError: true)
+        // Read without ⌘C: only a selection that can be checked again may be replaced.
+        guard let focus = TransformFocus.current(), let text = selectionReader.currentAccessibilitySelection(),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            if !byTap { pill.showToast("Select text in an editable field first.", isError: true) }
             return
         }
         let session = UUID()
         transformSession = session
         transformFocus = focus
+        transformOriginal = text
         paster.settlePendingRestore(requestID: session)
-        selectionReader.read { [weak self] outcome in
-            guard let self, self.transformSession == session else { return }
-            guard focus.matchesCurrent(), case .text(let text) = outcome else {
-                self.cancelTransform()
-                self.pill.showToast("Select text in an editable field first.", isError: true)
-                return
-            }
-            self.transformOriginal = text
-            self.transformPanel.choose(self.database.rewriteStyles(), original: text)
+        offerTransforms(near: focus.selectionFrame() ?? CGRect(origin: NSEvent.mouseLocation, size: CGSize(width: 1, height: 1)))
+    }
+
+    private func offerTransforms(near frame: CGRect? = nil) {
+        guard transformSession != nil else { return }
+        transformResult = nil
+        // The styles need a writing service. Clean up does not.
+        transformPanel.choose(hubModel.config.hasWritingService ? database.rewriteStyles() : [], near: frame)
+    }
+
+    /// On this Mac, and at once when the whole change can be seen at a glance. Longer text is shown first.
+    private func cleanUpTransform() {
+        guard transformSession != nil, let original = transformOriginal, transformTask == nil else { return }
+        let cleaned = MacCleanup.clean(original, protected: Set(database.listVocabulary().map { $0.correct.lowercased() }))
+        guard cleaned != original, !cleaned.isEmpty else { return transformPanel.say("Already clean.") }
+        transformResult = cleaned
+        if max(original.utf16.count, cleaned.utf16.count) <= TransformCommandPolicy.seenAtAGlance {
+            applyTransform()
+        } else {
+            transformPanel.review(original: original, result: cleaned, note: "Cleaned up on this Mac.")
         }
     }
 
     private func runTransform(_ style: ToneProfile) {
         guard let session = transformSession, let original = transformOriginal,
               let focus = transformFocus, transformTask == nil else { return }
-        transformPanel.close()
-        pill.showProcessing("Writing in \(style.name)…")
+        transformPanel.wait(for: style.name)
         transformTask = Task { [weak self] in
             guard let self else { return }
-            // Restore the target's focus after dismissing the chooser. A changed
-            // selection must never be sent to the provider.
+            // The other app gets the keys back on the next turn. A changed selection must never be sent.
             try? await Task.sleep(nanoseconds: 150_000_000)
             guard !Task.isCancelled, transformSession == session else { return }
             guard TransformCommandPolicy.canApply(secureInput: IsSecureEventInputEnabled(),
@@ -1051,29 +1062,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             do {
                 let result = try await coordinator.rewriteSelection(
-                    selection: original, style: style, isShownFirst: true
+                    selection: LocalCleanup.forRewriting(original), style: style, isShownFirst: true
                 )
                 guard !Task.isCancelled, transformSession == session else { return }
                 transformTask = nil
-                pill.hide()
                 hubModel.reloadHistory()
                 guard result.verdict.ok else {
-                    cancelTransform()
-                    pill.showToast(result.verdict.message ?? "The rewrite could not be checked, so your text was left alone.", isError: true)
+                    transformPanel.say(result.verdict.message ?? "The rewrite could not be checked, so your text was left alone.")
+                    return
+                }
+                guard result.rewrittenText != original else {
+                    transformPanel.say("No changes suggested. Try another style.")
                     return
                 }
                 transformResult = result.rewrittenText
-                transformPanel.review(original: original, result: result.rewrittenText)
+                transformPanel.review(original: original, result: result.rewrittenText,
+                                      note: "By your writing service." + (style.mayAddWords ? " May add words." : ""))
             } catch {
                 guard !Task.isCancelled, transformSession == session else { return }
-                cancelTransform()
-                pill.showToast("Couldn’t rewrite the selection.", isError: true)
+                transformTask = nil
+                transformPanel.say("Writing service unavailable. Clean up still works on this Mac.")
             }
         }
     }
 
     private func applyTransform() {
-        guard let session = transformSession, let original = transformOriginal,
+        guard let session = transformSession, let original = transformOriginal, transformTask == nil,
               let result = transformResult, let focus = transformFocus else { return }
         transformPanel.close()
         // Closing the nonactivating panel can restore the target's focus on the next turn.
@@ -1091,7 +1105,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 capturedInBundleID: focus.bundleID, selectionNow: selected, selectionAtCapture: original)
             cancelTransform()
             if case .replace = outcome {
-                pill.showToast("Rewritten. Use Undo to restore the original.", duration: 3)
+                pill.showToast("Replaced. Use Undo to bring your words back.", duration: 3)
             } else {
                 pill.showToast("Paste could not start. Result is on the clipboard.", isError: true)
             }
@@ -1300,7 +1314,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         _ = add("Record Quick Note", #selector(recordQuickNoteMenu), key: "n", enabled: !busy)
-        _ = add("Rewrite Selection…", #selector(transformSelectionMenu), enabled: !busy && transformSession == nil)
+        _ = add("Clean Up or Rewrite Selection…", #selector(transformSelectionMenu), enabled: !busy && transformSession == nil)
         menu.addItem(.separator())
 
         menu.addItem(styleMenuItem())

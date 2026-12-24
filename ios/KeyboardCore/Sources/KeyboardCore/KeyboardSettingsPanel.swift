@@ -11,8 +11,8 @@ struct KeyboardSettingsPanel: View {
     @Binding var swipeResult: SwipeResult?
     @Binding var calibration: SwipeCalibration
     @Binding var swipeLearning: SwipeLearning
-    let canRewrite: Bool
-    let openRewrite: () -> Void
+    let canFormat: Bool
+    let openFormat: () -> Void
     let close: () -> Void
     let resetInput: () -> Void
 
@@ -216,12 +216,12 @@ struct KeyboardSettingsPanel: View {
             }
             settingsCard {
                 Button {
-                    openRewrite()
+                    openFormat()
                 } label: {
-                    Label("Edit message", systemImage: "text.badge.star")
+                    Label("Format message", systemImage: "list.bullet")
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
-                .disabled(!canRewrite)
+                .disabled(!canFormat)
             }
             settingsCategories
         case .typing:

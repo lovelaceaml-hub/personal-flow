@@ -17,6 +17,8 @@ public struct KeyboardRootView: View {
     @State private var showingSettings = false
     @State private var showingMore = false
     @State private var editor = KeyboardMessageEditor()
+    /// Read when the wand is tapped. Empty when nothing may be sent.
+    @State private var rewriteStyles: [ToneProfile] = []
     private enum EditPlacement { case none, typing, ready, selected }
     @State private var editPlacement = EditPlacement.none
     @State private var lastDictation: (text: String, document: KeyboardDocument)?
@@ -69,7 +71,7 @@ public struct KeyboardRootView: View {
     public var body: some View {
         Group {
             if editor.showingPanel {
-                MessageEditPanel(editor: editor, styles: dictation.canRewrite && !preferences.privateTyping ? dictation.rewriteStyles : [],
+                MessageEditPanel(editor: editor, styles: preferences.privateTyping ? [] : rewriteStyles,
                                  run: runQuickEdit, rewrite: requestRewrite, apply: applyRewrite)
             } else {
             switch dictation.phase {
@@ -107,8 +109,8 @@ public struct KeyboardRootView: View {
             case .warmIdle where showingSettings, .failed where showingSettings:
                 KeyboardSettingsPanel(dictation: dictation, target: target,
                     settingsPage: $settingsPage, swipeResult: $swipeResult, calibration: $calibration,
-                    swipeLearning: $swipeLearning, canRewrite: editPlacement != .none,
-                    openRewrite: openRewrite, close: { setSettingsPanel(false) },
+                    swipeLearning: $swipeLearning, canFormat: editPlacement != .none,
+                    openFormat: openFormat, close: { setSettingsPanel(false) },
                     resetInput: { forgetTap(); suggestions = nil })
             case .warmIdle where showingEmoji, .failed where showingEmoji:
                 EmojiPanel(
@@ -156,11 +158,12 @@ public struct KeyboardRootView: View {
         }
         .onChange(of: dictation.hostRevision) { _, _ in
             if editor.source != nil && !sourceIsCurrent() { editor.invalidate() }
-            if editor.undo != nil && target?.hasSelection == true && !editor.showingPanel {
-                editor.close()
-            }
+            if editor.undo != nil, editor.source == nil, target?.hasSelection == true { editor.dismissFeedback() }
             if let undo = editor.undo, target?.documentID != undo.document.id { editor.dismissUndo() }
             let snapshot = currentDocument
+            if let snapshot, editor.offersStyles {
+                editor.follow(document: snapshot, selected: target?.selectedText, before: target?.textBeforeCursor)
+            }
             if let id = snapshot?.id, id != fieldID {
                 if fieldID != nil { resetKeys() }
                 fieldID = id
@@ -329,9 +332,12 @@ public struct KeyboardRootView: View {
                 switchPlane(to: .letters)
                 for ch in "Ab" { tapCharacter(String(ch)) }
             case .quickClean: cleanMessage()
-            case .openFormat: openRewrite()
+            case .openFormat: openFormat()
             case .chooseFormat(let format):
                 if editor.showingPanel { runQuickEdit(format) }
+            case .chooseStyle(let id):
+                if let style = rewriteStyles.first(where: { $0.id == id }) { requestRewrite(style) }
+            case .showStyles: showStyles()
             case .applyPreview: applyRewrite()
             case .undoMessage: undoMessageEdit()
             case .closeEditor: editor.close()
@@ -369,6 +375,7 @@ public struct KeyboardRootView: View {
         now.blocked = dictation.blocker != nil
         now.editing = editor.busy
         now.editMessage = !editor.feedback.isEmpty
+        now.styles = editor.offersStyles && !rewriteStyles.isEmpty && !preferences.privateTyping
         // On the open screen Clean and Format have their own place, so they never hide the words.
         let ownPlace = arrangement != .standard
         now.selection = !ownPlace && editPlacement == .selected
@@ -394,7 +401,7 @@ public struct KeyboardRootView: View {
                 HStack(spacing: 0) {
                     moreButton
                     if editPlacement != .none && canUseSwipeResults {
-                        QuickEditButtons(clean: cleanMessage, format: openRewrite)
+                        QuickEditButtons(clean: cleanMessage, format: openFormat)
                             .disabled(editor.busy)
                     }
                     Spacer(minLength: 0)
@@ -415,18 +422,37 @@ public struct KeyboardRootView: View {
         case .editing:
             HStack {
                 ProgressView().controlSize(.small)
-                Text("Editing…").font(.subheadline)
-                Spacer()
-                Button("Cancel", action: editor.close).frame(minHeight: 44)
+                Text(editor.style.map { "Your writing service is writing \($0.name)…" } ?? "Editing…")
+                    .font(.subheadline).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 4)
+                Button("Cancel", action: editor.cancel).frame(minHeight: 44)
             }.padding(.horizontal, 12)
         case .editMessage:
             HStack {
                 Text(editor.feedback).font(.caption).lineLimit(2)
                 Spacer(minLength: 2)
-                Button { editor.close() } label: {
+                Button { editor.dismissFeedback() } label: {
                     Image(systemName: "xmark").frame(width: 44, height: 44)
                 }.accessibilityLabel("Dismiss message")
             }.padding(.horizontal, 12)
+        case .styles:
+            HStack(spacing: 4) {
+                if editor.undo != nil {
+                    Button("Undo", action: undoMessageEdit).frame(minWidth: 52, minHeight: 44)
+                } else {
+                    Text("Already clean").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .lineLimit(2).multilineTextAlignment(.center).frame(width: 52)
+                }
+                StyleChips(styles: rewriteStyles, pick: requestRewrite)
+                Button(action: showStyles) {
+                    Image(systemName: "chevron.up.chevron.down").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("All styles")
+                if dictation.blocker == nil { dictationButton }
+            }
+            // One line high, so the words stop growing where they still fit.
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .padding(.horizontal, 4)
         case .selection, .finishedMessage:
             messageActions
         case .editUndo:
@@ -779,7 +805,7 @@ public struct KeyboardRootView: View {
     @ViewBuilder
     private func barEdits(compact: Bool = false) -> some View {
         if arrangement == .standard {
-            QuickEditButtons(compact: compact, clean: cleanMessage, format: openRewrite)
+            QuickEditButtons(compact: compact, clean: cleanMessage, format: openFormat)
         }
     }
 
@@ -821,30 +847,52 @@ public struct KeyboardRootView: View {
 
     // MARK: - Message edits
 
-    private func startEdit(showOptions: Bool) {
-        letterTouches.flushPendingTaps()
-        backspaceRepeat?.cancel()
+    private func startEdit(with tool: KeyboardMessageEditor.Tool) {
+        prepareForEdit()
         dictation.clearFailure()
         if showingSettings { setSettingsPanel(false) }
         guard let target, target.allowsSwipeTyping, let document = currentDocument else {
-            editor.begin(nil, present: false)
+            editor.begin(nil, with: tool, present: false)
             return
         }
-        let source = MessageEdit.capture(document: document, selected: target.selectedText,
-                                         before: target.textBeforeCursor, lastDictation: lastDictation)
+        let selected = target.selectedText, before = target.textBeforeCursor
+        // Right after an edit of ours the person's own words are still known, so Undo keeps leading back to them.
+        let source = editor.undo.flatMap { .capture(after: $0, document: document, selected: selected, before: before) }
+            ?? MessageEdit.capture(document: document, selected: selected, before: before, lastDictation: lastDictation)
+        keyClick()
+        editor.begin(source, with: tool, present: tool == .format)
+    }
+
+    private func prepareForEdit() {
+        letterTouches.flushPendingTaps()
+        backspaceRepeat?.cancel()
         cancelPendingLift()
         forgetTap()
         swipeResult = nil
-        keyClick()
-        editor.begin(source, present: showOptions)
     }
 
     private func cleanMessage() {
-        startEdit(showOptions: false)
+        rewriteStyles = dictation.canRewrite && !preferences.privateTyping ? dictation.rewriteStyles : []
+        startEdit(with: .wand)
         if editor.source != nil { runQuickEdit(.cleanUp) }
     }
 
-    private func openRewrite() { startEdit(showOptions: true) }
+    private func openFormat() { startEdit(with: .format) }
+
+    /// The styles offered in the bar are for the text that was there then. Anything else has to be chosen again.
+    private func resumeWand(present: Bool) -> Bool {
+        prepareForEdit()
+        guard let target, target.allowsSwipeTyping, !preferences.privateTyping, let document = currentDocument,
+              let source = editor.offered(document: document, selected: target.selectedText, before: target.textBeforeCursor) else {
+            editor.invalidate()
+            return false
+        }
+        keyClick()
+        editor.resume(source, present: present)
+        return true
+    }
+
+    private func showStyles() { _ = resumeWand(present: true) }
 
     private func sourceIsCurrent() -> Bool {
         guard let input = editor.source, let target, target.allowsSwipeTyping, let doc = currentDocument else { return false }
@@ -854,12 +902,13 @@ public struct KeyboardRootView: View {
     private func runQuickEdit(_ action: QuickTextEdit) {
         guard sourceIsCurrent() else { editor.invalidate(); return }
         let terms = preferences.privateTyping ? [] : dictation.protectedWords
-        editor.run(action, protected: terms, level: preferences.correctionLevel,
+        editor.run(action, protected: terms, level: preferences.correctionLevel, offersStyles: !rewriteStyles.isEmpty,
                    isCurrent: sourceIsCurrent, apply: applyRewrite)
     }
 
     private func requestRewrite(_ style: ToneProfile) {
         guard !preferences.privateTyping else { editor.invalidate(); return }
+        guard editor.source != nil || resumeWand(present: false) else { return }
         editor.request(style, using: dictation, isCurrent: sourceIsCurrent)
     }
 

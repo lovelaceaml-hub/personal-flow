@@ -39,7 +39,7 @@ The window check needs no network and uses a temporary database and its own clip
 
 The same command with `/Applications` in place of `PRINTED-PATH` checks the installed app.
 
-To look at every screen without your own data, a debug build draws them with made-up content into an empty folder that already exists: `--pf-preview-hub FOLDER`, and `--pf-preview-styles FOLDER` for the style picker.
+To look at every screen without your own data, a debug build draws them with made-up content into an empty folder that already exists: `--pf-preview-hub FOLDER`, and `--pf-preview-styles FOLDER` for the style picker and the wand.
 
 The live check sends one fixed, computer-spoken sentence to the providers you have set up. **It may cost money, so run it only when a live check is meant.** It uses no microphone, words, history, clipboard or selection, and reports the time, the live captions and the words it recognized.
 
@@ -52,7 +52,10 @@ By hand:
 - Dictate into Notes, a browser and an app that changes pasted text. The text arrives once, and what was on the clipboard comes back.
 - Try hold to dictate, hands-free, cancel, paste last and Backtrack. A password field gets no dictated text.
 - Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there. A switch before Backtrack pastes the last dictation, and a switch just after the Undo leaves the original words on the clipboard.
-- Rewrite a selected sentence with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
+- Change a selected sentence by voice with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
+- **The wand:** select a sentence in Notes, a browser and Mail, and tap Right Option once. The list opens beside the text. Press 1, then Undo in the app. Tap again, press 2, wait, press Return. Click elsewhere while the list is open: it closes and nothing changes.
+- The list never opens after a double tap, a hold, a special character typed with Right Option, a click or scrolling with the key, in a password field, or with nothing selected. Double tap and hold are as fast as before.
+- Click the wand on the bar while changing text by voice: the list opens, also when you then let go of the key.
 - Dictate with no text field open: the note is saved.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.
 - During a dictation connect or disconnect AirPods, quit the app, and close the lid. Each time the speech is in Records with **Retry**.
@@ -68,8 +71,9 @@ By hand:
 4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Home.
 5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Compare the transcript around it.
 6. **Type and swipe** in one field. Fix a word from its suggestions, slide on the spacebar, change keyboards with the globe. Repeat common words with Full Access off.
-7. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
-8. **Sync:** dictate twice in a row with the keyboard and switch to another app. Wait five minutes, open the keyboard again, wait a minute and open the Mac window: both are there. Delete one on the iPhone, wait another minute and open the Mac window again: it is gone.
+7. **The wand:** type a message with a mistake and tap it. The styles stand in the bar. Tap one, then **Replace text**, then **Undo**: your first words are back. Repeat on a message that is already clean, with Private typing on, and with Full Access off: the last two offer no styles. On the page of a dictation and of a note, try Clean up, a style and **Undo**.
+8. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
+9. **Sync:** dictate twice in a row with the keyboard and switch to another app. Wait five minutes, open the keyboard again, wait a minute and open the Mac window: both are there. Delete one on the iPhone, wait another minute and open the Mac window again: it is gone.
 
 ### After a change to typing or swiping
 

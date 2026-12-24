@@ -910,10 +910,11 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("A voice note is written again and saved, unless it was edited by hand")
+    @Test("A rewritten voice note is shown first, and saved only when it is accepted")
     @MainActor func rewritesANote() async throws {
         let said = "um tell Omar the boxes come at 4 on Friday", formal = "Please inform Omar that the boxes will arrive at 4 on Friday."
-        try await withBench(said, replies: ["Tell Omar the boxes come at 4 on Friday.", formal]) { bench in
+        let tidied = "Tell Omar the boxes come at 4 on Friday."
+        try await withBench(said, replies: [tidied, formal, formal, formal]) { bench in
             _ = try await bench.dictate("auto", id: "n", note: true)
             let model = model(bench)
             model.reload()
@@ -921,20 +922,96 @@ struct CleanupStyleTests {
             let note = try #require(model.notes.first), work = try #require(style("work", in: bench.db))
             #expect(model.rewritable(note) != nil)
             await model.rewrite(note, with: work)
+            #expect(model.proposal?.text == formal && model.notes.first?.body == tidied)
+            model.dropProposal()
+            #expect(model.proposal == nil && model.notes.first?.body == tidied)
+            await model.rewrite(note, with: work)
+            model.useProposal()
             let written = try #require(model.notes.first)
             #expect(written.body == formal && model.openedRecording?.rawText == said && model.outcome?.isProblem == false)
             #expect(model.rewritable(written) != nil && written.title == "Please inform Omar that the boxes will")
+            #expect(model.canUndoWand(.note(written)))
             // A title typed by hand stays, and pinning meanwhile does not matter.
             var renamed = model.draft(of: written)
             renamed.edited.title = "Boxes"
             #expect(model.commit(renamed) == .saved)
             await model.rewrite(try #require(model.notes.first), with: try #require(style("exact", in: bench.db)))
+            model.useProposal()
             #expect(model.notes.first?.title == "Boxes" && model.notes.first?.body == said)
-            let last = try #require(model.notes.first)
-            var draft = model.draft(of: last)
+            // Typed while the result was on screen: the typed words stay.
+            await model.rewrite(try #require(model.notes.first), with: work)
+            #expect(model.proposal != nil)
+            var draft = model.draft(of: try #require(model.notes.first))
             draft.edited.body = "Edited by hand"
             #expect(model.commit(draft) == .saved)
+            model.useProposal()
+            #expect(model.notes.first?.body == "Edited by hand" && model.outcome?.isProblem == true)
             #expect(model.rewritable(try #require(model.notes.first)) == nil)
+        }
+    }
+
+    @Test("A typed note takes a style from the words before Clean up, and Undo brings those back in one step")
+    @MainActor func wandOnATypedNote() async throws {
+        let typed = "please  bring 4 chairs,the hall is open", cleaned = "Please bring 4 chairs, the hall is open"
+        let formal = "Please bring 4 chairs. The hall is open."
+        try await withBench("", replies: [formal]) { bench in
+            try bench.db.upsertNote(QuickNote(id: "t", title: "Hall", body: typed))
+            let model = model(bench)
+            model.reload()
+            model.open(.note("t"))
+            let record = FlowRecord.note(try #require(model.notes.first))
+            await model.cleanUp(record)
+            #expect(model.words(of: record) == cleaned && model.canUndoWand(record) && bench.systemPrompts.isEmpty)
+            #expect(!model.rewriteStyles(for: record).speaking.map(\.id).contains("exact"))
+            await model.rewrite(record, with: try #require(style("work", in: bench.db)))
+            let sent = try #require(bench.transport.bodies(host: "api.anthropic.com").last?["messages"] as? [[String: Any]])
+            #expect(String(describing: sent.last ?? [:]).contains(cleaned))
+            #expect(model.proposal?.text == formal && model.words(of: record) == cleaned)
+            model.useProposal()
+            #expect(model.words(of: record) == formal)
+            model.undoWand(record)
+            #expect(model.words(of: record) == typed && !model.canUndoWand(record))
+        }
+    }
+
+    @Test("A missing space after a full stop looks like a web address, so styles start from tidied punctuation")
+    func missingSpaceIsNotAnAddress() async throws {
+        let typed = "hello  team,teh hall opens at 9 on Friday.please bring the blue notebook"
+        let formal = "Good morning team. The hall opens at 9 on Friday. Please bring the blue notebook."
+        try await withBench("", replies: [formal, formal]) { bench in
+            let work = try #require(style("work", in: bench.db))
+            let raw = try await bench.coordinator.rewriteSelection(selection: typed, style: work)
+            #expect(!raw.verdict.ok)
+            let tidied = LocalCleanup.forRewriting(typed)
+            #expect(tidied == "Hello team, teh hall opens at 9 on Friday. Please bring the blue notebook")
+            let good = try await bench.coordinator.rewriteSelection(selection: tidied, style: work)
+            #expect(good.verdict.ok && good.rewrittenText == formal)
+        }
+    }
+
+    @Test("Cleaning up a dictation is an edit with Undo, and a style still starts from what was said")
+    @MainActor func wandOnADictation() async throws {
+        let said = "tell  Omar the boxes come at 4 on Friday", formal = "Please inform Omar that the boxes will arrive at 4 on Friday."
+        try await withBench(said, replies: [formal]) { bench in
+            _ = try await bench.dictate("exact", id: "d")
+            let model = model(bench)
+            model.reload()
+            let item = try #require(model.history.first), record = FlowRecord.dictation(item), before = model.text(of: item)
+            model.edit(item, "tell  Omar nothing")
+            await model.cleanUp(record)
+            #expect(model.text(of: item) == "Tell Omar nothing")
+            model.undoWand(record)
+            #expect(model.text(of: item) == "tell  Omar nothing")
+            model.edit(item, nil)
+            await model.cleanUp(record)
+            #expect(bench.systemPrompts.isEmpty && model.rewriteStyles(for: item).speaking.map(\.id).contains("exact"))
+            await model.rewrite(record, with: try #require(style("work", in: bench.db)))
+            #expect(model.text(of: item) == formal)
+            model.undoWand(record)
+            #expect(model.text(of: item) == before && !model.isEdited(item))
+            await model.cleanUp(record)
+            await model.cleanUp(record)
+            #expect(model.outcome?.isProblem == false)
         }
     }
 

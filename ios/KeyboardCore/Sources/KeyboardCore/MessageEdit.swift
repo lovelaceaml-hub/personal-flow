@@ -5,7 +5,10 @@ struct MessageEdit {
     enum Scope { case selection, dictation, draft }
     static let previewLimit = 160
     static let maximumLength = 12_000
+    /// What stands in the field now, and is replaced.
     let text: String
+    /// The person's own words. A style starts from them and Undo brings them back, also after Clean up.
+    let original: String
     let document: KeyboardDocument
     let scope: Scope
     private let prefix: String
@@ -34,7 +37,16 @@ struct MessageEdit {
         let prefix: String
         if scope == .selection { prefix = document.before }
         else { prefix = String((before ?? "").dropLast(text.count).suffix(24)) }
-        return Self(text: text, document: document, scope: scope, prefix: prefix)
+        return Self(text: text, original: text, document: document, scope: scope, prefix: prefix)
+    }
+
+    /// The text an edit has just put there, while it still stands untouched before the cursor or is selected.
+    static func capture(after undo: Undo, document: KeyboardDocument, selected: String?, before: String?) -> Self? {
+        guard undo.canRestore(document, selected: selected, before: before) else { return nil }
+        let prefix = document.hasSelection ? document.before
+            : String((before ?? "").dropLast(undo.replacement.count).suffix(24))
+        return Self(text: undo.replacement, original: undo.original, document: document,
+                    scope: document.hasSelection ? .selection : .dictation, prefix: prefix)
     }
 
     var needsSelection: Bool { scope != .selection && text.utf16.count > Self.previewLimit }
@@ -73,6 +85,6 @@ struct MessageEdit {
     func undo(for replacement: String) -> Undo {
         let anchor = KeyboardDocument(id: document.id, revision: document.revision, before: prefix,
                                       after: document.after, hasSelection: false)
-        return Undo(original: text, replacement: replacement, document: anchor)
+        return Undo(original: original, replacement: replacement, document: anchor)
     }
 }

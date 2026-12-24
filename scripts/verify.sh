@@ -227,7 +227,7 @@ verify_simulator() {
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
     mkdir -p "$PF_KEYBOARD_PREVIEW_DIR" || return
-    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit format edit-preview practice practice-compact boundary; do
+    for view in letters launch-help single-letter specific-prefix numbers symbols dark emoji search suggestions settings predictions previous correction typing learning phrases quick-edit wand wand-preview wand-clean format edit-preview practice practice-compact boundary; do
       [ "$data/Documents/$view.png" -nt "$LOG_DIR/sim-start" ] || continue
       cp "$data/Documents/$view.png" "$PF_KEYBOARD_PREVIEW_DIR/$view.png" || return
     done
@@ -246,7 +246,8 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
-         "cleanSelection", "undoMessage", "formatSelection", "longEditPreview", "editChangeSafe",
+         "cleanSelection", "undoMessage", "styleAfterClean", "styleFromOwnWords", "styleReplaces", "styleUndo",
+         "styleOnCleanText", "styleChangeSafe", "stylePrivateBlocked", "formatSelection", "longEditPreview", "editChangeSafe",
          "mixedRepairs", "backspaceReversal", "noReapply", "smartPunctuation",
          "numberedReturn", "returnAfterCorrection", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
          "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",

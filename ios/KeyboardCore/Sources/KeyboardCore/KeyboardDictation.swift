@@ -251,7 +251,7 @@ public final class KeyboardDictation {
 
     #if DEBUG
     enum TestAction: Equatable {
-        case quickClean, openFormat, chooseFormat(QuickTextEdit), applyPreview, undoMessage, closeEditor
+        case quickClean, openFormat, chooseFormat(QuickTextEdit), chooseStyle(String), showStyles, applyPreview, undoMessage, closeEditor
         case learnLocalWords(Bool), typeExample(String), chooseExample(String), showTyping, showPrivacy
         case undo, insert, openEmoji, searchEmoji, selectEmoji, deleteEmoji, closeEmoji
         case typeLove, chooseHeart, typeNext, clearTest, letters, numbers, symbols
@@ -609,7 +609,8 @@ public final class KeyboardDictation {
         pickedStyleID = nil
     }
 
-    var canRewrite: Bool { coordinator != nil && !privateTypingEnabled }
+    /// A style needs Full Access, a writing service and ordinary typing.
+    var canRewrite: Bool { coordinator != nil && !privateTypingEnabled && credentials.loadConfig().hasWritingService }
     var hasWritingSettings: Bool { database != nil }
 
     var rewriteStyles: [ToneProfile] { database?.rewriteStyles() ?? [] }

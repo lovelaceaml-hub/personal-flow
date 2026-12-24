@@ -16,6 +16,19 @@ struct TransformFocus {
         return TransformFocus(pid: app.processIdentifier, bundleID: bundle, element: element)
     }
 
+    /// Where the selected text stands on the screen, from the bottom left as windows count. Nil when the app does not say.
+    func selectionFrame() -> CGRect? {
+        guard let range = AXFocus.attribute(element, kAXSelectedTextRangeAttribute) else { return nil }
+        var value: CFTypeRef?
+        var box = CGRect.zero
+        guard AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &value) == .success,
+              let value, CFGetTypeID(value) == AXValueGetTypeID(),
+              AXValueGetValue(unsafeDowncast(value as AnyObject, to: AXValue.self), .cgRect, &box),
+              box.height > 0, let first = NSScreen.screens.first else { return nil }
+        let frame = CGRect(x: box.minX, y: first.frame.maxY - box.maxY, width: box.width, height: box.height)
+        return NSScreen.screens.contains { $0.frame.intersects(frame) } ? frame : nil
+    }
+
     func matchesCurrent() -> Bool {
         guard let current = Self.current() else { return false }
         return pid == current.pid && bundleID == current.bundleID && CFEqual(element, current.element)

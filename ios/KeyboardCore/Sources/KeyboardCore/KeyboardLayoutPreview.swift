@@ -101,7 +101,41 @@ public enum KeyboardLayoutPreview {
             result.append(Shot(name: "split-style-\(dark ? "dark" : "light")", width: 800, split: true, opensSideways: true,
                                phase: .recording, dark: dark, caption: spoken(60), style: "work"))
         }
+        // The wand: styles after Clean up, on text that was clean, all of them, while one is written, and its result.
+        let messy = "hello  team,the hall opens at 9 on Friday.please bring the blue notebook"
+        for width in [320, 390, 466] as [CGFloat] {
+            for dark in [false, true] {
+                let look = "\(Int(width))-\(dark ? "dark" : "light")"
+                result += [
+                    Shot(name: "wand-\(look)-styles", width: width, text: messy, actions: [.quickClean], dark: dark),
+                    Shot(name: "wand-\(look)-all", width: width, text: messy, actions: [.quickClean, .showStyles], dark: dark),
+                    Shot(name: "wand-\(look)-result", width: width, text: messy, actions: [.quickClean, .chooseStyle("work")], dark: dark)
+                ]
+            }
+        }
+        result += [
+            Shot(name: "wand-390-clean", width: 390, text: "The hall opens at 9 on Friday.", actions: [.quickClean]),
+            Shot(name: "wand-390-writing", width: 390, text: "please  wait  for me at the hall", actions: [.quickClean, .chooseStyle("work")]),
+            Shot(name: "wand-390-large-styles", width: 390, text: messy, actions: [.quickClean], textSize: .accessibilityExtraExtraExtraLarge),
+            Shot(name: "wand-390-large-result", width: 390, text: messy, actions: [.quickClean, .chooseStyle("work")],
+                 textSize: .accessibilityExtraExtraExtraLarge),
+            Shot(name: "wand-upright-styles", width: 669, split: true, text: messy, actions: [.quickClean])
+        ]
+        for split in [true, false] {
+            let name = "wand-open-\(split ? "split" : "full")"
+            result += [
+                open(name + "-styles", split: split, text: messy, actions: [.quickClean]),
+                open(name + "-all", split: split, text: messy, actions: [.quickClean, .showStyles], dark: !split),
+                open(name + "-result", split: split, text: messy, actions: [.quickClean, .chooseStyle("work")], dark: !split)
+            ]
+        }
         return result
+    }
+
+    /// What the writing service would answer.
+    nonisolated static func written(_ text: String) throws -> HTTPResponse {
+        HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: [
+            "choices": [["message": ["content": text], "finish_reason": "stop"]]]))
     }
 
     public static func render(in window: UIWindow, to directory: URL) async -> [String] {
@@ -168,7 +202,12 @@ public enum KeyboardLayoutPreview {
     }
 
     private struct NoNetwork: CloudHTTPTransport {
-        func send(_ request: URLRequest) async throws -> HTTPResponse { throw URLError(.notConnectedToInternet) }
+        func send(_ request: URLRequest) async throws -> HTTPResponse {
+            guard request.url?.path.hasSuffix("/chat/completions") == true else { throw URLError(.notConnectedToInternet) }
+            // This text never gets an answer, for the picture of the wait.
+            if String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("wait for me") { try await Task.sleep(for: .seconds(60)) }
+            return try KeyboardLayoutPreview.written("Good morning team. The hall opens at 9 on Friday. Please bring the blue notebook.")
+        }
     }
 
     @MainActor

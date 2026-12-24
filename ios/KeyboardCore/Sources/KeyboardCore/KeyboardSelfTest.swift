@@ -40,8 +40,9 @@ public enum KeyboardSelfTest {
         guard let db = try? FlowDatabase(rootDirectory: root),
               let parent = (view as? UIWindow)?.rootViewController else { return checks }
         let config = CloudConfig(openAIKey: "fixture", realtimeStreamingEnabled: false)
+        let offline = OfflineTranscript()
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: config),
-                                               transport: OfflineTranscript())
+                                               transport: offline)
         let defaults = UserDefaults.standard
         let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
                     "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
@@ -141,6 +142,67 @@ public enum KeyboardSelfTest {
             hostChanged()
             try? await Task.sleep(for: .milliseconds(150))
         }
+        /// Clean up at once, then a style from the words before it, then one Undo.
+        func checkWand() async {
+            let words = "hello  team,teh hall opens at 7:30 PM", clean = "Hello team, the hall opens at 7:30 PM"
+            let written = "Good morning team. The hall opens at 7:30 PM."
+            offline.rewrite = written
+            await selectMessage(words)
+            input.testAction = .quickClean
+            _ = await waitFor { target.field.text == clean }
+            hostChanged()
+            try? await Task.sleep(for: .milliseconds(200))
+            preview("wand")
+            let sentNothing = offline.sent.isEmpty
+            input.testAction = .chooseStyle("work")
+            let asked = await waitFor { offline.sent.count == 1 }
+            try? await Task.sleep(for: .milliseconds(350))
+            preview("wand-preview")
+            // Shown first. The field still holds the cleaned words.
+            checks["styleAfterClean"] = sentNothing && asked && target.field.text == clean
+            checks["styleFromOwnWords"] = offline.sent.last?.contains("Hello team, teh hall") == true
+            input.testAction = .applyPreview
+            checks["styleReplaces"] = await waitFor { target.field.text == written }
+            input.testAction = .undoMessage
+            checks["styleUndo"] = await waitFor { target.field.text == words }
+
+            offline.sent = []
+            await selectMessage("The hall opens at noon.")
+            input.testAction = .quickClean
+            try? await Task.sleep(for: .milliseconds(400))
+            preview("wand-clean")
+            // The text changed under the row of styles: nothing is sent and nothing is replaced.
+            await selectMessage("Another text.")
+            input.testAction = .chooseStyle("work")
+            try? await Task.sleep(for: .milliseconds(300))
+            let stale = offline.sent.isEmpty && target.field.text == "Another text."
+            input.testAction = .closeEditor
+            try? await Task.sleep(for: .milliseconds(100))
+            offline.rewrite = "The hall will open at noon."
+            await selectMessage("The hall opens at noon.")
+            input.testAction = .quickClean
+            try? await Task.sleep(for: .milliseconds(400))
+            input.testAction = .chooseStyle("work")
+            let offered = await waitFor { offline.sent.count == 1 }
+            try? await Task.sleep(for: .milliseconds(300))
+            checks["styleOnCleanText"] = offered && target.field.text == "The hall opens at noon."
+            checks["styleChangeSafe"] = stale
+            input.testAction = .closeEditor
+            try? await Task.sleep(for: .milliseconds(100))
+
+            offline.sent = []
+            defaults.set(true, forKey: "privateTyping")
+            try? await Task.sleep(for: .milliseconds(150))
+            await selectMessage(words)
+            input.testAction = .quickClean
+            let cleaned = await waitFor { target.field.text == clean }
+            input.testAction = .chooseStyle("work")
+            try? await Task.sleep(for: .milliseconds(300))
+            checks["stylePrivateBlocked"] = cleaned && offline.sent.isEmpty && target.field.text == clean
+            defaults.set(false, forKey: "privateTyping")
+            input.testAction = .closeEditor
+            try? await Task.sleep(for: .milliseconds(150))
+        }
         let draft = "hello  team,we meet at 7:30 PM.please bring notes"
         await selectMessage(draft)
         preview("quick-edit")
@@ -156,6 +218,7 @@ public enum KeyboardSelfTest {
         checks["formatSelection"] = await waitFor { target.field.text == "1. Call Sam\n2. Buy milk\n3. Pack bags" }
         input.testAction = .undoMessage
         _ = await waitFor { target.field.text == "Call Sam; Buy milk; Pack bags" }
+        await checkWand()
         let lengthy = String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside."
         await selectMessage(lengthy)
         input.testAction = .quickClean
@@ -548,7 +611,7 @@ public enum KeyboardSelfTest {
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy
-        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered }.count == 2
+        checks["twoResults"] = db.listHistory().filter { $0.state == .delivered && $0.selectionOriginal == nil }.count == 2
         let before = target.field.text
         input.testAction = .openEmoji
         checks["emojiOpens"] = await waitFor { input.emojiPanelReady }
@@ -853,8 +916,24 @@ public enum KeyboardSelfTest {
         return routed && stroke.startedGliding
     }
 
-    private struct OfflineTranscript: CloudHTTPTransport {
+    /// Answers from memory and keeps what it was asked. Nothing leaves the simulator.
+    private final class OfflineTranscript: CloudHTTPTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var bodies = [String](), answer = ""
+        var sent: [String] {
+            get { lock.withLock { bodies } }
+            set { lock.withLock { bodies = newValue } }
+        }
+        var rewrite: String {
+            get { lock.withLock { answer } }
+            set { lock.withLock { answer = newValue } }
+        }
+
         func send(_ request: URLRequest) async throws -> HTTPResponse {
+            if request.url?.path.hasSuffix("/chat/completions") == true {
+                sent.append(String(decoding: request.httpBody ?? Data(), as: UTF8.self))
+                return try KeyboardLayoutPreview.written(rewrite)
+            }
             guard request.url?.path.hasSuffix("/audio/transcriptions") == true,
                   let data = request.httpBody, data.count > 8_000,
                   data.range(of: Data("RIFF".utf8)) != nil else { throw URLError(.badURL) }

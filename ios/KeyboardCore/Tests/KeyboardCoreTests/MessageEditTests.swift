@@ -55,4 +55,27 @@ struct MessageEditTests {
         #expect(MessageEdit.capture(document: field("", selected: true),
             selected: String(repeating: "x", count: 12_001), before: "") == nil)
     }
+
+    @Test func aStyleAfterCleanUpStartsFromThePersonsWordsAndUndoIsOneStep() throws {
+        let typed = "see  you at 7:30", clean = "See you at 7:30", styled = "I will see you at 7:30."
+        let first = try #require(MessageEdit.capture(document: field(typed), selected: nil, before: typed))
+        let cleaned = field(clean, revision: 1)
+        let second = try #require(MessageEdit.capture(after: first.undo(for: clean), document: cleaned, selected: nil, before: clean))
+        #expect(second.text == clean && second.original == typed)
+        #expect(second.matches(cleaned, selected: nil, before: clean))
+        let undo = second.undo(for: styled)
+        #expect(undo.original == typed && undo.canRestore(field(styled, revision: 2), selected: nil, before: styled))
+    }
+
+    @Test func aStyleIsNotOfferedOnceTheCleanedTextChanged() throws {
+        let first = try #require(MessageEdit.capture(document: field("Hi ", "!", selected: true), selected: "i  am", before: "Hi "))
+        let undo = first.undo(for: "I am")
+        let after = try #require(MessageEdit.capture(after: undo, document: field("Hi I am", "!"), selected: nil, before: "Hi I am"))
+        #expect(after.text == "I am" && after.original == "i  am")
+        #expect(MessageEdit.capture(after: undo, document: field("Hi I am so", "!"), selected: nil, before: "Hi I am so") == nil)
+        #expect(MessageEdit.capture(after: undo, document: field("Hi I am", "!", different: true), selected: nil, before: "Hi I am") == nil)
+        #expect(MessageEdit.capture(after: undo, document: field("", "!", selected: true), selected: "Hi", before: "") == nil)
+        let selected = try #require(MessageEdit.capture(after: undo, document: field("Hi ", "!", selected: true), selected: "I am", before: "Hi "))
+        #expect(selected.scope == .selection && selected.original == "i  am")
+    }
 }

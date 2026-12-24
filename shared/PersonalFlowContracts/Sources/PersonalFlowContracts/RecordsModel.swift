@@ -136,6 +136,12 @@ public final class RecordsModel {
     public var styleDrafts: [String: StyleDraft] = [:]
     /// The words a style made of a dictation. Until they are edited, the next style starts from what was said.
     private var styledTexts: [String: String] = [:]
+    /// What the wand did last to the words of an item that is open, so its Undo leads back to the person's own words.
+    private var wandEdits: [FlowRecord.ID: (before: String, after: String)] = [:]
+    /// A rewritten note, shown before it replaces anything.
+    public private(set) var proposal: Proposal?
+    /// Clean up as this device does it. The apps add their spelling correction.
+    @ObservationIgnored public var cleaner: @MainActor (_ text: String, _ protected: Set<String>) async -> String = { text, _ in LocalCleanup.clean(text) }
     public var instruction = ""
     public var teaching: Teaching?
     /// AI summaries cost money, so one is kept while the app runs, and one that is on its way is not asked
@@ -168,6 +174,16 @@ public final class RecordsModel {
         public let recordID: FlowRecord.ID
         public let text: String
         public let isProblem: Bool
+    }
+
+    public struct Proposal: Sendable {
+        public let noteID: String
+        /// The words of the note when the style was tapped. If they change, nothing is replaced.
+        let source: String
+        public let text: String
+        public let notice: String
+        /// Set when it was written from the recording, whose Original stays.
+        let recording: DictationPipelineResult?
     }
 
     public struct Teaching: Equatable, Sendable {
@@ -414,6 +430,8 @@ public final class RecordsModel {
 
     private func leave(_ id: FlowRecord.ID) {
         if outcome?.recordID == id { outcome = nil }
+        wandEdits[id] = nil
+        proposal = nil
         teaching = nil
         instruction = ""
         #if os(iOS)
@@ -592,16 +610,109 @@ public final class RecordsModel {
 
     /// The styles a saved dictation can be written in: those for speaking, then those for finished text.
     public func rewriteStyles(for item: HistoryItem) -> (speaking: [ToneProfile], text: [ToneProfile]) {
+        styles(fromSpeech: isAsSpoken(item))
+    }
+
+    public func rewriteStyles(for note: QuickNote) -> (speaking: [ToneProfile], text: [ToneProfile]) {
+        styles(fromSpeech: rewritable(note) != nil)
+    }
+
+    private func styles(fromSpeech: Bool) -> (speaking: [ToneProfile], text: [ToneProfile]) {
         let shown = database.listTones().filter { $0.isShownInPickers && !isLeaving($0) }
         // Exact words and Automatic only mean something for what was said.
-        let needSpeech = isAsSpoken(item) ? [] : [ToneProfile.exactID, ToneProfile.automaticID]
+        let needSpeech = fromSpeech ? [] : [ToneProfile.exactID, ToneProfile.automaticID]
         return (shown.filter { $0.isForSpeaking && !needSpeech.contains($0.id) }, shown.filter { !$0.isForSpeaking })
+    }
+
+    func rewriteStyles(for record: FlowRecord) -> (speaking: [ToneProfile], text: [ToneProfile]) {
+        switch record {
+        case .dictation(let item): rewriteStyles(for: item)
+        case .note(let note): rewriteStyles(for: note)
+        case .meeting: ([], [])
+        }
+    }
+
+    func rewrite(_ record: FlowRecord, with style: ToneProfile?, instruction: String = "") async {
+        switch record {
+        case .dictation(let item): await rewrite(item, with: style, instruction: instruction)
+        case .note(let note): await rewrite(note, with: style, instruction: instruction)
+        case .meeting: break
+        }
+    }
+
+    /// Without a writing service the wand only cleans up.
+    var canRewrite: Bool { coordinator.vault.loadConfig().hasWritingService }
+
+    // MARK: - Wand
+
+    /// The words on the page of a dictation or note, with edits that are not saved yet.
+    func words(of record: FlowRecord) -> String {
+        switch record {
+        case .dictation(let item): text(of: item)
+        case .note(let note): draft(of: current(note)).edited.body
+        case .meeting: ""
+        }
+    }
+
+    /// As it is saved now. The one a view passed in may be older.
+    private func current(_ note: QuickNote) -> QuickNote { notes.first { $0.id == note.id } ?? note }
+
+    private func put(_ text: String, in record: FlowRecord) {
+        switch record {
+        case .dictation(let item): edit(item, text)
+        case .note(let note):
+            var next = draft(of: current(note))
+            next.edited.body = text
+            editNote(next)
+        case .meeting: break
+        }
+    }
+
+    /// The person's own words, when the page still shows what the wand made of them.
+    private func wandSource(of record: FlowRecord) -> String {
+        let now = words(of: record)
+        guard let last = wandEdits[record.id], last.after == now else { return now }
+        return last.before
+    }
+
+    func canUndoWand(_ record: FlowRecord) -> Bool {
+        wandEdits[record.id].map { $0.after == words(of: record) } ?? false
+    }
+
+    func undoWand(_ record: FlowRecord) {
+        guard canUndoWand(record), let last = wandEdits[record.id] else { return }
+        put(last.before, in: record)
+        wandEdits[record.id] = nil
+        outcome = nil
+    }
+
+    /// Fixes spacing, punctuation, repeated words and obvious typos on this device, at once and with Undo.
+    public func cleanUp(_ record: FlowRecord) async {
+        let source = words(of: record)
+        guard rewritingID == nil, !source.isEmpty, pendingDelete?.recordID != record.id else { return }
+        proposal = nil
+        outcome = nil
+        let first = wandSource(of: record)
+        var fromSpeech: HistoryItem?
+        if case .dictation(let item) = record, isAsSpoken(item) { fromSpeech = item }
+        let cleaned = await cleaner(source, Set(database.listVocabulary().map { $0.correct.lowercased() }))
+        guard words(of: record) == source, pendingDelete?.recordID != record.id else { return }
+        guard cleaned != source else {
+            outcome = Outcome(recordID: record.id, text: "Already clean.", isProblem: false)
+            return
+        }
+        // Still the spoken words, only tidied, so the next style can start from what was said.
+        if let fromSpeech { styledTexts[fromSpeech.id] = cleaned == fromSpeech.bestText ? nil : cleaned }
+        put(cleaned, in: record)
+        showingOriginal.remove(record.id)
+        wandEdits[record.id] = (first, cleaned)
+        outcome = Outcome(recordID: record.id, text: "Cleaned up.", isProblem: false)
     }
 
     /// Writes a dictation again, in a style or after an instruction. The result is an edit on its page: the
     /// dictation itself stays as it was.
     public func rewrite(_ item: HistoryItem, with style: ToneProfile?, instruction: String = "") async {
-        let source = text(of: item)
+        let source = text(of: item), first = wandSource(of: .dictation(item))
         let id = FlowRecord.ID.dictation(item.id)
         guard rewritingID == nil, !source.isEmpty, pendingDelete?.recordID != id else { return }
         rewritingID = item.id
@@ -622,14 +733,15 @@ public final class RecordsModel {
                 isUnchanged = written == source
             } else {
                 let result = try await coordinator.rewriteSelection(
-                    selection: source, instruction: instruction, style: style, source: item.source.isMac ? .macCommand : .iPhoneApp
+                    // A style starts from the person's own words, an instruction from the words it is about.
+                    selection: style == nil ? source : LocalCleanup.forRewriting(first), instruction: instruction, style: style, source: item.source.isMac ? .macCommand : .iPhoneApp
                 )
                 guard result.verdict.ok else {
                     outcome = Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true)
                     return reload()
                 }
                 written = result.rewrittenText
-                isUnchanged = result.unchanged
+                isUnchanged = written == source
             }
             // Words typed while it worked are never replaced.
             guard text(of: item) == source else {
@@ -638,6 +750,7 @@ public final class RecordsModel {
             }
             if isSpoken { styledTexts[item.id] = written == item.bestText ? nil : written }
             edit(item, written)
+            if !isUnchanged { wandEdits[id] = (first, written) }
             showingOriginal.remove(id)
             outcome = Outcome(recordID: id, text: isUnchanged ? "Nothing needed changing." : ["Rewritten.", aside, "Check it before you copy."].compactMap { $0 }.joined(separator: " "), isProblem: false)
         } catch {
@@ -656,30 +769,92 @@ public final class RecordsModel {
         return item
     }
 
-    /// Writes a voice note again from what was said, and saves it. Its Original stays, so another style, or
-    /// Exact words, can always start over.
-    public func rewrite(_ note: QuickNote, with style: ToneProfile) async {
-        let id = FlowRecord.ID.note(note.id)
-        guard rewritingID == nil, let item = rewritable(note), pendingDelete?.recordID != id else { return }
+    /// Writes a note in a style, or after an instruction, and shows the result. A voice note nobody edited starts
+    /// from what was said. Any other starts from its words.
+    public func rewrite(_ note: QuickNote, with style: ToneProfile?, instruction: String = "") async {
+        let id = FlowRecord.ID.note(note.id), record = FlowRecord.note(note)
+        let source = words(of: record)
+        guard rewritingID == nil, !source.isEmpty, pendingDelete?.recordID != id else { return }
         rewritingID = note.id
         outcome = nil
+        proposal = nil
         defer { rewritingID = nil }
         do {
-            let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
-            if let notice = result.styleNotice, result.refusal != nil {
-                outcome = Outcome(recordID: id, text: notice, isProblem: true)
-                return
+            let written: String
+            var aside: String?
+            var recording: DictationPipelineResult?
+            if let style, style.isForSpeaking, let item = rewritable(note) {
+                let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
+                aside = result.styleNotice
+                if let notice = aside, result.refusal != nil {
+                    outcome = Outcome(recordID: id, text: notice, isProblem: true)
+                    return
+                }
+                written = result.text
+                recording = result
+            } else {
+                #if os(macOS)
+                let place = AudioSourceKind.macCommand
+                #else
+                let place = AudioSourceKind.iPhoneApp
+                #endif
+                let result = try await coordinator.rewriteSelection(
+                    selection: style == nil ? source : LocalCleanup.forRewriting(wandSource(of: record)), instruction: instruction, style: style, source: place
+                )
+                guard result.verdict.ok else {
+                    outcome = Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true)
+                    return reload()
+                }
+                written = result.rewrittenText
             }
-            // Typed, deleted or changed on another device while it worked.
-            guard noteDrafts[note.id] == nil, pendingDelete?.recordID != id, database.listNotes().contains(where: { $0.id == note.id && $0.body == note.body }),
-                  try coordinator.keep(result) else {
+            guard selection == id else { return }
+            guard words(of: record) == source else {
                 outcome = Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true)
                 return
             }
-            showingOriginal.remove(id)
-            outcome = Outcome(recordID: id, text: result.text == note.body ? "Nothing needed changing." : ["Rewritten and saved.", result.styleNotice, "Original keeps what you said."].compactMap { $0 }.joined(separator: " "), isProblem: false)
+            if written == source {
+                outcome = Outcome(recordID: id, text: "Nothing needed changing.", isProblem: false)
+            } else {
+                showingOriginal.remove(id)
+                let notes = [aside, style?.mayAddWords == true ? "May add words." : nil].compactMap(\.self)
+                proposal = Proposal(noteID: note.id, source: source, text: written,
+                                    notice: (["By your writing service."] + notes).joined(separator: " "), recording: recording)
+            }
         } catch {
             outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
+        }
+        reload()
+    }
+
+    public func dropProposal() { proposal = nil }
+
+    /// Puts the rewritten words into the note, unless it changed since they were asked for.
+    public func useProposal() {
+        guard let shown = proposal, let note = notes.first(where: { $0.id == shown.noteID }) ?? noteDrafts[shown.noteID]?.edited else { return }
+        let record = FlowRecord.note(note)
+        proposal = nil
+        guard words(of: record) == shown.source, pendingDelete?.recordID != record.id else {
+            outcome = Outcome(recordID: record.id, text: Self.typedMeanwhile, isProblem: true)
+            return
+        }
+        guard let recording = shown.recording else {
+            let first = wandSource(of: record)
+            put(shown.text, in: record)
+            wandEdits[record.id] = (first, shown.text)
+            outcome = Outcome(recordID: record.id, text: "Rewritten.", isProblem: false)
+            return
+        }
+        do {
+            // Typed, deleted or changed on another device meanwhile.
+            guard noteDrafts[note.id] == nil, database.listNotes().contains(where: { $0.id == note.id && $0.body == shown.source }),
+                  try coordinator.keep(recording) else {
+                outcome = Outcome(recordID: record.id, text: Self.typedMeanwhile, isProblem: true)
+                return
+            }
+            wandEdits[record.id] = (shown.source, recording.text)
+            outcome = Outcome(recordID: record.id, text: "Rewritten and saved. Original keeps what you said.", isProblem: false)
+        } catch {
+            outcome = Outcome(recordID: record.id, text: error.localizedDescription, isProblem: true)
         }
         reload()
     }

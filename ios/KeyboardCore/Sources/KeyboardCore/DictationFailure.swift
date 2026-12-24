@@ -35,7 +35,7 @@ struct DictationFailure: Equatable, Sendable {
 /// What the bar above the keys shows. Several things can be true at once. A failed dictation
 /// comes first: until it is seen, he believes his words are on their way.
 enum TopBar: Equatable {
-    case failed, editing, editMessage, selection, editUndo, replacementUndo, correction
+    case failed, editing, editMessage, styles, selection, editUndo, replacementUndo, correction
     case swipeMissed, swipeChoices, finishedMessage, emoji, blockedTyping, blocked
     case dictationUndo, processing, suggestions
 
@@ -47,6 +47,8 @@ enum TopBar: Equatable {
         var blocked = false
         var editing = false
         var editMessage = false
+        /// Clean up has run and the styles are offered for its text.
+        var styles = false
         var selection = false
         var editUndo = false
         var replacementUndo = false
@@ -64,6 +66,7 @@ enum TopBar: Equatable {
         if now.typing {
             if now.editing { return .editing }
             if now.editMessage { return .editMessage }
+            if now.styles { return .styles }
             if now.selection { return .selection }
             if now.editUndo { return .editUndo }
             if now.replacementUndo { return .replacementUndo }

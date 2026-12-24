@@ -50,6 +50,11 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.groqTurboEnabled = groqTurboEnabled
     }
 
+    /// Whether somebody can write text in a style. Groq only does light cleanup.
+    public var hasWritingService: Bool {
+        [anthropicKey, openAIKey].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.openAIKey = try c.decodeIfPresent(String.self, forKey: .openAIKey) ?? ""
