@@ -178,7 +178,7 @@ struct DeepgramPrivacyTests {
     @Test("Every live stream opts out of Deepgram's Model Improvement Program")
     func streamURLCarriesMipOptOut() async throws {
         let factory = RequestRecordingFactory(conn: ScriptedConnection(inbox: [], sendsMetadata: false))
-        let streamer = DeepgramRealtimeStreamer(apiKey: "test-key", vocabularyHint: "Ahnsahnghong", factory: factory)
+        let streamer = DeepgramRealtimeStreamer(apiKey: "test-key", vocabularyHint: "Wexcombridge", factory: factory)
         await streamer.start()
         let url = try #require(factory.first?.url)
         let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)

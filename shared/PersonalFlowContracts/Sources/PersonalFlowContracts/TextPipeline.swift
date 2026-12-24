@@ -320,7 +320,7 @@ public enum TextPipeline {
             return (wrong, correct)
         }
 
-        // Case B: 2-to-1 compound merge (e.g. "optimal medicine" -> "OptimuMedicine")
+        // Case B: 2-to-1 compound merge (e.g. "cardinal medicine" -> "CardinuMedicine")
         if oldTokens.count == newTokens.count + 1 {
             var prefix = 0
             while prefix < newTokens.count && oldTokens[prefix] == newTokens[prefix] {
@@ -439,7 +439,7 @@ public enum TextPipeline {
         for n in 1...3 where words.count >= n {
             for i in 0...(words.count - n) {
                 let span = letters(words[i..<(i + n)].joined())
-                // The term itself is not a misheard form of it: "Zion" said once does not excuse a second "Zion".
+                // The term itself is not a misheard form of it: "Dada" said once does not excuse a second "Dada".
                 guard span != target, abs(span.count - target.count) <= maxDist else { continue }
                 guard span.first == target.first || n > 1 || target.count >= 8 else { continue }
                 if levenshtein(span, target) <= maxDist { return true }
@@ -467,8 +467,8 @@ public enum TextPipeline {
     }
 
     /// Whole-term matches of `term` in `hay` (both already lowercased). A match counts only when no
-    /// letter or digit sits directly against a word-character edge of the term, so "zion" does not
-    /// match inside "zionism" or "lvzion", while "ai" still matches a standalone "AI".
+    /// letter or digit sits directly against a word-character edge of the term, so "dada" does not
+    /// match inside "dadaism" or "nydada", while "ai" still matches a standalone "AI".
     static func countTerm(_ term: String, in hay: String) -> Int {
         guard !term.isEmpty else { return 0 }
         var count = 0
