@@ -52,7 +52,7 @@ public final class DictationCoordinator: Sendable {
     private let stopReasons = OSAllocatedUnfairLock(initialState: [String: FlowDatabase.StopReason]())
     private let retryLog = OSAllocatedUnfairLock(initialState: [String: (count: Int, next: Date)]())
     private let lastSweep = OSAllocatedUnfairLock(initialState: Date.distantPast)
-    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast))
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
@@ -682,6 +682,11 @@ public final class DictationCoordinator: Sendable {
     /// The reason the last background sync failed, or nil when it worked.
     public var lastSyncError: String? { syncStatus.withLock { $0.error } }
 
+    public var isSyncing: Bool { syncStatus.withLock { $0.running > 0 } }
+
+    /// iOS is about to suspend the app in the middle of a sync, so the next return tries again at once.
+    public func syncWasCutOff() { syncStatus.withLock { $0.attempted = .distantPast } }
+
     /// Sync when an app comes to the front, but not on every glance at it.
     public func syncIfStale(after interval: TimeInterval = 60) {
         guard Date().timeIntervalSince(syncStatus.withLock { $0.attempted }) >= interval else { return }
@@ -695,7 +700,10 @@ public final class DictationCoordinator: Sendable {
         let syncClient = self.sync
         let gate = self.syncGate
         let status = self.syncStatus
-        status.withLock { $0.attempted = Date() }
+        status.withLock {
+            $0.attempted = Date()
+            $0.running += 1
+        }
         Task.detached(priority: .utility) {
             await gate.schedule {
                 do {
@@ -706,6 +714,7 @@ public final class DictationCoordinator: Sendable {
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }
+            status.withLock { $0.running -= 1 }
         }
     }
 

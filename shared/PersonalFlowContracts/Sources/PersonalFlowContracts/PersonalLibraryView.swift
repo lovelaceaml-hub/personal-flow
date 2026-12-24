@@ -123,7 +123,7 @@ public struct PersonalLibraryView: View {
 
 /// Edits one snippet on the caller's page. The caller owns the draft, so it survives a change of layout.
 public struct SnippetEditorView: View {
-    @Binding private var entry: SnippetEntry
+    @Binding private var draft: SnippetDraft
     private let existing: [SnippetEntry]
     private let save: (SnippetEntry) -> Bool
     private let delete: (SnippetEntry) -> Void
@@ -131,27 +131,34 @@ public struct SnippetEditorView: View {
     @State private var reveal = false
     @State private var testing = false
     @State private var confirmDelete = false
+    @State private var isAsking = false
     @State private var error: String?
 
-    public init(entry: Binding<SnippetEntry>, existing: [SnippetEntry], save: @escaping (SnippetEntry) -> Bool,
+    public init(draft: Binding<SnippetDraft>, existing: [SnippetEntry], save: @escaping (SnippetEntry) -> Bool,
                 delete: @escaping (SnippetEntry) -> Void, close: @escaping () -> Void) {
-        _entry = entry
+        _draft = draft
         self.existing = existing
         self.save = save
         self.delete = delete
         self.close = close
     }
 
-    private var isSaved: Bool { existing.contains { $0.id == entry.id } }
+    private var entry: SnippetEntry {
+        get { draft.edited }
+        nonmutating set { draft.edited = newValue }
+    }
+
+    /// The version in the library now, which another device or the list may have changed since the edit began.
+    private var saved: SnippetEntry? { existing.first { $0.id == entry.id } }
 
     public var body: some View {
         Form {
             Section {
-                TextField("Trigger", text: $entry.trigger)
+                TextField("Trigger", text: $draft.edited.trigger)
                 if entry.sensitive == true && !reveal {
-                    SecureField("Text", text: $entry.expansion)
+                    SecureField("Text", text: $draft.edited.expansion)
                 } else {
-                    TextField("Text", text: $entry.expansion, axis: .vertical).lineLimit(3...10)
+                    TextField("Text", text: $draft.edited.expansion, axis: .vertical).lineLimit(3...10)
                 }
                 if entry.sensitive == true {
                     Button(reveal ? "Hide text" : "Show text") { reveal.toggle() }
@@ -163,7 +170,7 @@ public struct SnippetEditorView: View {
                 Toggle("Hide the text in lists", isOn: Binding(get: { entry.sensitive == true }, set: {
                     entry.sensitive = $0; reveal = false
                 }))
-                Toggle("Favorite", isOn: $entry.starred)
+                Toggle("Favorite", isOn: $draft.edited.starred)
                 Toggle("Quick Text", isOn: Binding(get: { entry.quickText == true }, set: { entry.quickText = $0 }))
             } footer: {
                 Text("Quick Text expands the trigger when you type it as a word of its own. It needs at least two letters or numbers.")
@@ -183,21 +190,27 @@ public struct SnippetEditorView: View {
                 if entry.templatesEnabled == true { Text("Use {{date}}, {{time}} or {{datetime}}.") }
             }
             Section {
-                Button("Save", action: commit).disabled(entry.trigger.isEmpty || entry.expansion.isEmpty)
+                Button("Save") { commit(draft.merged(onto: saved)) }.disabled(entry.trigger.isEmpty || entry.expansion.isEmpty)
                 Button("Cancel", action: close)
-                if isSaved { Button("Delete Snippet", role: .destructive) { confirmDelete = true } }
+                if saved != nil { Button("Delete Snippet", role: .destructive) { confirmDelete = true } }
             }
         }
         .confirmationDialog("Delete this snippet?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Snippet", role: .destructive) {
-                delete(entry)
+                delete(saved ?? entry)
                 close()
             }
         }
+        .confirmationDialog("This snippet changed since you opened it", isPresented: $isAsking, titleVisibility: .visible) {
+            Button("Keep My Version") { commit(draft.overriding(saved)) }
+            Button("Use the Newer Version", role: .destructive) { if let saved { draft = SnippetDraft(saved) } }
+        } message: {
+            Text("It was edited on another device. Your version would replace that text.")
+        }
     }
 
-    private func commit() {
-        var updated = entry
+    private func commit(_ merged: SnippetEntry?) {
+        guard var updated = merged else { return isAsking = true }
         updated.trigger = updated.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = SnippetCSV.normalizedTrigger(updated.trigger)
         guard !key.isEmpty, !updated.expansion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

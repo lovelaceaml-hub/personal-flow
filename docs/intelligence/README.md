@@ -84,6 +84,7 @@ flowchart LR
 | D-14 | The correction watcher ignores the Context Awareness setting | Identified | reported |  | Check the setting before starting the watcher, with a test |
 | D-16 | The pull request check never runs most iPhone code | Identified | reported | W-9 | Decide with W-9 |
 | D-18 | Opening an older database copy can replace good text with empty items | Identified | read in the source by two readers, not reproduced |  | Write a failing test, then stamp the added item with the recording's own time or let sync win. Until then docs/RECOVERY.md moves the recordings away first |
+| D-20 | Folding the Duo ends a running microphone check | Identified | verified |  | Move the running check out of its page if anyone meets this. A fold also changes the distance to the microphone, so a check that went on would mix two readings |
 
 ## Risks and assumptions
 

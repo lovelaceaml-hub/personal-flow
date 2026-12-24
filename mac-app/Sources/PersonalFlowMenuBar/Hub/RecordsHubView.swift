@@ -65,7 +65,8 @@ struct RecordsHubView: View {
     }
 
     private var list: some View {
-        List {
+        // The arrow keys and VoiceOver know which record is open.
+        List(selection: Binding(get: { records.selection }, set: { if let id = $0 { records.open(id) } })) {
             if records.showsAttention {
                 HStack {
                     Text("Needs attention").font(.subheadline.weight(.semibold))
@@ -87,7 +88,7 @@ struct RecordsHubView: View {
                           copy: model.copyText, retry: { item in Task { await records.retry(item) } }) {
                     RecordMenu(model: records, record: record, delete: delete)
                 }
-                .selectedRow(records.selection == record.id)
+                .tag(record.id)
             }
             if records.hasMore, records.query.isEmpty, !records.showsAttention, records.filter == .all || records.filter == .dictations {
                 ProgressView()

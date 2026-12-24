@@ -12,7 +12,6 @@ struct MeetingRecordView: View {
     let config: CloudConfig
     @State private var confirmDelete = false
     @State private var confirmSummary = false
-    @State private var summarizing = false
     @State private var error: String?
     @State private var local: MeetingSummary?
 
@@ -26,7 +25,9 @@ struct MeetingRecordView: View {
                         Text(record.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         Text("Meeting · \(FlowWords.moment(record.startedAt))")
                             .font(.subheadline).foregroundStyle(.secondary)
-                        if let error { Text(error).font(.callout).foregroundStyle(FlowTheme.failure) }
+                        if let problem = error ?? model.summaryProblems[id] {
+                            Text(problem).font(.callout).foregroundStyle(FlowTheme.failure)
+                        }
                         summary(record, proxy)
                         insights("Decisions", .decision, record, proxy)
                         insights("Action items", .action, record, proxy)
@@ -48,8 +49,9 @@ struct MeetingRecordView: View {
                     .frame(maxWidth: 760, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
-                .task(id: model.startPassage(of: id)) {
-                    if let passage = model.startPassage(of: id) { proxy.scrollTo(passage, anchor: .top) }
+                // The summary comes above the transcript, so wait for it before going to a passage.
+                .task(id: local == nil ? nil : model.startPassage(of: id)) {
+                    if local != nil, let passage = model.startPassage(of: id) { proxy.scrollTo(passage, anchor: .top) }
                 }
             }
             .task(id: record) { local = await Task.detached { MeetingIntelligence.summarize(record) }.value }
@@ -65,14 +67,8 @@ struct MeetingRecordView: View {
             }
             .confirmationDialog("Send this meeting for an AI summary?", isPresented: $confirmSummary, titleVisibility: .visible) {
                 Button("Send and summarize") {
-                    summarizing = true
-                    Task {
-                        defer { summarizing = false }
-                        do {
-                            model.summaries[id] = try await MeetingIntelligence.summarizeWithProvider(record, config: config)
-                            error = nil
-                        } catch { self.error = error.localizedDescription }
-                    }
+                    let config = config
+                    Task { await model.summarize(record) { try await MeetingIntelligence.summarizeWithProvider($0, config: config) } }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
@@ -95,7 +91,7 @@ struct MeetingRecordView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
-        if summarizing {
+        if model.summarizing.contains(id) {
             ProgressView("Preparing summary")
         } else if (config.hasAnthropicKey || config.hasASRKey) && !record.segments.isEmpty && model.summaries[id]?.usedProvider != true {
             Button("Summarize with AI") { confirmSummary = true }.buttonStyle(.bordered)
@@ -133,7 +129,6 @@ struct MeetingQuestionView: View {
     @Bindable var model: RecordsModel
     let config: CloudConfig
     @State private var confirming = false
-    @State private var error: String?
 
     private var question: String { model.question.text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -143,9 +138,9 @@ struct MeetingQuestionView: View {
                 Text("Ask about meetings").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 TextField("What did we decide about the workshop?", text: $model.question.text, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit(answer)
+                    .onSubmit(model.answerHere)
                 WrapLayout {
-                    Button("Find answer", action: answer)
+                    Button("Find answer", action: model.answerHere)
                         .flowProminent()
                         .controlSize(.large)
                         .disabled(question.isEmpty)
@@ -157,7 +152,7 @@ struct MeetingQuestionView: View {
                     }
                 }
                 if model.question.isAsking { ProgressView("Checking your meetings") }
-                if let error { Text(error).font(.callout).foregroundStyle(FlowTheme.failure) }
+                if let problem = model.question.problem { Text(problem).font(.callout).foregroundStyle(FlowTheme.failure) }
                 if let answer = model.question.answer {
                     Text(answer.text).textSelection(.enabled)
                     if answer.usedProvider {
@@ -178,30 +173,13 @@ struct MeetingQuestionView: View {
             .frame(maxWidth: .infinity)
         }
         .confirmationDialog("Send your meetings to AI?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Send and ask") { askProvider() }
+            Button("Send and ask") {
+                let config = config
+                Task { await model.ask { try await MeetingIntelligence.answerWithProvider($0, in: $1, config: config) } }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Your question and the transcripts of all your meetings will be sent to your AI provider. Provider charges may apply.")
-        }
-    }
-
-    private func answer() {
-        guard !question.isEmpty else { return }
-        model.question.answer = MeetingIntelligence.answer(question, in: model.meetingRecords)
-        error = nil
-    }
-
-    private func askProvider() {
-        let asked = question
-        let records = model.meetingRecords
-        model.question.isAsking = true
-        Task {
-            defer { model.question.isAsking = false }
-            do {
-                let result = try await MeetingIntelligence.answerWithProvider(asked, in: records, config: config)
-                if question == asked { model.question.answer = result }
-                error = nil
-            } catch { self.error = error.localizedDescription }
         }
     }
 }

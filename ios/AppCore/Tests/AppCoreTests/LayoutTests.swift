@@ -44,6 +44,28 @@ struct LayoutTests {
         #expect(frames.main.maxY == 408 && frames.side.minY == 432 && frames.side.maxY == size.height)
     }
 
+    @Test func theKeyboardOnAHalfOpenDuoLeavesThePageBeingTypedIn() {
+        // The hinge stays where it is while the keyboard takes the lower half.
+        let hinge = CGRect(x: 0, y: 420, width: 669, height: 0)
+        for keyboard in [291.0, 390.0] {
+            let size = CGSize(width: 669, height: 868 - keyboard)
+            func arrangement(searching: Bool) -> PaneArrangement {
+                PaneArrangement(size: size, hinge: hinge, isHalfOpen: true, isSearching: searching)
+            }
+            let search = arrangement(searching: true)
+            #expect(search == .standing(top: 408, showsList: true))
+            #expect(search.frames(in: size).side.height == 408 && !search.hides(list: true) && search.hides(list: false))
+            #expect(!search.barIsWithItem)
+            let note = arrangement(searching: false)
+            #expect(note.frames(in: size).main.height == 408 && note.hides(list: true) && !note.hides(list: false))
+            // Done, Cancel and Undo move up with the page.
+            #expect(note.barIsWithItem)
+        }
+        // Without a keyboard nothing is covered, and a flat phone never stands.
+        #expect(!pane(669, 868, hinge: hinge, halfOpen: true).barIsWithItem)
+        #expect(pane(669, 868, hinge: hinge) == pane(669, 868, hinge: hinge))
+    }
+
     @Test func everyLinkOpensItsPlace() {
         #expect(AppPlace(name: "home")?.tab == .home)
         #expect(AppPlace(name: "records") == AppPlace(name: "Records"))

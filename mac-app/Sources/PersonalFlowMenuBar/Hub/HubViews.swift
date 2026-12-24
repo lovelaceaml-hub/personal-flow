@@ -63,7 +63,7 @@ struct HubRootView: View {
                 case .home: HomeHubView(model: model)
                 case .records: RecordsHubView(model: model, records: model.records)
                 case .library: LibraryHubView(model: model)
-                case .insights: FlowInsightsView(model: model.insights) { model.showAttention() }
+                case .insights: FlowInsightsView(model: model.insights, waiting: model.records.attention.count) { model.showAttention() }
                 case .settings: SettingsHubView(model: model)
                 }
             }
@@ -171,7 +171,7 @@ private struct HubNotices: View {
     var body: some View {
         VStack(spacing: 0) {
             if let deleted = model.records.pendingDelete {
-                line("\(deleted.isTitled ? "Note" : "Dictation") deleted", symbol: "trash", button: "Undo") { model.records.undoDelete() }
+                line(deleted.message, symbol: "trash", button: "Undo") { model.records.undoDelete() }
             }
             if let problem = model.statusBanner {
                 line(problem, symbol: "exclamationmark.circle", style: AnyShapeStyle(FlowTheme.attention), button: "Dismiss") {
@@ -187,6 +187,7 @@ private struct HubNotices: View {
         }
     }
 
+    /// Spoken by VoiceOver too, because these come and go by themselves.
     private func line(_ text: String, symbol: String, style: AnyShapeStyle = AnyShapeStyle(.tint), button: String?,
                       action: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
@@ -198,6 +199,10 @@ private struct HubNotices: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.regularMaterial)
+        .task(id: text) {
+            let hint = button == "Undo" ? ". Undo is at the bottom of the window." : ""
+            AccessibilityNotification.Announcement(text + hint).post()
+        }
     }
 }
 

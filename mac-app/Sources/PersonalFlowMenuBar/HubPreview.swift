@@ -131,7 +131,9 @@ enum HubPreview {
                 window.isReleasedWhenClosed = false
                 window.titlebarAppearsTransparent = true
                 window.ignoresMouseEvents = true
-                window.appearance = NSAppearance(named: size.width > 900 ? .aqua : .darkAqua)
+                // The app draws in the Mac's own appearance. With only the window changed, menu buttons keep the
+                // words of the Mac's appearance on the other one's background, white on white in the evening.
+                NSApp.appearance = NSAppearance(named: size.width > 900 ? .aqua : .darkAqua)
                 window.contentView = view
                 view.frame = NSRect(origin: .zero, size: size)
                 window.orderBack(nil)

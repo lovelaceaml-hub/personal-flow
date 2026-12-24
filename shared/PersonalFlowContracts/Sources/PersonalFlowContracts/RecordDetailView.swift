@@ -365,6 +365,8 @@ struct RecordEditor: View {
     #if os(iOS)
     @FocusState private var focused: Bool
     @State private var caret: TextSelection?
+    /// The words as this editor last knew them. Any others came from Reset, a rewrite or another device.
+    @State private var known: String?
     #endif
 
     var body: some View {
@@ -377,8 +379,20 @@ struct RecordEditor: View {
 
     #if os(iOS)
     private var editor: some View {
-        TextEditor(text: $text, selection: $caret)
+        TextEditor(
+            text: Binding(get: { text }, set: {
+                known = $0
+                text = $0
+            }),
+            // While typing, the cursor is ahead of the words for a moment and must be left alone. When the words
+            // were replaced from outside, it can stand past the end of shorter ones.
+            selection: Binding(get: { (known ?? text) == text ? caret : caret?.fitting(text) }, set: { caret = $0 })
+        )
             .remembersTyping(model, record: record, field: .body, focused: $focused)
+            .onChange(of: text, initial: true) { _, words in
+                if let old = known, old != words { caret = caret?.fitting(words) }
+                known = words
+            }
             .onAppear {
                 guard let saved = model.typing, saved.record == record, saved.field == .body, let range = saved.caret,
                       range.upperBound <= text.count else { return }
@@ -391,7 +405,7 @@ struct RecordEditor: View {
 
     private func rememberCaret() {
         guard focused, model.typing?.record == record, case .selection(let range)? = caret?.indices,
-              range.upperBound <= text.endIndex else { return }
+              range.fitting(text) == range else { return }
         let start = text.distance(from: text.startIndex, to: range.lowerBound)
         model.typing?.caret = start..<(start + text.distance(from: range.lowerBound, to: range.upperBound))
     }
@@ -400,7 +414,27 @@ struct RecordEditor: View {
     #endif
 }
 
+extension Range<String.Index> {
+    /// The same range when it still lies within `text`, or else the end of it.
+    func fitting(_ text: String) -> Range<String.Index> {
+        // An index from other words can point into the middle of a character here.
+        func isPlace(_ index: String.Index) -> Bool {
+            let place = String.Index(utf16Offset: index.utf16Offset(in: text), in: text)
+            return place == index && place.samePosition(in: text) != nil
+        }
+        guard upperBound <= text.endIndex, isPlace(lowerBound), isPlace(upperBound) else { return text.endIndex..<text.endIndex }
+        return self
+    }
+}
+
 #if os(iOS)
+private extension TextSelection {
+    func fitting(_ text: String) -> TextSelection {
+        guard case .selection(let range) = indices, range.fitting(text) != range else { return self }
+        return TextSelection(range: range.fitting(text))
+    }
+}
+
 private extension View {
     /// Keeps the keyboard up and the cursor in place when the phone folds and this page is built again.
     func remembersTyping(_ model: RecordsModel, record: FlowRecord.ID, field: RecordsModel.Typing.Field,
@@ -419,8 +453,11 @@ private extension View {
             }
             .task {
                 guard model.typing?.record == record, model.typing?.field == field else { return }
-                // A page that is still sliding in cannot take the keyboard yet, so ask until it has arrived.
+                // A page that is still sliding in cannot take the keyboard yet, so ask until it has it, or until
+                // the person goes somewhere else.
                 for _ in 0..<5 {
+                    if focused.wrappedValue { return }
+                    if let now = model.typing, now.record != record || now.field != field { return }
                     focused.wrappedValue = true
                     do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
                 }

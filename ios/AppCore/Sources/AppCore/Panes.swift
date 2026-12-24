@@ -9,15 +9,20 @@ enum PaneArrangement: Equatable, Sendable {
     case single
     /// List on the left. `leading` is its width.
     case beside(leading: CGFloat, gap: CGFloat)
-    /// Half open like a laptop: the open item stands up and the list lies flat, where the keyboard may cover it.
+    /// Half open like a laptop: the open item stands up and the list lies flat.
     case stacked(top: CGFloat, gap: CGFloat)
+    /// The same while the keyboard covers the lower half: only the page the person types in, above the hinge.
+    case standing(top: CGFloat, showsList: Bool)
 
     /// Kept free at the hinge, besides the margin inside each page.
     static let gutter: CGFloat = 24
     static let margin: CGFloat = 16
     private static let narrowestPane: CGFloat = 280
+    /// Room for a title, the search field, the filter and two rows.
+    private static let lowestList: CGFloat = 260
 
-    init(size: CGSize, hinge: CGRect?, isHalfOpen: Bool) {
+    /// `isSearching`: the keyboard belongs to the list and not to the open item.
+    init(size: CGSize, hinge: CGRect?, isHalfOpen: Bool, isSearching: Bool = false) {
         self = .single
         if let hinge, hinge.height > hinge.width {
             let gap = max(Self.gutter, hinge.width - 2 * Self.margin)
@@ -25,7 +30,9 @@ enum PaneArrangement: Equatable, Sendable {
             if min(leading, size.width - leading - gap) >= Self.narrowestPane { self = .beside(leading: leading, gap: gap) }
         } else if let hinge, isHalfOpen, hinge.midY > 0 {
             let gap = max(Self.gutter, hinge.height - 2 * Self.margin)
-            self = .stacked(top: hinge.midY - gap / 2, gap: gap)
+            let top = hinge.midY - gap / 2
+            self = size.height - top - gap >= Self.lowestList
+                ? .stacked(top: top, gap: gap) : .standing(top: min(top, size.height), showsList: isSearching)
         } else if size.width >= 2 * Self.narrowestPane + 40 {
             // Open and upright. The hinge runs across both pages, so only the page margins part them.
             self = .beside(leading: (size.width * 0.46).rounded(), gap: 0)
@@ -51,8 +58,20 @@ enum PaneArrangement: Equatable, Sendable {
         case .stacked(let top, let gap):
             return (CGRect(x: 0, y: top + gap, width: size.width, height: max(0, size.height - top - gap)),
                     CGRect(x: 0, y: 0, width: size.width, height: min(top, size.height)))
+        case .standing(let top, let showsList):
+            let page = CGRect(x: 0, y: 0, width: size.width, height: top)
+            // The covered page keeps its place below, so it is still there when the keyboard goes.
+            let below = CGRect(x: 0, y: top, width: size.width, height: max(0, size.height - top))
+            return showsList ? (page, below) : (below, page)
         }
     }
+
+    /// The recording bar goes with the list, and with the open item while the list is covered.
+    var barIsWithItem: Bool { if case .standing(_, false) = self { true } else { false } }
+    private var hidesList: Bool { barIsWithItem }
+    private var hidesItem: Bool { if case .standing(_, true) = self { true } else { false } }
+
+    func hides(list: Bool) -> Bool { list ? hidesList : hidesItem }
 }
 
 #if os(iOS)
@@ -65,6 +84,7 @@ struct Panes<Side: View, Main: View>: View {
     let host: SessionHost
     /// The item is open. On two pages this changes nothing, because its page is always there.
     @Binding var showsMain: Bool
+    @State private var isSearching = false
     @ViewBuilder let side: (PaneArrangement) -> Side
     @ViewBuilder let main: (PaneArrangement) -> Main
 
@@ -93,9 +113,15 @@ struct Panes<Side: View, Main: View>: View {
                             main(.single).page(insets.main).navigationBarTitleDisplayMode(.inline)
                         }
                 }
-                .recordingBar(host)
+                .recordingBar(host, isShown: !arrangement.barIsWithItem)
+                .covered(arrangement.hides(list: true))
+                .environment(\.reportSearching, ReportSearching { isSearching = $0 })
                 // No navigation stack of its own, because it has no bar and pushes nothing.
-                if arrangement != .single { main(arrangement).page(insets.main) }
+                if arrangement != .single {
+                    main(arrangement).page(insets.main)
+                        .recordingBar(host, isShown: arrangement.barIsWithItem)
+                        .covered(arrangement.hides(list: false))
+                }
             }
             .task(id: hasNoRoom) {
                 // iOS usually corrects this by itself at once, and then this task is cancelled.
@@ -113,7 +139,7 @@ struct Panes<Side: View, Main: View>: View {
     private func arrangement(in space: GeometryProxy) -> PaneArrangement {
         guard #available(iOS 27.1, *) else { return PaneArrangement(size: space.size, hinge: nil, isHalfOpen: false) }
         let hinge = space.reservedRegions(kind: .division, options: .includeInactive).first
-        return PaneArrangement(size: space.size, hinge: hinge?.frame, isHalfOpen: hinge?.isActive == true)
+        return PaneArrangement(size: space.size, hinge: hinge?.frame, isHalfOpen: hinge?.isActive == true, isSearching: isSearching)
     }
 }
 
@@ -151,8 +177,16 @@ private struct PaneLayout: Layout {
     }
 }
 
+/// Tells the pages that the keyboard belongs to the list's search.
+private struct ReportSearching: Equatable, Sendable {
+    let report: @MainActor (Bool) -> Void
+    init(_ report: @escaping @MainActor (Bool) -> Void) { self.report = report }
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
 private extension EnvironmentValues {
     @Entry var pageInsets = EdgeInsets()
+    @Entry var reportSearching: ReportSearching?
 }
 
 extension View {
@@ -163,6 +197,13 @@ extension View {
             .background(Color(.systemGroupedBackground))
             .ignoresSafeArea(.container, edges: .horizontal)
             .environment(\.pageInsets, insets)
+    }
+
+    /// Keeps a page alive, with its search and place, while the keyboard covers its half of the screen.
+    fileprivate func covered(_ isCovered: Bool) -> some View {
+        overlay { if isCovered { Color(.systemGroupedBackground).ignoresSafeArea() } }
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
     }
 
     /// Lists line up with the recording bar and with the page beside them.
@@ -176,6 +217,7 @@ struct ListHeader<Filter: View>: View {
     var prompt = "Search"
     @ViewBuilder let filter: Filter
     @FocusState private var searching: Bool
+    @Environment(\.reportSearching) private var reportSearching
 
     var body: some View {
         VStack(spacing: 8) {
@@ -207,7 +249,13 @@ struct ListHeader<Filter: View>: View {
         }
         .padding(.horizontal, PaneArrangement.margin)
         .padding(.bottom, 8)
+        .onChange(of: searching) { _, now in reportSearching?.report(now) }
     }
+}
+
+extension UIApplication {
+    /// Ends a search when something from its results is opened. On a half open Duo it would be behind them.
+    static func endTyping() { shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
 }
 
 private struct PaneList: ViewModifier {

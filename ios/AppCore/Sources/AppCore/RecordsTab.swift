@@ -1,6 +1,7 @@
 #if os(iOS)
 import PersonalFlowContracts
 import SwiftUI
+import UIKit
 
 /// Notes, dictations and meetings in one list, with one search and a filter.
 struct RecordsTab: View {
@@ -58,7 +59,10 @@ struct RecordsTab: View {
                 .listRowInsets(insets)
             }
             if records.filter == .meetings, !records.meetings.isEmpty {
-                Button { records.ask() } label: {
+                Button {
+                    UIApplication.endTyping()
+                    records.ask()
+                } label: {
                     Label("Ask about meetings", systemImage: "text.magnifyingglass").frame(minHeight: 44)
                 }
                 .listRowInsets(insets)
@@ -66,7 +70,7 @@ struct RecordsTab: View {
             }
             ForEach(records.rows) { record in
                 RecordRow(record, showsCopy: arrangement == .single, isRetrying: isRetrying(record),
-                          open: { records.open(record.id) }, copy: host.copyText, retry: retry) {
+                          open: { open(record.id) }, copy: host.copyText, retry: retry) {
                     RecordMenu(model: records, record: record, delete: delete)
                 }
                 .listRowInsets(insets)
@@ -147,6 +151,11 @@ struct RecordsTab: View {
     }
 
     // MARK: Actions
+
+    private func open(_ id: FlowRecord.ID) {
+        UIApplication.endTyping()
+        records.open(id)
+    }
 
     private func isRetrying(_ record: FlowRecord) -> Bool {
         if case .dictation(let item) = record { records.retryingIDs.contains(item.id) } else { false }

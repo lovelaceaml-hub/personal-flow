@@ -43,7 +43,8 @@ enum AppCheck: String {
               model.vocabulary.count == 2,
               let personal = model.vocabulary.first(where: { $0.wrong.isEmpty && $0.correct == "Alderwick" })
         else { throw Failure.storage }
-        model.deleteVocabulary(personal)
+        records.remove(personal)
+        records.commitDelete()
         guard model.vocabulary.count == 1, model.vocabulary.first?.correct == "FlowTest" else {
             throw Failure.storage
         }
@@ -107,8 +108,9 @@ enum AppCheck: String {
         guard records.notes.count == 1, records.pendingDelete == nil else { throw Failure.storage }
         records.delete(.note(unpinned))
         records.commitDelete()
-        model.deleteVocabulary(term)
-        model.deleteSnippet(snippet)
+        records.remove(term)
+        records.delete(snippet)
+        records.commitDelete()
         hub.show()
         guard hub.window?.isVisible == true, records.history.count == 2, records.notes.isEmpty, model.vocabulary.isEmpty,
               model.snippets.isEmpty else { throw Failure.reopen }

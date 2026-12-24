@@ -27,7 +27,7 @@ public struct PersonalFlowView: View {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active: host.becameActive()
-            case .background: host.records.saveEverything()
+            case .background: host.wentToBackground()
             default: break
             }
         }
@@ -57,7 +57,7 @@ private struct InsightsTab: View {
     }
 
     private var details: some View {
-        InsightsDetails(model: host.insights) { host.showAttention() }
+        InsightsDetails(model: host.insights, waiting: host.records.attention.count) { host.showAttention() }
     }
 }
 

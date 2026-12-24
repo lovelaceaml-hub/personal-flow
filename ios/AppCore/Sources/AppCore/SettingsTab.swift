@@ -10,6 +10,9 @@ struct SettingsTab: View {
     @State private var scanning = false
     @State private var problem: String?
     @State private var newKey = ""
+    /// Unfinished practice. It ends when the person leaves its page, not when the phone folds.
+    @State private var practiceRun = SwipePracticeSession()
+    @State private var keyboardPractice = ""
 
     var body: some View {
         Panes(host: host, showsMain: Binding(
@@ -64,7 +67,11 @@ struct SettingsTab: View {
             }
             .paneList()
         }
-        .onChange(of: host.settingsPage) { newKey = "" }
+        .onChange(of: host.settingsPage) { _, page in
+            newKey = ""
+            if page != .practice { practiceRun = SwipePracticeSession() }
+            if page != .keyboard, page != nil { keyboardPractice = "" }
+        }
         .sheet(isPresented: $scanning) {
             QRScannerView(
                 onScanned: { code in
@@ -121,7 +128,7 @@ struct SettingsTab: View {
     @ViewBuilder private func detail(_ page: SettingsPage, done: @escaping () -> Void) -> some View {
         switch page {
         case .keyboard:
-            KeyboardPage().navigationTitle("Keyboard")
+            KeyboardPage(practice: $keyboardPractice).navigationTitle("Keyboard")
         case .microphone:
             ScrollView { MicrophoneCheckView(begin: host.beginMicrophoneCheck, end: host.endMicrophoneCheck) }
                 .background(Color(.systemGroupedBackground))
@@ -129,7 +136,7 @@ struct SettingsTab: View {
         case .sync:
             SyncPage(host: host).navigationTitle("Sync")
         case .practice:
-            SwipePracticeView()
+            SwipePracticeView(session: $practiceRun)
         case .provider(let provider):
             ProviderPage(provider: provider, isSaved: provider.isSaved(in: host.config), key: $newKey) { value in
                 problem = host.updateConfig { $0[keyPath: provider.keyPath] = value }
@@ -197,7 +204,7 @@ private struct SyncPage: View {
 
 private struct KeyboardPage: View {
     @Environment(\.openURL) private var openURL
-    @State private var practice = ""
+    @Binding var practice: String
 
     var body: some View {
         Form {

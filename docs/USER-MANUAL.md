@@ -14,13 +14,13 @@ The Mac window and the iPhone app have the same five places.
 
 Open a record to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone you can also swipe a row right to copy it or left to delete it, and hold a row for the other actions. On the Mac, right-click a row.
 
-**Delete** removes a note or dictation at once and shows **Undo** for 8 seconds. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device.
+**Delete** removes a note, dictation, snippet or word at once and shows **Undo** for 8 seconds. From that moment a deleted recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device.
 
 Dictations stay for 30 days and their recordings for 14 days. A recording that still waits for **Retry** is kept until you retry or delete it. Notes and meetings stay until you delete them.
 
 A row says something only when there is a problem, such as **Not transcribed** with **Retry**. Recordings that wait for you are also listed under **Needs attention** on Home.
 
-**iPhone Duo, open:** the list is on one side and the open record on the other, clear of the hinge. Half open and upright, the open record stands on top and the list lies below. Folding, unfolding and turning the phone keep the open record, what you typed, the search and your place in the list.
+**iPhone Duo, open:** the list is on one side and the open record on the other, clear of the hinge. Half open and upright, the open record stands on top and the list lies below. While the keyboard covers the lower half, the page you are typing in, or the search, stands on top with the recording bar. Folding, unfolding and turning the phone keep the open record, what you typed, the search and your place in the list.
 
 Links, widgets and shortcuts made for the old Notes, History and Meetings pages open Records on the matching kind.
 

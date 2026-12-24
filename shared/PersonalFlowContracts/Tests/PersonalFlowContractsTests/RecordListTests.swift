@@ -102,4 +102,34 @@ struct RecordListTests {
         #expect(FlowWords.change(from: 100, to: 100) == "same")
         #expect(FlowWords.change(from: 0, to: 5) == nil)
     }
+
+    @Test func aCursorPastShorterWordsGoesToTheirEnd() {
+        let long = "Bring the seed list and two chairs 🪑", short = "Seeds 🌱"
+        let end = long.endIndex..<long.endIndex
+        #expect(end.fitting(short) == short.endIndex..<short.endIndex)
+        #expect(end.fitting(long) == end)
+        let word = long.startIndex..<long.index(long.startIndex, offsetBy: 5)
+        #expect(word.fitting(short) == word && word.fitting("") == "".endIndex..<"".endIndex)
+        // Inside a character of the new words.
+        let inside = long.index(long.startIndex, offsetBy: 7)
+        #expect((inside..<inside).fitting("Seeds 🌱") == short.endIndex..<short.endIndex)
+    }
+
+    @Test func aSnippetEditMeetsAChangeMadeMeanwhile() {
+        let first = SnippetEntry(id: "s", trigger: "sig", expansion: "Kind regards")
+        var draft = SnippetDraft(first)
+        #expect(!draft.isChanged)
+        draft.edited.expansion = "Many thanks"
+        // A star tapped in the list, or another part changed on the Mac, is kept.
+        var saved = first
+        saved.starred = true
+        saved.trigger = "bye"
+        let merged = draft.merged(onto: saved)
+        #expect(merged?.expansion == "Many thanks" && merged?.starred == true && merged?.trigger == "bye")
+        // The same part changed in both places, so the person chooses.
+        saved.expansion = "Best wishes"
+        #expect(draft.merged(onto: saved) == nil)
+        #expect(draft.overriding(saved).expansion == "Many thanks" && draft.overriding(saved).starred)
+        #expect(draft.merged(onto: nil)?.expansion == "Many thanks")
+    }
 }

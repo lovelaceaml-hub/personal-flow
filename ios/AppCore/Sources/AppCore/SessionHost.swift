@@ -56,6 +56,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private var startingRecording = false
     private var checkingMicrophone = false
     private var retryingOffline = false
+    private var syncTime: BackgroundTime?
 
     private static let toneID = "auto"
     private static let setupMessage = "Set up from Mac. Syncing your library…"
@@ -79,7 +80,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         records.canFinishDelete = { [weak self] in self?.activity ?? .idle == .idle }
         records.onChange = { [weak self] in
-            self?.reloadVocabulary()
+            self?.reloadLibrary()
             self?.coordinator.triggerBackgroundSync()
         }
 
@@ -152,8 +153,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         // A failed read stays cached. iPhone never prompts for the Keychain, so asking again is safe.
         if vault.isUnavailable, let stored = try? vault.loadConfigOrThrow() { config = stored }
         keysUnavailable = vault.isUnavailable
-        reloadVocabulary()
-        snippets = database.listSnippets()
+        reloadLibrary()
         tones = database.listTones()
         lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         profileExpiresAt = Self.installedProfileExpiry
@@ -171,6 +171,17 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         reloadAll()
         coordinator.syncIfStale()
         Task { await retryOfflinePending() }
+    }
+
+    /// Saves what is open and carries out a waiting delete. The sync that follows gets the time to reach the
+    /// other device.
+    func wentToBackground() {
+        records.saveEverything()
+        guard coordinator.isSyncing, syncTime == nil else { return }
+        syncTime = BackgroundTime("Finish sync") { [weak self] in
+            self?.coordinator.syncWasCutOff()
+            self?.syncTime = nil
+        }
     }
 
     // Signing changes replace the app bundle. Read it once for this process.
@@ -447,6 +458,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     private func syncFinished(error: String?) {
+        syncTime?.end()
+        syncTime = nil
         syncError = error
         messages.clearNotice(Self.setupMessage)
         if error == nil { reloadAll() }
@@ -478,38 +491,30 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         if !failed.isEmpty { reloadHistory() }
     }
 
-    func reloadVocabulary() {
+    func reloadLibrary() {
         vocabulary = database.listVocabulary()
+        snippets = database.listSnippets()
     }
+
+    /// The library without what waits for its delete.
+    var shownWords: [VocabEntry] { vocabulary.filter { !records.isLeaving($0) } }
+    var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
 
     func saveLibraryWord(_ word: String, replacing wrong: String) throws {
         try database.saveLibraryWord(word, replacing: wrong)
-        reloadVocabulary()
-        coordinator.triggerBackgroundSync()
-    }
-
-    func removeLibraryEntry(_ entry: VocabEntry) throws {
-        try database.removeLibraryEntry(entry)
-        reloadVocabulary()
+        reloadLibrary()
         coordinator.triggerBackgroundSync()
     }
 
     func saveSnippet(_ entry: SnippetEntry) -> Bool {
         do {
             try database.upsertSnippet(entry)
-            snippets = database.listSnippets()
+            reloadLibrary()
             coordinator.triggerBackgroundSync()
             return true
         } catch {
             return false
         }
-    }
-
-    func deleteSnippet(_ entry: SnippetEntry) {
-        var removed = entry
-        removed.deletedAt = Date()
-        removed.updatedAt = Date()
-        if !saveSnippet(removed) { messages.showProblem("The snippet couldn’t be removed. Try again.") }
     }
 
     /// Plays or stops a saved recording. Returns the reason when it cannot play.

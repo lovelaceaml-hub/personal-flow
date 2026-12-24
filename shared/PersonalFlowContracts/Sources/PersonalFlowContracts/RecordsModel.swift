@@ -12,6 +12,21 @@ public protocol RecordActions: AnyObject {
     func copyText(_ text: String)
 }
 
+/// Something deleted that can still come back.
+public enum PendingDelete: Equatable, Sendable {
+    case record(FlowRecord), snippet(SnippetEntry), word(VocabEntry)
+
+    public var message: String {
+        switch self {
+        case .record(let record): record.isTitled ? "Note deleted" : "Dictation deleted"
+        case .snippet: "Snippet deleted"
+        case .word: "Word removed"
+        }
+    }
+
+    var recordID: FlowRecord.ID? { if case .record(let record) = self { record.id } else { nil } }
+}
+
 /// A Quick Note while it is being edited.
 public struct NoteDraft: Equatable, Sendable {
     public let original: QuickNote
@@ -99,9 +114,12 @@ public final class RecordsModel {
     public private(set) var textDrafts: [String: String] = [:]
     public var instruction = ""
     public var teaching: Teaching?
-    /// AI summaries cost money, so one is kept while the app runs.
-    public var summaries: [UUID: MeetingSummary] = [:]
-    public private(set) var pendingDelete: FlowRecord?
+    /// AI summaries cost money, so one is kept while the app runs, and one that is on its way is not asked
+    /// for twice. They live here because folding the phone builds the page again.
+    public private(set) var summaries: [UUID: MeetingSummary] = [:]
+    public private(set) var summarizing: Set<UUID> = []
+    public private(set) var summaryProblems: [UUID: String] = [:]
+    public private(set) var pendingDelete: PendingDelete?
 
     public private(set) var retryingIDs: Set<String> = []
     public private(set) var rewritingID: String?
@@ -140,8 +158,11 @@ public final class RecordsModel {
 
     public struct MeetingQuestion: Equatable, Sendable {
         public var text = ""
-        public var answer: MeetingAnswer?
-        public var isAsking = false
+        public fileprivate(set) var answer: MeetingAnswer?
+        /// The meetings the answer was made from.
+        fileprivate var sources: Set<UUID> = []
+        public fileprivate(set) var isAsking = false
+        public fileprivate(set) var problem: String?
         public init() {}
     }
 
@@ -183,6 +204,8 @@ public final class RecordsModel {
         self.autosaveDelay = autosaveDelay
         self.undoTime = undoTime
         limit = pageSize
+        // The app ended before a delete was carried out.
+        try? database.restorePendingDeletes()
     }
 
     // MARK: - Loading
@@ -220,6 +243,7 @@ public final class RecordsModel {
                 let listings = await Task.detached { records.map(MeetingListing.init) }.value
                 meetingRecords = records
                 meetings = listings
+                forgetMissingMeetings()
             }
             meetingsProblem = nil
         } catch { meetingsProblem = error.localizedDescription }
@@ -273,7 +297,7 @@ public final class RecordsModel {
     }
 
     private func rebuild() {
-        let hidden = pendingDelete?.id
+        let hidden = pendingDelete?.recordID
         let waiting = Set(attention.map(\.id))
         recent = Array(RecordList.rows(filter: .all, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
             .lazy.filter { record in
@@ -556,10 +580,13 @@ public final class RecordsModel {
     }
 
     public func retry(_ item: HistoryItem) async {
-        guard let actions, retryingIDs.insert(item.id).inserted else { return }
+        let id = FlowRecord.ID.dictation(item.id)
+        guard let actions, pendingDelete?.recordID != id, retryingIDs.insert(item.id).inserted else { return }
         let reason = await actions.retryRecording(id: item.id)
         retryingIDs.remove(item.id)
-        if let reason {
+        // Deleted while it was being tried again, so how that went no longer matters.
+        let isGone = pendingDelete?.recordID == id || database.historyItem(id: item.id)?.deletedAt != nil
+        if let reason, !isGone {
             outcome = Outcome(recordID: .dictation(item.id), text: reason, isProblem: true)
             if selection != .dictation(item.id) { problem = reason }
         }
@@ -588,14 +615,48 @@ public final class RecordsModel {
     /// Hides a note or dictation now and removes it a little later, so Undo brings back everything,
     /// with its recording. Meetings ask first instead, because their transcript is only here.
     public func delete(_ record: FlowRecord) {
-        if case .meeting = record { return }
-        if case .note(let note) = record, isOutdated(note.id) { return conflictedNoteID = note.id }
+        switch record {
+        case .meeting: return
+        case .note(let note):
+            // Words still being typed are saved first, so Undo has them. When the note changed on another
+            // device in the meantime, its page asks what to keep, and nothing is deleted.
+            let saved = isOutdated(note.id) ? .conflict : saveDraft(note.id) ?? .saved
+            if saved == .conflict {
+                selection = record.id
+                conflictedNoteID = note.id
+            }
+            guard saved == .saved else { return }
+            commitDelete()
+            if selection == record.id { selection = nil }
+            // The version the person saw. A newer one that arrives later is not deleted with it.
+            start(.record(notes.first { $0.id == note.id }.map(FlowRecord.note) ?? record))
+        case .dictation(let item):
+            commitDelete()
+            if actions?.playingHistoryID == item.id { _ = actions?.togglePlayback(for: item) }
+            do { try database.markPendingDelete(id: item.id) } catch { return problem = Self.deleteProblem }
+            if selection == record.id { selection = nil }
+            start(.record(record))
+        }
+    }
+
+    public func delete(_ snippet: SnippetEntry) {
         commitDelete()
-        if case .dictation(let item) = record, actions?.playingHistoryID == item.id { _ = actions?.togglePlayback(for: item) }
-        if selection == record.id { selection = nil } // Saves words still being typed, so Undo has them.
-        pendingDelete = record
-        // The version the person saw. A newer one from another device is not deleted with it.
-        if case .note(let note) = record, let saved = notes.first(where: { $0.id == note.id }) { pendingDelete = .note(saved) }
+        start(.snippet(snippet))
+    }
+
+    public func remove(_ word: VocabEntry) {
+        commitDelete()
+        start(.word(word))
+    }
+
+    /// Lists in the library leave out what waits for its delete.
+    public func isLeaving(_ snippet: SnippetEntry) -> Bool { if case .snippet(let gone) = pendingDelete { gone.id == snippet.id } else { false } }
+    public func isLeaving(_ word: VocabEntry) -> Bool { if case .word(let gone) = pendingDelete { gone.id == word.id } else { false } }
+
+    private func start(_ delete: PendingDelete) {
+        pendingDelete = delete
+        attention = readAttention()
+        if attention.isEmpty { showsAttention = false }
         rebuild()
         deletion = Task { [weak self, undoTime] in
             // Undo needs its full time on screen, so the wait starts over while something covers it.
@@ -608,17 +669,22 @@ public final class RecordsModel {
 
     public func undoDelete() {
         deletion?.cancel()
+        guard let delete = pendingDelete else { return }
         pendingDelete = nil
-        rebuild()
+        guard case .dictation(let id)? = delete.recordID else { return rebuild() }
+        do { try database.clearPendingDelete(id: id) } catch { problem = Self.storageProblem }
+        // A transcription may have finished in the meantime.
+        reload()
+        onChange()
     }
 
     public func commitDelete() {
         deletion?.cancel()
-        guard let record = pendingDelete else { return }
+        guard let delete = pendingDelete else { return }
         pendingDelete = nil
         do {
-            switch record {
-            case .note(let shown):
+            switch delete {
+            case .record(.note(let shown)):
                 noteDrafts[shown.id] = nil
                 var note = shown
                 note.updatedAt = Date()
@@ -626,26 +692,85 @@ public final class RecordsModel {
                 if try !database.replaceNote(note, ifUnchanged: shown), database.listNotes().contains(where: { $0.id == shown.id }) {
                     problem = Self.changedElsewhere
                 }
-            case .dictation(let item):
+            case .record(.dictation(let item)):
                 textDrafts[item.id] = nil
                 try database.softDeleteHistory(id: item.id)
-            case .meeting: break
+            case .record(.meeting): break
+            case .snippet(let shown):
+                guard var current = database.listSnippets().first(where: { $0.id == shown.id }) else { break }
+                guard current == shown else {
+                    problem = "This snippet changed on another device, so it was not deleted."
+                    break
+                }
+                current.updatedAt = max(Date(), current.updatedAt.addingTimeInterval(0.001))
+                current.deletedAt = current.updatedAt
+                try database.upsertSnippet(current)
+            case .word(let shown):
+                try database.removeLibraryEntry(shown)
             }
             onChange()
-        } catch { problem = "It could not be deleted. Try again." }
+        } catch { problem = Self.deleteProblem }
         reload()
     }
 
     public func deleteMeeting(_ id: UUID) async throws {
         try await beforeMeetingDelete(id)
         try await archive.delete(id)
-        summaries[id] = nil
         await reloadMeetings()
+    }
+
+    /// Nothing quoted from a meeting outlives it.
+    private func forgetMissingMeetings() {
+        let known = Set(meetingRecords.map(\.id))
+        summaries = summaries.filter { known.contains($0.key) }
+        summaryProblems = summaryProblems.filter { known.contains($0.key) }
+        if !question.sources.isSubset(of: known) { (question.answer, question.sources) = (nil, []) }
+    }
+
+    // MARK: - Meetings and AI
+
+    /// Answers on this device, from the passages that match.
+    public func answerHere() {
+        let text = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let answer = MeetingIntelligence.answer(text, in: meetingRecords)
+        (question.answer, question.sources, question.problem) = (answer, Set(answer.evidence.map(\.meetingID)), nil)
+    }
+
+    /// Sends every transcript. The answer is dropped when the question changed, or when one of the
+    /// meetings it was made from is gone.
+    public func ask(_ provider: @Sendable (String, [MeetingRecord]) async throws -> MeetingAnswer) async {
+        let asked = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sent = meetingRecords
+        guard !asked.isEmpty, !question.isAsking else { return }
+        question.isAsking = true
+        question.problem = nil
+        defer { question.isAsking = false }
+        do {
+            let answer = try await provider(asked, sent)
+            let sources = Set(sent.map(\.id))
+            guard question.text.trimmingCharacters(in: .whitespacesAndNewlines) == asked,
+                  sources.isSubset(of: Set(meetingRecords.map(\.id))) else { return }
+            (question.answer, question.sources) = (answer, sources)
+        } catch { question.problem = error.localizedDescription }
+    }
+
+    public func summarize(_ record: MeetingRecord, _ provider: @Sendable (MeetingRecord) async throws -> MeetingSummary) async {
+        guard summarizing.insert(record.id).inserted else { return }
+        summaryProblems[record.id] = nil
+        defer { summarizing.remove(record.id) }
+        do {
+            let summary = try await provider(record)
+            if meetingRecords.contains(where: { $0.id == record.id }) { summaries[record.id] = summary }
+        } catch {
+            if meetingRecords.contains(where: { $0.id == record.id }) { summaryProblems[record.id] = error.localizedDescription }
+        }
     }
 
     /// Why a meeting that is still being recorded or recovered stays.
     public static let meetingInUse = CloudError(
         code: "meeting_in_use", message: "This meeting is still being recorded or recovered. Finish that first.", retryable: true)
     private static let storageProblem = "Your change could not be saved. Check available storage and try again."
+    private static let deleteProblem = "It could not be deleted. Try again."
     private static let changedElsewhere = "This note changed on another device. Look at it again before you change it."
 }

@@ -196,7 +196,7 @@ struct WritingHubView: View {
             try db.setWritingProfile(inherits && appID != nil ? nil : profile, forBundleID: appID)
             model.coordinator.triggerBackgroundSync()
             error = nil
-            model.statusBanner = "Writing settings saved."
+            model.toast = "Writing settings saved."
         } catch { self.error = error.localizedDescription }
     }
 

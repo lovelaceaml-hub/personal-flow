@@ -71,22 +71,24 @@ import UIKit
 
 extension View {
     /// Puts the recording bar above the tab bar for a whole tab, including every page pushed in it.
-    func recordingBar(_ host: SessionHost) -> some View {
-        modifier(RecordingBarInset(host: host))
+    func recordingBar(_ host: SessionHost, isShown: Bool = true) -> some View {
+        modifier(RecordingBarInset(host: host, isShown: isShown))
     }
 }
 
 private struct RecordingBarInset: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let host: SessionHost
+    let isShown: Bool
 
     private var state: RecordingBarState {
+        guard isShown else { return .hidden }
         #if DEBUG
         if let sample = RecordingBarPreview.state { return sample }
         #endif
         return RecordingBarState(isRecording: host.activity == .recording, isTranscribing: host.activity == .processing,
                                  seconds: host.recordedSeconds, problem: host.messages.problem?.text, notice: host.messages.notice?.text,
-                                 deleted: host.records.pendingDelete.map { "\($0.isTitled ? "Note" : "Dictation") deleted" })
+                                 deleted: host.records.pendingDelete?.message)
     }
 
     func body(content: Content) -> some View {

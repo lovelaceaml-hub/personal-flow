@@ -46,6 +46,15 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     var selectedSection: Section = .home
     var libraryPage: LibraryPage = .words
+    /// Words typed on the Words page and not added yet. They wait while another page is open.
+    var newWord = NewWord()
+
+    struct NewWord {
+        var correct = ""
+        var heard = ""
+        /// Pasted into Import.
+        var pasted = ""
+    }
     var settingsPage: SettingsPage = .dictation
     /// Notes, dictations and meetings, with the open item and everything not saved yet.
     let records: RecordsModel
@@ -115,7 +124,10 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         records = RecordsModel(coordinator: coordinator, archive: archive)
         super.init()
         records.actions = self
-        records.onChange = { [coordinator] in coordinator.triggerBackgroundSync() }
+        records.onChange = { [weak self, coordinator] in
+            self?.reloadLibrary()
+            coordinator.triggerBackgroundSync()
+        }
         records.beforeMeetingDelete = { [weak self] id in try self?.prepareMeetingDelete(id) }
         // The menu bar starts without a window. Defer fetching the Hub collections until show().
         config = coordinator.vault.loadConfig()
@@ -223,9 +235,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     func reloadAll() {
         reloadHistory()
+        reloadLibrary()
         let db = coordinator.database
-        vocabulary = db.listVocabulary()
-        snippets = db.listSnippets()
         tones = db.listTones()
         appMappings = db.listAppToneMappings()
         transforms = db.listTransforms()
@@ -243,6 +254,15 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         checkEnvironmentHelpers()
         loadIPhoneSigningStatus()
     }
+
+    func reloadLibrary() {
+        vocabulary = coordinator.database.listVocabulary()
+        snippets = coordinator.database.listSnippets()
+    }
+
+    /// The library without what waits for its delete.
+    var shownWords: [VocabEntry] { vocabulary.filter { !records.isLeaving($0) } }
+    var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
 
     func checkEnvironmentHelpers() {
         // Query Launch Services directly. Reading every application's bundle
@@ -384,13 +404,6 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
     }
 
-    func deleteVocabulary(_ entry: VocabEntry) {
-        _ = persist { db in
-            try db.removeLibraryEntry(entry)
-            vocabulary = db.listVocabulary()
-        }
-    }
-
     /// Lines of `misheard,correct` or one term each. Quoted fields may contain commas.
     func importVocabularyCSV(_ csv: String) throws -> Int {
         let entries = try VocabEntry.parseCSV(csv)
@@ -407,13 +420,6 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
             try db.upsertSnippet(entry)
             snippets = db.listSnippets()
         }
-    }
-
-    func deleteSnippet(_ entry: SnippetEntry) {
-        var copy = entry
-        copy.deletedAt = Date()
-        copy.updatedAt = Date()
-        saveSnippet(copy)
     }
 
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {

@@ -27,6 +27,8 @@ public struct RecordRow<Menu: View>: View {
     }
 
     private var isLarge: Bool { typeSize.isAccessibilitySize }
+    /// The room beside a Copy icon inside its target, so Retry ends where the icons do.
+    private static var copyMargin: CGFloat { (FlowTheme.target - 18) / 2 }
     private var target: CGFloat { FlowTheme.target }
 
     public var body: some View {
@@ -74,7 +76,8 @@ public struct RecordRow<Menu: View>: View {
     private var time: some View {
         HStack(spacing: 4) {
             if case .note(let note) = record, note.pinned { Image(systemName: "pin.fill").imageScale(.small) }
-            Text(FlowWords.rowTime(record.date)).monospacedDigit()
+            // "now" and "5m" move on while the list stays on screen.
+            TimelineView(.everyMinute) { Text(FlowWords.rowTime(record.date, now: max($0.date, record.date))).monospacedDigit() }
         }
         .font(.footnote)
         .foregroundStyle(.secondary)
@@ -91,6 +94,7 @@ public struct RecordRow<Menu: View>: View {
             .disabled(isRetrying)
             .fixedSize()
             .padding(.leading, 12)
+            .padding(.trailing, showsCopy ? Self.copyMargin : 0)
             .frame(minHeight: target)
         } else if showsCopy {
             // The same width in every row, so the times line up.
@@ -105,7 +109,7 @@ public struct RecordRow<Menu: View>: View {
     private var spoken: String {
         var parts = [record.title, record.detail, badge, record.sourceLabel].compactMap(\.self)
         if case .note(let note) = record, note.pinned { parts.append("Pinned") }
-        parts.append(record.date.formatted(.relative(presentation: .named)))
+        parts.append(FlowWords.moment(record.date)) // Stays true however long the row is on screen.
         return parts.joined(separator: ", ")
     }
 }
@@ -122,6 +126,7 @@ extension View {
     /// Marks the row whose page is open beside the list.
     public func selectedRow(_ selected: Bool) -> some View {
         listRowBackground(selected ? SelectedRow() : nil)
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

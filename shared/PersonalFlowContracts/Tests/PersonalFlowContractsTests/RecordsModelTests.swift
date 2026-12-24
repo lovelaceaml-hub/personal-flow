@@ -11,11 +11,16 @@ struct RecordsModelTests {
         var retried: [String] = []
         var failure: String?
         var copied: String?
+        var duringRetry: (@MainActor () -> Void)?
         func togglePlayback(for item: HistoryItem) -> String? {
             playingHistoryID = playingHistoryID == item.id ? nil : item.id
             return nil
         }
-        func retryRecording(id: String) async -> String? { retried.append(id); return failure }
+        func retryRecording(id: String) async -> String? {
+            retried.append(id)
+            duringRetry?()
+            return failure
+        }
         func copyText(_ text: String) { copied = text }
     }
 
@@ -383,6 +388,197 @@ struct RecordsModelTests {
             #expect(model.page == .ask)
             model.open(.dictation("d"))
             #expect(!model.asking)
+        }
+    }
+
+    // MARK: Deletes and transcriptions that cross
+
+    private func pipelineNote(_ database: FlowDatabase, _ id: String, _ words: String) throws {
+        var item = try #require(database.historyItem(id: id))
+        item.state = .savedToNotes
+        item.deliveredText = words
+        item.updatedAt = Date()
+        try database.savePipelineHistory(item, note: QuickNote(id: id, title: words, body: words))
+    }
+
+    @Test func wordsThatArriveAfterADeleteNeverBecomeANote() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "v", "", audio: "v.wav", state: .transcribing)
+            model.reload()
+            model.delete(.dictation(model.history[0]))
+            try pipelineNote(database, "v", "Buy lamps")
+            #expect(database.listNotes().isEmpty, "Held while the delete waits")
+            model.commitDelete()
+            #expect(database.listNotes(includeDeleted: true).isEmpty && database.listHistory().isEmpty)
+            #expect(database.historyItem(id: "v")?.deliveredText == "")
+        }
+    }
+
+    @Test func undoShowsTheNoteThatFinishedInTheMeantime() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "v", "", audio: "v.wav", state: .transcribing)
+            model.reload()
+            model.delete(.dictation(model.history[0]))
+            try pipelineNote(database, "v", "Buy lamps")
+            model.undoDelete()
+            #expect(model.notes.map(\.body) == ["Buy lamps"] && model.history.map(\.id) == ["v"])
+            #expect(database.pendingDeleteIDs().isEmpty)
+        }
+    }
+
+    @Test func aDeletedRecordingIsNotSentAgain() async throws {
+        try await withModel { model, database, actions in
+            try add(database, "f", "", audio: "f.wav", state: .failedRetryable)
+            model.reload()
+            let item = model.history[0]
+            #expect(model.attention.count == 1 && model.waitingCount() == 1 && database.listRetryableHistory().count == 1)
+            model.delete(.dictation(item))
+            #expect(model.attention.isEmpty && model.waitingCount() == 0 && database.listRetryableHistory().isEmpty)
+            #expect(throws: CancellationError.self) { try database.claimRecording(item) }
+            await model.retry(item)
+            #expect(actions.retried.isEmpty)
+            model.showAttention()
+            #expect(model.selection == nil && !model.showsAttention)
+            model.undoDelete()
+            #expect(model.attention.count == 1 && model.waitingCount() == 1)
+        }
+    }
+
+    @Test func aDeleteCutOffByTheAppEndingBringsTheRecordBackWhole() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-cut-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let database = try FlowDatabase(rootDirectory: root)
+        try add(database, "v", "", audio: "v.wav", state: .transcribing)
+        func launch() -> RecordsModel {
+            RecordsModel(coordinator: DictationCoordinator(database: database, vault: KeychainVault(readOnly: CloudConfig())),
+                         archive: MeetingArchive(directory: root, profileID: UUID()), undoTime: .seconds(600))
+        }
+        let first = launch()
+        first.reload()
+        first.delete(.dictation(first.history[0]))
+        try pipelineNote(database, "v", "Buy lamps")
+        // The app ends here. The next launch finds the mark.
+        let second = launch()
+        second.reload()
+        #expect(second.history.first?.audioRelPath == "v.wav" && second.notes.map(\.body) == ["Buy lamps"])
+        #expect(database.pendingDeleteIDs().isEmpty)
+    }
+
+    @Test func aRetryThatEndsBecauseOfTheDeleteSaysNothing() async throws {
+        try await withModel { model, database, actions in
+            try add(database, "f", "", audio: "f.wav", state: .failedRetryable)
+            model.reload()
+            let item = model.history[0]
+            actions.failure = "Cancelled."
+            actions.duringRetry = {
+                model.delete(.dictation(item))
+                model.commitDelete()
+            }
+            await model.retry(item)
+            #expect(model.problem == nil && model.outcome == nil)
+        }
+    }
+
+    @Test func deletingWhileTypingKeepsANewerVersionThatWasNotRead() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "One"))
+            model.reload()
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Mine"
+            model.editNote(draft)
+            // Synced by the keyboard, so the app has not read it yet.
+            try database.upsertNote(QuickNote(id: "n", title: "Plan", body: "Theirs", updatedAt: Date().addingTimeInterval(60)))
+            model.delete(.note(model.notes[0]))
+            #expect(model.pendingDelete == nil && model.conflictedNoteID == "n" && model.selection == .note("n"))
+            #expect(database.listNotes().map(\.body) == ["Theirs"], "Nothing deleted and no copy made")
+        }
+    }
+
+    // MARK: Library
+
+    @Test func snippetsAndWordsComeBackWithUndo() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Kind regards"))
+            try database.saveLibraryWord("Wrenfield")
+            let snippet = try #require(database.listSnippets().first), word = try #require(database.listVocabulary().first)
+            model.delete(snippet)
+            #expect(model.isLeaving(snippet) && !model.isLeaving(word) && database.listSnippets().count == 1)
+            model.undoDelete()
+            #expect(!model.isLeaving(snippet))
+            model.remove(word)
+            #expect(model.isLeaving(word))
+            // A second delete carries out the first.
+            model.delete(snippet)
+            #expect(database.listVocabulary().isEmpty && database.listSnippets().count == 1)
+            model.commitDelete()
+            #expect(database.listSnippets().isEmpty && database.listSnippets(includeDeleted: true).first?.deletedAt != nil)
+        }
+    }
+
+    @Test func aSnippetChangedElsewhereIsNotDeleted() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Kind regards"))
+            let shown = try #require(database.listSnippets().first)
+            model.delete(shown)
+            try database.upsertSnippet(SnippetEntry(id: "s", trigger: "sig", expansion: "Best wishes", updatedAt: Date().addingTimeInterval(60)))
+            model.commitDelete()
+            #expect(database.listSnippets().map(\.expansion) == ["Best wishes"] && model.problem != nil)
+        }
+    }
+
+    // MARK: Meetings and AI
+
+    private func meeting(_ title: String, _ words: String) -> MeetingRecord {
+        MeetingRecord(title: title, segments: [MeetingSegment(start: 0, end: 5, text: words)])
+    }
+
+    @Test func anAnswerLeavesWithTheMeetingItQuotes() async throws {
+        try await withModel { model, _, _ in
+            let garden = meeting("Garden", "We plant hydrangeas by the wall."), porch = meeting("Porch", "Paint the boards.")
+            for record in [garden, porch] { try await model.archive.save(record) }
+            await model.reloadMeetings()
+            model.question.text = "hydrangeas"
+            model.answerHere()
+            #expect(model.question.answer?.text.contains("hydrangeas") == true)
+            try await model.deleteMeeting(porch.id)
+            #expect(model.question.answer != nil, "It quotes the other meeting")
+            try await model.deleteMeeting(garden.id)
+            #expect(model.question.answer == nil)
+
+            // One still on its way is dropped too, and a second is not sent meanwhile.
+            let shed = meeting("Shed", "Fix the shed roof.")
+            try await model.archive.save(shed)
+            await model.reloadMeetings()
+            model.question.text = "roof"
+            await model.ask { _, records in
+                #expect(records.map(\.id) == [shed.id])
+                try await model.deleteMeeting(shed.id)
+                return MeetingAnswer(text: "Fix the shed roof.", evidence: [], usedProvider: true)
+            }
+            #expect(model.question.answer == nil && !model.question.isAsking)
+        }
+    }
+
+    @Test func aPaidSummaryIsAskedForOnceAndItsEndIsKept() async throws {
+        try await withModel { model, _, _ in
+            let garden = meeting("Garden", "We plant hydrangeas.")
+            try await model.archive.save(garden)
+            await model.reloadMeetings()
+            var asked = 0
+            await model.summarize(garden) { record in
+                await MainActor.run { asked += 1 }
+                let isRunning = await model.summarizing.contains(record.id)
+                #expect(isRunning)
+                await model.summarize(record) { _ in
+                    await MainActor.run { asked += 1 }
+                    throw CancellationError()
+                }
+                throw CloudError(code: "x", message: "No answer.", retryable: true)
+            }
+            #expect(asked == 1 && model.summarizing.isEmpty && model.summaryProblems[garden.id] == "No answer.")
+            await model.summarize(garden) { MeetingIntelligence.summarize($0) }
+            #expect(model.summaries[garden.id] != nil && model.summaryProblems.isEmpty)
         }
     }
 }

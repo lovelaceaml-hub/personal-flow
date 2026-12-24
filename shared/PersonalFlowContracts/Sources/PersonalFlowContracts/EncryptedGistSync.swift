@@ -332,6 +332,8 @@ public final class EncryptedGistSync: Sendable {
     private func exportLocalSnapshot(from db: FlowDatabase) -> SyncSnapshot {
         let expiresISO = db.getSetting("iphone_profile_expires_at")
         let expiresDate = expiresISO.flatMap { ISO8601DateFormatter().date(from: $0) }
+        // Words that arrive while a recording waits for its delete stay here.
+        let leaving = db.pendingDeleteIDs()
         return SyncSnapshot(
             exportedAt: Date(),
             iphoneProfileExpiresAt: expiresDate,
@@ -341,7 +343,7 @@ public final class EncryptedGistSync: Sendable {
             appToneMappings: db.listAppToneMappings(includeDeleted: true),
             transforms: db.listTransforms(includeDeleted: true),
             notes: db.listNotes(includeDeleted: true),
-            recentHistory: db.listHistory(limit: Self.liveHistoryLimit) + db.listDeletedHistory()
+            recentHistory: db.listHistory(limit: Self.liveHistoryLimit).filter { !leaving.contains($0.id) } + db.listDeletedHistory()
         ).withoutLocalAudio()
     }
 }

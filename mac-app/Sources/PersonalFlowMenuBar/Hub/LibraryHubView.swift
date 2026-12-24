@@ -32,39 +32,36 @@ private struct LibraryHeader<Action: View>: View {
 
 private struct WordsPage: View {
     @Bindable var model: HubModel
-    @State private var newWrong = ""
-    @State private var newCorrect = ""
     @State private var showImport = false
-    @State private var csvText = ""
     @State private var importError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LibraryHeader(title: "Words", count: model.vocabulary.count) {
+            LibraryHeader(title: "Words", count: model.shownWords.count) {
                 Button("Import…") { showImport = true }
             }
             HStack {
-                TextField("Word or phrase", text: $newCorrect).textFieldStyle(.roundedBorder)
-                TextField("Heard as (optional)", text: $newWrong).textFieldStyle(.roundedBorder)
+                TextField("Word or phrase", text: $model.newWord.correct).textFieldStyle(.roundedBorder)
+                TextField("Heard as (optional)", text: $model.newWord.heard).textFieldStyle(.roundedBorder)
                 Button("Add") {
-                    if model.addVocabulary(wrong: newWrong, correct: newCorrect) {
-                        newWrong = ""
-                        newCorrect = ""
+                    if model.addVocabulary(wrong: model.newWord.heard, correct: model.newWord.correct) {
+                        model.newWord.heard = ""
+                        model.newWord.correct = ""
                     }
                 }
                 .flowProminent()
-                .disabled(newCorrect.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(model.newWord.correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(.horizontal, 20)
 
-            List(model.vocabulary) { entry in
+            List(model.shownWords) { entry in
                 HStack {
                     Text(entry.correct).fontWeight(.semibold)
                     if !entry.wrong.isEmpty {
                         Text("Heard as “\(entry.wrong)”").foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(role: .destructive) { model.deleteVocabulary(entry) } label: { Image(systemName: "trash") }
+                    Button(role: .destructive) { model.records.remove(entry) } label: { Image(systemName: "trash") }
                         .buttonStyle(.borderless)
                         .accessibilityLabel("Remove \(entry.correct)")
                 }
@@ -72,26 +69,26 @@ private struct WordsPage: View {
             .listStyle(.inset)
             .scrollContentBackground(.hidden)
             .overlay {
-                if model.vocabulary.isEmpty {
+                if model.shownWords.isEmpty {
                     ContentUnavailableView("No words yet", systemImage: "character.book.closed",
                                            description: Text("Add names and terms that dictation should spell your way."))
                 }
             }
         }
         // Teach word on a record adds a word while this page is away.
-        .onAppear { model.vocabulary = model.coordinator.database.listVocabulary() }
+        .onAppear { model.reloadLibrary() }
         .sheet(isPresented: $showImport) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Import words").font(.headline)
                 Text("Paste one word per line, or `heard as,correct`.").font(.caption).foregroundStyle(.secondary)
                 if let importError { Text(importError).foregroundStyle(FlowTheme.failure) }
-                TextEditor(text: $csvText).frame(height: 180).border(Color.secondary.opacity(0.3))
+                TextEditor(text: $model.newWord.pasted).frame(height: 180).border(Color.secondary.opacity(0.3))
                 HStack {
                     Spacer()
                     Button("Cancel") { showImport = false }.keyboardShortcut(.cancelAction)
                     Button("Import") {
                         let count: Int
-                        do { count = try model.importVocabularyCSV(csvText) } catch {
+                        do { count = try model.importVocabularyCSV(model.newWord.pasted) } catch {
                             importError = error.localizedDescription
                             return
                         }
@@ -101,7 +98,7 @@ private struct WordsPage: View {
                         }
                         importError = nil
                         model.toast = "Imported \(count) word\(count == 1 ? "" : "s")."
-                        csvText = ""
+                        model.newWord.pasted = ""
                         showImport = false
                     }
                     .flowProminent()
@@ -115,30 +112,30 @@ private struct WordsPage: View {
 
 private struct SnippetsPage: View {
     @Bindable var model: HubModel
-    @State private var snippet: SnippetEntry?
+    @State private var snippet: SnippetDraft?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LibraryHeader(title: "Snippets", count: model.snippets.count) {
-                Button("Add Snippet") { snippet = SnippetEntry(trigger: "", expansion: "") }
+            LibraryHeader(title: "Snippets", count: model.shownSnippets.count) {
+                Button("Add Snippet") { snippet = SnippetDraft(SnippetEntry(trigger: "", expansion: "")) }
             }
             PersonalLibraryView(
                 database: model.coordinator.database,
-                entries: model.snippets,
+                entries: model.shownSnippets,
                 save: model.saveSnippet,
-                delete: model.deleteSnippet,
+                delete: model.records.delete,
                 reload: {
-                    model.snippets = model.coordinator.database.listSnippets()
+                    model.reloadLibrary()
                     model.coordinator.triggerBackgroundSync()
                 },
-                edit: { snippet = $0 }
+                edit: { snippet = SnippetDraft($0) }
             )
             .scrollContentBackground(.hidden)
         }
         .sheet(isPresented: Binding(get: { snippet != nil }, set: { if !$0 { snippet = nil } })) {
             if let shown = snippet {
-                SnippetEditorView(entry: Binding(get: { snippet ?? shown }, set: { if snippet != nil { snippet = $0 } }),
-                                  existing: model.snippets, save: model.saveSnippet, delete: model.deleteSnippet,
+                SnippetEditorView(draft: Binding(get: { snippet ?? shown }, set: { if snippet != nil { snippet = $0 } }),
+                                  existing: model.shownSnippets, save: model.saveSnippet, delete: model.records.delete,
                                   close: { snippet = nil })
                     .formStyle(.grouped)
                     .frame(width: 460, height: 520)

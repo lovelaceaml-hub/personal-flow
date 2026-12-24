@@ -43,10 +43,13 @@ public final class InsightsModel {
 /// Everything about how dictation is going, in one column.
 public struct FlowInsightsView: View {
     @Bindable private var model: InsightsModel
+    private let waiting: Int
     private let showAttention: () -> Void
 
-    public init(model: InsightsModel, showAttention: @escaping () -> Void) {
+    /// `waiting` counts what `showAttention` lists: recordings this device can do something about.
+    public init(model: InsightsModel, waiting: Int, showAttention: @escaping () -> Void) {
         self.model = model
+        self.waiting = waiting
         self.showAttention = showAttention
     }
 
@@ -54,7 +57,7 @@ public struct FlowInsightsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 InsightsOverview(model: model)
-                InsightsDetails(model: model, showAttention: showAttention)
+                InsightsDetails(model: model, waiting: waiting, showAttention: showAttention)
             }
             .padding(16)
             .frame(maxWidth: 640, alignment: .leading)
@@ -172,10 +175,12 @@ public struct InsightsNumbers: View {
 public struct InsightsDetails: View {
     @AppStorage("insights_typing_wpm") private var typingWPM = 55
     @Bindable private var model: InsightsModel
+    private let waiting: Int
     private let showAttention: () -> Void
 
-    public init(model: InsightsModel, showAttention: @escaping () -> Void) {
+    public init(model: InsightsModel, waiting: Int, showAttention: @escaping () -> Void) {
         self.model = model
+        self.waiting = waiting
         self.showAttention = showAttention
     }
 
@@ -183,7 +188,6 @@ public struct InsightsDetails: View {
         if let stats = model.current {
             VStack(alignment: .leading, spacing: 16) {
                 section("Health") {
-                    let waiting = stats.failures + stats.uncertain
                     if waiting > 0 {
                         Button(action: showAttention) {
                             HStack(spacing: 8) {
@@ -199,7 +203,7 @@ public struct InsightsDetails: View {
                         Divider()
                     }
                     let finished = stats.dictations + stats.notes + stats.edits
-                    row("Finished", "\(finished.formatted()) of \((finished + waiting).formatted())")
+                    row("Finished", "\(finished.formatted()) of \((finished + stats.failures + stats.uncertain).formatted())")
                     if let seconds = stats.averageProcessingSeconds {
                         row("Average wait", "\(seconds.formatted(.number.precision(.fractionLength(1)))) s")
                     }
