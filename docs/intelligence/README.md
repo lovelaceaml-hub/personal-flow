@@ -32,7 +32,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Let Claude write the rewriting styles, and leave light cleanup as it is. Set the release rule again, because it asks for half of the rewrites from Qwen. Then measure on new sentences. Nothing is released, and the styles stay switched off |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Let Claude write the rewriting styles, and leave light cleanup as it is. Then measure on sentences not used before. Nothing is released, and the styles stay switched off |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |

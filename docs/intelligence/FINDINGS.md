@@ -74,7 +74,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Use made-up names, employer, address and email everywhere
 - Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: None
 - Expected: No real detail in any current file. Measured: 0 of 12 files left
-- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 24, 2026, about 12:25 AM: on main at a75ca08 the search with the full private word list finds 0 files, and every mail address is made up. The same search finds 4 files in the version before the last fix
+- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 24, 2026, about 12:25 AM: on main at a75ca08 the search with the full private word list finds 0 files, and every mail address is made up
 - Next: None. The weekly review repeats the search with the same list and reports counts only. Last review: 2026-12-24
 
 ## G-3
