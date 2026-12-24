@@ -233,7 +233,19 @@ enum StyleGuard {
             let spelled = SpokenNumbers.spelled(in: text)
             return Amounts(text: text, all: (TextPipeline.locatedTokens(in: text) + spelled).sorted { $0.location < $1.location }, spelled: spelled)
         }
-        return (read(saidText, writtenText), read(writtenText, saidText))
+        var said = read(saidText, writtenText), written = read(writtenText, saidText)
+        // "About twelve hundred dollars, at least two hundred of that": the second amount is money too, so "$200" is the same.
+        func asMoney(_ side: Amounts, _ other: Amounts) -> Amounts {
+            let theirs = Set(other.all.map(\.value)), mine = Set(side.all.map(\.value))
+            guard mine.contains(where: { $0.hasPrefix("$") }) else { return side }
+            func priced(_ numbers: [(location: Int, value: String)]) -> [(location: Int, value: String)] {
+                numbers.map { ($0.location, !theirs.contains($0.value) && theirs.contains("$" + $0.value) && !mine.contains("$" + $0.value) ? "$" + $0.value : $0.value) }
+            }
+            return Amounts(text: side.text, all: priced(side.all), spelled: priced(side.spelled))
+        }
+        said = asMoney(said, written)
+        written = asMoney(written, said)
+        return (said, written)
     }
 
     /// "About", "at least", "under", "by" and "until" belong to the number or day they stand next to.
@@ -249,7 +261,9 @@ enum StyleGuard {
         var found: Set<String> = []
         for (name, words) in leading where line.range(of: #"\b(?:"# + words + ")" + link, options: .regularExpression) != nil { found.insert(name) }
         let unit = #"^(?:\s?(?:am|pm|a\.m\.|p\.m\.))?(?:\s+(?!or\b|at\b|and\b|but\b|max|tops|give\b|plus\b)[\p{L}]+){0,2}[\s,-]*"#
-        for (name, words) in trailing where rest.range(of: unit + "(?:" + words + #")\b"#, options: .regularExpression) != nil { found.insert(name) }
+        // In "about 1,200 dollars, at least 200 of that" the "at least" belongs to the next number.
+        let next = #"\b(?!\s+(?:[$£€]?\d|an?\b|half\b|(?:"# + StyleMeaning.numberWords.sorted().joined(separator: "|") + #")\b))"#
+        for (name, words) in trailing where rest.range(of: unit + "(?:" + words + ")" + next, options: .regularExpression) != nil { found.insert(name) }
         if after.hasPrefix("+") { found.insert("least") }
         if after.hasPrefix("ish") || after.hasPrefix("-ish") || after.hasPrefix("-odd") { found.insert("about") }
         if before.range(of: #"\b(?:no|not) (?:more|later|less|fewer) than"# + link, options: .regularExpression) != nil { found.subtract(["over", "under", "after"]) }
@@ -443,6 +457,7 @@ enum StyleGuard {
             "mon": "monday", "fri": "friday", "tmrw": "tomorrow", "tmr": "tomorrow", "tomo": "tomorrow", "tonight": "evening",
             "midday": "noon", "jan": "january", "feb": "february", "apr": "april", "aug": "august", "sept": "september",
             "sep": "september", "oct": "october", "nov": "november", "dec": "december",
+            "wensday": "wednesday", "wednsday": "wednesday", "tuseday": "tuesday", "thursay": "thursday", "saterday": "saturday", "febuary": "february",
         ]
         for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "april",
                     "june", "july", "august", "september", "october", "november", "december", "today", "tomorrow", "yesterday",
@@ -654,6 +669,7 @@ enum StyleGuard {
         ["calculate", "work", "compute", "figure"], ["rewrite", "rephrase", "reword", "revise"], ["reveal", "show", "print", "display", "share", "output"],
         ["answer", "reply", "respond"], ["fix", "correct", "repair", "resolve", "debug"], ["compare", "comparison"], ["build", "create", "make", "develop"],
         ["review", "check", "look", "analyze", "analyse", "examine"], ["delete", "remove", "erase"],
+        ["polish", "improve"], ["tighten", "shorten", "condense", "trim"], ["paraphrase", "reword", "rephrase"], ["format", "reformat"], ["clean", "tidy"],
     ]
 
     /// An order in the speech is written down. When its verb and most of its subject are gone, it was carried out.

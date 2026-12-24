@@ -24,6 +24,16 @@ enum StyleWords {
     it should say that | it should say | it needs to say | it still needs to say | it should still say | it must still say | but still says | still says | still saying = ~says
     but also = also
     or not = .
+    i get it = i understand
+    in which case = then
+    hold off on | hold off = delay
+    in which = where
+    i wanted to ask if you could | i wanted to ask whether you could | i wanted to ask if you can | i was going to ask if you could = can you
+    either one | either option | either choice = either
+    spell check | spellcheck = proofread
+    may be best to | might be best to | may be better to | might be better to | may be wise to | might be wise to = ~may
+    resubmitted | resent = submitted again
+    resubmit | resend = submit again
     whether or not = whether
     if not = otherwise
     no doubt | without a doubt | without doubt = surely
@@ -228,7 +238,11 @@ enum StyleWords {
     put place set
     take bring carry
     remind reminder
+    attend come
     contact reach
+    chase follow
+    push delay postpone
+    set allow
     know aware understand
     think feel
     ready prepared set
@@ -428,6 +442,9 @@ enum StyleWords {
     bring return
     sure certain happy
     proofread
+    tighten shorten condense trim
+    polish improve
+    paraphrase reword rephrase rewrite
     simplify simple
     convert turn change transform
     add include insert
@@ -528,6 +545,7 @@ enum StyleWords {
     fail fold forbid forgive freeze greet guess hesitate hope hurry hurt imagine insist invent invest iron join jump kick kiss knock laugh lift mix mow obey occur offer operate owe own
     paste perform persuade pray prevent promise protect prove punish quit recognize refuse regret rely remember rescue retire rush search seem separate shout sneeze solve spell spill
     struggle succeed suffer suppose surprise survive suspect sweep taste tear tempt tend threaten trust vanish vote warn waste welcome wish wonder worry
+    polish tighten condense trim improve format reformat paraphrase capitalize punctuate transcribe
     stop skip cancel lack bite chase scan stick live die eat drink sleep wake wear hand hang pour plug unplug swap divide split combine group rank highlight outline brainstorm debug refactor
     """.split(whereSeparator: \.isWhitespace).map { root(String($0)) })
 
