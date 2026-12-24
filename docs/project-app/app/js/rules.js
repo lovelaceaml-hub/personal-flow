@@ -187,7 +187,7 @@
         raw: w,
       });
     }
-    for (const c of data.changes || []) {
+    for (const c of R.requests(data)) {
       const b = (data.builds || {})[c.id] || null;
       out.push({
         id: c.id,
@@ -232,6 +232,15 @@
       it.atRisk = it.open && !it.late && ((left != null && left <= 7) || it.status === "Blocked");
     }
     return out;
+  };
+
+  /** Every build request: the ones Anthony marked (changes), and the ones a Claude thread suggested, which live
+      whole in the thread's own note (builds/<id>.request) so nothing is ever written among Anthony's things. */
+  R.requests = function (data) {
+    const own = data.changes || [];
+    const ids = new Set(own.map((c) => c.id));
+    const suggested = Object.values(data.builds || {}).filter((b) => b.request && b.id && !ids.has(b.id)).map((b) => ({ ...b.request, id: b.id, from: "claude" }));
+    return [...own, ...suggested];
   };
 
   /** The word for a build request, from what the building thread last wrote. No word from a thread means

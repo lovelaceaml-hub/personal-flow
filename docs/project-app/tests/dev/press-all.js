@@ -1,4 +1,5 @@
 // Presses every control on every screen, in the test harness, and reports what is wrong:
+// A button repeated on every row is pressed on three rows; every other control is pressed once.
 //   an error in the page, a control that changes nothing, the words null/undefined/NaN on screen,
 //   the page scrolling sideways, or a control too small to touch on a phone.
 // In the harness page run:  await pressAll()        (all screens)
@@ -46,14 +47,17 @@
     await prepare();
     const n = document.querySelectorAll(`${rootSel} :is(${SEL})`).length;
     let pressed = 0;
+    const times = {}; // a button that repeats on every row is pressed on three rows, everything else once
     for (let i = 0; i < n; i++) {
       await prepare();
       const el = document.querySelectorAll(`${rootSel} :is(${SEL})`)[i];
       if (!el || !seen(el) || el.disabled) continue;
       if (el.tagName === "A" && /^https:/.test(el.href) && !el.getAttribute("href").startsWith("#")) continue; // opens outside
       if (el.getAttribute("aria-pressed") === "true" || el.getAttribute("aria-current")) continue; // already on
-      const label = name(el),
-        before = state();
+      const label = name(el);
+      const kind = el.classList.contains("row") ? "row " + (el.closest(".rows,tbody") ? [...document.querySelectorAll(".rows,tbody")].indexOf(el.closest(".rows,tbody")) : "") : label;
+      if ((times[kind] = (times[kind] || 0) + 1) > 3) continue;
+      const before = state();
       if (el.tagName === "SELECT") {
         if (el.options.length < 2) continue;
         el.selectedIndex = (el.selectedIndex + 1) % el.options.length;

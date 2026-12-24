@@ -136,9 +136,9 @@
       const f = (PF.state.filters.work = { q: "", show: "open", kind: "all", sort: "status", dir: 1, ...(PF.state.filters.work || {}) });
       const all = v.items.filter((i) => i.inWork && !i.held);
       const kinds = [...new Set(all.map((i) => i.kindWord))].sort();
-      const SHOW = { open: (i) => i.open, late: (i) => i.late, risk: (i) => i.atRisk, made: (i) => i.status === "Implemented", done: (i) => R.isDone(i.status), all: () => true };
+      const SHOW = { open: (i) => i.open, late: (i) => i.late, risk: (i) => i.atRisk, made: (i) => i.status === "Implemented", verified: (i) => i.status === "Verified", done: (i) => R.isDone(i.status), all: () => true };
       const q = f.q.trim().toLowerCase();
-      let rows = all.filter((i) => (SHOW[f.show] || SHOW.all)(i) && (f.kind === "all" || i.kindWord === f.kind) && (!q || (i.id + " " + i.title + " " + i.kindWord + " " + (i.status || "")).toLowerCase().includes(q)));
+      let rows = all.filter((i) => (SHOW[f.show] || SHOW.all)(i) && (f.kind === "all" || (f.kind === "register" ? i.source === "register" : i.kindWord === f.kind)) && (!q || (i.id + " " + i.title + " " + i.kindWord + " " + (i.status || "")).toLowerCase().includes(q)));
       const rank = (i) => (f.sort === "status" ? R.STATUS.indexOf(i.status) : f.sort === "weight" ? -i.weight : f.sort === "due" ? i.due || "9999" : String(i[f.sort] || ""));
       rows = rows.sort((a, b) => {
         const x = rank(a),
@@ -175,19 +175,19 @@
         "div",
         {},
         figs(
-          P.figure("open in the register", c.workOpen, () => set({ show: "open", kind: "all" })),
-          P.figure("late", c.workLate, () => set({ show: "late" })),
-          P.figure("at risk", c.workAtRisk, () => set({ show: "risk" })),
-          P.figure("made, not yet checked", c.workImplemented, () => set({ show: "made" })),
-          P.figure("verified", c.workVerified, () => set({ show: "done" })),
+          P.figure("open in the register", c.workOpen, () => set({ show: "open", kind: "register", q: "" })),
+          P.figure("late", c.workLate, () => set({ show: "late", kind: "register", q: "" })),
+          P.figure("at risk", c.workAtRisk, () => set({ show: "risk", kind: "register", q: "" })),
+          P.figure("made, not yet checked", c.workImplemented, () => set({ show: "made", kind: "register", q: "" })),
+          P.figure("verified", c.workVerified, () => set({ show: "verified", kind: "register", q: "" })),
         ),
         c.workUnread.value ? h("p.warn", {}, `${c.workUnread.value} register entries have a status word the app does not know. They are listed, with the register's own word.`) : null,
         h(
           "div.toolbar",
           {},
           search,
-          sel("work-show", "Show", f.show, [["open", "Open"], ["late", "Late"], ["risk", "At risk"], ["made", "Made, not checked"], ["done", "Done"], ["all", "Everything"]], (val) => set({ show: val })),
-          sel("work-kind", "Kind", f.kind, [["all", "All kinds"], ...kinds.map((k) => [k, k])], (val) => set({ kind: val })),
+          sel("work-show", "Show", f.show, [["open", "Open"], ["late", "Late"], ["risk", "At risk"], ["made", "Made, not checked"], ["verified", "Verified"], ["done", "Done"], ["all", "Everything"]], (val) => set({ show: val })),
+          sel("work-kind", "Kind", f.kind, [["all", "All kinds"], ["register", "In the register"], ...kinds.map((k) => [k, k])], (val) => set({ kind: val })),
           savedViews(f, set),
         ),
         h("p.sub.count-line", {}, `${PF.plural(rows.length, "item")} shown of ${all.length}. Open means not yet made. Late means its date has passed. At risk means its date is within 7 days, or it is blocked.`),
@@ -285,7 +285,7 @@
       const row = (r) =>
         h(
           "div.row",
-          { tabindex: "0", role: "button", data: { tone: r.state }, onclick: (e) => !e.target.closest("button,summary,a,details") && (r.item ? PF.openPanel({ item: r.item }) : null), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && r.item && PF.openPanel({ item: r.item }) },
+          { tabindex: "0", role: "button", data: { tone: r.state }, onclick: (e) => !e.target.closest("button,a,.pop") && (r.item ? PF.openPanel({ item: r.item }) : null), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && r.item && PF.openPanel({ item: r.item }) },
           h("div.row-main", {}, h("span.kind", {}, KIND_WORD[r.kind]), h("span.row-title", {}, r.what)),
           h(
             "div.row-facts",

@@ -438,7 +438,7 @@
           h("h3", {}, "Before and after"),
           h("ul.plain", {}, (c.edits || []).map((e) => h("li", {}, h("b", {}, (e.nodeName ? e.nodeName + ": " : "") + e.text), h("div.cmp", {}, h("div", {}, h("small", {}, "Before"), h("p", {}, e.before)), h("div", {}, h("small", {}, "After"), h("p", {}, e.after))), h("div.sub", {}, e.scope === "shared" ? "Shared style, everywhere it is used" : "This part only")))),
         ),
-        h("dl.facts", {}, h("div.fact", {}, h("dt", {}, "What it touches"), h("dd", {}, (c.affects || []).length ? c.affects.join(", ") : "No file is named yet. The builder works it out.")), h("div.fact", {}, h("dt", {}, "Needs"), h("dd", {}, "Code. Nothing in the product changes until it is built, tested and released on your yes.")), h("div.fact", {}, h("dt", {}, "Asked"), h("dd", {}, PF.moment(c.created)))),
+        h("dl.facts", {}, h("div.fact", {}, h("dt", {}, "What it touches"), h("dd", {}, (c.affects || []).length ? c.affects.join(", ") : "No file is named yet. The builder works it out.")), h("div.fact", {}, h("dt", {}, "Needs"), h("dd", {}, "Code. Nothing in the product changes until it is built, tested and released on your yes.")), h("div.fact", {}, h("dt", {}, "Asked"), h("dd", {}, `${c.from === "claude" ? "Suggested by Claude" : "By you"}, ${PF.moment(c.created)}`))),
         h(
           "section.panel-sec",
           {},
@@ -466,7 +466,7 @@
           decision ? h("p", {}, "Decision ", h("button.link", { type: "button", onclick: () => PF.openPanel({ item: decision.id }) }, decision.id), ": " + release.why) : h("p", {}, release.why + " It will appear in Waiting on you when the build is ready to try."),
           h("p.sub", {}, "This app never merges or releases. Your yes is saved, and a Claude thread on this Mac carries it out and reports in Activity."),
         ),
-        !c.cancelled && !R.isDone(item.status) ? h("button.btn.danger", { type: "button", onclick: () => PF.toast(`${c.id} cancelled. Its number stays used.`, PF.cancelChange(c.id).undo) }, "Cancel this request") : null,
+        c.from !== "claude" && !c.cancelled && !R.isDone(item.status) ? h("button.btn.danger", { type: "button", onclick: () => PF.toast(`${c.id} cancelled. Its number stays used.`, PF.cancelChange(c.id).undo) }, "Cancel this request") : null,
       );
     },
   };

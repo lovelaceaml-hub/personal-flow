@@ -164,6 +164,12 @@ test("a build request is Identified until a thread writes, and runs only with a 
   assert.equal(R.buildRunning(null, now).running, false);
 });
 
+test("a build Claude suggested is listed beside Anthony's own, and never takes the place of one", () => {
+  const request = { title: "Suggested", created: "2026-12-23T18:00:00Z", edits: [] };
+  const v = view({ changes: [{ id: "B1", title: "Mine", created: TODAY }], builds: { B1: { id: "B1", status: "Planned", request }, B2: { id: "B2", status: "Implemented", request } } });
+  assert.deepEqual(v.items.map((i) => [i.id, i.title, i.status]), [["B1", "Mine", "Planned"], ["B2", "Suggested", "Implemented"]]);
+});
+
 test("the count on the side bar is waiting plus builds to try plus reminders due", () => {
   const v = view({ waiting: [wait("D1")], changes: [{ id: "B1", title: "x", created: TODAY }], builds: { B1: { status: "Awaiting authorization" } }, reminders: [{ id: "T1", title: "a", due: TODAY }, { id: "T2", title: "b", due: "2027-01-01" }] });
   assert.equal(v.c.needsYou.value, 3);

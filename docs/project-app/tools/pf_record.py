@@ -5,6 +5,8 @@ is committed, and nothing here reads dictated text, the app's database on the Ma
 
   python3 docs/project-app/tools/pf_record.py record OUT [--repo DIR] [--ref origin/main] [--github FILE]
                                               [--signing-status FILE] [--mac-app APP] [--previous DIR]
+  python3 docs/project-app/tools/pf_record.py unpack OUT LISTING [LISTING ...]
+  python3 docs/project-app/tools/pf_record.py pack OUT NEW --have FOLDER [--collection record]
   python3 docs/project-app/tools/pf_record.py activity OUT --github FILE [--have FILE]
   python3 docs/project-app/tools/pf_record.py report OUT --record DIR --waiting FILE --kind daily|weekly --day YYYY-MM-DD
                                               [--activity FILE] [--previous FILE]
@@ -18,8 +20,13 @@ is committed, and nothing here reads dictated text, the app's database on the Ma
 Documents it cannot build from the repository alone (jobs, previews, plan) are written by the run itself;
 docs/README of the app says how.
 
-`activity` writes one small document per new line of the Activity feed (merged pull requests, failed checks on
-main), with an id that is the same on every run, so a line is never added twice.
+`unpack` turns what db_list saved (one or more pages of a collection) into one file per document, and _versions.json.
+`pack` compares NEW with what `unpack` wrote and writes OUT/files.json: the `files` argument of db_write_files, with only
+the documents that really changed and the version each one replaces. Nothing to write gives an empty list.
+
+`activity` writes one document with the new lines of the Activity feed (pull requests opened and merged, failed
+checks on main). Each line has an id that is the same on every run. --have is a JSON list of the ids already in the
+feed, or the documents of the collection `activity` as a list, so a line is never added twice.
 
 `report` writes the daily or weekly report from the record, and checks the plan of the report before it.
 
@@ -134,9 +141,10 @@ def github(days: int = 30) -> dict:
             start, end = r.get("run_started_at") or r["created_at"], r["updated_at"]
             minutes = max(0, round((dt.datetime.fromisoformat(end.replace("Z", "+00:00")) -
                                     dt.datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds() / 60))
-            runs.append({"id": r["id"], "wf": r["name"], "event": r["event"], "status": r["status"],
-                         "conclusion": r.get("conclusion"), "createdAt": r["created_at"], "updatedAt": end,
-                         "branch": r.get("head_branch") or "", "sha": r["head_sha"][:7],
+            if r["name"] != "Verify":
+                continue  # only the project's own check is counted in the app
+            runs.append({"id": r["id"], "wf": r["name"], "conclusion": r.get("conclusion"), "createdAt": r["created_at"],
+                         "updatedAt": end, "branch": r.get("head_branch") or "", "sha": r["head_sha"][:7],
                          "minutes": minutes if r["status"] == "completed" else 0, "url": r["html_url"]})
         if len(got) < 100:
             break
@@ -448,6 +456,18 @@ def studio(repo: Path, ref: str) -> dict:
 
 
 # --------------------------------------------------------------------------------------------- activity
+def known_lines(have: list) -> set[str]:
+    """The line ids in a list of ids, or in a list of activity documents (with or without a "data" wrapper)."""
+    ids = set()
+    for x in have:
+        if isinstance(x, str):
+            ids.add(x)
+        else:
+            doc = x.get("data", x)
+            ids |= {row["id"] for row in doc.get("rows", []) if row.get("id")}
+    return ids
+
+
 def activity(gh: dict, have: set[str]) -> list[dict]:
     """New lines for the feed, each with an id that never changes, so a rerun adds nothing twice."""
     lines = []
@@ -547,6 +567,56 @@ def report(kind: str, day: str, record: dict, waiting: list[dict], lines: list[d
                            "The iPhone itself: no run can see the device."]}
 
 
+# --------------------------------------------------------------------------------------------- to and from the database
+def documents(text: str) -> list[dict]:
+    """The documents in what db_list saved or showed: JSON objects with id, data and version, one per line or in a list."""
+    found = []
+
+    def take(value):
+        if isinstance(value, list):
+            for x in value:
+                take(x)
+        elif isinstance(value, dict):
+            if "id" in value and "data" in value:
+                found.append(value)
+            else:
+                for key in ("docs", "documents", "items", "results"):
+                    take(value.get(key, []))
+    try:
+        take(json.loads(text))
+    except ValueError:
+        for line in text.splitlines():
+            line = line.strip().rstrip(",")
+            if line.startswith("{"):
+                try:
+                    take(json.loads(line))
+                except ValueError:
+                    continue
+    return found
+
+
+def same(a, b) -> bool:
+    """Alike apart from when they were written."""
+    strip = lambda d: {k: v for k, v in d.items() if k != "built"} if isinstance(d, dict) else d
+    return strip(a) == strip(b)
+
+
+def pack(new: Path, have: Path, collection: str) -> list[dict]:
+    versions = load(str(have / "_versions.json")) or {}
+    out = []
+    for path in sorted(new.glob("*.json")):
+        if path.name.startswith("_"):
+            continue
+        before = load(str(have / path.name))
+        if before is not None and same(before, load(str(path))) and path.stem != "meta":
+            continue
+        item = {"op": "set", "path": f"{collection}/{path.stem}", "file_path": str(path.resolve())}
+        if path.stem in versions:
+            item["ifVersion"] = versions[path.stem]
+        out.append(item)
+    return out
+
+
 # --------------------------------------------------------------------------------------------- command line
 def write(folder: Path, name: str, doc) -> None:
     folder.mkdir(parents=True, exist_ok=True)
@@ -571,6 +641,14 @@ def main(argv=None) -> int:
     rec.add_argument("--records-ref", help="a branch that holds newer project records (docs/intelligence) and is not merged yet. "
                                            "Used for the register, the job list and the measurements only, and said so in the app. "
                                            "Ignored once it is merged or gone")
+    unp = sub.add_parser("unpack")
+    unp.add_argument("out")
+    unp.add_argument("listing", nargs="+")
+    pak = sub.add_parser("pack")
+    pak.add_argument("out")
+    pak.add_argument("new")
+    pak.add_argument("--have", required=True)
+    pak.add_argument("--collection", default="record")
     act = sub.add_parser("activity")
     act.add_argument("out")
     act.add_argument("--github", required=True)
@@ -614,11 +692,23 @@ def main(argv=None) -> int:
         write(out, "meta.json", {"built": stamp(), "through": max(reg["through"], gh["through"]), "commit": reg["commit"]})
         print(f"register {len(reg['items'])} entries through {reg['through']}; github {len(gh['prs'])} pull requests, "
               f"{len(gh['runs'])} runs through {gh['through']}; product {len(prod['dates'])} dates")
+    elif args.cmd == "unpack":
+        docs = [d for name in args.listing for d in documents(Path(name).read_text())]
+        out.mkdir(parents=True, exist_ok=True)
+        for d in docs:
+            write(out, d["id"] + ".json", d["data"])
+        write(out, "_versions.json", {d["id"]: d.get("version") for d in docs if d.get("version")})
+        print(f"{len(docs)} documents")
+    elif args.cmd == "pack":
+        listed = pack(Path(args.new), Path(args.have), args.collection)
+        write(out, "files.json", listed)
+        print(f"{len(listed)} to write: " + ", ".join(x["path"] for x in listed))
     elif args.cmd == "activity":
-        have = set(load(args.have) or [])
+        have = known_lines(load(args.have) or [])
         lines = activity(load(args.github), have)
-        for line in lines:
-            write(out, line["id"] + ".json", {k: v for k, v in line.items() if k != "id"})
+        if lines:
+            name = "github-" + now().strftime("%Y%m%d-%H%M%S")
+            write(out, name + ".json", {"id": name, "at": stamp(), "rows": lines})
         print(f"{len(lines)} new lines")
     else:
         folder = Path(args.record)

@@ -42,6 +42,15 @@
     const a = document.activeElement;
     return !!(a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
   };
+  // Which folded parts are open, by their place on the screen, so a redraw does not close what was opened.
+  const foldsOf = (root) => [...root.querySelectorAll("details")].map((d) => [(d.querySelector("summary") || {}).textContent.replace(/\d+/g, ""), d.open]);
+  function putFolds(root, folds) {
+    [...root.querySelectorAll("details")].forEach((d, i) => {
+      const was = folds[i];
+      if (was && was[0] === d.querySelector("summary").textContent.replace(/\d+/g, "") && !d.classList.contains("pop")) d.open = was[1];
+    });
+  }
+  let drawn = "";
   let dirty = false;
   function draw(force) {
     const main = document.getElementById("main"),
@@ -59,6 +68,7 @@
     const held = document.activeElement && document.activeElement.id && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) ? document.activeElement.id : null;
     const screen = PF.screens[PF.state.screen] || PF.screens.today;
     const top = main.scrollTop;
+    const folds = drawn === PF.state.screen ? foldsOf(main) : null;
     let body;
     try {
       body = P.gate(screen.sources || [], () => screen.draw());
@@ -70,6 +80,8 @@
       h("header.screen-head", {}, h("h1", {}, screen.title), screen.sub && h("p.sub", {}, typeof screen.sub === "function" ? screen.sub() : screen.sub), screen.tools ? h("div.screen-tools", {}, screen.tools()) : null),
       body,
     );
+    if (folds) putFolds(main, folds);
+    drawn = PF.state.screen;
     main.scrollTop = top;
     drawPanel(force);
     refill();
@@ -159,7 +171,8 @@
   }
 
   // ------------------------------------------------------------------ the side panel
-  let lastFocus = null;
+  let lastFocus = null,
+    drawnItem = "";
   PF.openPanel = function (panel) {
     if (!PF.state.panel) lastFocus = document.activeElement;
     PF.state.panel = panel;
@@ -188,7 +201,10 @@
       body = P.error("This item could not be shown.", String((err && err.message) || err));
     }
     const top = el.scrollTop;
+    const folds = drawnItem === p.item ? foldsOf(el) : null;
+    drawnItem = p.item;
     PF.fill(el, h("button.icon-btn.panel-close", { type: "button", "aria-label": "Close panel", onclick: PF.closePanel }, PF.icon("x", 18)), body);
+    if (folds) putFolds(el, folds);
     el.scrollTop = top;
     if (p.focus) p.focus = null;
     refill();
