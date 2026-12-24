@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct CloudError: Error, LocalizedError, Sendable, Equatable {
     public let code: String
@@ -35,6 +36,9 @@ final class OpenAITranscriber: Sendable {
     private let transport: CloudHTTPTransport
     private let endpointURL = URL(string: "https://api.openai.com/v1/audio/transcriptions")!
     private let groqEndpointURL = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+    /// Services that went silent, and until when the others are asked before them.
+    private let silent = OSAllocatedUnfairLock(initialState: [String: Date]())
+    private static let silentPause: TimeInterval = 300
 
     init(transport: CloudHTTPTransport = URLSessionCloudTransport()) {
         self.transport = transport
@@ -42,27 +46,41 @@ final class OpenAITranscriber: Sendable {
 
     /// Sends the saved file to each configured service in turn until one answers.
     /// No prompt is sent: a prompted transcriber can write the prompt back as speech.
-    func transcribeWithConfig(audioURL: URL, config: CloudConfig) async throws -> TranscriptionResult {
-        var attempts: [() async throws -> TranscriptionResult] = []
+    ///
+    /// A service that has another behind it may be silent for `silence` seconds, or for its share of the time until
+    /// `deadline` when that is shorter. Sending the file does not count as silence, so a slow connection is not cut off.
+    func transcribeWithConfig(
+        audioURL: URL, config: CloudConfig, silence: TimeInterval = 30, deadline: ContinuousClock.Instant? = nil
+    ) async throws -> TranscriptionResult {
+        var attempts: [(name: String, send: (TimeInterval) async throws -> TranscriptionResult)] = []
         if config.hasGroqKey && config.groqTurboEnabled {
-            attempts.append {
+            attempts.append(("Groq", {
                 try await self.transcribe(audioURL: audioURL, apiKey: config.groqKey, model: "whisper-large-v3-turbo",
-                                          endpoint: self.groqEndpointURL, providerName: "Groq")
-            }
+                                          endpoint: self.groqEndpointURL, providerName: "Groq", silence: $0)
+            }))
         }
         if config.hasASRKey || !config.hasDeepgramKey && attempts.isEmpty {
-            attempts.append {
-                try await self.transcribe(audioURL: audioURL, apiKey: config.openAIKey, model: config.openAIFileASRModel)
-            }
+            attempts.append(("OpenAI", {
+                try await self.transcribe(audioURL: audioURL, apiKey: config.openAIKey, model: config.openAIFileASRModel, silence: $0)
+            }))
         }
         if config.hasDeepgramKey {
-            attempts.append { try await self.transcribeWithDeepgram(audioURL: audioURL, apiKey: config.deepgramKey) }
+            attempts.append(("Deepgram", { try await self.transcribeWithDeepgram(audioURL: audioURL, apiKey: config.deepgramKey, silence: $0) }))
         }
+        // One that went silent a moment ago is still asked, but last, so not every recording waits for it.
+        let paused = silent.withLock { $0.filter { $0.value > Date() } }
+        attempts = attempts.filter { paused[$0.name] == nil } + attempts.filter { paused[$0.name] != nil }
 
         var failure: CloudError?
-        for attempt in attempts {
+        for (index, attempt) in attempts.enumerated() {
+            let left = attempts.count - index
+            var wait = Self.longestSilence
+            if left > 1 {
+                wait = silence
+                if let deadline { wait = min(wait, max(5, Double((deadline - .now).components.seconds) / Double(left))) }
+            }
             do {
-                return try await attempt()
+                return try await attempt.send(wait)
             } catch let error as CloudError {
                 // The file itself is the problem, so another service would say the same.
                 if ["no_speech", "audio_invalid"].contains(error.code) { throw error }
@@ -73,7 +91,10 @@ final class OpenAITranscriber: Sendable {
         throw failure ?? CloudError(code: "unauthorized", message: "No speech service is set up in Settings.", retryable: false)
     }
 
-    private func transcribeWithDeepgram(audioURL: URL, apiKey: String) async throws -> TranscriptionResult {
+    /// For the last service, which nobody waits behind.
+    private static let longestSilence: TimeInterval = 90
+
+    private func transcribeWithDeepgram(audioURL: URL, apiKey: String, silence: TimeInterval) async throws -> TranscriptionResult {
         let audio = try readAudio(audioURL)
         var components = URLComponents(string: "https://api.deepgram.com/v1/listen")!
         components.queryItems = [
@@ -84,7 +105,7 @@ final class OpenAITranscriber: Sendable {
         ]
         var request = URLRequest(url: components.url!)
         request.httpMethod = "POST"
-        request.timeoutInterval = 90
+        request.timeoutInterval = silence
         request.setValue("Token \(apiKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
         request.setValue(MultipartFormData.mimeType(for: audioURL.lastPathComponent), forHTTPHeaderField: "Content-Type")
         request.httpBody = audio
@@ -122,6 +143,7 @@ final class OpenAITranscriber: Sendable {
         } catch {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
+            if error.isTimeout { silent.withLock { $0[providerName] = Date().addingTimeInterval(Self.silentPause) } }
             throw CloudError(
                 code: "network_unreachable",
                 message: "Could not reach \(providerName). The recording is saved, so you can retry.",
@@ -152,7 +174,8 @@ final class OpenAITranscriber: Sendable {
         apiKey: String,
         model: String,
         endpoint: URL? = nil,
-        providerName: String = "OpenAI"
+        providerName: String = "OpenAI",
+        silence: TimeInterval = 90
     ) async throws -> TranscriptionResult {
         try Task.checkCancellation()
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -179,7 +202,7 @@ final class OpenAITranscriber: Sendable {
 
         var request = URLRequest(url: endpoint ?? endpointURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 90
+        request.timeoutInterval = silence
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = form.encoded()
@@ -190,6 +213,14 @@ final class OpenAITranscriber: Sendable {
             throw Self.unexpected(providerName, response)
         }
         return try Self.result(decoded.text, model: model, elapsed: elapsed)
+    }
+}
+
+extension Error {
+    /// URLSession gave up because nothing moved for the request's `timeoutInterval`.
+    var isTimeout: Bool {
+        let error = self as NSError
+        return error.domain == NSURLErrorDomain && error.code == NSURLErrorTimedOut
     }
 }
 

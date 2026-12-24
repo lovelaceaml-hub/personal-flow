@@ -67,6 +67,7 @@ final class AnthropicPolisher: @unchecked Sendable {
     /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it, and
     /// only Claude writes those: without its answer this throws, and the caller falls back to light cleanup.
     /// `isInstead` says that this is that cleanup, which needs words of its own as a rewrite does.
+    /// `seconds` is how long the caller waits, so that a silent service leaves time for the next one.
     func polishDictation(
         text: String,
         tone: ToneProfile?,
@@ -75,7 +76,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         structurePrompt: Bool = false,
         config: CloudConfig,
         maxTokens: Int = 4096,
-        isInstead: Bool = false
+        isInstead: Bool = false,
+        within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         let rewrites = tone?.rewrites ?? false
         var system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
@@ -106,7 +108,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             anthropicModel: config.anthropicPolishModel,
             groqKey: config.groqTurboEnabled ? config.groqKey : "",
             openAIKey: config.openAIKey,
-            openAIModel: config.openAIFallbackPolishModel
+            openAIModel: config.openAIFallbackPolishModel,
+            within: seconds
         )
         // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite, also when
         // only quotation marks or "Here is the text:" came back.
@@ -167,6 +170,8 @@ final class AnthropicPolisher: @unchecked Sendable {
     }
 
     // MARK: - Provider Execution & Failover
+
+    private static let longestSilence: TimeInterval = 35
 
     private var isAnthropicCircuitOpen: Bool {
         lock.lock()
@@ -237,9 +242,13 @@ final class AnthropicPolisher: @unchecked Sendable {
         anthropicModel: String,
         groqKey: String = "",
         openAIKey: String,
-        openAIModel: String
+        openAIModel: String,
+        within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         try Task.checkCancellation()
+        // The first service may be silent for half the time. An answer normally takes under a second. The one after it
+        // gets all that is left.
+        var silence = seconds.map { max(2.5, $0 / 2) } ?? Self.longestSilence
         let ant = anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -259,7 +268,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     apiKey: grq,
                     model: groqModel,
                     isFallback: false,
-                    reasoningEffort: effort
+                    reasoningEffort: effort,
+                    silence: ant.isEmpty && oai.isEmpty ? Self.longestSilence : silence
                 )
             } catch {
                 try Task.checkCancellation()
@@ -284,6 +294,7 @@ final class AnthropicPolisher: @unchecked Sendable {
                 pauseGroq(after: error)
                 if ant.isEmpty && oai.isEmpty { throw error }
                 // Fall through to Anthropic / OpenAI on Groq error.
+                silence = Self.longestSilence
             }
         }
 
@@ -295,7 +306,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     messages: messages,
                     maxTokens: maxTokens,
                     apiKey: ant,
-                    model: resolvedModel
+                    model: resolvedModel,
+                    silence: oai.isEmpty ? Self.longestSilence : silence
                 )
             } catch {
                 try Task.checkCancellation()
@@ -319,6 +331,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
+                } else if (error as? CloudError)?.code == "network_unreachable" {
+                    tripAnthropicCircuitBreaker(seconds: 60)
                 }
                 if !oai.isEmpty {
                     return try await callOpenAIWithFallback(
@@ -394,7 +408,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         messages: [(role: String, content: String)],
         maxTokens: Int,
         apiKey: String,
-        model: String
+        model: String,
+        silence: TimeInterval = longestSilence
     ) async throws -> PolishOutput {
         struct Thinking: Encodable { let type: String }
         // Rewrites want speed, not reasoning, and thinking is paid from max_tokens. Each model
@@ -423,7 +438,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
         var request = URLRequest(url: anthropicURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 35
+        request.timeoutInterval = silence
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -472,7 +487,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         apiKey: String,
         model: String,
         isFallback: Bool,
-        reasoningEffort: String? = nil
+        reasoningEffort: String? = nil,
+        silence: TimeInterval = longestSilence
     ) async throws -> PolishOutput {
         struct Payload: Encodable {
             struct Msg: Encodable { let role: String; let content: String }
@@ -491,7 +507,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 35
+        request.timeoutInterval = silence
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // OpenAI's reasoning models refuse max_tokens and temperature, and spend completion tokens

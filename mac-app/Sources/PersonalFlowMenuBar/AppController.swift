@@ -246,6 +246,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func systemWillPause() {
         send(.stopRequested(at: now()))
         if case .recording = commandMachine.state { sendCommand(.escPressed(at: now())) }
+        coordinator.sendWaitingSync()
     }
 
     @objc private func systemDidWake() { coordinator.syncIfStale() }
@@ -708,7 +709,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Long recordings take longer to send. Past this he gets the choice back instead of a
         // spinner, and the audio waits in History.
         deadlineWork?.cancel()
-        deadlineWork = schedule(at: submittedAt + 40 + Double(durationMS) / 4000) { [weak self] in
+        deadlineWork = schedule(at: submittedAt + DictationCoordinator.timeLimit(durationMS: durationMS)) { [weak self] in
             guard let self, self.machine.currentRequestID == requestID else { return }
             self.coordinator.interrupt(requestID: Self.key(requestID))
             self.inFlight?.cancel()

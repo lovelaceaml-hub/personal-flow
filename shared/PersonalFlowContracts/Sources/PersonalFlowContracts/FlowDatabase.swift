@@ -694,6 +694,14 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// Whether a dictation was finished at or after this time.
+    func hasDictation(since date: Date) -> Bool {
+        lock.withLock {
+            return ((try? queryIntLocked("SELECT EXISTS(SELECT 1 FROM history_items WHERE updated_at >= ? AND deleted_at IS NULL AND state IN (\(Self.finishedStates)))",
+                                         params: [date.timeIntervalSince1970])) ?? 0) == 1
+        }
+    }
+
     /// Every deletion marker still inside the retention window, however old the dictation was.
     func listDeletedHistory(now: Date = Date()) -> [HistoryItem] {
         let cutoff = now.addingTimeInterval(-Double(Self.historyRetentionDays) * 86400)
