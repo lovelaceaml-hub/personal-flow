@@ -6,7 +6,7 @@ private struct PrivateRewriteTransport: CloudHTTPTransport {
     func send(_ request: URLRequest) async throws -> HTTPResponse {
         let body = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
         #expect(!body.contains("SecretSpelling"))
-        return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Zion"},"finish_reason":"stop"}]}"#.utf8))
+        return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Dada"},"finish_reason":"stop"}]}"#.utf8))
     }
 }
 
@@ -16,11 +16,11 @@ struct WritingProfileTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let database = try FlowDatabase(rootDirectory: root)
-        try database.importVocabulary([VocabEntry(wrong: "Zion", correct: "SecretSpelling")])
-        #expect(!TextPipeline.relevantVocabularyHint(database.listVocabulary(), in: "Zion").isEmpty)
+        try database.importVocabulary([VocabEntry(wrong: "Dada", correct: "SecretSpelling")])
+        #expect(!TextPipeline.relevantVocabularyHint(database.listVocabulary(), in: "Dada").isEmpty)
         let coordinator = DictationCoordinator(database: database,
             vault: KeychainVault(readOnly: CloudConfig(openAIKey: "fixture")), transport: PrivateRewriteTransport())
-        let result = try await coordinator.rewriteSelection(selection: "Zion", instruction: "Correct punctuation",
+        let result = try await coordinator.rewriteSelection(selection: "Dada", instruction: "Correct punctuation",
                                                             source: .iPhoneKeyboard, includeVocabularyHint: false)
         #expect(result.verdict.ok)
     }

@@ -4,39 +4,39 @@ import Testing
 
 @Suite("Context-aware recognition and correction")
 struct ContextAccuracyTests {
-    let name = VocabEntry(wrong: "", correct: "Ahnsahnghong")
-    let taught = VocabEntry(wrong: "opt to medicine", correct: "OptimuMedicine")
-    let starred = VocabEntry(wrong: "", correct: "Zion", starred: true)
-    let plain = VocabEntry(wrong: "", correct: "Lovelace")
+    let name = VocabEntry(wrong: "", correct: "Wexcombridge")
+    let taught = VocabEntry(wrong: "card in medicine", correct: "CardinuMedicine")
+    let starred = VocabEntry(wrong: "", correct: "Dada", starred: true)
+    let plain = VocabEntry(wrong: "", correct: "Marklane")
 
     @Test func boostIncludesContextStarredAndTaughtOnly() {
         let hint = TextPipeline.recognitionBoostHint([name, taught, starred, plain], in: "")
-        #expect(hint.contains("OptimuMedicine"))
-        #expect(hint.contains("Zion"))
-        #expect(!hint.contains("Ahnsahnghong"))
-        #expect(!hint.contains("Lovelace"))
+        #expect(hint.contains("CardinuMedicine"))
+        #expect(hint.contains("Dada"))
+        #expect(!hint.contains("Wexcombridge"))
+        #expect(!hint.contains("Marklane"))
     }
 
     @Test func boostPutsContextTermsFirst() {
-        let hint = TextPipeline.recognitionBoostHint([taught, plain], in: "Thanks, Lovelace")
-        #expect(hint.hasPrefix("Lovelace"))
+        let hint = TextPipeline.recognitionBoostHint([taught, plain], in: "Thanks, Marklane")
+        #expect(hint.hasPrefix("Marklane"))
     }
 
     @Test func misheardNameIsASoundAlike() {
-        #expect(TextPipeline.rawHasSoundAlike(of: name, in: "we read about ahn sahng hong today"))
-        #expect(TextPipeline.rawHasSoundAlike(of: taught, in: "I work at opt to medicine"))
+        #expect(TextPipeline.rawHasSoundAlike(of: name, in: "we read about wex com bridge today"))
+        #expect(TextPipeline.rawHasSoundAlike(of: taught, in: "I work at card in medicine"))
     }
 
     @Test func unrelatedTextIsNotASoundAlike() {
         #expect(!TextPipeline.rawHasSoundAlike(of: name, in: "clean the hallway and feed the cat"))
-        #expect(!TextPipeline.rawHasSoundAlike(of: plain, in: "I love it"))
+        #expect(!TextPipeline.rawHasSoundAlike(of: plain, in: "I mark it"))
     }
 
     @Test func guardAllowsFixingAMisheardNameButNotInventingOne() {
-        let fixed = TextPipeline.insertedVocabularyTerms([name], raw: "we read about ahn sahng hong", output: "We read about Ahnsahnghong.")
+        let fixed = TextPipeline.insertedVocabularyTerms([name], raw: "we read about wex com bridge", output: "We read about Wexcombridge.")
         #expect(fixed.isEmpty)
-        let invented = TextPipeline.insertedVocabularyTerms([name], raw: "clean the hallway", output: "Clean the hallway, Ahnsahnghong.")
-        #expect(invented == ["Ahnsahnghong"])
+        let invented = TextPipeline.insertedVocabularyTerms([name], raw: "clean the hallway", output: "Clean the hallway, Wexcombridge.")
+        #expect(invented == ["Wexcombridge"])
     }
 
     @Test func keyboardWindowRedactsAndCaps() {

@@ -35,14 +35,14 @@ final class FlowPillModel {
     }
 }
 
-private struct FlowPillView: View {
+struct FlowPillView: View {
     let model: FlowPillModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 8) {
             if showLiveCaption {
-                LiveCaptionCard(text: trailingCaption(model.liveTranscript))
+                LiveCaptionCard(text: model.liveTranscript)
             }
 
             HStack(spacing: 12) {
@@ -220,12 +220,6 @@ private struct FlowPillView: View {
         }
     }
 
-    private func trailingCaption(_ text: String) -> String {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count > 260 else { return trimmed }
-        return "…" + trimmed.suffix(259)
-    }
-
     private func formatTime(_ seconds: Int, maxSeconds: Int) -> String {
         let mins = seconds / 60
         let secs = seconds % 60
@@ -240,13 +234,12 @@ private struct LiveCaptionCard: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 13.5, weight: .medium))
+        // One size from the first word to the last. The panel takes its size from this card, so a card
+        // that grew would move the pill, and one that reported less than it drew would push it off the panel.
+        LiveWords(text, font: NSFont.systemFont(ofSize: 13.5, weight: .medium), maxLines: 3)
             .foregroundStyle(.white.opacity(0.95))
-            .multilineTextAlignment(.leading)
-            .lineLimit(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(minWidth: 260, maxWidth: 520, alignment: .leading)
+            .frame(width: 440)
+            .fixedSize()
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(

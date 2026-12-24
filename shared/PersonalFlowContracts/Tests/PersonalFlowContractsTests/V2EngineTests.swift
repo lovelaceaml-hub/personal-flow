@@ -203,14 +203,14 @@ struct V2EngineTests {
     @Test("Vocabulary respects boundaries, possessives, and deliberate casing")
     func vocabularyBoundariesAndCasing() {
         let pairs = [
-            VocabEntry(wrong: "anse hong", correct: "Ahnsahnghong"),
-            VocabEntry(wrong: "optimal medicine", correct: "OptimuMedicine"),
+            VocabEntry(wrong: "wex bridge", correct: "Wexcombridge"),
+            VocabEntry(wrong: "cardinal medicine", correct: "CardinuMedicine"),
             VocabEntry(wrong: "teh", correct: "the"),
             VocabEntry(wrong: "cat", correct: "dog"),
         ]
         #expect(TextPipeline.applyVocabulary("category catalog cat", entries: pairs) == "category catalog dog")
-        #expect(TextPipeline.applyVocabulary("Anse Hong's teachings", entries: pairs) == "Ahnsahnghong's teachings")
-        #expect(TextPipeline.applyVocabulary("optimal medicine billing", entries: pairs) == "OptimuMedicine billing")
+        #expect(TextPipeline.applyVocabulary("Wex Bridge's teachings", entries: pairs) == "Wexcombridge's teachings")
+        #expect(TextPipeline.applyVocabulary("cardinal medicine billing", entries: pairs) == "CardinuMedicine billing")
         #expect(TextPipeline.applyVocabulary("Teh cat sat", entries: pairs) == "The dog sat")
         #expect(TextPipeline.applyVocabulary("TEH", entries: pairs) == "THE")
     }
@@ -218,16 +218,16 @@ struct V2EngineTests {
     @Test("Snippets shield from LLM, expand verbatim, and do not cascade")
     func snippetsShieldingAndSafety() {
         let snippets = [
-            SnippetEntry(trigger: "insert my email", expansion: "alovelace144@gmail.com"),
+            SnippetEntry(trigger: "insert my email", expansion: "gregory.sample@example.com"),
             SnippetEntry(trigger: "price line", expansion: #"Total: $5 \ per unit"#),
             SnippetEntry(trigger: "alpha", expansion: "beta"),
             SnippetEntry(trigger: "beta", expansion: "gamma"),
         ]
         let shielded = TextPipeline.shieldSnippets("Send to INSERT MY EMAIL and price line.", snippets: snippets)
         #expect(shielded.text.contains("[[PF_SNIP_0]]"))
-        #expect(!shielded.text.contains("alovelace144@gmail.com"))
+        #expect(!shielded.text.contains("gregory.sample@example.com"))
         let restored = TextPipeline.restoreSnippets(shielded.text, tokens: shielded.tokens)
-        #expect(restored == #"Send to alovelace144@gmail.com and Total: $5 \ per unit."#)
+        #expect(restored == #"Send to gregory.sample@example.com and Total: $5 \ per unit."#)
         let alpha = TextPipeline.shieldSnippets("alpha", snippets: snippets)
         #expect(TextPipeline.restoreSnippets(alpha.text, tokens: alpha.tokens) == "beta")
     }
@@ -740,11 +740,11 @@ struct V2EngineTests {
         #expect(sub?.correct == "John")
 
         let merge = TextPipeline.detectSingleWordCorrection(
-            pasted: "I work at optimal medicine.",
-            edited: "I work at OptimuMedicine."
+            pasted: "I work at cardinal medicine.",
+            edited: "I work at CardinuMedicine."
         )
-        #expect(merge?.wrong == "optimal medicine")
-        #expect(merge?.correct == "OptimuMedicine")
+        #expect(merge?.wrong == "cardinal medicine")
+        #expect(merge?.correct == "CardinuMedicine")
 
         let multiEdit = TextPipeline.detectSingleWordCorrection(
             pasted: "One two three four",
@@ -936,14 +936,14 @@ struct V2EngineTests {
     @Test("vocabularyHint excludes URLs, multiline snippets, and long sentences")
     func vocabularyHintFiltersSnippets() {
         let entries = [
-            VocabEntry(wrong: "anthony", correct: "Anthony Lovelace"),
+            VocabEntry(wrong: "gregory", correct: "Gregory Marklane"),
             VocabEntry(wrong: "ref", correct: "Use my referral link https://wisprflow.ai/r/TEST"),
-            VocabEntry(wrong: "addr", correct: "175 E. Reno Ave\nLas Vegas NV 89119"),
+            VocabEntry(wrong: "addr", correct: "123 Example Ave\nSample City NV 00000"),
             VocabEntry(wrong: "long", correct: "Organize these unstructured thoughts into a clear bulleted action plan"),
-            VocabEntry(wrong: "lv", correct: "LV Zion")
+            VocabEntry(wrong: "ny", correct: "NY Dada")
         ]
         let hint = TextPipeline.vocabularyHint(entries)
-        #expect(hint == "Anthony Lovelace, LV Zion")
+        #expect(hint == "Gregory Marklane, NY Dada")
     }
 
     @Test("CloudConfig and QRProvisioningPayload round-trip deepgramKey")
@@ -1060,7 +1060,7 @@ struct V2EngineTests {
         let box = PartialBox()
         let streamer = DeepgramRealtimeStreamer(
             apiKey: "dg-test-key",
-            vocabularyHint: "Anthony Lovelace, LV Zion",
+            vocabularyHint: "Gregory Marklane, NY Dada",
             factory: factory,
             onPartialTranscript: { box.append($0) }
         )
@@ -1074,7 +1074,7 @@ struct V2EngineTests {
         #expect(factory.lastRequest?.value(forHTTPHeaderField: "Authorization") == "Token dg-test-key")
         let urlStr = factory.lastRequest?.url?.absoluteString ?? ""
         #expect(urlStr.contains("model=nova-3"))
-        #expect(urlStr.contains("keyterm=Anthony"))
+        #expect(urlStr.contains("keyterm=Gregory"))
         #expect(!factory.conn.sentData.isEmpty)
         #expect(factory.conn.sentTexts.contains(where: { $0.contains("Finalize") }))
         #expect(factory.conn.sentTexts.contains(where: { $0.contains("CloseStream") }))
