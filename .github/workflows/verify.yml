@@ -44,6 +44,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       mac: ${{ steps.scope.outputs.mac }}
+      simulator: ${{ steps.scope.outputs.simulator }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,11 +64,14 @@ jobs:
           ALWAYS: ${{ inputs.release || inputs.compatibility || inputs.duo || inputs.repeat }}
         run: |
           set -o pipefail
+          # The keyboard self-test in the simulator, for a change that can alter what it sees.
+          simulator=false
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             if [[ "$DRAFT" == true ]]; then
               mac=false
             else
               mac="$(git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/ci_scope.py files)"
+              simulator="$(git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/ci_scope.py simulator)"
             fi
           elif [[ "$ALWAYS" == true ]]; then
             mac=true
@@ -77,7 +81,8 @@ jobs:
               --jq '.check_runs[] | "\(.status) \(.conclusion)"' | python3 scripts/ci_scope.py runs)" || mac=true
           fi
           echo "mac=$mac" >> "$GITHUB_OUTPUT"
-          echo "Mac check needed: $mac" >> "$GITHUB_STEP_SUMMARY"
+          echo "simulator=$simulator" >> "$GITHUB_OUTPUT"
+          echo "Mac check needed: $mac. Simulator self-test: $simulator" >> "$GITHUB_STEP_SUMMARY"
 
   verify:
     # Job names are plain text: GitHub shows a formula as it is written when the job is skipped.
@@ -101,7 +106,7 @@ jobs:
           fi
           xcodebuild -version
           args=()
-          if [[ "${{ inputs.release }}" == true ]]; then
+          if [[ "${{ inputs.release }}" == true || "${{ needs.quick.outputs.simulator }}" == true ]]; then
             model=iPhone-16-Pro-Max
             if [[ "${{ inputs.duo }}" == true && "${{ inputs.compatibility }}" != true ]]; then
               model=iPhone-Duo
@@ -109,12 +114,14 @@ jobs:
             device="$(xcrun simctl create PersonalFlowTest "com.apple.CoreSimulator.SimDeviceType.$model")"
             args=(--simulator "$device")
             export PF_KEYBOARD_PREVIEW_DIR="$RUNNER_TEMP/keyboard-previews"
+          fi
+          if [[ "${{ inputs.release }}" == true ]]; then
             # The pull request check already compiled Debug for the device.
             export PF_IOS_CONFIGURATION=Release
           fi
           bash scripts/verify.sh "${args[@]}"
       - name: Keep simulator keyboard previews
-        if: always() && inputs.release
+        if: always() && (inputs.release || needs.quick.outputs.simulator == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: keyboard-previews

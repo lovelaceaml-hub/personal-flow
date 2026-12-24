@@ -22,6 +22,24 @@ class ScopeTests(unittest.TestCase):
 
     def test_no_list_means_run(self):
         self.assertTrue(scope.needs_mac_for_files([]))
+        self.assertTrue(scope.needs_simulator_for_files([]))
+
+    def test_what_the_keyboard_runs_on_starts_the_simulator(self):
+        for path in ("ios/KeyboardCore/Sources/KeyboardCore/KeyboardRootView.swift", "ios/Keyboard/KeyboardViewController.swift",
+                     "ios/AppCore/Sources/AppCore/SessionHost.swift", "ios/Config/Shared.xcconfig",
+                     "shared/PersonalFlowContracts/Sources/PersonalFlowContracts/DictationCoordinator.swift",
+                     "scripts/verify.sh", ".github/workflows/verify.yml"):
+            self.assertTrue(scope.needs_simulator_for_files(["docs/HANDOFF.md", path]), path)
+
+    def test_the_mac_app_and_scripts_leave_the_simulator_alone(self):
+        self.assertFalse(scope.needs_simulator_for_files(
+            ["mac-app/Sources/PersonalFlowMenuBar/AppController.swift", "scripts/resign-iphone.sh",
+             "family/worker/worker.mjs", "bench/typing-fixtures.tsv", "docs/HANDOFF.md", ""]))
+
+    def test_the_workflow_asks_for_both_answers(self):
+        workflow = (PATH.parents[1] / ".github/workflows/verify.yml").read_text()
+        for mode in ("files", "simulator", "runs"):
+            self.assertIn(f"python3 scripts/ci_scope.py {mode})", workflow)
 
     def test_a_commit_is_checked_once(self):
         self.assertFalse(scope.needs_mac_for_runs(["completed failure", "completed success"]))
