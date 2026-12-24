@@ -144,7 +144,7 @@
     const box = document.getElementById("toast");
     if (!box) return;
     clearTimeout(toastTimer);
-    PF.fill(box, 
+    PF.fill(box,
       h("span", { text }),
       undo && h("button.link", { type: "button", onclick: PF.undoLast }, "Undo"),
       h("button.icon-btn", { type: "button", "aria-label": "Dismiss", onclick: () => (box.hidden = true) }, PF.icon("x", 14)),
