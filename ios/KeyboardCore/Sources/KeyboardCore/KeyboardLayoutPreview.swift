@@ -158,6 +158,8 @@ public enum KeyboardLayoutPreview {
                (try? data.write(to: directory.appendingPathComponent(shot.name + ".png"), options: .atomic)) != nil {
                 written.append(shot.name)
             }
+            // `-pfLayoutHold YES` leaves the first picture on screen, to try its menus by hand.
+            if UserDefaults.standard.bool(forKey: "pfLayoutHold") { try? await Task.sleep(for: .seconds(600)) }
             host.willMove(toParent: nil)
             canvas.removeFromSuperview()
             host.removeFromParent()

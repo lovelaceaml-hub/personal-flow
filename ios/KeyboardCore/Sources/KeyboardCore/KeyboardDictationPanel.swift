@@ -183,12 +183,14 @@ struct KeyboardDictationPanel: View {
                 StyleMenuItems(styles: style.choices, selected: style.id, first: 6, pick: style.pick, makeDefault: style.makeDefault)
             } label: {
                 HStack(spacing: 5) {
-                    Text(style.name).lineLimit(1).minimumScaleFactor(0.7)
+                    // Smaller letters rather than a cut name: the name says how the words will be written.
+                    Text(style.name).lineLimit(1).minimumScaleFactor(0.5)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.large)
                 }
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Color.primary)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .frame(minHeight: 44)
                 .background(.quaternary, in: RoundedRectangle(cornerRadius: 13))
                 .contentShape(Rectangle())
