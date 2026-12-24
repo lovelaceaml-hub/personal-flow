@@ -512,7 +512,7 @@ extension FlowDatabase {
     }
 
     /// Puts these styles in this order. Only the ones that have to move are written.
-    public func reorderStyles(_ ids: [String]) throws {
+    func reorderStyles(_ ids: [String]) throws {
         try transaction {
             let stored = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let styles = ids.compactMap { stored[$0] }
@@ -524,7 +524,7 @@ extension FlowDatabase {
         }
     }
 
-    public func setStyleHidden(_ id: String, _ hidden: Bool) throws {
+    func setStyleHidden(_ id: String, _ hidden: Bool) throws {
         try transaction {
             guard let style = listTones().first(where: { $0.id == id }), style.isShownInPickers == hidden else { return }
             try arrange(StyleArrangement(id: id, position: style.position, isHidden: hidden), isOwnChange: true)

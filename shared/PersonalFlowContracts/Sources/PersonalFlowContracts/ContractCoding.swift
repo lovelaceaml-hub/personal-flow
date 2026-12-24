@@ -1,9 +1,9 @@
 import Foundation
 
-public enum ContractCoding {
+enum ContractCoding {
     /// Fractional UTC timestamps keep edits made within the same second ordered.
     /// Older readers already accept both this format and second-only timestamps.
-    public static let encoder: JSONEncoder = {
+    static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()
@@ -13,7 +13,7 @@ public enum ContractCoding {
         return encoder
     }()
 
-    public static let decoder: JSONDecoder = {
+    static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)

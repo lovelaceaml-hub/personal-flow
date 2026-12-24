@@ -243,7 +243,7 @@ struct CancelAndErrorTests {
         #expect(cancel == [.keepRecording(requestID: fixedID)])
         #expect(machine.state == .idle)
 
-        // The daemon answers anyway. Nothing may be pasted.
+        // The service answers anyway. Nothing may be pasted.
         let late = machine.handle(.responseReceived(requestID: fixedID, response: okResponse(), at: 2.0))
         #expect(late.isEmpty)
         #expect(machine.state == .idle)

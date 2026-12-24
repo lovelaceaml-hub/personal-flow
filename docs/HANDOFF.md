@@ -9,15 +9,15 @@ Checked December 23, 2026 against the installed app and the signing receipt. Upd
 | Device | Version | Notes |
 | --- | --- | --- |
 | Owner iPhone | 3.8 build 37 | Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
-| Mac | 2.8 build 21 | `/Applications/Personal Flow.app`. The newest four versions it replaced are in `~/.personal-flow/previous-apps`. |
-| Family iPhone | Its own build and renewal job | Lives on the `codex/family-*` branches. Its library is local and never joins the owner's vault. |
+| Mac | 2.9 build 24 | `/Applications/Personal Flow.app`. The rewriting styles are switched off (W-11). The newest four versions it replaced are in `~/.personal-flow/previous-apps`. |
+| Family iPhone | Its own build and renewal job | Lives on the `codex/family-signing-refresh` branch. Its library is local and never joins the owner's vault. |
 
 `~/.personal-flow/iphone-signing-status.json` holds the current profile expiry. If a renewal fails, run `bash scripts/resign-iphone.sh --force` with the phone unlocked. For a lost device, key or database, see [Recovery](RECOVERY.md).
 
 ## How a dictation stays safe
 
 - Recording starts before any lookup, and the audio is on disk before anything is sent.
-- A failed, interrupted or timed-out dictation stays in History with **Retry**. Hiding the keyboard or taking a call saves the speech there too.
+- A failed, interrupted or timed-out dictation stays in Records with **Retry**. Hiding the keyboard or taking a call saves the speech there too.
 - On the Mac, text is pasted into the app in front. If that is a different app from where the dictation began and more than 5 seconds have passed since you spoke, or a password field is active, it goes to the clipboard.
 - On the keyboard, any host callback showing the same text around the cursor confirms an edit. Replacing text needs the exact live suffix.
 - A delivered history record means Personal Flow sent the paste. It does not prove that the receiving app accepted it.

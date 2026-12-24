@@ -9,19 +9,17 @@ public struct DictationPipelineResult: Sendable, Equatable {
     public let text: String
     public let rawText: String
     public let polished: Bool
-    public let usedFallbackProvider: Bool
     /// One plain sentence when the style was refused and the spoken words were kept.
     public let styleNotice: String?
     /// Why, for checks that must tell a refusal from a service that did not answer.
     public let refusal: StyleRefusal?
 
-    public init(item: HistoryItem, text: String, rawText: String, polished: Bool, usedFallbackProvider: Bool,
+    public init(item: HistoryItem, text: String, rawText: String, polished: Bool,
                 styleNotice: String? = nil, refusal: StyleRefusal? = nil) {
         self.item = item
         self.text = text
         self.rawText = rawText
         self.polished = polished
-        self.usedFallbackProvider = usedFallbackProvider
         self.styleNotice = styleNotice
         self.refusal = refusal
     }
@@ -30,7 +28,7 @@ public struct DictationPipelineResult: Sendable, Equatable {
     init(stored item: HistoryItem, styles: [ToneProfile]) {
         let refusal = item.polishSkippedReason.flatMap(StyleRefusal.init(code:))
         self.init(item: item, text: item.deliveredText, rawText: item.rawText,
-                  polished: item.polishModel != nil && item.polishSkippedReason == nil, usedFallbackProvider: false,
+                  polished: item.polishModel != nil && item.polishSkippedReason == nil,
                   styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup"), refusal: refusal)
     }
 }
@@ -410,7 +408,6 @@ public final class DictationCoordinator: Sendable {
             text: finalText,
             rawText: asrResult.text,
             polished: styled.polished,
-            usedFallbackProvider: styled.usedFallbackProvider,
             styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup"),
             refusal: styled.refusal
         )
@@ -436,7 +433,6 @@ public final class DictationCoordinator: Sendable {
         var durationMS = 0
         var skippedReason: String?
         var refusedByGuard = false
-        var usedFallbackProvider = false
 
         var polished: Bool { written != nil && skippedReason == nil }
         var refusal: StyleRefusal? { skippedReason.flatMap(StyleRefusal.init(code:)) }
@@ -549,7 +545,6 @@ public final class DictationCoordinator: Sendable {
             }
             return result
         }
-        result.usedFallbackProvider = answer.usedFallbackProvider
         result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
         if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
                                        structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
@@ -611,13 +606,13 @@ public final class DictationCoordinator: Sendable {
         styled.record(in: &item)
         if let refusal = styled.refusal {
             return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
-                                           usedFallbackProvider: false, styleNotice: refusal.notice(style: style.name, rerun: true), refusal: refusal)
+                                           styleNotice: refusal.notice(style: style.name, rerun: true), refusal: refusal)
         }
         item.deliveredText = styled.text
         item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
         item.updatedAt = Date()
         return DictationPipelineResult(item: item, text: styled.text, rawText: item.rawText,
-                                       polished: styled.polished, usedFallbackProvider: styled.usedFallbackProvider)
+                                       polished: styled.polished)
     }
 
     /// Saves what `restyle` wrote. Returns whether the note changed too: one edited by hand keeps the edits.

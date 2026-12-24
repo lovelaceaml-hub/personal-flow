@@ -1,5 +1,3 @@
-import Foundation
-
 /// The English QWERTY layout, built directly on Apple's keyboard APIs.
 ///
 /// There is no third-party keyboard dependency because of the KeyboardKit licence

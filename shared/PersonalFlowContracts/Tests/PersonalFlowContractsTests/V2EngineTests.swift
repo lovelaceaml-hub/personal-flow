@@ -93,12 +93,12 @@ struct V2EngineTests {
                                         appName: "Notes", durationMS: 45000, wordCount: 120))
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .failedRetryable, wordCount: 900))
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, wordCount: 900, deletedAt: Date()))
-        let stats = db.computeStats()
-        #expect(stats.totalDictations == 1)
-        #expect(stats.totalWords == 120)
-        #expect(stats.averageWPM == 160)
-        #expect(stats.topApps.map { $0.name } == ["Notes"])
-        #expect(stats.streakDays == 1)
+        let stats = try db.insights(days: 1)
+        #expect(stats.dictations == 1)
+        #expect(stats.words == 120)
+        #expect(stats.speechWPM == 160)
+        #expect(stats.apps.map { $0.name } == ["Notes"])
+        #expect(stats.streak == 1)
     }
 
 
@@ -383,9 +383,9 @@ struct V2EngineTests {
 
         try db.runRetentionSweep(audioDays: 14, historyDays: 30)
         #expect(!FileManager.default.fileExists(atPath: oldAudio.path))
-        let stats = db.computeStats()
-        #expect(stats.totalDictations == 2)
-        #expect(stats.totalWords >= 32)
+        let stats = try db.insights(days: 30)
+        #expect(stats.dictations == 2)
+        #expect(stats.words >= 32)
     }
 
     @Test("DictationCoordinator transcribes, fails over Anthropic->OpenAI, and saves Quick Notes")
@@ -421,7 +421,7 @@ struct V2EngineTests {
             saveToNotes: true
         )
         #expect(res.text == "Hello team, let us ship this feature today.")
-        #expect(res.usedFallbackProvider)
+        #expect(res.item.polishModel?.hasSuffix("(failover)") == true)
         #expect(db.listNotes().count == 1)
     }
 

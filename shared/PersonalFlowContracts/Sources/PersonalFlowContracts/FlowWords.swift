@@ -12,7 +12,7 @@ public enum FlowWords {
     }
 
     /// The time at the end of a row: "now", "5m", "3h", "Tue", "Dec 12" or "12/12/25".
-    public static func rowTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func rowTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let age = now.timeIntervalSince(date)
         if age < 60 { return "now" }
         if age < 3600 { return "\(Int(age / 60))m" }

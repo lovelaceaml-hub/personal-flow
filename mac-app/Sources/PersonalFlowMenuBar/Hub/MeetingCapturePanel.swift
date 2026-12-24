@@ -1,6 +1,5 @@
 import SwiftUI
 import PersonalFlowContracts
-import PersonalFlowCore
 
 /// Starts, pauses and saves a meeting recording, and lists the ones that still need recovering.
 struct MacMeetingCapturePanel: View {

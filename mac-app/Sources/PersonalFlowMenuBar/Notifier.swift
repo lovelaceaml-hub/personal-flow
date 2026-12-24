@@ -1,4 +1,3 @@
-import PersonalFlowCore
 import UserNotifications
 
 /// A banner for a failure he can still act on, in case he misses the pill. Everything else is said

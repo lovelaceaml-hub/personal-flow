@@ -358,7 +358,7 @@ public final class RecordsModel {
         meetingHits = [meeting: segment]
     }
 
-    public func startPassage(of meeting: UUID) -> UUID? { meetingHits[meeting] }
+    func startPassage(of meeting: UUID) -> UUID? { meetingHits[meeting] }
 
     public func ask() {
         selection = nil
@@ -508,7 +508,7 @@ public final class RecordsModel {
     }
 
     /// Keeps the edited words as a new note, for one that changed somewhere else.
-    public func saveAsCopy(_ id: String) {
+    func saveAsCopy(_ id: String) {
         guard let draft = noteDrafts[id] else { return }
         let copy = QuickNote(title: draft.edited.title, body: draft.edited.body, pinned: draft.edited.pinned)
         guard save(copy) else { return }
@@ -517,7 +517,7 @@ public final class RecordsModel {
         if selection == .note(id) { selection = .note(copy.id) }
     }
 
-    public func discardDraft(_ id: String) {
+    func discardDraft(_ id: String) {
         draftSaves[id]?.cancel()
         noteDrafts[id] = nil
         conflictedNoteID = nil
@@ -572,7 +572,7 @@ public final class RecordsModel {
         if textDrafts[item.id] != styledTexts[item.id] { styledTexts[item.id] = nil }
     }
 
-    public func saveAsNote(_ item: HistoryItem) {
+    func saveAsNote(_ item: HistoryItem) {
         let text = text(of: item).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let note = QuickNote(title: "", body: text)
@@ -648,7 +648,7 @@ public final class RecordsModel {
 
     /// The recording behind the open note, while the note still says what was dictated. One edited by hand
     /// is never written over.
-    public func rewritable(_ note: QuickNote) -> HistoryItem? {
+    func rewritable(_ note: QuickNote) -> HistoryItem? {
         guard let item = openedRecording, item.id == note.id, noteDrafts[note.id] == nil, note.body == item.deliveredText,
               item.isSpoken, !item.rawText.isEmpty, FlowRequestState.finished.contains(item.state) else { return nil }
         return item
@@ -702,12 +702,12 @@ public final class RecordsModel {
 
     public func play(_ item: HistoryItem) { problem = actions?.togglePlayback(for: item) }
 
-    public func startTeaching(_ item: HistoryItem) {
+    func startTeaching(_ item: HistoryItem) {
         open(.dictation(item.id))
         teaching = Teaching(itemID: item.id)
     }
 
-    public func saveTeaching() {
+    func saveTeaching() {
         guard let teaching, teaching.canSave else { return }
         finishWordDelete()
         do {
@@ -770,7 +770,7 @@ public final class RecordsModel {
     public func finishSnippetDelete() { if case .snippet = pendingDelete { commitDelete() } }
 
     /// The same for styles.
-    public func finishStyleDelete() { if case .style = pendingDelete { commitDelete() } }
+    func finishStyleDelete() { if case .style = pendingDelete { commitDelete() } }
 
     public enum SnippetResult: Equatable, Sendable { case saved, conflict, failed }
 
@@ -784,8 +784,8 @@ public final class RecordsModel {
         } catch { return .failed }
     }
 
-    public func setHidden(_ style: ToneProfile, _ hidden: Bool) { changeStyles { try database.setStyleHidden(style.id, hidden) } }
-    public func reorderStyles(_ ids: [String]) { changeStyles { try database.reorderStyles(ids) } }
+    func setHidden(_ style: ToneProfile, _ hidden: Bool) { changeStyles { try database.setStyleHidden(style.id, hidden) } }
+    func reorderStyles(_ ids: [String]) { changeStyles { try database.reorderStyles(ids) } }
 
     private func changeStyles(_ change: () throws -> Void) {
         do {
@@ -896,7 +896,7 @@ public final class RecordsModel {
     // MARK: - Meetings and AI
 
     /// Answers on this device, from the passages that match.
-    public func answerHere() {
+    func answerHere() {
         let text = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let answer = MeetingIntelligence.answer(text, in: meetingRecords)
@@ -924,7 +924,7 @@ public final class RecordsModel {
         } catch { question.problem = error.localizedDescription }
     }
 
-    public func summarize(_ record: MeetingRecord, _ provider: @Sendable (MeetingRecord) async throws -> MeetingSummary) async {
+    func summarize(_ record: MeetingRecord, _ provider: @Sendable (MeetingRecord) async throws -> MeetingSummary) async {
         guard summarizing.insert(record.id).inserted else { return }
         summaryProblems[record.id] = nil
         defer { summarizing.remove(record.id) }

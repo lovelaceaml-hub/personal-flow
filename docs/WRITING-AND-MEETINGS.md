@@ -1,6 +1,6 @@
 # Writing, recovery and meeting notes
 
-Applies to Mac 2.2 and iPhone 3.1 and later. Styles come with the first release after Mac 2.7 and iPhone 3.7.
+Applies to Mac 2.2 and iPhone 3.1 and later. Styles need Mac 2.9 or iPhone 3.9.
 
 ## Dictation and writing
 
@@ -36,7 +36,7 @@ Applies to Mac 2.2 and iPhone 3.1 and later. Styles come with the first release 
 
 **From before styles.** Your chosen tone stays the default. If you never changed the cleanup strength, dictation works as it did. In apps such as Mail, Teams and Messages, Automatic is tuned to the app, as it was before. The Mac’s style menu says so and offers that app’s full style in one click. Personal, Work & Direct and Email work as before. When the rewriting style that follows one of them is switched on, the first rewrite says so once and tells you that Automatic is the way back to light cleanup. Verbatim is now Exact words. Light and Concise are kept as styles of their own that send the same request as before. A style you pick by name now replaces Light, Concise and Verbatim instead of being combined with them, so pick Exact words when nothing should be sent for cleanup. If you go back to the last Mac version, it finds the cleanup strengths you had there. Transforms you wrote are styles for selected text. An app you had set to Smart Auto or Default is still not tuned until you choose again. The “structure prompt:” switch keeps its value, and you can also say the word “colon”. It is called Listen for “structure prompt:” and is in the keyboard’s settings and in the Mac’s Style menu.
 
-**A recording found after a crash.** When the keyboard and Quick Note use different styles, a keyboard recording without a record waits in History for **Retry**, because it may be a note.
+**A recording found after a crash.** When the keyboard and Quick Note use different styles, a keyboard recording without a record waits in Records for **Retry**, because it may be a note.
 
 **Deleted styles.** If a default or an app uses a style you delete on another device, Automatic takes its place and the next dictation says so once.
 
@@ -53,7 +53,7 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **
 | Numbered list | “Number one, pack the bags. Number two, check the tickets.” “Step one” and “First, … Second, …” work too. |
 | Checklist | “Checkbox call Sam. Checkbox buy milk.” or “Create a checklist: call Sam, send notes and get milk.” |
 | Titled list | “Shopping list: apples, pears and milk.” or “Here are the verses: John 3:16, Romans 8:28 and 1 Corinthians 5:7.” |
-| Work list | “Action items: Kiana will call the venue, Skye will order shirts, and I'll book the band.” “Next steps”, “Decisions”, “Reminders” and “Goals” take full sentences too. |
+| Work list | “Action items: Rosa will call the venue, Omar will order shirts, and I'll book the band.” “Next steps”, “Decisions”, “Reminders” and “Goals” take full sentences too. |
 | Untitled list | “Make a list: milk, eggs, bread.” Pause after “list”. |
 | Nested bullets | “Bullet point fruit. Sub bullet apples. Sub bullet pears. Bullet point bread.” |
 | Back to normal text | “End list.” or “New paragraph.” |
@@ -64,7 +64,7 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **
 
 **What stays as sentences.** A list needs a clear cue, because a wrong list is harder to fix than a missing one. “We need milk, eggs and bread” and a story told with “first” and “then” stay as written. So do amounts such as “two boxes”. “Make a list of milk, eggs and bread” stays too, because it may be a request to somebody else. Say “Make a bulleted list of …” to format it.
 
-**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. On the Mac this needs Context Awareness, which lets the app see where the cursor is. Search and address fields get everything on one line. With the Email style, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
+**Where it goes.** Lists use plain text markers: `- `, `1. ` and `- [ ] `. Headings become `## ` titles in Obsidian, Bear, Notion, Typora and iA Writer, and plain lines elsewhere. A list starts on its own line, and text after the cursor moves to the line below it. On the Mac this needs **Use the text around the cursor to improve accuracy** in **Settings → Privacy and startup**. Search and address fields get everything on one line. With the Email style, the greeting, body and sign-off are separated. Text is pasted as a whole, so a line break does not press Send.
 
 **Cleanup.** Formatting runs on your device after transcription. If the words also need cleaning, such as removing “um”, the usual cleanup request follows. Its result is used only if it passes the checks in [Styles](#styles). Otherwise you get the text formatted on your device.
 

@@ -33,4 +33,4 @@ Points 2 and 3 alone decide it under the plan's rule. Point 4 means that even a 
 
 ## Re-opening this decision
 
-Only re-open if Kankoda publishes an unambiguous grant (e.g. a real OSI license) for a specific pinned version **and** ships auditable source rather than a binary target. Record any such change in `docs/DEFERRED.md` — do not swap the dependency in mid-phase.
+Only re-open if Kankoda publishes an unambiguous grant (e.g. a real OSI license) for a specific pinned version **and** ships auditable source rather than a binary target. Record any such change in `docs/intelligence/register.jsonl` — do not swap the dependency in mid-phase.

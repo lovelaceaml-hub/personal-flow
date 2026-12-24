@@ -15,7 +15,7 @@ extension MeetingIntelligence {
 
     /// Call only after the user explicitly chooses to send this meeting to the configured provider.
     /// Failures and invalid citations return the local extractive summary. Cancellation propagates.
-    public static func summarizeWithProvider(_ record: MeetingRecord, config: CloudConfig) async throws -> MeetingSummary {
+    static func summarizeWithProvider(_ record: MeetingRecord, config: CloudConfig) async throws -> MeetingSummary {
         let local = summarize(record)
         guard !record.segments.isEmpty, config.hasAnthropicKey || config.hasASRKey else { return local }
         let encoder = JSONEncoder()
@@ -65,7 +65,7 @@ extension MeetingIntelligence {
     }
 
     /// Sends only locally retrieved evidence from the supplied scope after explicit user approval.
-    public static func answerWithProvider(_ question: String, in records: [MeetingRecord], config: CloudConfig) async throws -> MeetingAnswer {
+    static func answerWithProvider(_ question: String, in records: [MeetingRecord], config: CloudConfig) async throws -> MeetingAnswer {
         let local = answer(question, in: records)
         guard local.hasEvidence, config.hasAnthropicKey || config.hasASRKey else { return local }
         let ids = Set(local.evidence.map { $0.segment.id })
