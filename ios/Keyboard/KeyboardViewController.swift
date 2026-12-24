@@ -16,10 +16,8 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
-    private var keyboardHost: UIViewController?
-    /// Outlives a rebuilt keyboard view, and tells it when iPhone Duo opens, folds or turns.
+    /// Tells the keyboard view when iPhone Duo opens, folds or turns.
     private let posture = KeyboardPosture()
-    private var completedPreferenceTransfer = false
     private(set) var documentRevision = 0
     private var heightConstraint: NSLayoutConstraint?
     /// iOS first lays this view out as tall as the screen. Without a limit that stretches the keys for a moment.
@@ -31,7 +29,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
 
         // hasFullAccess is only meaningful once the view is loaded. Without it the shared
         // container is unreachable, and the UI says so rather than failing silently.
-        _ = consumePreferenceTransfer()
         let dictation = KeyboardDictation(
             hasFullAccess: hasFullAccess,
             appGroup: AppGroup.probe(),
@@ -51,24 +48,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
         heightConstraint = constraint
     }
 
-    private func consumePreferenceTransfer() -> Bool {
-        guard !completedPreferenceTransfer, hasFullAccess,
-              let bundleID = Bundle.main.bundleIdentifier,
-              bundleID == KeyboardPreferenceTransfer.ownerKeyboardBundleID,
-              let container = AppGroup.containerURL(),
-              let receipt = try? KeyboardPreferenceTransfer.consume(
-                in: container, keyboardBundleID: bundleID, hasFullAccess: hasFullAccess
-              ) else { return false }
-        completedPreferenceTransfer = true
-        return receipt.imported > 0
-    }
-
     private func installKeyboardHost(for dictation: KeyboardDictation) {
-        if let keyboardHost {
-            keyboardHost.willMove(toParent: nil)
-            keyboardHost.view.removeFromSuperview()
-            keyboardHost.removeFromParent()
-        }
         let root = UIHostingController(
             rootView: KeyboardRootView(dictation: dictation, target: self, posture: posture)
         )
@@ -87,17 +67,11 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
             root.view.topAnchor.constraint(equalTo: view.topAnchor)
         ])
         root.didMove(toParent: self)
-
-        keyboardHost = root
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        let changedPreferences = consumePreferenceTransfer()
         dictation?.refreshFromHost(hasFullAccess: hasFullAccess)
-        if changedPreferences, let dictation {
-            installKeyboardHost(for: dictation)
-        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
