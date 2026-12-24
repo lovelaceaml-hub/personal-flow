@@ -65,6 +65,7 @@ public struct SemanticGuardResult: Sendable, Equatable {
 
 public enum TextPipeline {
     public static let polishMinWords = 4
+    static let mostCrispWords = 12
 
     public static let dictationSystemPrompt = """
     You clean up dictated text so it can be pasted straight into a document.
@@ -521,7 +522,11 @@ public enum TextPipeline {
 
     private static let smartCleanIssueRegexes: [NSRegularExpression] = [
         #"\b(um+|uh+|erm|hmm|you know|i mean|sort of|kind of)\b"#,
-        #"\b([a-zA-Z']+)\s+\1\b"#,
+        // "The the", "I told him, I told him" and "it was, it was".
+        #"\b([a-zA-Z']+(?:\s+[a-zA-Z']+){0,3}),?\s+\1\b"#,
+        // How speech begins, and how one sentence runs on into the next.
+        #"^(?:so|okay|ok|and|but|well|anyway|yeah)\b"#,
+        #"\b(?:and|so)\s+(?:then|so|also)\b"#,
         #"\b(no,?\s+wait|make\s+that|scratch\s+that|sorry,?\s+i\s+mean|actually,?\s+wait)\b"#,
     ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
 
@@ -540,16 +545,15 @@ public enum TextPipeline {
         // A saved cleanup strength asked for cleanup even when the text looks clean.
         if tone?.isKept == true { return nil }
 
-        // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto, Casual,
-        // or Technical with proper capitalization, terminal punctuation, and zero
-        // fillers/stutters can paste immediately in 0 ms without waiting for an LLM pass.
+        // Automatic, Text message and Technical paste a short finished sentence at once. A longer one may run on in ways
+        // that no pattern finds, and cleanup takes less than a second.
         func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
             regex.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
         }
         func isCrisp(_ text: String, endings: String) -> Bool {
             guard let first = text.first, let last = text.last else { return false }
             return (first.isUppercase || first.isNumber) && endings.contains(last)
-                && text.split(whereSeparator: \.isWhitespace).count <= 22
+                && text.split(whereSeparator: \.isWhitespace).count <= mostCrispWords
                 && !smartCleanIssueRegexes.contains { matches($0, text) }
         }
         if structured {

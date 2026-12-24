@@ -146,6 +146,11 @@ enum SpokenNumbers {
         return found
     }
 
+    /// A number word, or what may stand beside one, such as "dollars", "percent" and "pm".
+    static func isPart(_ word: String) -> Bool {
+        isNumberWord(word) || unitByName[word] != nil || partOfLargerNumber.contains(word) || ["dollar", "dollars", "bucks", "am", "pm", "point", "oh", "minus", "negative"].contains(word)
+    }
+
     private static func isNumberWord(_ word: String) -> Bool {
         units[word] != nil || tens[word] != nil || scales[word] != nil
     }

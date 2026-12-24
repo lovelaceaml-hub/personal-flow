@@ -584,28 +584,44 @@ public final class DictationCoordinator: Sendable {
                 let (cleaned, failed, _) = try await ask(light, plain.text, config: !isTooLong && others.hasPolishKey ? others : config,
                                                          within: max(whole * 0.4, whole - Self.seconds(since: started)), isInstead: true)
                 if let cleaned, failed == nil,
-                   Self.objection(to: cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab) == nil {
-                    result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)
+                   case let checked = Self.checked(cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab),
+                   checked.objection == nil {
+                    result.text = TextPipeline.restoreSnippets(fitted(checked.text), tokens: tokens)
                     result.model = cleaned.model
                     result.durationMS += cleaned.durationMS
                 }
             }
             return result
         }
-        result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
-        if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
-                                       structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
+        let checked = Self.checked(answer.text, from: source, tokens: tokens, style: tone,
+                                   structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab)
+        result.written = TextPipeline.restoreSnippets(checked.text, tokens: tokens)
+        if let reason = checked.objection {
             result.skippedReason = reason
             result.refusedByGuard = true
             return result
         }
-        result.text = TextPipeline.restoreSnippets(fitted(answer.text), tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(fitted(checked.text), tokens: tokens)
         return result
     }
 
     private static func seconds(since start: ContinuousClock.Instant) -> TimeInterval {
         let time = start.duration(to: .now).components
         return Double(time.seconds) + Double(time.attoseconds) / 1e18
+    }
+
+    /// The text that may replace the spoken words, or why none may. When light cleanup got one number or one "not" wrong, that
+    /// part goes back to what was said, and the rest of the cleanup stays.
+    private static func checked(
+        _ written: String, from source: String, tokens: [TextPipeline.ShieldToken], style: ToneProfile?,
+        structured: Bool, structurePrompt: Bool, vocab: [VocabEntry]
+    ) -> (text: String, objection: String?) {
+        func objection(_ text: String) -> String? {
+            Self.objection(to: text, from: source, tokens: tokens, style: style, structured: structured, structurePrompt: structurePrompt, vocab: vocab)
+        }
+        guard let reason = objection(written) else { return (written, nil) }
+        guard style?.rewrites != true, let kept = TextPipeline.keepingSpokenParts(source: source, written: written), objection(kept) == nil else { return (written, reason) }
+        return (kept, nil)
     }
 
     /// Why a style's text may not replace the spoken words, or nil when it may.
@@ -618,9 +634,9 @@ public final class DictationCoordinator: Sendable {
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
         if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
-        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
-        // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
-        let mayAddLists = style?.hasOwnInstructions ?? false
+        if !TextPipeline.literalsIntact(source: source, candidate: written) || !TextPipeline.changedDoubts(source: source, written: written).isEmpty { return "writing_literal" }
+        // Automatic lists what was said as one, and a style the person wrote may ask for it. The other light ones never do.
+        let mayAddLists = style.map { $0.isAutomatic || $0.hasOwnInstructions } ?? false
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,
                                                   mayAddLists: mayAddLists || structurePrompt, allowExpansion: structurePrompt)
         return verdict.triggered ? verdict.reason : nil

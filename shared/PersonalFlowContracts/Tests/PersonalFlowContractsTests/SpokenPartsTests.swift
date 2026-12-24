@@ -1,0 +1,77 @@
+import Foundation
+@testable import PersonalFlowContracts
+import Testing
+
+/// One doubtful number or "not" goes back to what was said, and the rest of the cleanup stays.
+@Suite struct SpokenPartsTests {
+    private func refusal(_ said: String, _ written: String) -> Bool {
+        TextPipeline.evaluateSemanticInvariant(rawDeterministic: said, polishedCandidate: written).triggered
+            || !TextPipeline.changedDoubts(source: said, written: written).isEmpty
+    }
+
+    @Test(arguments: [
+        ("So the total for the roof is going to be about twelve four hundred and then they want half of that up front",
+         "The total for the roof is going to be about 12,400, and they want half of that up front.",
+         "The total for the roof is going to be about twelve four hundred, and they want half of that up front."),
+        ("it was in nineteen eighty four I think, and we paid one fifty for it", "It was in 1984, I think, and we paid $150 for it.",
+         "It was in nineteen eighty four, I think, and we paid one fifty for it."),
+        ("we got a hundred and five dollars left and the seeds are like forty dollars", "We have $105 left and the seeds are $40.",
+         "We got a hundred and five dollars left and the seeds are $40."),
+        ("um five hundred for the, for the hall", "Five hundred dollars for the hall.", "Five hundred for the hall."),
+        ("take 15 mg twice", "Take 50 mg twice.", "Take 15 mg twice."),
+        ("take 5 mg tonight", "Take five mg and fifty mg tonight.", "Take 5 mg tonight."),
+        ("take 5mg with no food for 2 days", "Take with no food for 2 days.", "Take 5mg with no food for 2 days."),
+        ("send 5 to Al and 9 to Bo", "Send 9 to Al and 5 to Bo.", "Send 5 to Al and 9 to Bo."),
+        ("do not send it to the client", "Send it to the client.", "Do not send it to the client."),
+        ("maybe we should go", "We should go.", "Maybe we should go."),
+        ("he said he's done", "He said he's not done.", "He said he's done."),
+    ])
+    func onlyTheDoubtfulPartIsPutBack(_ said: String, _ written: String, _ expected: String) {
+        #expect(refusal(said, written))
+        #expect(TextPipeline.keepingSpokenParts(source: said, written: written) == expected)
+        #expect(!refusal(said, expected))
+    }
+
+    @Test func aDoubtSaidTwiceMayBeWrittenOnce() {
+        #expect(TextPipeline.changedDoubts(source: "We can't, we can't get the van, and maybe, maybe Monday", written: "We can't get the van. Maybe Monday.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "No, we can go", written: "We can go.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "no that's fine", written: "No, that's fine.").isEmpty)
+        #expect(TextPipeline.changedDoubts(source: "There is no water", written: "There is water.") == ["no"])
+    }
+
+    @Test func nothingIsPutBackAcrossLinesOrInAnAddress() {
+        #expect(TextPipeline.keepingSpokenParts(source: "order 1 red cable and 2 blue cables", written: "1. Order red cable\n2. Order blue cables").map { refusal("order 1 red cable and 2 blue cables", $0) } != false)
+        #expect(TextPipeline.keepingSpokenParts(source: "visit https://example.com/5grams", written: "Visit https://example.com/5g.").map { refusal("visit https://example.com/5grams", $0) } != false)
+    }
+
+    /// Before, one number cost the whole cleanup, on the Mac and on the iPhone.
+    @Test(arguments: [AudioSourceKind.macDictation, .iPhoneKeyboard])
+    func aDictationKeepsItsCleanup(source: AudioSourceKind) async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            let audio = root.appendingPathComponent("capture.wav")
+            try testWAV(seconds: 2).write(to: audio)
+            let said = "so um the roof is going to be twelve four hundred and I told him, I told him we can't do that before May"
+            let transport = ScriptedTransport { request in
+                let isWriting = request.url?.path().hasSuffix("/chat/completions") == true
+                let answer: [String: Any] = isWriting
+                    ? ["choices": [["message": ["content": "The roof is going to be 12,400. I told him we can't do that before May."], "finish_reason": "stop"]]]
+                    : ["text": said]
+                return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
+            }
+            let vault = KeychainVault(readOnly: CloudConfig(groqKey: "g"))
+            let result = try await DictationCoordinator(database: db, vault: vault, transport: transport)
+                .processRecording(audioURL: audio, source: source, durationMS: 2000)
+            #expect(result.text == "The roof is going to be twelve four hundred. I told him we can't do that before May.")
+            #expect(result.polished && result.item.polishSkippedReason == nil && result.item.deliveredText == result.text)
+        }
+    }
+
+    @Test func onlyAShortFinishedSentenceIsPastedWithoutCleanup() {
+        #expect(TextPipeline.shouldSkipPolish("The boxes come at four on Friday.", tone: nil) == "already_clean")
+        for text in ["So the boxes come at four.", "I told him, I told him it is late.", "We went home and then we ate.",
+                     "The boxes come at four and we need somebody at the gate to let the driver in."] {
+            #expect(TextPipeline.shouldSkipPolish(text, tone: nil) == nil, "\(text)")
+        }
+    }
+}

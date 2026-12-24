@@ -274,13 +274,17 @@ extension ToneProfile {
                                 updatedAt: builtInRevision, freedom: .reword, isForSelections: true))
     }
 
+    /// Only cleans up here, while a rewrite of finished text has the same name and does what the name says. One list shows only that one.
+    var hasStandIn: Bool { !Self.mayRewrite(id) && isAsShipped && Self.standIns.contains { $0.0 == id } }
+
     /// The built-in style as it ships, to undo edits. Nil for one that is not offered.
     public static func original(id: String) -> ToneProfile? {
         if let style = design[id] {
             guard rewriting.contains(id), !mayRewrite(id) else { return style }
             return earlier[id].map {
-                // Older than the rewriting style, which takes its place once it is released.
-                ToneProfile(id: id, name: $0.name, instructions: $0.instructions, isBuiltIn: true,
+                // The wording from before styles under the name of today, which every device shows. Older than the rewriting style,
+                // which takes its place once it is released.
+                ToneProfile(id: id, name: style.name, instructions: $0.instructions, isBuiltIn: true,
                             updatedAt: Date(timeIntervalSince1970: 1), freedom: .light)
             }
         }
@@ -527,7 +531,7 @@ extension FlowDatabase {
 
     /// Styles for text that is already written.
     public func rewriteStyles() -> [ToneProfile] {
-        listTones().filter { $0.isShownInPickers && $0.allowedFreedom != .exact && $0.id != ToneProfile.automaticID }
+        listTones().filter { $0.isShownInPickers && $0.allowedFreedom != .exact && $0.id != ToneProfile.automaticID && !$0.hasStandIn }
     }
 
     public func defaultStyleID(for place: StylePlace) -> String {

@@ -592,7 +592,7 @@ public final class RecordsModel {
 
     /// The styles a saved dictation can be written in: those for speaking, then those for finished text.
     public func rewriteStyles(for item: HistoryItem) -> (speaking: [ToneProfile], text: [ToneProfile]) {
-        let shown = database.listTones().filter { $0.isShownInPickers && !isLeaving($0) }
+        let shown = database.listTones().filter { $0.isShownInPickers && !isLeaving($0) && !$0.hasStandIn }
         // Exact words and Automatic only mean something for what was said.
         let needSpeech = isAsSpoken(item) ? [] : [ToneProfile.exactID, ToneProfile.automaticID]
         return (shown.filter { $0.isForSpeaking && !needSpeech.contains($0.id) }, shown.filter { !$0.isForSpeaking })

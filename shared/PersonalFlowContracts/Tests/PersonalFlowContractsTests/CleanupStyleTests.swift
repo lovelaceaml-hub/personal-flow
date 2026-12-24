@@ -1284,11 +1284,13 @@ struct CleanupStyleTests {
         #expect(ToneProfile.released.isEmpty)
         try await withRoot { root in
             let db = try FlowDatabase(rootDirectory: root)
-            #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Work & Direct", "Personal", "Email", "Text message", "Technical"])
+            #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Professional", "Friendly", "Email", "Text message", "Technical"])
             #expect(db.listTones().filter(\.isForSpeaking).allSatisfy { [.exact, .light].contains($0.allowedFreedom) })
             // What Professional and Short would take over on selected text is still there under its own name.
             #expect(db.rewriteStyles().map(\.name).suffix(2) == ["Professional", "Make concise"])
             #expect(db.rewriteStyles().count { !$0.isForSpeaking } == 11)
+            // The light one of the same name is offered for dictations only, so no list has it twice.
+            #expect(db.rewriteStyles().count { $0.name == "Professional" } == 1 && db.pickerStyles().count { $0.name == "Professional" } == 1)
             #expect(StyleDraft.new().edited.allowedFreedom == .light)
             // Own styles only clean up, whatever they were allowed elsewhere.
             try db.upsertTone(ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", freedom: .reshape))
@@ -1384,7 +1386,7 @@ struct CleanupStyleTests {
                 #expect(later.coordinator.notice(for: result) == "Professional now rewrites. For light cleanup, choose Automatic.")
             }
             let back = try bench.reopened()
-            #expect(style("work", in: back.db)?.name == "Work & Direct" && style("work", in: back.db)?.allowedFreedom == .light)
+            #expect(style("work", in: back.db)?.name == "Professional" && style("work", in: back.db)?.allowedFreedom == .light)
             #expect(style("precise", in: back.db) == nil)
             // Without a new launch too, as in the style check.
             ToneProfile.$released.withValue(ToneProfile.rewriting) {
@@ -1805,9 +1807,9 @@ struct CleanupStyleTests {
             try ToneProfile.$released.withValue([]) {
                 let older = try FlowDatabase(rootDirectory: root.appendingPathComponent("older"))
                 try older.importSnapshot(sent)
-                #expect(older.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Work & Direct", "Personal", "Email", "Text message", "Technical"])
+                #expect(older.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Professional", "Friendly", "Email", "Text message", "Technical"])
                 #expect(older.resolveTone(forBundleID: "com.example.app", overrideToneID: nil)?.id == "auto")
-                #expect(older.resolveTone(forBundleID: "com.example.other", overrideToneID: nil)?.name == "Work & Direct")
+                #expect(older.resolveTone(forBundleID: "com.example.other", overrideToneID: nil)?.name == "Professional")
                 #expect(older.listTones().filter(\.isForSpeaking).allSatisfy { [.exact, .light].contains($0.allowedFreedom) })
             }
         }
@@ -1848,7 +1850,7 @@ struct CleanupStyleTests {
     func macHoldsBackTheRest() async throws {
         try await withBench(fumbled, replies: [tidy]) { bench in
             let db = bench.db
-            #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Professional", "Personal", "Email", "Text message", "AI prompt", "Technical"])
+            #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Professional", "Friendly", "Email", "Text message", "AI prompt", "Technical"])
             #expect(Set(db.listTones().filter { $0.isForSpeaking && ![.exact, .light].contains($0.allowedFreedom) }.map(\.id)) == ToneProfile.releasedOnMac)
             #expect(style("personal", in: db)?.instructions == "Keep a natural, warm, conversational tone with clean punctuation.")
             for id in ["precise", "short", "notes"] {
