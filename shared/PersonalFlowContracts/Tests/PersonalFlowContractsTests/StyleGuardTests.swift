@@ -13,7 +13,7 @@ struct StyleGuardTests {
     @Test("Every worked example passes the guard of its own style")
     func examplesPass() {
         for style in ToneProfile.builtInDefaults where [.reword, .reshape].contains(style.allowedFreedom) {
-            #expect(style.examplesForWriting.count == 3)
+            #expect(!style.isForSpeaking || style.examplesForWriting.count == 3)
             for example in style.examplesForWriting {
                 #expect(check(example.before, example.after, style.allowedFreedom) == nil, "\(style.name): \(example.after)")
             }

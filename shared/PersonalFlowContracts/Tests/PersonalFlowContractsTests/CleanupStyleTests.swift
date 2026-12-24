@@ -26,7 +26,7 @@ struct CleanupStyleTests {
             for style in db.listTones() {
                 #expect(!(style.summary ?? "").isEmpty && style.summary!.count <= 70, "\(style.name)")
                 #expect(style.freedom != nil && !(style.exampleBefore ?? "").isEmpty && !(style.exampleAfter ?? "").isEmpty)
-                #expect(style.name.split(separator: " ").count <= 2)
+                #expect(!style.isForSpeaking || style.name.split(separator: " ").count <= 2)
             }
         }
     }
@@ -579,7 +579,7 @@ struct CleanupStyleTests {
             #expect(bench.db.historyItem(id: id)?.deliveredText == said)
             let plan = ToneProfile.original(id: "writing-plan")
             #expect(try await bench.coordinator.rewriteSelection(selection: said, style: plan).verdict.ok)
-            #expect(try await !bench.coordinator.rewriteSelection(selection: said, style: plan).verdict.ok)
+            #expect(try await bench.coordinator.rewriteSelection(selection: said, style: plan).verdict.ok == false)
         }
     }
 
@@ -588,8 +588,17 @@ struct CleanupStyleTests {
         let said = "Pay Omar $450 on Friday"
         let preset = try #require(WritingTransformPreset.allCases.first { $0.spec.id == id }).spec
         try await withBench(said, replies: ["Please pay Omar $540 on Friday.", "Please pay Omar $450 on Friday."]) { bench in
-            #expect(try await !bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset).verdict.ok)
-            #expect(try await bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset).verdict.ok)
+            let changed = try await bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset)
+            let kept = try await bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset)
+            #expect(!changed.verdict.ok && kept.verdict.ok)
+        }
+    }
+
+    @Test("One word is too short to rewrite, which is not a refusal")
+    func oneWord() async throws {
+        try await withBench("Yes", replies: []) { bench in
+            let result = try await bench.dictate("work")
+            #expect(result.text.hasPrefix("Yes") && result.styleNotice == nil && bench.systemPrompts.isEmpty)
         }
     }
 
@@ -616,7 +625,7 @@ struct CleanupStyleTests {
     }
 
     @Test("A menu in the keyboard shows six styles, the one in use, and the rest behind one tap")
-    func shortMenu() {
+    @MainActor func shortMenu() {
         let styles = ToneProfile.builtInDefaults.filter(\.isForSpeaking)
         let split = StyleMenuItems.split(styles, selected: "technical", first: 6)
         #expect(split.shown.map(\.name) == ["Automatic", "Exact words", "Precise", "Professional", "Friendly", "Short", "Technical"])

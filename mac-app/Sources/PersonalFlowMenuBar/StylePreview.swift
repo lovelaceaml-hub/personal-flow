@@ -31,10 +31,11 @@ enum StylePreview {
         let db = try FlowDatabase(rootDirectory: root)
         let styles = db.listTones()
 
-        func pill(_ mode: FlowPillModel.Mode, words: String = "") -> some View {
+        func pill(_ mode: FlowPillModel.Mode, words: String = "", tuned: FlowPillModel.Tuned? = nil) -> some View {
             let model = FlowPillModel()
             model.mode = mode
             model.styles = styles
+            model.tuned = tuned
             model.liveTranscript = words
             model.levels = (0..<22).map { 0.2 + 0.6 * abs(sin(Float($0) * 0.7)) }
             return FlowPillView(model: model).frame(width: 640, height: 190)
@@ -47,6 +48,8 @@ enum StylePreview {
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
             try await save(pill(recording("Automatic")), "mac-pill-\(look)", pillSize, dark, output)
+            try await save(pill(recording("Automatic", handsFree: true), tuned: .init(app: "Microsoft Outlook", style: "Email")),
+                           "mac-pill-tuned-\(look)", pillSize, dark, output)
             try await save(pill(recording("Professional", handsFree: true), words: "Please send the blue folder to Dana before noon"),
                            "mac-pill-words-\(look)", pillSize, dark, output)
             try await save(pill(.toast(message: "Kept your words. Friendly changed a number.", actionTitle: nil, isError: true)),

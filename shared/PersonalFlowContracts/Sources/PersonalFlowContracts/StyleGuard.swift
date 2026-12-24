@@ -40,7 +40,7 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
         case "writing_literal": self = .literal
         case "snippet_token", "layout_changed", "invented_list": self = .layout
         case "inserted_terms": self = .invented
-        case "word_ratio_low", "empty_polish", "too_short": self = .dropped
+        case "word_ratio_low", "empty_polish": self = .dropped
         case "word_ratio_high": self = .tooLong
         case "polish_timeout": self = .slow
         default:
@@ -407,7 +407,7 @@ enum StyleGuard {
         let heard = Set(said.texts), heardRoots = Set(said.texts.map(root))
         let letters = saidLower.filter { $0.isLetter || $0.isNumber }
         for (index, word) in out.words.enumerated() where word.original.first?.isUppercase == true {
-            guard word.text.count > 1, days[word.text] == nil, !small.contains(word.text),
+            guard word.text.count > 1, days[word.text] == nil, !small.contains(word.text), !["am", "pm"].contains(word.text),
                   !heard.contains(word.text), !heardRoots.contains(root(word.text)) else { continue }
             if word.startsSentence {
                 // "Sam, can you" opens with a name nobody said.
