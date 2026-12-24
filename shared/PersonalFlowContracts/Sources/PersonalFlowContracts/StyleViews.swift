@@ -49,13 +49,17 @@ public struct StyleSections: View {
     private let model: RecordsModel
     private let styles: [ToneProfile]
     private let selected: String?
+    private let delete: (ToneProfile) -> Void
     private let open: (ToneProfile) -> Void
 
-    /// `styles` leaves out one that waits for its delete. `selected` marks the one open beside the list.
-    public init(model: RecordsModel, styles: [ToneProfile], selected: String? = nil, open: @escaping (ToneProfile) -> Void) {
+    /// `styles` leaves out one that waits for its delete. `selected` marks the one open beside the list. `delete`
+    /// also closes its page, so that nothing is saved over a style that is going.
+    public init(model: RecordsModel, styles: [ToneProfile], selected: String? = nil, delete: @escaping (ToneProfile) -> Void,
+                open: @escaping (ToneProfile) -> Void) {
         self.model = model
         self.styles = styles
         self.selected = selected
+        self.delete = delete
         self.open = open
     }
 
@@ -65,7 +69,11 @@ public struct StyleSections: View {
         } header: {
             Text("Styles")
         } footer: {
-            Text("Drag to change the order in menus.")
+            #if os(macOS)
+            Text("Right-click a style to move, hide or edit it.").font(.footnote.weight(.regular))
+            #else
+            Text("Hold a style to move, hide or edit it.")
+            #endif
         }
         Section("For selected or saved text") {
             rows(styles.filter { !$0.isForSpeaking })
@@ -81,22 +89,30 @@ public struct StyleSections: View {
                 .buttonStyle(.plain)
                 .contextMenu {
                     Button("Edit") { open(style) }
+                    // Also for VoiceOver and the keyboard, where nothing can be dragged.
+                    Button("Move Up") { move(style, in: part, by: -1) }.disabled(style.id == part.first?.id)
+                    Button("Move Down") { move(style, in: part, by: 1) }.disabled(style.id == part.last?.id)
                     Button(hide) { model.setHidden(style, style.isShownInPickers) }
-                    if isOwn { Button("Delete", role: .destructive) { model.delete(style) } }
+                    if isOwn { Button("Delete", role: .destructive) { delete(style) } }
                 }
                 .selectedRow(selected == style.id)
                 .swipeActions {
-                    if isOwn { Button("Delete", role: .destructive) { model.delete(style) }.tint(FlowTheme.deleteSwipe) }
+                    if isOwn { Button("Delete", role: .destructive) { delete(style) }.tint(FlowTheme.deleteSwipe) }
                     Button(style.isShownInPickers ? "Hide" : "Show") { model.setHidden(style, style.isShownInPickers) }
                 }
         }
         .onMove { from, to in
             var ids = part.map(\.id)
             ids.move(fromOffsets: from, toOffset: to)
-            // The other part keeps its order, after the styles for speaking.
-            let others = styles.map(\.id).filter { !ids.contains($0) }
-            model.reorderStyles(part.first?.isForSpeaking ?? true ? ids + others : others + ids)
+            model.reorderStyles(ids)
         }
+    }
+
+    private func move(_ style: ToneProfile, in part: [ToneProfile], by step: Int) {
+        var ids = part.map(\.id)
+        guard let index = ids.firstIndex(of: style.id), ids.indices.contains(index + step) else { return }
+        ids.swapAt(index, index + step)
+        model.reorderStyles(ids)
     }
 
     private func label(_ style: ToneProfile) -> some View {
@@ -157,8 +173,6 @@ public struct StyleEditorView: View {
                         if !$0, style.allowedFreedom == .extend { draft.edited.freedom = .reword }
                     }))
                 }
-            } footer: {
-                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
             }
             if !isExact {
                 Section {
@@ -189,6 +203,7 @@ public struct StyleEditorView: View {
                 }
             }
         }
+        .alert("Not saved", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {} message: { Text(error ?? "") }
         .confirmationDialog("Delete this style?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete Style", role: .destructive) { delete(saved ?? style) }
         } message: { Text("Apps and defaults that use it go back to Automatic.") }
@@ -235,7 +250,7 @@ public struct StyleEditorView: View {
         switch save(draft, overriding) {
         case .saved: close()
         case .conflict: isAsking = true
-        case .failed: error = "The style could not be saved. Try again."
+        case .failed: error = "Your changes are still here. Check available storage and try again."
         }
     }
 }

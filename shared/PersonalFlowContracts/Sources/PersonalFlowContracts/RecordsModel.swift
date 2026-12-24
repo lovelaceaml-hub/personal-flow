@@ -659,7 +659,7 @@ public final class RecordsModel {
                 return
             }
             // Typed, deleted or changed on another device while it worked.
-            guard noteDrafts[note.id] == nil, pendingDelete?.recordID != id, database.listNotes().contains(note),
+            guard noteDrafts[note.id] == nil, pendingDelete?.recordID != id, database.listNotes().contains(where: { $0.id == note.id && $0.body == note.body }),
                   try coordinator.keep(result) else {
                 outcome = Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true)
                 return

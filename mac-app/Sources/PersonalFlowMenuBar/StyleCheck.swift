@@ -77,7 +77,8 @@ struct StyleCheck: Decodable {
     /// Counts what is sent, also when a failed request goes to a second service, and refuses the rest.
     final class Limit: CloudHTTPTransport {
         /// Groq's Qwen 3.8 27B, the dearest service the app writes with, in US dollars a token.
-        /// Haiku 5.5 and GPT-6 Luna cost an eighth of it. Looked up on December 23, 2026.
+        /// Haiku 5.5 and GPT-6 Luna cost an eighth of it. Read on December 23, 2026 at
+        /// https://console.groq.com/docs/models.
         static let input = 0.80 / 1_000_000, output = 4.00 / 1_000_000
         private let requests: Int
         private let cost: Double

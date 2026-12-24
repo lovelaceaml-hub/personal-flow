@@ -20,11 +20,11 @@ struct WritingHubView: View {
             }
             List {
                 usage
-                StyleSections(model: model.records, styles: model.shownStyles) { style in
+                StyleSections(model: model.records, styles: model.shownStyles, delete: model.records.delete) { style in
                     draft = model.records.styleDrafts[style.id] ?? StyleDraft(style)
                 }
                 Section("Rewrite Selection") {
-                    Picker("Shortcut", selection: Binding(
+                    choice("Shortcut", Binding(
                         get: { model.transformShortcut },
                         set: { model.onTransformShortcutChange?($0) }
                     )) {
@@ -78,7 +78,7 @@ struct WritingHubView: View {
                 .fixedSize()
             }
             if let app {
-                Picker("Style", selection: appStyle(app)) {
+                choice("Style", appStyle(app)) {
                     Text("The usual style").tag("")
                     choices(current: appStyle(app).wrappedValue)
                 }
@@ -86,7 +86,7 @@ struct WritingHubView: View {
                     change { if same { try $0.setWritingProfile(nil, forBundleID: app.id) } else { try $0.updateWritingProfile(forBundleID: app.id) { _ in } } }
                 }))
             } else {
-                Picker("Usual style", selection: Binding(get: { db.defaultStyleID(for: .mac) }, set: { id in
+                choice("Usual style", Binding(get: { db.defaultStyleID(for: .mac) }, set: { id in
                     change { try $0.setDefaultStyle(id, for: .mac) }
                 })) { choices(current: db.defaultStyleID(for: .mac)) }
             }
@@ -99,8 +99,13 @@ struct WritingHubView: View {
         }
     }
 
+    /// A picker as wide as its words, at the end of its row like the menu above it.
+    private func choice<Value: Hashable>(_ name: String, _ value: Binding<Value>, @ViewBuilder _ options: () -> some View) -> some View {
+        LabeledContent(name) { Picker(name, selection: value, content: options).labelsHidden().fixedSize() }
+    }
+
     private func choices(current: String) -> some View {
-        ForEach(db.pickerStyles(current: current).filter { !model.records.isLeaving($0) }) { Text($0.name).tag($0.id) }
+        ForEach(db.pickerStyles(current: current).filter { !model.records.isLeaving($0) || $0.id == current }) { Text($0.name).tag($0.id) }
     }
 
     /// The app's own style. One that shipped with the app list counts as Automatic, which suits it to the app.

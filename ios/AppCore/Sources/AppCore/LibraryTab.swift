@@ -43,7 +43,7 @@ struct LibraryTab: View {
                     )
                 case .writing:
                     List {
-                        StyleSections(model: host.records, styles: host.shownStyles, selected: arrangement == .single ? nil : openStyleID) {
+                        StyleSections(model: host.records, styles: host.shownStyles, selected: arrangement == .single ? nil : openStyleID, delete: delete) {
                             UIApplication.endTyping()
                             page = .style($0.id)
                         }
@@ -188,6 +188,16 @@ struct LibraryTab: View {
         if id == newStyle.original.id { newStyle = .new() }
     }
 
+    private func delete(_ style: ToneProfile) {
+        host.records.delete(style)
+        if openStyleID == style.id { page = nil } // The edit waits, so Undo brings it back too.
+    }
+
+    /// Whether the page has anything to show. A style without an edit can be deleted on another device.
+    private func isStyleThere(_ id: String) -> Bool {
+        id == newStyle.original.id || host.records.styleDrafts[id] != nil || host.tones.contains { $0.id == id }
+    }
+
     // MARK: Pages
 
     @ViewBuilder private func detail(_ page: Page?) -> some View {
@@ -207,15 +217,12 @@ struct LibraryTab: View {
                               delete: delete, close: { closeSnippet(id) })
                 .id(id)
                 .navigationTitle(id == newSnippet.original.id ? "New Snippet" : "Snippet")
-        case .style(let id):
+        case .style(let id) where isStyleThere(id):
             StyleEditorView(draft: styleDraft(id), saved: host.shownStyles.first { $0.id == id }, save: host.saveStyle,
-                            delete: { style in
-                                host.records.delete(style)
-                                page = nil // The edit waits, so Undo brings it back too.
-                            }, close: { closeStyle(id) })
+                            delete: delete, close: { closeStyle(id) })
                 .id(id)
                 .navigationTitle(id == newStyle.original.id ? "New Style" : "Style")
-        case nil:
+        case nil, .style:
             ContentUnavailableView(part.choosePrompt, systemImage: "character.book.closed")
         }
     }

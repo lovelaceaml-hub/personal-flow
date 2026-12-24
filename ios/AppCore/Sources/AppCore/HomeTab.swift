@@ -126,10 +126,11 @@ struct HomeTab: View {
 private struct NoteStyleMenu: View {
     let host: SessionHost
 
+    private var makeDefault: (() -> Void)? { host.noteStyleIsDefault ? nil : { host.alwaysUseNoteStyle() } }
+
     var body: some View {
         Menu {
-            StyleMenuItems(styles: host.noteStyles, selected: host.noteStyle.id, pick: host.pickNoteStyle,
-                           makeDefault: host.noteStyleIsDefault ? nil : host.alwaysUseNoteStyle)
+            StyleMenuItems(styles: host.noteStyles, selected: host.noteStyle.id, pick: { host.pickNoteStyle($0) }, makeDefault: makeDefault)
         } label: {
             HStack(spacing: 6) {
                 Text("Style: \(host.noteStyle.name)").lineLimit(1).minimumScaleFactor(0.6)
@@ -142,8 +143,7 @@ private struct NoteStyleMenu: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Quick Note style")
-        .accessibilityValue(host.noteStyle.name)
+        .accessibilityLabel("Quick Note style, \(host.noteStyle.name)")
     }
 }
 

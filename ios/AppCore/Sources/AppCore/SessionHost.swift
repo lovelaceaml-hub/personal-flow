@@ -281,7 +281,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         guard let requestID = noteActivity.recording else { return }
         defer { pickedStyleID = nil }
         endCapture()?.cancel()
-        switch RecordingPolicy.cancel(recorder.finish(), requestID: requestID, coordinator: coordinator, styleID: pickedStyleID) {
+        switch RecordingPolicy.cancel(recorder.finish(), requestID: requestID, coordinator: coordinator, styleID: pickedStyle?.id) {
         case .dropped: break
         case .kept:
             messages.showNotice(RecordingMessages.cancelled, recordingID: requestID)
@@ -364,7 +364,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func keepForRetry(_ requestID: String, audioURL: URL, code: String, message: String) -> Bool {
         do {
             guard try coordinator.saveForRetry(requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
-                                               code: code, message: message, styleID: pickedStyleID) != nil else { return false }
+                                               code: code, message: message, styleID: pickedStyle?.id) != nil else { return false }
             messages.showProblem(message, recordingID: requestID)
             reloadHistory()
         } catch {
@@ -377,7 +377,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
         noteActivity.stopRecording(transcribing: true)
-        let styleID = pickedStyleID
+        let styleID = pickedStyle?.id
         updateLiveActivity(phase: "processing", statusText: "Transcribing…")
         let shownActivity = liveActivity?.id
         Task {
@@ -511,9 +511,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     // MARK: - Styles
 
     var shownStyles: [ToneProfile] { tones.filter { !records.isLeaving($0) } }
+    /// `nil` also when the picked style was deleted or kept for selected text since.
+    private var pickedStyle: ToneProfile? { shownStyles.first { $0.id == pickedStyleID && $0.isForSpeaking } }
     /// What the next Quick Note is written in, or the one being recorded.
     var noteStyle: ToneProfile {
-        shownStyles.first { $0.id == pickedStyleID } ?? shownStyles.first { $0.id == defaultStyleID } ?? ToneProfile.original(id: ToneProfile.automaticID)!
+        pickedStyle ?? shownStyles.first { $0.id == defaultStyleID } ?? ToneProfile.original(id: ToneProfile.automaticID)!
     }
     var noteStyles: [ToneProfile] { shownStyles.filter { $0.isForSpeaking && ($0.isShownInPickers || $0.id == noteStyle.id) } }
     var noteStyleIsDefault: Bool { noteStyle.id == defaultStyleID }

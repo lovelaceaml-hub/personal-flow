@@ -207,12 +207,48 @@ extension ToneProfile {
         return copy
     }
 
+    private static let builtInOrder = Dictionary(uniqueKeysWithValues: builtInDefaults.enumerated().map { ($1.id, Double($0)) })
+    var place: Double { position ?? Self.builtInOrder[id] ?? 1000 }
+
+    /// The places that must change so that they rise from first to last, by index. As many as possible stay.
+    static func newPlaces(_ places: [Double]) -> [Int: Double] {
+        // The longest run of places that already rises, not counting the ones in between.
+        var length = [Int](), before = [Int?]()
+        for (index, place) in places.enumerated() {
+            let last = (0..<index).filter { places[$0] < place }.max { length[$0] < length[$1] }
+            length.append((last.map { length[$0] } ?? 0) + 1)
+            before.append(last)
+        }
+        var stays = Set<Int>()
+        var next = length.indices.max { length[$0] < length[$1] }
+        while let index = next {
+            stays.insert(index)
+            next = before[index]
+        }
+        var result: [Int: Double] = [:]
+        var index = 0
+        while index < places.count {
+            guard !stays.contains(index) else { index += 1; continue }
+            var end = index
+            while end < places.count, !stays.contains(end) { end += 1 }
+            let count = Double(end - index)
+            let low = index > 0 ? places[index - 1] : places[end] - count - 1
+            let high = end < places.count ? places[end] : low + count + 1
+            for moved in index..<end { result[moved] = low + (high - low) * Double(moved - index + 1) / (count + 1) }
+            index = end
+        }
+        // No room left between two neighbors after very many moves: number them all again.
+        let all = places.indices.map { result[$0] ?? places[$0] }
+        guard zip(all, all.dropFirst()).allSatisfy({ $0 < $1 }) else {
+            return Dictionary(uniqueKeysWithValues: places.indices.map { ($0, Double($0)) })
+        }
+        return result
+    }
+
     /// The order in every list: where Anthony put it, then the built-in order, then own styles by name.
     static func inOrder(_ styles: [ToneProfile]) -> [ToneProfile] {
-        let builtInOrder = Dictionary(uniqueKeysWithValues: builtInDefaults.enumerated().map { ($1.id, Double($0)) })
-        func place(_ style: ToneProfile) -> Double { style.position ?? builtInOrder[style.id] ?? 1000 }
         return styles.sorted {
-            let (a, b) = (place($0), place($1))
+            let (a, b) = ($0.place, $1.place)
             return a != b ? a < b : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
@@ -343,13 +379,15 @@ extension FlowDatabase {
         try setSettings([place.rawValue: id])
     }
 
-    /// Saves the order of the whole list. Only styles that moved are written, so others keep their time stamp.
+    /// Puts these styles in this order. Only the ones that have to move are written: sync takes the newest row,
+    /// so writing the others would undo an edit or a delete that another device has not sent yet.
     public func reorderStyles(_ ids: [String]) throws {
         try transaction {
-            let styles = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for (index, id) in ids.enumerated() {
-                guard var style = styles[id], style.position != Double(index) else { continue }
-                style.position = Double(index)
+            let stored = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let styles = ids.compactMap { stored[$0] }
+            for (index, place) in ToneProfile.newPlaces(styles.map(\.place)) {
+                var style = styles[index]
+                style.position = place
                 style.updatedAt = Date()
                 try upsertTone(style)
             }

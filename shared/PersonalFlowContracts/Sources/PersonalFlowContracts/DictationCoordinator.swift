@@ -574,7 +574,7 @@ public final class DictationCoordinator: Sendable {
     @discardableResult
     public func keep(_ result: DictationPipelineResult) throws -> Bool {
         guard result.refusal == nil else { return false }
-        let hasNote = try database.saveRestyled(result.item, note: (makeNoteTitle(from: result.text), result.text))
+        let hasNote = try database.saveRestyled(result.item, title: makeNoteTitle(from:))
         triggerBackgroundSync()
         return hasNote
     }

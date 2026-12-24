@@ -500,7 +500,7 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Saves a dictation that was written again, with its note unless that was edited by hand. Returns whether
     /// the note changed too. A dictation that was deleted meanwhile, or waits for that, stays as it is.
-    func saveRestyled(_ item: HistoryItem, note rewritten: (title: String, body: String)) throws -> Bool {
+    func saveRestyled(_ item: HistoryItem, title: (String) -> String) throws -> Bool {
         try transaction {
             guard let stored = historyItem(id: item.id), stored.deletedAt == nil, stored.rawText == item.rawText,
                   try !isPendingDeleteLocked(item.id) else { throw CancellationError() }
@@ -508,8 +508,8 @@ public final class FlowDatabase: @unchecked Sendable {
             item.pinned = stored.pinned // It may have been pinned while the service was writing.
             try upsertHistoryLocked(item, preservingDeletion: true)
             guard var note = listNotes().first(where: { $0.id == item.id }), note.body == stored.deliveredText else { return false }
-            note.title = rewritten.title
-            note.body = rewritten.body
+            if note.title == title(stored.deliveredText) { note.title = title(item.deliveredText) } // Not one typed by hand.
+            note.body = item.deliveredText
             note.updatedAt = item.updatedAt
             try upsertNoteLocked(note)
             return true

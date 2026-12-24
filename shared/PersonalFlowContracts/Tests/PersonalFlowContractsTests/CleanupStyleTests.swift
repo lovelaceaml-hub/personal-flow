@@ -5,7 +5,7 @@ import Testing
 
 @Suite("Cleanup styles")
 struct CleanupStyleTests {
-    private func withRoot(_ body: (URL) async throws -> Void) async throws {
+    private func withRoot(isolation: isolated (any Actor)? = #isolation, _ body: (URL) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-style-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         try await body(root)
@@ -28,6 +28,33 @@ struct CleanupStyleTests {
                 #expect(style.freedom != nil && !(style.exampleBefore ?? "").isEmpty && !(style.exampleAfter ?? "").isEmpty)
                 #expect(!style.isForSpeaking || style.name.split(separator: " ").count <= 2)
             }
+        }
+    }
+
+    @Test("Moving a style writes that one only, so an edit still on its way from another device is not undone")
+    func movingWritesOne() async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            let before = Dictionary(uniqueKeysWithValues: db.listTones().map { ($0.id, $0.updatedAt) })
+            var ids = db.pickerStyles().map(\.id)
+            for (from, to) in [(5, 1), (0, ids.count - 1), (ids.count - 2, 0)] {
+                ids.insert(ids.remove(at: from), at: to)
+                try db.reorderStyles(ids)
+                #expect(db.pickerStyles().map(\.id) == ids)
+            }
+            let written = db.listTones().filter { $0.updatedAt != before[$0.id] }
+            #expect(written.count <= 3 && !written.contains { !$0.isForSpeaking })
+        }
+        #expect(ToneProfile.newPlaces([0, 1, 2]).isEmpty)
+        #expect(ToneProfile.newPlaces([2, 0, 1]) == [0: -1])
+        #expect(ToneProfile.newPlaces([0, 2, 1]).count == 1)
+        #expect(ToneProfile.newPlaces([1000, 1000]).count == 1)
+        // Moving between the same two neighbors until there is no room left still gives the right order.
+        var places: [Double] = [0, 1, 2]
+        for _ in 0..<200 {
+            places = [places[0], places[2], places[1]]
+            for (index, place) in ToneProfile.newPlaces(places) { places[index] = place }
+            #expect(places[0] < places[1] && places[1] < places[2])
         }
     }
 
@@ -240,7 +267,8 @@ struct CleanupStyleTests {
         var systemPrompts: [String] { transport.bodies(host: "api.anthropic.com").compactMap { $0["system"] as? String } }
     }
 
-    private func withBench(_ said: String, replies: [String], _ body: (Bench) async throws -> Void) async throws {
+    private func withBench(_ said: String, replies: [String], isolation: isolated (any Actor)? = #isolation,
+                           _ body: (Bench) async throws -> Void) async throws {
         try await withRoot { root in
             let db = try FlowDatabase(rootDirectory: root)
             let audio = root.appendingPathComponent("capture.wav")
@@ -817,7 +845,7 @@ struct CleanupStyleTests {
             #expect(bench.db.historyItem(id: "d")?.deliveredText == item.deliveredText)
             // The next style starts from what was said, not from the last result.
             #expect(model.rewriteStyles(for: item).speaking.map(\.id).contains("exact"))
-            try await pick("friendly")
+            try await pick("personal")
             #expect(model.text(of: item) == warm)
             // Refused: the text on the page stays.
             try await pick("work")
@@ -875,8 +903,15 @@ struct CleanupStyleTests {
             await model.rewrite(note, with: work)
             let written = try #require(model.notes.first)
             #expect(written.body == formal && model.openedRecording?.rawText == said && model.outcome?.isProblem == false)
-            #expect(model.rewritable(written) != nil)
-            var draft = model.draft(of: written)
+            #expect(model.rewritable(written) != nil && written.title == "Please inform Omar that the boxes will")
+            // A title typed by hand stays, and pinning meanwhile does not matter.
+            var renamed = model.draft(of: written)
+            renamed.edited.title = "Boxes"
+            #expect(model.commit(renamed) == .saved)
+            await model.rewrite(try #require(model.notes.first), with: try #require(style("exact", in: bench.db)))
+            #expect(model.notes.first?.title == "Boxes" && model.notes.first?.body == said)
+            let last = try #require(model.notes.first)
+            var draft = model.draft(of: last)
             draft.edited.body = "Edited by hand"
             #expect(model.commit(draft) == .saved)
             #expect(model.rewritable(try #require(model.notes.first)) == nil)

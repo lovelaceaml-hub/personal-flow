@@ -56,7 +56,7 @@ enum StylePreview {
                            "mac-pill-words-\(look)", pillSize, dark, output)
             try await save(pill(.toast(message: "Kept your words. Friendly changed a number.", actionTitle: nil, isError: true)),
                            "mac-pill-refused-\(look)", pillSize, dark, output)
-            try await save(List { StyleSections(model: records, styles: styles) { _ in } }.listStyle(.inset), "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
+            try await save(List { StyleSections(model: records, styles: styles, delete: { _ in }) { _ in } }.listStyle(.inset), "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
             try await save(StyleEditorView(draft: .constant(StyleDraft(styles.first { $0.id == "work" }!)), saved: nil,
                                                save: { _, _ in .saved }, delete: { _ in }, close: {}).formStyle(.grouped),
                            "mac-style-edit-\(look)", NSSize(width: 480, height: 560), dark, output)
