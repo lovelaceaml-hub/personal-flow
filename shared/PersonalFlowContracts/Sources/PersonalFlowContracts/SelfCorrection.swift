@@ -66,12 +66,12 @@ enum SelfCorrection {
         "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december"]
     private static let numbers: Set<String> = Set("""
     one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty
-    fifty sixty seventy eighty ninety hundred thousand million first second third fourth fifth sixth seventh eighth ninth tenth half
+    fifty sixty seventy eighty ninety hundred thousand million first second third fourth fifth sixth seventh eighth ninth tenth half quarter
     """.split(whereSeparator: \.isWhitespace).map(String.init))
     /// What may lead up to the new value.
-    private static let links: Set<String> = ["on", "at", "to", "for", "with", "by", "from", "in", "of", "until", "till", "about", "around", "the", "a", "an", "it's", "it", "is", "that's", "say",
+    private static let links: Set<String> = ["on", "at", "to", "for", "with", "by", "from", "in", "of", "until", "till", "about", "around", "the", "a", "an", "it's", "it", "is", "was", "that's", "say",
         "my", "your", "his", "her", "our", "their", "this", "that", "than", "under", "over", "into", "after", "before"]
-    private static let subjects: Set<String> = ["it's", "it", "is", "that's", "say"]
+    private static let subjects: Set<String> = ["it's", "it", "is", "was", "that's", "say"]
 
     private static func kind(_ word: Word) -> Kind? {
         if days.contains(word.text) { return .day }
@@ -105,7 +105,25 @@ enum SelfCorrection {
             guard kind == .name || kind == .number else { return low...high }
             while low > 0, touches(low - 1, low) { low -= 1 }
             while high + 1 < words.count, touches(high, high + 1) { high += 1 }
+            // "Quarter past three" is one time.
+            func isClock(_ place: Int) -> Bool {
+                words.indices.contains(place) && words.indices.contains(place + 2) && ["past", "to"].contains(words[place + 1].text)
+                    && ["quarter", "half", "five", "ten", "twenty", "twenty-five"].contains(words[place].text) && Self.kind(words[place + 2]) == .number
+            }
+            if kind == .number { if isClock(low - 2) { low -= 2 } else if low == high, isClock(high) { high += 2 } }
             return low...high
+        }
+
+        // "Ann brings dessert, no, Ann brings the salad": the sentence starts over, so its first try is gone.
+        // "I was late, sorry, I was driving" only begins alike.
+        let opening = isFirm || text[Range(cue, in: text)!].lowercased().range(of: #"\bno\b"#, options: .regularExpression) != nil
+        for size in stride(from: min(6, after.count - 1), through: 2, by: -1) {
+            guard let place = own.indices.last(where: { $0 + size < own.count && own[$0..<($0 + size)].map(\.text) == after[..<size].map(\.text) }),
+                  own.count - place - size <= 6, opening || !["i", "we", "he", "she", "they", "you", "it", "there", "that", "this"].contains(own[place].text) else { continue }
+            let old = own[(place + size)...].map(\.text), new = after[size..<min(after.count, size + old.count)].map(\.text)
+            guard old != new else { return nil }
+            let fixed = ns.substring(to: own[place].range.location) + ns.substring(from: after[0].range.location)
+            return (fixed, Slip(first: old.joined(separator: " "), last: new.joined(separator: " "), kind: kind(after[size]) ?? .thing))
         }
 
         // How the new value begins: straight away, after small words, or after words said just before.
@@ -116,7 +134,7 @@ enum SelfCorrection {
             } : nil
             guard ledBy.allSatisfy(links.contains) || repeats != nil else { continue }
 
-            var first: ClosedRange<Int>?, last = lead...lead, found = Kind.thing
+            var first: ClosedRange<Int>?, last = lead...lead, found = Kind.thing, standsFor = 0
             if let kind = kind(after[lead]), let place = own.indices.last(where: { Self.kind(own[$0]) == kind && !(kind == .name && own[$0].startsSentence && lead == 0 && !after[lead].isCapital) }),
                own.count - place <= (isFirm ? 8 : 5) {
                 (first, last, found) = (run(own, around: place, kind), run(after, around: lead, kind), kind)
@@ -126,13 +144,15 @@ enum SelfCorrection {
                 let size = own.count - place - lead
                 let second = after[lead..<min(after.count, lead + size)].map(\.text), old = own[(place + lead)...].map(\.text)
                 (first, last) = (place + lead...own.count - 1, lead...(size == 2 && second.last == old.last ? lead + 1 : lead))
+                // "The blue curtains, I mean the green ones": the curtains stay.
+                if size == 2, let one = second.last, ["one", "ones"].contains(one) { (first, last, standsFor) = (place + lead...place + lead, lead...lead, 1) }
             }
             guard var first else { continue }
             // "March 9, sorry, March 10": what differs comes after the same word.
             let rest = own.count - 1 - first.upperBound
             if own[first].map(\.text) == after[last].map(\.text), found != .thing, rest > 0, last.upperBound + rest < after.count {
                 (first, last) = (first.lowerBound...own.count - 1, last.lowerBound...last.upperBound + rest)
-                guard zip(own[first], after[last]).allSatisfy({ $0.text == $1.text || Self.kind($0) != nil && Self.kind($0) == Self.kind($1) }) else { return nil }
+                guard zip(own[first], after[last]).allSatisfy({ $0.text == $1.text || Self.kind($0) == Self.kind($1) && (Self.kind($0) != nil || rest == 1 && !isVerb($0.text) && !isVerb($1.text)) }) else { return nil }
             }
             let old = own[first].map(\.text).joined(separator: " "), new = after[last].map(\.text).joined(separator: " ")
             guard old != new else { return nil }
@@ -145,7 +165,8 @@ enum SelfCorrection {
             if !isFirm, !isRepeated {
                 if tail.contains(where: { isVerb($0.text) }) || tail.count > 3 { return nil }
                 // "Thanks Sam, sorry, Ben is late" starts something new.
-                if let next, isVerb(next.text), own[..<first.lowerBound].contains(where: { isVerb($0.text) }) { return nil }
+                let isJoined = next.map { $0.range.location - NSMaxRange(after[last.upperBound].range) == 1 } ?? false
+                if let next, isJoined, isVerb(next.text), own[..<first.lowerBound].contains(where: { isVerb($0.text) }) { return nil }
             }
 
             // "On Monday, no, by Friday" changes the small word too.
@@ -160,7 +181,7 @@ enum SelfCorrection {
             }
             let value = ns.substring(with: NSRange(location: after[last.lowerBound].range.location, length: NSMaxRange(after[last.upperBound].range) - after[last.lowerBound].range.location))
             let kept = isRepeated || tail.isEmpty ? "" : ns.substring(with: NSRange(location: NSMaxRange(own[first.upperBound].range), length: NSMaxRange(own[own.count - 1].range) - NSMaxRange(own[first.upperBound].range)))
-            let fixed = ns.substring(to: cut) + link + value + kept + ns.substring(from: NSMaxRange(after[last.upperBound].range))
+            let fixed = ns.substring(to: cut) + link + value + kept + ns.substring(from: NSMaxRange(after[last.upperBound + standsFor].range))
             return (fixed, Slip(first: old, last: new, kind: found))
         }
         return nil

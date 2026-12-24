@@ -62,6 +62,10 @@ enum StyleWords {
     no less than | no fewer than | not less than | at least | a minimum of | minimum = atleast
     more than | over = over
     less than | fewer than = under
+    but not sure | but not certain = but ~unsure
+    give back = return
+    gave back | given back = returned
+    taken off | took off = removed
     not sure if | not sure whether | not sure that | not certain whether | not certain if | unsure whether | unsure if | uncertain whether | uncertain if = ~unsure ~whether
     not sure | not certain | unsure | uncertain | unclear | not clear | no idea | do not know | not know | have doubts = ~unsure
     do not think that | do not think | do not believe that | do not believe | do not feel like | doubt that | doubt = ~think ~not

@@ -115,6 +115,11 @@ enum StyleGuard {
                 // "No wait" is not a "no".
                 if cues.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) { continue }
                 let original = ns.substring(with: match.range)
+                // "300 kilos" and "300 kg".
+                if let measure = Speech.measures[original.lowercased()], words.last.map({ $0.text.first?.isNumber == true || StyleMeaning.numberWords.contains($0.text) }) == true {
+                    words.append(Word(text: measure, original: original, location: match.range.location, startsSentence: starts))
+                    continue
+                }
                 for (index, part) in Speech.opened(original.lowercased()).enumerated() {
                     words.append(Word(text: part, original: index == 0 ? original : part,
                                       location: match.range.location, startsSentence: starts && index == 0))
@@ -123,7 +128,11 @@ enum StyleGuard {
             self.words = words
         }
 
-        private static let word = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
+        // "2.4" and "1,200" are one word each.
+        private static let word = try! NSRegularExpression(pattern: #"\p{N}+(?:[.,]\p{N}+)+\p{L}*|[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
+        private static let measures: [String: String] = ["m": "meters", "meter": "meters", "metre": "meters", "metres": "meters", "km": "kilometers", "kilometer": "kilometers", "kilometre": "kilometers",
+            "kilometres": "kilometers", "cm": "centimeters", "centimetres": "centimeters", "kg": "kilograms", "kilo": "kilograms", "kilos": "kilograms", "kilogram": "kilograms",
+            "g": "grams", "gram": "grams", "gb": "gigabytes", "gigs": "gigabytes", "gigabyte": "gigabytes"]
         /// "No wait" always corrects. "Sorry", "I mean", "no" and "actually" mean more elsewhere, so they count
         /// only between two of a kind: "Tuesday, no, Wednesday", "3 actually 4", "to Priya, sorry, to Omar".
         private static let correction: NSRegularExpression = {
@@ -372,7 +381,8 @@ enum StyleGuard {
             return Set([root(word)] + (StyleWords.groups[root(word)] ?? []).map { "#\($0)" })
         }
         let stop = #"[,;:.!?\n](?:\s|$)|\b(?:and|but|or|so|then)\b"#
-        var after = ns.substring(from: location).drop { !$0.isWhitespace && !",;".contains($0) }.description
+        // "I paid 30. I still owe 50": the sentence ends at the number.
+        var after = ns.substring(from: location).replacingOccurrences(of: #"^\S*?(?=[\s,;]|[.!?:](?:\s|$)|$)"#, with: "", options: .regularExpression)
         if let end = after.range(of: stop, options: .regularExpression) { after = String(after[..<end.lowerBound]) }
         let next = first(after.split(whereSeparator: \.isWhitespace).prefix(3).map { $0 })
         if !next.isEmpty { return next }
