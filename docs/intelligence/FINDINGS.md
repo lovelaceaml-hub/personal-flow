@@ -35,6 +35,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
 | [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
+| [G-46](#g-46) | Light cleanup by Claude can write the letter that somebody else was asked to write | Medium | Identified | 2027-01-10 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
 | [G-14](#g-14) | A family relay still runs on the Mac although the cloud relay replaced it | Low | Awaiting authorization | 2027-01-04 |
@@ -492,9 +493,23 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Words can be counted and a meaning cannot. Rules that tried refused 45 of the 308 rewrites of the fifth measurement, and none of those had changed the meaning
 - Action: Prevent it in the instruction to Claude, and measure how often it still happens
 - Owner: Styles thread. Due: 2027-01-10. Blocked by: None
-- Expected: At most 3 in 100 rewrites over all styles and at most 2 in any one style change the meaning, and none a number, amount, day, name or “not”. Measured: In the seventh measurement 23 of the 415 rewrites that got through had changed the meaning, 5.5 in 100, and the check stopped 2 of 25. The three good ones it refused were “thanks a million”, a title that was asked for and an AI prompt with a background part. It lets those through now. On the known texts of the last four measurements it refuses 0 of 1,259 good ones, and 5 of the 73 changed ones in the last three. An AI prompt may now be up to two and a half times as long as what was said, so one that asked for a story every night instead of one story gets through. In the sixth measurement 32 of the 411 rewrites that got through had changed the meaning, and the check stopped 1 of 33. 21 of the 32 are requests about the text itself with every fact right (C-9), and the other 11 are 2.7 in 100 (W-11). On the texts of the fifth measurement the small check refuses 0 of 267 good rewrites, 1 of 26 arguable ones, 3 of 15 changed ones and 2 of 36 planted mistakes. Those texts were known while it was written, so this says nothing about new dictations. Of the 308 rewrites 15 had changed the meaning, about 5 in 100, before the instructions were changed. That is over the limit of 3. From Mac 2.14 on it affects whoever chooses Professional, Email or AI prompt on the Mac. Their own words stay in Records. In selected text the light styles that came with the app have the small check today, together with the protection of quotes, code and “not”, and the result is shown before it is used
+- Expected: At most 3 in 100 rewrites over all styles and at most 2 in any one style change the meaning, and none a number, amount, day, name or “not”. Measured: In the trials after the seventh measurement (W-11) 6 of 139 ordinary rewrites that got through had changed the meaning, and about 19 in 100 of those with a request in them. In the seventh measurement 23 of the 415 rewrites that got through had changed the meaning, 5.5 in 100, and the check stopped 2 of 25. The three good ones it refused were “thanks a million”, a title that was asked for and an AI prompt with a background part. It lets those through now. On the known texts of the last four measurements it refuses 0 of 1,259 good ones, and 5 of the 73 changed ones in the last three. An AI prompt may now be up to two and a half times as long as what was said, so one that asked for a story every night instead of one story gets through. In the sixth measurement 32 of the 411 rewrites that got through had changed the meaning, and the check stopped 1 of 33. 21 of the 32 are requests about the text itself with every fact right (C-9), and the other 11 are 2.7 in 100 (W-11). On the texts of the fifth measurement the small check refuses 0 of 267 good rewrites, 1 of 26 arguable ones, 3 of 15 changed ones and 2 of 36 planted mistakes. Those texts were known while it was written, so this says nothing about new dictations. Of the 308 rewrites 15 had changed the meaning, about 5 in 100, before the instructions were changed. That is over the limit of 3. From Mac 2.14 on it affects whoever chooses Professional, Email or AI prompt on the Mac. Their own words stay in Records. In selected text the light styles that came with the app have the small check today, together with the protection of quotes, code and “not”, and the result is shown before it is used
 - Check: scripts/check-styles.sh on new dictations, with every rewrite read by somebody who does not work on the styles. Result: Not fixed
-- Next: The next run on new dictations shows how often it happens with the changed instructions of Mac 2.15 (W-11). The seventh was over the limit, so the second reader (P-7) is due if that one is too. Do not add word rules. Last review: 2026-12-24
+- Next: Wait for the decision about the model (W-11, C-10). The second reader (P-7) finds a dropped request but does not write a better text, so it comes after that. Do not add word rules. . Last review: 2026-12-24
+
+## G-46
+
+**Light cleanup by Claude can write the letter that somebody else was asked to write**
+
+- Found: 2026-12-24. Where: TextPipeline, the request for light cleanup
+- Evidence: Seen in the trials of the styles (W-11) in 6 of 23 known dictations with a request, some of them in three tries of three. “Can you write him a letter” came back as the finished letter, or as “I'm sorry, but I can't write that letter”. The trials call Claude directly. Whether the app's own checks stop such a text, and what Groq does, was not looked at
+- Severity Medium, priority 2. Status: **Identified**
+- Cause: The rules for light cleanup say little about requests to somebody
+- Action: Try the same dictations through the whole app, also with Groq, and then decide whether the request for light cleanup changes
+- Owner: Main thread. Due: 2027-01-10. Blocked by: None
+- Expected: A request to somebody stays a request in light cleanup. Measured: 6 of 23 known dictations, not a fair sample
+- Check: The style check saves the light cleanup of long dictations in its report. Result: Not fixed
+- Next: Give it to whoever works on light cleanup. Last review: 2026-12-24
 
 ## G-7
 

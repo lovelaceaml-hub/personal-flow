@@ -11,15 +11,20 @@ Small ideas that are not built. Nothing here is scheduled. Planned work, defects
 ## Keyboard
 
 - Long-press alternatives for accented letters and punctuation, cancelled as soon as a swipe is recognized.
-- Compare calibration on the two Duo displays before sharing one profile between them.
+- Compare swipe calibration on the two Duo displays. Split has its own values. The open screen otherwise shares them with the closed one.
 - Announce recording state changes once to VoiceOver, without reading every provisional word.
-- A key click for suggestion chips.
+- A key click for suggested words. Swipe choices and emoji have one.
 
 ## History and storage
 
 - Separate choices for how long history and recordings are kept.
 - Show Unreadable Meeting Audio in the iPhone app. It is kept on the phone but nothing opens it yet.
 
+## iPhone app
+
+- Move **Discard recording** away from **Stop and save** in the meeting recorder.
+- Show the five bars instead of the word “Flow” in the small Live Activity.
+
 ## Mac
 
-- A per-app note when an app supports neither Accessibility nor Copy. Voice Edit reports "nothing selected" there today.
+- A per-app note when an app supports neither Accessibility nor Copy. Voice Edit asks you to select text there today, even when you did.

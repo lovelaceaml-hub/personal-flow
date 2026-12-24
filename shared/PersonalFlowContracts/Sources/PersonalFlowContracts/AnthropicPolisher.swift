@@ -4,7 +4,6 @@ struct PolishOutput: Sendable, Equatable {
     let text: String
     let model: String
     let durationMS: Int
-    let usedFallbackProvider: Bool
     let finishReason: String?
 
     var isTruncated: Bool {
@@ -28,6 +27,8 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     private let lock = NSLock()
     private var anthropicDisabledUntil: Date?
+    /// Claude did not answer a moment ago, so OpenAI is asked before it.
+    private var anthropicLastUntil: Date?
     private var groqDisabledUntil: Date?
     private var modelFallbackMap: [String: String] = [:]
 
@@ -67,6 +68,7 @@ final class AnthropicPolisher: @unchecked Sendable {
     /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it, and
     /// only Claude writes those: without its answer this throws, and the caller falls back to light cleanup.
     /// `isInstead` says that this is that cleanup, which needs words of its own as a rewrite does.
+    /// `seconds` is how long the caller waits, so that a silent service leaves time for the next one.
     func polishDictation(
         text: String,
         tone: ToneProfile?,
@@ -75,7 +77,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         structurePrompt: Bool = false,
         config: CloudConfig,
         maxTokens: Int = 4096,
-        isInstead: Bool = false
+        isInstead: Bool = false,
+        within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         let rewrites = tone?.rewrites ?? false
         var system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
@@ -107,7 +110,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             anthropicModel: config.anthropicPolishModel,
             groqKey: config.groqTurboEnabled ? config.groqKey : "",
             openAIKey: config.openAIKey,
-            openAIModel: config.openAIFallbackPolishModel
+            openAIModel: config.openAIFallbackPolishModel,
+            within: seconds
         )
         // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite, also when
         // only quotation marks or "Here is the text:" came back.
@@ -123,7 +127,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: cleaned,
             model: raw.model,
             durationMS: raw.durationMS,
-            usedFallbackProvider: raw.usedFallbackProvider,
             finishReason: raw.finishReason
         )
     }
@@ -134,7 +137,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         instruction: String,
         selection: String,
         vocabularyHint: String,
-        config: CloudConfig
+        config: CloudConfig,
+        within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         var system = TextPipeline.commandSystemPrompt
         if !vocabularyHint.isEmpty {
@@ -155,19 +159,21 @@ final class AnthropicPolisher: @unchecked Sendable {
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicCommandModel,
             openAIKey: config.openAIKey,
-            openAIModel: config.openAIFallbackCommandModel
+            openAIModel: config.openAIFallbackCommandModel,
+            within: seconds
         )
         let cleaned = TextPipeline.cleanCommandOutput(raw.text, fallback: selection)
         return PolishOutput(
             text: cleaned,
             model: raw.model,
             durationMS: raw.durationMS,
-            usedFallbackProvider: raw.usedFallbackProvider,
             finishReason: raw.finishReason
         )
     }
 
     // MARK: - Provider Execution & Failover
+
+    private static let longestSilence: TimeInterval = 35
 
     private var isAnthropicCircuitOpen: Bool {
         lock.lock()
@@ -208,6 +214,10 @@ final class AnthropicPolisher: @unchecked Sendable {
         modelFallbackMap[from] = to
     }
 
+    private var isAnthropicLast: Bool {
+        lock.withLock { anthropicLastUntil.map { Date() < $0 } ?? false }
+    }
+
     private func tripAnthropicCircuitBreaker(seconds: TimeInterval = 900) {
         lock.lock()
         defer { lock.unlock() }
@@ -238,12 +248,21 @@ final class AnthropicPolisher: @unchecked Sendable {
         anthropicModel: String,
         groqKey: String = "",
         openAIKey: String,
-        openAIModel: String
+        openAIModel: String,
+        within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         try Task.checkCancellation()
+        let deadline = seconds.map { ContinuousClock.now + .seconds($0) }
+        /// How long a service may be silent: two thirds of the time left with one more to ask, half with two. Writing a
+        /// long text is silent work, so the first one gets the larger part.
+        func silence(before others: String...) -> TimeInterval {
+            let count = others.count { !$0.isEmpty }
+            guard let deadline, count > 0 else { return Self.longestSilence }
+            return min(Self.longestSilence, max(0.5, (deadline - .now) / .seconds(1)) * 2 / Double(count + 2))
+        }
         let ant = anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        var oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // Groq Turbo (when enabled) runs first for fast LPU polish latency without reasoning overhead.
         // A pause only matters when another service can answer instead.
@@ -260,7 +279,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     apiKey: grq,
                     model: groqModel,
                     isFallback: false,
-                    reasoningEffort: effort
+                    reasoningEffort: effort,
+                    silence: silence(before: ant, oai)
                 )
             } catch {
                 try Task.checkCancellation()
@@ -276,7 +296,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                         apiKey: grq,
                         model: "openai/gpt-oss-20b",
                         isFallback: false,
-                        reasoningEffort: "low"
+                        reasoningEffort: "low",
+                        silence: silence(before: ant, oai)
                     ) {
                         return fallbackOut
                     }
@@ -288,16 +309,38 @@ final class AnthropicPolisher: @unchecked Sendable {
             }
         }
 
+        if !ant.isEmpty, !oai.isEmpty, isAnthropicLast, !isAnthropicCircuitOpen {
+            do {
+                return try await callOpenAIWithFallback(
+                    system: system,
+                    messages: messages,
+                    maxTokens: maxTokens,
+                    apiKey: oai,
+                    model: openAIModel,
+                    isFallback: true,
+                    silence: silence(before: ant)
+                )
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                // It has had its turn.
+                oai = ""
+            }
+        }
+
         if !ant.isEmpty && !(isAnthropicCircuitOpen && !oai.isEmpty) {
             let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
-                return try await callAnthropic(
+                let answer = try await callAnthropic(
                     system: system,
                     messages: messages,
                     maxTokens: maxTokens,
                     apiKey: ant,
-                    model: resolvedModel
+                    model: resolvedModel,
+                    silence: silence(before: oai)
                 )
+                lock.withLock { anthropicLastUntil = nil }
+                return answer
             } catch {
                 try Task.checkCancellation()
                 if error is CancellationError { throw error }
@@ -309,7 +352,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                             messages: messages,
                             maxTokens: maxTokens,
                             apiKey: ant,
-                            model: "claude-haiku-4-5"
+                            model: "claude-haiku-4-5",
+                            silence: silence(before: oai)
                         )
                     } catch let retryError {
                         try Task.checkCancellation()
@@ -320,6 +364,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
+                } else if (error as? CloudError)?.code == "network_unreachable" {
+                    lock.withLock { anthropicLastUntil = Date().addingTimeInterval(60) }
                 }
                 if !oai.isEmpty {
                     return try await callOpenAIWithFallback(
@@ -354,7 +400,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         maxTokens: Int,
         apiKey: String,
         model: String,
-        isFallback: Bool
+        isFallback: Bool,
+        silence: TimeInterval = longestSilence
     ) async throws -> PolishOutput {
         let resolvedModel = effectiveAnthropicModel(model)
         do {
@@ -366,7 +413,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                 maxTokens: maxTokens,
                 apiKey: apiKey,
                 model: resolvedModel,
-                isFallback: isFallback
+                isFallback: isFallback,
+                silence: silence
             )
         } catch {
             let fallback: String? = switch resolvedModel {
@@ -385,7 +433,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                 maxTokens: maxTokens,
                 apiKey: apiKey,
                 model: fallback,
-                isFallback: isFallback
+                isFallback: isFallback,
+                silence: silence
             )
         }
     }
@@ -395,7 +444,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         messages: [(role: String, content: String)],
         maxTokens: Int,
         apiKey: String,
-        model: String
+        model: String,
+        silence: TimeInterval = longestSilence
     ) async throws -> PolishOutput {
         struct Thinking: Encodable { let type: String }
         // Rewrites want speed, not reasoning, and thinking is paid from max_tokens. Each model
@@ -424,7 +474,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
         var request = URLRequest(url: anthropicURL)
         request.httpMethod = "POST"
-        request.timeoutInterval = 35
+        request.timeoutInterval = silence
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -459,7 +509,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: combined,
             model: model,
             durationMS: elapsed,
-            usedFallbackProvider: false,
             finishReason: decoded.stop_reason
         )
     }
@@ -473,7 +522,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         apiKey: String,
         model: String,
         isFallback: Bool,
-        reasoningEffort: String? = nil
+        reasoningEffort: String? = nil,
+        silence: TimeInterval = longestSilence
     ) async throws -> PolishOutput {
         struct Payload: Encodable {
             struct Msg: Encodable { let role: String; let content: String }
@@ -492,7 +542,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 35
+        request.timeoutInterval = silence
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // OpenAI's reasoning models refuse max_tokens and temperature, and spend completion tokens
@@ -540,7 +590,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: first.message.content ?? "",
             model: isFallback ? "\(model) (failover)" : model,
             durationMS: elapsed,
-            usedFallbackProvider: isFallback,
             finishReason: first.finish_reason
         )
     }

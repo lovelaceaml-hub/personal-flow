@@ -20,6 +20,21 @@ enum PasteboardIO {
         return PasteboardSnapshot(changeCount: pasteboard.changeCount, items: items)
     }
 
+    /// The marks clipboard managers look for (nspasteboard.org). Concealed means private, transient means
+    /// it is gone again in a moment.
+    private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+    private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+
+    /// Put dictated text on the clipboard without clipboard managers keeping it.
+    static func writeDictated(_ text: String, briefly: Bool, to pasteboard: NSPasteboard = .general) {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: concealed)
+        if briefly { item.setData(Data(), forType: transient) }
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
+
     /// Put a snapshot back. Returns how many items were written.
     @discardableResult
     static func write(_ saved: PasteboardSnapshot, to pasteboard: NSPasteboard = .general) -> Int {

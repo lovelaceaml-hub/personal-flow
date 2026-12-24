@@ -102,8 +102,8 @@ public struct DoubleTapDetector: Sendable, Equatable {
     }
 }
 
-/// Tracks whether a second Paste-Last double-tap within `window` seconds should Backtrack
-/// (replace the just-pasted polished text with the raw ASR transcript).
+/// Whether Paste Last should Backtrack (replace the text with the raw transcript) because that dictation
+/// went into an app less than `window` seconds ago. Each paste can be taken back once.
 public struct BacktrackWindow: Sendable, Equatable {
     public let window: TimeInterval
     private var lastPasteAt: Timestamp?
@@ -113,17 +113,15 @@ public struct BacktrackWindow: Sendable, Equatable {
         self.window = window
     }
 
-    public mutating func recordPaste(requestID: UUID, at now: Timestamp) -> Bool {
-        if let prevAt = lastPasteAt, let prevID = lastPastedRequestID,
-           prevID == requestID, (now - prevAt) <= window {
-            // Second double-tap on the same dictation within 4s -> Backtrack!
-            lastPasteAt = nil
-            lastPastedRequestID = nil
-            return true
-        }
+    public mutating func pasted(requestID: UUID, at now: Timestamp) {
         lastPasteAt = now
         lastPastedRequestID = requestID
-        return false
+    }
+
+    public mutating func take(requestID: UUID, at now: Timestamp) -> Bool {
+        guard let lastPasteAt, lastPastedRequestID == requestID, now - lastPasteAt <= window else { return false }
+        reset()
+        return true
     }
 
     public mutating func reset() {
