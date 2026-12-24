@@ -1,14 +1,12 @@
 # Writing, recovery and meeting notes
 
-Applies to Mac 2.2 and iPhone 3.1 and later. Styles need Mac 2.9 or iPhone 3.9.
+The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets, Insights, meetings and connections.
 
 ## Dictation and writing
 
-- Use the dictation hotkey on Mac or the waveform on the keyboard. A **style** decides how your words are written, and how far they may change. See [Styles](#styles).
-- On the Mac, **Rewrite Selection** in the menu writes selected text in a style. Its shortcut starts disabled. If another app has claimed a shortcut, use the menu action or choose a different shortcut. Compare the proposed text before applying. Return to the same selection before replacing it.
-- The keyboard's **Rewrite in a style** works with selected text or the last available dictation. It requires a usable provider and access to the same insertion point. Private typing and secure fields disable this action.
-- On iPhone, use **Library → Writing** for the styles and writing choices, which save as you change them, or open the keyboard gear. An edited dictation can be saved separately as a note.
-- Keep provider credentials in the system credential store. Live captions need a streaming provider. Private Typing pauses keyboard personalization. It does not change how the configured speech service handles audio.
+- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **Library → Writing** on either device, or with the gear on the keyboard.
+- **Rewrite Selection** in the Mac menu writes selected text in a style. Compare the result before you apply it, and keep the same text selected. Its shortcut starts switched off. Turn it on under **Library → Writing → Rewrite Selection → Shortcut**. If another app uses that shortcut, choose a different one or use the menu.
+- **Rewrite in a style** on the keyboard works on selected text or the last dictation, while the cursor is still there. It needs a writing service. Private typing and password fields switch it off.
 
 ### Styles
 
@@ -82,29 +80,29 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **
 
 **Cleanup.** Formatting runs on your device after transcription. If the words also need cleaning, such as removing “um”, the usual cleanup request follows. Its result is used only if it passes the checks in [Styles](#styles). Otherwise you get the text formatted on your device.
 
-With the setting off, only line breaks, bullets, checkboxes and spoken punctuation apply. Text that looks like code is left alone. Review the output before sending.
+With the setting off, only line breaks, bullets, checkboxes, quotations, “scratch that” and spoken punctuation apply. Text that looks like code is left alone. Review the output before sending.
 
 ## Recover text
 
-Look in **Records** when a paste fails. Check the original and delivered text before copying or retrying. A recording must be available to retry transcription. If the selection, field or application has changed, Personal Flow may leave the text available for manual use. A status indicating uncertain insertion means the receiving application should be checked before another paste.
+Look in **Records** when a paste fails, and compare **Original** with the delivered text before you copy or retry. Check the other app before you paste again. **Retry** needs the recording.
 
 ## Dictionary and snippets
 
-A vocabulary entry protects a spelling. A snippet expands an intentional phrase. Keep each person's library separate. Encrypted library sync operates only on devices configured for the same vault. Family speech access is independent.
+A word in the library protects a spelling. A snippet turns a short trigger into a longer text. Say the trigger while you dictate, or type it: alone with [Quick Text](USER-MANUAL.md#mac-controls) on, on both devices, or `;agenda` and a space on the iPhone keyboard with **Typed snippets** on. **Undo** brings the trigger back.
 
-- Search, edit or star entries in **Snippets**. Mark sensitive expansions to mask list previews. This is a display setting. Treat expanded text, clipboard contents, synced data and the receiving app as separate privacy decisions.
-- The iPhone keyboard can expand a single token, such as `;agenda`, followed by a space. Enable typed expansion deliberately. Use Undo to restore the literal. The prefix does not turn a normal single letter into a shortcut.
-- Paste CSV with `trigger,expansion` headers. Quoted fields can include commas and line breaks. Review existing and repeated triggers before importing. If the library changed during review, refresh the preview before trying again.
+- **Hide the text in lists** only masks the list. The full text still goes to the clipboard, into sync and into the app you use it in.
+- **Fill in dates and times** replaces `{{date}}`, `{{time}}` and `{{datetime}}`.
+- To import many, paste CSV with the header `trigger,expansion`. Quoted fields can hold commas and line breaks. Look through existing and repeated triggers in the preview first. If the library changed meanwhile, refresh the preview.
 
 ## Insights
 
-Use **Insights** on either device. The selected period covers retained history. Devices with different retained history may show different totals. The time estimate compares timed dictations with your chosen typing rate. Speech speed uses measured durations and is unavailable without timed words. Saved notes and Mac voice edits are separate from delivered dictations. Processing time excludes the receiving application.
+The numbers cover what is still kept on the device, so two devices can differ. Time saved compares timed dictations with the typing speed you choose. Speaking speed needs timed words. Saved notes and Mac voice edits are counted apart from dictations. The wait does not include the app that receives the text.
 
 ## Meetings
 
 1. Open **Records → Meetings** on either device, then choose **+** and **Record Meeting**. Keep notes for personal memos. On Mac, optionally enable the calendar connection and opt into notices. Opening an upcoming event does not start recording.
 2. Obtain everyone's agreement before recording. Name the meeting and check the source. iPhone captures its microphone. On Mac, optional system audio can include other audio playing on the computer. Use headphones and close unrelated audio sources. Source labels distinguish microphone and system inputs, not identified individuals.
-3. Start, pause and stop explicitly. Transcription uses the configured provider and may incur usage fees. If system audio stops on the Mac, the microphone keeps recording. If a recording is cut off, choose **Record Meeting** again to resume, recover or discard it. Keep the app and its storage intact. Successful transcription removes the working audio. The transcript is the retained meeting record.
+3. Start, pause and stop explicitly. Transcription uses the configured provider and may incur usage fees. If system audio stops on the Mac, the microphone keeps recording. If a recording is cut off, choose **Record Meeting** again to recover and save it, or to discard it. Keep the app and its storage intact. Successful transcription removes the working audio. The transcript is the retained meeting record.
 4. Search in **Records**, or choose **Ask about meetings** under Meetings for matching passages and time references. Review decisions and actions against the transcript. Optional AI requests require a separate action and may send transcript excerpts to a configured provider. Incomplete evidence or provider failure can return local results instead.
 5. Meeting archives are local and separate from the synchronized personal library. There is no automatic upload to a team account. [Connections](#connections) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
 
@@ -112,11 +110,11 @@ Use **Insights** on either device. The selected period covers retained history. 
 
 ### Calendar and reminders
 
-In **Settings → Privacy and startup** on the Mac, choose **Calendar, reminders and sharing meetings with AI apps** and enable Calendar or Reminders separately. Upcoming event notices are a separate opt-in, five minutes before the event while the app is running. macOS asks for full read access because EventKit requires it for these reads. Personal Flow displays events in the next seven days and incomplete reminders from accounts already configured in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
+In **Settings → Privacy and startup** on the Mac, choose **Calendar, reminders and sharing meetings with AI apps** and enable Calendar or Reminders separately. macOS asks for full read access because EventKit requires it for these reads. Personal Flow shows the first eight events of the next seven days and the first eight open reminders, from accounts already set up in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
 
 Disconnect stops reads and clears the displayed items. To remove the operating system permission, open System Settings > Privacy & Security > Calendars or Reminders and disable Personal Flow. Refresh rereads only enabled sources.
 
-With Calendar enabled, select **Notify before meetings** to opt into local notifications. Personal Flow asks for notification permission separately. While the Mac app is running, it checks the next fifteen minutes for timed events and gives one notice per occurrence, approximately five minutes before the start. The row on Home opens the meeting recorder with the event title as a suggestion. Recording remains a separate manual action. Turn off meeting reminders or disconnect Calendar to stop detection and clear the row.
+With Calendar enabled, select **Notify before meetings** to opt into local notifications. macOS must allow notifications for Personal Flow. While the Mac app is running, it gives one notice for each timed event, about five minutes before the start. The row on Home opens the meeting recorder with the event title as a suggestion. Recording remains a separate manual action. Turn off meeting reminders or disconnect Calendar to stop detection and clear the row.
 
 ### Local MCP
 
