@@ -1,38 +1,34 @@
 # One word library per person
 
-Approved December 16, 2026 and released in [PR #11](https://github.com/lovelaceaml-hub/personal-flow/pull/11). The family build is separate.
+Approved December 16, 2026. How to add words is in [the manual](../USER-MANUAL.md#your-own-words).
 
-## Using the library
-
-In the app open **Library → Words**, search for the spelling and add it if missing. Enter the preferred spelling directly. Provide a misheard form only when a specific dictation correction is wanted. A spelling-only entry does not create a replacement rule. A correction keeps its own spelling and deletion identity. Several corrections can point to the same preferred word.
+A word needs only the spelling you want. Give a misheard form only for a specific correction. A spelling alone replaces nothing, and several corrections can point to the same word. Each correction keeps its own spelling and can be deleted by itself.
 
 | Where a word is added | Where it goes |
 | --- | --- |
-| Mac or owner iPhone, encrypted library configured | Into that person's existing library. The encrypted sync service can carry it to other devices using that same vault. A device must actually complete sync to pick up remote changes. |
-| Paired family iPhone | Into its separate family app group. Cloud dictation pairing has no credentials for the owner's encrypted library. This release keeps the family library local. |
-| Keyboard with Full Access | Into the containing app's vocabulary. Explicit additions and deletions request sync if this person has configured it. |
-| Keyboard without Full Access | Into the keyboard's local list. The next normal, nonprivate session with Full Access imports those deliberate additions into that person's library. |
-| Private Typing | Pauses use of the personal keyboard list and the import of local entries. This preference does not change which service processes dictated audio. |
+| Mac or the owner's iPhone, with sync set up | That person's library, and on to their other devices once each has synced |
+| Keyboard with Full Access | The app's library, which then syncs if this person set that up |
+| Keyboard without Full Access | A local list. The next session with Full Access and without Private typing moves it into the library |
+| Private typing | Pauses the personal list and that move. Dictated audio goes to the same service as always |
+| Paired family iPhone | Its own library on that phone. Pairing for dictation gives no access to the owner's library, and the family library is not synced |
 
-There are no tone-specific word profiles. Keyboard corrections, calibration and emoji recents remain independent of the vocabulary sync. Do not use an owner's setup code on another person's phone.
+There are no separate words for each style. Swipe calibration, corrections and recent emoji are not part of the library. **Never use an owner's setup code on another person's phone.**
 
 ## When a saved word is offered
 
-The keyboard selects a short list of ordinary words for a single letter and keeps useful phrase context. It skips the personal list, system spelling and completion callbacks at that point.
+After a single letter, the keyboard offers a few ordinary words that fit the sentence. It does not look at saved words or the system's spelling list yet.
 
-| Typed example | Expected behavior |
+| Typed | Offered |
 | --- | --- |
 | a | and, are |
 | A | And, Are |
 | I a | am first |
 | thank y | you first |
-| al, ald, with the fictional long word Alderwick saved | No premature library offer for Alderwick |
-| alde | Alderwick may appear with its saved capitalization |
+| al or ald, with the made-up name Alderwick saved | Not Alderwick yet |
+| alde | Alderwick, with its saved capitals |
 
-For a personal completion, a two- to four-character word needs two typed letters, a five- to seven-character word needs three, and longer terms need four. Exact matches are not offered again. The keyboard uses up to 256 active spellings for its prediction and swipe cache. The full library can still be searched in the app. A separate learned correction is never a blanket command to replace one letter.
+A saved word of two to four letters needs two typed letters, one of five to seven needs three, and a longer one needs four. A word that is already complete is not offered again. The keyboard uses up to 256 saved spellings for suggestions and swipes. The app searches all of them. A learned swipe correction never replaces a single letter everywhere.
 
-## Verification and privacy
+## Checks
 
-Use two temporary databases for the same encrypted vault and a third for a different user. Add the same word twice with different casing. Verify that the same-person copies merge without a duplicate, the other person's data stays distinct, and the other key cannot decrypt the snapshot. Delete the word, deliver an older snapshot, and verify the deletion persists. A deliberate later save must be able to restore it. Also verify stale removals, retry after partial migration and a saved correction rule with a pronunciation hint.
-
-Test the actual suggestion bar using a fresh simulated field and a synthetic name. Check the one-letter case, a specific longer prefix and removal. A simulator fixture proves presentation and storage logic. Live cross-device behavior still depends on the actual private account settings and a completed sync.
+`LibrarySyncTests` in the shared package cover merging the same word from two devices, keeping two people's libraries apart, and deletions that an older copy must not bring back. To see the suggestions themselves, use a fresh field in the simulator and a made-up name. Whether two real devices share a word shows only after both have synced.

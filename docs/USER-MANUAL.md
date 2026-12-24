@@ -1,123 +1,195 @@
 # Personal Flow User Manual
 
-See [Writing and meetings](WRITING-AND-MEETINGS.md) for styles, recovery, snippets, Insights and the optional meeting tools.
+You speak, and Personal Flow writes. This page covers the Mac app and the iPhone app with its keyboard. More on [styles, spoken lists, snippets and meetings](WRITING-AND-MEETINGS.md). First time here: [set it up](SETUP-GUIDE.md).
+
+**On the Mac:** click into a text field, hold `Fn` / Globe, speak, let go. The text is pasted.
+
+**On the iPhone:** switch to the Personal Flow keyboard with the globe, tap the waveform at the upper right, speak, tap **Done**.
+
+**If something goes wrong,** your speech is in **Records** with **Retry**.
 
 ## Where things are
 
 The Mac window and the iPhone app have the same five places.
 
 - **Home:** Quick Note, anything that needs your attention, and the five newest records.
-- **Records:** every note, dictation and meeting in one list. Choose **All**, **Notes**, **Dictations** or **Meetings**. On iPhone the choice is above the list. On the Mac it is under Records in the sidebar. One search covers all of them. Type words in any order.
-- **Library:** Words, Snippets and Writing, where the styles and writing choices are.
+- **Records:** every note, dictation and meeting in one list. Show **All**, **Notes**, **Dictations** or **Meetings**, above the list on iPhone and in the sidebar on the Mac. One search covers title and text, with the words in any order.
+- **Library:** Words, Snippets and Writing, where the styles are.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
-Open a record to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone you can also swipe a row right to copy it or left to delete it, and hold a row for the other actions. On the Mac, right-click a row.
+**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
-**Delete** removes a note, dictation, snippet, word or style of your own at once and shows **Undo** for 8 seconds. From that moment a deleted recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device.
+**A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard**, **May not have arrived** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention** on Home.
 
-Dictations stay for 30 days and their recordings for 14 days. A recording that still waits for **Retry** is kept until you retry or delete it. Notes and meetings stay until you delete them.
+**Delete** works at once and shows **Undo** for 8 seconds. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
-A row says something only when there is a problem, such as **Not transcribed** with **Retry**. Recordings that wait for you are also listed under **Needs attention** on Home.
+**How long things stay:** dictations 30 days, their recordings 14 days. A recording that still waits for **Retry** stays until you retry or delete it. Notes and meetings stay until you delete them.
 
-**iPhone Duo, open:** the list is on one side and the open record on the other, clear of the hinge. Half open and upright, the open record stands on top and the list lies below. While the keyboard covers the lower half, the page you are typing in, or the search, stands on top with the recording bar. Folding, unfolding and turning the phone keep the open record, what you typed, the search and your place in the list.
+**iPhone Duo, open:** the list is on one side and the open record on the other. Half open like a laptop, the record stands on top and the list lies below. While the keyboard covers the lower half, the page you type in, or the search, stands on top with the recording bar. Folding and turning the phone keep the open record, your text, the search and your place in the list.
 
 Links, widgets and shortcuts made for the old Notes, History and Meetings pages open Records on the matching kind.
 
 ## Mac Controls
 
-Choose **Record Quick Note** in the menu bar, or **Quick Note** on Home, to start hands-free immediately. Use Stop to save the note or Esc to cancel. Retry in the recording alert keeps the original destination and recording duration. A retry from Records stores the recovered result there without pasting into the current app.
+| To do this | Press |
+| --- | --- |
+| Dictate into the field you are in | Hold `Fn` / Globe, and release to paste. The words appear above the pill while you speak |
+| Dictate hands-free, up to 20 minutes | Double-tap `Fn`. Tap it once to finish |
+| Cancel | `Esc` |
+| Change selected text by voice | Hold **Right Option** and say how, such as “make this shorter and friendlier”. The text is replaced in place |
+| Paste the last dictation again | Double-tap **Right Option**. This also works after you reopen the app |
+| Go back to the words as you said them (Backtrack) | Double-tap **Right Option** within four seconds after the paste |
 
-The menu bar menu starts with one line that says **Ready**, **Paused** or **Needs attention**, and when the last sync was. Anything to fix is listed right under it. Then come **Paste Last Dictation**, **Undo Last Quick Text**, **Record Quick Note**, **Rewrite Selection…**, **Style**, **Pause Hotkeys**, **Open Personal Flow…** and **Quit**. Sounds are turned on or off in **Settings → Dictation**. To sync right away, use **Settings → Devices → Save and Sync Now**.
+Choose other keys under **Settings → Dictation → Keys**.
 
-Mac Settings has four pages: **Dictation** (keys, live transcription, sounds, microphone check), **Providers** (each key shows **Key saved** with **Change**, and is never shown again), **Devices** (sync, the iPhone setup code, iPhone renewal, family dictation) and **Privacy and startup**.
-
-- **Hold `Fn` / Globe:** Dictate into the active text field with live streaming transcription (Deepgram Nova-3 / OpenAI Realtime) shown in the 3-line `LiveCaptionCard` above the `FlowBar` pill. Release to finish and paste.
-- **Double-tap `Fn` / Globe:** Lock hands-free dictation (up to 20 minutes). Tap `Fn` again to finish, or press `Esc` to cancel.
-- **After `Esc`:** A recording of 3 seconds or more, or one that was already being transcribed, stays in Records with **Retry** for 14 days. Shorter ones are deleted.
-- **Hold `Right Option` (with text selected):** Command Mode. Speak an instruction (for example, "make this shorter and friendlier") to rewrite the selected text in place.
-- **Double-tap `Right Option` (when idle):** Paste the last dictation. This also works after you reopen the app.
+- **After `Esc`:** a recording of 3 seconds or more, or one that was already being transcribed, stays in Records with **Retry** for 14 days. Shorter ones are deleted.
 - For Backtrack, double-tap **Right Option** within four seconds after your words were pasted, by dictating or by pasting the last dictation. The text is replaced with the words as you said them. In another app or field, the double-tap pastes the last dictation there instead. Personal Flow checks that the previous paste is still at the cursor. After Undo, it checks the field, cursor and text length again before pasting the raw transcript. If the app cannot verify the change, check the text and use the clipboard to paste manually.
-- **Lists and layout:** Say “bullet point”, “number one”, “checkbox”, “new paragraph” or “end list” while you dictate. [See everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
-- **No editable field focused:** Dictated text is saved as a note in **Records** and copied to your clipboard, so nothing is lost.
-- **Speed and providers (Settings):** **Live transcription** uses Deepgram Nova-3 when configured, falling back to OpenAI Realtime (`gpt-4o-transcribe`). **Use Groq first** (`qwen/qwen3.8-27b`, `reasoning_effort: "none"`) runs first for fast polish, with Claude (`claude-haiku-5-5` / `claude-sonnet-5-5`) and OpenAI (`gpt-6-luna` / `gpt-6.1-terra`) fallback, plus `0 ms` Smart Clean bypass for the Automatic, Text message and Technical styles.
+- **No text field open:** the text is saved as a note in **Records** and copied to the clipboard.
+- **You switched to another app:** if more than 5 seconds have passed since you stopped speaking, the text goes to the clipboard and not into that app. The same happens in a password field.
+- **Learn a word:** correct a word right after it was pasted, and the app may ask **Learn “…” → “…”?** for 6 seconds. Say yes to have it spelled that way from then on.
+
+**Quick Note:** choose it in the menu bar or on Home. It records hands-free at once. Click the green checkmark to save the note, or press `Esc` to cancel. **Retry** in the alert keeps it a note. **Retry** in Records stores the text there and pastes nothing.
+
+**The menu** starts with one line, **Ready**, **Paused** or **Needs attention**, and when the last sync was. Anything to fix is right under it. **Pause Hotkeys** lets another dictation app use the keys.
+
+**Settings** has four pages:
+
+- **Dictation:** keys, live transcription, sounds, microphone check.
+- **Providers:** the keys for the speech and writing services. A saved key shows **Key saved** with **Change**, and is never shown again.
+- **Devices:** sync, the iPhone setup code, iPhone renewal and family dictation. **Save and Sync Now** syncs right away.
+- **Privacy and startup:** whether the text around the cursor may be used, calendar and sharing meetings, and **Open at login**.
+
+**Quick Text:** switch it on for a snippet in **Library → Snippets**, and its trigger expands when you type it as a word of its own. The trigger needs at least two letters or numbers. **Undo Last Quick Text** in the menu takes it back within 15 seconds.
+
+### Which service does what
+
+| Step | Order |
+| --- | --- |
+| Live words while you speak | Deepgram Nova-3. OpenAI Realtime (`gpt-4o-transcribe`) without a Deepgram key |
+| Transcribing the saved recording | Groq, OpenAI, Deepgram |
+| Light cleanup | Groq (`qwen/qwen3.8-27b`) with **Use Groq first when its key is saved** on, then Claude (`claude-haiku-5-5`), then OpenAI (`gpt-6-luna`) |
+| Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |
+| Changing selected text | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
+
+In the Automatic, Text message and Technical styles, text that needs no cleanup is not sent for it.
 
 ## Notes
 
-Open a note in **Records** and use **Pin** below its text. Under **Notes**, pinned notes stay above the others, newest first within each group. **Unpin** returns a note to its usual position. When sync is configured, the pin travels with the note. Pinning leaves what you are typing in place.
-
-Search by title or text from **Records** on either device. You can combine words from the title and body. Edits save by themselves shortly after you stop typing, when you open another record and when you leave the app. If another device changes or removes a note while you edit it, **Save as Copy** keeps your version separately. **Discard My Edits** returns to the saved version, if one exists. A voice note keeps what was heard: choose **Original** to compare it with the note, and **Play** to listen.
+- **Write one:** on iPhone, **Records → + → New Note**. Edits save by themselves shortly after you stop typing, when you open another record and when you leave the app.
+- **Pin:** the button is below the text. Under **Notes**, pinned notes stay on top, newest first. The pin syncs with the note.
+- **Changed on another device while you were editing?** **Save as Copy** keeps your version separately, **Discard My Edits** returns to the saved one, and **Keep Editing** goes back. If you leave without choosing, your version is saved as a copy.
+- **A voice note** keeps what was heard. **Original** shows it, and **Play** plays the recording while it is kept.
 
 ## Microphone check
 
-On the Mac, open the Personal Flow window. On iPhone, open the app. Choose **Settings → Microphone** (on the Mac, **Settings → Dictation → Microphone → Check…**), finish any playback or recording, and select **Start microphone check**. Speak at your usual distance for six seconds and watch the level. The result says in plain words whether you were too quiet, too loud, or some sound was missing, and what to do. A pause in speech alone does not count as a dropout. The check measures the active input locally. It saves no recording and uses no transcription service. To stop early, select **Cancel** or leave the check.
+On iPhone choose **Settings → Microphone**. On the Mac choose **Settings → Dictation → Microphone → Check…**. Finish any playback or recording, select **Start microphone check** and speak at your usual distance for six seconds.
+
+The result says whether you were too quiet or too loud or sound was missing, and what to do. A pause in speech is not counted as missing sound. The check runs on the device, saves no recording and uses no service.
 
 ## iPhone Controls
 
-Open **Settings → Typing and swipe practice** to compare tap typing and swipes. Choose the label for Personal Flow, Apple, Gboard or SwiftKey, then use the globe to switch to the actual keyboard. A label only identifies a run. The app does not install, switch or detect other keyboards.
+**Quick Note:** tap it on Home, or use the Control Center or Lock Screen control. The line under it names the style and lets you pick another for this note, or always use it. A bar above the tabs shows the recording while you look through the app. Tap **Done** to save or **×** to cancel. A note ends by itself after 20 minutes. A call or Siri ends it too and keeps what you said.
 
-- **Tap checks** use the same short inputs for every keyboard. Type the mistakes exactly, press Space after the last word, and score before editing. Test missing spaces, nearby letters and protected text separately. The protected test checks case and punctuation.
-- **Swipe checks** include an eight-word check and a longer run. Swipe each word, then lift your thumb. The short check repeats “Hello world good morning” twice. The longer run finishes the sentence that takes you past 100 expected words.
+A cancelled note of 3 seconds or more stays in Records with **Retry**, and its recording stays 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what, with **Retry** or **Settings** when that helps.
 
-Each phone keeps the latest 30 completed runs as totals and timings. Compare the same test across keyboards. Word match percentage counts the expected words matched. Review the extra word count too. Timing includes reading and pauses. Optional correction tracking counts manual fixes after scoring. Practice entries are discarded when you leave. **Clear saved results** removes the saved totals.
+**Record a meeting:** **Records → + → Record Meeting**. Ask everyone first. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Automatic typo correction** considers the whole word at Space or punctuation. A near-edge tap can support another spelling if the complete sequence was tapped and tap personalization is enabled. The keyboard can suggest two or three words even without a recorded phrase. An uncertain split can stay in the suggestion bar. **Correct words in context** lets the next word distinguish “Please back up the file” from “The backup plan.” A Backspace right after an automatic edit restores the original without its separator. The Undo arrow restores the separator too.
+**Settings** has live transcription, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Home warns when fewer than 48 hours are left.
 
-Your shortcuts and explicit dictionary entries take priority. To use your repeated local expressions for predictions, enable **Learn frequent words and phrases** under **Gear → Privacy**. Private typing pauses personal learning. Each person’s learning stays separate.
+### Typing and swipe practice
 
-To open Personal Flow from the keyboard, tap the **gear**, then **Open App** beside **Done**. If you’re in a settings category, tap the back arrow first. This opens Home without starting the microphone or sending any draft text. If iOS keeps the keyboard on screen, follow the hint or open Personal Flow from the Home Screen.
+**Settings → Typing and swipe practice** compares keyboards on the same words. Choose the label of the keyboard you are testing, then switch to that keyboard with the globe. The label only names the run.
 
-The gear at the upper left opens **Keyboard settings**. The top row suggests words as you type. Try typing `Thank ` and tapping **you**, or `Let me ` and tapping **know**. Tap **Done** to leave settings. Tap **123** for numbers, **#+=** for symbols and **ABC** to return to letters. The wide blank key is the spacebar. The Return arrow changes to **Search**, **Send** or another action when the app requests it. The keyboard follows light and dark appearance.
+- **Tap checks:** type the mistakes exactly as shown, press Space after the last word, and score before editing.
+- **Swipe checks:** a short one with eight words and a longer one of just over 100. Lift your thumb after each word.
 
-**iPhone Duo, open on its side:** tap **•••** at the upper left to choose **Full** or **Split**, or to open **Keyboard settings**. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform sits beside Return. Closed or upright, the keyboard and gear work as usual. Where this guide says to tap the gear, use **••• → Keyboard settings** on the open screen.
+The result counts the expected words that matched and the extra words. The time includes reading and pauses. The phone keeps the totals of the latest 30 runs and none of the text. **Clear saved results** removes them.
 
 ### Edit a message before sending
 
-Select the message in its text field. Tap **Clean up** above the keys to fix common spacing, punctuation, repeated words and obvious typos. **Format** offers paragraphs, bullets, numbers and checklists. You can also use the wand and list icons at the end of a draft or just after dictating. The keyboard never presses Send for you.
+Select the message, then tap **Clean up** above the keys to fix spacing, punctuation, repeated words and obvious typos, or **Format** for paragraphs, bullets, numbers and checklists. The wand and list icons at the end of a draft, or just after dictating, do the same. This runs on the phone. Short edits apply at once, longer ones show a preview, and **Undo** restores the original.
 
-Short edits apply immediately. Tap **Undo** to restore the original. Changes longer than 160 UTF-16 units show a preview. For a long draft, select the full message first. To undo a long replacement, select the edited text and tap **Undo**. When a field gives the keyboard only a fragment, selecting the whole draft gives the keyboard an exact replacement range.
+**Rewrite in a style** uses your writing service and always shows a preview.
 
-Quick edits run on the phone. **Rewrite in a style** (called More writing tools before iPhone 3.9) uses the configured writing service when available. Those styles always show a preview. Changing the field or selection cancels a pending edit.
+For a long message, select all of it first, because some apps show the keyboard only a part. To undo a long change, select the changed text and tap **Undo**. Changing the field or the selection cancels a waiting edit. The keyboard never presses Send for you.
 
 ### Keyboard features
 
-1. **Keyboard Dictation:** Switch to **Personal Flow** and tap the microphone at the upper right. Speak when the panel shows **Listening**. Tap **Done** to transcribe or **Cancel** to discard the recording. If the cursor moved or the mic was briefly muted, scroll through the result under **Review dictation**, then tap **Insert** to place it at the current cursor. Silence inserts nothing. If you hide the keyboard or a call interrupts you, what you said is saved in Records and is not inserted. When a dictation fails, the top bar says why and offers **Retry** if the audio was saved.
-2. **Typing Features:**
-   - **Swipe to Type** is on by default for English. Slide from the first letter through the rest of the word. Lift after each word. With **Auto-insert swipes** on, each match goes into the text immediately. Keep swiping without tapping Space. If you visit the emoji picker or gear and return to the same text without inserting anything, the next typed word still gets a space. Tap an alternative above the keys to change the latest word. When the **‹** button appears after two consecutive swipes, tap it to see alternatives for the earlier word. Choosing one keeps the newer word. Tap the **›** beside the earlier word to return without making a change. Moving the cursor or editing the text clears old choices. If the first search finds nothing, the keyboard tries a wider search and offers its closest matches. Loose swipes may need a correction. If the app takes too long to confirm the previous word, the choices stay available for a tap once the cursor is verified. If a stroke is too short or ends outside the letters, repeat it over the letter rows. To choose every word yourself, open the gear and turn off **Auto-insert swipes** under **Swipe to Type**. **Delete swipe by word** removes a newly inserted swipe with one press of Backspace. It starts on and respects a previously saved choice. When a regular text field disables spelling correction, swipe entry still works. Common words work offline without a sign-in or Full Access. Your Personal Flow Dictionary can supply extra words when shared storage is available.
-   - **Correct previous swipe** uses the next swipe to resolve a close call. For example, if “good” and “god” were close, swiping “morning” can change “god morning” to “good morning”. The earlier word must be an untouched automatic swipe at the same cursor. Picking an alternative yourself protects it. Turn this off independently under the gear.
-   - **Correction level** under **Typing** starts at Balanced. Conservative leaves more choices in the suggestion bar. Aggressive accepts more likely repairs. The keyboard recognizes “Whatelse” and can fix a typo and missing space together, as in “thankyuo” → “thank you”. Explicit dictionary spellings and Quick Text take priority.
-   - **Backspace** immediately after an automatic correction restores the original word without its last space or punctuation. Use the Undo arrow to keep the separator. Both work within the same Undo window. Choosing a suggestion yourself, swiping, inserting a shortcut or pasting text keeps ordinary Backspace behavior.
-   - **Phrase suggestions** can offer several words at a time. After “have a ”, tap “great day” to finish the phrase. With **Learn frequent words and phrases** enabled in **Privacy & Learning**, the keyboard also saves recurring words and short phrases on this iPhone. It starts off. Use **Review learned words** to forget an entry or clear the list. Private typing pauses learning and hides personal suggestions.
-   - **Smart punctuation** handles common misplaced spaces and sentence starts. **Continue lists on Return** carries a bullet, number or checklist marker to the next line. Press Return again on that empty item to finish the list. Send, Search and other action keys retain their normal behavior.
-   - **Correction Undo** shows a curved arrow for six seconds or until the next edit. Tap it to restore the exact original text, including capitalization and spaces. If the earlier swipe changed, Undo keeps the new word.
-   - **Automatic typo correction** checks tapped words when you press Space or punctuation. It can fix a missing letter, an extra letter or a swap. Balanced and Aggressive can also fix two slips in a common word, such as “ssyill” → “still”. It also restores common missing spaces, so “thankyou” becomes “thank you” and “onmyway” becomes “on my way”. Quick Text shortcuts take priority. Return and the start of a swipe finish the last tapped word the same way. When a word is about to change, your own spelling appears first in the bar. Tap it to keep what you typed. Names and unfamiliar words are left alone, and uncertain corrections stay in the bar for you to choose. Turn off automatic correction under the gear to keep suggestions and make changes yourself. The keyboard respects each field’s spelling settings.
-   - **Typing → Correct words in context** uses up to three consecutive words you tap. For example, “Your going to” becomes “You’re going to” when you press Space. “Your welcome gift” stays intact. Press Undo to restore the entire change, including punctuation. This works alongside automatic typo correction.
-   - **Undo a correction once** and the keyboard leaves that word alone until it closes. Deleting the correction and typing your word again does the same. With **Privacy & Learning → Learn from Undo** on, undoing the same correction twice stops it for good on that phone. The suggestion stays available, and choosing it brings the automatic correction back.
-   - **Privacy & Learning → Personalize taps** adjusts the edges of letter keys after repeated, consistent taps in words you keep. The keys stay in place. Portrait and landscape use separate averages. **Reset typing adjustments** clears the tap and Undo preferences on that phone. Your dictionary, shortcuts and swipe calibration stay intact.
-   - **Adaptive swipe calibration** adjusts recognition without moving the keys. It tracks horizontal and vertical offsets separately in portrait and landscape. Explicit corrections carry four times the weight of an accepted match. **Learn from accepted swipes** lets confident matches count after they leave the correction window. **Reset calibration** clears both orientations without touching saved words.
-   - **Private typing** pauses calibration, saved vocabulary, learned pairs and recent emoji. The shield replaces the gear until you turn it off. On the open iPhone Duo it appears beside •••. Dictation still uses the configured provider.
-   - **Library → Words** in the companion app lets you find a word, save a preferred spelling or add a correction for something the recognizer often mishears. A correction is optional. Open a word to see its details or remove it. Each person has one word library across their own devices where encrypted sync is set up. Family dictation pairing does not connect the two libraries.
-   - To save a word from the keyboard, type it in an ordinary field, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word. With Full Access, explicit changes go to the same library as the companion app. Without it, the keyboard keeps up to 128 local entries. The next nonprivate session with Full Access imports these entries. Manage correction rules in the app.
-   - After a single letter, the keyboard offers common or context-specific words. For example, `a` on its own can suggest **and** or **are**, while `I a` can suggest **am**. Longer personal names wait for four matching letters. See [word library behavior and limits](design/word-library.md).
-   - Choose **Left**, **Full width** or **Right** for one-handed typing. Arrow controls in the side margin restore full width or change hands. Very narrow screens keep the full width. **Keyboard haptics** starts off. **Phrase suggestions** starts on: type “as soon ” to be offered “as possible”. Starting a new line ends that suggestion.
-   - **Learn swipe corrections** starts off. Open the gear and use Privacy to enable it. Choosing an alternative for an inserted word can move that choice ahead of a close match next time. After two corrections, a preferred word can move up among the predictions that already fit the sentence. This also applies when you type the start of that word. The keyboard keeps up to 64 pairs of English dictionary words and capped counts in its own local storage. It does not sync these pairs or learn from sentences you type. Turning the switch off pauses saving and applying corrections. **Review corrections** lets you forget one pair or choose **Clear all corrections** and **Confirm clear**.
-   - Tap the **smiley** beside the spacebar. Browse the nine categories or tap **Search emoji** and type an English keyword like `heart`, `pray` or `thumbs up`. Only the emoji you select goes into your message. Tap **Cancel** to leave search or **ABC** to go back to letters.
-   - Use the hand at the top right to pick a default skin tone. In a category or search result, hold a supported emoji to choose a different tone for one insertion. For pairs, choose each person’s tone.
-   - The clock opens your last 32 distinct selections. Tap **Clear** to remove them. Recent emoji and your preferred skin tone stay on this device. Browsing and search work without Full Access.
-   - Hold the spacebar for a moment, then slide to move the cursor like a trackpad. A small wobble still types a space.
-   - In a sentence field, double-tap Space after a word for a period and a space. In fields that turn off capitalization, the keyboard leaves a lowercase `i` alone. Selecting text and typing a space or punctuation changes only the selection.
-   - Hold Backspace for accelerating word-by-word deletion.
-   - Tap the gear, then **Style**, to choose the style the keyboard normally uses. While you record, tap the style’s name to use another one once. Control **Predictive text** and **Emoji suggestions** separately. Scroll for **Auto-capitalization** and **Double-space period**. Word predictions consider up to three preceding words and use the system spelling checker. Try typing `Let me know ` for **if** or `Have a great we` for **weekend**. The keyboard does not save your sentences to train predictions.
-   - Type or swipe a word like `love`, `coffee` or `hello`, or a phrase like `thank you`. Tap a suggested emoji to replace the matching word or phrase. For example, tapping ❤️ after `I love` gives `I ❤️`. Use the full picker to insert emoji without replacing a word. If you keep typing, the keyboard separates the next word with a space. Suggestions are optional and run on the phone. The keyboard remembers selected emoji in the picker’s recent list.
-   - Say the layout as you dictate: “new paragraph”, “bullet point”, “number one”, “checkbox”, “sub bullet”, “end list” or “heading: Budget”. “Shopping list: apples, pears and milk” becomes a titled list. [See everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
-   - Dictation reads the text around your cursor to spell names and fix misheard words. Words you teach a correction for (wrong → right) under **Library → Words** are listened for specially.
-   - Tap **Undo** or **Use Raw** within 6 seconds after insertion to revert or swap to raw text.
-3. **Quick Notes (Companion App):** Tap **Quick Note** in Personal Flow. The line under it names the style and lets you pick another for this note, or always use it. You can change it until you tap **Done**. A recording bar appears above the tab bar and stays there while you look through the app. Tap **Done** to save or **×** to cancel. A cancelled note of 3 seconds or more stays in Records with **Retry**, and the iPhone keeps its recording for 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what happened and offers **Retry** or **Settings** when that helps. The microphone is released when you finish or cancel. A call or Siri ends the note and keeps what you said. The Control Center and Lock Screen control starts a Quick Note too. Open a dictation in **Records** to read it again, or use **Teach word** there to save a spelling.
+**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes, **Cancel** discards. The keyboard finishes by itself after just under four minutes.
+
+- If the cursor moved or the microphone was briefly muted, read the text under **Review dictation** and tap **Insert**.
+- Silence inserts nothing. If you hide the keyboard or a call comes in, your speech is in Records and nothing is inserted. If a dictation fails, the top bar says why and offers **Retry** when the audio was saved.
+- For 6 seconds after insertion, **Undo** takes the text back and **Use Raw** swaps in the words as you said them.
+- While you record, tap the style's name to use another one once.
+- The text around your cursor helps to spell names. Say the layout as you go: “new paragraph”, “bullet point”, “number one”. [Everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
+
+**Full Access** (iPhone Settings → Personal Flow) is needed for dictation, **Rewrite in a style**, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
+
+**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Edit message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The wide blank key is the spacebar.
+
+**iPhone Duo, open on its side:** tap **•••** at the upper left for **Full**, **Split** or **Keyboard settings**. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return. Where this page says gear, use **••• → Keyboard settings** in that position.
+
+#### Swipe
+
+Slide from the first letter through the rest of the word and lift. Keep going without tapping Space. Swiping is for English and works offline.
+
+- **Wrong word?** Tap another one above the keys. After two swipes in a row, **‹** shows choices for the earlier word and **›** goes back. Choosing one keeps the newer word. Moving the cursor or editing clears old choices.
+- **No word?** The stroke was too short or ended outside the letters. Repeat it over the letter rows.
+- **Auto-insert swipes:** off means you tap every word yourself.
+- **Correct previous swipe:** the next word settles a close call. If “good” and “god” were close, swiping “morning” makes “good morning”. A word you chose yourself is left alone. It needs **Auto-insert swipes** and **Predictive text**.
+- **Delete swipe by word:** one Backspace removes the word you just swiped.
+
+#### Suggestions and corrections
+
+All of these are under **Gear → Typing**.
+
+- **Predictive text** and **Phrase suggestions:** type `Thank ` to be offered **you**, or `as soon ` for **as possible**. A new line ends a phrase suggestion.
+- **Emoji suggestions:** type `I love` and tap ❤️ to get `I ❤️`. The next word gets its space by itself.
+- **Automatic typo correction** checks a word at Space, punctuation, Return or the start of a swipe. It fixes slips and missing spaces, such as “ssyill” → “still” and “onmyway” → “on my way”. Your own spelling appears first in the bar: tap it to keep it. Names and unknown words are left alone, and uncertain corrections wait in the bar. Your dictionary and snippets come first.
+- **Correction level** starts at **Balanced**. **Conservative** leaves more to you, **Aggressive** corrects more.
+- **Correct words in context** needs automatic correction. “Your going to” becomes “You’re going to”, and “Your welcome gift” stays.
+- **Correction Undo:** Backspace right after a correction brings your word back without the space. The curved arrow, shown for six seconds, brings back the space too. If a swipe was corrected, it keeps the newer word. With this switch off, neither is offered.
+- **Undo a correction once** and that word is left alone until the keyboard closes.
+- **Smart punctuation** fixes misplaced spaces and sentence starts. **Continue lists on Return** carries the bullet, number or checkbox on. Return on an empty item ends the list.
+- **Double-space period** and **Auto-capitalization** follow the field: where an app turns capitals off, a small `i` stays.
+- **Typed snippets:** type `;`, the trigger and a space.
+
+#### What the keyboard learns
+
+All of this is under **Gear → Privacy**, stays on the phone and can be cleared there. The keyboard saves no sentences.
+
+| Switch | What it does |
+| --- | --- |
+| **Private typing** | Pauses learning, saved words, snippets, **Rewrite in a style** and recent emoji. A shield replaces the gear, or stands beside **•••** on the open Duo. Dictation still uses your provider |
+| **Learn frequent words and phrases** | Starts off. Suggests words and short phrases you typed at least three times. **Review learned words** forgets one or all |
+| **Personalize taps** | Moves the edges of the letter keys to suit your taps. The keys stay where they are |
+| **Learn from Undo** | After you undo the same correction twice, it stops for good. Choosing the suggestion brings it back |
+| **Adaptive swipe calibration** | Adjusts to where your swipes really go. A correction by hand counts four times. **Learn from accepted swipes** also counts words you left as they were |
+| **Learn swipe corrections** | Starts off. A word you chose instead of another moves ahead next time, and after two such choices also in suggestions. Up to 64 pairs. **Review corrections** forgets one or all |
+
+**Reset typing adjustments** clears tap and Undo learning. **Reset calibration** clears swipe calibration. Upright, sideways and Split have their own values, and a reset clears all of them. Your words and snippets stay.
+
+#### Your own words
+
+Add a word under **Library → Words** in the app: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
+
+With Full Access it goes into your one library, which follows you to your other devices. Without it, the keyboard keeps up to 128 words itself and hands them over the next time it has Full Access. Rules for misheard words are managed in the app. [When a saved word is suggested](design/word-library.md).
+
+#### Emoji, space and delete
+
+- **Smiley beside the spacebar:** browse, or **Search emoji** in English, such as `heart` or `thumbs up`. **Cancel** leaves the search and **ABC** goes back to letters. This adds an emoji without replacing a word.
+- **Skin tone:** the hand at the top right sets the usual one. Hold an emoji to choose another once. For pairs, choose each person's tone.
+- **Recent emoji:** the clock shows the last 32. **Clear** removes them.
+- **Move the cursor:** hold the spacebar a moment, then slide.
+- **Full stop:** double-tap Space after a word.
+- **Backspace:** hold it to delete letters, then whole words after about a second and a half.
+- **One hand:** **Gear → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard haptics** is there too and starts off.
 
 ## Cross-Device Sync & Privacy
 
-- Dictionary words, Snippets, styles, app choices, notes, and your latest 200 dictations sync through your private GitHub gist, encrypted with AES-256-GCM before leaving your device.
-- Every live Deepgram stream opts out of Deepgram's Model Improvement Program (`mip_opt_out=true`), so Deepgram does not keep the audio or transcript for training. Text sent to OpenAI for polishing is marked `store: false`. Groq's own data retention is set in the Groq console, not by the app.
-- If Personal Flow quits or the keyboard is stopped in the middle of a dictation, the saved audio is not lost. The next time the app opens, it repairs the recording and lists it in Records as an interrupted dictation, ready for **Retry**. Quitting or putting the Mac to sleep during a dictation keeps it the same way. Recordings too short or too damaged to use are kept for a week before cleanup.
-- Audio stays out of the sync vault. Dictation sends audio to the configured transcription service. When processing fails and a recording is available, choose **Retry** in Records. On Mac, the dictation menu offers an immediate retry only for recoverable failures. If the provider rejects your credentials, check the provider settings first.
-- If sync reports that the vault is missing or incomplete, check pairing and the network connection. The app stops before uploading changes to that vault.
+- **What syncs:** words, snippets, styles, app choices, notes and your latest 200 dictations. They are encrypted on the device with AES-256-GCM and kept in an unlisted gist in your own GitHub account. Recordings and meetings are never synced.
+- **What is sent:** dictation sends audio to your speech service, and text to your writing service when it needs cleanup or a rewrite. Deepgram is told not to use it for training (`mip_opt_out=true`), and OpenAI is told not to store cleanup text (`store: false`). What Groq keeps is set in the Groq console.
+- **If the app or keyboard is stopped while you speak,** the recording is saved. It is listed in Records with **Retry** when you next open the app. On iPhone that takes until 15 minutes after the recording stopped. When the Mac goes to sleep, the dictation ends normally and is transcribed. Recordings too short or damaged to use are kept for a week.
+- **If a retry fails** because a service rejects your key, check it under **Settings → Providers**. The Mac's alert offers **Retry** only when trying again can help.
+- **If sync says the library is missing or incomplete,** check the setup and the network. The app stops before it uploads anything.

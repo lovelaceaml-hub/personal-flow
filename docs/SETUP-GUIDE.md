@@ -2,32 +2,31 @@
 
 ## 1. Mac Setup
 
-1. Launch `/Applications/Personal Flow.app` .
-2. Grant **Microphone** and **Accessibility** permissions when macOS prompts.
-3. Open the Personal Flow window from the menu bar:
-   - If `Fn` / Globe opens the Emoji picker, Home lists it under **Needs attention**. Click **Fix**.
-   - Use **Pause Hotkeys** in the menu bar anytime you want Wispr Flow to handle hotkeys without conflict. While paused, Home offers **Resume**.
-   - Provider and sync keys are stored in macOS Keychain (`com.anthony.personalflow.cloud`). Change them under **Settings > Providers** and **Settings > Devices**.
+1. Open `/Applications/Personal Flow.app`.
+2. Allow **Microphone** and **Accessibility** when macOS asks.
+3. Open the window from the menu bar. Home lists what is still missing under **Needs attention**. If `Fn` / Globe opens the emoji picker, click **Fix** there.
+4. Add your keys under **Settings → Providers**. The iPhone setup code needs an OpenAI key.
+5. For sync, open **Settings → Devices**, paste a GitHub token with the gist permission, and choose **Create Private Gist**, then **Save and Sync Now**.
+
+All keys are kept in the macOS Keychain (`com.anthony.personalflow.cloud`). If Wispr Flow should use the keys for a while, choose **Pause Hotkeys** in the menu bar. Home then offers **Resume**.
 
 ### If dictation copies instead of pasting
 
-When macOS Secure Input is active, Personal Flow displays a clipboard-only warning while recording. The result stays on the clipboard. Move to an ordinary text field and press **⌘V** once. The app checks again for the next dictation and never pastes the previous one on its own.
+macOS has Secure Input switched on, usually because a password field is open. Personal Flow says so while you record and leaves the text on the clipboard. Click into an ordinary text field and press **⌘V** once. The app checks again for the next dictation and never pastes the previous one by itself.
 
-If it keeps happening, close any password prompts, click into a blank TextEdit document and try a new dictation. If that works, return to the original app and focus its regular text field. An app that keeps Secure Input active can be relaunched after saving your work. Leave password protections enabled.
+If it keeps happening, close any password prompts and try a blank TextEdit document. If that works, save your work and reopen the app that failed. Leave password protections on.
 
 ## 2. iPhone Setup (Free Apple ID Personal Team)
 
-1. Unlock your iPhone and connect it on the same Wi-Fi network or via USB.
-2. Click **Renew Now** under **Settings > Devices** on the Mac (or run `bash scripts/resign-iphone.sh --force`).
-3. On iPhone:
-   - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
-   - Open **Personal Flow**, tap **Set Up from Mac** in **Settings**, and scan the code from **Show Setup Code** in Mac Settings.
-   - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
-4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap the microphone at the upper right and wait for **Listening**. Choose a writing style under **Gear > Style**. Open the companion app when you want to record a Quick Note.
+1. Unlock the iPhone and connect it by USB or on the same Wi-Fi as the Mac.
+2. On the Mac, choose **Settings → Devices → Renew Now**, or run `bash scripts/resign-iphone.sh --force`.
+3. On the iPhone:
+   - If asked, trust your developer certificate under **Settings → General → VPN & Device Management**.
+   - In Personal Flow choose **Settings → Set up from Mac** and scan the code from **Settings → Devices → Show Setup Code** on the Mac.
+   - Under **Settings → General → Keyboard → Keyboards → Add New Keyboard…** choose **Personal Flow**. Tap it and turn on **Allow Full Access**.
+4. In any text field, switch to **Personal Flow** with the globe, tap the waveform at the upper right and wait for **Listening**.
 
-### Emoji
-
-Type `I love` and tap ❤️ in the suggestion bar to get `I ❤️`. Choose a heart in the full picker when you want to keep the word. Toggle **Emoji suggestions** under the gear. For the full picker, tap the smiley beside **space**. Browse the categories or search by English keyword. Tap the hand to choose a skin tone, the clock for recent emoji or **ABC** to return to typing. The emoji picker works offline. Dictation still requires Full Access.
+How to use it: [the manual](USER-MANUAL.md#iphone-controls).
 
 ## 3. Automated 7-Day Renewal
 
