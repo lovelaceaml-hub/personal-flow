@@ -20,7 +20,7 @@ f,label,here=sys.argv[1:]
 file=Path(f)
 if file.exists() and plistlib.loads(file.read_bytes()).get("Label")!=label:sys.exit("An unrelated service occupies the renewal location.")
 file.write_bytes(plistlib.dumps(dict(Label=label,ProgramArguments=['/bin/bash',here+'/family/iphone/renew.sh','--auto'],
-  StartCalendarInterval=[dict(Hour=i,Minute=25) for i in (10,20)],ProcessType="Background",Nice=19)))
+  StartCalendarInterval=[dict(Hour=8,Minute=5),dict(Hour=23,Minute=35)],ProcessType="Background",Nice=19)))
 PY
 launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
 launchctl bootstrap "gui/$(id -u)" "$file"

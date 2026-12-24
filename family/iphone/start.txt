@@ -81,7 +81,7 @@ ONE-TIME INSTALLATION ON THE SIGNING MAC
 FREE SIGNING
 
 Free provisioning lasts seven days. The optional renewal helper checks at
-10:25 a.m. and 8:25 p.m. in her Mac login and tries to renew with fewer than
+8:05 a.m. and 11:35 p.m. in her Mac login and tries to renew with fewer than
 126 hours left. Her signing Mac must be awake, logged in and able to reach her
 unlocked phone. Apple can ask her to sign in again. An unchanged expiration
 date does not count as a renewal. If it expires, reconnect and run the same
