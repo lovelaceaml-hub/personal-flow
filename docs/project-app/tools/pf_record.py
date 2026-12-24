@@ -242,23 +242,21 @@ def handoff_installed(text: str | None) -> list[dict]:
 SCORE = {"O-1": ["M-1"], "O-2": [], "O-3": ["M-2", "M-3", "M-4"], "O-4": [], "O-5": []}  # objective -> measurements
 
 
-def mac_commit(repo: Path, ref: str, version: str) -> str | None:
-    """The commit on main that first carried this Mac version, such as "2.8 build 21". The app does not hold its own
-    commit, and it is installed from the merge that raises the number. None when no commit on main carries it."""
-    m = re.fullmatch(r"(\S+) build (\S+)", version)
-    if not m:
-        return None
-    found = None
-    script = "scripts/build-macapp.sh"
-    for commit in git(repo, "log", "--first-parent", "--format=%H", ref, "--", script).split():
-        text = show(repo, commit, script) or ""
-        same = all(re.search(rf"<key>{key}</key><string>{re.escape(value)}</string>", text)
-                   for key, value in (("CFBundleShortVersionString", m[1]), ("CFBundleVersion", m[2])))
-        if same:
-            found = commit
-        elif found:
-            break
-    return found
+def mac_commit(repo: Path, ref: str, version: str, row: dict | None, previous: dict | None) -> str | None:
+    """The commit the installed Mac app was built from. The app does not hold it, and two commits can carry one version
+    number, so the number never decides it. The Installed table in docs/HANDOFF.md says "Installed from `1a2b3c4`". That
+    counts only while the table names the version that is installed and the commit is on main with that version. Otherwise
+    the last known commit stays while the version stays, and after that it is not known."""
+    said = re.search(r"\bInstalled from ([0-9a-f]{7,40})\b", row["note"]) if row and row["version"] == version else None
+    if said:
+        done = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", said[1] + "^{commit}"], capture_output=True, text=True)
+        commit, number = done.stdout.strip(), re.fullmatch(r"(\S+) build (\S+)", version)
+        script = show(repo, commit, "scripts/build-macapp.sh") or "" if commit and number and merged(repo, commit, ref) else ""
+        if script and all(f"<key>{key}</key><string>{value}</string>" in script
+                          for key, value in (("CFBundleShortVersionString", number[1]), ("CFBundleVersion", number[2]))):
+            return commit
+    was = next((d["version"] for d in (previous or {}).get("installed", []) if d["device"] == "Mac"), None)
+    return ((previous or {}).get("liveCommits") or {}).get("mac") if version and was == version else None
 
 
 def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | None, mac_app: Path | None,
@@ -268,6 +266,7 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
 
     # what is installed: the handoff page, corrected by anything read later from the Mac itself
     installed = handoff_installed(show(repo, ref, "docs/HANDOFF.md"))
+    table = next((dict(row) for row in installed if row["device"] == "Mac"), None)  # as the page says it, before it is corrected
     old = {d["device"]: d for d in (previous or {}).get("installed", [])}
     for row in installed:
         was = old.get(row["device"])
@@ -297,7 +296,7 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
     out["installed"] = installed
     # the two apps are installed on different days, so each has its own commit
     mac = next((row["version"] for row in installed if row["device"] == "Mac"), "")
-    out["liveCommits"] = {"iphone": out.get("liveCommit"), "mac": mac_commit(repo, ref, mac)}
+    out["liveCommits"] = {"iphone": out.get("liveCommit"), "mac": mac_commit(repo, ref, mac, table, previous)}
 
     # dates that can be missed. The signing date comes from the Mac; a cloud run keeps the last one read and says when.
     sign = None
@@ -573,19 +572,19 @@ def judge_pictures(repo: Path, previews: dict, product: dict) -> dict:
     shows. It is live only while that source is the same in the installed commit. Without both it is never live.
     One made from code that is already part of the installed version, and changed since, is "past": it is no test build.
     One of a screen that was replaced says so in `gone`, by hand, and is "old" whatever its code says.
-    A commit that this copy of the repository does not have proves nothing: the picture keeps the word it had, but not "live"."""
+    A commit that is not known, or that this copy of the repository does not have, proves nothing: the picture keeps the word it had, but not "live"."""
     commits = product.get("liveCommits") or {}
     versions = {"mac": "Mac", "iphone": "Owner iPhone", "keyboard": "Owner iPhone", "widgets": "Owner iPhone"}
     installed = {d["device"]: d["version"] for d in product.get("installed", [])}
     known = lambda commit: subprocess.run(["git", "-C", str(repo), "cat-file", "-e", commit + "^{commit}"], capture_output=True).returncode == 0
-    here = {app: not live or known(live) for app, live in commits.items()}
+    here = {app: bool(live) and known(live) for app, live in commits.items()}
     items = []
     for item in previews.get("items", []):
         item = dict(item)
         live = commits.get("mac" if item.get("app") == "mac" else "iphone")
         if item.get("gone"):
             item.update(state="old", build=item["gone"])
-        elif item.get("commit") and item.get("files") and here.get("mac" if item.get("app") == "mac" else "iphone", True) and known(item["commit"]):
+        elif item.get("commit") and item.get("files") and here.get("mac" if item.get("app") == "mac" else "iphone") and known(item["commit"]):
             alike = bool(live) and subprocess.run(["git", "-C", str(repo), "diff", "--quiet", item["commit"], live, "--", *item["files"]],
                                                   capture_output=True).returncode == 0
             earlier = bool(live) and subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", item["commit"], live],
