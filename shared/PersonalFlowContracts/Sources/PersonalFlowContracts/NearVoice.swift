@@ -10,9 +10,10 @@ struct HeardWord: Equatable, Sendable {
 /// Leaves out words that came from farther away than the person who dictates: a video, or somebody
 /// across the room. It never changes the sound. It only decides which of the heard words to use.
 ///
-/// Voices are told apart by loudness, and only when the words fall into two groups at least 12 dB apart.
-/// The person's own words matter more than a stray one, so every doubt keeps all of them:
-/// - a video that is nearly as loud as the person,
+/// Voices are told apart by loudness, and only while something keeps sounding when nobody is heard, as a
+/// video does. In a quiet room every word stays, so the person can speak softly and somebody close by can
+/// join in. The person's own words matter more than a stray one, so every doubt keeps all of them:
+/// - less than 12 dB between the loud and the soft words,
 /// - a whisper, and loud words that are only knocks: neither has a pitch,
 /// - a soft voice close by, which stops sharply where a distant one rings on in the room,
 /// - fewer than four soft words, and one to three soft words beside the person's own.
@@ -129,6 +130,23 @@ struct NearVoice: Sendable {
         return 0
     }
 
+    /// Whether something plays on in the background: there is hardly any rest between the words. `soft` is the
+    /// level of the soft words, and `seconds` how long they last.
+    private func goesOn(_ words: [HeardWord], soft: Double, seconds: Double) -> Bool {
+        let middle = pow(10, (noise + soft) / 20)
+        var quiet = 0.0, loud = 0.0
+        for (word, following) in zip(words, words.dropFirst()) {
+            // A word still rings for a moment, and the next one can start a little early.
+            let from = Int(word.end * 100) + 25, to = min(Int(following.start * 100) - 5, power.count - 2)
+            guard from < to else { continue }
+            for piece in from..<to {
+                let sound = power[piece - 2...piece + 2].reduce(0, +) / 5
+                if Double(sound) < middle { quiet += 0.01 } else { loud += 0.01 }
+            }
+        }
+        return quiet < 0.2 * (seconds + quiet + loud) && (loud >= 0.15 || seconds >= 6)
+    }
+
     // MARK: Words
 
     /// Which words to use, one answer for each. All of them unless a distant voice is clear.
@@ -157,6 +175,7 @@ struct NearVoice: Sendable {
         let share = 0.62 + 0.03 * min(6, max(0, gap - 14))
         let sharp = min(10, share * (groups.soft - noise))
         guard gap >= 12, near.reduce(0, { $0 + seconds[$1] }) >= 1, mean(\.pitch, near) >= 0.5,
+              goesOn(words, soft: groups.soft, seconds: far.reduce(0) { $0 + seconds[$1] }),
               let steepness = steepness(far.map { words[$0] }), steepness < sharp else { return all }
 
         var keeps = isFar.map { !$0 }
@@ -170,14 +189,14 @@ struct NearVoice: Sendable {
             let follows = first > 0 && !isFar[first - 1] && words[first].start - words[first - 1].end <= 0.5
             let leads = next < words.count && !isFar[next] && words[next].start - words[next - 1].end <= 0.5
             let belongs = stretch.count <= (follows && leads ? 3 : follows || leads ? 2 : 0)
-            let isSharp = self.steepness(words[stretch]).map { $0 > 1.2 * sharp } ?? false
+            let isSharp = self.steepness(words[stretch]).map { $0 > sharp } ?? false
             if belongs || isSharp {
                 for index in stretch { keeps[index] = true }
             }
             // A video can run straight into a soft or whispered sentence of the person, so look at every four words.
             for start in first...max(first, next - 4) {
                 let four = start..<min(start + 4, next)
-                if mean(\.level, four) > groups.soft + 0.15 * gap || mean(\.pitch, four) < 0.5 {
+                if mean(\.level, four) > groups.soft + 0.12 * gap || mean(\.pitch, four) < 0.5 {
                     for index in four { keeps[index] = true }
                 }
             }

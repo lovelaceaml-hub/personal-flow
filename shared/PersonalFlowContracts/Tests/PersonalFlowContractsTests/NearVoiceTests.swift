@@ -13,15 +13,22 @@ fileprivate struct Scene {
     private var random = SeededRandom(state: 7)
     private let noise: Double
 
-    init(noise: Double = -70) {
+    init(noise: Double = -70, playing: Double? = nil) {
         self.noise = noise
+        self.playing = playing
         pause(0.5)
     }
 
     /// Complete silence from the device, before the microphone delivers.
     var silentStart = 0.0
 
-    mutating func pause(_ seconds: Double) { samples += [Double](repeating: 0, count: Int(seconds * 16_000)) }
+    /// In dB: something plays on in the pauses, but no word of it was heard.
+    var playing: Double?
+
+    mutating func pause(_ seconds: Double) {
+        let size = playing.map { pow(10, $0 / 20) } ?? 0
+        samples += (0..<Int(seconds * 16_000)).map { size * sin(2 * .pi * 260 * Double($0) / 16_000) * 1.4 }
+    }
 
     /// `level` in dB. Words are 300 ms long with 100 ms between them. `knock` is the level of a short knock in each.
     mutating func say(_ text: String, _ level: Double, _ voice: Voice = .close, knock: Double? = nil) {
@@ -75,7 +82,7 @@ fileprivate struct SeededRandom {
 struct NearVoiceTests {
     @Test("a video in the pauses goes, the person's words stay")
     func videoInPauses() {
-        var scene = Scene()
+        var scene = Scene(playing: -54)
         scene.say("please water the plants", -35)
         scene.pause(0.6)
         scene.say("welcome back to the show", -52, .distant)
@@ -88,7 +95,7 @@ struct NearVoiceTests {
 
     @Test("the first word of a sentence stays when the service places it too early, over the video")
     func earlyWord() {
-        var scene = Scene()
+        var scene = Scene(playing: -54)
         scene.say("please water the plants before you leave", -35)
         scene.pause(1)
         scene.say("welcome back to the show today we visit an island", -52, .distant)
@@ -100,15 +107,25 @@ struct NearVoiceTests {
 
     @Test("a video that plays before the person speaks goes too")
     func videoFirst() {
-        var scene = Scene()
-        scene.say("welcome back to the show today we visit an island", -52, .distant)
+        var scene = Scene(playing: -54)
+        scene.say("welcome back to the show", -52, .distant)
+        scene.pause(0.5)
+        scene.say("today we visit an island", -52, .distant)
         scene.say("please water the plants", -35)
         #expect(scene.kept() == "please water the plants")
+        // Without any pause it takes six seconds to know that it is not just one soft sentence.
+        for (video, goes) in [("welcome back to the show today we visit an island", false),
+                              ("welcome back to the show today we visit an island far out in the sea and look for birds that nest there", true)] {
+            var other = Scene()
+            other.say(video, -52, .distant)
+            other.say("please water the plants", -35)
+            #expect(other.kept() == (goes ? "" : video + " ") + "please water the plants")
+        }
     }
 
     @Test("a video 20 dB softer goes, also when it is only a little louder than the room")
     func videoNearNoise() {
-        var scene = Scene(noise: -62)
+        var scene = Scene(noise: -62, playing: -55)
         scene.say("please water the plants", -35)
         scene.pause(0.6)
         scene.say("welcome back to the show", -55, .distant)
@@ -128,13 +145,13 @@ struct NearVoiceTests {
     ])
     fileprivate func doubtsKeep(_ name: String, level: Double, voice: Scene.Voice, noise: Double) {
         for silence in [0, 0.4] {
-            var scene = Scene(noise: noise)
+            var scene = Scene(noise: noise, playing: level - 2)
             scene.silentStart = silence
             scene.say("please water the plants", -35)
             scene.pause(0.6)
             scene.say("use the small green can", level, voice)
             #expect(scene.kept() == "please water the plants use the small green can", "\(name)")
-            var other = Scene(noise: noise)
+            var other = Scene(noise: noise, playing: level - 2)
             other.silentStart = silence
             other.say("use the small green can", level, voice)
             other.pause(0.6)
@@ -145,7 +162,7 @@ struct NearVoiceTests {
 
     @Test("one to three soft words beside the person's own words stay, also with a video in the pauses")
     func softWords() {
-        var scene = Scene()
+        var scene = Scene(playing: -54)
         scene.say("ask about", -35)
         scene.say("the", -52, .distant)
         scene.say("price too", -35)
@@ -163,7 +180,7 @@ struct NearVoiceTests {
         ("a soft voice close by", "use the small green can", -54, .close)
     ])
     fileprivate func ownSoftWords(_ name: String, text: String, level: Double, voice: Scene.Voice) {
-        var scene = Scene(noise: -76)
+        var scene = Scene(noise: -76, playing: -58)
         scene.say("please water the plants", -35)
         scene.pause(0.8)
         scene.say(text, level, voice)
@@ -177,7 +194,7 @@ struct NearVoiceTests {
     ])
     fileprivate func videoAroundSoftSentence(_ name: String, level: Double, voice: Scene.Voice) {
         // The soft sentence rings on like the video, because the video plays on beneath it.
-        var scene = Scene(noise: -76)
+        var scene = Scene(noise: -76, playing: -58)
         scene.say("please water the plants before you leave", -35)
         scene.pause(0.7)
         scene.say("welcome back to the show today we visit", -56, .distant)
@@ -188,10 +205,28 @@ struct NearVoiceTests {
         #expect(kept.hasPrefix("please water the plants before you leave") && !kept.contains("welcome back") && !kept.contains("birds"), "\(name)")
     }
 
+    @Test("in a quiet room every word stays, also of somebody farther away who joins in")
+    func quietRoom() {
+        for playing in [nil, -54.0] {
+            var scene = Scene(playing: playing)
+            scene.say("please water the plants", -35)
+            scene.pause(1.2)
+            // A short noise is not a video that plays on.
+            scene.playing = -54
+            scene.pause(0.3)
+            scene.playing = playing
+            scene.say("and do not forget the small one in the hall", -52, .distant)
+            scene.pause(1.2)
+            scene.say("use the green can", -35)
+            #expect(scene.kept() == "please water the plants" + (playing == nil ? " and do not forget the small one in the hall" : "")
+                + " use the green can")
+        }
+    }
+
     @Test("a video in short pieces goes, a soft voice close by in short pieces stays")
     func shortPieces() {
         for voice in [Scene.Voice.distant, .close] {
-            var scene = Scene()
+            var scene = Scene(playing: -54)
             for (own, soft) in [("please water", "welcome back"), ("the plants", "today we"), ("at noon", "visit an")] {
                 scene.say(own, -35)
                 scene.pause(0.6)
@@ -205,24 +240,25 @@ struct NearVoiceTests {
 
     @Test("knocks during a few words do not make the other words distant")
     func knocks() {
-        var scene = Scene(noise: -65)
+        var scene = Scene(noise: -65, playing: -47)
         scene.say("please water all the", -45, knock: -24)
+        scene.pause(0.6)
         scene.say("plants and then go home", -45, .distant)
         #expect(scene.kept() == "please water all the plants and then go home")
     }
 
     @Test("too little to compare, no sound, or times outside the sound keep all words")
     func nothingToCompare() {
-        var scene = Scene()
+        var scene = Scene(playing: -54)
         scene.say("yes", -35)
         scene.say("welcome back to the show", -52, .distant)
         #expect(scene.kept() == "yes welcome back to the show", "One loud word may be a door")
-        var short = Scene()
+        var short = Scene(playing: -54)
         short.say("yes of course", -35)
         short.pause(0.6)
         short.say("welcome back to the show", -52, .distant)
         #expect(short.kept() == "yes of course welcome back to the show", "Less than a second says too little about the person")
-        var few = Scene()
+        var few = Scene(playing: -54)
         few.say("please water the plants", -35)
         few.pause(0.6)
         few.say("back to you", -52, .distant)
@@ -282,7 +318,7 @@ struct NearVoiceStreamTests {
     }
 
     private func run(on: Bool, answers: (Scene) throws -> [String]) async throws -> (TranscriptionResult, [String], sentAll: Bool) {
-        var scene = Scene()
+        var scene = Scene(playing: -54)
         scene.say("Pay $80 on Friday.", -35)
         scene.pause(0.6)
         scene.say("Welcome back to the show.", -52, .distant)

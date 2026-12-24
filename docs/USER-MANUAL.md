@@ -24,10 +24,11 @@ The Mac window and the iPhone app have the same five places.
 
 **Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
-**Distant voices:** while you dictate, the app leaves out words from a video or from someone across the room.
+**Distant voices:** while you dictate, the app leaves out words from a video or from people talking across the room.
 
 - It goes by loudness. A voice nearly as loud as yours still gets in, so hold the device close.
-- When in doubt it keeps the words, so some background words still get in. A whisper and a soft voice close by should stay. It can still be wrong, most likely when you suddenly speak much more softly or from farther away.
+- It only acts while the background plays on in your pauses. In a quiet room every word stays, also from someone who joins in.
+- When in doubt it keeps the words, so some background words still get in. It can still be wrong, most likely when you or someone beside you speaks much more softly while a video plays.
 - The recording keeps everything. **Play** in the record lets you hear it.
 - It works on the live words from Deepgram. **Retry**, meetings and changing selected text by voice use every voice.
 - To switch it off: **Settings → Leave out distant voices** on iPhone, **Settings → Dictation** on the Mac. Each device has its own switch.
