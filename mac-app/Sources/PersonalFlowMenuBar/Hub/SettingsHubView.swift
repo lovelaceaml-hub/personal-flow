@@ -44,9 +44,13 @@ private struct DictationSettings: View {
                     get: { model.bindings.dictate },
                     set: { var b = model.bindings; b.dictate = $0; model.saveBindings(b) }
                 )) {
-                    keyChoices([.fnGlobe, .rightCommand, .rightOption, .rightControl, .mouseButton(3)],
+                    keyChoices([.fnGlobe, .rightCommand, .rightOption, .rightControl, .mouseButton(2), .mouseButton(3)],
                                current: model.bindings.dictate, taken: model.bindings.commandAndPaste)
                 }
+                Toggle("Middle mouse button also starts dictation", isOn: Binding(
+                    get: { model.bindings.dictateMouseButton == 2 },
+                    set: { var b = model.bindings; b.dictateMouseButton = $0 ? 2 : nil; model.saveBindings(b) }
+                ))
                 Picker("Voice edit and paste last key", selection: Binding(
                     get: { model.bindings.commandAndPaste },
                     set: { var b = model.bindings; b.commandAndPaste = $0; model.saveBindings(b) }

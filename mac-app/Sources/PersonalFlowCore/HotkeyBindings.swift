@@ -25,6 +25,7 @@ public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {
         case .rightOption: return "Right Option (⌥)"
         case .rightControl: return "Right Control (⌃)"
         case .rightShift: return "Right Shift (⇧)"
+        case .mouseButton(2): return "Middle Mouse Button"
         case .mouseButton(let btn): return "Mouse Button \(btn)"
         }
     }
@@ -43,17 +44,35 @@ public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {
 
 public struct HotkeyBindings: Codable, Sendable, Equatable {
     public var dictate: TriggerBinding
+    public var dictateMouseButton: Int?
     public var commandAndPaste: TriggerBinding
     public var cancelKeyCode: UInt16
 
     public init(
         dictate: TriggerBinding = .fnGlobe,
+        dictateMouseButton: Int? = nil,
         commandAndPaste: TriggerBinding = .rightOption,
         cancelKeyCode: UInt16 = KeyCodes.escape
     ) {
         self.dictate = dictate
+        self.dictateMouseButton = dictateMouseButton
         self.commandAndPaste = commandAndPaste
         self.cancelKeyCode = cancelKeyCode
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case dictate
+        case dictateMouseButton
+        case commandAndPaste
+        case cancelKeyCode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        dictate = try c.decode(TriggerBinding.self, forKey: .dictate)
+        dictateMouseButton = try c.decodeIfPresent(Int.self, forKey: .dictateMouseButton)
+        commandAndPaste = try c.decode(TriggerBinding.self, forKey: .commandAndPaste)
+        cancelKeyCode = try c.decode(UInt16.self, forKey: .cancelKeyCode)
     }
 
     public static let `default` = HotkeyBindings()

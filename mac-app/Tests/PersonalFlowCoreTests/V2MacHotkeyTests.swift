@@ -6,9 +6,23 @@ final class V2MacHotkeyTests: XCTestCase {
     func testDefaultBindingsAreFnAndRightOption() {
         let b = HotkeyBindings.default
         XCTAssertEqual(b.dictate, .fnGlobe)
+        XCTAssertNil(b.dictateMouseButton)
         XCTAssertEqual(b.commandAndPaste, .rightOption)
         XCTAssertTrue(b.dictate.matchesKeyCode(KeyCodes.fnGlobe))
         XCTAssertTrue(b.dictate.matchesKeyCode(KeyCodes.fnGlobeAppleSilicon))
+    }
+
+    func testBindingsDecodeLegacyJsonAndRoundTripMouseButton() throws {
+        let legacy = Data(#"{"cancelKeyCode":53,"dictate":{"fnGlobe":{}},"commandAndPaste":{"rightOption":{}}}"#.utf8)
+        let decodedLegacy = try JSONDecoder().decode(HotkeyBindings.self, from: legacy)
+        XCTAssertEqual(decodedLegacy.dictate, .fnGlobe)
+        XCTAssertNil(decodedLegacy.dictateMouseButton)
+
+        let withMouse = HotkeyBindings(dictate: .fnGlobe, dictateMouseButton: 2)
+        let encoded = try JSONEncoder().encode(withMouse)
+        let decoded = try JSONDecoder().decode(HotkeyBindings.self, from: encoded)
+        XCTAssertEqual(decoded, withMouse)
+        XCTAssertEqual(TriggerBinding.mouseButton(2).displayName, "Middle Mouse Button")
     }
 
     func testAPasteCanBeTakenBackOnceWithinFourSeconds() {

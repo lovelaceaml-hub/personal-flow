@@ -41,7 +41,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 | Paste the last dictation again | Double-tap **Right Option**. This also works after you reopen the app |
 | Go back to the words as you said them (Backtrack) | Double-tap **Right Option** within four seconds after the paste. What you said replaces the pasted text |
 
-Choose other keys under **Settings → Dictation → Keys**.
+Choose other keys under **Settings → Dictation → Keys**. **Middle mouse button also starts dictation** in the same place lets you hold the wheel instead. The click still reaches the app under the pointer, so over a link or a tab it also does what a middle click does there.
 
 - **After `Esc`:** a dictation of 3 seconds or more, or one that was already being transcribed, stays in Records with **Retry** for 14 days. Shorter ones are deleted.
 - **Backtrack** works after dictating and after pasting the last dictation. If the text already is what you said, or you are in another app or field, the double-tap pastes the last dictation again. If the app cannot confirm its last paste, it copies your original words: press **⌘V**.

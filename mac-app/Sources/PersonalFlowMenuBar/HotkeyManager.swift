@@ -24,6 +24,7 @@ final class HotkeyManager {
     private var runLoopSource: CFRunLoopSource?
     private var lastTypingTime: TimeInterval?
     private var dictateKeyDown = false
+    private var dictateMouseDown = false
     private var commandKeyDown = false
     private var pasteLastDetector: DoubleTapDetector
     var isPaused = false {
@@ -63,6 +64,10 @@ final class HotkeyManager {
         let now = ProcessInfo.processInfo.systemUptime
         if dictateKeyDown {
             dictateKeyDown = false
+            onAction?(.dictateUp, now)
+        }
+        if dictateMouseDown {
+            dictateMouseDown = false
             onAction?(.dictateUp, now)
         }
         if commandKeyDown {
@@ -192,9 +197,13 @@ final class HotkeyManager {
         if type == .otherMouseDown || type == .otherMouseUp {
             let btn = Int(event.getIntegerValueField(.mouseEventButtonNumber))
             let down = (type == .otherMouseDown)
-            if case .mouseButton(let targetBtn) = bindings.dictate, btn == targetBtn {
-                guard down != dictateKeyDown else { return }
-                dictateKeyDown = down
+            let matchesPrimaryMouse: Bool = {
+                if case .mouseButton(let targetBtn) = bindings.dictate { return btn == targetBtn }
+                return false
+            }()
+            if matchesPrimaryMouse || bindings.dictateMouseButton == btn {
+                guard down != dictateMouseDown else { return }
+                dictateMouseDown = down
                 onAction?(down ? .dictateDown : .dictateUp, now)
             } else if case .mouseButton(let targetBtn) = bindings.commandAndPaste, btn == targetBtn {
                 handleCommandBinding(down: down, at: now)
@@ -219,14 +228,14 @@ final class HotkeyManager {
             let boundaryCodes: Set<UInt16> = [49, 43, 47, 41, 44, 18]
             let boundary = boundaryCodes.contains(keyCode) && (keyCode != 18 || event.flags.contains(.maskShift))
             let recentTyping = lastTypingTime.map { now - $0 < 2 } ?? false
-            let ordinary = modifiers.isEmpty && !dictateKeyDown && !commandKeyDown
+            let ordinary = modifiers.isEmpty && !dictateKeyDown && !dictateMouseDown && !commandKeyDown
             onTypingBoundary?(ordinary && boundary && recentTyping)
             // Retain timing only, and discard it for shortcuts, navigation and boundaries.
             let letterOrDigit = (keyCode <= 35 && ![10, 24, 27, 30, 33].contains(keyCode))
                 || [37, 38, 40, 45, 46].contains(keyCode)
             lastTypingTime = ordinary && !boundary && letterOrDigit ? now : nil
             pasteLastDetector.interrupt()
-            if dictateKeyDown { onAction?(.dictateChord, now) }
+            if dictateKeyDown || dictateMouseDown { onAction?(.dictateChord, now) }
             if commandKeyDown { onAction?(.commandChord, now) }
 
         case .flagsChanged where bindings.dictate.matchesKeyCode(keyCode) || (bindings.dictate == .fnGlobe && keyCode == 0):
