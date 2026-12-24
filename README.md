@@ -7,6 +7,9 @@ Personal Flow is a private Swift dictation and text rewriting app for Anthony's 
 - [Release checks](docs/CHECKLISTS.md)
 - [Installed versions and provider status](docs/HANDOFF.md)
 - [Design decisions](docs/DESIGN.md)
+- [Status, plan and open choices](docs/intelligence/README.md)
+- [Jobs, measurements and reviews](docs/intelligence/GOVERNANCE.md)
+- [Recovery](docs/RECOVERY.md)
 - [Backlog](docs/BACKLOG.md)
 - [Project maintenance](AGENTS.md)
 
@@ -25,7 +28,8 @@ Deepgram provides live transcription when configured, and OpenAI Realtime when i
 ## Build and verify
 
 ```bash
-bash scripts/verify.sh                     # Swift tests, linked iPhone app and extensions, and configuration checks
+bash scripts/verify.sh --portable          # Checks that need no Apple tools
+bash scripts/verify.sh                     # The full check. GitHub runs it on each pull request with code changes
 bash scripts/build-macapp.sh --build-only  # Build and sign a Mac bundle for inspection
 bash scripts/build-macapp.sh               # Install and launch the signed Mac app
 bash scripts/resign-iphone.sh --force      # Build, verify signing, and install on the paired iPhone

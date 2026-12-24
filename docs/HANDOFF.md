@@ -4,13 +4,15 @@ What is installed, what still needs a person, and which providers need watching.
 
 ## Installed
 
+Checked December 23, 2026 against the installed app and the signing receipt. Update this table with each release.
+
 | Device | Version | Notes |
 | --- | --- | --- |
-| Owner iPhone | 3.5 build 34 | Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
-| Mac | 2.5 build 18 | `/Applications/Personal Flow.app` |
+| Owner iPhone | 3.6 build 35 | Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
+| Mac | 2.6 build 19 | `/Applications/Personal Flow.app`. Four versions it replaced are in `~/.personal-flow/previous-apps`. |
 | Family iPhone | Its own build and renewal job | Lives on the `codex/family-*` branches. Its library is local and never joins the owner's vault. |
 
-`~/.personal-flow/iphone-signing-status.json` holds the current profile expiry. If a renewal fails, run `bash scripts/resign-iphone.sh --force` with the phone unlocked.
+`~/.personal-flow/iphone-signing-status.json` holds the current profile expiry. If a renewal fails, run `bash scripts/resign-iphone.sh --force` with the phone unlocked. For a lost device, key or database, see [Recovery](RECOVERY.md).
 
 ## How a dictation stays safe
 
@@ -24,7 +26,7 @@ For keyboard recording problems, read `Library/Caches/webmic-stats.json` in the 
 
 ## Provider maintenance
 
-- OpenAI Realtime still uses `gpt-4o-transcribe`, which retires on February 26, 2027. The successor uses explicit commits and changes live audio handling and pricing. Test quiet short phrases, long capture, silence, reconnects and the saved-file fallback before moving the default. [OpenAI Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription)
+- OpenAI Realtime runs only on a device without a Deepgram key and still uses `gpt-4o-transcribe`, which retires on February 26, 2027. The recommendation is to remove it (G-32). If it stays, the successor uses explicit commits and changes live audio handling and pricing. Test quiet short phrases, long capture, silence, reconnects and the saved-file fallback before moving the default. [OpenAI Realtime transcription](https://developers.openai.com/api/docs/guides/realtime-transcription)
 - OpenAI reasoning models take `max_completion_tokens` and reject `max_tokens` and temperature. Current Claude models reject any temperature except 1.
 - Saved audio tries Groq, then OpenAI, then Deepgram. A rejected key moves on to the next service. Cancellation and confirmed silence stop.
 - Saved legacy model selections still migrate to current defaults. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
