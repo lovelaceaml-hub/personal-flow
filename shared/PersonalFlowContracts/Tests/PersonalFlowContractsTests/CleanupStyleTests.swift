@@ -318,12 +318,16 @@ struct CleanupStyleTests {
             _ = try await bench.dictate("auto", id: id, note: true)
             let again = try await bench.coordinator.restyle(itemID: id, styleID: "work")
             #expect(again.text == formal && again.rawText == said)
+            // Nothing is saved until it is kept.
+            #expect(bench.db.historyItem(id: id)?.toneID == "auto" && bench.db.listNotes().first?.body != formal)
+            #expect(try bench.coordinator.keep(again))
             #expect(bench.db.historyItem(id: id)?.deliveredText == formal)
             #expect(bench.db.historyItem(id: id)?.toneID == "work")
             #expect(bench.db.listNotes().first?.body == formal)
             // Refused: the record stays as it was.
             let refused = try await bench.coordinator.restyle(itemID: id, styleID: "short")
             #expect(refused.text == formal && refused.styleNotice == "Nothing changed. Short changed a number.")
+            #expect(try !bench.coordinator.keep(refused))
             #expect(bench.db.historyItem(id: id)?.toneID == "work")
             // An edited note keeps the edits, and the original words are always there.
             var note = try #require(bench.db.listNotes().first)
@@ -332,7 +336,8 @@ struct CleanupStyleTests {
             try bench.db.upsertNote(note)
             let exact = try await bench.coordinator.restyle(itemID: id, styleID: "exact")
             #expect(exact.text == said)
-            #expect(bench.db.listNotes().first?.body == "Edited by hand")
+            #expect(try !bench.coordinator.keep(exact))
+            #expect(bench.db.listNotes().first?.body == "Edited by hand" && bench.db.historyItem(id: id)?.toneID == "exact")
         }
     }
 
@@ -588,8 +593,9 @@ struct CleanupStyleTests {
         let said = "Pay Omar $450 on Friday"
         let preset = try #require(WritingTransformPreset.allCases.first { $0.spec.id == id }).spec
         try await withBench(said, replies: ["Please pay Omar $540 on Friday.", "Please pay Omar $450 on Friday."]) { bench in
-            let changed = try await bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset)
-            let kept = try await bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset)
+            let style = ToneProfile(id: preset.id, name: preset.name, instructions: preset.instruction, freedom: .reword, isForSelections: true)
+            let changed = try await bench.coordinator.rewriteSelection(selection: said, style: style)
+            let kept = try await bench.coordinator.rewriteSelection(selection: said, style: style)
             #expect(!changed.verdict.ok && kept.verdict.ok)
         }
     }
@@ -687,7 +693,8 @@ struct CleanupStyleTests {
             let mine = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", freedom: .light)
             try db.upsertTone(mine)
             try db.setDefaultStyle("mine", for: .mac)
-            try db.deleteStyle(mine)
+            let shown = try #require(style("mine", in: db))
+            #expect(try db.deleteStyle(ifUnchanged: shown))
             #expect(db.getSetting(StylePlace.mac.rawValue) == "auto" && db.takeStyleNews() == nil)
         }
     }
@@ -737,25 +744,142 @@ struct CleanupStyleTests {
             // Hidden, moved and given another line elsewhere while its editor was open here.
             try keyboard.setStyleHidden("work", true)
             try keyboard.reorderStyles(ids.reversed())
-            var elsewhere = opened
-            elsewhere.summary = "A line from elsewhere."
-            try keyboard.saveStyle(elsewhere, openedAs: opened)
-            var edited = opened
-            edited.name = "Business"
-            try app.saveStyle(edited, openedAs: opened)
+            var elsewhere = StyleDraft(opened), draft = StyleDraft(opened)
+            elsewhere.edited.summary = "A line from elsewhere."
+            draft.edited.name = "Business"
+            #expect(try keyboard.saveStyle(elsewhere) && app.saveStyle(draft))
             let work = try #require(style("work", in: keyboard))
             #expect(work.name == "Business" && work.summary == "A line from elsewhere.")
             #expect(work.isHidden == true && work.instructions == opened.instructions)
             #expect(app.listTones().map(\.id) == ids.reversed())
 
-            // Words typed in the editor are not lost when the style was deleted meanwhile.
-            let own = ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", freedom: .reword)
-            try app.saveStyle(own, openedAs: own)
-            try keyboard.deleteStyle(own)
-            var later = own
-            later.instructions = "Plain, short words."
-            try app.saveStyle(later, openedAs: own)
-            #expect(style("mine", in: keyboard)?.instructions == "Plain, short words.")
+            // Both changed the same part, so the person chooses.
+            var clash = StyleDraft(opened)
+            clash.edited.summary = "My line."
+            #expect(try !app.saveStyle(clash))
+            #expect(style("work", in: app)?.summary == "A line from elsewhere.")
+            #expect(try app.saveStyle(clash, overriding: true))
+            #expect(style("work", in: keyboard)?.summary == "My line." && style("work", in: keyboard)?.name == "Business")
+        }
+    }
+
+    @MainActor private func model(_ bench: Bench) -> RecordsModel {
+        RecordsModel(coordinator: bench.coordinator, archive: MeetingArchive(directory: bench.db.rootDirectory, profileID: UUID()),
+                     autosaveDelay: .seconds(600), undoTime: .seconds(600))
+    }
+
+    @Test("A deleted style comes back with Undo, with its edit. One changed elsewhere is not deleted")
+    @MainActor func undoStyleDelete() async throws {
+        try await withBench(tidy, replies: []) { bench in
+            let model = model(bench)
+            #expect(model.save(StyleDraft(ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", freedom: .reword), isNew: true)) == .saved)
+            let shown = try #require(style("mine", in: bench.db))
+            var draft = StyleDraft(shown)
+            draft.edited.instructions = "Plain, short words."
+            model.styleDrafts["mine"] = draft
+            model.delete(shown)
+            #expect(model.isLeaving(shown) && model.pendingDelete?.message == "Style deleted" && style("mine", in: bench.db) != nil)
+            model.undoDelete()
+            #expect(!model.isLeaving(shown) && model.styleDrafts["mine"] == draft)
+
+            // Another style is saved, which carries out the waiting delete first.
+            model.delete(shown)
+            #expect(model.save(StyleDraft(ToneProfile(id: "other", name: "Mine", instructions: "Other words."), isNew: true)) == .saved)
+            #expect(style("mine", in: bench.db) == nil && model.styleDrafts["mine"] == nil && model.pendingDelete == nil)
+            // The edit was open on another page. Its style is gone, so the person chooses.
+            #expect(model.save(draft) == .conflict)
+            #expect(model.save(draft, overriding: true) == .saved && style("mine", in: bench.db)?.instructions == "Plain, short words.")
+
+            let seen = try #require(style("mine", in: bench.db))
+            model.delete(seen)
+            try bench.db.setStyleHidden("mine", true) // The keyboard or a sync.
+            model.commitDelete()
+            #expect(style("mine", in: bench.db)?.isHidden == true && model.problem != nil)
+
+            // A built-in style can only be hidden.
+            model.delete(try #require(style("work", in: bench.db)))
+            #expect(model.pendingDelete == nil)
+        }
+    }
+
+    @Test("On its page a dictation is written again from what was said, and only as an edit")
+    @MainActor func rewritesOnThePage() async throws {
+        let said = "um tell Omar the boxes come at 4 on Friday", clean = "Tell Omar the boxes come at 4 on Friday."
+        let formal = "Please inform Omar that the boxes will arrive at 4 on Friday.", warm = "Hey, let Omar know the boxes come at 4 on Friday!"
+        try await withBench(said, replies: [clean, formal, warm, "Please inform Omar that the boxes will arrive at 5 on Friday."]) { bench in
+            _ = try await bench.dictate("auto", id: "d")
+            let model = model(bench)
+            model.reload()
+            let item = try #require(model.history.first { $0.id == "d" })
+            func pick(_ id: String) async throws { await model.rewrite(item, with: try #require(style(id, in: bench.db))) }
+            try await pick("work")
+            #expect(model.text(of: item) == formal && model.isEdited(item) && model.outcome?.isProblem == false)
+            #expect(bench.db.historyItem(id: "d")?.deliveredText == item.deliveredText)
+            // The next style starts from what was said, not from the last result.
+            #expect(model.rewriteStyles(for: item).speaking.map(\.id).contains("exact"))
+            try await pick("friendly")
+            #expect(model.text(of: item) == warm)
+            // Refused: the text on the page stays.
+            try await pick("work")
+            #expect(model.text(of: item) == warm && model.outcome?.text == "Nothing changed. Professional changed a number.")
+            try await pick("exact")
+            #expect(model.text(of: item) == said)
+            // Words typed by hand are what the next style works on, so Exact words is not offered.
+            model.edit(item, "Tell Omar nothing.")
+            #expect(!model.rewriteStyles(for: item).speaking.map(\.id).contains("exact"))
+        }
+    }
+
+    @Test("A dictation that waits for its delete is not sent anywhere")
+    @MainActor func leavingDictationIsNotSent() async throws {
+        try await withBench(fumbled, replies: [tidy]) { bench in
+            _ = try await bench.dictate("exact", id: "d")
+            let model = model(bench)
+            model.reload()
+            let item = try #require(model.history.first { $0.id == "d" }), work = try #require(style("work", in: bench.db))
+            model.delete(.dictation(item))
+            await model.rewrite(item, with: work)
+            await #expect(throws: CloudError.self) { try await bench.coordinator.restyle(itemID: "d", styleID: "work") }
+            #expect(bench.systemPrompts.isEmpty)
+            model.undoDelete()
+            let result = try await bench.coordinator.restyle(itemID: "d", styleID: "work")
+            // Deleted while the service was writing.
+            model.delete(.dictation(item))
+            #expect(throws: CancellationError.self) { try bench.coordinator.keep(result) }
+            #expect(bench.db.historyItem(id: "d")?.toneID == "exact")
+        }
+    }
+
+    @Test("A style picked for a recording that was cancelled or cut off is still there on Retry")
+    func retryKeepsThePickedStyle() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            #expect(try bench.coordinator.cancelKeepingRecording(requestID: "c", audioURL: bench.audio, source: .macDictation, styleID: "exact"))
+            #expect(try await bench.coordinator.retryFailedItem(id: "c").item.toneID == "exact")
+            try testWAV(seconds: 2).write(to: bench.audio)
+            #expect(try bench.coordinator.saveForRetry(requestID: "s", audioURL: bench.audio, source: .iPhoneNote, code: "interrupted",
+                                                       message: "Cut off.", styleID: "exact")?.toneID == "exact")
+            #expect(bench.systemPrompts.isEmpty)
+        }
+    }
+
+    @Test("A voice note is written again and saved, unless it was edited by hand")
+    @MainActor func rewritesANote() async throws {
+        let said = "um tell Omar the boxes come at 4 on Friday", formal = "Please inform Omar that the boxes will arrive at 4 on Friday."
+        try await withBench(said, replies: ["Tell Omar the boxes come at 4 on Friday.", formal]) { bench in
+            _ = try await bench.dictate("auto", id: "n", note: true)
+            let model = model(bench)
+            model.reload()
+            model.open(.note("n"))
+            let note = try #require(model.notes.first), work = try #require(style("work", in: bench.db))
+            #expect(model.rewritable(note) != nil)
+            await model.rewrite(note, with: work)
+            let written = try #require(model.notes.first)
+            #expect(written.body == formal && model.openedRecording?.rawText == said && model.outcome?.isProblem == false)
+            #expect(model.rewritable(written) != nil)
+            var draft = model.draft(of: written)
+            draft.edited.body = "Edited by hand"
+            #expect(model.commit(draft) == .saved)
+            #expect(model.rewritable(try #require(model.notes.first)) == nil)
         }
     }
 

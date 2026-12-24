@@ -365,24 +365,16 @@ extension FlowDatabase {
         }
     }
 
-    /// Saves what was changed since the editor opened, on top of what is stored now. The order, or a line
-    /// changed on another device meanwhile, stays. A style deleted meanwhile comes back with the edit.
-    public func saveStyle(_ edited: ToneProfile, openedAs opened: ToneProfile) throws {
+    /// Saves an edit on top of what is stored at this moment. Returns false, writing nothing, when the person
+    /// has to choose. `overriding` is their choice for their own version.
+    func saveStyle(_ draft: StyleDraft, overriding: Bool = false) throws -> Bool {
         try transaction {
-            var style = listTones().first { $0.id == edited.id } ?? edited
-            func keep<Value: Equatable>(_ field: WritableKeyPath<ToneProfile, Value>) {
-                if edited[keyPath: field] != opened[keyPath: field] { style[keyPath: field] = edited[keyPath: field] }
-            }
-            keep(\.name)
-            keep(\.instructions)
-            keep(\.summary)
-            keep(\.freedom)
-            keep(\.exampleBefore)
-            keep(\.exampleAfter)
-            keep(\.isHidden)
-            keep(\.isForSelections)
+            let stored = listTones().first { $0.id == draft.original.id }
+            guard var style = overriding ? draft.overriding(stored) : draft.merged(onto: stored) else { return false }
             style.updatedAt = Date()
+            style.deletedAt = nil
             try upsertTone(style)
+            return true
         }
     }
 

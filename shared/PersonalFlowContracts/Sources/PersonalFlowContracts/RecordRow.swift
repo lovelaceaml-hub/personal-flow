@@ -170,11 +170,9 @@ public struct RecordMenu: View {
             }
             if !item.bestText.isEmpty {
                 Menu("Rewrite", systemImage: "wand.and.sparkles") {
-                    ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
-                        Button(preset.displayName) {
-                            model.open(record.id)
-                            Task { await model.rewrite(item, with: preset.spec) }
-                        }
+                    RewriteItems(styles: model.rewriteStyles(for: item)) { style in
+                        model.open(record.id)
+                        Task { await model.rewrite(item, with: style) }
                     }
                 }
                 Button("Teach word", systemImage: "character.book.closed") { model.startTeaching(item) }

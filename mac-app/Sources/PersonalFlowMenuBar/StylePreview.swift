@@ -30,6 +30,8 @@ enum StylePreview {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         let styles = db.listTones()
+        let vault = KeychainVault(readOnly: CloudConfig(openAIKey: "fixture"))
+        let records = RecordsModel(coordinator: DictationCoordinator(database: db, vault: vault), archive: MeetingArchive(directory: root, profileID: UUID()))
 
         func pill(_ mode: FlowPillModel.Mode, words: String = "", tuned: FlowPillModel.Tuned? = nil) -> some View {
             let model = FlowPillModel()
@@ -54,8 +56,9 @@ enum StylePreview {
                            "mac-pill-words-\(look)", pillSize, dark, output)
             try await save(pill(.toast(message: "Kept your words. Friendly changed a number.", actionTitle: nil, isError: true)),
                            "mac-pill-refused-\(look)", pillSize, dark, output)
-            try await save(NavigationStack { StyleListView(database: db) }, "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
-            try await save(StyleEditor(style: styles.first { $0.id == "work" }!, isNew: false) { _, _ in },
+            try await save(List { StyleSections(model: records, styles: styles) { _ in } }.listStyle(.inset), "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
+            try await save(StyleEditorView(draft: .constant(StyleDraft(styles.first { $0.id == "work" }!)), saved: nil,
+                                               save: { _, _ in .saved }, delete: { _ in }, close: {}).formStyle(.grouped),
                            "mac-style-edit-\(look)", NSSize(width: 480, height: 560), dark, output)
         }
     }

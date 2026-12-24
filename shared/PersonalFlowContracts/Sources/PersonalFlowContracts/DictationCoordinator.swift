@@ -194,13 +194,13 @@ public final class DictationCoordinator: Sendable {
     /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
     /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
-        requestID: String, audioURL: URL, source: AudioSourceKind, context: FieldContext? = nil
+        requestID: String, audioURL: URL, source: AudioSourceKind, context: FieldContext? = nil, styleID: String? = nil
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
         if database.historyItem(id: requestID) != nil { return true }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
-                        code: reason.code, message: reason.message, context: context) != nil
+                        code: reason.code, message: reason.message, context: context, styleID: styleID) != nil
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
@@ -233,15 +233,15 @@ public final class DictationCoordinator: Sendable {
     @discardableResult
     public func saveForRetry(
         requestID: String, audioURL: URL, source: AudioSourceKind,
-        code: String, message: String, context: FieldContext? = nil
+        code: String, message: String, context: FieldContext? = nil, styleID: String? = nil
     ) throws -> HistoryItem? {
         try save(requestID: requestID, audioURL: audioURL, source: source, state: .failedRetryable,
-                 code: code, message: message, context: context)
+                 code: code, message: message, context: context, styleID: styleID)
     }
 
     private func save(
         requestID: String, audioURL: URL, source: AudioSourceKind, state: FlowRequestState,
-        code: String, message: String, context: FieldContext?
+        code: String, message: String, context: FieldContext?, styleID: String?
     ) throws -> HistoryItem? {
         guard let info = WAVRepair.repairIfUnfinished(audioURL),
               info.durationMS >= FlowDatabase.orphanMinimumAudioMS else { return nil }
@@ -249,6 +249,7 @@ public final class DictationCoordinator: Sendable {
             id: requestID, source: source, state: state,
             audioRelPath: try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL),
             appBundleID: context?.bundleID, appName: context?.appName,
+            toneID: styleID, // Only when one was picked for it. Retry uses the default otherwise.
             errorCode: code, errorMessage: message, durationMS: info.durationMS
         )
         try database.savePipelineHistory(item)
@@ -540,12 +541,14 @@ public final class DictationCoordinator: Sendable {
         return verdict.triggered ? verdict.reason : nil
     }
 
-    /// Writes a saved dictation again in another style. What was heard is never changed, so this can be
-    /// repeated or undone with another style. When the style is refused, the record stays as it was.
+    /// Writes a saved dictation again in another style, from what was heard. Nothing is saved: the caller shows
+    /// the result, or keeps it with `keep`. When the style is refused, the text is what the record says now.
     /// Styles for selected text go through `rewriteSelection`, whose result is reviewed first.
     public func restyle(itemID: String, styleID: String) async throws -> DictationPipelineResult {
         guard var item = database.historyItem(id: itemID), item.deletedAt == nil, !item.rawText.isEmpty,
               FlowRequestState.finished.contains(item.state), item.source != .macCommand,
+              // Waiting for its delete, so its words go nowhere.
+              !database.pendingDeleteIDs().contains(itemID),
               let style = database.listTones().first(where: { $0.id == styleID && $0.isForSpeaking }) else {
             throw CloudError(code: "bad_request", message: "This dictation cannot be written in another style.", retryable: false)
         }
@@ -559,20 +562,21 @@ public final class DictationCoordinator: Sendable {
             return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
                                            usedFallbackProvider: false, styleNotice: refusal.notice(style: style.name, rerun: true), refusal: refusal)
         }
-        let earlier = item.deliveredText
         styled.record(in: &item)
         item.deliveredText = styled.text
         item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
         item.updatedAt = Date()
-        // A note that was edited by hand keeps the edits.
-        var note = database.listNotes().first { $0.id == item.id && $0.body == earlier }
-        note?.body = styled.text
-        note?.title = makeNoteTitle(from: styled.text)
-        note?.updatedAt = item.updatedAt
-        try database.savePipelineHistory(item, note: note)
-        triggerBackgroundSync()
         return DictationPipelineResult(item: item, text: styled.text, rawText: item.rawText,
                                        polished: styled.polished, usedFallbackProvider: styled.usedFallbackProvider)
+    }
+
+    /// Saves what `restyle` wrote. Returns whether the note changed too: one edited by hand keeps the edits.
+    @discardableResult
+    public func keep(_ result: DictationPipelineResult) throws -> Bool {
+        guard result.refusal == nil else { return false }
+        let hasNote = try database.saveRestyled(result.item, note: (makeNoteTitle(from: result.text), result.text))
+        triggerBackgroundSync()
+        return hasNote
     }
 
     /// Whether a rewrite may be offered in place of selected text.
@@ -583,7 +587,7 @@ public final class DictationCoordinator: Sendable {
         let verdict = TextPipeline.evaluateRewrite(selection: selection, instruction: instruction, output: answer.text,
                                                    truncated: answer.isTruncated, guard: mayGrow ? .expanding : .rewrite)
         guard verdict.ok, let style else { return verdict }
-        // The rewrites from before styles keep the check they had, also for a screen that still offers transforms.
+        // The rewrites from before styles keep the check they had.
         if WritingTransformPreset.allCases.contains(where: { $0.spec.id == style.id }),
            !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text)
             || !TextPipeline.protectedValuesIntact(source: selection, candidate: answer.text) {
@@ -609,17 +613,6 @@ public final class DictationCoordinator: Sendable {
     ) async throws -> CommandPipelineResult {
         try await processCommand(typedInstruction: instruction, selectionText: selection,
                                  style: style, source: source, includeVocabularyHint: includeVocabularyHint)
-    }
-
-    /// For screens that still offer transforms. Goes away with them.
-    public func rewriteSelection(
-        selection: String, instruction: String, transform: TransformSpec?, source: AudioSourceKind = .macCommand
-    ) async throws -> CommandPipelineResult {
-        let style = transform.map {
-            ToneProfile(id: $0.id, name: $0.name, instructions: $0.instruction,
-                        freedom: $0.isExpanding ? .extend : .reword, isForSelections: true)
-        }
-        return try await rewriteSelection(selection: selection, instruction: instruction, style: style, source: source)
     }
 
     public func processCommand(

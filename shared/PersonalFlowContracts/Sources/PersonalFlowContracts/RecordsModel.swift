@@ -14,13 +14,14 @@ public protocol RecordActions: AnyObject {
 
 /// Something deleted that can still come back.
 public enum PendingDelete: Equatable, Sendable {
-    case record(FlowRecord), snippet(SnippetEntry), word(VocabEntry)
+    case record(FlowRecord), snippet(SnippetEntry), word(VocabEntry), style(ToneProfile)
 
     public var message: String {
         switch self {
         case .record(let record): record.isTitled ? "Note deleted" : "Dictation deleted"
         case .snippet: "Snippet deleted"
         case .word: "Word removed"
+        case .style: "Style deleted"
         }
     }
 
@@ -30,6 +31,7 @@ public enum PendingDelete: Equatable, Sendable {
         case .record(let record): "\(record.id)"
         case .snippet(let snippet): "snippet \(snippet.id)"
         case .word(let word): "word \(word.id)"
+        case .style(let style): "style \(style.id)"
         }
     }
 
@@ -124,6 +126,10 @@ public final class RecordsModel {
     /// Snippets being edited, by ID. An edit left with Back waits here, and one whose snippet is deleted
     /// waits until the delete is carried out.
     public var snippetDrafts: [String: SnippetDraft] = [:]
+    /// Styles being edited, by ID, kept in the same way.
+    public var styleDrafts: [String: StyleDraft] = [:]
+    /// The words a style made of a dictation. Until they are edited, the next style starts from what was said.
+    private var styledTexts: [String: String] = [:]
     public var instruction = ""
     public var teaching: Teaching?
     /// AI summaries cost money, so one is kept while the app runs, and one that is on its way is not asked
@@ -557,6 +563,7 @@ public final class RecordsModel {
     /// `nil` goes back to the words as they were.
     public func edit(_ item: HistoryItem, _ text: String?) {
         textDrafts[item.id] = text == item.bestText ? nil : text
+        if textDrafts[item.id] != styledTexts[item.id] { styledTexts[item.id] = nil }
     }
 
     public func saveAsNote(_ item: HistoryItem) {
@@ -565,30 +572,100 @@ public final class RecordsModel {
         let note = QuickNote(title: "", body: text)
         guard save(note) else { return }
         textDrafts[item.id] = nil
+        styledTexts[item.id] = nil
         selection = .note(note.id)
         outcome = Outcome(recordID: .note(note.id), text: "Saved as a note.", isProblem: false)
     }
 
-    public func rewrite(_ item: HistoryItem, with transform: TransformSpec?, instruction: String = "") async {
+    /// The words on the page are still what was heard or what a style made of it, so a style can start from
+    /// what was said. After an edit it works on the edited words.
+    private func isAsSpoken(_ item: HistoryItem) -> Bool {
+        item.source != .macCommand && !item.rawText.isEmpty && FlowRequestState.finished.contains(item.state)
+            && textDrafts[item.id] == styledTexts[item.id]
+    }
+
+    /// The styles a saved dictation can be written in: those for speaking, then those for finished text.
+    public func rewriteStyles(for item: HistoryItem) -> (speaking: [ToneProfile], text: [ToneProfile]) {
+        let shown = database.listTones().filter { $0.isShownInPickers && !isLeaving($0) }
+        // Exact words and Automatic only mean something for what was said.
+        let needSpeech = isAsSpoken(item) ? [] : [ToneProfile.exactID, ToneProfile.automaticID]
+        return (shown.filter { $0.isForSpeaking && !needSpeech.contains($0.id) }, shown.filter { !$0.isForSpeaking })
+    }
+
+    /// Writes a dictation again, in a style or after an instruction. The result is an edit on its page: the
+    /// dictation itself stays as it was.
+    public func rewrite(_ item: HistoryItem, with style: ToneProfile?, instruction: String = "") async {
         let source = text(of: item)
         let id = FlowRecord.ID.dictation(item.id)
-        guard rewritingID == nil, !source.isEmpty else { return }
+        guard rewritingID == nil, !source.isEmpty, pendingDelete?.recordID != id else { return }
         rewritingID = item.id
         outcome = nil
         defer { rewritingID = nil }
         do {
-            let result = try await coordinator.rewriteSelection(
-                selection: source, instruction: instruction, transform: transform,
-                source: item.source.isMac ? .macCommand : .iPhoneApp
-            )
+            let written: String, isUnchanged: Bool
+            let isSpoken = style?.isForSpeaking == true && isAsSpoken(item)
+            if isSpoken, let style {
+                let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
+                if let notice = result.styleNotice, result.refusal != nil {
+                    outcome = Outcome(recordID: id, text: notice, isProblem: true)
+                    return
+                }
+                written = result.text
+                isUnchanged = written == source
+            } else {
+                let result = try await coordinator.rewriteSelection(
+                    selection: source, instruction: instruction, style: style, source: item.source.isMac ? .macCommand : .iPhoneApp
+                )
+                written = result.rewrittenText
+                isUnchanged = result.unchanged
+            }
             // Words typed while it worked are never replaced.
             guard text(of: item) == source else {
-                outcome = Outcome(recordID: id, text: "The text changed while it was being rewritten, so nothing was replaced.", isProblem: true)
+                outcome = Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true)
                 return
             }
-            edit(item, result.rewrittenText)
+            if isSpoken { styledTexts[item.id] = written == item.bestText ? nil : written }
+            edit(item, written)
             showingOriginal.remove(id)
-            outcome = Outcome(recordID: id, text: result.unchanged ? "Nothing needed changing." : "Rewritten. Check it before you copy.", isProblem: false)
+            outcome = Outcome(recordID: id, text: isUnchanged ? "Nothing needed changing." : "Rewritten. Check it before you copy.", isProblem: false)
+        } catch {
+            outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
+        }
+        reload()
+    }
+
+    private static let typedMeanwhile = "The text changed while it was being rewritten, so nothing was replaced."
+
+    /// The recording behind the open note, while the note still says what was dictated. One edited by hand
+    /// is never written over.
+    public func rewritable(_ note: QuickNote) -> HistoryItem? {
+        guard let item = openedRecording, item.id == note.id, noteDrafts[note.id] == nil, note.body == item.deliveredText,
+              item.source != .macCommand, !item.rawText.isEmpty, FlowRequestState.finished.contains(item.state) else { return nil }
+        return item
+    }
+
+    /// Writes a voice note again from what was said, and saves it. Its Original stays, so another style, or
+    /// Exact words, can always start over.
+    public func rewrite(_ note: QuickNote, with style: ToneProfile) async {
+        let id = FlowRecord.ID.note(note.id)
+        guard rewritingID == nil, let item = rewritable(note), pendingDelete?.recordID != id else { return }
+        rewritingID = note.id
+        outcome = nil
+        defer { rewritingID = nil }
+        do {
+            let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
+            if let notice = result.styleNotice, result.refusal != nil {
+                outcome = Outcome(recordID: id, text: notice, isProblem: true)
+                return
+            }
+            // Typed, deleted or changed on another device while it worked.
+            guard noteDrafts[note.id] == nil, pendingDelete?.recordID != id, database.listNotes().contains(note),
+                  try coordinator.keep(result) else {
+                outcome = Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true)
+                return
+            }
+            showingOriginal.remove(id)
+            outcome = Outcome(recordID: id, text: result.text == note.body ? "Nothing needed changing." : "Rewritten and saved. Original keeps what you said.", isProblem: false)
         } catch {
             outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
         }
@@ -666,13 +743,42 @@ public final class RecordsModel {
         start(.word(word))
     }
 
+    public func delete(_ style: ToneProfile) {
+        guard ToneProfile.original(id: style.id) == nil else { return } // A built-in one can only be hidden.
+        commitDelete()
+        start(.style(style))
+    }
+
     /// Carries out a waiting word delete before a word is saved or imported, because the new one can take the
     /// place of the one that is leaving.
     public func finishWordDelete() { if case .word = pendingDelete { commitDelete() } }
     /// The same for snippets, whose triggers must stay unique.
     public func finishSnippetDelete() { if case .snippet = pendingDelete { commitDelete() } }
 
+    /// The same for styles.
+    public func finishStyleDelete() { if case .style = pendingDelete { commitDelete() } }
+
     public enum SnippetResult: Equatable, Sendable { case saved, conflict, failed }
+
+    /// `overriding` keeps the person's version where it clashes with the stored one.
+    public func save(_ draft: StyleDraft, overriding: Bool = false) -> SnippetResult {
+        finishStyleDelete()
+        do {
+            guard try database.saveStyle(draft, overriding: overriding) else { return .conflict }
+            onChange()
+            return .saved
+        } catch { return .failed }
+    }
+
+    public func setHidden(_ style: ToneProfile, _ hidden: Bool) { changeStyles { try database.setStyleHidden(style.id, hidden) } }
+    public func reorderStyles(_ ids: [String]) { changeStyles { try database.reorderStyles(ids) } }
+
+    private func changeStyles(_ change: () throws -> Void) {
+        do {
+            try change()
+            onChange()
+        } catch { problem = Self.storageProblem }
+    }
 
     /// `overriding` keeps the person's version where it clashes with the stored one.
     public func save(_ draft: SnippetDraft, overriding: Bool = false) -> SnippetResult {
@@ -687,6 +793,8 @@ public final class RecordsModel {
     /// Lists in the library leave out what waits for its delete.
     public func isLeaving(_ snippet: SnippetEntry) -> Bool { if case .snippet(let gone) = pendingDelete { gone.id == snippet.id } else { false } }
     public func isLeaving(_ word: VocabEntry) -> Bool { if case .word(let gone) = pendingDelete { gone.id == word.id } else { false } }
+
+    public func isLeaving(_ style: ToneProfile) -> Bool { if case .style(let gone) = pendingDelete { gone.id == style.id } else { false } }
 
     private func start(_ delete: PendingDelete) {
         pendingDelete = delete
@@ -729,6 +837,7 @@ public final class RecordsModel {
                 }
             case .record(.dictation(let item)):
                 textDrafts[item.id] = nil
+                styledTexts[item.id] = nil
                 try database.softDeleteHistory(id: item.id)
             case .record(.meeting): break
             case .snippet(let shown):
@@ -743,6 +852,12 @@ public final class RecordsModel {
                     try database.removeLibraryEntry(shown)
                 } else if stored != nil {
                     problem = "This word changed on another device, so it was not removed."
+                }
+            case .style(let shown):
+                if try database.deleteStyle(ifUnchanged: shown) {
+                    styleDrafts[shown.id] = nil
+                } else {
+                    problem = "This style changed on another device, so it was not deleted."
                 }
             }
             onChange()

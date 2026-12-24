@@ -15,6 +15,7 @@ struct LibraryTab: View {
         case word(VocabEntry)
         /// Only which one. What it says now is read from the library.
         case snippet(String)
+        case style(String)
     }
 
     let host: SessionHost
@@ -24,6 +25,7 @@ struct LibraryTab: View {
     @State private var page: Page?
     @State private var newWord = WordDraft()
     @State private var newSnippet = SnippetDraft(SnippetEntry(trigger: "", expansion: ""), isNew: true)
+    @State private var newStyle = StyleDraft.new()
     @State private var problem: String?
 
     var body: some View {
@@ -41,8 +43,11 @@ struct LibraryTab: View {
                     )
                 case .writing:
                     List {
+                        StyleSections(model: host.records, styles: host.shownStyles, selected: arrangement == .single ? nil : openStyleID) {
+                            UIApplication.endTyping()
+                            page = .style($0.id)
+                        }
                         WritingSections(database: host.database, problem: $problem)
-                        if arrangement == .single { tones }
                     }
                 }
             }
@@ -56,10 +61,12 @@ struct LibraryTab: View {
             }
             .navigationTitle("Library")
             .toolbar {
-                if part != .writing {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(part == .words ? "Add Word" : "Add Snippet", systemImage: "plus") {
-                            page = part == .words ? .newWord : .snippet(newSnippet.original.id)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(part.addTitle, systemImage: "plus") {
+                        page = switch part {
+                        case .words: .newWord
+                        case .snippets: .snippet(newSnippet.original.id)
+                        case .writing: .style(newStyle.original.id)
                         }
                     }
                 }
@@ -69,11 +76,7 @@ struct LibraryTab: View {
                 await host.syncNow()
             }
         } main: { arrangement in
-            if part == .writing, arrangement != .single {
-                List { tones }.paneList()
-            } else {
-                Lingering(value: page, isOn: arrangement == .single) { detail($0) }.paneList()
-            }
+            Lingering(value: page, isOn: arrangement == .single) { detail($0) }.paneList()
         }
         .problemAlert($problem)
         .onAppear(perform: host.reloadLibrary)
@@ -164,20 +167,25 @@ struct LibraryTab: View {
 
     // MARK: Writing
 
-    private var tones: some View {
-        Section {
-            ForEach(host.tones) { tone in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tone.name)
-                    Text(tone.instructions).font(.footnote).foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        } header: {
-            Text("Tones")
-        } footer: {
-            Text("Choose a tone on the keyboard.")
-        }
+    private var openStyleID: String? {
+        if case .style(let id) = page { id } else { nil }
+    }
+
+    /// An edit that waits here, or the saved style as it is now.
+    private func styleDraft(_ id: String) -> Binding<StyleDraft> {
+        Binding(
+            get: {
+                if id == newStyle.original.id { return newStyle }
+                return host.records.styleDrafts[id] ?? StyleDraft(host.tones.first { $0.id == id } ?? ToneProfile(id: id, name: "", instructions: ""))
+            },
+            set: { if id == newStyle.original.id { newStyle = $0 } else { host.records.styleDrafts[id] = $0.isChanged ? $0 : nil } }
+        )
+    }
+
+    private func closeStyle(_ id: String) {
+        page = nil
+        host.records.styleDrafts[id] = nil
+        if id == newStyle.original.id { newStyle = .new() }
     }
 
     // MARK: Pages
@@ -199,8 +207,34 @@ struct LibraryTab: View {
                               delete: delete, close: { closeSnippet(id) })
                 .id(id)
                 .navigationTitle(id == newSnippet.original.id ? "New Snippet" : "Snippet")
+        case .style(let id):
+            StyleEditorView(draft: styleDraft(id), saved: host.shownStyles.first { $0.id == id }, save: host.saveStyle,
+                            delete: { style in
+                                host.records.delete(style)
+                                page = nil // The edit waits, so Undo brings it back too.
+                            }, close: { closeStyle(id) })
+                .id(id)
+                .navigationTitle(id == newStyle.original.id ? "New Style" : "Style")
         case nil:
-            ContentUnavailableView(part == .words ? "Choose a word" : "Choose a snippet", systemImage: "character.book.closed")
+            ContentUnavailableView(part.choosePrompt, systemImage: "character.book.closed")
+        }
+    }
+}
+
+private extension LibraryTab.Part {
+    var addTitle: String {
+        switch self {
+        case .words: "Add Word"
+        case .snippets: "Add Snippet"
+        case .writing: "Add Style"
+        }
+    }
+
+    var choosePrompt: String {
+        switch self {
+        case .words: "Choose a word"
+        case .snippets: "Choose a snippet"
+        case .writing: "Choose a style"
         }
     }
 }
@@ -256,7 +290,7 @@ private struct WordPage: View {
     }
 }
 
-/// How dictation is cleaned up. Changes save themselves.
+/// How spoken layout is handled. Changes save themselves.
 private struct WritingSections: View {
     @Environment(\.scenePhase) private var scenePhase
     let database: FlowDatabase
@@ -270,17 +304,14 @@ private struct WritingSections: View {
         // Draws again after a change here and when the person comes back from the keyboard.
         let _ = (changes, scenePhase)
         Section {
-            Picker("Cleanup", selection: value(\.strength)) {
-                ForEach(CleanupStrength.allCases, id: \.self) { Text($0.displayName).tag($0) }
-            }
-        } footer: {
-            Text("Verbatim keeps your words. Light fixes punctuation and grammar. Concise also removes filler.")
-        }
-        Section {
-            Toggle("Smart formatting and lists", isOn: value(\.smartFormatting)).disabled(current.strength == .verbatim)
-            Toggle("Structure spoken prompts", isOn: value(\.structurePrompts))
+            Toggle("Smart formatting and lists", isOn: value(\.smartFormatting))
         } footer: {
             Text("Say “new paragraph,” “bullet point” or “checklist item” while you dictate.")
+        }
+        Section {
+            Toggle("Listen for “structure prompt:”", isOn: value(\.structurePrompts))
+        } footer: {
+            Text("Say it first to write one dictation as an AI prompt.")
         }
     }
 

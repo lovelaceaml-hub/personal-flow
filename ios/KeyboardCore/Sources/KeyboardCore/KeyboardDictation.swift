@@ -314,7 +314,7 @@ public final class KeyboardDictation {
             if WebMicDecisions.hasSpeech(seconds: summary.seconds, speechSeconds: summary.speechSeconds),
                let saved = try coordinator?.saveForRetry(
                 requestID: reqID, audioURL: summary.url, source: .iPhoneKeyboard, code: "interrupted",
-                message: "The recording was cut short. Retry to transcribe the saved audio.") { return saved.id }
+                message: "The recording was cut short. Retry to transcribe the saved audio.", styleID: styleID) { return saved.id }
             try? FileManager.default.removeItem(at: summary.url)
         } catch {
             // Leave the file in place. The app recovers recordings that have no History row.

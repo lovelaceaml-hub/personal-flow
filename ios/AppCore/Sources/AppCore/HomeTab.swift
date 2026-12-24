@@ -38,6 +38,10 @@ struct HomeTab: View {
                     .disabled(host.activity == .recording)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    NoteStyleMenu(host: host)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
                 if !attention.isEmpty {
                     Section("Needs attention") {
@@ -115,6 +119,31 @@ struct HomeTab: View {
             if let item = host.records.attention.first(where: { $0.id == id }) { Task { await host.records.retry(item) } }
         case .showRecordings: host.showAttention()
         }
+    }
+}
+
+/// How the Quick Note is written. Quiet, so Quick Note stays the one main button.
+private struct NoteStyleMenu: View {
+    let host: SessionHost
+
+    var body: some View {
+        Menu {
+            StyleMenuItems(styles: host.noteStyles, selected: host.noteStyle.id, pick: host.pickNoteStyle,
+                           makeDefault: host.noteStyleIsDefault ? nil : host.alwaysUseNoteStyle)
+        } label: {
+            HStack(spacing: 6) {
+                Text("Style: \(host.noteStyle.name)").lineLimit(1).minimumScaleFactor(0.6)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.large)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Quick Note style")
+        .accessibilityValue(host.noteStyle.name)
     }
 }
 

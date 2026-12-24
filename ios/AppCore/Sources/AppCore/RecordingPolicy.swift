@@ -85,11 +85,11 @@ enum RecordingPolicy {
 
     /// Cancel sits beside Done, so it follows the same rule as Esc on the Mac: a longer recording waits
     /// in History with Retry, and nothing sends it unasked.
-    static func cancel(_ audio: CapturedAudio?, requestID: String, coordinator: DictationCoordinator) -> Cancelled {
+    static func cancel(_ audio: CapturedAudio?, requestID: String, coordinator: DictationCoordinator, styleID: String? = nil) -> Cancelled {
         guard let audio else { return .dropped }
         do {
             if audio.seconds >= DictationCoordinator.keepOnCancel,
-               try coordinator.cancelKeepingRecording(requestID: requestID, audioURL: audio.url, source: .iPhoneNote) {
+               try coordinator.cancelKeepingRecording(requestID: requestID, audioURL: audio.url, source: .iPhoneNote, styleID: styleID) {
                 return .kept
             }
         } catch {

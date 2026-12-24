@@ -64,7 +64,6 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     var snippets: [SnippetEntry] = []
     var tones: [ToneProfile] = []
     var appMappings: [AppToneMapping] = []
-    var transforms: [TransformSpec] = []
 
     var config = CloudConfig()
     var contextAwarenessEnabled = true
@@ -237,9 +236,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         reloadHistory()
         reloadLibrary()
         let db = coordinator.database
-        tones = db.listTones()
         appMappings = db.listAppToneMappings()
-        transforms = db.listTransforms()
         config = coordinator.vault.loadConfig()
         contextAwarenessEnabled = db.getSettingBool("context_awareness_enabled", default: true)
         soundCuesEnabled = db.getSettingBool("sound_cues_enabled", default: true)
@@ -258,11 +255,18 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     func reloadLibrary() {
         vocabulary = coordinator.database.listVocabulary()
         snippets = coordinator.database.listSnippets()
+        tones = coordinator.database.listTones()
     }
 
     /// The library without what waits for its delete.
     var shownWords: [VocabEntry] { vocabulary.filter { !records.isLeaving($0) } }
     var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
+    var shownStyles: [ToneProfile] { tones.filter { !records.isLeaving($0) } }
+
+    func saveStyle(_ draft: StyleDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() }
+        return records.save(draft, overriding: overriding)
+    }
 
     func checkEnvironmentHelpers() {
         // Query Launch Services directly. Reading every application's bundle
@@ -358,7 +362,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
                 snippets: snippets,
                 tones: tones,
                 appToneMappings: appMappings,
-                transforms: transforms,
+                transforms: coordinator.database.listTransforms(),
                 notes: coordinator.database.listNotes(),
                 recentHistory: coordinator.database.listHistory(limit: 200)
             )
@@ -439,21 +443,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
     }
 
-    func deleteTransform(_ spec: TransformSpec) {
-        var copy = spec
-        copy.deletedAt = Date()
-        saveTransform(copy)
-    }
-
-    @discardableResult
-    func saveTransform(_ spec: TransformSpec) -> Bool {
-        var copy = spec
-        copy.updatedAt = Date()
-        return persist { db in
-            try db.upsertTransform(copy)
-            transforms = db.listTransforms()
-        }
-    }
+    /// A writing choice that takes effect at once.
+    func changeWriting(_ change: (FlowDatabase) throws -> Void) { persist(change) }
 
     // MARK: - What Records asks of this Mac
 

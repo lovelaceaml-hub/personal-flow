@@ -25,6 +25,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var vocabulary: [VocabEntry] = []
     private(set) var snippets: [SnippetEntry] = []
     private(set) var tones: [ToneProfile] = []
+    /// The style picked for one Quick Note. The next one uses the default again.
+    private var pickedStyleID: String?
+    private(set) var defaultStyleID = ToneProfile.automaticID
     private(set) var config = CloudConfig()
     /// The Keychain refused a read. The keys still exist, so nothing should ask for new ones.
     private(set) var keysUnavailable = false
@@ -58,7 +61,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private var retryingOffline = false
     private var syncTime: BackgroundTime?
 
-    private static let toneID = "auto"
     private static let setupMessage = "Set up from Mac. Syncing your library…"
     static let microphoneOff = "Personal Flow can’t use the microphone. Allow it in iPhone Settings."
 
@@ -161,7 +163,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         if vault.isUnavailable, let stored = try? vault.loadConfigOrThrow() { config = stored }
         keysUnavailable = vault.isUnavailable
         reloadLibrary()
-        tones = database.listTones()
         lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         profileExpiresAt = Self.installedProfileExpiry
             ?? database.getSetting("iphone_profile_expires_at").flatMap { ISO8601DateFormatter().date(from: $0) }
@@ -278,8 +279,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     func cancelQuickNote() {
         guard let requestID = noteActivity.recording else { return }
+        defer { pickedStyleID = nil }
         endCapture()?.cancel()
-        switch RecordingPolicy.cancel(recorder.finish(), requestID: requestID, coordinator: coordinator) {
+        switch RecordingPolicy.cancel(recorder.finish(), requestID: requestID, coordinator: coordinator, styleID: pickedStyleID) {
         case .dropped: break
         case .kept:
             messages.showNotice(RecordingMessages.cancelled, recordingID: requestID)
@@ -331,6 +333,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     private func finishRecording(_ reason: RecordingPolicy.EndReason) {
         guard let requestID = noteActivity.recording else { return }
+        defer { pickedStyleID = nil }
         let streamer = endCapture()
         let captured = recorder.finish()
         let audioURL = recordingURL(requestID)
@@ -361,7 +364,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func keepForRetry(_ requestID: String, audioURL: URL, code: String, message: String) -> Bool {
         do {
             guard try coordinator.saveForRetry(requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
-                                               code: code, message: message) != nil else { return false }
+                                               code: code, message: message, styleID: pickedStyleID) != nil else { return false }
             messages.showProblem(message, recordingID: requestID)
             reloadHistory()
         } catch {
@@ -374,19 +377,21 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
         noteActivity.stopRecording(transcribing: true)
+        let styleID = pickedStyleID
         updateLiveActivity(phase: "processing", statusText: "Transcribing…")
         let shownActivity = liveActivity?.id
         Task {
             let result = await finishInBackground(requestID) { [coordinator] in
                 try await coordinator.processRecording(
                     requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
-                    durationMS: max(200, Int(seconds * 1000)), toneOverrideID: Self.toneID,
+                    durationMS: max(200, Int(seconds * 1000)), toneOverrideID: styleID,
                     saveToNotes: true, activeStreamer: streamer
                 )
             }
             var tryAgain = true
             switch result {
-            case .success: break
+            case .success(let done):
+                if let notice = done.styleNotice { messages.showNotice(notice, recordingID: requestID) }
             case .failure(is CancellationError): break // Kept for Retry, which starts below.
             case .failure(let error):
                 messages.showProblem(error.localizedDescription, recordingID: requestID)
@@ -499,6 +504,33 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     func reloadLibrary() {
         vocabulary = database.listVocabulary()
         snippets = database.listSnippets()
+        tones = database.listTones()
+        defaultStyleID = database.defaultStyleID(for: .notes)
+    }
+
+    // MARK: - Styles
+
+    var shownStyles: [ToneProfile] { tones.filter { !records.isLeaving($0) } }
+    /// What the next Quick Note is written in, or the one being recorded.
+    var noteStyle: ToneProfile {
+        shownStyles.first { $0.id == pickedStyleID } ?? shownStyles.first { $0.id == defaultStyleID } ?? ToneProfile.original(id: ToneProfile.automaticID)!
+    }
+    var noteStyles: [ToneProfile] { shownStyles.filter { $0.isForSpeaking && ($0.isShownInPickers || $0.id == noteStyle.id) } }
+    var noteStyleIsDefault: Bool { noteStyle.id == defaultStyleID }
+
+    func pickNoteStyle(_ id: String) { pickedStyleID = id == defaultStyleID ? nil : id }
+
+    func alwaysUseNoteStyle() {
+        do {
+            try database.setDefaultStyle(noteStyle.id, for: .notes)
+            defaultStyleID = noteStyle.id
+            pickedStyleID = nil
+        } catch { messages.showProblem("This style could not be made the default. Check available storage.") }
+    }
+
+    func saveStyle(_ draft: StyleDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() } // Also after a clash, so the page can show the newer one.
+        return records.save(draft, overriding: overriding)
     }
 
     /// The library without what waits for its delete.
@@ -568,9 +600,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     private func activityContent(phase: String, statusText: String, startedAt: Date) -> ActivityContent<FlowActivityAttributes.ContentState> {
         let end = startedAt.addingTimeInterval(RecordingPolicy.maxSeconds)
-        let tone = tones.first { $0.id == Self.toneID }?.name ?? "Smart Auto"
         return ActivityContent(
-            state: .init(phase: phase, statusText: statusText, toneName: tone, expiresAt: end),
+            state: .init(phase: phase, statusText: statusText, toneName: noteStyle.name, expiresAt: end),
             staleDate: end
         )
     }

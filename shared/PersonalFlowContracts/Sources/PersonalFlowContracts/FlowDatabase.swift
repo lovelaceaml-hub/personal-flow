@@ -498,6 +498,23 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// Saves a dictation that was written again, with its note unless that was edited by hand. Returns whether
+    /// the note changed too. A dictation that was deleted meanwhile, or waits for that, stays as it is.
+    func saveRestyled(_ item: HistoryItem, note rewritten: (title: String, body: String)) throws -> Bool {
+        try transaction {
+            guard let stored = historyItem(id: item.id), stored.deletedAt == nil, try !isPendingDeleteLocked(item.id) else {
+                throw CancellationError()
+            }
+            try upsertHistoryLocked(item, preservingDeletion: true)
+            guard var note = listNotes().first(where: { $0.id == item.id }), note.body == stored.deliveredText else { return false }
+            note.title = rewritten.title
+            note.body = rewritten.body
+            note.updatedAt = item.updatedAt
+            try upsertNoteLocked(note)
+            return true
+        }
+    }
+
     // MARK: - Pending deletes
 
     /// Leaves out recordings that wait for their delete.
@@ -1232,13 +1249,16 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Deletes a style on this device, where the person was just told what happens to its defaults.
-    public func deleteStyle(_ style: ToneProfile) throws {
+    /// Returns false, leaving it alone, when it is not the version the person deleted.
+    func deleteStyle(ifUnchanged shown: ToneProfile) throws -> Bool {
         try transaction {
-            var gone = listTones().first { $0.id == style.id } ?? style
+            guard var gone = listTones().first(where: { $0.id == shown.id }) else { return true }
+            guard gone == shown else { return false }
             gone.deletedAt = Date()
             gone.updatedAt = Date()
             try upsertTone(gone)
             try releaseDeletedStyles(announce: false)
+            return true
         }
     }
 

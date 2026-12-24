@@ -44,56 +44,50 @@ public struct StyleMenuItems: View {
     }
 }
 
-/// All styles, to open, reorder, hide or add. Both apps show it in their settings.
-public struct StyleListView: View {
-    private let database: FlowDatabase
-    private let changed: () -> Void
-    @State private var styles: [ToneProfile] = []
-    @State private var hearsStructurePrompt = false
-    @State private var editing: ToneProfile?
-    @State private var error: String?
+/// All styles, to open, reorder, hide or delete, as sections of the caller's list. Both apps show it under Writing.
+public struct StyleSections: View {
+    private let model: RecordsModel
+    private let styles: [ToneProfile]
+    private let selected: String?
+    private let open: (ToneProfile) -> Void
 
-    /// `changed` runs after a save, for the app to sync and refresh its own lists.
-    public init(database: FlowDatabase, changed: @escaping () -> Void = {}) {
-        self.database = database
-        self.changed = changed
+    /// `styles` leaves out one that waits for its delete. `selected` marks the one open beside the list.
+    public init(model: RecordsModel, styles: [ToneProfile], selected: String? = nil, open: @escaping (ToneProfile) -> Void) {
+        self.model = model
+        self.styles = styles
+        self.selected = selected
+        self.open = open
     }
 
     public var body: some View {
-        List {
-            if let error { Text(error).foregroundStyle(FlowTheme.failure) }
-            Section {
-                rows(styles.filter(\.isForSpeaking))
-            } footer: {
-                Text("Drag to change the order in menus.").font(.footnote).foregroundStyle(.secondary)
-            }
-            Section("For selected or saved text") {
-                rows(styles.filter { !$0.isForSpeaking })
-            }
-            Toggle(isOn: Binding(get: { hearsStructurePrompt }, set: { on in save { try database.setHearsStructurePrompt(on) } })) {
-                Text("Listen for “structure prompt:”")
-                Text("Say it first to write one dictation as an AI prompt.").font(.footnote).foregroundStyle(.secondary)
-            }
-            Button("New style", systemImage: "plus") {
-                editing = ToneProfile(name: "", instructions: "", freedom: .reword)
-            }
-            .frame(minHeight: 32)
+        Section {
+            rows(styles.filter(\.isForSpeaking))
+        } header: {
+            Text("Styles")
+        } footer: {
+            Text("Drag to change the order in menus.")
         }
-        .navigationTitle("Styles")
-        .onAppear(perform: load)
-        .sheet(item: $editing) { style in
-            StyleEditor(style: style, isNew: !styles.contains { $0.id == style.id }) { edited, opened in
-                save { try edited.deletedAt == nil ? database.saveStyle(edited, openedAs: opened) : database.deleteStyle(edited) }
-            }
+        Section("For selected or saved text") {
+            rows(styles.filter { !$0.isForSpeaking })
         }
     }
 
     private func rows(_ part: [ToneProfile]) -> some View {
         ForEach(part) { style in
-            Button { editing = style } label: { row(style) }
+            let isOwn = ToneProfile.original(id: style.id) == nil
+            let hide = style.isShownInPickers ? "Hide from menus" : "Show in menus"
+            // The menu belongs to the button. Around it, a long press only opens the style.
+            Button { open(style) } label: { label(style) }
                 .buttonStyle(.plain)
                 .contextMenu {
-                    Button(style.isShownInPickers ? "Hide from menus" : "Show in menus") { setHidden(style, style.isShownInPickers) }
+                    Button("Edit") { open(style) }
+                    Button(hide) { model.setHidden(style, style.isShownInPickers) }
+                    if isOwn { Button("Delete", role: .destructive) { model.delete(style) } }
+                }
+                .selectedRow(selected == style.id)
+                .swipeActions {
+                    if isOwn { Button("Delete", role: .destructive) { model.delete(style) }.tint(FlowTheme.deleteSwipe) }
+                    Button(style.isShownInPickers ? "Hide" : "Show") { model.setHidden(style, style.isShownInPickers) }
                 }
         }
         .onMove { from, to in
@@ -101,12 +95,11 @@ public struct StyleListView: View {
             ids.move(fromOffsets: from, toOffset: to)
             // The other part keeps its order, after the styles for speaking.
             let others = styles.map(\.id).filter { !ids.contains($0) }
-            let isSpeaking = part.first?.isForSpeaking ?? true
-            save { try database.reorderStyles(isSpeaking ? ids + others : others + ids) }
+            model.reorderStyles(part.first?.isForSpeaking ?? true ? ids + others : others + ids)
         }
     }
 
-    private func row(_ style: ToneProfile) -> some View {
+    private func label(_ style: ToneProfile) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(style.name)
@@ -115,120 +108,104 @@ public struct StyleListView: View {
             }
             Spacer(minLength: 0)
             if !style.isShownInPickers { Text("Hidden").font(.footnote).foregroundStyle(.secondary) }
-            Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
-
-    private func setHidden(_ style: ToneProfile, _ hidden: Bool) {
-        save { try database.setStyleHidden(style.id, hidden) }
-    }
-
-    private func load() {
-        styles = database.listTones()
-        hearsStructurePrompt = database.hearsStructurePrompt
-    }
-
-    private func save(_ change: () throws -> Void) {
-        do {
-            try change()
-            error = nil
-            changed()
-        } catch { self.error = "This change could not be saved. \(error.localizedDescription)" }
-        load()
-    }
 }
 
-/// One style: what it is for, how far it may go, and what it is told.
-public struct StyleEditor: View {
-    let isNew: Bool
-    /// Gets the style as edited and as it was when the editor opened.
-    let save: (ToneProfile, ToneProfile) -> Void
-    @State private var opened: ToneProfile?
-    @State private var style: ToneProfile
-    @State private var summary: String
-    @State private var before: String
-    @State private var after: String
-    @State private var freedom: StyleFreedom
-    @State private var shown: Bool
-    @State private var forSelections: Bool
+/// Edits one style on the caller's page: what it is for, how far it may go, and what it is told. The caller owns
+/// the draft, so it survives a change of layout.
+public struct StyleEditorView: View {
+    @Binding private var draft: StyleDraft
+    private let saved: ToneProfile?
+    private let save: (StyleDraft, Bool) -> RecordsModel.SnippetResult
+    private let delete: (ToneProfile) -> Void
+    private let close: () -> Void
     @State private var confirmsDelete = false
-    @Environment(\.dismiss) private var dismiss
+    @State private var isAsking = false
+    @State private var error: String?
 
-    public init(style: ToneProfile, isNew: Bool, save: @escaping (ToneProfile, ToneProfile) -> Void) {
-        self.isNew = isNew
+    /// `saved` is the version in the library now, which the list or another device may have changed since the edit
+    /// began. `delete` closes the page too, and keeps the edit until the delete is carried out.
+    public init(draft: Binding<StyleDraft>, saved: ToneProfile?, save: @escaping (StyleDraft, Bool) -> RecordsModel.SnippetResult,
+                delete: @escaping (ToneProfile) -> Void, close: @escaping () -> Void) {
+        _draft = draft
+        self.saved = saved
         self.save = save
-        _style = State(initialValue: style)
-        _summary = State(initialValue: style.summary ?? "")
-        _before = State(initialValue: style.exampleBefore ?? "")
-        _after = State(initialValue: style.exampleAfter ?? "")
-        _freedom = State(initialValue: style.allowedFreedom)
-        _shown = State(initialValue: style.isShownInPickers)
-        _forSelections = State(initialValue: !style.isForSpeaking)
+        self.delete = delete
+        self.close = close
     }
 
+    private var style: ToneProfile { draft.edited }
     private var isExact: Bool { style.id == ToneProfile.exactID }
+    private var forSelections: Bool { !style.isForSpeaking }
     private var isComplete: Bool {
         ![style.name, isExact ? "-" : style.instructions].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
     public var body: some View {
-        NavigationStack {
-            Form {
+        Form {
+            Section {
+                TextField("Name", text: $draft.edited.name)
+                long("What it is for", optional(\.summary))
+                Toggle("Show in menus", isOn: Binding(get: { style.isShownInPickers }, set: { draft.edited.isHidden = !$0 }))
+                if !isExact, style.id != ToneProfile.automaticID {
+                    Toggle("Only for selected or saved text", isOn: Binding(get: { forSelections }, set: {
+                        draft.edited.isForSelections = $0
+                        if !$0, style.allowedFreedom == .extend { draft.edited.freedom = .reword }
+                    }))
+                }
+            } footer: {
+                if let error { Text(error).foregroundStyle(FlowTheme.failure) }
+            }
+            if !isExact {
                 Section {
-                    TextField("Name", text: $style.name)
-                    long("What it is for", $summary)
-                    Toggle("Show in menus", isOn: $shown)
-                    if !isExact, style.id != ToneProfile.automaticID {
-                        Toggle("Only for selected or saved text", isOn: $forSelections)
-                            .onChange(of: forSelections) { if !forSelections, freedom == .extend { freedom = .reword } }
+                    Picker("May change", selection: Binding(get: { style.allowedFreedom }, set: { draft.edited.freedom = $0 })) {
+                        ForEach(StyleFreedom.allCases.filter { $0 != .exact && ($0 != .extend || forSelections) }, id: \.self) { Text($0.displayName).tag($0) }
                     }
+                    // A row, because a Mac form aligns footers to the right.
+                    Text(style.allowedFreedom.explanation + (forSelections ? " You see the result before it replaces anything."
+                        : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !isExact {
-                    Section {
-                        Picker("May change", selection: $freedom) {
-                            ForEach(StyleFreedom.allCases.filter { $0 != .exact && ($0 != .extend || forSelections) }, id: \.self) { Text($0.displayName).tag($0) }
-                        }
-                        // A row, because a Mac form aligns footers to the right.
-                        Text(freedom.explanation + (forSelections ? " You see the result before it replaces anything."
-                            : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
-                            .font(.footnote).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Section("Instructions") {
-                        long("How it should sound", $style.instructions, lines: 3...12)
-                    }
+                Section("Instructions") {
+                    long("How it should sound", $draft.edited.instructions, lines: 3...12)
                 }
-                Section("Example") {
-                    long("You say", $before)
-                    long("It writes", $after)
-                }
+            }
+            Section("Example") {
+                long("You say", optional(\.exampleBefore))
+                long("It writes", optional(\.exampleAfter))
+            }
+            Section {
+                Button("Save") { commit() }.disabled(!isComplete)
+                Button("Cancel", action: close)
                 if let original = ToneProfile.original(id: style.id) {
-                    Button("Restore original") { restore(original) }
-                } else if !isNew {
-                    Button("Delete style", role: .destructive) { confirmsDelete = true }
+                    Button("Restore Original") { restore(original) }
+                } else if saved != nil {
+                    Button("Delete Style", role: .destructive) { confirmsDelete = true }
                 }
             }
-            .formStyle(.grouped)
-            .multilineTextAlignment(.leading)
-            .navigationTitle(isNew ? "New style" : "Edit style")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { finish() }.disabled(!isComplete) }
-            }
-            .confirmationDialog("Delete \(style.name)?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    style.deletedAt = Date()
-                    finish()
-                }
-            } message: { Text("Apps and defaults that use it go back to Automatic.") }
         }
-        .onAppear { if opened == nil { opened = result } }
-        #if os(macOS)
-        .frame(width: 480, height: 560)
-        #endif
+        .confirmationDialog("Delete this style?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Delete Style", role: .destructive) { delete(saved ?? style) }
+        } message: { Text("Apps and defaults that use it go back to Automatic.") }
+        .confirmationDialog(saved == nil ? "This style was deleted on another device" : "This style changed since you opened it",
+                            isPresented: $isAsking, titleVisibility: .visible) {
+            Button(saved == nil ? "Save It Again" : "Keep My Version") { commit(overriding: true) }
+            Button(saved == nil ? "Drop My Edit" : "Use the Newer Version", role: .destructive) {
+                if let saved { draft = StyleDraft(saved) } else { close() }
+            }
+        } message: {
+            if saved != nil { Text("The same part was edited somewhere else. Your version would replace it.") }
+        }
+    }
+
+    private func optional(_ key: WritableKeyPath<ToneProfile, String?>) -> Binding<String> {
+        // Emptied text is saved as empty, because nil means "keep what was there".
+        Binding(get: { style[keyPath: key] ?? "" }, set: { draft.edited[keyPath: key] = $0 })
     }
 
     /// Text of more than a few words, under its label and from the leading edge.
@@ -244,30 +221,21 @@ public struct StyleEditor: View {
     }
 
     private func restore(_ original: ToneProfile) {
-        style.name = original.name
-        style.instructions = original.instructions
-        summary = original.summary ?? ""
-        before = original.exampleBefore ?? ""
-        after = original.exampleAfter ?? ""
-        freedom = original.allowedFreedom
-        shown = original.isShownInPickers
-        forSelections = !original.isForSpeaking
+        draft.edited.name = original.name
+        draft.edited.instructions = original.instructions
+        draft.edited.summary = original.summary
+        draft.edited.exampleBefore = original.exampleBefore
+        draft.edited.exampleAfter = original.exampleAfter
+        draft.edited.freedom = original.allowedFreedom
+        draft.edited.isHidden = !original.isShownInPickers
+        draft.edited.isForSelections = !original.isForSpeaking
     }
 
-    private func finish() {
-        save(result, opened ?? result)
-        dismiss()
-    }
-
-    private var result: ToneProfile {
-        var style = style
-        // Empty text is saved as empty, because nil means "keep what was there".
-        style.summary = summary
-        style.exampleBefore = before
-        style.exampleAfter = after
-        style.freedom = isExact ? .exact : freedom
-        style.isHidden = !shown
-        style.isForSelections = forSelections
-        return style
+    private func commit(overriding: Bool = false) {
+        switch save(draft, overriding) {
+        case .saved: close()
+        case .conflict: isAsking = true
+        case .failed: error = "The style could not be saved. Try again."
+        }
     }
 }
