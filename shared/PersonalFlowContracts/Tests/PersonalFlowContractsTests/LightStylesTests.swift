@@ -37,7 +37,10 @@ import Testing
     func selectedText() async throws {
         for (said, wrote, isOffered) in [("Bake it for 30 minutes, wait 10 minutes, then cut it.", "Bake it for 10 minutes, then cut it.", false),
                                          ("The job went to Emil. Sorry Tove, we had many good people.", "The job went to Tove. We had many good people.", false),
-                                         ("Ann said no, Joan said yes, and the hall is booked for Friday.", "Ann said no, but Joan said yes, and the hall is booked for Friday.", true)] {
+                                         ("Ann said no, Joan said yes, and the hall is booked for Friday.", "Ann said no, but Joan said yes, and the hall is booked for Friday.", true),
+                                         // The app used to crash on a text that ends like this.
+                                         ("Lena knows about it, please tell her", "Lena knows about it. Please tell her.", true),
+                                         ("I paid mine and Tom will pay his", "I paid mine, and Tom will pay his.", true)] {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let transport = ScriptedTransport { _ in
