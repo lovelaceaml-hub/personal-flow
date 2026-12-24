@@ -6,24 +6,23 @@ import Testing
 @Suite("Live words need Deepgram")
 struct LiveTranscriptionServiceTests {
     private func makeCoordinator(_ config: CloudConfig, transcript: String = "The saved recording was sent as a file.")
-        throws -> (DictationCoordinator, FlowDatabase, URL) {
+        throws -> (DictationCoordinator, ScriptedTransport, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pf-live-\(UUID().uuidString)")
         let db = try FlowDatabase(rootDirectory: folder)
-        let vault = KeychainVault(backend: MockKeychainBackend(), accessGroup: nil)
-        try vault.updateConfig { $0 = config }
-        let transport = MockCloudHTTPTransport { request in
+        let vault = KeychainVault(backend: FlakyKeychain(config), accessGroup: nil)
+        let transport = ScriptedTransport { request in
             if request.url?.absoluteString.contains("/audio/transcriptions") == true {
                 return HTTPResponse(statusCode: 200, data: Data(#"{"text":"\#(transcript)"}"#.utf8))
             }
             return HTTPResponse(statusCode: 200, data: Data(
                 #"{"choices":[{"message":{"content":"\#(transcript)"},"finish_reason":"stop"}]}"#.utf8))
         }
-        return (DictationCoordinator(database: db, vault: vault, transport: transport), db, folder)
+        return (DictationCoordinator(database: db, vault: vault, transport: transport), transport, folder)
     }
 
     @Test("With an OpenAI key and no Deepgram key there is no live stream, and the recording is sent as a file")
     func openAIKeyAloneTranscribesTheSavedRecording() async throws {
-        let (coordinator, _, folder) = try makeCoordinator(CloudConfig(openAIKey: "test-key", realtimeStreamingEnabled: true))
+        let (coordinator, transport, folder) = try makeCoordinator(CloudConfig(openAIKey: "test-key", realtimeStreamingEnabled: true))
         defer { try? FileManager.default.removeItem(at: folder) }
         #expect(coordinator.startStreamingSession() == nil)
 
@@ -32,6 +31,9 @@ struct LiveTranscriptionServiceTests {
         let result = try await coordinator.processRecording(audioURL: recording, source: .macDictation, durationMS: 1500)
         #expect(result.text == "The saved recording was sent as a file.")
         #expect(result.item.asrModel == "gpt-transcribe")
+        let sent = transport.requests.filter { $0.url?.absoluteString.contains("/audio/transcriptions") == true }
+        #expect(sent.count == 1)
+        #expect(sent.first?.url?.host() == "api.openai.com")
     }
 
     @Test("Live transcription switched off starts no stream, whichever keys are saved")
