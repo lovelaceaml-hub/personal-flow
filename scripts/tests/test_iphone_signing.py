@@ -1,7 +1,12 @@
 """Call the installer's decisions directly, without fake tools. Made-up devices only."""
+import contextlib
 import importlib.util
+import io
 import json
 import pathlib
+import plistlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -60,6 +65,72 @@ class DeviceTests(unittest.TestCase):
         self.assertEqual(self.choose(others + [phone("wired", transportType="wired", tunnelState="disconnected")]),
                          "wired")
         self.assertEqual(self.choose(others + [phone("typed", marketingName="", productType="iPhone19,4")]), "typed")
+        self.assertEqual(self.choose(others + [phone("near", transportType="none", tunnelState="available")]), "near")
+
+
+class ReceiptTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="test-flow-receipt-")
+        self.addCleanup(folder.cleanup)
+        self.folder = pathlib.Path(folder.name)
+        self.app = self.folder / "Personal Flow.app"
+        self.app.mkdir()
+        (self.app / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "com.example.flow", "CFBundleVersion": "25", "CFBundleShortVersionString": "3.1"}))
+        self.receipt = self.folder / "receipt.json"
+        self.receipt.write_text('{"build": "24"}')
+
+    def write(self, build="25", commit="abc123", dirty=""):
+        apps = self.folder / "apps.json"
+        apps.write_text(json.dumps({"result": {"apps": [
+            {"bundleIdentifier": "com.example.flow", "version": "3.1", "bundleVersion": build}]}}))
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            signing.record(self.receipt, "one", "2031-01-08T10:00:00Z", apps, self.app, commit, dirty)
+        return printed.getvalue(), json.loads(self.receipt.read_text())
+
+    def test_each_value_lands_under_its_own_name(self):
+        printed, receipt = self.write()
+        self.assertEqual(printed, "Verified Personal Flow 3.1 build 25 on the iPhone.\n")
+        refreshed = receipt.pop("refreshed_at")
+        self.assertRegex(refreshed, r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(receipt, {"device_id": "one", "expires_at": "2031-01-08T10:00:00Z", "build": "25",
+                                   "version": "3.1", "source_commit": "abc123", "source_dirty": False})
+        self.assertEqual(signing.hours(self.receipt) > 0, True)
+        self.assertEqual([path.name for path in self.folder.iterdir() if path.name.startswith("tmp")], [])
+
+    def test_uncommitted_source_is_marked_and_unknown_source_is_left_out(self):
+        self.assertIs(self.write(dirty="1")[1]["source_dirty"], True)
+        self.assertNotIn("source_commit", self.write(commit="")[1])
+
+    def test_another_build_on_the_phone_leaves_the_receipt_alone(self):
+        with self.assertRaises(SystemExit) as stopped:
+            self.write(build="24")
+        self.assertIn("did not match", str(stopped.exception))
+        self.assertEqual(self.receipt.read_text(), '{"build": "24"}')
+
+
+class CommandLineTests(unittest.TestCase):
+    """What the shell script reads back from each call."""
+    def run_module(self, *arguments):
+        return subprocess.run([sys.executable, "-B", str(PATH), *arguments], capture_output=True, text=True)
+
+    def test_an_answer_is_printed_and_no_answer_prints_nothing(self):
+        with tempfile.TemporaryDirectory(prefix="test-flow-cli-") as tmp:
+            folder = pathlib.Path(tmp)
+            (folder / "none.json").write_text(json.dumps({"result": {"devices": []}}))
+            (folder / "one.json").write_text(json.dumps({"result": {"devices": [phone("one")]}}))
+            receipt = str(folder / "missing.json")
+            self.assertEqual(self.run_module("device", str(folder / "none.json"), receipt, "").stdout, "")
+            self.assertEqual(self.run_module("device", str(folder / "one.json"), receipt, "").stdout, "one\n")
+            # Zero is an answer.
+            self.assertEqual(self.run_module("newest-build", receipt).stdout, "0\n")
+            self.assertEqual(self.run_module("hours", receipt).stdout, "unknown\n")
+
+    def test_an_unknown_command_explains_the_usage(self):
+        result = self.run_module("bogus", "x")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("Usage:", result.stderr)
 
 
 if __name__ == "__main__":
