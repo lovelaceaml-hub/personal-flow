@@ -19,7 +19,7 @@ public enum SnippetCSV {
         public let entry: SnippetEntry?
     }
 
-    public static func normalizedTrigger(_ value: String) -> String {
+    static func normalizedTrigger(_ value: String) -> String {
         value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }

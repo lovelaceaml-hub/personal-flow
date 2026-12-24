@@ -159,7 +159,7 @@ public enum TextPipeline {
 
     // MARK: - Deterministic Vocabulary
 
-    public static func applyVocabulary(_ text: String, entries: [VocabEntry]) -> String {
+    static func applyVocabulary(_ text: String, entries: [VocabEntry]) -> String {
         let active = entries.filter { $0.deletedAt == nil && !$0.wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !text.isEmpty, !active.isEmpty else { return text }
 
@@ -221,7 +221,7 @@ public enum TextPipeline {
 
     /// Replaces spoken snippet triggers with inert placeholders BEFORE LLM polish,
     /// then restores exact verbatim expansions AFTER polish so Claude never paraphrases saved snippets.
-    public static func shieldSnippets(_ text: String, snippets: [SnippetEntry]) -> ShieldedText {
+    static func shieldSnippets(_ text: String, snippets: [SnippetEntry]) -> ShieldedText {
         let active = snippets.filter { $0.deletedAt == nil && !$0.trigger.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard !text.isEmpty, !active.isEmpty else {
             return ShieldedText(text: text, tokens: [])
@@ -278,7 +278,7 @@ public enum TextPipeline {
         return ShieldedText(text: result, tokens: tokens)
     }
 
-    public static func restoreSnippets(_ text: String, tokens: [ShieldToken]) -> String {
+    static func restoreSnippets(_ text: String, tokens: [ShieldToken]) -> String {
         guard !tokens.isEmpty else { return text }
         let lookup = Dictionary(tokens.map { ($0.token, $0.expansion) }, uniquingKeysWith: { first, _ in first })
         let pattern = tokens.map { NSRegularExpression.escapedPattern(for: $0.token) }.joined(separator: "|")
@@ -384,7 +384,7 @@ public enum TextPipeline {
         return dp[bChars.count]
     }
 
-    public static func vocabularyHint(_ entries: [VocabEntry], limit: Int = 50) -> String {
+    static func vocabularyHint(_ entries: [VocabEntry], limit: Int = 50) -> String {
         var seen: Set<String> = []
         var terms: [String] = []
         for entry in entries where entry.deletedAt == nil {
@@ -414,7 +414,7 @@ public enum TextPipeline {
     /// Only the dictionary terms that the transcript actually contains (by the correct or
     /// the misheard spelling). The polisher never sees the rest of the dictionary, so it
     /// cannot "helpfully" write unrelated names into a dictation.
-    public static func relevantVocabularyHint(_ entries: [VocabEntry], in text: String) -> String {
+    static func relevantVocabularyHint(_ entries: [VocabEntry], in text: String) -> String {
         let hay = text.lowercased()
         let relevant = entries.filter { entry in
             guard entry.deletedAt == nil else { return false }
@@ -431,7 +431,7 @@ public enum TextPipeline {
     /// "hear" names that were never said (2026-11-30). Boosted are the terms the field already
     /// mentions, starred terms, and terms the user taught a correction for (a `wrong` form
     /// means the term was actually said and misheard). Context matches come first.
-    public static func recognitionBoostHint(_ entries: [VocabEntry], in text: String, limit: Int = 30) -> String {
+    static func recognitionBoostHint(_ entries: [VocabEntry], in text: String, limit: Int = 30) -> String {
         let hay = text.lowercased()
         let active = entries.filter { $0.deletedAt == nil && !$0.correct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         func inContext(_ e: VocabEntry) -> Bool {
@@ -448,7 +448,7 @@ public enum TextPipeline {
     /// one to three adjacent words whose letters are within a small edit distance of the term.
     /// Lets the polisher fix a misheard name ("on sang hong" to the dictionary spelling) while a
     /// name written from nothing is still refused.
-    public static func rawHasSoundAlike(of entry: VocabEntry, in raw: String) -> Bool {
+    static func rawHasSoundAlike(of entry: VocabEntry, in raw: String) -> Bool {
         let rawLower = raw.lowercased()
         let wrong = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let correctLower = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -472,7 +472,7 @@ public enum TextPipeline {
 
     /// Dictionary terms that appear more often in the model output than in what was said.
     /// Any hit means the model invented content, and its output must not be pasted.
-    public static func insertedVocabularyTerms(_ entries: [VocabEntry], raw: String, output: String) -> [String] {
+    static func insertedVocabularyTerms(_ entries: [VocabEntry], raw: String, output: String) -> [String] {
         let rawLower = raw.lowercased()
         let outLower = output.lowercased()
         var hits: [String] = []
@@ -526,7 +526,7 @@ public enum TextPipeline {
     private static let countingRegex = try! NSRegularExpression(
         pattern: #"\b(one\b.*\btwo\b|first\b.*\bsecond\b)"#, options: [.caseInsensitive])
 
-    public static func shouldSkipPolish(_ text: String, tone: ToneProfile?, structured: Bool = false) -> String? {
+    static func shouldSkipPolish(_ text: String, tone: ToneProfile?, structured: Bool = false) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
         let isLightTone = tone.map { ["auto", "casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
@@ -566,7 +566,7 @@ public enum TextPipeline {
         return nil
     }
 
-    public static func cleanDictationOutput(_ raw: String, fallback: String) -> String {
+    static func cleanDictationOutput(_ raw: String, fallback: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return fallback }
 
@@ -600,7 +600,7 @@ public enum TextPipeline {
         return text.isEmpty ? fallback : text
     }
 
-    public static func cleanCommandOutput(_ raw: String, fallback: String = "") -> String {
+    static func cleanCommandOutput(_ raw: String, fallback: String = "") -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return fallback }
 
@@ -628,7 +628,7 @@ public enum TextPipeline {
 
     // MARK: - Semantic & Command Guards
 
-    public static func evaluateSemanticInvariant(rawDeterministic: String, polishedCandidate: String, allowExpansion: Bool = false) -> SemanticGuardResult {
+    static func evaluateSemanticInvariant(rawDeterministic: String, polishedCandidate: String, allowExpansion: Bool = false) -> SemanticGuardResult {
         let candidate = polishedCandidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !candidate.isEmpty else {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "empty_polish")
@@ -745,7 +745,7 @@ public enum TextPipeline {
         return values(source, candidate) == values(candidate, source)
     }
 
-    public static func evaluateRewrite(
+    static func evaluateRewrite(
         selection: String,
         instruction: String,
         output: String,
@@ -825,7 +825,7 @@ public enum TextPipeline {
     /// True only when every shielded snippet placeholder appears exactly once in the polished output,
     /// and the output has no other placeholder. A polish that drops, duplicates or invents one would
     /// paste the wrong text, so the caller falls back to the deterministic text.
-    public static func snippetTokensIntact(_ tokens: [ShieldToken], in output: String) -> Bool {
+    static func snippetTokensIntact(_ tokens: [ShieldToken], in output: String) -> Bool {
         let markerCount = output.components(separatedBy: "[[PF_SNIP_").count - 1
         guard markerCount == tokens.count else { return false }
         return tokens.allSatisfy { entry in

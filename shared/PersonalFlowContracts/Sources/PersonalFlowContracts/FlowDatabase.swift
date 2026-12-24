@@ -26,7 +26,7 @@ public final class FlowDatabase: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private var db: OpaquePointer?
 
-    public static func defaultMacRootDirectory() -> URL {
+    static func defaultMacRootDirectory() -> URL {
         #if os(macOS)
         return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".personal-flow", isDirectory: true)
         #else
@@ -34,7 +34,7 @@ public final class FlowDatabase: @unchecked Sendable {
         #endif
     }
 
-    public static func defaultIOSRootDirectory() -> URL {
+    static func defaultIOSRootDirectory() -> URL {
         if let container = AppGroup.containerURL() {
             return container.appendingPathComponent("flow-data", isDirectory: true)
         }
@@ -79,7 +79,7 @@ public final class FlowDatabase: @unchecked Sendable {
 
     // MARK: - Private Filesystem Hardening
 
-    public func ensurePrivateDirectory(_ url: URL) throws {
+    func ensurePrivateDirectory(_ url: URL) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         #if os(macOS)
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
@@ -88,7 +88,7 @@ public final class FlowDatabase: @unchecked Sendable {
         #endif
     }
 
-    public func hardenFile(_ url: URL) {
+    func hardenFile(_ url: URL) {
         #if os(macOS)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         #elseif os(iOS)
@@ -643,7 +643,7 @@ public final class FlowDatabase: @unchecked Sendable {
         """
 
     /// Every retained row whose text, app or failure mentions `query`, newest first.
-    public func searchHistory(_ query: String, limit: Int = 250) -> [HistoryItem] {
+    func searchHistory(_ query: String, limit: Int = 250) -> [HistoryItem] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return listHistory(limit: limit) }
         // Every word has to be somewhere in the item, in any order, as in the search of notes.
@@ -697,7 +697,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Every recording that waits for the person, however old.
-    public func historyNeedingAttention() -> [HistoryItem] {
+    func historyNeedingAttention() -> [HistoryItem] {
         lock.withLock {
             ((try? queryRowsLocked(
                 """
@@ -797,7 +797,7 @@ public final class FlowDatabase: @unchecked Sendable {
         )
     }
 
-    public func softDeleteHistory(id: String) throws {
+    func softDeleteHistory(id: String) throws {
         let now = Date().timeIntervalSince1970
         var audioRel: String?
         try transaction {
@@ -1050,7 +1050,7 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Commit a reviewed import as one transaction. Reject stale previews and trigger collisions.
-    public func importSnippets(_ entries: [SnippetEntry], expected: [SnippetEntry]) throws {
+    func importSnippets(_ entries: [SnippetEntry], expected: [SnippetEntry]) throws {
         guard !entries.isEmpty else { return }
         try transaction {
             let rows = try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items WHERE deleted_at IS NULL")
@@ -1410,7 +1410,7 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    public func listTransforms(includeDeleted: Bool = false) -> [TransformSpec] {
+    func listTransforms(includeDeleted: Bool = false) -> [TransformSpec] {
         lock.withLock {
             let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
             let rows = (try? queryRowsLocked(
@@ -1430,7 +1430,7 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    public func upsertTransform(_ spec: TransformSpec) throws {
+    func upsertTransform(_ spec: TransformSpec) throws {
         try upsertTransform(spec, onlyIfNewer: false)
     }
 
@@ -1451,7 +1451,7 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    public func listNotes(includeDeleted: Bool = false) -> [QuickNote] {
+    func listNotes(includeDeleted: Bool = false) -> [QuickNote] {
         lock.withLock {
             let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
             let rows = (try? queryRowsLocked(
@@ -1477,7 +1477,7 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Compare and write in one SQLite statement. Another connection may have
     /// synced a newer revision or a deletion since the editor loaded its draft.
-    public func replaceNote(_ note: QuickNote, ifUnchanged original: QuickNote) throws -> Bool {
+    func replaceNote(_ note: QuickNote, ifUnchanged original: QuickNote) throws -> Bool {
         guard original.id == note.id, original.deletedAt == nil else { return false }
         let note = note.withoutDeletedText()
         return try lock.withLock {
@@ -1529,7 +1529,7 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// The same number of days just before those, up to the same time of day, so a day that is not over yet
     /// is compared fairly. `nil` when some of it is older than the history that is kept.
-    public func earlierInsights(days: Int, now: Date = Date(), calendar: Calendar = .current) throws -> FlowInsights? {
+    func earlierInsights(days: Int, now: Date = Date(), calendar: Calendar = .current) throws -> FlowInsights? {
         guard days > 0, days * 2 <= Self.historyRetentionDays,
               let end = calendar.date(byAdding: .day, value: -days, to: now),
               let start = calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: end)) else { return nil }
@@ -1629,7 +1629,7 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    public func runRetentionSweep(audioDays: Int = 14, historyDays: Int = FlowDatabase.historyRetentionDays) throws {
+    func runRetentionSweep(audioDays: Int = 14, historyDays: Int = FlowDatabase.historyRetentionDays) throws {
         let now = Date()
         let audioCutoff = now.addingTimeInterval(-Double(audioDays) * 86400).timeIntervalSince1970
         let historyCutoff = now.addingTimeInterval(-Double(historyDays) * 86400).timeIntervalSince1970

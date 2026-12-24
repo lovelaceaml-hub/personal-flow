@@ -421,7 +421,7 @@ struct V2EngineTests {
             saveToNotes: true
         )
         #expect(res.text == "Hello team, let us ship this feature today.")
-        #expect(res.usedFallbackProvider)
+        #expect(res.item.polishModel?.hasSuffix("(failover)") == true)
         #expect(db.listNotes().count == 1)
     }
 

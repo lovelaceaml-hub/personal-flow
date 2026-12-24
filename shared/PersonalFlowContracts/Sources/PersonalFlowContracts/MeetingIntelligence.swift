@@ -66,7 +66,7 @@ public enum MeetingIntelligence {
         return nil
     }
 
-    public static func summarize(_ record: MeetingRecord) -> MeetingSummary {
+    static func summarize(_ record: MeetingRecord) -> MeetingSummary {
         let usable = record.segments.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let evidence = usable.map { MeetingEvidence(meetingID: record.id, title: record.title, segment: $0) }
         let detected = usable.flatMap { segment -> [MeetingInsight] in
