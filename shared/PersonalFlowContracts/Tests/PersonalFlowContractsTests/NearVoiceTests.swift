@@ -24,10 +24,14 @@ fileprivate struct Scene {
 
     /// In dB: something plays on in the pauses, but no word of it was heard.
     var playing: Double?
+    /// It is noise without a pitch, such as traffic.
+    var playsNoise = false
 
     mutating func pause(_ seconds: Double) {
         let size = playing.map { pow(10, $0 / 20) } ?? 0
-        samples += (0..<Int(seconds * 16_000)).map { size * sin(2 * .pi * 260 * Double($0) / 16_000) * 1.4 }
+        for index in 0..<Int(seconds * 16_000) {
+            samples.append(size * (playsNoise ? random.next() * 1.7 : sin(2 * .pi * 260 * Double(index) / 16_000) * 1.4))
+        }
     }
 
     /// `level` in dB. Words are 300 ms long with 100 ms between them. `knock` is the level of a short knock in each.
@@ -113,14 +117,11 @@ struct NearVoiceTests {
         scene.say("today we visit an island", -52, .distant)
         scene.say("please water the plants", -35)
         #expect(scene.kept() == "please water the plants")
-        // Without any pause it takes six seconds to know that it is not just one soft sentence.
-        for (video, goes) in [("welcome back to the show today we visit an island", false),
-                              ("welcome back to the show today we visit an island far out in the sea and look for birds that nest there", true)] {
-            var other = Scene()
-            other.say(video, -52, .distant)
-            other.say("please water the plants", -35)
-            #expect(other.kept() == (goes ? "" : video + " ") + "please water the plants")
-        }
+        // Without any pause it could be just a soft sentence, so it stays.
+        var other = Scene()
+        other.say("welcome back to the show today we visit an island far out in the sea and look for birds that nest there", -52, .distant)
+        other.say("please water the plants", -35)
+        #expect(!other.words.isEmpty && other.kept() == other.words.map(\.text).joined(separator: " "))
     }
 
     @Test("a video 20 dB softer goes, also when it is only a little louder than the room")
@@ -220,6 +221,20 @@ struct NearVoiceTests {
             scene.say("use the green can", -35)
             #expect(scene.kept() == "please water the plants" + (playing == nil ? " and do not forget the small one in the hall" : "")
                 + " use the green can")
+        }
+    }
+
+    @Test("traffic or a fan is not a video: a softer sentence of the person or of somebody close by stays")
+    func noiseWithoutVoices() {
+        for noise in [true, false] {
+            var scene = Scene(playing: -54)
+            scene.playsNoise = noise
+            scene.say("please water the plants", -35)
+            scene.pause(1.2)
+            scene.say("and do not forget the small one in the hall", -52, .distant)
+            scene.pause(1.2)
+            scene.say("use the green can", -35)
+            #expect(scene.kept() == "please water the plants" + (noise ? " and do not forget the small one in the hall" : "") + " use the green can")
         }
     }
 
@@ -340,7 +355,7 @@ struct NearVoiceStreamTests {
             [try answer(Array(scene.words[..<4])), try answer(Array(scene.words[4...]), final: false), try answer(Array(scene.words[4...]))]
         }
         #expect(result.text == "Pay $80 on Friday.")
-        #expect(result.model == "deepgram-nova-3+near+realtime", "History tells which dictations had words left out")
+        #expect(result.model == "deepgram-nova-3+near5+realtime", "History tells how many words were left out")
         #expect(live == ["Pay $80 on Friday."])
         #expect(sentAll)
     }
@@ -360,11 +375,94 @@ struct NearVoiceStreamTests {
         #expect(result.model == "deepgram-nova-3+realtime")
     }
 
-    @Test("the switch is on for saved settings from before it existed, and stays off once switched off")
+    @Test("the switch is off until somebody switches it on, and then stays on")
     func setting() throws {
-        #expect(try JSONDecoder().decode(CloudConfig.self, from: Data("{}".utf8)).nearVoiceOnly)
+        #expect(try !JSONDecoder().decode(CloudConfig.self, from: Data("{}".utf8)).nearVoiceOnly)
         var config = CloudConfig()
-        config.nearVoiceOnly = false
-        #expect(try !JSONDecoder().decode(CloudConfig.self, from: JSONEncoder().encode(config)).nearVoiceOnly)
+        #expect(!config.nearVoiceOnly)
+        config.nearVoiceOnly = true
+        #expect(try JSONDecoder().decode(CloudConfig.self, from: JSONEncoder().encode(config)).nearVoiceOnly)
+    }
+
+    /// The whole way of a dictation, with a live service that heard the person and a video, and a saved
+    /// recording in which every word is heard.
+    private func withCoordinator(on: Bool, _ body: (DictationCoordinator, Data, URL) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-near-voice-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var scene = Scene(playing: -54)
+        scene.say("Pay $80 on Friday.", -35)
+        scene.pause(0.6)
+        scene.say("Welcome back to the show.", -52, .distant)
+        let pcm = scene.pcm()
+        let file = Data(#"{"results":{"channels":[{"alternatives":[{"transcript":"Pay $80 on Friday. Welcome back to the show."}]}]}}"#.utf8)
+        var config = CloudConfig(deepgramKey: "d")
+        config.nearVoiceOnly = on
+        let coordinator = DictationCoordinator(
+            database: try FlowDatabase(rootDirectory: root), vault: KeychainVault(backend: FlakyKeychain(config), accessGroup: nil),
+            transport: ScriptedTransport { request in
+                request.url?.host() == "api.deepgram.com" ? HTTPResponse(statusCode: 200, data: file) : HTTPResponse(statusCode: 400, data: Data())
+            },
+            polishLimit: { _ in 6 },
+            liveFactory: SceneFactory(connection: SceneConnection(answers: [try answer(scene.words)], expected: pcm.count))
+        )
+        let wav = root.appendingPathComponent("said.wav")
+        try testWAV(seconds: 2).write(to: wav)
+        try await body(coordinator, pcm, wav)
+    }
+
+    private func finish(_ streamer: (any RealtimeTranscriptionStreamer)?, _ pcm: Data) async throws -> TranscriptionResult {
+        let streamer = try #require(streamer)
+        streamer.enqueuePCM16_16kHz(pcm)
+        return try await streamer.finish()
+    }
+
+    @Test("a dictation follows the switch, and changing selected text by voice always uses every voice")
+    func whoLeavesOut() async throws {
+        for (on, everyVoice, text) in [(true, false, "Pay $80 on Friday."), (true, true, "Pay $80 on Friday. Welcome back to the show."),
+                                       (false, false, "Pay $80 on Friday. Welcome back to the show.")] {
+            try await withCoordinator(on: on) { coordinator, pcm, _ in
+                #expect(try await finish(coordinator.startStreamingSession(keepsEveryVoice: everyVoice), pcm).text == text)
+            }
+        }
+    }
+
+    @Test("a meeting keeps every voice, also with the switch on")
+    func meetings() async throws {
+        try await withCoordinator(on: true) { coordinator, _, wav in
+            #expect(try await coordinator.transcribeMeetingChunk(audioURL: wav) == "Pay $80 on Friday. Welcome back to the show.")
+        }
+    }
+
+    @Test("Retry brings the left-out words back into the dictation and its note, and is offered only while words are missing")
+    func everyVoice() async throws {
+        try await withCoordinator(on: true) { coordinator, pcm, wav in
+            let streamer = try #require(coordinator.startStreamingSession())
+            streamer.enqueuePCM16_16kHz(pcm)
+            let first = try await coordinator.processRecording(requestID: "n", audioURL: wav, source: .iPhoneNote, durationMS: 2_000,
+                                                               saveToNotes: true, activeStreamer: streamer)
+            #expect(first.rawText == "Pay $80 on Friday.")
+            let saved = try #require(coordinator.database.historyItem(id: "n"))
+            #expect(saved.leftOutWords == 5 && saved.canRetryWithEveryVoice && !saved.canRetry && !saved.needsAttention)
+
+            let again = try await coordinator.retryFailedItem(id: "n")
+            #expect(again.rawText == "Pay $80 on Friday. Welcome back to the show.")
+            let item = try #require(coordinator.database.historyItem(id: "n"))
+            #expect(item.rawText == again.rawText && item.deliveredText == again.text && item.state == .savedToNotes)
+            #expect(item.leftOutWords == 0 && !item.canRetryWithEveryVoice)
+            #expect(coordinator.database.listNotes().first?.body == again.text)
+        }
+    }
+
+    @Test("without the recording, or when the service fails, the dictation keeps its text")
+    func everyVoiceFails() async throws {
+        try await withCoordinator(on: true) { coordinator, _, _ in
+            var item = HistoryItem(id: "x", source: .macDictation, state: .delivered, rawText: "Pay $80.", deliveredText: "Pay $80.",
+                                   asrModel: "deepgram-nova-3+near12+realtime")
+            #expect(item.leftOutWords == 12 && !item.canRetryWithEveryVoice, "Its recording was cleaned up")
+            item.audioRelPath = "gone.wav"
+            try coordinator.database.upsertHistory(item)
+            await #expect(throws: (any Error).self) { try await coordinator.retryFailedItem(id: "x") }
+            #expect(coordinator.database.historyItem(id: "x")?.deliveredText == "Pay $80.")
+        }
     }
 }

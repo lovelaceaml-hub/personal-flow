@@ -83,6 +83,31 @@ private struct OutcomeLine: View {
     }
 }
 
+/// Says how many words of distant voices were left out, and gets them back.
+private struct LeftOutLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let model: RecordsModel
+    let item: HistoryItem?
+
+    var body: some View {
+        if let item, item.canRetryWithEveryVoice {
+            let isRetrying = model.retryingIDs.contains(item.id)
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
+                Text(item.leftOutWords == 1 ? "1 word of a distant voice left out" : "\(item.leftOutWords) words of distant voices left out")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(isRetrying ? "Retrying…" : "Retry with every voice") { Task { await model.retry(item) } }
+                    .recordAction()
+                    .disabled(isRetrying)
+            }
+        }
+    }
+}
+
 private struct VersionPicker: View {
     @Bindable var model: RecordsModel
     let id: FlowRecord.ID
@@ -149,6 +174,7 @@ private struct DictationDetail: View {
                     }
                 }
             }
+            LeftOutLine(model: model, item: item)
             if item.hasOriginal { VersionPicker(model: model, id: id, current: "Polished") }
             if showsOriginal {
                 Text(item.rawText).textSelection(.enabled).flowCard()
@@ -319,6 +345,7 @@ private struct NoteDetail: View {
         let copied = showsOriginal ? original ?? "" : draft.edited.body
         RecordPage {
             RecordHeader(source: "Note", date: note.updatedAt, copy: copied.isEmpty ? nil : { model.actions?.copyText(copied) })
+            LeftOutLine(model: model, item: model.openedRecording)
             if original != nil { VersionPicker(model: model, id: id, current: "Note") }
             if showsOriginal {
                 Text(original ?? "").textSelection(.enabled).flowCard()

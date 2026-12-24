@@ -83,6 +83,8 @@ public final class DictationCoordinator: Sendable {
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
     private let claimWait: Duration
+    /// Connects Deepgram's live stream.
+    private let liveFactory: any RealtimeWebSocketFactory
 
     public convenience init(
         database: FlowDatabase,
@@ -99,8 +101,10 @@ public final class DictationCoordinator: Sendable {
         transport: CloudHTTPTransport = URLSessionCloudTransport(),
         polishLimit: @escaping @Sendable (String) -> TimeInterval,
         claimWait: Duration = .seconds(60),
-        dictationSyncGap: TimeInterval = 300
+        dictationSyncGap: TimeInterval = 300,
+        liveFactory: any RealtimeWebSocketFactory = URLSessionRealtimeWebSocketFactory()
     ) {
+        self.liveFactory = liveFactory
         self.dictationSyncGap = dictationSyncGap
         self.claimWait = claimWait
         self.polishLimit = polishLimit
@@ -137,6 +141,7 @@ public final class DictationCoordinator: Sendable {
                 model: "nova-3",
                 vocabularyHint: vocabHint,
                 nearVoiceOnly: config.nearVoiceOnly && !keepsEveryVoice,
+                factory: liveFactory,
                 onPartialTranscript: onPartialTranscript
             )
             Task { await streamer.start() }
@@ -810,9 +815,10 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
-    /// words the first one stored.
+    /// words the first one stored. A finished dictation without its distant voices is written again with them.
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
         let stored = database.historyItem(id: id)
+        if let stored, stored.canRetryWithEveryVoice { return try await addEveryVoice(to: stored) }
         if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
             return DictationPipelineResult(stored: stored, styles: database.listTones())
         }
@@ -830,6 +836,33 @@ public final class DictationCoordinator: Sendable {
             toneOverrideID: item.toneID,
             saveToNotes: item.source == .macNote || item.source == .iPhoneNote
         )
+    }
+
+    /// Transcribes the saved recording, which nothing was taken out of, and saves that text in its place.
+    private func addEveryVoice(to stored: HistoryItem) async throws -> DictationPipelineResult {
+        guard let rel = stored.audioRelPath, !database.pendingDeleteIDs().contains(stored.id) else {
+            throw CloudError(code: "audio_invalid", message: "No saved audio found for this item.", retryable: false)
+        }
+        let config = vault.loadConfig()
+        let heard = try await transcribeSavedAudio(database.recordingsDirectory.appendingPathComponent(rel), config: config)
+        let styled = try await write(
+            heard.text, in: database.resolveTone(forBundleID: stored.appBundleID, overrideToneID: stored.toneID),
+            context: FieldContext(appName: stored.appName ?? "", bundleID: stored.appBundleID ?? ""),
+            profile: database.resolveWritingProfile(forBundleID: stored.appBundleID), config: config, isPasteWaiting: false
+        )
+        try Task.checkCancellation()
+        var item = stored
+        item.rawText = heard.text
+        item.asrModel = heard.model
+        item.asrMS = heard.durationMS
+        styled.record(in: &item)
+        item.deliveredText = styled.text
+        item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
+        item.updatedAt = Date()
+        _ = try database.saveRestyled(item, heardBefore: stored.rawText, title: makeNoteTitle(from:))
+        triggerBackgroundSync()
+        return DictationPipelineResult(item: item, text: styled.text, rawText: heard.text, polished: styled.polished,
+                                       styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup"), refusal: styled.refusal)
     }
 
     /// Failed items worth sending again by themselves: a temporary cause, at most three tries this

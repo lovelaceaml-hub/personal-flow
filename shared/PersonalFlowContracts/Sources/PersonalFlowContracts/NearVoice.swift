@@ -10,9 +10,9 @@ struct HeardWord: Equatable, Sendable {
 /// Leaves out words that came from farther away than the person who dictates: a video, or somebody
 /// across the room. It never changes the sound. It only decides which of the heard words to use.
 ///
-/// Voices are told apart by loudness, and only while something keeps sounding when nobody is heard, as a
-/// video does. In a quiet room every word stays, so the person can speak softly and somebody close by can
-/// join in. The person's own words matter more than a stray one, so every doubt keeps all of them:
+/// Voices are told apart by loudness, and only while a voice or music keeps sounding when no word is heard,
+/// as in a video. In a quiet room, or with only a fan or traffic, every word stays, so the person can speak
+/// softly and somebody close by can join in. The person's own words matter more than a stray one, so every doubt keeps all of them:
 /// - less than 12 dB between the loud and the soft words,
 /// - a whisper, and loud words that are only knocks: neither has a pitch,
 /// - a soft voice close by, which stops sharply where a distant one rings on in the room,
@@ -130,21 +130,27 @@ struct NearVoice: Sendable {
         return 0
     }
 
-    /// Whether something plays on in the background: there is hardly any rest between the words. `soft` is the
-    /// level of the soft words, and `seconds` how long they last.
+    /// Whether a voice or music plays on in the background: there is hardly any rest between the words, and what
+    /// is heard there has a pitch, unlike traffic, a fan or breath. `soft` is the level of the soft words, and
+    /// `seconds` how long they last.
     private func goesOn(_ words: [HeardWord], soft: Double, seconds: Double) -> Bool {
         let middle = pow(10, (noise + soft) / 20)
-        var quiet = 0.0, loud = 0.0
+        var quiet = 0.0, loud = 0.0, sung = 0.0
         for (word, following) in zip(words, words.dropFirst()) {
             // A word still rings for a moment, and the next one can start a little early.
             let from = Int(word.end * 100) + 25, to = min(Int(following.start * 100) - 5, power.count - 2)
             guard from < to else { continue }
             for piece in from..<to {
                 let sound = power[piece - 2...piece + 2].reduce(0, +) / 5
-                if Double(sound) < middle { quiet += 0.01 } else { loud += 0.01 }
+                if Double(sound) < middle {
+                    quiet += 0.01
+                } else {
+                    loud += 0.01
+                    if piece / 2 < pitch.count { sung += Double(pitch[piece / 2]) * 0.01 }
+                }
             }
         }
-        return quiet < 0.2 * (seconds + quiet + loud) && (loud >= 0.15 || seconds >= 6)
+        return loud >= 0.15 && quiet < 0.2 * (seconds + quiet + loud) && sung >= 0.5 * loud
     }
 
     // MARK: Words

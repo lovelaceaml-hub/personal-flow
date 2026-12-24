@@ -34,7 +34,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         openAIFallbackPolishModel: String = "gpt-6-luna",
         openAIFallbackCommandModel: String = "gpt-6.1-terra",
         realtimeStreamingEnabled: Bool = true,
-        nearVoiceOnly: Bool = true,
+        nearVoiceOnly: Bool = false,
         groqTurboEnabled: Bool = true
     ) {
         self.openAIKey = openAIKey
@@ -73,7 +73,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         let decodedFallbackCommand = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-6.1-terra"
         self.openAIFallbackCommandModel = (decodedFallbackCommand == "gpt-4.1") ? "gpt-6.1-terra" : decodedFallbackCommand
         self.realtimeStreamingEnabled = try c.decodeIfPresent(Bool.self, forKey: .realtimeStreamingEnabled) ?? true
-        self.nearVoiceOnly = try c.decodeIfPresent(Bool.self, forKey: .nearVoiceOnly) ?? true
+        self.nearVoiceOnly = try c.decodeIfPresent(Bool.self, forKey: .nearVoiceOnly) ?? false
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
     }
 

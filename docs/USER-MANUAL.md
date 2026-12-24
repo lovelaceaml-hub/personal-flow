@@ -18,20 +18,20 @@ The Mac window and the iPhone app have the same five places.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
-**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
+**Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Retry with every voice**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
 **A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention** on Home.
 
 **Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
-**Distant voices:** while you dictate, the app leaves out words from a video or from people talking across the room.
+**Distant voices:** the app can leave out words from a video or from people talking across the room while you dictate. It is off until you switch it on, on each device: **Settings → Leave out distant voices** on iPhone, **Settings → Dictation** on the Mac.
 
 - It goes by loudness. A voice nearly as loud as yours still gets in, so hold the device close.
-- It only acts while the background plays on in your pauses. In a quiet room every word stays, also from someone who joins in.
-- When in doubt it keeps the words, so some background words still get in. It can still be wrong, most likely when you or someone beside you speaks much more softly while a video plays.
-- The recording keeps everything. **Play** in the record lets you hear it.
-- It works on the live words from Deepgram. **Retry**, meetings and changing selected text by voice use every voice.
-- To switch it off: **Settings → Leave out distant voices** on iPhone, **Settings → Dictation** on the Mac. Each device has its own switch.
+- It only acts while voices or music play on in your pauses. In a quiet room, or with only a fan or traffic, every word stays, also from someone who joins in.
+- When in doubt it keeps the words, so some background words still get in. While you speak, background words can show for a few seconds and then disappear.
+- It can still leave out your own words, most likely when you turn away, whisper or speak much more softly while a video plays, or when someone beside you does.
+- The recording keeps everything. The record says how many words were left out, and **Retry with every voice** brings them back for as long as the recording is kept.
+- It works on the live words from Deepgram. When those fail, and in **Retry**, meetings and changing selected text by voice, every voice is used.
 
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.
 

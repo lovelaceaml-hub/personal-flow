@@ -180,7 +180,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
 
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
-        return TranscriptionResult(text: text, model: "deepgram-\(model)\(leftOut ? "+near" : "")+realtime", durationMS: elapsed)
+        return TranscriptionResult(text: text, model: "deepgram-\(model)\(leftOut > 0 ? "+near\(leftOut)" : "")+realtime", durationMS: elapsed)
     }
 
     private static func incomplete(_ message: String) -> CloudError {
@@ -303,16 +303,16 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
     }
 
-    /// The text without words from a distant voice, and whether any were left out. Every new answer
+    /// The text without words from a distant voice, and how many were left out. Every new answer
     /// decides again about all words, because the person may start to speak after the video did.
-    private func assembledText(_ segments: [Segment]) -> (text: String, leftOut: Bool) {
+    private func assembledText(_ segments: [Segment]) -> (text: String, leftOut: Int) {
         let keeps = nearVoice?.keeps(segments.flatMap(\.words)) ?? []
-        var next = 0, leftOut = false
+        var next = 0, leftOut = 0
         let parts = segments.map { segment in
             let kept = keeps.isEmpty ? [] : keeps[next..<next + segment.words.count]
             next += segment.words.count
             guard kept.contains(false) else { return segment.text }
-            leftOut = true
+            leftOut += kept.count { !$0 }
             return zip(segment.words, kept).filter(\.1).map(\.0.text).joined(separator: " ")
         }
         let text = parts.filter { !$0.isEmpty }.joined(separator: " ")
