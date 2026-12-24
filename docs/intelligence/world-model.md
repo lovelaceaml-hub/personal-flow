@@ -11,7 +11,7 @@ flowchart LR
   Note["Quick Note"] --> Audio
   Audio["Audio saved on the device"] --> Live["Live transcription<br/>Deepgram, else OpenAI"]
   Audio --> File["Saved audio<br/>Groq, OpenAI, Deepgram"]
-  Live --> Clean["Snippets, words, cleanup style<br/>Groq, Claude, OpenAI"]
+  Live --> Clean["Snippets, words, cleanup style<br/>Light: Groq, Claude, OpenAI<br/>Rewriting styles: Claude only"]
   File --> Clean
   Clean --> Guard["Meaning checks"]
   Guard --> Land["Paste or insert"]
@@ -44,11 +44,11 @@ flowchart LR
 
 ## Loops worth knowing
 
-- A provider that stalls makes every dictation slow, because nothing remembers the stall (D-7).
+- A transcription service that stalls makes every dictation slow, because nothing remembers the stall (D-7). Cleanup remembers only some failures: a rewriting style passes over Claude for a minute after a timeout or outage, and light cleanup passes over Groq after an error it reports. A service that stalls during light cleanup is not remembered.
 - More history makes each sync bigger, and each dictation starts a sync (D-8).
 - Corrections teach words, and words improve recognition. Nobody can see yet whether a word helps, because hits are not counted (W-4).
 - Installing before merging undoes itself at the next renewal (L-3).
 
 ## What we cannot see yet
 
-Whether text landed, whether it was edited, which provider failed first, and how long the slowest waits are. W-4 exists to answer those.
+Whether text landed, whether it was edited, and which provider failed first. Waiting times are stored for each dictation, but the apps show only the average, not the slowest. W-4 exists to answer those.
