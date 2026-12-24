@@ -8,7 +8,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 |  | Choice | Cost | Recommended |
 | --- | --- | --- | --- |
-| G-3 | Publish a cleaned repository in place of this one and keep the old one as a private archive? | No money. About half a day with no other work open. Copies others already made cannot be recalled | Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged |
 | G-19 | Replace the sync file and its key now, and then once a month? | No money. The old versions cannot be brought back | Yes, with the fix for D-8, so versions also grow more slowly |
 | G-31 | Pay for the Apple Developer Program? | 99 USD a year | Yes, if a second renewal failure happens or the December 27 run fails. Otherwise decide by January 15 |
 | G-4 | Delete these six local commits for good? | No money. The unreachable commits, 36 on December 23, cannot be brought back afterwards | Yes, together with G-3 |

@@ -6,7 +6,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | --- | --- | --- | --- | --- |
 | [G-1](#g-1) | Repository visibility changed twice in a day with no recorded decision | High | Verified | 2026-12-23 |
 | [G-2](#g-2) | Tests and examples must use made-up text only | High | Verified | 2026-12-26 |
-| [G-3](#g-3) | The history holds more than the project needs | High | Awaiting authorization | 2026-12-29 |
+| [G-3](#g-3) | Publish a clean history | High | Planned | 2026-12-29 |
 | [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
 | [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
 | [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Identified | 2026-12-26 |
@@ -79,18 +79,17 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## G-3
 
-**The history holds more than the project needs**
+**Publish a clean history**
 
-- Found: 2026-12-23. Where: Older versions of the repository
-- Evidence: Large build output and other files that were removed long ago are still in older versions. The detail is kept privately
-- Severity High, priority 1. Status: **Awaiting authorization**
-- Cause: The first ignore rules were too narrow
-- Action: Follow the prepared plan: move this repository aside as a private archive and publish a cleaned one in its place
-- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23 on December 24), the family branch and all linked checkouts must be finished or remade first
-- Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 3 branches and 13 tags would change (December 24, after the branch clean-up). 383 commits were counted on December 23 and need a new count before the work starts
-- Check: The scan finds nothing in any branch or tag, and old versions no longer open without a login. Result: Not checked yet
-- Choice: Publish a cleaned repository in place of this one and keep the old one as a private archive? Cost: No money. About half a day with no other work open. Copies others already made cannot be recalled. Recommended: Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged
-- Next: Anthony reads the plan and says yes or no. Nothing changes before that. Last review: 2026-12-24
+- Found: 2026-12-23. Where: The repository
+- Evidence: The earliest versions were made before today's rules. The detail is kept privately
+- Severity High, priority 1. Status: **Planned**
+- Cause: The first rules were too narrow
+- Action: Follow the prepared plan: keep this repository as a private archive and publish a clean one in its place
+- Owner: Coordinating session. Due: 2026-12-29. Blocked by: Every open pull request (23 on December 24), the family branch and all linked checkouts must be finished or remade first
+- Expected: Every version follows today's rules, and a clone is much smaller. Measured: 3 branches and 13 tags would change (December 24, after the branch clean-up). 383 commits were counted on December 23 and need a new count before the work starts
+- Check: The prepared scan passes on every version of the published repository. Result: Not done yet. Anthony approved it on December 24, 2026
+- Next: Rehearse in a throwaway copy, then do it on December 28 or 29, after the December 27 renewal has worked and not during the Monday review. Deleting the archive needs its own yes. Last review: 2026-12-24
 
 ## G-8
 
