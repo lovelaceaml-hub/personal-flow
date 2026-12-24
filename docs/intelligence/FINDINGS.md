@@ -86,7 +86,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Severity High, priority 1. Status: **Awaiting authorization**
 - Cause: The first ignore rules were too narrow
 - Action: Follow the prepared plan: move this repository aside as a private archive and publish a cleaned one in its place
-- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23, 37 and 46 on December 23), the family branch and their linked checkouts must be finished or remade first
+- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23, 37, 47 and 48 on December 23), the family branch and their linked checkouts must be finished or remade first
 - Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 5 branches and 13 tags would change (December 23, after the branch clean-up). 383 commits were counted earlier that day and need a new count before the work starts
 - Check: The scan finds nothing in any branch or tag, and old versions no longer open without a login. Result: Not checked yet
 - Choice: Publish a cleaned repository in place of this one and keep the old one as a private archive? Cost: No money. About half a day with no other work open. Copies others already made cannot be recalled. Recommended: Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged
@@ -274,8 +274,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: The script moved the old app into its temporary folder
 - Action: Keep each replaced app in ~/.personal-flow/previous-apps, newest four, and print the path
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
-- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.6 to 2.9 build 22
-- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: December 23, 2026: each of the four installs of the day (2.7, 2.8, 2.9 build 22 and 2.9 build 23) kept the version it replaced and removed the oldest. The copy of 2.6 passes its signature check
+- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.7 to 2.9 build 23
+- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: December 23, 2026: each of the five installs of the day, 2.7 to 2.9 build 24, kept the version it replaced and removed the oldest. The copy of 2.7 passes its signature check
 - Next: None. Last review: 2026-12-23
 
 ## G-10
@@ -317,7 +317,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: The review allowance was used up. By what is not established
 - Action: Read the diff with another reviewer when the bot is out, and say so in the pull request
 - Owner: Anthony. Due: 2027-01-04. Blocked by: None
-- Expected: No release without a second look. Measured: 41 of 46 pull requests merged
+- Expected: No release without a second look. Measured: 41 of 46 pull requests merged when read at about 11:25 PM
 - Check: Each merged pull request shows a finished review or names its reviewer. Result: Comments read December 23, 2026
 - Choice: Keep the Codex review bot, add credits, or switch it off? Cost: Credits cost extra (price not checked). The replacement review uses the Claude plan. Recommended: Keep it on without buying credits, and use a Claude review when it is out
 - Next: The rule is in AGENTS.md. Anthony decides on the bot. Last review: 2026-12-23
@@ -421,7 +421,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Correct them, and update the installed table with each release
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
 - Expected: The first page someone opens is right. Measured: 8 corrections
-- Check: The table matches the app's version and the signing receipt. Result: December 23, 2026: the table was compared with the installed Mac app and the signing receipt after each release of the day. Now Mac 2.9 build 23 from aabb136 and iPhone 3.8 build 37 from c6ad21b
+- Check: The table matches the app's version and the signing receipt. Result: December 23, 2026: the table was compared with the installed Mac app and the signing receipt after each release of the day. Now Mac 2.9 build 24 from 4236fd1 and iPhone 3.8 build 37 from c6ad21b
 - Next: None. Last review: 2026-12-23
 
 ## G-29
@@ -578,7 +578,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Nothing deletes a branch after a merge
 - Action: Delete finished branches, and delete each new one when its pull request is merged, with the command in GOVERNANCE.md. No GitHub setting changes
 - Owner: Coordinating session. Due: 2027-01-15. Blocked by: None
-- Expected: Only live work is listed. Measured: 35 finished branches deleted, 5 left: main and 4 that open pull requests use
+- Expected: Only live work is listed. Measured: 35 finished branches deleted. 5 were left right after that: main and 4 that open pull requests used
 - Check: Only main and open work are listed. Result: Branches read on December 23, 2026, after the deletion. The last commit of each deleted branch is written down outside the repository. Pull request 20 is closed, because main already holds its fixes. GitHub's automatic deletion is off
 - Next: See that the branch goes with the next merge that uses the command. Last review: 2026-12-23
 

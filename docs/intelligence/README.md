@@ -33,7 +33,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Merge with the rewriting styles switched off, install the Mac app, run scripts/check-styles.sh, and switch on each style only on its numbers: wrong rewrites that got through, good ones refused, and added wait. If the second opinion does better than the word rules, it becomes the main guard |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Install Mac 2.9 build 24, run scripts/check-styles.sh on the 30 new sentences, let blind readers judge every rewrite, and switch on each style that keeps the release rule. Mac first, the iPhone once its screens have been seen |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
@@ -133,6 +133,7 @@ flowchart LR
 - **L-9** Put a list row's menu on its button. Attach the menu to the button itself, and try the long press in a running app.
 - **L-10** A passing test run is not a review. For a change that touches saved data, have readers who did not write it look for defects, have others try to disprove each finding, and repeat after the fixes.
 - **L-7** A rewrite needs a guard for each amount of freedom. Compare what each clause says, and refuse when it cannot be told. Give a new style a stated freedom, add wrong and faithful rewrites to Tests/StyleRewrites, and score the guard on sentences its author has not seen. When reviewers still beat it after two rounds (13 of 120 wrong ones passed, 52 of 120 good ones were refused), stop adding word rules, ship it switched off and measure what the real service writes.
+- **L-11** A check looks better on the sentences it was fixed for. Before believing a better number, try the change on examples nobody looked at, and report both. Once they are used for a fix, they count as seen too.
 - **L-12** A checker that passes on invented mistakes is not proven. Measure a checker on what the real service writes before trusting it, and count the real mistakes it missed.
 - **L-13** Deleting a branch can close someone else's pull request. Before deleting a branch, check that no open pull request uses it as its source or its base.
 

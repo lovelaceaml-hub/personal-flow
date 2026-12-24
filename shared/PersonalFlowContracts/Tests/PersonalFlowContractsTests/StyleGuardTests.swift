@@ -27,7 +27,7 @@ struct StyleGuardTests {
     @Test("Every worked example passes the guard of its own style")
     func examplesPass() {
         for style in ToneProfile.builtInDefaults where [.reword, .reshape].contains(style.allowedFreedom) {
-            #expect(!style.isForSpeaking || style.examplesForWriting.count == 3)
+            #expect(!style.isForSpeaking || style.examplesForWriting.count >= 4)
             for example in style.examplesForWriting {
                 let refusal = StyleGuard.refusal(source: example.before, candidate: example.after, freedom: style.allowedFreedom,
                                                  cuts: style.cutsLeadIns, mayOrder: style.makesTasks)

@@ -593,12 +593,6 @@ public final class DictationCoordinator: Sendable {
                                        polished: styled.polished, usedFallbackProvider: styled.usedFallbackProvider)
     }
 
-    /// Asks the writing service whether a rewrite changed what was said. Only the style check uses this, to
-    /// measure whether it would be worth the wait.
-    public func secondOpinion(said: String, wrote: String) async throws -> Bool? {
-        try await polisher.changesMeaning(from: said, to: wrote, config: vault.loadConfig())
-    }
-
     /// Saves what `restyle` wrote. Returns whether the note changed too: one edited by hand keeps the edits.
     @discardableResult
     public func keep(_ result: DictationPipelineResult) throws -> Bool {
