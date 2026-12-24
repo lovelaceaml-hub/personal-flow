@@ -74,8 +74,8 @@ struct ClickTriggerRows: View {
 
     private func explanation(_ purpose: ClickPurpose, _ trigger: ClickTrigger?) -> String {
         guard purpose == .dictate else {
-            return model.bindings.clickToDictate == nil && trigger == nil
-                ? "Say one command, such as “open Notes”." : "Say one command, such as “open Notes”. A double click of the button above does the same."
+            let words = "Say one command, such as “open Notes”."
+            return model.bindings.clickToDictate == nil ? words : words + " A double click of the button above does the same."
         }
         guard let trigger else { return "A mouse button, or a shortcut sent by Logi Options+." }
         let words = "Click to start and stop, or hold it while you talk."
