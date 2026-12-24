@@ -132,43 +132,7 @@ fi
 WARNING="This Mac could not look for your iPhone. $SEE_LOG"
 xcrun devicectl list devices --timeout 20 --json-output "$DEV_JSON" > /dev/null
 
-DEVICE_ID="$(python3 - "$DEV_JSON" "$STATUS_FILE" "${PF_IOS_DEVICE:-}" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-preferred = sys.argv[3]
-if not preferred:
-    try:
-        preferred = json.loads(Path(sys.argv[2]).read_text()).get("device_id", "")
-    except (OSError, ValueError):
-        pass
-
-eligible = []
-for device in json.loads(Path(sys.argv[1]).read_text())["result"]["devices"]:
-    hardware = device.get("hardwareProperties", {})
-    connection = device.get("connectionProperties", {})
-    if hardware.get("reality") == "simulated":
-        continue
-    if not any(hardware.get(key, "").startswith("iPhone") for key in ("marketingName", "productType")):
-        continue
-    if connection.get("pairingState") == "paired" and (
-        connection.get("tunnelState") in ("connected", "available")
-        or (connection.get("transportType") in ("wired", "localNetwork")
-            and connection.get("tunnelState") != "unavailable")
-    ):
-        eligible.append(device)
-if preferred:
-    for device in eligible:
-        if preferred in (device["identifier"], device.get("hardwareProperties", {}).get("udid")):
-            print(device["identifier"])
-            break
-elif len(eligible) == 1:
-    print(eligible[0]["identifier"])
-elif len(eligible) > 1:
-    sys.exit("More than one iPhone is paired. Set PF_IOS_DEVICE to the intended phone’s identifier.")
-PY
-)"
+DEVICE_ID="$(decide device "$DEV_JSON" "$STATUS_FILE" "${PF_IOS_DEVICE:-}")"
 # Test only the selected phone. A disconnected phone can have a stale wired label.
 if [ "$MODE" != "--build-only" ]; then
   if [ -z "$DEVICE_ID" ] || ! xcrun devicectl device info apps --device "$DEVICE_ID" \
@@ -222,49 +186,7 @@ APP="$DERIVED/Build/Products/Release-iphoneos/Personal Flow.app"
 WARNING="The signature or profile in the new iPhone app did not pass its checks. $SEE_LOG"
 codesign --verify --deep --strict "$APP"
 
-EXPIRES_AT="$(python3 - "$APP" "$ROOT" "$TARGET_BUILD" "$TARGET_VERSION" <<'PY'
-import fnmatch
-import os
-import plistlib
-import subprocess
-import sys
-from datetime import datetime, timezone
-from pathlib import Path
-
-app, root = map(Path, sys.argv[1:3])
-target_build, target_version = sys.argv[3:]
-expires_at = []
-for bundle, config in (
-    (app, "App"),
-    (app / "PlugIns/PersonalFlowKeyboard.appex", "Keyboard"),
-    (app / "PlugIns/PersonalFlowWidgets.appex", "Widgets"),
-):
-    profile = bundle / "embedded.mobileprovision"
-    granted = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", profile]))
-    requires = plistlib.loads((root / f"ios/Config/{config}.entitlements").read_bytes())
-    signed = plistlib.loads(subprocess.check_output(
-        ["codesign", "-d", "--entitlements", "-", "--xml", bundle], stderr=subprocess.DEVNULL
-    ))
-    info = plistlib.loads((bundle / "Info.plist").read_bytes())
-    suffix = {"App": "", "Keyboard": ".keyboard", "Widgets": ".widgets"}[config]
-    bid = os.environ["TARGET_BUNDLE"] + suffix
-    if (info.get("CFBundleIdentifier"), str(info.get("CFBundleVersion")), info.get("CFBundleShortVersionString")) != (bid, target_build, target_version):
-        sys.exit(f"{config} is not version {target_version} build {target_build}.")
-    expiry = granted["ExpirationDate"].replace(tzinfo=timezone.utc)
-    if expiry <= datetime.now(timezone.utc):
-        sys.exit(f"{config} provisioning profile is expired.")
-    for entitlement in requires:
-        rules = granted["Entitlements"].get(entitlement, [])
-        values = signed.get(entitlement, [])
-        expected = [value.replace("$(AppIdentifierPrefix)", granted["ApplicationIdentifierPrefix"][0] + ".")
-                    for value in requires[entitlement]]
-        if any(value not in values or not any(fnmatch.fnmatchcase(value, rule) for rule in rules)
-               for value in expected):
-            sys.exit(f"{config} is missing a required entitlement: {entitlement}")
-    expires_at.append(expiry)
-print(min(expires_at).strftime("%Y-%m-%dT%H:%M:%SZ"))
-PY
-)"
+EXPIRES_AT="$(decide profiles "$APP" "$ROOT" "$TARGET_BUILD" "$TARGET_VERSION")"
 
 if [ "$MODE" = "--build-only" ]; then
   echo "Signed release verified. Earliest profile expiry: $EXPIRES_AT."
@@ -294,35 +216,6 @@ if ! xcrun devicectl device info apps --device "$DEVICE_ID" --bundle-id "$TARGET
   echo "The iPhone did not confirm the installation. Signing status was not updated." >&2
   exit 1
 fi
-python3 - "$STATUS_FILE" "$DEVICE_ID" "$EXPIRES_AT" "$DEV_JSON" "$APP" "$SOURCE_COMMIT" "$SOURCE_DIRTY" <<'PY'
-import json
-import os
-import plistlib
-import sys
-import tempfile
-from datetime import datetime, timezone
-from pathlib import Path
-
-target = Path(sys.argv[1])
-info = plistlib.loads((Path(sys.argv[5]) / "Info.plist").read_bytes())
-apps = json.loads(Path(sys.argv[4]).read_text())["result"]["apps"]
-if not any(app.get("bundleIdentifier") == info["CFBundleIdentifier"]
-           and app.get("bundleVersion") == info["CFBundleVersion"]
-           and app.get("version") == info["CFBundleShortVersionString"] for app in apps):
-    sys.exit("Installed version did not match. Signing status was not updated.")
-source = {"source_commit": sys.argv[6], "source_dirty": bool(sys.argv[7])} if sys.argv[6] else {}
-print(f'Verified Personal Flow {info["CFBundleShortVersionString"]} build {info["CFBundleVersion"]} on the iPhone.')
-with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as output:
-    json.dump({
-        "device_id": sys.argv[2],
-        "expires_at": sys.argv[3],
-        "build": info["CFBundleVersion"],
-        "version": info["CFBundleShortVersionString"],
-        "refreshed_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        **source,
-    }, output)
-    output.write("\n")
-os.replace(output.name, target)
-PY
+decide record "$STATUS_FILE" "$DEVICE_ID" "$EXPIRES_AT" "$DEV_JSON" "$APP" "$SOURCE_COMMIT" "$SOURCE_DIRTY"
 WARNING=
 echo "Installed. Earliest profile expiry: $EXPIRES_AT."
