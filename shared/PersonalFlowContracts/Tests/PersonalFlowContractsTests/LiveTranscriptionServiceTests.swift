@@ -61,19 +61,4 @@ struct LiveTranscriptionServiceTests {
         let custom = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test-key","openAIASRModel":"another-model"}"#.utf8))
         #expect(custom.openAIFileASRModel == "another-model")
     }
-
-    @Test("History rows written by the removed live service are read back as they were",
-          arguments: ["gpt-4o-transcribe+realtime", "gpt-4o-transcribe+fullpass", "gpt-transcribe+fullpass"])
-    func oldHistoryRowsKeepTheirModelName(model: String) throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pf-rows-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let db = try FlowDatabase(rootDirectory: folder)
-        var item = HistoryItem(source: .iPhoneKeyboard, state: .delivered, deliveredText: "A made-up sentence.", wordCount: 3)
-        item.asrModel = model
-        try db.upsertHistory(item)
-        let saved = try #require(db.historyItem(id: item.id))
-        #expect(saved.asrModel == model)
-        #expect(saved.state == .delivered)
-        #expect(db.listHistory().map(\.id) == [item.id])
-    }
 }

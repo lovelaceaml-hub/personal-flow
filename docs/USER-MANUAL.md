@@ -34,7 +34,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 
 | To do this | Press |
 | --- | --- |
-| Dictate into the field you are in | Hold `Fn` / Globe, and release to paste. The words appear above the pill while you speak |
+| Dictate into the field you are in | Hold `Fn` / Globe, and release to paste. With a Deepgram key the words appear above the pill while you speak |
 | Dictate hands-free, up to 20 minutes | Double-tap `Fn`. Tap it once to finish |
 | Cancel | `Esc` |
 | Change selected text by voice | Hold **Right Option** and say how, such as “make this shorter and friendlier”. The text is replaced in place. If the app cannot be sure of the selection, it copies the result: press **⌘V** while the text is still selected |
