@@ -42,7 +42,7 @@ An answer stores exactly what was on the screen (`shown`). It counts only while 
 
 ### Numbers
 
-D, Q, R, S and B numbers are never reused. Take the next free one after reading every document of the collection, closed ones included. A register entry has a dash (`D-7`, `R-1`) and is a different series. The `waiting` collection is the list of record for D, Q, R and S.
+D, Q, R, S and B numbers are never reused. Take the next free one after reading every document of the collection, closed ones included. A register entry has a dash (`D-7`, `R-1`) and is a different series. Where a number stands alone, write its kind in front: Decision D8, Defect D-8. If Anthony types "D-8 yes", ask which one: it is never a yes. `links` ties an item to its register entry, and Watch then shows the matter once, unless the entry has the sooner date. The `waiting` collection is the list of record for D, Q, R and S.
 
 ### Documents a run writes
 

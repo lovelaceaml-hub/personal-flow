@@ -101,6 +101,22 @@
 
   const ASK = { D: "Decide", Q: "Answer", R: "Do", S: "Suggestion" };
   R.askWord = (kind) => ASK[kind] || "";
+  const ASK_NOUN = { D: "Decision", Q: "Question", R: "Request", S: "Suggestion" };
+  /** An item's number with its kind in front, wherever a number stands alone: Decision D8 is not Defect D-8. */
+  R.nameOf = (item) => `${item.source === "waiting" ? ASK_NOUN[item.ask] || "Item" : item.kindWord} ${item.id}`;
+  /** Register entries that are the same matter as something waiting on them now: the item names the entry in its
+      links, and the entry itself waits for their yes. Gives entry number -> the waiting items. */
+  R.askedBy = function (items) {
+    const asked = new Map(),
+      byNumber = new Map(items.map((i) => [i.id, i]));
+    for (const w of items)
+      if (w.source === "waiting" && w.open && !w.answer && !w.held && !w.raw.closed)
+        for (const id of w.raw.links || []) {
+          const e = byNumber.get(id);
+          if (e && e.source === "register" && e.status === "Awaiting authorization") asked.set(id, [...(asked.get(id) || []), w]);
+        }
+    return asked;
+  };
 
   // ------------------------------------------------------------------ answers: only their own words count
   /** Everything on a waiting item that an answer is given on. An answer stores this text, so a changed fact, cost,
@@ -318,7 +334,7 @@
           kind: it.source === "waiting" && !it.answer ? "deadline" : "review",
           what: it.title,
           date: it.due,
-          detail: it.source !== "waiting" ? it.kindWord + " " + it.id : it.answer ? "Answered, not carried out yet: " + it.id : "Waiting on you: " + it.id,
+          detail: it.source !== "waiting" ? it.kindWord + " " + it.id : it.answer ? "Answered, not carried out yet: " + R.nameOf(it) : "Waiting on you: " + R.nameOf(it),
           item: it.id,
           firm: it.source === "waiting" && !it.answer,
         });
@@ -328,7 +344,7 @@
         rows.push({ id: "defect-" + it.id, kind: "problem", what: it.title, date: it.added, detail: "Open defect " + it.id, item: it.id, since: true });
       // a waiting item with its own date is already here as a deadline; only an undated one can go stale
       if (it.source === "waiting" && !it.answer && it.added && !it.due)
-        rows.push({ id: "stale-" + it.id, kind: "stale", what: it.title, date: R.addDays(it.added, 7), detail: it.id + " unanswered for a week", item: it.id });
+        rows.push({ id: "stale-" + it.id, kind: "stale", what: it.title, date: R.addDays(it.added, 7), detail: R.nameOf(it) + " unanswered for a week", item: it.id });
     }
     for (const it of items)
       if (it.status === "Implemented" && it.closed && !it.held && (it.kind === "initiative" || it.kind === "defect" || it.kind === "governance" || it.kind === "build"))
@@ -344,6 +360,13 @@
           lastDay: R.localDay(pr.updatedAt),
           link: pr.url || null,
         });
+    // One matter, one row: a register entry gives way to the item that asks them about it, but only when that item
+    // is here with the same day or a sooner one. An earlier date on the entry is a real date and stays.
+    const asked = R.askedBy(items);
+    const soonest = (id) => rows.filter((r) => r.item === id && r.date).map((r) => r.date).sort()[0];
+    const twin = (row) => row.id === "due-" + row.item && (asked.get(row.item) || []).some((w) => soonest(w.id) && soonest(w.id) <= row.date);
+    const double = new Set(rows.filter(twin));
+    if (double.size) rows.splice(0, rows.length, ...rows.filter((r) => !double.has(r)));
     for (const row of rows) {
       const left = R.daysUntil(row.date, today);
       row.daysLeft = left;
@@ -426,6 +449,8 @@
       answered: fig("waiting", () => w.answered.length),
       held: R.figure(items.filter((i) => i.held).length, today, "holds"),
       workOpen: fig("register", () => reg().filter((i) => i.open).length),
+      // the same matters as items in "waiting": said beside workOpen, so the two are never read as separate work
+      workAsked: R.figure(has("register") && has("waiting") ? [...R.askedBy(live).keys()].length : null, src.register || null, "register"),
       workLate: fig("register", () => reg().filter((i) => i.late).length),
       workAtRisk: fig("register", () => reg().filter((i) => i.atRisk).length),
       workImplemented: fig("register", () => reg().filter((i) => i.status === "Implemented").length),

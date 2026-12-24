@@ -397,6 +397,7 @@ ol.plan li::before { content: counter(n); position: absolute; left: 12px; color:
   .screen-head { grid-template-columns: 1fr; }
   .screen-tools { grid-column: 1; grid-row: auto; }
   .figs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .figs:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* four sit two by two */
   .fig { padding: 7px 9px; }
   .fig b { font-size: 1.15rem; }
   .fig span { font-size: 0.78rem; line-height: 1.25; }

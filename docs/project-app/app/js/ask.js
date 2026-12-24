@@ -34,7 +34,7 @@
     const lines = [
       `Today is ${PF.weekday(PF.today())} ${PF.today()} in Las Vegas.`,
       `Screen they are on: ${PF.screens[PF.state.screen].title}.`,
-      `Counts: waiting on them ${n(c.waiting)}; due within 7 days ${n(c.waitingSoon)}; open work ${n(c.workOpen)}; late ${n(c.workLate)}; at risk ${n(c.workAtRisk)}; made but not checked ${n(c.workImplemented)}; open defects ${n(c.defectsOpen)}; already bad on Watch ${n(c.watchBad)}.`,
+      `Counts: waiting on them ${n(c.waiting)}; due within 7 days ${n(c.waitingSoon)}; open in the register ${n(c.workOpen)}, of which the same matters as items waiting on them ${n(c.workAsked)}; late ${n(c.workLate)}; at risk ${n(c.workAtRisk)}; made but not checked ${n(c.workImplemented)}; open defects ${n(c.defectsOpen)}; already bad on Watch ${n(c.watchBad)}.`,
       "Waiting on them, in order:",
       ...some(v.waiting.all, 60, (i) => `- ${i.id} (${R.askWord(i.ask)}) ${i.title}${i.due ? " | by " + i.due : ""}${i.worth ? " | " + i.worth : ""}`),
       "Watch, bad or within 7 days:",

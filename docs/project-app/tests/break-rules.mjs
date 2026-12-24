@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ONLY = process.argv[2]; // part of a rule's name, to break just that one
 const BREAKS = [
+  ["One matter is one row, and an earlier date stays", "rules.js", "soonest(w.id) <= row.date", "true"],
+  ["A finding asked about is not shown twice", "rules.js", "if (double.size) rows", "if (false) rows"],
+  ["A decision is never read as a defect", "rules.js", 'ASK_NOUN[item.ask] || "Item" : item.kindWord', '"Defect" : item.kindWord'],
   ["First five are the soonest, then the biggest", "rules.js", "const all = [...soon, ...rest];", "const all = [...rest, ...soon];"],
   ["No list is cut short", "rules.js", "rest: all.slice(5),", "rest: all.slice(5, 6),"],
   ["Seven days means seven days", "rules.js", "const isSoon = (i) => i.daysLeft != null && i.daysLeft <= 7;", "const isSoon = (i) => i.daysLeft != null && i.daysLeft < 7;"],

@@ -51,7 +51,7 @@
           P.figure("need you", c.needsYou, () => PF.go("waiting")),
           P.figure("of them due within 7 days", c.waitingSoon, () => PF.go("waiting")),
           P.figure("already bad on Watch", c.watchBad, () => PF.go("watch")),
-          P.figure("open in the register", c.workOpen, () => ((PF.state.filters.work = { ...(PF.state.filters.work || {}), show: "open", kind: "register", q: "" }), PF.go("work"))),
+          P.registerOpen(c, () => ((PF.state.filters.work = { ...(PF.state.filters.work || {}), show: "open", kind: "register", q: "" }), PF.go("work"))),
         ),
         P.section("Work these first", "Dated things by date, then the biggest", P.list(first.map(row), "Nothing needs you right now.")),
         then.length ? P.section("Then", `${then.length} more, all shown`, P.list(then.map((t, i) => row(t, i + 5)))) : null,
@@ -175,7 +175,7 @@
         "div",
         {},
         figs(
-          P.figure("open in the register", c.workOpen, () => set({ show: "open", kind: "register", q: "" })),
+          P.registerOpen(c, () => set({ show: "open", kind: "register", q: "" })),
           P.figure("late", c.workLate, () => set({ show: "late", kind: "register", q: "" })),
           P.figure("at risk", c.workAtRisk, () => set({ show: "risk", kind: "register", q: "" })),
           P.figure("made, not yet checked", c.workImplemented, () => set({ show: "made", kind: "register", q: "" })),

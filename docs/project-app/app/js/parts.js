@@ -84,6 +84,8 @@
       h("span", {}, label),
       h("small", {}, fig.value == null ? "source not read" : PF.through(fig)),
     );
+  /** The register's open count, and how many of those are already in Waiting on you. */
+  P.registerOpen = (c, onclick) => P.figure("open in the register" + (c.workAsked.value ? `, ${c.workAsked.value} of them waiting on you` : ""), c.workOpen, onclick);
   P.section = (title, sub, ...kids) =>
     h("section.block", {}, h("div.block-head", {}, h("h2", {}, title), sub && h("span.sub", {}, sub)), ...kids);
   P.list = (rows, emptyText) => (rows.length ? h("div.rows", {}, rows) : h("div.rows", {}, h("p.none", {}, emptyText || "Nothing here.")));
@@ -203,7 +205,7 @@
       {},
       [].concat(ids).map((id) => {
         const it = v.byId.get(id);
-        return h("button.link", { type: "button", onclick: () => PF.openPanel({ item: id }), title: it ? it.title : "" }, id);
+        return h("button.link", { type: "button", onclick: () => PF.openPanel({ item: id }), title: it ? it.title : "" }, it ? R.nameOf(it) : id);
       }),
     );
   };

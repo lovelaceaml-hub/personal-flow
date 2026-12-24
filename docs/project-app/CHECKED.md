@@ -6,8 +6,8 @@ First version, December 23, 2026. Made is not the same as checked: this page lis
 
 | What | How | Result |
 | --- | --- | --- |
-| The rules and the saves | 48 tests in Node, 21 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
-| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 48 caught |
+| The rules and the saves | 50 tests in Node, 21 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
+| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 51 caught |
 | Every control on every screen | `tests/dev/press-all.js` in a real browser with the real record. It reports an error, a control that does nothing, a stray "null", sideways scrolling, and targets too small to touch. A button repeated on every row was pressed on three rows | See below |
 | Failed saves | The stand-in database refused saves. The answer went back to waiting, a strip stayed until Try again worked, and a form kept its text | Pass |
 | Coming back after an update | Reload while typing an answer: same screen, same open item, same words | Pass, with a stand-in for Claude's hand-over |
@@ -29,6 +29,8 @@ Presses after the review's fixes. "Own things" means made-up reminders, drafts, 
 | 390, own things | Light | 457 | 118 | 0 |
 
 The one problem was "Not now" on a suggestion, seen while the Mac was very busy. It worked on all three suggestions when pressed again. Looking into it showed that answers could take about 0.3 seconds to show, because each new change put the redraw off. That is fixed. In three timed presses afterwards, two showed in about 0.05 seconds and one still took 0.3. The check itself now waits up to 3 seconds for an effect, and was shown to catch a dead button planted on purpose.
+
+After those presses, one more change: a finding and the item that asks about it became one row on Watch, and linked numbers got their kind ("Decision D8", "Defect D-8"). Today, Waiting, The work and Watch were pressed again at 1440 in dark and 390 in light (289 presses each), and the side panels at 390 (103), with 0 problems.
 
 ## Not checked
 

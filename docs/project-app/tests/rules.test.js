@@ -161,6 +161,28 @@ test("a firm deadline cannot sleep inside its last 3 days or once it is past", (
   assert.equal(view({ dates }, { "date-b": { until: TODAY } }).watch.find((r) => r.id === "date-b").asleep, false, "a sleep that ended is over");
 });
 
+test("a finding and the item that asks about it are one row on Watch, and no earlier date is lost", () => {
+  const f = (id, by, status) => reg(id, "governance", status || "Awaiting authorization", { review_by: by });
+  const o = {
+    register: [f("G-1", "2027-01-15"), f("G-2", "2027-01-15"), f("G-3", "2027-01-15", "Identified"), f("G-4", "2027-01-15")],
+    waiting: [wait("D1", { by: "2026-12-30", links: ["G-1", "G-3"] }), wait("D2", { by: "2027-02-26", links: ["G-2"] })],
+  };
+  const dues = (v) => v.watch.map((r) => r.item).sort();
+  const v = view(o);
+  assert.deepEqual(dues(v), ["D1", "D2", "G-2", "G-3", "G-4"], "G-1 is D1. G-2 comes before D2, G-3 waits for nobody, G-4 is asked by nothing");
+  assert.equal(v.c.workOpen.value, 4, "the register's own count stays true");
+  assert.equal(v.c.workAsked.value, 2);
+  const held = view({ ...o, holds: { D1: { words: "not now" } } });
+  assert.ok(dues(held).includes("G-1"), "with D1 on hold, the finding speaks for itself again");
+  const answered = view({ ...o, answers: { D1: said("D1", "yes", {}, o.waiting[0]) } });
+  assert.ok(dues(answered).includes("G-1"), "once D1 is answered, the finding still has to be done");
+});
+
+test("a number that stands alone says its kind: a decision is never read as a defect", () => {
+  const v = view({ register: [reg("D-8", "defect", "Identified")], waiting: [wait("D8"), wait("Q1"), wait("R1"), wait("S1")] });
+  assert.deepEqual(v.items.map(R.nameOf).sort(), ["Decision D8", "Defect D-8", "Question Q1", "Request R1", "Suggestion S1"]);
+});
+
 test("watch keeps every row, asleep or not", () => {
   const dates = Array.from({ length: 40 }, (_, i) => ({ id: "n" + i, what: "Date " + i, date: R.addDays(TODAY, i) }));
   const quiet = Object.fromEntries(dates.map((d) => ["date-" + d.id, { until: "2027-03-01" }]));

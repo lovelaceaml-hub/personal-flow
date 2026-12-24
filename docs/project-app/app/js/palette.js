@@ -19,7 +19,7 @@
       { kind: "Action", text: "Use the dark theme", run: () => PF.setSetting({ theme: "dark" }).then(PF.applyTheme) },
       { kind: "Action", text: "Match the system theme", run: () => PF.setSetting({ theme: "auto" }).then(PF.applyTheme) },
     );
-    for (const i of PF.view().items) out.push({ kind: i.kindWord, text: `${i.id}  ${i.title}`, more: i.held ? "On hold" : i.status || "", run: () => PF.openPanel({ item: i.id }) });
+    for (const i of PF.view().items) out.push({ kind: i.kindWord, text: `${window.PFRules.nameOf(i)}  ${i.title}`, more: i.held ? "On hold" : i.status || "", run: () => PF.openPanel({ item: i.id }) });
     const map = PF.store.record.studio;
     if (map) for (const n of map.nodes) out.push({ kind: "Product", text: n.label || n.name, more: n.file || n.kind, run: () => (PF.go("studio"), PF.studio.pick(n.id)) });
     const reports = PF.store.lists.reports;
