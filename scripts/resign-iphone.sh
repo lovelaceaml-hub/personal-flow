@@ -17,7 +17,7 @@ umask 077
 mkdir -p "$STATUS_DIR"
 decide() { python3 -B "$ROOT/scripts/iphone_signing.py" "$@"; }
 REMAINING_HOURS="$(decide hours "$STATUS_FILE")"
-# Checks run at 10:15 AM and 8:15 PM. A new profile lasts 168 hours, so this renews every other day.
+# Checks run at 8:00 AM and 11:30 PM. A new profile lasts 168 hours, so this renews every other day.
 RENEW_BELOW=126
 below() { [ "$REMAINING_HOURS" = "unknown" ] || [ "$REMAINING_HOURS" -lt "$1" ]; }
 in_window() { below "$RENEW_BELOW"; }
@@ -119,14 +119,19 @@ TARGET_BUNDLE="$(awk '$1 == "PF_BUNDLE_ID_PREFIX" {print $3}' "$ROOT/ios/Config/
 [[ "$TARGET_BUNDLE" =~ ^[a-zA-Z0-9]+([.][a-zA-Z0-9-]+)+$ ]] || stop "Shared.xcconfig has no usable bundle id."
 export TARGET_BUNDLE
 
-if [ "$MODE" = "--auto" ] && ! in_window; then
+# A newer build does not wait for the renewal day. It goes out at this check and takes a new profile along.
+NEWEST_BUILD="$(decide newest-build "$STATUS_FILE")"
+UPDATE=
+if [ "$TARGET_BUILD" -gt "$NEWEST_BUILD" ]; then UPDATE=1; fi
+if [ "$MODE" = "--auto" ] && [ -z "$UPDATE" ] && ! in_window; then
   echo "Provisioning has $REMAINING_HOURS hours remaining."
   exit 0
 fi
+REFRESH_BELOW="$RENEW_BELOW"
+if [ "$MODE" = "--force" ] || [ -n "$UPDATE" ]; then REFRESH_BELOW=168; fi
 
 read_source
 if [ "$MODE" != "--build-only" ]; then
-  NEWEST_BUILD="$(decide newest-build "$STATUS_FILE")"
   refuse_older "$NEWEST_BUILD"
   if [ -n "$SOURCE_PROBLEM" ]; then
     if [ "$MODE" = "--auto" ]; then refuse "$SOURCE_PROBLEM"; fi
@@ -164,7 +169,7 @@ elif ! lockf -k -s -t 0 "$HOME/.mac-build.lock" true; then
   echo "Another build is running on this Mac. Waiting for it."
 fi
 status=0
-"${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$RENEW_BELOW" "$TEAM" "$TARGET_BUNDLE" \
+"${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$REFRESH_BELOW" "$TEAM" "$TARGET_BUNDLE" \
   xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
   -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
   -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1 || status=$?
@@ -200,9 +205,10 @@ fi
 
 # Reinstalling a cached profile does not renew it. Leave the last verified date
 # intact, report failure to the scheduled job and retry on the next check.
+# A newer build is worth installing with the profile the phone already has.
 if [ "$MODE" = "--auto" ] && [ "$REMAINING_HOURS" != "unknown" ]; then
   EXPIRY="$(decide expiry "$STATUS_FILE" "$EXPIRES_AT")"
-  if [ "$EXPIRY" != "later" ]; then
+  if [ "$EXPIRY" != "later" ] && [ "$UPDATE $EXPIRY" != "1 same" ]; then
     stop "Apple did not extend the 7-day profile. Nothing was installed. The next check tries again."
   fi
 fi
