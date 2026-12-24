@@ -1121,18 +1121,22 @@ struct CleanupStyleTests {
     func waitingRecordingsKeepTheirStrength() async throws {
         for (everywhere, kept) in [(CleanupStrength.legacy, "personal"), (.concise, "kept-personal-concise")] {
             try await withBench(fumbled, replies: []) { bench in
+                var before = Date()
                 let bench = try asBeforeStyles(bench) { db in
                     try db.setWritingProfile(WritingProfile(strength: everywhere))
                     for strength in [CleanupStrength.verbatim, .light, .concise, .legacy] {
                         try db.setWritingProfile(WritingProfile(strength: strength), forBundleID: "com.example.\(strength.rawValue)")
                     }
+                    before = Date()
                     for app in ["Verbatim", "light", "concise", "legacy", "other"] {
                         try db.upsertHistory(HistoryItem(id: app, source: .macDictation, state: .failedRetryable, rawText: "", audioRelPath: "x.wav",
-                                                         appBundleID: "com.example.\(app)", toneID: "personal"))
+                                                         appBundleID: "com.example.\(app)", toneID: "personal", updatedAt: before))
                     }
                 }
                 let tones = Dictionary(uniqueKeysWithValues: bench.db.listHistory().map { ($0.id, $0.toneID) })
                 #expect(tones == ["Verbatim": "exact", "light": "kept-personal-light", "concise": "kept-personal-concise", "legacy": "personal", "other": kept])
+                // A changed one is newer, so the other device takes it over.
+                #expect(bench.db.listHistory().allSatisfy { ($0.toneID == "personal") == ($0.updatedAt.timeIntervalSince(before) < 0.0005) })
                 // Every one of these is a style that Retry can find.
                 #expect(Set(tones.values.compactMap(\.self)).isSubset(of: Set(bench.db.listTones().map(\.id))))
             }

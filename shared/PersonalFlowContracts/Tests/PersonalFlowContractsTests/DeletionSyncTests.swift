@@ -61,6 +61,8 @@ struct DeletionSyncTests {
             }
             // Without sync there is nobody to wait for.
             #expect(Set(coordinator(CloudConfig()).automaticRetryItems().map(\.id)) == ["real", "unknown", "offline"])
+            // A sync from before the restore does not count.
+            try restored.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -60))])
             let syncing = coordinator(config)
             #expect(syncing.automaticRetryItems().map(\.id) == ["offline"])
             syncing.triggerBackgroundSync()

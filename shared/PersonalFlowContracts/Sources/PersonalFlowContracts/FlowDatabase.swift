@@ -419,7 +419,8 @@ public final class FlowDatabase: @unchecked Sendable {
             let given = [ToneProfile.automaticID, apps[app], Self.kind(ofApp: app), source.map { defaultStyleID(for: $0.stylePlace) }]
             let strength = resolveWritingProfile(forBundleID: app).strength
             let kept = given.contains(tone) ? nil : strength == .legacy ? tone : try combinedStyle(tone, strength)
-            if kept != tone { try runLocked("UPDATE history_items SET tone_id = ? WHERE id = ?", params: [kept, id]) }
+            // Newer than the other device's copy, or both would send theirs in every sync.
+            if kept != tone { try runLocked("UPDATE history_items SET tone_id = ?, updated_at = updated_at + 0.001 WHERE id = ?", params: [kept, id]) }
         }
     }
 
