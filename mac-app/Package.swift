@@ -31,6 +31,7 @@ let package = Package(
             name: "PersonalFlowCoreTests",
             dependencies: [
                 "PersonalFlowCore",
+                "PersonalFlowMenuBar",
                 .product(name: "PersonalFlowContracts", package: "PersonalFlowContracts")
             ]
         )

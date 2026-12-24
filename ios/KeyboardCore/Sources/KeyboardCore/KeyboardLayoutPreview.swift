@@ -17,6 +17,13 @@ public enum KeyboardLayoutPreview {
         var phase: KeyboardDictation.Phase?
         var globe = false
         var dark = false
+        var caption = "See you at the lake"
+        var textSize = UIContentSizeCategory.large
+    }
+
+    /// Made-up words, numbered so a picture shows which ones are in view.
+    private static func spoken(_ count: Int) -> String {
+        (1...count).map { "word\($0)" }.joined(separator: " ")
     }
 
     /// The iPhone Duo's open screen is 951 by 669 points on its side and 669 by 951 upright.
@@ -59,6 +66,22 @@ public enum KeyboardLayoutPreview {
             result.append(Shot(name: "phone-\(Int(width))-dark-symbols", width: width, actions: [.symbols], dark: true))
             result.append(Shot(name: "phone-\(Int(width))-emoji", width: width, actions: [.openEmoji]))
         }
+        // Words that outgrow the recording panel, on every width and at the largest text.
+        for width in [320, 390, 440, 466, 678] as [CGFloat] {
+            for count in [9, 18, 200] {
+                result.append(Shot(name: "phone-\(Int(width))-words-\(count)", width: width, phase: .recording, caption: spoken(count)))
+            }
+            result.append(Shot(name: "phone-\(Int(width))-words-globe", width: width, phase: .recording, globe: true, caption: spoken(200)))
+            result.append(Shot(name: "phone-\(Int(width))-words-large", width: width, phase: .recording, caption: spoken(200),
+                               textSize: .accessibilityExtraExtraExtraLarge))
+        }
+        for split in [true, false] {
+            result.append(Shot(name: split ? "split-words" : "full-words", width: 800, split: split, opensSideways: true,
+                               phase: .recording, caption: spoken(200)))
+        }
+        result.append(Shot(name: "split-words-large", width: 800, split: true, opensSideways: true, phase: .recording, globe: true,
+                           caption: spoken(200), textSize: .accessibilityExtraExtraExtraLarge))
+        result.append(Shot(name: "upright-words", width: 669, phase: .recording, dark: true, caption: spoken(200)))
         return result
     }
 
@@ -72,7 +95,9 @@ public enum KeyboardLayoutPreview {
         let saved = UserDefaults.standard.object(forKey: KeyboardArrangement.splitKey)
         defer { UserDefaults.standard.set(saved, forKey: KeyboardArrangement.splitKey) }
         var written = [String]()
-        for shot in shots {
+        // `-pfLayoutNames words` draws only the pictures with that in their name.
+        let only = UserDefaults.standard.string(forKey: "pfLayoutNames")
+        for shot in shots where only.map({ shot.name.contains($0) }) ?? true {
             UserDefaults.standard.set(shot.split, forKey: KeyboardArrangement.splitKey)
             let target = Field(text: shot.text, globe: shot.globe)
             let input = KeyboardDictation(testing: coordinator, target: target)
@@ -85,6 +110,7 @@ public enum KeyboardLayoutPreview {
             let host = UIHostingController(rootView: KeyboardRootView(dictation: input, target: target, posture: posture))
             host.overrideUserInterfaceStyle = shot.dark ? .dark : .light
             host.safeAreaRegions = []
+            host.traitOverrides.preferredContentSizeCategory = shot.textSize
             parent.addChild(host)
             let full = posture.openWidth ?? shot.width
             let height = KeyboardRootView.preferredHeight(for: shot.width, posture: posture)
@@ -101,7 +127,7 @@ public enum KeyboardLayoutPreview {
                 try? await Task.sleep(for: .milliseconds(500))
             }
             if let phase = shot.phase {
-                input.preview(phase, seconds: 7, caption: "See you at the lake")
+                input.preview(phase, seconds: 7, caption: shot.caption)
                 try? await Task.sleep(for: .milliseconds(1200))
             }
             let format = UIGraphicsImageRendererFormat()
