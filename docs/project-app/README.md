@@ -97,7 +97,7 @@ It cannot run the app, change a setting in it, or show a change before it is bui
 4. Add a line to `PF.CHANGES` in `app/js/screens-more.js`.
 5. Publish the files of `app/` to the same artifact with `publish_files`, giving the live version. Group page changes: each new version makes the Mac app ask for its permissions again. Figures never need a new version.
 
-Pictures: list them in a file outside the repository, prepare them with `tools/pf_pictures.py`, upload them as the artifact's assets, and write `record/previews`. Only pictures with made-up words in them. Give each one the `commit` it was made from and the `files` it shows. The Mac and the iPhone are installed on different days, so a picture is compared with the commit of its own app: the iPhone's comes from the signing file, the Mac's is the merge on main that raised its version number.
+Pictures: list them in a file outside the repository, prepare them with `tools/pf_pictures.py`, upload them as the artifact's assets, and write `record/previews`. Only pictures with made-up words in them. Give each one the `commit` it was made from and the `files` it shows. The Mac and the iPhone are installed on different days, so a picture is compared with the commit of its own app: the iPhone's comes from the signing file, the Mac's is the merge on main that raised its version number. A picture made from older code is marked Earlier by itself. When a screen is replaced, write why in the picture's `gone`, for example "Replaced in 3.8 by the new layout". It then shows only under Old screens.
 
 ## Rules a test guards
 

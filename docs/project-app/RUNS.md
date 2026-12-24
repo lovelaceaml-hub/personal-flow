@@ -49,7 +49,7 @@ After switching one on, read it back, run it once by hand, look at its log and a
    - An item without an answer whose facts changed: correct them. Never change its number.
 6. Update `record/plan` when a planned day passed or a new one is known: the next steps with their day and what they depend on, and what was not checked and why.
 7. Write `record/meta`: `built`, `through`, `commit`, `waitingThrough` (today) and `threads` only if you can really see their state. Otherwise leave `threads` out, so nothing old reads as running.
-8. `python3 docs/project-app/tools/pf_record.py pack $T/out $T/new --have $T/have/record` lists only what changed. Send that list with `db_write_files`, then the waiting items, then the new activity document. The job list keeps a row this app added only if it has `keep: true`, and the app says when the next run is only from a row with `use` (`figures`, `report` or `improve`) and `on: true`.
+8. `python3 docs/project-app/tools/pf_record.py pack $T/out $T/new --have $T/have/record` lists only what changed. Send that list with `db_write_files`, then the waiting items, then the new activity document. The job list keeps a row this app added only if it has `keep: true`, the project's own row for these schedules is then left out so they are not listed twice, and the app says when the next run is only from a row with `use` (`figures`, `report` or `improve`) and `on: true`.
 9. Read `record/meta` back. Add one Activity line for the run itself: what changed, or that nothing did.
 
 ## One build request

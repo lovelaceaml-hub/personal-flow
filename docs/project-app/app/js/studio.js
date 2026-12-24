@@ -37,7 +37,7 @@
     tablet: "Personal Flow has no iPad layout of its own, so there is no tablet picture. The open iPhone Duo is the widest iPhone screen, under Foldable.",
     tv: "There is no TV app. Nothing to show at this size.",
   };
-  const STATE_WORD = { live: "Live", code: "Code", preview: "Preview", draft: "Draft" };
+  const STATE_WORD = { live: "Live", code: "Code", preview: "Preview", past: "Earlier", old: "Old screen", draft: "Draft" };
   const KIND_WORD = { app: "App", place: "Place", page: "View", component: "View", style: "Shared style", feature: "Feature" };
 
   // ------------------------------------------------------------------ Explorer
@@ -92,15 +92,18 @@
   /** Select a part, and go to a size that has a picture of it when this one has none. */
   function pick(id) {
     const n = nodeOf(id),
-      list = n ? picturesOf(n, pics()) : [];
+      list = n ? picturesOf(n, pics().filter((p) => p.state !== "old")) : [];
     const s = ST();
     set({ node: id, pic: null, tab: "preview", size: !list.length || list.some((p) => p.size === s.size) ? s.size : list[0].size, theme: "any", state: "any" });
   }
   function preview() {
     const s = ST(),
       n = s.node && nodeOf(s.node);
-    const all = matching();
+    // screens that were replaced come up only when asked for, and their number is always on the chip
+    const every = matching(),
+      all = every.filter((p) => (p.state === "old") === (s.state === "old"));
     const inSize = all.filter((p) => p.size === s.size);
+    const count = (st) => every.filter((p) => p.size === s.size && p.state === st).length;
     let list = inSize.filter((p) => (s.theme === "any" || p.theme === s.theme) && (s.state === "any" || p.state === s.state));
     const pic = list.find((p) => p.id === s.pic) || list[0] || null;
     s.shown = pic ? pic.id : null;
@@ -144,8 +147,10 @@
         chip("theme", "dark", "Dark", inSize.filter((p) => p.theme === "dark").length),
         h("span.gap"),
         chip("state", "any", "Any version"),
-        chip("state", "live", "Live", inSize.filter((p) => p.state === "live").length),
-        chip("state", "preview", "Preview", inSize.filter((p) => p.state === "preview").length),
+        chip("state", "live", "Live", count("live")),
+        chip("state", "preview", "Preview", count("preview")),
+        chip("state", "past", "Earlier", count("past")),
+        chip("state", "old", "Old screens", count("old")),
         h("span.gap"),
         chip("role", "owner", "As owner"),
         chip("role", "family", "As family phone"),
@@ -567,7 +572,7 @@
         P.section("Where each version stands", "", where),
         P.section("Your saved versions", "A version is a named set of drafts. Restoring one replaces your current drafts, and Undo brings them back.", h("div.toolbar", {}, name, h("button.btn.primary", { type: "button", onclick: save }, "Save current drafts")), P.list(saved.map(verRow), "No saved versions yet.")),
         P.section("Compare two pictures", "Real pictures, side by side", all.length ? [h("div.toolbar", {}, sel("a", "Left"), sel("b", "Right")), h("div.side-by-side", {}, shot(s.a), shot(s.b))] : P.empty("No pictures to compare yet.", "")),
-        h("p.foot-note", {}, "Live is what is installed. Code is what is merged. Preview is a test build that is not what is installed. Draft exists only here."),
+        h("p.foot-note", {}, "Live is what is installed. Code is what is merged. Preview is a test build that is not what is installed. Earlier is a picture from before what is installed. An old screen was replaced and no longer exists. Draft exists only here."),
       );
     },
   };

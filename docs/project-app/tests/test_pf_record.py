@@ -183,6 +183,17 @@ class RecordTests(unittest.TestCase):
         (first / "jobs.json").write_text(json.dumps(jobs))
         self.assertEqual([j["name"] for j in self.run_record("--previous", str(first))["jobs"]["jobs"]], ["Renewal", "Review", "Desk"])
 
+    def test_the_apps_schedules_are_listed_once_and_never_lost(self):
+        row = "| Desk app: figures and report | Claude cloud | Weekdays | Never | Not switched on | Off. [Texts](../project-app/RUNS.md) |\n"
+        self.repo.write("docs/intelligence/GOVERNANCE.md", GOVERNANCE.replace("no schedule yet |\n", "no schedule yet |\n" + row, 1))
+        self.repo.commit()
+        first = self.out / "first"
+        jobs = self.run_record(out=first)["jobs"]
+        self.assertEqual([j["name"] for j in jobs["jobs"]], ["Renewal", "Review", "Desk app: figures and report"])
+        jobs["jobs"] = jobs["jobs"][:2] + [{"id": "desk-morning", "name": "Desk: morning", "keep": True}]
+        (first / "jobs.json").write_text(json.dumps(jobs))
+        self.assertEqual([j["name"] for j in self.run_record("--previous", str(first))["jobs"]["jobs"]], ["Renewal", "Review", "Desk: morning"])
+
 
     def test_a_picture_is_live_only_while_its_code_is_what_is_installed(self):
         head = lambda: subprocess.run(["git", "-C", str(self.repo.path), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -197,7 +208,25 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(states(head()), ["live", "preview"])
         self.repo.write("ios/AppCore/Sources/AppCore/PersonalFlowView.swift", HOME + "// changed")
         self.repo.commit()
-        self.assertEqual(states(head()), ["preview", "preview"])
+        self.assertEqual(states(head()), ["past", "preview"])
+
+    def test_a_picture_from_a_branch_is_a_test_build_and_an_older_one_is_not(self):
+        head = lambda: tool.git(self.repo.path, "rev-parse", "HEAD").strip()
+        old = head()
+        self.repo.git("checkout", "-qb", "trial")
+        self.repo.write("mac-app/Hub.swift", "// trial")
+        self.repo.commit()
+        trial = head()
+        self.repo.git("checkout", "-q", "main")
+        self.repo.write("mac-app/Hub.swift", "// installed")
+        self.repo.commit()
+        shot = {"app": "mac", "files": ["mac-app"]}
+        items = tool.judge_pictures(self.repo.path, {"items": [{**shot, "commit": old}, {**shot, "commit": trial}, {**shot, "commit": head()},
+                                                               {**shot, "commit": head(), "gone": "Replaced in 2.8"}, {"app": "mac", "state": "past", "build": "By hand"}]},
+                                    {"liveCommits": {"mac": head()}, "installed": [{"device": "Mac", "version": "2.9 build 23"}]})["items"]
+        self.assertEqual([i["state"] for i in items], ["past", "preview", "live", "old", "past"])
+        self.assertIn("2.9 build 23 is newer", items[0]["build"])
+        self.assertEqual((items[3]["build"], items[4]["build"]), ("Replaced in 2.8", "By hand"))
 
     def test_each_app_is_compared_with_its_own_installed_commit(self):
         script = lambda v, b: self.repo.write("scripts/build-macapp.sh", f"<key>CFBundleShortVersionString</key><string>{v}</string>\n<key>CFBundleVersion</key><string>{b}</string>\n")
@@ -217,7 +246,7 @@ class RecordTests(unittest.TestCase):
         shot = {"state": "live", "commit": old, "files": ["mac-app"]}
         items = tool.judge_pictures(self.repo.path, {"items": [{**shot, "app": "mac"}, {**shot, "app": "iphone"}]},
                                     {"liveCommits": {"mac": new, "iphone": old}, "installed": []})["items"]
-        self.assertEqual([i["state"] for i in items], ["preview", "live"])
+        self.assertEqual([i["state"] for i in items], ["past", "live"])
 
     def test_both_ways_to_write_a_tab_are_places(self):
         self.repo.write("ios/AppCore/Sources/AppCore/PersonalFlowView.swift", HOME.replace(
