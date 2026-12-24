@@ -2,8 +2,11 @@
 """Check docs/intelligence/register.jsonl and write the status page from it.
 
   check   exit 1 if the register is malformed or the status page is out of date
-  render  rewrite docs/intelligence/README.md
+  render  rewrite docs/intelligence/README.md and docs/intelligence/FINDINGS.md
   due     list what needs another look (--on YYYY-MM-DD for another day)
+
+Work, defects and governance findings use Anthony's nine status words. Implemented means the change was
+made. Verified means someone looked at the real result afterwards, and "checked" says how.
 
 A passed review date is only a warning, so the calendar can never block an urgent fix.
 """
@@ -17,11 +20,24 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "docs/intelligence"
 
+NINE = {"Identified", "Investigating", "Planned", "In progress", "Awaiting authorization", "Blocked",
+        "Implemented", "Verified", "Closed"}
+# What the first register called these, so an entry written the old way says how to fix it.
+OLD_WORDS = {"open": "Identified", "proposed": "Identified", "planned": "Planned", "active": "In progress",
+             "needs-anthony": "Awaiting authorization", "paused": "Blocked", "fixed": "Implemented",
+             "done": "Implemented", "stopped": "Closed", "not-a-defect": "Closed"}
+TRACKED = {"owner", "next", "review_by"}
+# The fields of section 9 of the cloud-first rules. Say "Not established", "None" or "Not measured" rather
+# than leaving one out, so a gap is a statement and not an oversight.
+GOVERNANCE = {"where", "evidence", "severity", "priority", "cause", "action", "owner", "review_by", "blocked_by",
+              "expected", "measured", "check", "checked", "reviewed", "next"}
+
 # type: (statuses, fields it must have besides id, type, title, status and added)
 TYPES = {
     "objective": ({"active", "met", "retired"}, {"why", "measure"}),
-    "initiative": ({"active", "planned", "needs-anthony", "paused", "done", "stopped"}, {"why", "serves", "done_when", "size"}),
-    "defect": ({"open", "needs-anthony", "fixed", "not-a-defect"}, {"confidence", "evidence"}),
+    "initiative": (NINE, {"why", "serves", "done_when", "size"}),
+    "defect": (NINE, {"confidence", "evidence"}),
+    "governance": (NINE, GOVERNANCE),
     "assumption": ({"untested", "working", "proved", "disproved"}, {"confidence", "evidence", "if_wrong", "test", "review_by"}),
     "risk": ({"watching", "happened", "gone"}, {"impact", "evidence", "response", "review_by"}),
     "decision": ({"decided", "replaced"}, {"why", "revisit_if"}),
@@ -31,15 +47,19 @@ TYPES = {
     "lesson": ({"kept", "outdated"}, {"why", "apply"}),
     "metric": ({"baseline", "measured"}, {"value", "evidence"}),
 }
-# Closing one of these must say what happened, or the next person learns nothing.
-CLOSED = {"done", "stopped", "fixed", "not-a-defect", "proved", "disproved", "happened", "gone", "rejected",
+# Nothing here needs another look. Implemented is not in the list: it waits until someone checks it.
+CLOSED = {"Verified", "Closed", "proved", "disproved", "happened", "gone", "rejected",
           "answered", "kept", "reversed", "inconclusive", "replaced", "met", "retired", "outdated"}
+# Reaching one of these must say what happened, or the next person learns nothing.
+FINISHED = CLOSED | {"Implemented"}
 NEEDS_RESULT = {"initiative", "defect", "risk", "question", "experiment", "opportunity", "objective"}
+WORK = ("In progress", "Awaiting authorization", "Investigating", "Planned", "Identified", "Blocked")
+SEVERITIES = ("Critical", "High", "Medium", "Low")
 
 
 def load(path=FOLDER / "register.jsonl"):
     items = []
-    for number, line in enumerate(path.read_text().splitlines(), 1):
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         try:
             items.append(json.loads(line))
         except ValueError as error:
@@ -60,21 +80,38 @@ def problems(items):
         found.append(f"{name}: used more than once")
     for item in items:
         name, kind = item.get("id", "(no id)"), item.get("type")
+        if not re.fullmatch(r"[A-Z]+-[0-9]+", str(name)):
+            found.append(f"{name}: an id looks like G-12")
         if kind not in TYPES:
             found.append(f"{name}: unknown type {kind}")
             continue
         statuses, fields = TYPES[kind]
+        status = item.get("status")
+        if kind in ("initiative", "defect") and status not in CLOSED:
+            fields = fields | TRACKED
+        if kind in ("initiative", "defect", "governance") and status == "Awaiting authorization":
+            fields = fields | {"choice", "cost", "recommend"}
         for field in sorted(fields | {"id", "title", "status", "added"}):
-            if not item.get(field):
+            if item.get(field) in (None, ""):
                 found.append(f"{name}: missing {field}")
-        if item.get("status") not in statuses:
-            found.append(f"{name}: a {kind} cannot be {item.get('status')}")
-        if kind in NEEDS_RESULT and item.get("status") in CLOSED and not item.get("result"):
-            found.append(f"{name}: closed without a result")
-        for field in ("added", "review_by", "closed"):
+        if status not in statuses:
+            hint = f". Use {OLD_WORDS[status]}" if statuses is NINE and status in OLD_WORDS else ""
+            found.append(f"{name}: a {kind} cannot be {status}{hint}")
+        if kind in NEEDS_RESULT and status in FINISHED and not item.get("result"):
+            found.append(f"{name}: {'closed' if status in CLOSED else 'Implemented'} without a result")
+        if status == "Verified" and str(item.get("checked") or "Not").startswith("Not"):
+            found.append(f"{name}: Verified without saying how the result was checked")
+        if kind == "governance":
+            if item.get("severity") not in SEVERITIES:
+                found.append(f"{name}: unknown severity {item.get('severity')}")
+            if type(item.get("priority")) is not int:
+                found.append(f"{name}: priority is not a whole number")
+            if status == "Closed" and not item.get("result"):
+                found.append(f"{name}: closed without a result")
+        for field in ("added", "review_by", "reviewed", "implemented", "closed"):
             if field in item and not as_date(item[field]):
                 found.append(f"{name}: {field} is not a date")
-        links = [*item.get("fixes", []), *item.get("after", []), *([item["serves"]] if "serves" in item else [])]
+        links = [*(item.get("fixes") or []), *(item.get("after") or []), *([item["serves"]] if item.get("serves") else [])]
         found += [f"{name}: points to missing {link}" for link in links if link not in ids]
     return found
 
@@ -85,41 +122,61 @@ def due(items, today):
     return sorted(waiting, key=lambda i: i["review_by"])
 
 
+def table(head, rows):
+    clean = [[str(cell).replace("|", "\\|") for cell in row] for row in rows]
+    return ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head),
+            *("| " + " | ".join(row) + " |" for row in clean), ""]
+
+
+def page(lines):
+    return re.sub(r"\.\.(\s)", r".\1", "\n".join(lines).rstrip() + "\n")
+
+
+def number(item):
+    return int(item["id"].split("-")[1])
+
+
+def urgency(item):
+    return (item["priority"], SEVERITIES.index(item["severity"]), number(item))
+
+
 def render(items):
     def of(kind, *statuses):
         return [i for i in items if i["type"] == kind and (not statuses or i["status"] in statuses)]
 
-    def table(head, rows):
-        clean = [[str(cell).replace("|", "\\|") for cell in row] for row in rows]
-        return ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head),
-                *("| " + " | ".join(row) + " |" for row in clean), ""]
-
-    order = {"active": 0, "needs-anthony": 1, "planned": 2, "paused": 3}
-    work = sorted(of("initiative", *order), key=lambda i: (order[i["status"]], int(i["id"][2:])))
-    fixing = {d: w["id"] for w in of("initiative") for d in w.get("fixes", [])}
+    work = sorted(of("initiative", *WORK), key=lambda i: (WORK.index(i["status"]), number(i)))
+    fixing = {d: w["id"] for w in of("initiative") for d in w.get("fixes") or []}
+    findings = of("governance")
     out = ["# Project intelligence", "",
            "Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page.", "",
-           "[Project map](world-model.md) · [Directive](DIRECTIVE.md) · [Research](research/)", "",
-           "## Work", "", *table(["", "Work", "State", "Done when"],
-                                   [[i["id"], i["title"], i["status"].replace("-", " "), i["done_when"]] for i in work])]
+           "[Governance](GOVERNANCE.md) · [Findings](FINDINGS.md) · [Project map](world-model.md) · [Directive](DIRECTIVE.md) · [Research](research/)", ""]
+    waiting = [i for i in items if i["status"] == "Awaiting authorization"]
+    if waiting:
+        waiting.sort(key=lambda i: urgency(i) if i["type"] == "governance" else (0, 0, number(i)))
+        out += ["## Waiting for Anthony", "",
+                *table(["", "Choice", "Cost", "Recommended"],
+                       [[i["id"], i["choice"], i["cost"], i["recommend"]] for i in waiting])]
+    if findings:
+        left = [i for i in findings if i["status"] not in CLOSED]
+        out += ["## Systems, privacy, cost and jobs", "",
+                f"{len(findings)} findings, {len(left)} not yet verified or closed. [All findings](FINDINGS.md)", ""]
+    out += ["## Work", "", *table(["", "Work", "State", "Done when", "Next"],
+                                   [[i["id"], i["title"], i["status"], i["done_when"], i["next"]] for i in work])]
     out += ["```mermaid", "flowchart LR"]
     for i in work:
         label = i["title"].replace('"', "'")
         out.append(f'  {i["id"].replace("-", "")}["{i["id"]} {label}"]')
     live = {i["id"] for i in work}
     for i in work:
-        out += [f'  {a.replace("-", "")} --> {i["id"].replace("-", "")}' for a in i.get("after", []) if a in live]
+        out += [f'  {a.replace("-", "")} --> {i["id"].replace("-", "")}' for a in i.get("after") or [] if a in live]
     out += ["```", ""]
-    waiting = [i for i in items if i["status"] == "needs-anthony"]
-    if waiting:
-        out += ["## Waiting for Anthony", "", *(f"- **{i['id']}** {i['title']}. {i.get('evidence') or i['why']}" for i in waiting), ""]
     out += ["## Objectives", "",
             *table(["", "Objective", "Measured by"], [[i["id"], i["title"], i["measure"]] for i in of("objective", "active")]),
             "## Measurements", "", *table(["", "What", "Value", "Source"],
                                             [[i["id"], i["title"], i["value"], i["evidence"]] for i in of("metric")]),
-            "## Open defects", "", *table(["", "Defect", "Checked", "Fixed by"],
-                                            [[i["id"], i["title"], i["confidence"], fixing.get(i["id"], "")]
-                                             for i in of("defect", "open", "needs-anthony")]),
+            "## Open defects", "", *table(["", "Defect", "State", "Checked", "Fixed by", "Next"],
+                                            [[i["id"], i["title"], i["status"], i["confidence"], fixing.get(i["id"], ""), i["next"]]
+                                             for i in of("defect", *WORK)]),
             "## Risks and assumptions", "", *table(["", "What", "State", "Look again"],
                                                      [[i["id"], i["title"], i["status"], i["review_by"]]
                                                       for i in of("risk", "watching") + of("assumption")])]
@@ -131,10 +188,40 @@ def render(items):
         rows = of(kind, *statuses)
         if rows:
             out += [f"## {heading}", "", *(f"- **{i['id']}** {i['title']}. {i[field]}." for i in rows), ""]
-    done = [i for i in items if i["type"] in ("initiative", "defect", "experiment") and i.get("result")]
+    made = of("initiative", "Implemented") + of("defect", "Implemented")
+    if made:
+        out += ["## Made, not yet verified", "", "The change is in. Nobody has yet seen the real result it was for.", "",
+                *(f"- **{i['id']}** {i['title']}. {i['result']}. Next: {i['next']}." for i in made), ""]
+    done = [i for i in items if i["type"] in ("initiative", "defect", "experiment") and i.get("result") and i["status"] in CLOSED]
     if done:
-        out += ["## Finished", "", *(f"- **{i['id']}** {i['title']}. {i['result']}" for i in done), ""]
-    return re.sub(r"\.\.(\s)", r".\1", "\n".join(out).rstrip() + "\n")
+        out += ["## Verified or closed", "",
+                *(f"- **{i['id']}** {i['title']} ({i['status']}). {i['result']}." for i in done), ""]
+    return page(out)
+
+
+def render_findings(items):
+    findings = sorted((i for i in items if i["type"] == "governance"), key=urgency)
+    out = ["# Governance findings", "",
+           "Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page. "
+           "What the words mean and how reviews run: [GOVERNANCE.md](GOVERNANCE.md).", "",
+           *table(["", "Finding", "Severity", "Status", "Due"],
+                  [[f"[{i['id']}](#{i['id'].lower()})", i["title"], i["severity"], i["status"], i["review_by"]] for i in findings])]
+    for i in findings:
+        out += [f"## {i['id']}", "", f"**{i['title']}**", "",
+                f"- Found: {i['added']}. Where: {i['where']}",
+                f"- Evidence: {i['evidence']}",
+                f"- Severity {i['severity']}, priority {i['priority']}. Status: **{i['status']}**",
+                f"- Cause: {i['cause']}",
+                f"- Action: {i['action']}",
+                f"- Owner: {i['owner']}. Due: {i['review_by']}. Blocked by: {i['blocked_by']}",
+                f"- Expected: {i['expected']}. Measured: {i['measured']}",
+                f"- Check: {i['check']}. Result: {i['checked']}"]
+        if i["status"] == "Awaiting authorization":
+            out += [f"- Choice: {i['choice']} Cost: {i['cost']}. Recommended: {i['recommend']}"]
+        if i.get("result"):
+            out += [f"- Outcome: {i['result']}"]
+        out += [f"- Next: {i['next']}. Last review: {i['reviewed']}", ""]
+    return page(out)
 
 
 def main():
@@ -147,12 +234,13 @@ def main():
     if found:
         print("\n".join(found))
         return 1
-    page = FOLDER / "README.md"
-    if options.action == "render":
-        page.write_text(render(items))
-    elif options.action == "check" and (not page.exists() or page.read_text() != render(items)):
-        print("docs/intelligence/README.md is out of date. Run: python3 scripts/project_intelligence.py render")
-        return 1
+    pages = {FOLDER / "README.md": render(items), FOLDER / "FINDINGS.md": render_findings(items)}
+    for path, text in pages.items():
+        if options.action == "render":
+            path.write_text(text, encoding="utf-8")
+        elif options.action == "check" and (not path.exists() or path.read_text(encoding="utf-8") != text):
+            print(f"{path.relative_to(ROOT)} is out of date. Run: python3 scripts/project_intelligence.py render")
+            return 1
     for item in due(items, options.on):
         print(f"Due {item['review_by']}: {item['id']} {item['title']}")
     return 0

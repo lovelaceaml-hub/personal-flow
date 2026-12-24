@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 # shellcheck source=scripts/swift-scratch.sh
 source "$ROOT/scripts/swift-scratch.sh"
-LOG_DIR="$(mktemp -d -t pf-verify)" || exit 1
+LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pf-verify.XXXXXX")" || exit 1
 SIMULATOR_TO_SHUT_DOWN=
 cleanup() {
   if [ -n "$SIMULATOR_TO_SHUT_DOWN" ]; then
@@ -16,12 +16,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# --portable runs only what needs no Apple tools. The full run includes all of it.
+PORTABLE=
+SIMULATOR=
 case "${1:-}" in
-  "") SIMULATOR= ;;
+  "") ;;
+  --portable)
+    if [ "$#" -ne 1 ]; then echo "Usage: $0 [--portable | --simulator UDID]" >&2; exit 2; fi
+    PORTABLE=yes ;;
   --simulator)
-    if [ "$#" -ne 2 ]; then echo "Usage: $0 [--simulator UDID]" >&2; exit 2; fi
+    if [ "$#" -ne 2 ]; then echo "Usage: $0 [--portable | --simulator UDID]" >&2; exit 2; fi
     SIMULATOR="$2" ;;
-  *) echo "Usage: $0 [--simulator UDID]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [--portable | --simulator UDID]" >&2; exit 2 ;;
 esac
 FAIL=0
 ok()  { echo "  OK   $1"; }
@@ -47,9 +53,32 @@ case "$?" in
   *) bad "credential scan failed to run" ;;
 esac
 
-for script in scripts/build-macapp.sh scripts/resign-iphone.sh scripts/swift-scratch.sh; do
+for script in scripts/*.sh; do
   bash -n "$script" && ok "shell syntax: $script" || bad "shell syntax: $script"
 done
+
+# The register behind docs/intelligence. Passed review dates are printed and never fail.
+if python3 -B scripts/project_intelligence.py check; then ok "project register"; else bad "project register"; fi
+
+# The family worker's deploy script, against a stand-in for Cloudflare. test-worker.mjs
+# covers the worker itself and needs the miniflare package, so it runs by hand.
+if python3 -B family/worker/test-deploy.py >"$LOG_DIR/family-deploy.log" 2>&1; then
+  ok "Family worker deploy checks"
+else
+  bad "Family worker deploy checks"
+  tail -20 "$LOG_DIR/family-deploy.log"
+fi
+
+if [ -n "$PORTABLE" ]; then
+  # The other script tests drive Apple tools and run in the full check.
+  if (cd scripts/tests && python3 -B -m unittest test_project_intelligence test_ci_scope test_housekeeping); then
+    ok "script tests that need no Apple tools"
+  else
+    bad "script tests that need no Apple tools"
+  fi
+  echo "== Personal Flow portable checks: $([ $FAIL -eq 0 ] && echo GREEN || echo RED) =="
+  exit $FAIL
+fi
 
 # Synthetic fixtures run on every PR as well as both release configurations.
 if python3 -B -m unittest discover -s scripts/tests && python3 scripts/benchmark-typing.py --check; then
@@ -57,9 +86,6 @@ if python3 -B -m unittest discover -s scripts/tests && python3 scripts/benchmark
 else
   bad "Typing regression checks"
 fi
-
-# The register behind docs/intelligence. Passed review dates are printed and never fail.
-if python3 -B scripts/project_intelligence.py check; then ok "project register"; else bad "project register"; fi
 
 # 2. Swift unit test suites. Each package has its own scratch folder, so they run side by side.
 # All of them compile first, because compiling takes the processor time that timed tests need.
@@ -111,30 +137,23 @@ else
   bad "Meeting MCP smoke"
 fi
 
-# The family worker's deploy script, against a stand-in for Cloudflare. test-worker.mjs
-# covers the worker itself and needs the miniflare package, so it runs by hand.
-if python3 -B family/worker/test-deploy.py >"$LOG_DIR/family-deploy.log" 2>&1; then
-  ok "Family worker deploy checks"
-else
-  bad "Family worker deploy checks"
-  tail -20 "$LOG_DIR/family-deploy.log"
-fi
-
 # 3. Build the real app and embedded extensions using the iPhone SDK.
 build_iphone() {
-  local sdk="$1" destination="$2" output="$3"
-  xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration Debug \
+  local sdk="$1" destination="$2" output="$3" configuration="$4"
+  xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration "$configuration" \
     -sdk "$sdk" -destination "$destination" -derivedDataPath "$output" \
     -jobs "${PF_SWIFT_JOBS:-2}" CODE_SIGNING_ALLOWED=NO SWIFT_COMPILATION_MODE=wholemodule build
 }
 
 if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
+  # A release run sets Release here, so one device build covers what the phone will get.
+  device_configuration="${PF_IOS_CONFIGURATION:-Debug}"
   device_build="$(pf_scratch ios-device)"
-  device_app="$device_build/Build/Products/Debug-iphoneos/Personal Flow.app"
-  if build_iphone iphoneos 'generic/platform=iOS' "$device_build" >"$LOG_DIR/ios-build.log" 2>&1 &&
+  device_app="$device_build/Build/Products/$device_configuration-iphoneos/Personal Flow.app"
+  if build_iphone iphoneos 'generic/platform=iOS' "$device_build" "$device_configuration" >"$LOG_DIR/ios-build.log" 2>&1 &&
      [ -d "$device_app/PlugIns/PersonalFlowKeyboard.appex" ] &&
      [ -d "$device_app/PlugIns/PersonalFlowWidgets.appex" ]; then
-    ok "iOS app and both embedded extensions linked"
+    ok "iOS app and both embedded extensions linked ($device_configuration)"
     for resource in english-swipe-lexicon.tsv english-context.tsv wordfreq-NOTICE.md emoji.tsv Unicode-LICENSE.txt; do
       packaged="$(find "$device_app/PlugIns/PersonalFlowKeyboard.appex" -type f -name "$resource" -print -quit)"
       if [ -n "$packaged" ] && cmp -s "ios/KeyboardCore/Sources/KeyboardCore/Resources/$resource" "$packaged"; then
@@ -181,7 +200,7 @@ verify_simulator() {
   if perl -e 'alarm 20; exec @ARGV' xcrun simctl boot "$SIMULATOR" >/dev/null 2>&1; then
     SIMULATOR_TO_SHUT_DOWN="$SIMULATOR"
   fi
-  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" >"$LOG_DIR/sim-build.log" 2>&1 || return
+  build_iphone iphonesimulator "id=$SIMULATOR" "$sim_build" Debug >"$LOG_DIR/sim-build.log" 2>&1 || return
   perl -e 'alarm 480; exec @ARGV' xcrun simctl bootstatus "$SIMULATOR" -b ||
     { echo "Simulator did not become ready."; return 1; }
   # On cold runners, installation services may still be starting after bootstatus.
