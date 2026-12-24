@@ -466,12 +466,13 @@ final class AnthropicPolisher: @unchecked Sendable {
             let system: String
             let messages: [Msg]
         }
+        // The model for the styles always thinks. It was measured with the least of it and this much room for it.
+        let isMeasured = model == Self.rewritingModel
         let body = Payload(
             model: model,
-            max_tokens: thinking == nil ? maxTokens + 4096 : maxTokens,
+            max_tokens: thinking == nil ? maxTokens + (isMeasured ? 1_500 : 4_096) : maxTokens,
             thinking: thinking,
-            // It always thinks, and was measured with the least of it.
-            output_config: model == Self.rewritingModel ? Output(effort: "low") : nil,
+            output_config: isMeasured ? Output(effort: "low") : nil,
             system: system,
             messages: messages.map { .init(role: $0.role, content: $0.content) }
         )

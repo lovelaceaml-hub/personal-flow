@@ -410,8 +410,8 @@ import Testing
         #expect(few.stoppedEarly && few.requests == 3 && few.outcomes.count == 3 && !StyleCheck.summary(few).passed)
         let failing = try await run(Service(status: 500, answer: ""), requests: 3)
         #expect(failing.stoppedEarly && failing.requests == 3)
-        let dear = try await run(service, cost: 0.06)
-        #expect(dear.stoppedEarly && dear.outcomes.count < 4 && dear.costAtMostUSD <= 0.06)
+        let dear = try await run(service, cost: 0.03)
+        #expect(dear.stoppedEarly && dear.outcomes.count < 4 && dear.costAtMostUSD <= 0.03 && !dear.outcomes.isEmpty)
     }
 
     // MARK: The way the app runs it, from the real file to the report

@@ -75,7 +75,7 @@ struct StylesByClaudeTests {
         let body = try #require(sent.bodies(host: "api.anthropic.com").first)
         #expect(body["model"] as? String == "claude-sonnet-5-6")
         // This model refuses a request that turns thinking off, so it is asked for the least and gets room for it.
-        #expect(body["thinking"] == nil && (body["output_config"] as? [String: String]) == ["effort": "low"] && (body["max_tokens"] as? Int ?? 0) > 4_096)
+        #expect(body["thinking"] == nil && (body["output_config"] as? [String: String]) == ["effort": "low"] && body["max_tokens"] as? Int == 512 + 1_500)
         // Claude once wrote "The speaker will tell her that himself" where the person had said "I".
         let request = try JSONSerialization.data(withJSONObject: try #require(sent.bodies(host: "api.anthropic.com").first))
         let words = String(decoding: request, as: UTF8.self)
