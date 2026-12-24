@@ -5,7 +5,7 @@ How a version gets onto the devices, and what a person still has to try. Rules f
 ## Release
 
 1. **Start from `main`.** The pull request is merged with **Verify Personal Flow** on success, and the main checkout is updated. Check that `main` holds exactly the sources that were tested. If something else was merged since, run **Verify** on `main` first. Use the same signing identity, bundle ids and entitlements as before.
-2. **Mac:** `bash scripts/build-macapp.sh --build-only` prints where the signed app is. Run the [window check](#mac) on that copy. The next command closes the running app, so first make sure that nothing is recording or still being processed: no dictation, meeting, retry or rewrite. Then `bash scripts/build-macapp.sh`.
+2. **Mac,** each build under the [shared lock](../AGENTS.md#checks-and-merging): `bash scripts/build-macapp.sh --build-only` prints where the signed app is. Run the [window check](#mac) on that copy. The next command closes the running app, so first make sure that nothing is recording or still being processed: no dictation, meeting, retry or rewrite. Then `bash scripts/build-macapp.sh`.
    - It first copies the library to `~/.personal-flow/backups` and checks the copy. If that fails, nothing is installed. The last two copies stay, none older than 30 days.
    - It keeps the newest four replaced versions in `~/.personal-flow/previous-apps`.
    - Afterwards look at the launch, the hotkeys and `pragma quick_check`, and compare the row counts with the new copy.
