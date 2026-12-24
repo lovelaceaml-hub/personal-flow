@@ -2,7 +2,7 @@
 """Decide whether the Verify workflow needs the paid Mac runner. Prints true or false.
 
   files      read changed paths from standard input. False only when every path is one the Mac check cannot test
-  simulator  read changed paths from standard input. True when one can change what the simulator self-test sees
+  simulator  read changed paths from standard input. True when one is iPhone code or shapes the simulator run
   runs       read "status conclusion" of this commit's Mac checks. False only when one passed
 
 Anything unclear means true, so a mistake costs minutes and never skips a test.
@@ -22,10 +22,11 @@ def needs_mac_for_files(paths):
         path.startswith(FOLDERS) or path in FILES or ("/" not in path and path.endswith(".md")) for path in paths)
 
 
-# The simulator self-test runs the real keyboard, the recorder and a dictation through the shared code.
-# Unit tests on the Mac leave most of the keyboard's view code out, so these paths need it as well.
-SIMULATOR_FOLDERS = ("ios/", "shared/")
-SIMULATOR_FILES = {"ios", "shared", ".github/workflows/verify.yml", "scripts/verify.sh", "scripts/swift-scratch.sh",
+# The simulator self-test runs the real keyboard and the recorder. Unit tests on the Mac leave most of
+# the keyboard's view code out, so a change to the iPhone code needs it as well. It adds 15 to 20 Mac
+# minutes, which is why the shared package, covered by its own suite, does not ask for it.
+SIMULATOR_FOLDERS = ("ios/",)
+SIMULATOR_FILES = {"ios", ".github/workflows/verify.yml", "scripts/verify.sh", "scripts/swift-scratch.sh",
                    "scripts/ci_scope.py"}
 
 

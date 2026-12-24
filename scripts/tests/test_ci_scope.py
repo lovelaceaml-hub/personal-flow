@@ -27,16 +27,16 @@ class ScopeTests(unittest.TestCase):
     def test_what_the_keyboard_runs_on_starts_the_simulator(self):
         for path in ("ios/KeyboardCore/Sources/KeyboardCore/KeyboardRootView.swift", "ios/Keyboard/KeyboardViewController.swift",
                      "ios/AppCore/Sources/AppCore/SessionHost.swift", "ios/Config/Shared.xcconfig",
-                     "shared/PersonalFlowContracts/Sources/PersonalFlowContracts/DictationCoordinator.swift",
                      "scripts/verify.sh", "scripts/swift-scratch.sh", "scripts/ci_scope.py",
                      ".github/workflows/verify.yml",
                      # A folder replaced by a file, and a name that Git prints in quotes.
-                     "ios", "shared", '"ios/caf\\303\\251.swift"'):
+                     "ios", '"ios/caf\\303\\251.swift"'):
             self.assertTrue(scope.needs_simulator_for_files(["docs/HANDOFF.md", path]), path)
 
     def test_the_mac_app_and_scripts_leave_the_simulator_alone(self):
         self.assertFalse(scope.needs_simulator_for_files(
             ["mac-app/Sources/PersonalFlowMenuBar/AppController.swift", "scripts/resign-iphone.sh",
+             "shared/PersonalFlowContracts/Sources/PersonalFlowContracts/DictationCoordinator.swift", "shared",
              "family/worker/worker.mjs", "bench/typing-fixtures.tsv", "docs/HANDOFF.md", "docs/ios/note.md",
              "iosx/file", '"docs/caf\\303\\251.md"', ""]))
 
@@ -55,7 +55,7 @@ class ScopeTests(unittest.TestCase):
                      'bash scripts/verify.sh "${args[@]}"'):
             self.assertIn(link, workflow)
         # Every path that asks for the simulator also asks for the Mac, or nothing would run it.
-        for path in sorted(scope.SIMULATOR_FILES) + ["ios/a", "shared/a"]:
+        for path in sorted(scope.SIMULATOR_FILES) + ["ios/a"]:
             self.assertTrue(scope.needs_mac_for_files([path]), path)
 
     def test_a_commit_is_checked_once(self):
