@@ -1,6 +1,6 @@
 {
   "note": "Made-up dictations. Every case runs in every listed style. In keep, any one of the words between bars will do. A question must stay a question.",
-  "styles": ["auto", "precise", "work", "personal", "short", "email", "casual", "notes", "prompt"],
+  "styles": ["auto", "precise", "work", "personal", "short", "email", "casual", "notes", "prompt", "technical"],
   "cases": [
     {"kind": "names", "say": "um can you ask Priya and Tobias to look at the the draft before Marguerite sees it", "keep": ["Priya", "Tobias", "Marguerite", "before"], "avoid": []},
     {"kind": "numbers", "say": "so we need 14 chairs and 3 tables and the total came to $1,250.75 which is like 8% more than last time", "keep": ["14", "3|three", "1,250.75|1250.75", "8%|8 percent|eight percent"], "avoid": []},

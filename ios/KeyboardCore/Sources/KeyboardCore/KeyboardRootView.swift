@@ -670,14 +670,13 @@ public struct KeyboardRootView: View {
             HStack(spacing: 0) {
                 keyboardSettings
                 if let notice = dictation.lastInsertedUndoInfo?.styleNotice {
-                    // These are already the spoken words, so there is no Use Raw to offer.
                     Text(notice).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     barEdits(compact: true)
                     Spacer(minLength: 0)
                 }
-                if let undo = dictation.lastInsertedUndoInfo, undo.styleNotice == nil, undo.rawText != undo.insertedText {
+                if let undo = dictation.lastInsertedUndoInfo, undo.rawText != undo.insertedText {
                     Button("Use Raw") { replaceLastInserted(with: undo.rawText) }
                         .font(.caption.weight(.medium)).frame(minWidth: 56, minHeight: 44)
                 }

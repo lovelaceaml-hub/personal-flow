@@ -259,7 +259,7 @@ public final class FlowDatabase: @unchecked Sendable {
             }
             let styleColumns = Set(try queryRowsLocked("PRAGMA table_info(tone_profiles)").compactMap { $0[1] as? String })
             for (column, type) in [("summary", "TEXT"), ("freedom", "TEXT"), ("example_before", "TEXT"),
-                                   ("example_after", "TEXT"), ("position", "REAL"), ("is_hidden", "INTEGER")]
+                                   ("example_after", "TEXT"), ("position", "REAL"), ("is_hidden", "INTEGER"), ("for_selections", "INTEGER")]
             where !styleColumns.contains(column) {
                 try exec("ALTER TABLE tone_profiles ADD COLUMN \(column) \(type)")
             }
@@ -899,6 +899,7 @@ public final class FlowDatabase: @unchecked Sendable {
             for m in snapshot.appToneMappings { try upsertAppToneMapping(m, onlyIfNewer: true) }
             for t in snapshot.transforms { try upsertTransform(t, onlyIfNewer: true) }
             try adoptOldWritingSettings()
+            try releaseDeletedStyles(announce: true)
             for n in snapshot.notes { try upsertNoteLocked(n, onlyIfNewer: true) }
             for h in snapshot.recentHistory { try upsertHistoryLocked(h, preservingDeletion: false, onlyIfNewer: true) }
             let formatter = ISO8601DateFormatter()
@@ -918,7 +919,7 @@ public final class FlowDatabase: @unchecked Sendable {
             (try? queryRowsLocked(
                 """
                 SELECT id, name, instructions, is_built_in, updated_at, deleted_at,
-                       summary, freedom, example_before, example_after, position, is_hidden
+                       summary, freedom, example_before, example_after, position, is_hidden, for_selections
                 FROM tone_profiles \(includeDeleted ? "" : "WHERE deleted_at IS NULL")
                 """
             )) ?? []
@@ -937,7 +938,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 exampleBefore: r[8] as? String,
                 exampleAfter: r[9] as? String,
                 position: r[10] as? Double,
-                isHidden: (r[11] as? Int64).map { $0 != 0 }
+                isHidden: (r[11] as? Int64).map { $0 != 0 },
+                isForSelections: (r[12] as? Int64).map { $0 != 0 }
             ).filled(from: ToneProfile.original(id: id))
         })
     }
@@ -952,19 +954,21 @@ public final class FlowDatabase: @unchecked Sendable {
             try runLocked(
                 """
                 INSERT INTO tone_profiles (id, name, instructions, is_built_in, updated_at, deleted_at,
-                                           summary, freedom, example_before, example_after, position, is_hidden)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                           summary, freedom, example_before, example_after, position, is_hidden, for_selections)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name, instructions = excluded.instructions,
                     is_built_in = excluded.is_built_in, updated_at = MAX(excluded.updated_at, CASE WHEN ? THEN 0 ELSE tone_profiles.updated_at + 0.001 END), deleted_at = excluded.deleted_at,
                     summary = COALESCE(excluded.summary, summary), freedom = COALESCE(excluded.freedom, freedom),
                     example_before = COALESCE(excluded.example_before, example_before),
                     example_after = COALESCE(excluded.example_after, example_after),
-                    position = COALESCE(excluded.position, position), is_hidden = COALESCE(excluded.is_hidden, is_hidden)
+                    position = COALESCE(excluded.position, position), is_hidden = COALESCE(excluded.is_hidden, is_hidden),
+                    for_selections = COALESCE(excluded.for_selections, for_selections)
                 WHERE ? = 0 OR excluded.updated_at > tone_profiles.updated_at
                 """,
                 params: [tone.id, tone.name, tone.instructions, tone.isBuiltIn ? 1 : 0, tone.updatedAt.timeIntervalSince1970, tone.deletedAt?.timeIntervalSince1970,
                          tone.summary, tone.freedom?.rawValue, tone.exampleBefore, tone.exampleAfter, tone.position, tone.isHidden.map { $0 ? 1 : 0 },
+                         tone.isForSelections.map { $0 ? 1 : 0 },
                          onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
         }
@@ -987,9 +991,6 @@ public final class FlowDatabase: @unchecked Sendable {
         }
         guard profiles.values.contains(where: { $0.strength != .legacy }) else { return }
 
-        func save(_ value: String, as key: String) throws {
-            try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [key, value])
-        }
         /// The id of the style that does what this tone and strength did together.
         func combined(_ toneID: String, _ strength: CleanupStrength) throws -> String {
             guard let tone = listTones().first(where: { $0.id == toneID }) ?? ToneProfile.original(id: ToneProfile.automaticID) else { return toneID }
@@ -1000,7 +1001,7 @@ public final class FlowDatabase: @unchecked Sendable {
         let everywhere = profiles[global]?.strength ?? .legacy
         if everywhere != .legacy {
             for place in onPhone ? [StylePlace.keyboard, .notes] : [.mac] {
-                try save(combined(defaultStyleID(for: place), everywhere), as: place.rawValue)
+                try saveSetting(combined(defaultStyleID(for: place), everywhere), as: place.rawValue)
             }
         }
         // App defaults belong to the Mac. They sync, so a phone never rewrites them.
@@ -1024,7 +1025,57 @@ public final class FlowDatabase: @unchecked Sendable {
         }
         for (key, var profile) in profiles where profile.strength != .legacy {
             profile.strength = .legacy
-            try save(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: key)
+            try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: key)
+        }
+    }
+
+    /// Inside a transaction, where `setSettings` cannot open its own.
+    private func saveSetting(_ value: String, as key: String) throws {
+        try runLocked("INSERT OR REPLACE INTO kv_settings (key, value) VALUES (?, ?)", params: [key, value])
+    }
+
+    /// Moves defaults off styles that were deleted, to Automatic. A style deleted on the other device is
+    /// remembered for the next dictation to mention. Call it inside a transaction.
+    private func releaseDeletedStyles(announce: Bool) throws {
+        let deleted = Dictionary(listTones(includeDeleted: true).filter { $0.deletedAt != nil }.map { ($0.id, $0.name) },
+                                 uniquingKeysWith: { first, _ in first })
+        guard !deleted.isEmpty else { return }
+        var released: String?
+        for place in StylePlace.allCases {
+            guard let name = deleted[getSetting(place.rawValue) ?? ""] else { continue }
+            try saveSetting(ToneProfile.automaticID, as: place.rawValue)
+            released = name
+        }
+        // Only the Mac knows which app is in front, so only the Mac changes the synced app list.
+        if !Self.isPhone {
+            for var app in listAppToneMappings() {
+                guard let name = deleted[app.toneID] else { continue }
+                app.toneID = ToneProfile.automaticID
+                app.updatedAt = Date()
+                try upsertAppToneMapping(app)
+                released = released ?? name
+            }
+        }
+        if announce, let released { try saveSetting("“\(released)” was deleted, so Automatic is used instead.", as: Self.styleNews) }
+    }
+
+    private static let styleNews = "style_news"
+
+    /// What a dictation should mention once: a default style that is gone.
+    func takeStyleNews() -> String? {
+        guard let news = getSetting(Self.styleNews), !news.isEmpty else { return nil }
+        try? setSettings([Self.styleNews: ""])
+        return news
+    }
+
+    /// Deletes a style on this device, where the person was just told what happens to its defaults.
+    public func deleteStyle(_ style: ToneProfile) throws {
+        var gone = style
+        gone.deletedAt = Date()
+        gone.updatedAt = Date()
+        try transaction {
+            try upsertTone(gone)
+            try releaseDeletedStyles(announce: false)
         }
     }
 

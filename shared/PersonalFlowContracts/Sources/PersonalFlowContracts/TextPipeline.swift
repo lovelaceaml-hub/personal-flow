@@ -526,9 +526,12 @@ public enum TextPipeline {
     public static func shouldSkipPolish(_ text: String, tone: ToneProfile?, structured: Bool = false) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "too_short" }
-        let isLightTone = tone.map { ["auto", "casual", "technical"].contains($0.id) && $0.allowedFreedom == .light } ?? true
+        let isLightTone = tone.map { ["auto", "casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
         let words = trimmed.split(whereSeparator: { $0.isWhitespace })
         if words.count < (isLightTone ? polishMinWords : 2) { return "too_short" }
+
+        // A saved cleanup strength asked for cleanup even when the text looks clean.
+        if tone?.isKept == true { return nil }
 
         // Smart Clean Instant Bypass: crisp short/medium sentences in Smart Auto, Casual,
         // or Technical with proper capitalization, terminal punctuation, and zero

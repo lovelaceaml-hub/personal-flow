@@ -398,7 +398,7 @@ public final class DictationCoordinator: Sendable {
             rawText: asrResult.text,
             polished: styled.polished,
             usedFallbackProvider: styled.usedFallbackProvider,
-            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup")
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? database.takeStyleNews()
         )
     }
 
@@ -451,7 +451,7 @@ public final class DictationCoordinator: Sendable {
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(spoken, snippets: database.listSnippets())
         let formatting = TextPipeline.formattedPass(rawShielded.text, vocab: vocab,
-                                                    smart: profile.smartFormatting, isEmail: tone?.id == "email",
+                                                    smart: profile.smartFormatting, isEmail: tone?.baseID == "email",
                                                     destination: destination)
         let source = formatting.text, tokens = rawShielded.tokens
         result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
@@ -517,7 +517,7 @@ public final class DictationCoordinator: Sendable {
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
         // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
-        let mayAddLists = style.map { ToneProfile.original(id: $0.id)?.instructions != $0.instructions } ?? false
+        let mayAddLists = style?.hasOwnInstructions ?? false
         let freedom = style?.allowedFreedom ?? .light
         if freedom == .reword || freedom == .reshape {
             return StyleGuard.refusal(source: source, candidate: written, freedom: freedom, structured: structured,
@@ -540,7 +540,9 @@ public final class DictationCoordinator: Sendable {
         let context = FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? "")
         var profile = database.resolveWritingProfile(forBundleID: item.appBundleID)
         profile.structurePrompts = false
-        let styled = try await write(item.rawText, in: style, context: context, profile: profile, config: vault.loadConfig())
+        let styled = try await style.isForSpeaking
+            ? write(item.rawText, in: style, context: context, profile: profile, config: vault.loadConfig())
+            : rewrite(saved: item.deliveredText, in: style, config: vault.loadConfig())
         try Task.checkCancellation()
         if let refusal = styled.refusal {
             return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
@@ -562,6 +564,61 @@ public final class DictationCoordinator: Sendable {
                                        polished: styled.polished, usedFallbackProvider: styled.usedFallbackProvider)
     }
 
+    /// A style for selections works on the text as it reads now, with the rules for selected text.
+    private func rewrite(saved text: String, in style: ToneProfile, config: CloudConfig) async throws -> StyledText {
+        let vocab = database.listVocabulary()
+        var result = StyledText(style: style, text: text)
+        let answer: PolishOutput
+        do {
+            answer = try await polisher.rewriteSelection(
+                instruction: style.instructions, selection: text,
+                vocabularyHint: TextPipeline.relevantVocabularyHint(vocab, in: style.instructions + "\n" + text), config: config
+            )
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            result.skippedReason = "polish_" + ((error as? CloudError)?.code ?? "failed")
+            return result
+        }
+        result.model = answer.model
+        result.durationMS = answer.durationMS
+        result.usedFallbackProvider = answer.usedFallbackProvider
+        result.written = answer.text
+        let verdict = Self.verdict(on: answer, selection: text, instruction: style.instructions, style: style, vocab: vocab)
+        guard verdict.ok else {
+            // Every refusal needs a sentence, also one with a code that styles do not know.
+            result.skippedReason = StyleRefusal(code: verdict.reason ?? "") == nil ? StyleRefusal.command.rawValue : verdict.reason
+            result.refusedByGuard = true
+            return result
+        }
+        result.text = answer.text
+        return result
+    }
+
+    /// Whether a rewrite may be offered in place of selected text.
+    private static func verdict(
+        on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry]
+    ) -> GuardVerdict {
+        let mayGrow = style.map { [.reshape, .extend].contains($0.allowedFreedom) && !["writing-organize", "action-bullets"].contains($0.id) } ?? false
+        let verdict = TextPipeline.evaluateRewrite(selection: selection, instruction: instruction, output: answer.text,
+                                                   truncated: answer.isTruncated, guard: mayGrow ? .expanding : .rewrite)
+        // A style someone wrote may be asked to change facts here ("translate this"), because the result is
+        // reviewed before it replaces anything. A built-in style never is.
+        guard verdict.ok, let style, let original = ToneProfile.original(id: style.id) else { return verdict }
+        if original.isForSpeaking, original.instructions == style.instructions,
+           let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, freedom: style.allowedFreedom,
+                                            structured: FormattedDocument(layout: selection).hasLayout, vocabulary: vocab) {
+            return GuardVerdict(ok: false, reason: refusal.rawValue)
+        }
+        // The rewrites from before styles keep the check they had.
+        if WritingTransformPreset.allCases.contains(where: { $0.spec.id == style.id }),
+           !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text)
+            || !TextPipeline.protectedValuesIntact(source: selection, candidate: answer.text) {
+            return GuardVerdict(ok: false, reason: "writing_literal")
+        }
+        return verdict
+    }
+
     /// Shared selection rewrite entry point. A rejected result always carries the original text.
     public func rewriteSelection(
         selection: String,
@@ -579,7 +636,8 @@ public final class DictationCoordinator: Sendable {
         selection: String, instruction: String, transform: TransformSpec?, source: AudioSourceKind = .macCommand
     ) async throws -> CommandPipelineResult {
         let style = transform.map {
-            ToneProfile(name: $0.name, instructions: $0.instruction, freedom: $0.isExpanding ? .reshape : .reword)
+            ToneProfile(id: $0.id, name: $0.name, instructions: $0.instruction,
+                        freedom: $0.isExpanding ? .extend : .reword, isForSelections: true)
         }
         return try await rewriteSelection(selection: selection, instruction: instruction, style: style, source: source)
     }
@@ -652,20 +710,7 @@ public final class DictationCoordinator: Sendable {
             throw error
         }
 
-        var verdict = TextPipeline.evaluateRewrite(
-            selection: selectionText,
-            instruction: instruction,
-            output: polishOut.text,
-            truncated: polishOut.isTruncated,
-            guard: style?.allowedFreedom == .reshape ? .expanding : .rewrite
-        )
-        // A style someone wrote may be asked to change facts here ("translate this"), because the result is
-        // reviewed before it replaces anything. A built-in style never is.
-        if verdict.ok, let style, let original = ToneProfile.original(id: style.id), original.instructions == style.instructions,
-           let refusal = StyleGuard.refusal(source: selectionText, candidate: polishOut.text, freedom: style.allowedFreedom,
-                                            structured: FormattedDocument(layout: selectionText).hasLayout, vocabulary: vocab) {
-            verdict = GuardVerdict(ok: false, reason: refusal.rawValue)
-        }
+        let verdict = Self.verdict(on: polishOut, selection: selectionText, instruction: instruction, style: style, vocab: vocab)
         let unchanged = TextPipeline.isUnchanged(selection: selectionText, output: polishOut.text)
 
         item.polishedText = polishOut.text

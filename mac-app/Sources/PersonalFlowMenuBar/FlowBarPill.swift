@@ -136,7 +136,7 @@ struct FlowPillView: View {
                     if !model.styles.isEmpty {
                         Menu {
                             ForEach(model.styles) { style in
-                                Button(style.name) { model.onRewrite?(style) }
+                                Button(style.mayAddWords ? "\(style.name) (may add words)" : style.name) { model.onRewrite?(style) }
                             }
                         } label: {
                             Image(systemName: "sparkles")

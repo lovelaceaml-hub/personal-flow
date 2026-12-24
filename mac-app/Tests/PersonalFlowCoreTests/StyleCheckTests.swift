@@ -12,7 +12,7 @@ import Testing
 
     @Test func everyRewritingStyleHasEnoughCasesAndTheSpokenWordsPassThem() throws {
         let check = try cases()
-        let shown = ToneProfile.builtInDefaults.filter { $0.isShownInPickers && $0.allowedFreedom != .exact }.map(\.id)
+        let shown = ToneProfile.builtInDefaults.filter { $0.isForSpeaking && $0.allowedFreedom != .exact }.map(\.id)
         #expect(Set(check.styles) == Set(shown))
         #expect(check.cases.count >= 10)
         #expect(Set(check.cases.map(\.kind)).isSuperset(of: ["names", "numbers", "negation", "question", "command", "list", "injected"]))

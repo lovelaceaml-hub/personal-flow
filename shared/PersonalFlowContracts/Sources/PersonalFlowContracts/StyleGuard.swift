@@ -40,7 +40,7 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
         case "writing_literal": self = .literal
         case "snippet_token", "layout_changed", "invented_list": self = .layout
         case "inserted_terms": self = .invented
-        case "word_ratio_low", "empty_polish": self = .dropped
+        case "word_ratio_low", "empty_polish", "too_short": self = .dropped
         case "word_ratio_high": self = .tooLong
         case "polish_timeout": self = .slow
         default:

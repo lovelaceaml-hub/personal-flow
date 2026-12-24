@@ -19,9 +19,12 @@ final class TransformReviewPanel {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(styles) { [weak self] style in
-                        Button(style.name) { [weak self] in self?.onChoose?(style) }
-                            .help(style.summary ?? "")
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        HStack(spacing: 8) {
+                            Button(style.name) { [weak self] in self?.onChoose?(style) }
+                                .help(style.summary ?? "")
+                            if style.mayAddWords { Text("May add words").font(.footnote).foregroundStyle(.secondary) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: 240)

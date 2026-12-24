@@ -274,8 +274,13 @@ struct MessageEditPanel: View {
             Text("Choosing a style sends this text to your configured writing service for a preview.")
                 .font(.footnote).foregroundStyle(.secondary)
             ForEach(styles) { style in
-                Button(style.name) { rewrite(style) }
+                Button { rewrite(style) } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(style.name)
+                        if style.mayAddWords { Text("May add words").font(.footnote).foregroundStyle(.secondary) }
+                    }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
             }
         }
         .frame(minHeight: 44)

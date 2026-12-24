@@ -23,13 +23,17 @@ Applies to Mac 2.2 and iPhone 3.1 and later. Styles come with the first release 
 | Text message | Relaxed and quick | Your wording stays |
 | Notes | Short bullets, one for each point | Rewords and regroups |
 | AI prompt | A clear request for an AI tool. It is written, never answered | Rewords and regroups |
-| Technical | For code and terminals. Hidden from menus until you show it | Your wording stays |
+| Technical | For code and terminals. Names, flags and paths stay as they are | Your wording stays |
+
+**For selected or saved text only.** Fix grammar, Organize thoughts, Action bullets, Extract tasks, Create a plan, Clarify technical and Structured prompt are the earlier transforms with the same instructions. They are never offered while you speak. Extract tasks, Create a plan and Structured prompt may add words you did not say, so read the result.
 
 **Pick one.** On the keyboard, tap the style's name while you record. On the Mac, click it in the recording bar, or use **Style** in the menu. That choice is for one dictation. **Always use** makes it the default. The Mac menu also sets the style for the next dictation only and for the app in front. The keyboard cannot see which app it is in, so it has one default.
 
 **What is checked.** Before a rewrite is used, the app checks that names, numbers, days, links, “not”, doubts and promises are still there, that a question is still a question, and that nothing was added or carried out. If a check fails, you get your spoken words and one line that says why, such as “Kept your words. Friendly changed a number.” The checks compare words, so read anything important before you send it.
 
-**From before styles.** Your chosen tone stays the default. Cleanup strength became part of the style: Verbatim is now Exact words, Concise is Short, and any other mix you used is kept as a style of its own. Transforms you wrote are styles too.
+**From before styles.** Your chosen tone stays the default. If you never changed the cleanup strength, dictation works as it did. Verbatim is now Exact words. Light and Concise are kept as styles of their own that send the same request as before. Transforms you wrote are styles for selected text. The “structure prompt:” switch keeps its value and is at the end of the list of styles.
+
+**Deleted styles.** If a default or an app uses a style you delete on another device, Automatic takes its place and the next dictation says so once.
 
 **Try every style.** `bash scripts/check-styles.sh REPORT.json` sends the made-up dictations in `scripts/style-cases.json` to the writing service through the installed Mac app, and prints how many came back right and how long each took. It costs a few cents.
 

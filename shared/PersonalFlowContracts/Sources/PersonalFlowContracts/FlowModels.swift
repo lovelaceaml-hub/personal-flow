@@ -254,6 +254,8 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
     public var exampleAfter: String?
     public var position: Double?
     public var isHidden: Bool?
+    /// For text that is already written. Never offered while speaking.
+    public var isForSelections: Bool?
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -267,7 +269,8 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
         exampleBefore: String? = nil,
         exampleAfter: String? = nil,
         position: Double? = nil,
-        isHidden: Bool? = nil
+        isHidden: Bool? = nil,
+        isForSelections: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -281,6 +284,7 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
         self.exampleAfter = exampleAfter
         self.position = position
         self.isHidden = isHidden
+        self.isForSelections = isForSelections
     }
 }
 

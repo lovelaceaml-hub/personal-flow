@@ -32,6 +32,7 @@ public struct StyleListView: View {
     private let database: FlowDatabase
     private let changed: () -> Void
     @State private var styles: [ToneProfile] = []
+    @State private var hearsStructurePrompt = false
     @State private var editing: ToneProfile?
     @State private var error: String?
 
@@ -60,6 +61,10 @@ public struct StyleListView: View {
             } footer: {
                 Text("Drag to change the order in menus.").font(.footnote).foregroundStyle(.secondary)
             }
+            Toggle(isOn: Binding(get: { hearsStructurePrompt }, set: { on in save { try database.setHearsStructurePrompt(on) } })) {
+                Text("Listen for “structure prompt:”")
+                Text("Say it first to write one dictation as an AI prompt.").font(.footnote).foregroundStyle(.secondary)
+            }
             Button("New style", systemImage: "plus") {
                 editing = ToneProfile(name: "", instructions: "", freedom: .reword)
             }
@@ -69,7 +74,7 @@ public struct StyleListView: View {
         .onAppear(perform: load)
         .sheet(item: $editing) { style in
             StyleEditor(style: style, isNew: !styles.contains { $0.id == style.id }) { edited in
-                save { try database.upsertTone(edited) }
+                save { try edited.deletedAt == nil ? database.upsertTone(edited) : database.deleteStyle(edited) }
             }
         }
     }
@@ -80,6 +85,7 @@ public struct StyleListView: View {
                 Text(style.name)
                 Text(style.summary?.isEmpty == false ? style.summary! : style.instructions)
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                if !style.isForSpeaking { Text("For selected or saved text").font(.footnote).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
             if !style.isShownInPickers { Text("Hidden").font(.footnote).foregroundStyle(.secondary) }
@@ -97,7 +103,10 @@ public struct StyleListView: View {
         save { try database.upsertTone(copy) }
     }
 
-    private func load() { styles = database.listTones() }
+    private func load() {
+        styles = database.listTones()
+        hearsStructurePrompt = database.hearsStructurePrompt
+    }
 
     private func save(_ change: () throws -> Void) {
         do {
@@ -119,6 +128,7 @@ public struct StyleEditor: View {
     @State private var after: String
     @State private var freedom: StyleFreedom
     @State private var shown: Bool
+    @State private var forSelections: Bool
     @State private var confirmsDelete = false
     @Environment(\.dismiss) private var dismiss
 
@@ -131,6 +141,7 @@ public struct StyleEditor: View {
         _after = State(initialValue: style.exampleAfter ?? "")
         _freedom = State(initialValue: style.allowedFreedom)
         _shown = State(initialValue: style.isShownInPickers)
+        _forSelections = State(initialValue: !style.isForSpeaking)
     }
 
     private var isExact: Bool { style.id == ToneProfile.exactID }
@@ -145,14 +156,19 @@ public struct StyleEditor: View {
                     TextField("Name", text: $style.name)
                     TextField("What it is for", text: $summary, axis: .vertical)
                     Toggle("Show in menus", isOn: $shown)
+                    if !isExact, style.id != ToneProfile.automaticID {
+                        Toggle("Only for selected or saved text", isOn: $forSelections)
+                            .onChange(of: forSelections) { if !forSelections, freedom == .extend { freedom = .reword } }
+                    }
                 }
                 if !isExact {
                     Section {
                         Picker("May change", selection: $freedom) {
-                            ForEach(StyleFreedom.allCases.filter { $0 != .exact }, id: \.self) { Text($0.displayName).tag($0) }
+                            ForEach(StyleFreedom.allCases.filter { $0 != .exact && ($0 != .extend || forSelections) }, id: \.self) { Text($0.displayName).tag($0) }
                         }
                     } footer: {
-                        Text(freedom.explanation + " Names, numbers, dates and links always stay. If one changes, you get your own words.")
+                        Text(freedom.explanation + (forSelections ? " You see the result before it replaces anything."
+                            : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
                     }
                     Section("Instructions") {
                         TextField("How it should sound", text: $style.instructions, axis: .vertical).lineLimit(3...12)
@@ -195,6 +211,7 @@ public struct StyleEditor: View {
         after = original.exampleAfter ?? ""
         freedom = original.allowedFreedom
         shown = original.isShownInPickers
+        forSelections = !original.isForSpeaking
     }
 
     private func finish() {
@@ -204,6 +221,7 @@ public struct StyleEditor: View {
         style.exampleAfter = after
         style.freedom = isExact ? .exact : freedom
         style.isHidden = !shown
+        style.isForSelections = forSelections
         style.updatedAt = Date()
         save(style)
         dismiss()

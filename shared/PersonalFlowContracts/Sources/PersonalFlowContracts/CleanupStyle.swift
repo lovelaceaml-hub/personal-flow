@@ -10,6 +10,8 @@ public enum StyleFreedom: String, Codable, CaseIterable, Sendable {
     case reword
     /// May also regroup, and add headings or bullets.
     case reshape
+    /// May add words that were never said. Only for selected or saved text, which is reviewed.
+    case extend
 
     /// A newer version may add a step. This one then treats the style as a rewrite, which is fully guarded.
     public init(from decoder: Decoder) throws {
@@ -22,6 +24,7 @@ public enum StyleFreedom: String, Codable, CaseIterable, Sendable {
         case .light: "Keep my wording"
         case .reword: "Reword"
         case .reshape: "Reword and reorder"
+        case .extend: "Reword and add"
         }
     }
 
@@ -31,6 +34,7 @@ public enum StyleFreedom: String, Codable, CaseIterable, Sendable {
         case .light: "Removes fillers and slips. Your wording stays."
         case .reword: "Says the same points in other words, in the same order."
         case .reshape: "May also group points and add headings or bullets."
+        case .extend: "May add words you did not say, so read the result."
         }
     }
 }
@@ -54,10 +58,10 @@ extension ToneProfile {
 
     private static func builtIn(
         _ id: String, _ name: String, _ freedom: StyleFreedom, _ summary: String, before: String, after: String,
-        hidden: Bool = false, _ instructions: String
+        selections: Bool? = nil, _ instructions: String
     ) -> ToneProfile {
         ToneProfile(id: id, name: name, instructions: instructions, isBuiltIn: true, updatedAt: builtInRevision,
-                    summary: summary, freedom: freedom, exampleBefore: before, exampleAfter: after, isHidden: hidden)
+                    summary: summary, freedom: freedom, exampleBefore: before, exampleAfter: after, isForSelections: selections)
     }
 
     /// In the order people see them. Ids from before styles existed are kept, so saved choices, app
@@ -107,8 +111,37 @@ extension ToneProfile {
         builtIn("technical", "Technical", .light, "For code and terminals. Names, flags and paths stay as they are.",
                 before: "uh run git status and check the build Cache function",
                 after: "Run git status and check the buildCache function.",
-                hidden: true,
                 "Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim."),
+        // The rewrites that came before styles and that none of the above does. Same ids and instructions.
+        builtIn("fix-grammar", "Fix grammar", .light, "Fixes grammar, spelling and punctuation only.",
+                before: "Me and Rosa was at the shop.", after: "Rosa and I were at the shop.", selections: true,
+                "Fix only grammar, spelling, and punctuation while keeping the original wording and voice intact."),
+        builtIn("writing-organize", "Organize thoughts", .reshape, "Sorts your points into sections or bullets.",
+                before: "The hall is booked. We need chairs. The hall opens at 8.",
+                after: "Hall\n- Booked\n- Opens at 8\n\nStill needed\n- Chairs", selections: true,
+                "Organize the text into clear sections or bullets. Preserve all facts and intent."),
+        builtIn("action-bullets", "Action bullets", .reshape, "A short list of what to do.",
+                before: "Someone should call the hall, and Theo has to print the signs.",
+                after: "- Call the hall\n- Theo: print the signs", selections: true,
+                "Convert this text into a concise bulleted list of clear action items."),
+        builtIn("writing-task", "Extract tasks", .extend, "Turns the text into tasks. May add words.",
+                before: "The signs are not printed. Theo said he would do it by Friday.",
+                after: "- Print the signs (Theo, by Friday)", selections: true,
+                "Turn the supplied information into actionable tasks. Preserve owners and deadlines when provided. Do not invent them."),
+        builtIn("writing-plan", "Create a plan", .extend, "Turns ideas into steps. May add words.",
+                before: "I want to repaint the shed before the rain in October.",
+                after: "Goal: repaint the shed before the rain in October.\n\nProposed steps\n1. Choose the paint\n2. Clean the walls\n3. Paint",
+                selections: true,
+                "Organize the supplied ideas into a practical plan. Preserve constraints and distinguish proposed steps from facts."),
+        builtIn("writing-technical", "Clarify technical", .reword, "Makes a technical text easier to follow.",
+                before: "The --force flag it skips the check so careful.", after: "The --force flag skips the check, so be careful.",
+                selections: true,
+                "Clarify the technical explanation while preserving identifiers, commands, paths, uncertainty, and meaning exactly."),
+        builtIn("writing-structuredPrompt", "Structured prompt", .extend, "An AI prompt with set headings. May add words.",
+                before: "Compare the two budget sheets.",
+                after: "Goal: Compare the two budget sheets.\nContext: Not given.\nConstraints: Not given.\nOutput Format: Not given.",
+                selections: true,
+                "Structure the supplied idea as an AI prompt with Goal, Context, Constraints, and Output Format. Use only supplied details and identify missing information."),
     ]
 
     /// Extra worked examples for the writing service: a question that is not answered and a command that
@@ -145,6 +178,11 @@ extension ToneProfile {
     /// How far this style may go. One without a setting is treated as a rewrite, which is fully guarded.
     public var allowedFreedom: StyleFreedom { freedom ?? Self.original(id: id)?.freedom ?? .reword }
     public var isShownInPickers: Bool { !(isHidden ?? false) }
+    /// Whether it can write a dictation. The others work on text that is already there.
+    public var isForSpeaking: Bool { !(isForSelections ?? false) && allowedFreedom != .extend }
+
+    /// Whether its name should come with a line saying so.
+    public var mayAddWords: Bool { allowedFreedom == .extend }
 
     /// Fields that an older version does not know come from `other`.
     func filled(from other: ToneProfile?) -> ToneProfile {
@@ -156,6 +194,7 @@ extension ToneProfile {
         copy.exampleAfter = exampleAfter ?? other.exampleAfter
         copy.position = position ?? other.position
         copy.isHidden = isHidden ?? other.isHidden
+        copy.isForSelections = isForSelections ?? other.isForSelections
         return copy
     }
 
@@ -173,51 +212,98 @@ extension ToneProfile {
 // MARK: - Settings from before styles
 
 extension ToneProfile {
-    /// The style that does what a tone and a cleanup strength did together.
+    /// Names and instructions from before styles. A saved cleanup strength keeps working with these, and
+    /// Automatic is still announced to the writing service under its old name, so neither changed.
+    private static let earlier: [String: (name: String, instructions: String)] = [
+        automaticID: ("Smart Auto", "Match the natural tone of the speaker and surrounding context."),
+        "personal": ("Personal", "Keep a natural, warm, conversational tone with clean punctuation."),
+        "work": ("Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
+        "email": ("Email", "Format as polished email prose with clear paragraph breaks."),
+        "technical": ("Technical", "Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim."),
+        "casual": ("Casual", "Keep it relaxed and natural for quick texting; light punctuation."),
+    ]
+    private static let keptPrefix = "kept-"
+    private static let levelLine = "\n- Cleanup level: "
+
+    /// Made from a tone and a cleanup strength (`combining`).
+    var isKept: Bool { id.hasPrefix(Self.keptPrefix) }
+
+    /// The tone behind a kept style, or the style itself.
+    var baseID: String {
+        guard isKept else { return id }
+        let rest = id.dropFirst(Self.keptPrefix.count)
+        return String(rest[..<(rest.lastIndex(of: "-") ?? rest.endIndex)])
+    }
+
+    /// What the writing service is told this style is called.
+    var nameForWriting: String {
+        guard isKept || (id == Self.automaticID && name == Self.original(id: id)?.name) else { return name }
+        return Self.earlier[baseID]?.name ?? name
+    }
+
+    /// The instructions, and the cleanup level of a kept style, which goes last in the request.
+    var instructionsForWriting: (style: String, level: String) {
+        guard isKept, let cut = instructions.range(of: Self.levelLine) else { return (instructions, "") }
+        return (String(instructions[..<cut.lowerBound]), String(instructions[cut.lowerBound...]))
+    }
+
+    /// Whether the person wrote the instructions, so they may ask for something no built-in style does.
+    var hasOwnInstructions: Bool {
+        if isKept, let earlier = Self.earlier[baseID] { return !instructions.hasPrefix(earlier.instructions + Self.levelLine) }
+        return Self.original(id: id)?.instructions != instructions
+    }
+
+    /// The style that does what a tone and a cleanup strength did together. It sends the same request.
     static func combining(_ tone: ToneProfile, with strength: CleanupStrength) -> ToneProfile {
         switch (strength, tone.id) {
         case (.legacy, _): return tone
         case (.verbatim, _): return original(id: exactID)!
-        case (.concise, automaticID), (.concise, shortID): return original(id: shortID)!
         case (_, exactID): return tone
         case (.light, _), (.concise, _):
             let plain = tone.id == automaticID
+            let isEdited = original(id: tone.id)?.instructions != tone.instructions
+            let instructions = isEdited ? tone.instructions : earlier[tone.id]?.instructions ?? tone.instructions
             // The same id on both devices, so syncing never makes two of them.
             return ToneProfile(
-                id: "kept-\(tone.id)-\(strength.rawValue)",
-                name: plain ? "Light cleanup" : "\(tone.name), \(strength.displayName.lowercased())",
-                instructions: tone.instructions + " " + WritingProfile(strength: strength).prompt,
+                id: "\(keptPrefix)\(tone.id)-\(strength.rawValue)",
+                name: plain ? "\(strength.displayName) cleanup" : "\(tone.name), \(strength.displayName.lowercased())",
+                instructions: instructions + levelLine + WritingProfile(strength: strength).prompt,
                 updatedAt: builtInRevision,
-                summary: strength == .light ? "Fixes punctuation and clear grammar slips only." : "\(tone.name) in fewer words.",
-                freedom: strength == .light ? .light : .reword
+                summary: strength == .light ? "Fixes punctuation and clear grammar slips only." : "Your own wording, without filler and repeats.",
+                freedom: .light
             )
         }
     }
 
-    /// A transform the person wrote or changed, as a style. Nil when a built-in style already does it.
+    /// A transform the person wrote, changed or removed, as a style for selected text. Nil when it is one
+    /// that shipped, because a built-in style already does the same.
     init?(adopting transform: TransformSpec) {
-        let covered = TransformSpec.builtInDefaults
-            + WritingTransformPreset.allCases.filter { $0 != .plan }.map(\.spec)
-        guard !covered.contains(where: { $0.instruction == transform.instruction }) else { return nil }
-        self.init(id: transform.id, name: transform.name, instructions: transform.instruction,
-                  updatedAt: transform.updatedAt, deletedAt: transform.deletedAt,
-                  freedom: transform.isExpanding ? .reshape : .reword)
+        let shipped = (TransformSpec.builtInDefaults + WritingTransformPreset.allCases.map(\.spec))
+            .contains { $0.instruction == transform.instruction }
+        let style = Self.original(id: transform.id)
+        if shipped, transform.deletedAt == nil || style == nil { return nil }
+        self.init(id: transform.id, name: shipped ? style!.name : transform.name, instructions: transform.instruction,
+                  isBuiltIn: style != nil, updatedAt: transform.updatedAt,
+                  // One that shipped is hidden instead of deleted, so it can be shown again.
+                  deletedAt: style == nil ? transform.deletedAt : nil,
+                  freedom: transform.isExpanding ? .extend : style?.freedom ?? .reword,
+                  isHidden: style != nil && transform.deletedAt != nil ? true : nil, isForSelections: true)
     }
 }
 
 extension FlowDatabase {
-    /// Styles for a menu. A hidden one still shows while it is in use.
+    /// Styles for a dictation menu. A hidden one still shows while it is in use.
     public func pickerStyles(current: String? = nil) -> [ToneProfile] {
-        listTones().filter { $0.isShownInPickers || $0.id == current }
+        listTones().filter { $0.isForSpeaking && ($0.isShownInPickers || $0.id == current) }
     }
 
-    /// Styles that make sense for text that is already written.
+    /// Styles for text that is already written.
     public func rewriteStyles() -> [ToneProfile] {
-        pickerStyles().filter { $0.allowedFreedom != .exact && $0.id != ToneProfile.automaticID }
+        listTones().filter { $0.isShownInPickers && $0.allowedFreedom != .exact && $0.id != ToneProfile.automaticID }
     }
 
     public func defaultStyleID(for place: StylePlace) -> String {
-        guard let id = getSetting(place.rawValue), !id.isEmpty, listTones().contains(where: { $0.id == id }) else {
+        guard let id = getSetting(place.rawValue), !id.isEmpty, listTones().contains(where: { $0.id == id && $0.isForSpeaking }) else {
             return ToneProfile.automaticID
         }
         return id
@@ -241,17 +327,32 @@ extension FlowDatabase {
     /// The style for a dictation: the one picked for it, then the app's own, then this Mac's default.
     /// Automatic also recognizes a few kinds of app by name.
     public func resolveTone(forBundleID bundleID: String?, overrideToneID: String?) -> ToneProfile? {
-        let styles = listTones()
+        let styles = listTones().filter(\.isForSpeaking)
         func style(_ id: String?) -> ToneProfile? { id.flatMap { id in styles.first { $0.id == id } } }
         if let picked = style(overrideToneID) { return picked }
         let bundle = (bundleID ?? "").lowercased()
         if !bundle.isEmpty,
            let app = style(listAppToneMappings().first(where: { $0.bundleID.lowercased() == bundle })?.toneID) { return app }
-        if let chosen = style(getSetting(StylePlace.mac.rawValue)), chosen.id != ToneProfile.automaticID { return chosen }
         func isLike(_ names: String...) -> Bool { names.contains { bundle.contains($0) } }
-        if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { return style("technical") }
-        if isLike("mail", "superhuman", "outlook") { return style("email") }
-        if isLike("mobilesms", "whatsapp", "messages") { return style("casual") }
+        let kind: String? = if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { "technical" }
+            else if isLike("mail", "superhuman", "outlook") { "email" }
+            else if isLike("mobilesms", "whatsapp", "messages") { "casual" }
+            else { nil }
+        if let chosen = style(getSetting(StylePlace.mac.rawValue)), chosen.id != ToneProfile.automaticID {
+            // Automatic with a saved cleanup strength still suits the app, as it did before styles.
+            if let kind, chosen.isKept, chosen.baseID == ToneProfile.automaticID,
+               let suited = style(chosen.id.replacingOccurrences(of: "-\(ToneProfile.automaticID)-", with: "-\(kind)-")) { return suited }
+            return chosen
+        }
+        if let kind { return style(kind) }
         return style(ToneProfile.automaticID)
+    }
+    /// Whether saying "structure prompt:" first writes that dictation as an AI prompt.
+    public var hearsStructurePrompt: Bool { resolveWritingProfile(forBundleID: nil).structurePrompts }
+
+    public func setHearsStructurePrompt(_ on: Bool) throws {
+        var profile = resolveWritingProfile(forBundleID: nil)
+        profile.structurePrompts = on
+        try setWritingProfile(profile)
     }
 }
