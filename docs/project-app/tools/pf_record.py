@@ -195,6 +195,9 @@ def keep_history(gh: dict, before: dict | None, archive: dict | None) -> tuple[d
         raise SystemExit("record/archive could not be read. Without it the older pull requests would disappear, so nothing "
                          "was written. Read the collection `record` again")
     if before and replaced(before, gh):
+        same = lambda doc: sorted(p["url"] for p in doc["prs"])
+        if archive and same(archive) == same(before):  # it was stored, and the new GitHub record beside it was not yet
+            archive = None
         if archive:
             raise SystemExit("the repository was replaced a second time, and this tool keeps one archive. Nothing was written")
         if any(OLD_LINK.match(x["url"] or "") for x in before["prs"] + before["runs"]):
@@ -282,10 +285,8 @@ def product(repo: Path, ref: str, reg: dict, gh: dict | None, signing: dict | No
         out["liveCommit"] = moved.get(source, source)
         if source in moved:
             out["movedCommits"] = moved
-    elif previous and previous.get("liveCommit"):
-        out["liveCommit"] = previous["liveCommit"]
-        if previous.get("movedCommits"):
-            out["movedCommits"] = previous["movedCommits"]
+    elif previous:
+        out.update({k: previous[k] for k in ("liveCommit", "movedCommits") if previous.get(k)})
     if mac_app and (mac_app / "Contents/Info.plist").exists():
         info = plistlib.loads((mac_app / "Contents/Info.plist").read_bytes())
         for row in installed:
@@ -636,20 +637,23 @@ CLAUDES = ("record", "waiting", "builds", "reports", "activity")  # what Claude 
 
 def point_links(docs: dict[str, dict], until: str | None = None) -> tuple[dict[str, dict], list[str], list[str]]:
     """Point stored pull request and check links at the archive. Gives the changed documents, one line per change, and
-    one per link left alone: inside a sentence, in words that an answer covers, or written after `until`,
+    one per link left alone, for a person to look at: inside a sentence, in words that an answer covers, or written after `until`,
     the moment the new repository was made, because it can be about a new pull request with an old number."""
     changed, did, left = {}, [], []
 
     def walk(value, where, late):
         if isinstance(value, dict):
-            late = late or bool(until and str(value.get("at") or "") >= until)
+            # its own moment counts first. A report or a plan has no `at`, only when it was built
+            moment_of = value.get("at") or value.get("built")
+            if until and isinstance(moment_of, str):
+                late = moment_of >= until
             return {k: walk(v, f"{where}.{k}", late) for k, v in value.items()}
         if isinstance(value, list):
             return [walk(v, f"{where}[{i}]", late) for i, v in enumerate(value)]
         if not isinstance(value, str) or not OLD_LINK.search(value):
             return value
         # an answer covers the exact words of these parts, so a change there would ask Anthony again
-        words = re.match(r"waiting/[^.]+\.(title|facts|cost|recommend|assume|where|build|tip)\b", where)
+        words = re.match(r"waiting/[^.]+\.(title|facts|cost|recommend|assume|where|build|tip|said)\b", where)
         if late or words or not re.fullmatch(OLD_LINK.pattern + r"\S+", value):
             left.append(f"{where}: " + ("written after the new repository was made" if late else "part of what an answer covers" if words else "inside a sentence"))
             return value
@@ -725,7 +729,8 @@ def translate(previews: dict | None, prod: dict, table: dict[str, str | None]) -
 def hand_over(out: Path, have: Path, changed: dict[str, dict]) -> None:
     """Write the changed documents and the list for db_write_files, each over the version that was read."""
     listed = []
-    for path, doc in sorted(changed.items()):
+    # record/github goes last: until it is stored, a refresh stops, so a save that was cut short can be done again
+    for path, doc in sorted(changed.items(), key=lambda x: (x[0] == "record/github", x[0])):
         collection, name = path.split("/")
         version = (load(str(have / collection / "_versions.json")) or {}).get(name)
         if not version:
@@ -970,6 +975,8 @@ def main(argv=None) -> int:
     out = Path(getattr(args, "out", "."))
 
     if args.cmd == "record":
+        if any(out.glob("*.json")):
+            raise SystemExit(f"{out} holds the files of an earlier run, and old ones could be saved over newer ones. Give a new, empty folder")
         repo = Path(args.repo)
         records, where = args.ref, "main"
         if args.records_ref:
@@ -1057,10 +1064,15 @@ def main(argv=None) -> int:
             previews, prod, did, left = translate(docs.get("record/previews"), docs["record/product"], table)
             new = {"record/previews": previews, "record/product": prod}
             changed = {k: v for k, v in new.items() if v and v != docs[k]}
-            numbers = {c for p in (previews or {}).get("items", []) if (c := p.get("commit"))} | {c for c in prod.get("liveCommits", {}).values() if c}
-            gone = [c for c in sorted(numbers) if subprocess.run(["git", "-C", args.repo, "cat-file", "-e", c + "^{commit}"], capture_output=True).returncode]
-            if gone and did:
-                stop = f"{len(gone)} of the commits are not in {args.repo}. Is this map from that repository, and is it up to date?"
+            new_ones = [n for n in table.values() if n]
+            installed = {c for c in (prod.get("liveCommits") or {}).values() if c}
+            numbers = {c for c in installed | {p.get("commit") for p in (previews or {}).get("items", [])} if c and any(n.startswith(c) for n in new_ones)}
+            gone = {c for c in numbers if subprocess.run(["git", "-C", args.repo, "cat-file", "-e", c + "^{commit}"], capture_output=True).returncode}
+            # an installed commit is on main, so it has to be there. A picture can be from a branch that was not carried over
+            if gone and (gone & installed or gone == numbers):
+                stop = f"{len(gone)} of the {len(numbers)} new commit numbers are not in {args.repo}. Is this map from that repository, and is it up to date?"
+            else:
+                left += [f"the picture of {c}: that commit is not in {args.repo}, so it keeps the word it has" for c in sorted(gone)]
         for line in did:
             print("change  " + line)
         for line in left:

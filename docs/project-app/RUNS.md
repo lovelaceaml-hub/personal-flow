@@ -84,14 +84,14 @@ Only the morning run, and at most one a day.
 
 ## The day the repository is replaced
 
-For one thread on the Mac, once, and only after Anthony's yes. Never for a schedule. It is for the day a new repository takes the name of this one and the old one is kept as `personal-flow-archive`. Pull requests then start at number 1 again and every commit has a new number. `$T` is a temporary folder that the database tools can read.
+For one thread on the Mac, once, and only after Anthony's yes. Never for a schedule. It is for the day a new repository takes the name of this one and the old one is kept as `personal-flow-archive`. Pull requests then start at number 1 again and every commit has a new number. `$T` is a temporary folder that the database tools can read. No other thread or schedule writes to the app from step 1 to step 6.
 
-1. Before the switch: do a full [Refresh](#refresh). It keeps the last list of pull requests and checks, and the number that tells the two repositories apart. Keep the `commit-map` file that `git filter-repo` writes in `.git/filter-repo`.
+1. Before the switch: the app's page has to be version 5 or newer (Options, What changed). An older page would show only the new repository. Nothing may be merging or being checked any more, because what changes later is not in the archive. Then do a full [Refresh](#refresh) on the Mac, with `--signing-status` and `--mac-app`. It keeps the last list of pull requests and checks, and the number that tells the two repositories apart. Keep the `commit-map` file that `git filter-repo` writes in `.git/filter-repo`.
 2. After the switch, save and unpack `record`, `waiting`, `builds`, `reports` and `activity` into `$T/have`. Do not refresh yet: the tool stops while the stored links have the old address.
-3. See what would change: `python3 docs/project-app/tools/pf_record.py links $T/links --have $T/have`. It lists every link it would point at the archive, and every one it leaves alone with the reason. Without `--write` it writes nothing. It says NOT YET until the archive and the new repository are both there.
-4. The same with `--write`, then send `$T/links/files.json` with `db_write_files`, at most 50 documents a call.
-5. Save and unpack `record` again. See the commit numbers: `python3 docs/project-app/tools/pf_record.py commits $T/commits --have $T/have --map COMMIT-MAP --repo NEW-CLONE`. Then with `--write`, and send its `files.json`. A number that is not in the map is named and stays.
-6. [Refresh](#refresh) from the new `main`, with everything read again. The tool now writes `record/archive`.
+3. See what would change: `python3 docs/project-app/tools/pf_record.py links $T/links --have $T/have`. It lists every link it would point at the archive, and every one it leaves alone with the reason. Read those: one that is about the old repository has to be changed by hand. Without `--write` it writes nothing. It says NOT YET until the archive and the new repository are both there.
+4. The same with `--write`, then send `$T/links/files.json` with `db_write_files`, in its order, at most 50 documents and 960 KiB a call. If a call fails, start again at step 2. A refresh stays stopped until the last document is stored.
+5. Save and unpack `record` again. See the commit numbers: `python3 docs/project-app/tools/pf_record.py commits $T/commits --have $T/have --map COMMIT-MAP --repo NEW-CLONE`. Then with `--write`, and send its `files.json`. A number that is not in the map is named and stays, and so is a picture from a branch that was not carried over.
+6. [Refresh](#refresh) from the new `main`, with everything read again, into new, empty folders, and with the same two options as in step 1. Send `record/archive` and `record/github` in one call. The tool now writes `record/archive`.
 7. Open one link each on Versions, Activity, Reports and Workbench, and look that Results still counts the older work.
 
 ## Every chat and thread in this project

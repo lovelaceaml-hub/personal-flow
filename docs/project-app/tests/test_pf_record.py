@@ -108,7 +108,7 @@ class RecordTests(unittest.TestCase):
     def run_record(self, *more, out=None):
         gh = self.out / "gh.json"
         gh.write_text(json.dumps(GH))
-        target = out or self.out / "rec"
+        target = out or Path(tempfile.mkdtemp(dir=self.out))
         with contextlib.redirect_stdout(io.StringIO()):
             tool.main(["record", str(target), "--repo", str(self.repo.path), "--ref", "main", "--github", str(gh), *more])
         return {p.stem: json.loads(p.read_text()) for p in target.glob("*.json")}
@@ -280,6 +280,23 @@ class RecordTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "github.json could not be read"):
             self.run_record("--previous", str(first))
 
+    def test_files_of_an_earlier_run_are_never_saved_over_newer_ones(self):
+        first = self.out / "first"
+        self.run_record(out=first)
+        with self.assertRaisesRegex(SystemExit, "new, empty folder"):
+            self.run_record(out=first)
+
+    def test_a_number_that_was_left_out_does_not_come_back(self):
+        first = self.out / "first"
+        self.run_record(out=first)
+        kept = {**json.loads((first / "product.json").read_text()), "liveCommit": None, "movedCommits": {"old": None}}
+        (first / "product.json").write_text(json.dumps(kept))
+        second = self.out / "second"
+        self.run_record("--previous", str(first), out=second)
+        status = self.out / "status.json"
+        status.write_text(json.dumps({"expires_at": "2026-12-30T08:00:00Z", "build": "35", "version": "3.6", "refreshed_at": "2026-12-23T22:00:00Z", "source_commit": "old"}))
+        self.assertIsNone(self.run_record("--previous", str(second), "--signing-status", str(status))["product"]["liveCommits"]["iphone"])
+
     def test_a_picture_with_an_unknown_commit_is_not_called_a_test_build(self):
         head = tool.git(self.repo.path, "rev-parse", "HEAD").strip()
         shot = {"app": "mac", "files": ["ios"], "commit": "f" * 40}
@@ -365,6 +382,11 @@ class NewRepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "record/archive is missing"):
             tool.with_archive(gh, None)
 
+    def test_an_archive_stored_without_the_new_record_beside_it_can_be_finished(self):
+        gh, archive = tool.keep_history(self.after, self.before, None)
+        again = tool.keep_history(self.after, self.before, archive)
+        self.assertEqual((again[0], again[1]["prs"]), (gh, archive["prs"]))
+
     def test_a_renamed_repository_is_not_read_as_the_new_one(self):
         with mock.patch.object(tool, "api", lambda path: {"id": 1, "full_name": tool.ARCHIVE}):
             with self.assertRaisesRegex(SystemExit, "was renamed"):
@@ -410,6 +432,16 @@ class LinkTests(unittest.TestCase):
         self.assertEqual((len(did), len(left)), (6, 4))
         self.assertEqual(tool.point_links(changed, "2026-12-28T18:00:00Z")[0], {}, "a second time changes nothing")
 
+    def test_what_was_written_after_the_switch_is_left_and_named(self):
+        old, new, link = "2026-12-20T18:00:00Z", "2026-12-29T18:00:00Z", SITE + "/pull/1"
+        docs = {"reports/new": {"built": new, "to": new, "done": [{"link": link}]}, "record/plan": {"built": new, "next": [{"link": link}]},
+                "reports/old": {"built": old, "to": old, "done": [{"link": link}]},
+                "activity/a": {"at": new, "rows": [{"id": "x", "at": old, "link": link}]},
+                "waiting/D1": {"said": {"words": link}}}
+        changed, _, left = tool.point_links(docs, "2026-12-28T18:00:00Z")
+        self.assertEqual(sorted(changed), ["activity/a", "reports/old"], "a line's own moment counts, not when it was saved")
+        self.assertEqual([x.split(".")[0] for x in left], ["reports/new", "record/plan", "waiting/D1"])
+
     def test_it_only_shows_unless_told_to_write_and_never_touches_anthonys_own(self):
         root = self.folder()
         said = self.run_links(root)
@@ -418,7 +450,8 @@ class LinkTests(unittest.TestCase):
         self.assertFalse((root / "out").exists())
         self.assertNotIn("notes/", self.run_links(root, "--write"))
         listed = json.loads((root / "out/files.json").read_text())
-        self.assertEqual([(f["path"], f["ifVersion"]) for f in listed], [(p, 3) for p in ("activity/a", "builds/B1", "record/github", "reports/daily", "waiting/D1")])
+        self.assertEqual([(f["path"], f["ifVersion"]) for f in listed], [(p, 3) for p in ("activity/a", "builds/B1", "reports/daily", "waiting/D1", "record/github")],
+                         "a refresh stays stopped until the last one is stored")
         self.assertEqual(json.loads(Path(listed[1]["file_path"]).read_text())["pr"], OLD + "/pull/1")
 
     def test_it_does_not_write_before_the_new_repository_is_there(self):
@@ -456,6 +489,32 @@ class CommitTests(unittest.TestCase):
         self.assertEqual(tool.translate(previews, product, self.table)[:3], (previews, product, []), "a second time changes nothing")
         with self.assertRaises(SystemExit):
             tool.read_map("nothing here")
+
+    def test_the_command_translates_what_it_can_and_checks_the_new_repository(self):
+        repo = Repo()
+        self.addCleanup(repo.dir.cleanup)
+        head = tool.git(repo.path, "rev-parse", "HEAD").strip()
+        root = Path(tempfile.mkdtemp(dir=repo.dir.name))
+
+        def run(pictures, installed, *more, out="out"):
+            tool.write(root / "have/record", "previews.json", {"items": [{"id": c[:1], "commit": c} for c in pictures]})
+            tool.write(root / "have/record", "product.json", {"liveCommit": installed, "liveCommits": {"iphone": installed}})
+            tool.write(root / "have/record", "_versions.json", {"previews": 3, "product": 4})
+            (root / "map").write_text(f"old new\n{'a' * 40} {head}\n{'b' * 40} {'2' * 40}\n")
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                tool.main(["commits", str(root / out), "--have", str(root / "have"), "--map", str(root / "map"), "--repo", str(repo.path), *more])
+            return said.getvalue()
+        said = run(["a" * 7, "b" * 7, "d" * 7], "a" * 40, "--write")
+        self.assertIn("ddddddd is not in the map", said)
+        self.assertIn("the picture of 2222222", said)
+        self.assertEqual([p["commit"] for p in json.loads((root / "out/record/previews.json").read_text())["items"]], [head[:7], "2" * 7, "d" * 7])
+        self.assertEqual(json.loads((root / "out/record/product.json").read_text())["liveCommits"], {"iphone": head})
+        for pictures, installed in ((["a" * 7], "b" * 40), (["b" * 7], None)):
+            self.assertIn("NOT YET", run(pictures, installed))
+            with self.assertRaises(SystemExit):
+                run(pictures, installed, "--write", out="none")
+        self.assertFalse((root / "none").exists())
 
     def test_a_short_number_that_fits_two_commits_is_left_and_named(self):
         table = {"ab" + "1" * 38: "1" * 40, "ab" + "2" * 38: "2" * 40}

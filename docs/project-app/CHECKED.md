@@ -6,8 +6,8 @@ First version, December 23, 2026. Made is not the same as checked: this page lis
 
 | What | How | Result |
 | --- | --- | --- |
-| The rules and the saves | 55 tests in Node, 41 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
-| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 79 caught |
+| The rules and the saves | 55 tests in Node, 46 in Python, on made-up data. The save tests run the real `store.js` with two windows on one stand-in database | Pass |
+| Each rule, broken on purpose | `tests/break-rules.mjs` breaks one line at a time and runs the tests. It first showed three rules with no test behind them, and those tests were added | All 85 caught |
 | Every control on every screen | `tests/dev/press-all.js` in a real browser with the real record. It reports an error, a control that does nothing, a stray "null", sideways scrolling, and targets too small to touch. A button repeated on every row was pressed on three rows | See below |
 | Failed saves | The stand-in database refused saves. The answer went back to waiting, a strip stayed until Try again worked, and a form kept its text | Pass |
 | Coming back after an update | Reload while typing an answer: same screen, same open item, same words | Pass, with a stand-in for Claude's hand-over |
@@ -17,6 +17,7 @@ First version, December 23, 2026. Made is not the same as checked: this page lis
 | One real change through the loop | B1, plain words in the microphone check, pull request 37. Built and tested on GitHub, then D18 asks Anthony | Stopped before release, as it should |
 | Ready for a new repository | The steps in RUNS.md, on made-up data: the older pull requests stay, a new number 1 is a new line, links and commit numbers are shown before they are written. The commit step also ran on a real `commit-map` from a made-up repository | Pass. Not run on the real data, which waits for the day |
 | Reading by someone else | An independent agent read all of it and found 10 high, 17 medium and 10 low problems. The high and medium ones were fixed, each with a test where a test can hold it | Fixed, not read a second time |
+| The change for a new repository, read by someone else | An independent agent read pull request 55 and walked through the day in RUNS.md. It found nothing high, 5 medium and 7 low problems | The medium ones and most of the low ones were fixed, each with a test where a test can hold it. Not read a second time |
 
 Presses after the review's fixes. "Own things" means made-up reminders, drafts, a saved version, a hold and answers, in the test page only.
 
