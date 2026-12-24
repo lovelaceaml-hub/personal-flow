@@ -167,22 +167,32 @@ enum SpokenNumbers {
         return "\(whole)." + digits.map(String.init).joined()
     }
 
-    /// Nil when the words are not one number, such as "three thirty" or "one two three".
+    /// Nil when the words are not one number, such as "three thirty" or "one two three", or when they make one too large to
+    /// hold, such as "one hundred" said ten times in a row.
     private static func value(of words: [String]) -> Int? {
         var total = 0, group = 0
+        /// Counts what did not fit, which would end the app if it were not looked at.
+        var isTooLarge = false
+        func add(_ amount: Int, times scale: Int = 1, to sum: Int) -> Int {
+            let (product, overflows) = amount.multipliedReportingOverflow(by: scale), (result, isOver) = product.addingReportingOverflow(sum)
+            isTooLarge = isTooLarge || overflows || isOver
+            return result
+        }
         var last = Int.max
         for word in words where word != "and" {
             if let scale = scales[word] {
                 guard group > 0 else { return nil }
-                if scale == 100 { group *= 100; last = 100 } else { total += group * scale; group = 0; last = Int.max }
+                if scale == 100 { group = add(group, times: 100, to: 0); last = 100 } else { total = add(group, times: scale, to: total); group = 0; last = Int.max }
+                guard !isTooLarge else { return nil }
             } else if let ten = tens[word] {
                 guard last >= 100 else { return nil }
-                group += ten; last = 10
+                group = add(ten, to: group); last = 10
             } else if let unit = units[word] {
                 guard last >= 100 || (last == 10 && unit < 10 && unit > 0) else { return nil }
-                group += unit; last = 1
+                group = add(unit, to: group); last = 1
             } else { return nil }
         }
-        return total + group
+        total = add(group, to: total)
+        return isTooLarge ? nil : total
     }
 }

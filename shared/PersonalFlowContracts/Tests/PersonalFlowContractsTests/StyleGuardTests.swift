@@ -31,7 +31,7 @@ struct StyleGuardTests {
             for example in style.examplesForWriting {
                 let refusal = StyleGuard.refusal(source: example.before, candidate: example.after, freedom: style.allowedFreedom,
                                                  cuts: style.cutsLeadIns, mayOrder: style.makesTasks)
-                #expect(refusal == nil, "\(style.name): \(example.after)")
+                #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
         for style in ToneProfile.builtInDefaults where style.allowedFreedom == .light {
@@ -221,9 +221,9 @@ struct StyleGuardTests {
         #expect(check("\(with). \(more)", "\(with). \(more)") == nil)
     }
 
-    @Test("A rewrite that opens with a correction is read without trouble")
+    @Test("A rewrite that opens with a correction nobody made is refused")
     func opensWithCorrection() {
-        #expect(check("write the list for Sam", "No wait, write the list for Sam.") == nil)
+        #expect(check("write the list for Sam", "No wait, write the list for Sam.") != nil)
     }
 
     @Test("A list keeps its items, and one nobody asked for is refused unless the style may reshape")
@@ -255,6 +255,14 @@ struct StyleGuardTests {
         let said = "the heater in the back room makes a loud noise when it starts in the morning"
         #expect(check(said, "The heater is loud.") != nil)
         #expect(check(said, said + " " + Array(repeating: "It would be wise to have a qualified technician inspect the unit soon.", count: 3).joined(separator: " ")) != nil)
+    }
+
+    /// Looking past the end for a "to me" stopped the app.
+    @Test("A text may end with who gets it", arguments: ["ask her", "tell her", "pay his", "show yours", "remind her", "I will lend mine"])
+    func endsWithAPerson(_ end: String) {
+        for said in ["Lena is in the garden. Please \(end)", end] {
+            for freedom in [StyleFreedom.light, .reword, .reshape] { #expect(check(said, said + ".", freedom) == nil, "\(said), \(freedom)") }
+        }
     }
 
     @Test("Every refusal has one short sentence")

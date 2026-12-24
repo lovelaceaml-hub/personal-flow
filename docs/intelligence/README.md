@@ -25,19 +25,19 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## Systems, privacy, cost and jobs
 
-44 findings, 35 not yet verified or closed. [All findings](FINDINGS.md)
+45 findings, 36 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Let Claude write the rewriting styles, and leave light cleanup as it is. Then measure on sentences not used before. Nothing is released, and the styles stay switched off |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Install Mac 2.12 build 27 and run scripts/check-styles.sh with a file of new, longer dictations from an independent writer. Let independent readers that do not see the verdict judge every text as it was delivered, and switch on each style that keeps the release rule. Fewer than seven styles is fine. Mac first, the iPhone once its screens have been seen. Before the first style is switched on for the Mac, the iPhone gets a version that knows the note about sentences that were put back. An older one shows such a dictation, which it gets by sync, as used without cleanup |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
-| W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both with scripts/check-styles.sh after W-11 is measured |
+| W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
 
 ```mermaid
 flowchart LR
@@ -104,6 +104,8 @@ flowchart LR
 - **P-3** Speech recognition on the device when offline. Every route needs the network today. Apple's SpeechAnalyzer runs on iOS 26 and macOS 26 outside the app's memory. Its DictationTranscriber accepts custom words. Whether a keyboard may use it is unknown and needs one real-phone test.
 - **P-4** One on-device file transcriber for Personal Flow and Personal Plaud. Both turn long recordings into text, one through cloud services and one with a model on the Mac. It depends on the accuracy test in P-3 and on Personal Plaud's own rules.
 - **P-5** Remove the unused dictation totals. Done. Pull request 48 removed FlowDatabase.computeStats and DictationStats, and the tests now check the same numbers through insights(days:). Merged on December 24, 2026, not released yet.
+- **P-6** Let Claude keep the fixed part of a rewriting request. The rules, style and examples of a rewrite grew from about 4,000 to about 6,200 characters and are sent again each time. Claude can keep a fixed beginning of 512 tokens or more and charges a tenth for it, but the app name and nearby text stand before the examples today. What the longer request adds to the wait is not measured. The next run of scripts/check-styles.sh shows it, against 718 to 768 ms before. The cost count in StyleCheck.Limit has to learn about kept tokens too.
+- **P-7** Let Claude read a rewrite once more and say only whether the meaning changed. The check compares words and clauses, so each review finds changed meanings that it cannot see (G-45). A second, independent request would get the spoken text and the rewrite and answer only yes or no. Not built and not decided. Its cost and the wait it adds have to be measured first, and so does how many changed meanings it finds and how many good rewrites it turns away: the second opinion of the first measurement noticed none of 4 and was dropped. To be considered if the paid run shows changed meanings that rules cannot see.
 
 ## Open questions
 
@@ -137,6 +139,10 @@ flowchart LR
 - **L-13** Deleting a branch can close someone else's pull request. Before deleting a branch, check that no open pull request uses it as its source or its base.
 - **L-14** A database copy that looks empty may still hold its text. Before calling a copied database empty, also open it without its side files. To remove a private file, erase it, because the Trash keeps it.
 - **L-15** A test can use up a service Anthony depends on. Give a test that calls a live service a limit of its own, well below the daily allowance, and stop at it.
+- **L-16** Measure the model that will do the work, and let no other take its place. Release something on the numbers of one model only for that model. When it cannot answer, do the safe thing and say so.
+- **L-17** Judge a style on what it does as well as on what it breaks. Put usefulness in the release rule, with a number that is decided before the run: how often the result is nearly the same as what is there without the feature.
+- **L-18** Test with texts as long and as messy as the real ones. Give a test the length and mess of real use, and when one part of a result cannot be vouched for, replace only that part.
+- **L-19** A repair may be no less certain than the check it follows. When it is not certain what belongs where, refuse the whole text. Check the repaired result once more as a whole, and test the text that is delivered.
 
 ## Made, not yet verified
 
