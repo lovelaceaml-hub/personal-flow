@@ -557,10 +557,11 @@ public final class DictationCoordinator: Sendable {
 
         // Somebody waits for a paste, so a rewrite leaves time for light cleanup in case Claude does not answer.
         let mayCleanUp = tone?.rewrites == true && isPasteWaiting
-        let started = ContinuousClock.now, whole = limit(source)
+        // It gets a second more than its share: cleanup that starts later would arrive after a rewrite that was nearly there.
+        let started = ContinuousClock.now, share = limit(source), whole = mayCleanUp ? share + 1 : share
         // After a failure Claude is passed over for a minute, so not every dictation waits for it to fail again.
         let paused = mayCleanUp ? claudePause.withLock { $0.until > started ? $0.reason : nil } : nil
-        let (asked, missing, isDown) = if let paused { (PolishOutput?.none, String?.some(paused), true) } else { try await ask(tone, source, config: config, within: mayCleanUp ? whole * 0.6 : whole) }
+        let (asked, missing, isDown) = if let paused { (PolishOutput?.none, String?.some(paused), true) } else { try await ask(tone, source, config: config, within: mayCleanUp ? share * 0.6 + 1 : whole) }
         if tone?.rewrites == true, paused == nil {
             let until = isDown ? ContinuousClock.now + .seconds(60) : started
             claudePause.withLock { $0 = (until, missing ?? "") }
@@ -582,7 +583,7 @@ public final class DictationCoordinator: Sendable {
                 // Claude once more only when its answer was too long, or when there is nobody else.
                 let isTooLong = asked?.isTruncated == true
                 let (cleaned, failed, _) = try await ask(light, plain.text, config: !isTooLong && others.hasPolishKey ? others : config,
-                                                         within: max(whole * 0.4, whole - Self.seconds(since: started)), isInstead: true)
+                                                         within: max(share * 0.4, whole - Self.seconds(since: started)), isInstead: true)
                 if let cleaned, failed == nil,
                    Self.objection(to: cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab) == nil {
                     result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)

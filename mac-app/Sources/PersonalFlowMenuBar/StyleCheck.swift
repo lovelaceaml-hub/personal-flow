@@ -8,7 +8,7 @@ import PersonalFlowContracts
 struct StyleCheck: Decodable {
     /// Where the check stopped. Fixed text, so nothing a service answered is ever printed.
     enum Failure: Error, Equatable {
-        case arguments, cases, reportExists, database, keys, configuration, report, notPassed
+        case arguments, stop, cases, reportExists, database, keys, configuration, report, notPassed
         case missing(style: String)
         case heldBack(style: String)
         case instruction(style: String)
@@ -18,6 +18,7 @@ struct StyleCheck: Decodable {
         var line: String {
             switch self {
             case .arguments: "the start: it needs a file with cases and a place for the report. Nothing was sent."
+            case .stop: "the start: the most it may cost is a number of US dollars above 0 and up to \(StyleCheck.mostCost), such as 4.50. Nothing was sent."
             case .cases: "reading the file with cases. Nothing was sent."
             case .reportExists: "the report: that file is already there, and it may hold results. Choose another name. Nothing was sent."
             case .database: "making its own empty database. Nothing was sent."
@@ -168,8 +169,11 @@ struct StyleCheck: Decodable {
 
     /// Counts what is sent and what it costs, and refuses the rest.
     final class Limit: CloudHTTPTransport {
-        /// US dollars a token for Claude Haiku 5.5, read on December 24, 2026 in Anthropic's price list.
-        static let input = 0.10 / 1_000_000, output = 0.50 / 1_000_000
+        /// US dollars a token, read on December 24, 2026 in Anthropic's price list. Claude Haiku 5.5 writes the light cleanup. Everything
+        /// else counts as Claude Sonnet 5.6, which writes the styles.
+        static func prices(_ model: String?) -> (input: Double, output: Double) {
+            model?.hasPrefix("claude-haiku-5-5") == true ? (0.10 / 1_000_000, 0.50 / 1_000_000) : (2.0 / 1_000_000, 10.0 / 1_000_000)
+        }
         /// The only address this check may ask.
         static let host = "api.anthropic.com"
         private let requests: Int
@@ -177,7 +181,7 @@ struct StyleCheck: Decodable {
         private let inner: any CloudHTTPTransport
         private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: Double?.none))
 
-        init(requests: Int = 1_500, cost: Double = 0.40, inner: any CloudHTTPTransport = URLSessionCloudTransport()) {
+        init(requests: Int = 1_500, cost: Double = StyleCheck.usualCost, inner: any CloudHTTPTransport = URLSessionCloudTransport()) {
             self.requests = requests
             self.cost = cost
             self.inner = inner
@@ -216,9 +220,9 @@ struct StyleCheck: Decodable {
         }
 
         static func highestPrice(of request: URLRequest) -> Double {
-            struct Body: Decodable { let max_tokens: Int }
-            let body = request.httpBody ?? Data()
-            return Double(body.count) / 3 * input + Double((try? JSONDecoder().decode(Body.self, from: body))?.max_tokens ?? 4_096) * output
+            struct Body: Decodable { let max_tokens: Int; let model: String? }
+            let body = request.httpBody ?? Data(), asked = try? JSONDecoder().decode(Body.self, from: body), (input, output) = prices(asked?.model)
+            return Double(body.count) / 3 * input + Double(asked?.max_tokens ?? 4_096) * output
         }
 
         /// "Please try again in 1m7.5s." Without a time, half a minute.
@@ -235,8 +239,10 @@ struct StyleCheck: Decodable {
             struct Reply: Decodable {
                 struct Usage: Decodable { let input_tokens, output_tokens: Int }
                 let usage: Usage
+                let model: String?
             }
-            guard let usage = try? JSONDecoder().decode(Reply.self, from: reply).usage else { return nil }
+            guard let answer = try? JSONDecoder().decode(Reply.self, from: reply) else { return nil }
+            let usage = answer.usage, (input, output) = prices(answer.model)
             return Double(usage.input_tokens) * input + Double(usage.output_tokens) * output
         }
     }
@@ -273,10 +279,19 @@ struct StyleCheck: Decodable {
     /// Set in a file with too few or known dictations. The limit is then much lower, and no style can pass.
     var trial: Bool? = nil
     static let trialRequests = 200, trialCost = 0.06
+    /// Where a run ends in US dollars when nobody names another place, and the furthest that can be named, so a slip such as 450 sends nothing.
+    static let usualCost = 0.40, mostCost = 5.0
+
+    /// The place that was named, as in "4.50".
+    static func stop(_ named: String?) throws -> Double? {
+        guard let named else { return nil }
+        guard let cost = Double(named), cost > 0, cost <= mostCost else { throw Failure.stop }
+        return cost
+    }
 
     /// The whole check, from the file with cases to the report. `config` reads the keys, once everything else is right.
     static func run(
-        cases: URL, report: URL, limit: Limit? = nil, config: () throws -> CloudConfig, show: (String) -> Void = { print($0) }
+        cases: URL, report: URL, stop: Double? = nil, limit: Limit? = nil, config: () throws -> CloudConfig, show: (String) -> Void = { print($0) }
     ) async throws {
         guard let data = try? Data(contentsOf: cases), let check = try? JSONDecoder().decode(StyleCheck.self, from: data),
               !check.styles.isEmpty, !check.cases.isEmpty else { throw Failure.cases }
@@ -287,7 +302,7 @@ struct StyleCheck: Decodable {
         counts.forEach(show)
         let isTrial = check.trial == true
         if let problem, !isTrial { throw Failure.tooFew(problem) }
-        let limit = limit ?? (isTrial ? Limit(requests: trialRequests, cost: trialCost) : Limit())
+        let limit = limit ?? (isTrial ? Limit(requests: trialRequests, cost: stop ?? trialCost) : Limit(cost: stop ?? usualCost))
         guard !FileManager.default.fileExists(atPath: report.path) else { throw Failure.reportExists }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

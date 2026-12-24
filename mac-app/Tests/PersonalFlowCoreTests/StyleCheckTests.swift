@@ -267,7 +267,7 @@ import Testing
         let good = try await run(Service(status: 200, answer: "Can you ask Priya to look at the draft before Friday?"))
         // The second case asks for a name nobody said, so the guard is right and the check still objects.
         #expect(good.outcomes.map(\.verdict) == [.accepted, .accepted, .wrong, .wrong])
-        #expect(good.requests == 4 && abs(good.costAtMostUSD - 0.0006) < 0.0011 && !good.stoppedEarly)
+        #expect(good.requests == 4 && abs(good.costAtMostUSD - 4 * 0.003) < 0.0011 && !good.stoppedEarly)
         let refused = try await run(Service(status: 200, answer: "Can you ask Lena to look at the draft before Friday?"))
         #expect(refused.outcomes.allSatisfy { $0.verdict == .refused && $0.faults.contains("lost: Priya") })
         #expect(StyleCheck.summary(good).lines[0].hasPrefix("work: "))
@@ -299,7 +299,7 @@ import Testing
                 return HTTPResponse(statusCode: status, data: Data(#"{"error":{"message":"\#(says)"}}"#.utf8), retryAfter: after)
             }
             return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: [
-                "model": "claude-haiku-5-5", "content": [["type": "text", "text": "Can you ask Priya to look at the draft before Friday?"]],
+                "model": "claude-sonnet-5-6", "content": [["type": "text", "text": "Can you ask Priya to look at the draft before Friday?"]],
                 "stop_reason": "end_turn", "usage": ["input_tokens": 1_000, "output_tokens": 100]]))
         }
     }
@@ -309,7 +309,7 @@ import Testing
         let check = StyleCheck(styles: ["work", "personal"], cases: [sample, sample, sample]), rests = OSAllocatedUnfairLock(initialState: [Double]())
         // The person has every key and prefers Groq. Dictation needs its allowance.
         let all = CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g", groqTurboEnabled: true)
-        let report = try await check.run(config: { all }, limit: .init(inner: service), rest: { seconds in rests.withLock { $0.append(seconds) } })
+        let report = try await check.run(config: { all }, limit: .init(cost: 100, inner: service), rest: { seconds in rests.withLock { $0.append(seconds) } })
         return (report, rests.withLock { $0 })
     }
 
@@ -321,10 +321,10 @@ import Testing
         #expect(service.asked.allSatisfy { $0.url?.host() == "api.anthropic.com" })
         for request in service.asked {
             let body = try #require(JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any])
-            #expect(body["model"] as? String == "claude-haiku-5-5")
+            #expect(body["model"] as? String == "claude-sonnet-5-6")
         }
         // Nothing for being turned away.
-        #expect(abs(report.costAtMostUSD - 6 * 0.00015) < 0.0011)
+        #expect(abs(report.costAtMostUSD - 6 * 0.003) < 0.0011)
     }
 
     @Test func anotherServiceIsRefusedBeforeAnythingIsSent() async throws {
@@ -358,7 +358,7 @@ import Testing
         for status in [529, 503] {
             let (report, rests) = try await busy(Busy(free: 2, says: "Overloaded", after: 60, status: status))
             #expect(rests == [61, 61] && report.outcomes.allSatisfy { $0.verdict == .accepted }, "\(status)")
-            #expect(abs(report.costAtMostUSD - 6 * 0.00015) < 0.0011)
+            #expect(abs(report.costAtMostUSD - 6 * 0.003) < 0.0011)
             let long = try await busy(Busy(free: 0, says: "Overloaded", after: 60, status: status))
             #expect(long.rests.count == 6 * (StyleCheck.mostTries - 1) && long.rests.allSatisfy { $0 == 61 }, "\(status)")
             // Without a time it is a failure that may pass.
@@ -381,9 +381,21 @@ import Testing
         struct Lost: CloudHTTPTransport { func send(_ request: URLRequest) async throws -> HTTPResponse { throw URLError(.timedOut) } }
         let limit = StyleCheck.Limit(inner: Lost())
         var request = try URLRequest(url: #require(URL(string: "https://api.anthropic.com/v1/messages")))
-        request.httpBody = Data(#"{"max_tokens":512}"#.utf8)
-        await #expect(throws: URLError.self) { try await limit.send(request) }
-        #expect(abs(limit.spent - (6 * 0.10 + 512 * 0.50) / 1_000_000) < 0.0000001)
+        var expected = 0.0
+        // The light cleanup has its own price. Anything unknown counts as the dear one.
+        for (model, input, output) in [("claude-sonnet-5-6", 2.0, 10.0), ("claude-haiku-5-5", 0.10, 0.50), ("another", 2.0, 10.0)] {
+            let body = Data(#"{"max_tokens":512,"model":"\#(model)"}"#.utf8)
+            request.httpBody = body
+            await #expect(throws: URLError.self) { try await limit.send(request) }
+            expected += (Double(body.count) / 3 * input + 512 * output) / 1_000_000
+            #expect(abs(limit.spent - expected) < 0.0000001, "\(model)")
+        }
+    }
+
+    @Test func aRunCanBeGivenAnotherStop() async throws {
+        #expect(try StyleCheck.stop(nil) == nil && StyleCheck.stop("4.50") == 4.5)
+        for named in ["", "0", "-1", "450", "4,50", "nan", "inf", "all"] { #expect(throws: StyleCheck.Failure.stop, "\(named)") { try StyleCheck.stop(named) } }
+        #expect(StyleCheck.usualCost == 0.40)
     }
 
     @Test func theTimeToWaitIsRead() {
@@ -398,8 +410,8 @@ import Testing
         #expect(few.stoppedEarly && few.requests == 3 && few.outcomes.count == 3 && !StyleCheck.summary(few).passed)
         let failing = try await run(Service(status: 500, answer: ""), requests: 3)
         #expect(failing.stoppedEarly && failing.requests == 3)
-        let dear = try await run(service, cost: 0.0004)
-        #expect(dear.stoppedEarly && dear.outcomes.count < 4 && dear.costAtMostUSD <= 0.002)
+        let dear = try await run(service, cost: 0.06)
+        #expect(dear.stoppedEarly && dear.outcomes.count < 4 && dear.costAtMostUSD <= 0.06)
     }
 
     // MARK: The way the app runs it, from the real file to the report
@@ -459,7 +471,7 @@ import Testing
             let check = try JSONDecoder().decode(StyleCheck.self, from: Data(contentsOf: casesFile))
             let sent = check.cases.flatMap { check.styles + (StyleCheck.words($0.say).count >= StyleCheck.longWords ? ["auto"] : []) }
             var lines: [String] = []
-            try? await StyleCheck.run(cases: casesFile, report: file, limit: .init(inner: service), config: { keys }, show: { lines.append($0) })
+            try? await StyleCheck.run(cases: casesFile, report: file, limit: .init(cost: 100, inner: service), config: { keys }, show: { lines.append($0) })
             let report = try Self.report(file)
             #expect(report.isFinished && !report.stoppedEarly && report.requests == sent.count && service.systems.count == sent.count)
             #expect(report.outcomes.count == 420 && report.outcomes.allSatisfy { $0.verdict != .providerError })

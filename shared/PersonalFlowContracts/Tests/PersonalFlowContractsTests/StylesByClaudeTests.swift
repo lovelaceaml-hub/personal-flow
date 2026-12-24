@@ -72,7 +72,10 @@ struct StylesByClaudeTests {
         config.anthropicPolishModel = "claude-sonnet-5-5"
         let (_, sent, _) = try await write(style, .answers, config: config, library: [VocabEntry(wrong: "oh mar", correct: "Omar")])
         #expect(writers(sent) == ["api.anthropic.com"])
-        #expect(sent.bodies(host: "api.anthropic.com").first?["model"] as? String == "claude-haiku-5-5")
+        let body = try #require(sent.bodies(host: "api.anthropic.com").first)
+        #expect(body["model"] as? String == "claude-sonnet-5-6")
+        // This model refuses a request that turns thinking off, so it is asked for the least and gets room for it.
+        #expect(body["thinking"] == nil && (body["output_config"] as? [String: String]) == ["effort": "low"] && (body["max_tokens"] as? Int ?? 0) > 4_096)
         // Claude once wrote "The speaker will tell her that himself" where the person had said "I".
         let request = try JSONSerialization.data(withJSONObject: try #require(sent.bodies(host: "api.anthropic.com").first))
         let words = String(decoding: request, as: UTF8.self)
@@ -238,7 +241,7 @@ struct StylesByClaudeTests {
         #expect(result.text == cleaned && notice == "Kept your words. Professional took too long.")
         #expect(writers(sent) == ["api.anthropic.com", "api.groq.com", "api.openai.com"])
         let waits = sent.requests.suffix(3).map(\.timeoutInterval)
-        // Nobody stands behind a rewrite, so only the 3 of the 5 seconds that the caller waits end it.
+        // Nobody stands behind a rewrite, so only the caller ends it: after 3 of the 5 seconds and the one that it gets on top.
         #expect(waits.first == 35)
         // Groq gets two thirds of the other 2, and OpenAI the rest.
         #expect((1...1.4).contains(waits[1]), "\(waits)")

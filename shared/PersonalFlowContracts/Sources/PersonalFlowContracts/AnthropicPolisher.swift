@@ -39,7 +39,7 @@ final class AnthropicPolisher: @unchecked Sendable {
     /// The only model that writes dictations, new and saved, in the styles that rewrite. How often it changes a meaning
     /// is measured, and the styles are released on that number, so no other model or service takes its place there.
     /// Selected text is different: `rewriteSelection` asks the model for edits, and the person reviews the result.
-    static let rewritingModel = "claude-haiku-5-5"
+    static let rewritingModel = "claude-sonnet-5-6"
 
     func prewarm(config: CloudConfig, rewrites: Bool = false) async {
         if rewrites {
@@ -456,11 +456,13 @@ final class AnthropicPolisher: @unchecked Sendable {
         case let name where name.hasPrefix("claude-haiku-"): Thinking(type: "disabled")
         default: nil
         }
+        struct Output: Encodable { let effort: String }
         struct Payload: Encodable {
             struct Msg: Encodable { let role: String; let content: String }
             let model: String
             let max_tokens: Int
             let thinking: Thinking?
+            let output_config: Output?
             let system: String
             let messages: [Msg]
         }
@@ -468,6 +470,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             model: model,
             max_tokens: thinking == nil ? maxTokens + 4096 : maxTokens,
             thinking: thinking,
+            // It always thinks, and was measured with the least of it.
+            output_config: model == Self.rewritingModel ? Output(effort: "low") : nil,
             system: system,
             messages: messages.map { .init(role: $0.role, content: $0.content) }
         )

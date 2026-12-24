@@ -195,7 +195,7 @@ With Full Access it goes into your one library, which follows you to your other 
 | The saved recording: after live words from OpenAI | OpenAI once more, for the final text |
 | The saved recording: without live words, for **Retry** and for meetings | Groq with **Use Groq first when its key is saved** on, then OpenAI, then Deepgram |
 | Light cleanup | Groq (`qwen/qwen3.8-27b`) with the same switch on, then Claude (`claude-haiku-5-5`), then OpenAI (`gpt-6-luna`) |
-| Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |
+| Styles that reword a dictation | Claude (`claude-sonnet-5-6`) only, from Mac 2.16. Before that `claude-haiku-5-5` |
 | Changing selected text | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
 
 In the Automatic, Text message and Technical styles, text that needs no cleanup is not sent for it.

@@ -93,17 +93,18 @@ struct StabilityTests {
             HTTPResponse(statusCode: 200, data: Data(#"{"content":[{"type":"text","text":"Hello there."}],"stop_reason":"end_turn"}"#.utf8))
         }
         let polisher = AnthropicPolisher(transport: transport)
-        for model in ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-opus-5-6"] {
+        for model in ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "claude-opus-5-6", "claude-sonnet-5-6"] {
             _ = try await polisher.rewriteSelection(
                 instruction: "Fix", selection: "hello there", vocabularyHint: "",
                 config: CloudConfig(anthropicKey: "k", anthropicCommandModel: model)
             )
         }
         let bodies = transport.bodies(host: "api.anthropic.com")
-        #expect(bodies.count == 4)
+        #expect(bodies.count == 5)
         #expect(bodies.allSatisfy { $0["temperature"] == nil })
         #expect(bodies.map { ($0["thinking"] as? [String: Any])?["type"] as? String }
-                == ["disabled", "between_tools", "disabled", nil])
+                == ["disabled", "between_tools", "disabled", nil, nil])
+        #expect(bodies.map { $0["output_config"] != nil } == [false, false, false, false, true])
     }
 
     @Test("OpenAI requests use its current token field, and Groq keeps the one it documents")
