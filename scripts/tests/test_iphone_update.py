@@ -82,7 +82,7 @@ def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
             (root / edit).parent.mkdir(exist_ok=True)
             (root / edit).write_text("edited")
 
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)  # A profile holds whole seconds.
         status = state_dir / "iphone-signing-status.json"
         status.write_text(json.dumps(dict(device_id="owner", version="3.1", build=receipt,
                                           expires_at=(now + timedelta(hours=hours)).isoformat() + "Z")))
@@ -156,17 +156,32 @@ class RenewalTests(InstallerTests):
                          (result.commit, False))
 
     def test_nothing_happens_before_the_window(self):
-        self.check(dict(ok=True, installed=False, built=False, build="24"), hours=130, notice="")
+        self.check(dict(ok=True, installed=False, built=False, build="24"), target="24", hours=130, notice="")
 
     def test_a_renewal_happens_every_other_day(self):
-        # Installed at a check, so the later checks see 158, 144, 134 and then 120 hours.
-        for hours in (158, 144, 134):
-            self.check(dict(ok=True, installed=False, built=False), hours=hours, notice="")
-        self.check(dict(ok=True, installed=True, built=True), hours=120, notice="")
+        # Installed at 11:30 PM, so the later checks see 159, 144, 135 and then 120 hours.
+        # Installed at 8:00 AM, they see 152, 144, 128 and then 120.
+        for hours in (159, 152, 144, 135, 128):
+            self.check(dict(ok=True, installed=False, built=False), target="24", hours=hours, notice="")
+        self.check(dict(ok=True, installed=True, built=True), target="24", hours=120, notice="")
+
+    def test_a_newer_build_goes_out_at_the_next_check_with_a_new_profile(self):
+        self.check(dict(ok=True, installed=True, built=True, build="25"), hours=160, notice="")
+        # Apple may hand back the same profile. The update is still worth installing, a shorter one is not.
+        self.check(dict(ok=True, installed=True, build="25"), hours=160, new_hours=160, notice="")
+        self.check(dict(self.stopped, built=True, build="24"), hours=160, new_hours=100, notice="")
+        self.check(dict(ok=True, installed=False, build="24"), hours=160, away=True, notice="")
+
+    def test_the_profile_is_refreshed_when_it_should_be(self):
+        # The fake build leaves the window it was called with in the receipt's folder.
+        record = 'ps -o args= -p $PPID | grep -o "refresh_profiles.py [0-9]*"; exit 1'
+        for args, options, window in (((), dict(target="24"), 126), ((), {}, 168), (("--force",), dict(target="24"), 168)):
+            result = run(*args, **{**self.defaults, **options}, build=record)
+            self.assertIn(f"refresh_profiles.py {window}", result.output, options)
 
     def test_an_early_failure_is_quiet_because_more_tries_follow(self):
         self.check(dict(self.stopped, built=True), hours=120, build="exit 1", notice="")
-        self.check(dict(self.stopped, built=True), hours=120, new_hours=120, notice="")
+        self.check(dict(self.stopped, built=True), target="24", hours=120, new_hours=120, notice="")
         self.check(dict(ok=True, installed=False), hours=120, away=True, notice="")
         self.check(dict(self.stopped, built=False), hours=120, branch="feature", notice="on feature")
 
@@ -220,7 +235,7 @@ class RenewalTests(InstallerTests):
             (dict(build=compiler), "did not build"),
             (dict(build=account), "Apple account or signing failed"),
             (dict(build=keychain), "Apple account or signing failed"),
-            (dict(new_hours=20), "did not extend"),
+            (dict(target="24", new_hours=20), "did not extend"),
             (dict(install="ERROR: The device is locked."), "locked or away"),
             (dict(install="ERROR: A valid provisioning profile was not found."), "rejected"),
             (dict(install="ERROR: Not enough storage."), "did not accept"),
