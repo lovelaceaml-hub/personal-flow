@@ -25,11 +25,13 @@ def needs_mac_for_files(paths):
 # The simulator self-test runs the real keyboard, the recorder and a dictation through the shared code.
 # Unit tests on the Mac leave most of the keyboard's view code out, so these paths need it as well.
 SIMULATOR_FOLDERS = ("ios/", "shared/")
-SIMULATOR_FILES = {".github/workflows/verify.yml", "scripts/verify.sh"}
+SIMULATOR_FILES = {"ios", "shared", ".github/workflows/verify.yml", "scripts/verify.sh", "scripts/swift-scratch.sh",
+                   "scripts/ci_scope.py"}
 
 
 def needs_simulator_for_files(paths):
-    paths = [path for path in paths if path]
+    # Git puts a path with unusual characters in quotes. Read it as the path it is, so it cannot hide.
+    paths = [path.lstrip('"') for path in paths if path]
     return not paths or any(path.startswith(SIMULATOR_FOLDERS) or path in SIMULATOR_FILES for path in paths)
 
 
