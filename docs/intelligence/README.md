@@ -42,6 +42,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
+| W-11 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both with scripts/check-styles.sh after W-10 is measured |
 
 ```mermaid
 flowchart LR
@@ -52,7 +53,9 @@ flowchart LR
   W5["W-5 Faster and steadier providers"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
+  W11["W-11 Measure one added safety instruction in Automatic"]
   W4 --> W8
+  W10 --> W11
 ```
 
 ## Objectives
