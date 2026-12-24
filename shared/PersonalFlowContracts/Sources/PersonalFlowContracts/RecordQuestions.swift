@@ -136,7 +136,9 @@ enum RecordFinder {
                 guard !text.isEmpty else { return nil }
                 var source = record.source
                 source.passage = part.0
-                return Candidate(passage: RecordPassage(source: source, text: text), words: words(text), titleWords: title, record: number,
+                // A dictation is named after its own first words. Counted twice, they would push better matches out.
+                let named = text.hasPrefix(source.title) ? [] : title
+                return Candidate(passage: RecordPassage(source: source, text: text), words: words(text), titleWords: named, record: number,
                                  index: index, isPoint: MeetingIntelligence.hasPoint(text))
             }
         }

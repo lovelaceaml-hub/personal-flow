@@ -5,7 +5,7 @@ import Foundation
 /// Made-up events for screenshots, without the system's question: `-pfCalendar sample`, `ask` or `refused`.
 @MainActor
 final class SampleCalendar: CalendarSource {
-    static let requested: SampleCalendar? = UserDefaults.standard.string(forKey: "pfCalendar").map(SampleCalendar.init)
+    static let requested: SampleCalendar? = UserDefaults.standard.string(forKey: "pfCalendar").map { SampleCalendar($0) }
 
     let status: EKAuthorizationStatus
 
