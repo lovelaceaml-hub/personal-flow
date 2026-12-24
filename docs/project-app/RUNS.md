@@ -41,6 +41,7 @@ After switching one on, read it back, run it once by hand, look at its log and a
 1. Use the newest `main`. Work in a temporary folder outside the repository, here `$T`.
 2. Save the app's collections with `db_list` (`as_file: true`, `limit: 1000`): `record`, `waiting`, `answers`, `changes`, `builds`, `activity`, `holds`, `reports`. Then for each, empty ones too: `python3 docs/project-app/tools/pf_record.py unpack $T/have/<collection> <saved file>`.
 3. Build the record: `python3 docs/project-app/tools/pf_record.py record $T/new --ref origin/main --previous $T/have/record`. A cloud run cannot read the Mac. The tool keeps the last signing date and installed versions with the day they were read, and the app says so.
+   After the repository was replaced, the tool keeps `record/archive` beside the new pull requests and checks. If it stops and says why, leave `record` as it is and report that. Never work around it.
 4. New activity lines: `python3 docs/project-app/tools/pf_record.py activity $T/lines --github $T/new/github.json --have $T/have/activity`.
 5. Go through `waiting` with `answers`:
    - An item with Anthony's answer that is now really done, which you can see in the register, a merged pull request or an Activity line: set `closed: {at, how}`. That alone closes it. Set `status` to `Verified` only if you saw the real result, and otherwise leave `status` out.
@@ -80,6 +81,18 @@ Only the morning run, and at most one a day.
 4. For a change to the page: make it in `docs/project-app` on a branch, with a test, run the three test commands in the README, and open one pull request. Put several small changes together.
 5. Say in the pull request that the page still has to be published after the merge, and that this makes the Mac app ask for its permissions again. Add an S item when the change is Anthony's to choose.
 6. Add one Activity line: what you saw, what you changed, or that nothing needed changing.
+
+## The day the repository is replaced
+
+For one thread on the Mac, once, and only after Anthony's yes. Never for a schedule. It is for the day a new repository takes the name of this one and the old one is kept as `personal-flow-archive`. Pull requests then start at number 1 again and every commit has a new number. `$T` is a temporary folder that the database tools can read.
+
+1. Before the switch: do a full [Refresh](#refresh). It keeps the last list of pull requests and checks, and the number that tells the two repositories apart. Keep the `commit-map` file that `git filter-repo` writes in `.git/filter-repo`.
+2. After the switch, save and unpack `record`, `waiting`, `builds`, `reports` and `activity` into `$T/have`. Do not refresh yet: the tool stops while the stored links have the old address.
+3. See what would change: `python3 docs/project-app/tools/pf_record.py links $T/links --have $T/have`. It lists every link it would point at the archive, and every one it leaves alone with the reason. Without `--write` it writes nothing. It says NOT YET until the archive and the new repository are both there.
+4. The same with `--write`, then send `$T/links/files.json` with `db_write_files`, at most 50 documents a call.
+5. Save and unpack `record` again. See the commit numbers: `python3 docs/project-app/tools/pf_record.py commits $T/commits --have $T/have --map COMMIT-MAP --repo NEW-CLONE`. Then with `--write`, and send its `files.json`. A number that is not in the map is named and stays.
+6. [Refresh](#refresh) from the new `main`, with everything read again. The tool now writes `record/archive`.
+7. Open one link each on Versions, Activity, Reports and Workbench, and look that Results still counts the older work.
 
 ## Every chat and thread in this project
 

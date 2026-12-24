@@ -21,7 +21,7 @@
     draw() {
       const v = PF.view(),
         c = v.c,
-        gh = PF.store.record.github,
+        gh = PF.github(),
         product = PF.store.record.product;
       const out = R.output(gh, PF.ZONE);
       const items = v.items;
@@ -136,7 +136,7 @@
     sub: "What the project spends or could spend. Each line says whether it was measured.",
     draw() {
       const product = PF.store.record.product,
-        gh = PF.store.record.github;
+        gh = PF.github();
       const out = R.output(gh, PF.ZONE);
       const costs = product.costs || [];
       const money = PF.view().items.filter((i) => i.source === "waiting" && i.open && !i.held && i.raw.money);
@@ -183,6 +183,7 @@
   // ------------------------------------------------------------------ Options
   // What changed in the page itself, newest first. The scheduled runs change the record, not the page.
   PF.CHANGES = [
+    { v: "5", day: "2026-12-24", what: ["Ready for a new repository: Results, Cost, Versions and Watch keep the older pull requests and checks beside the new ones, and a new pull request never counts as an older one with the same number."] },
     { v: "4", day: "2026-12-24", what: ["An answer you gave in a chat shows as answered, in your exact words, until it is carried out. You can change it here."] },
     { v: "3", day: "2026-12-23", what: ["Studio marks a picture that is older than what is installed as Earlier, no longer as a test build.", "Pictures of screens that were replaced are kept apart under Old screens."] },
     { v: "2", day: "2026-12-23", what: ["Studio compares each picture with the version of its own app, because the Mac and the iPhone can be on different ones.", "Studio reads the new layout's tabs.", "A picture taken in the evening has the right day."] },
@@ -202,6 +203,7 @@
       const src = [
         ["The register", rec.register, "docs/intelligence/register.jsonl, read from " + ((rec.register && rec.register.from) || "main")],
         ["GitHub", rec.github, "pull requests and checks"],
+        ...(rec.archive ? [["GitHub, the archived repository", rec.archive, "its pull requests and checks, as last read. They no longer change"]] : []),
         ["The product's dates", rec.product, "signing, provider dates, installed versions, costs"],
         ["The job list", rec.jobs, "what runs by itself"],
         ["The map of the product", rec.studio, "read from the Swift source"],
