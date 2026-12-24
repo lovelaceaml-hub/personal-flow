@@ -46,7 +46,7 @@ public struct MicrophoneCheckView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("Microphone check", systemImage: "waveform").font(.headline)
-            Text("Speak normally for six seconds. This checks the current input for low volume, clipping and gaps. No audio is saved or sent.")
+            Text("Speak normally for six seconds. This checks that you are loud enough, not too loud, and that no sound is missing. No audio is saved or sent.")
                 .font(.callout).foregroundStyle(.secondary)
             if task != nil {
                 if ownsAudio {
@@ -73,16 +73,16 @@ public struct MicrophoneCheckView: View {
     private func result(_ report: MicrophoneHealth.Report) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if report.isClipping {
-                Label("Audio clipped. Move farther from the microphone or lower the input level.", systemImage: "speaker.wave.3")
+                Label("Too loud, so some sound was lost. Move back from the microphone or lower the input level.", systemImage: "speaker.wave.3")
             } else if report.isTooQuiet {
-                Label("Very quiet. Move closer and check your input settings.", systemImage: "speaker.slash")
+                Label("Too quiet. Move closer to the microphone or raise the input level.", systemImage: "speaker.slash")
             }
             if report.hasDropouts || report.durationSeconds < 5.4 {
-                Label("Audio was interrupted. Check your connection and try again.", systemImage: "waveform")
+                Label("Some sound is missing. Check the microphone's connection and try again.", systemImage: "waveform")
             } else if !report.isClipping && !report.isTooQuiet {
-                Label("Input level looks good. No gaps detected.", systemImage: "checkmark.circle")
+                Label("Your microphone sounds good.", systemImage: "checkmark.circle")
             }
-            Text(String(format: "Average %.1f%% · Peak %.1f%% · %.1f sec",
+            Text(String(format: "Average level %.0f%% · Loudest %.0f%% · %.0f seconds",
                         report.rms * 100, report.peak * 100, report.durationSeconds))
                 .font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
