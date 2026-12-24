@@ -23,6 +23,11 @@ public enum KeyboardSelfTest {
             _ = try? app.report(request.id, level: 0.5, seconds: 2)
             return request.id
         }
+        /// As when the keyboard opens: its page is ready before anybody taps the mic.
+        func showAgain() async {
+            input.refreshFromHost()
+            try? await Task.sleep(for: .milliseconds(800))
+        }
         func save(_ id: String, _ ending: ContinuousDictation.Ending?) {
             let saved = (try? coordinator.keepContinuousDictation(id)) ?? false
             app.end(id, ending, saved: saved, seconds: 2)
@@ -112,6 +117,7 @@ public enum KeyboardSelfTest {
         nextHost.removeFromSuperview()
 
         // Cancelled by the same keyboard after it was away: the microphone is let go and nothing is offered.
+        await showAgain()
         input.startDictation()
         checks["inPlaceCancel"] = false
         if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady {
@@ -122,6 +128,7 @@ public enum KeyboardSelfTest {
             checks["inPlaceCancel"] = await waitFor { HiddenCapture.live == nil } && back && app.current == nil && input.phase == .warmIdle
         }
         // The Dictate control ends the keyboard's own recording, which is saved and offered.
+        await showAgain()
         input.startDictation()
         checks["inPlaceControl"] = false
         if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {

@@ -226,7 +226,7 @@ verify_simulator() {
   data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
   report="$data/Documents/webmic-selftest.json"
 
-  local deadline=$((SECONDS + 130))
+  local deadline=$((SECONDS + 160))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then

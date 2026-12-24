@@ -282,7 +282,7 @@ public final class KeyboardDictation {
 
     init(testing coordinator: DictationCoordinator, target: any KeyboardTextTarget) {
         self.hasFullAccess = true
-        self.appGroupProbe = AppGroup.probe()
+        self.appGroupProbe = AppGroup.probe(container: coordinator.database.rootDirectory)
         self.credentials = coordinator.vault
         self.target = target
         self.database = coordinator.database
