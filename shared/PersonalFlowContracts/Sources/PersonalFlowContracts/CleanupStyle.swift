@@ -366,7 +366,12 @@ extension ToneProfile {
         return copy
     }
 
-    private static let builtInOrder = Dictionary(uniqueKeysWithValues: (designs + standIns.map(\.1)).enumerated().map { ($1.id, Double($0)) })
+    /// A stand-in comes right behind the style it stands in for.
+    private static let builtInOrder: [String: Double] = {
+        var order = Dictionary(uniqueKeysWithValues: designs.enumerated().map { ($1.id, Double($0)) })
+        for (successor, style) in standIns { order[style.id] = order[successor].map { $0 + 0.5 } }
+        return order
+    }()
     var place: Double { position ?? Self.builtInOrder[id] ?? 1000 }
 
     /// The places that must change so that they rise from first to last, by index. As many as possible stay.

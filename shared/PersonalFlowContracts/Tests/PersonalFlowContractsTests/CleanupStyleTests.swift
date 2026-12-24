@@ -1287,7 +1287,7 @@ struct CleanupStyleTests {
             #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Professional", "Friendly", "Email", "Text message", "Technical"])
             #expect(db.listTones().filter(\.isForSpeaking).allSatisfy { [.exact, .light].contains($0.allowedFreedom) })
             // What Professional and Short would take over on selected text is still there under its own name.
-            #expect(db.rewriteStyles().map(\.name).suffix(2) == ["Professional", "Make concise"])
+            #expect(db.rewriteStyles().map(\.name).prefix(4) == ["Professional", "Friendly", "Make concise", "Email"])
             #expect(db.rewriteStyles().count { !$0.isForSpeaking } == 11)
             // The light one of the same name is offered for dictations only, so no list has it twice.
             #expect(db.rewriteStyles().count { $0.name == "Professional" } == 1 && db.pickerStyles().count { $0.name == "Professional" } == 1)
