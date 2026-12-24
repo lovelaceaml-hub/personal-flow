@@ -51,7 +51,7 @@
       hits = search(input.value);
       at = Math.min(at, Math.max(0, hits.length - 1));
       const shown = hits.slice(0, 60);
-      PF.fill(list, 
+      PF.fill(list,
         ...shown.map((x, i) => h("div.hit", { role: "option", id: "hit-" + i, "aria-selected": i === at ? "true" : "false", onclick: () => run(i), onmousemove: () => i !== at && ((at = i), mark()) }, h("span.kind", {}, x.kind), h("span.hit-text", {}, x.text), x.more && h("span.sub", {}, x.more))),
         hits.length > shown.length ? h("p.none", {}, `${hits.length - shown.length} more match. Type more to narrow it.`) : null,
         !hits.length ? h("p.none", {}, "Nothing matches.") : null,

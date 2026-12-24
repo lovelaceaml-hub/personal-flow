@@ -368,7 +368,7 @@
     const out = h("div#studio-proposals", {});
     const show = () => {
       const props = s.proposals || [];
-      PF.fill(out, 
+      PF.fill(out,
         s.asking ? P.loading("Claude is thinking") : null,
         s.askError ? h("p.warn", {}, s.askError) : null,
         ...props.map((p) => h("div.proposal", {}, h("p", {}, h("b", {}, p.title)), h("div.cmp", {}, h("div", {}, h("small", {}, "Now"), h("p", {}, p.before)), h("div", {}, h("small", {}, "Proposed"), h("p", {}, p.after))), p.why && h("p.sub", {}, p.why), h("p.sub", {}, p.scope === "shared" ? "Shared style, everywhere." : "This part only."), h("button.btn", { type: "button", onclick: () => addDraft({ node: n ? n.id : null, what: "proposal", scope: p.scope === "shared" ? "shared" : "one", before: p.before, after: p.after, text: p.title, from: "assistant" }) }, "Add to drafts"))),

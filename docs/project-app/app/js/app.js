@@ -101,7 +101,7 @@
       console.error(err);
       body = P.error("This screen could not be drawn.", String((err && err.message) || err));
     }
-    PF.fill(main, 
+    PF.fill(main,
       h("header.screen-head", {}, h("h1", {}, screen.title), screen.sub && h("p.sub", {}, typeof screen.sub === "function" ? screen.sub() : screen.sub), screen.tools ? h("div.screen-tools", {}, screen.tools()) : null),
       body,
     );
@@ -136,7 +136,7 @@
         n ? h("b.badge", { data: { you: id === "waiting" ? "1" : "" }, "aria-label": { waiting: `${n} need you`, watch: `${n} already bad`, reminders: `${n} due` }[id] }, n) : null,
       );
     };
-    PF.fill(side, 
+    PF.fill(side,
       h("div.brand", {}, h("span.mark", {}, PF.icon("wave", 18)), h("span", {}, "Personal Flow Desk")),
       h("button.search", { type: "button", onclick: () => PF.palette.open(), "aria-label": "Find anything" }, PF.icon("search", 15), h("span", {}, "Find anything"), h("kbd", {}, "⌘K")),
       h(
@@ -180,7 +180,7 @@
     const tab = (id, label) =>
       h("a", { href: "#" + id, "aria-current": PF.state.screen === id ? "page" : null }, PF.icon(PF.screens[id].icon, 20), h("span", {}, label || PF.screens[id].title), id === "waiting" && c.onWaiting.value ? h("b.badge", { data: { you: "1" }, "aria-label": `${c.onWaiting.value} need you` }, c.onWaiting.value) : null);
     const main4 = ["today", "waiting", "work", "watch"];
-    PF.fill(bar, 
+    PF.fill(bar,
       ...main4.map((id) => tab(id, id === "waiting" ? "Waiting" : id === "work" ? "Work" : null)),
       h(
         "button",
@@ -195,7 +195,7 @@
     const sheet = document.getElementById("more");
     sheet.hidden = !PF.state.more;
     if (!PF.state.more) return;
-    PF.fill(sheet, 
+    PF.fill(sheet,
       h("div.sheet-head", {}, h("b", {}, "All screens"), h("button.icon-btn", { type: "button", "aria-label": "Close", onclick: () => ((PF.state.more = false), drawMore()) }, PF.icon("x", 16))),
       ...ORDER.filter((id) => PF.screens[id]).map((id) => h("a.nav", { href: "#" + id, "aria-current": PF.state.screen === id ? "page" : null }, PF.icon(PF.screens[id].icon, 18), h("span", {}, PF.screens[id].title))),
       h("button.nav", { type: "button", onclick: () => ((PF.state.more = false), drawMore(), PF.palette.open()) }, PF.icon("search", 18), h("span", {}, "Find anything")),
@@ -346,7 +346,7 @@
   function showKeys() {
     const box = document.getElementById("keys");
     const row = (keys, what) => h("div.keyrow", {}, h("span", {}, keys.map((x) => h("kbd", {}, x))), h("span", {}, what));
-    PF.fill(box, 
+    PF.fill(box,
       h("div.sheet-head", {}, h("b", {}, "Keyboard"), h("button.icon-btn", { type: "button", "aria-label": "Close", onclick: () => (box.hidden = true) }, PF.icon("x", 16))),
       row(["⌘", "K"], "Find anything"),
       ...Object.keys(KEYS).filter((id) => PF.screens[id]).map((id) => row(["g", KEYS[id]], PF.screens[id].title)),
