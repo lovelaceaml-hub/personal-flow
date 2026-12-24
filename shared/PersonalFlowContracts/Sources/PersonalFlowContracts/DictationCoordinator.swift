@@ -751,7 +751,7 @@ public final class DictationCoordinator: Sendable {
             source: item.source,
             durationMS: item.durationMS,
             context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
-            toneOverrideID: item.toneID,
+            toneOverrideID: database.retryStyleID(for: item),
             saveToNotes: item.source == .macNote || item.source == .iPhoneNote
         )
     }

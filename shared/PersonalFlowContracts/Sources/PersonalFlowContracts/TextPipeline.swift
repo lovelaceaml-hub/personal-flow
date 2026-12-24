@@ -528,7 +528,8 @@ public enum TextPipeline {
         if trimmed.isEmpty { return "too_short" }
         let isLightTone = tone.map { ["auto", "casual", "technical"].contains($0.baseID) && $0.allowedFreedom == .light } ?? true
         let words = trimmed.split(whereSeparator: { $0.isWhitespace })
-        if words.count < (isLightTone ? polishMinWords : 2) { return "too_short" }
+        let fewest = isLightTone ? polishMinWords : tone?.allowedFreedom == .light ? 1 : 2
+        if words.count < fewest { return "too_short" }
 
         // A saved cleanup strength asked for cleanup even when the text looks clean.
         if tone?.isKept == true { return nil }

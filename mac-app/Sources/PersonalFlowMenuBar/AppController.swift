@@ -690,7 +690,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let streamer = liveStream?.requestID == requestID ? liveStream?.streamer : nil
         liveStream = nil
         // Sending a failed recording again keeps the style it was made with.
-        let style = pickedStyleID ?? database.historyItem(id: Self.key(requestID))?.toneID
+        let style = pickedStyleID ?? database.retryStyleID(for: database.historyItem(id: Self.key(requestID)))
         pickedStyleID = nil
 
         // Long recordings take longer to send. Past this he gets the choice back instead of a

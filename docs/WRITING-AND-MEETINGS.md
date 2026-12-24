@@ -31,7 +31,7 @@ Applies to Mac 2.2 and iPhone 3.1 and later. Styles come with the first release 
 
 **What is checked.** Before a rewrite is used, the app checks that names, numbers, days, links, “not”, doubts and promises are still there, that a question is still a question, and that nothing was added or carried out. If a check fails, you get your spoken words and one line that says why, such as “Kept your words. Friendly changed a number.” The checks compare words, so read anything important before you send it.
 
-**From before styles.** Your chosen tone stays the default. If you never changed the cleanup strength, dictation works as it did. Verbatim is now Exact words. Light and Concise are kept as styles of their own that send the same request as before. Transforms you wrote are styles for selected text. The “structure prompt:” switch keeps its value and is at the end of the list of styles.
+**From before styles.** Your chosen tone stays the default. If you never changed the cleanup strength, dictation works as it did. That includes apps such as Mail and Teams that came with a style: they get light cleanup until you choose a style for them yourself. Verbatim is now Exact words. Light and Concise are kept as styles of their own that send the same request as before. Transforms you wrote are styles for selected text. The “structure prompt:” switch keeps its value and is at the end of the list of styles.
 
 **Deleted styles.** If a default or an app uses a style you delete on another device, Automatic takes its place and the next dictation says so once.
 

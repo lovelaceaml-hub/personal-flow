@@ -237,8 +237,9 @@ extension ToneProfile {
 
     /// What the writing service is told this style is called.
     var nameForWriting: String {
-        guard isKept || (id == Self.automaticID && name == Self.original(id: id)?.name) else { return name }
-        return Self.earlier[baseID]?.name ?? name
+        guard let earlier = Self.earlier[baseID] else { return name }
+        let isUnnamed = name == Self.original(id: id)?.name && (id == Self.automaticID || instructions == earlier.instructions)
+        return isKept || isUnnamed ? earlier.name : name
     }
 
     /// The instructions, and the cleanup level of a kept style, which goes last in the request.
@@ -249,8 +250,20 @@ extension ToneProfile {
 
     /// Whether the person wrote the instructions, so they may ask for something no built-in style does.
     var hasOwnInstructions: Bool {
-        if isKept, let earlier = Self.earlier[baseID] { return !instructions.hasPrefix(earlier.instructions + Self.levelLine) }
+        if let earlier = Self.earlier[baseID] {
+            if instructions == earlier.instructions { return false }
+            if isKept { return !instructions.hasPrefix(earlier.instructions + Self.levelLine) }
+        }
         return Self.original(id: id)?.instructions != instructions
+    }
+
+    /// The style as it worked before it could rewrite, for apps whose style nobody chose. An edited one stays as it is.
+    var asBefore: ToneProfile {
+        guard let earlier = Self.earlier[id], instructions == Self.original(id: id)?.instructions else { return self }
+        var copy = self
+        copy.instructions = earlier.instructions
+        copy.freedom = .light
+        return copy
     }
 
     /// The style that does what a tone and a cleanup strength did together. It sends the same request.
@@ -331,8 +344,11 @@ extension FlowDatabase {
         func style(_ id: String?) -> ToneProfile? { id.flatMap { id in styles.first { $0.id == id } } }
         if let picked = style(overrideToneID) { return picked }
         let bundle = (bundleID ?? "").lowercased()
-        if !bundle.isEmpty,
-           let app = style(listAppToneMappings().first(where: { $0.bundleID.lowercased() == bundle })?.toneID) { return app }
+        if !bundle.isEmpty, let app = listAppToneMappings().first(where: { $0.bundleID.lowercased() == bundle }),
+           let its = style(app.toneID) {
+            // The app list that shipped is nobody's choice, so it goes on cleaning up without rewriting.
+            return AppToneMapping.builtInDefaults.contains(app) ? its.asBefore : its
+        }
         func isLike(_ names: String...) -> Bool { names.contains { bundle.contains($0) } }
         let kind: String? = if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { "technical" }
             else if isLike("mail", "superhuman", "outlook") { "email" }
@@ -344,9 +360,17 @@ extension FlowDatabase {
                let suited = style(chosen.id.replacingOccurrences(of: "-\(ToneProfile.automaticID)-", with: "-\(kind)-")) { return suited }
             return chosen
         }
-        if let kind { return style(kind) }
+        if let kind { return style(kind)?.asBefore }
         return style(ToneProfile.automaticID)
     }
+
+    /// The style to ask for when a dictation is sent again, or nil when it was the app's or the default one,
+    /// so that is looked up again the same way.
+    public func retryStyleID(for item: HistoryItem?) -> String? {
+        guard let item, item.toneID != resolveTone(forBundleID: item.appBundleID, overrideToneID: nil)?.id else { return nil }
+        return item.toneID
+    }
+
     /// Whether saying "structure prompt:" first writes that dictation as an AI prompt.
     public var hearsStructurePrompt: Bool { resolveWritingProfile(forBundleID: nil).structurePrompts }
 

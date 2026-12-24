@@ -402,6 +402,30 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("An app whose style nobody chose sends the same request as before styles", arguments: [
+        ("com.apple.mail", "Email", "Format as polished email prose with clear paragraph breaks."),
+        ("com.example.superhuman", "Email", "Format as polished email prose with clear paragraph breaks."),
+        ("com.microsoft.teams2", "Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
+        ("com.apple.MobileSMS", "Casual", "Keep it relaxed and natural for quick texting; light punctuation."),
+        ("com.apple.Terminal", "Technical", "Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim."),
+    ])
+    func shippedAppsAreUnchanged(bundle: String, name: String, instructions: String) async throws {
+        try await withBench(fumbled, replies: [tidy, tidy]) { bench in
+            let context = FieldContext(appName: "Example", bundleID: bundle, surroundingText: "The boxes are blue.")
+            let id = UUID().uuidString
+            _ = try await bench.dictate(nil, context: context, id: id)
+            let sent = try sentRequest(bench)
+            let before = earlierRequest(name: name, instructions: instructions, level: nil, context: context, said: fumbled)
+            #expect(sent.system == before.system)
+            #expect(sent.turns == before.turns)
+            // Sending it again looks the style up the same way, instead of asking for the rewrite by name.
+            #expect(bench.db.retryStyleID(for: bench.db.historyItem(id: id)) == nil)
+            // Choosing the style for the app is what turns the rewrite on.
+            try bench.db.upsertAppToneMapping(AppToneMapping(bundleID: bundle, appName: "Example", toneID: "email"))
+            #expect(bench.db.resolveTone(forBundleID: bundle, overrideToneID: nil)?.allowedFreedom == .reword)
+        }
+    }
+
     @Test("A saved strength sends the same request as before styles", arguments: [CleanupStrength.light, .concise])
     func strengthIsUnchanged(strength: CleanupStrength) async throws {
         try await withBench(fumbled, replies: [tidy, tidy, tidy]) { bench in
