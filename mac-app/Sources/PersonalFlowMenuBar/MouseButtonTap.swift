@@ -72,12 +72,16 @@ final class MouseButtonTap: @unchecked Sendable {
     }
 
     func stop() {
-        let ending = lock.withLock { () -> CFRunLoop? in
+        let (ending, endingLoop) = lock.withLock {
             defer { port = nil; loop = nil }
-            if let port { CGEvent.tapEnable(tap: port, enable: false) }
-            return loop
+            return (port, loop)
         }
-        if let ending { CFRunLoopStop(ending) }
+        if let ending {
+            CGEvent.tapEnable(tap: ending, enable: false)
+            // Without its port the loop ends by itself, also when it has not begun yet and would miss the stop.
+            CFMachPortInvalidate(ending)
+        }
+        if let endingLoop { CFRunLoopStop(endingLoop) }
         reportMissedReleases()
     }
 

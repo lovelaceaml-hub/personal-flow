@@ -63,7 +63,7 @@ Choose other keys under **Settings → Dictation → Keys**. A mouse button or s
 | Cancel | `Esc`, or a double click. A double click does nothing else yet |
 | Make an ordinary middle click | Hold **Option** and click |
 
-While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS or another app already uses is refused with the reason.
+While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS uses, and what another app holds for itself alone, is refused with the reason. Shortcuts in the menus of other apps are not checked: this one then wins.
 
 **Test** in the same place shows what arrives, such as “Middle button, click” or “⌃⌥⌘D, held 0.8 s”. Nothing is recorded meanwhile, and it only shows the triggers you assigned.
 

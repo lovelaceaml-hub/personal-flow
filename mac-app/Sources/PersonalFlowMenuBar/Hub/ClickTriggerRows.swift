@@ -1,4 +1,5 @@
 import AppKit
+import PersonalFlowContracts
 import PersonalFlowCore
 import SwiftUI
 
@@ -52,12 +53,14 @@ struct ClickTriggerRows: View {
         }
         .onDisappear(perform: stopAll)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stopAll() }
+        // The window is kept when it closes, so the rows do not disappear.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in stopAll() }
     }
 
     private var explanation: String {
         guard let trigger else { return "A mouse button, or a shortcut sent by Logi Options+." }
-        let words = "One click starts, the next stops and pastes. Or hold it while you talk. A double click does nothing yet."
-        if case .mouse = trigger { return words + " Hold Option for an ordinary click." }
+        let words = "Click to start and stop, or hold it while you talk. A double click cancels."
+        if case .mouse = trigger { return words + " Option-click: an ordinary click." }
         return words
     }
 
@@ -69,9 +72,16 @@ struct ClickTriggerRows: View {
 
     private func choose(_ trigger: ClickTrigger?) { refusal = model.setClickTrigger(trigger) }
 
+    /// The triggers have to stop a recording that is running, so they are not taken away from it.
+    private func mayTakeTriggers() -> Bool {
+        let isFree = model.canCheckMicrophone?() ?? true
+        refusal = isFree ? nil : "Finish the recording first."
+        return isFree
+    }
+
     private func startChoosing() {
         stopTesting()
-        refusal = nil
+        guard mayTakeTriggers() else { return }
         choosing = true
         model.onChoosingTrigger?(true)
         // Local, so it only sees what is pressed while this window is in front.
@@ -105,6 +115,7 @@ struct ClickTriggerRows: View {
     }
 
     private func startTesting() {
+        guard mayTakeTriggers() else { return }
         received = nil
         testing = true
         model.onTestingTriggers? { received = $0 }

@@ -24,7 +24,11 @@ final class HotkeyManager {
     var onPointerDown: (() -> Void)?
     /// Set while Settings tests the triggers. The presses go there and start nothing.
     var onTest: ((String) -> Void)? {
-        didSet { report = PressReport() }
+        didSet {
+            report = PressReport()
+            // The release of a key that is down now would go to the test and leave a recording running.
+            if onTest != nil { releaseHeldKeys() }
+        }
     }
     /// The chosen shortcut could not be had from macOS, or can be again.
     var onShortcutTrouble: ((Bool) -> Void)?
@@ -52,7 +56,10 @@ final class HotkeyManager {
     }
     /// Settings is waiting for a button or shortcut to be pressed, so the present one must reach its window.
     var isChoosing = false {
-        didSet { followClickTriggers() }
+        didSet {
+            if isChoosing { releaseHeldKeys() }
+            followClickTriggers()
+        }
     }
 
     private enum DeviceFlag {
@@ -279,6 +286,10 @@ final class HotkeyManager {
                 // The mouse tap sits before this one, so a click seen here was not kept: macOS refused that tap, switched
                 // it off, or gives it no events. It still dictates, and also reaches the app underneath.
                 clicked(down ? .down : .up, name: ClickTrigger.mouse(btn).displayName, at: now)
+            } else if down, commandKeyDown {
+                // Option for an ordinary click may be the voice edit key. Then the click is what it was held for.
+                pasteLastDetector.interrupt()
+                onAction?(.commandChord, now)
             }
             return
         }
@@ -329,6 +340,7 @@ final class HotkeyManager {
     private func handleCommandBinding(down: Bool, at now: Timestamp) {
         guard down != commandKeyDown else { return }
         commandKeyDown = down
+        if reportTest(down: down, name: bindings.commandAndPaste.displayName, at: now) { return }
         onAction?(down ? .commandDown : .commandUp, now)
         if down {
             pasteLastDetector.keyDown(at: now)
