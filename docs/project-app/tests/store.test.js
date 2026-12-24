@@ -204,3 +204,15 @@ test("the store refuses to write anything but Anthony's own collections", async 
   await w.addNote("D1", "x");
   assert.ok(db.writes.every((p) => /^(reminders|notes|activity)\//.test(p)), db.writes.join());
 });
+
+test("a moment late in the day is dated in Las Vegas, not a day ahead", () => {
+  const w = { document: { addEventListener() {}, documentElement: {} }, addEventListener() {}, console, Intl, Date, setTimeout };
+  w.window = w;
+  vm.createContext(w);
+  for (const f of ["rules.js", "util.js"]) vm.runInContext(fs.readFileSync(path.join(APP, "js", f), "utf8"), w);
+  w.PF.now = () => new Date("2026-12-24T02:00:00Z");
+  assert.equal(w.PF.date("2026-12-24T01:42:00Z"), "December 23");
+  assert.equal(w.PF.date("2026-12-23"), "December 23", "a plain day stays itself");
+  assert.equal(w.PF.weekday("2026-12-24T01:42:00Z"), "Wednesday");
+  assert.equal(w.PF.date(undefined), "");
+});

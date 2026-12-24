@@ -56,6 +56,7 @@ const BREAKS = [
   ["A new number looks at what is stored", "store.js", "ids.push(...snap.docs.map((d) => d.id));", ""],
   ["A failed save stays listed", "store.js", "failed.set(path, { why, again: () => PF.edit(coll, id, change) });", ""],
   ["Saved is said only when it is", "store.js", "done.then((ok) => (ok ? PF.toast(text, done.undo)", "done.then((ok) => (true ? PF.toast(text, done.undo)"],
+  ["A moment has its day in Las Vegas", "util.js", "    iso = R.localDay(iso, PF.ZONE);\n", ""],
   ["The app cannot write the record", "store.js", 'if (!MINE.includes(coll)) throw new Error("The app writes only to its own collections, not to " + coll);', ""],
   ["The assistant cannot answer for Anthony", "ask.js", "PF.used(\"action\", \"ask\");", "PF.used(\"action\", \"ask\"); PF.answer(about, \"yes\");"],
   ["No markup from data", "parts.js", "P.id = (id) => h(\"span.num\", {}, id);", "P.id = (id) => { const e = h(\"span.num\"); e.innerHTML = id; return e; };"],

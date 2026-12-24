@@ -91,15 +91,16 @@
   PF.now = () => new Date();
   const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  /** "December 30" this year, "February 26, 2027" in another. */
+  /** "December 30" this year, "February 26, 2027" in another. A moment gives its day in Las Vegas, not in UTC. */
   PF.date = function (iso, short) {
+    iso = R.localDay(iso, PF.ZONE);
     const n = R.dayNum(iso);
     if (n == null) return "";
     const [y, m, d] = [+iso.slice(0, 4), +iso.slice(5, 7), +iso.slice(8, 10)];
     const month = short ? MONTHS[m - 1].slice(0, 3) : MONTHS[m - 1];
     return `${month} ${d}` + (y === +PF.today().slice(0, 4) ? "" : `, ${y}`);
   };
-  PF.weekday = (iso) => DAYS[new Date(R.dayNum(iso) * 86400000).getUTCDay()];
+  PF.weekday = (iso) => DAYS[new Date(R.dayNum(R.localDay(iso, PF.ZONE)) * 86400000).getUTCDay()];
   /** "Wednesday December 23, 3:38 PM" in Las Vegas time. */
   PF.moment = function (stamp) {
     const d = new Date(stamp);
