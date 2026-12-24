@@ -5,10 +5,10 @@
 1. Open `/Applications/Personal Flow.app`.
 2. Allow **Microphone** and **Accessibility** when macOS asks.
 3. Open the window from the menu bar. Home lists what is still missing under **Needs attention**. If `Fn` / Globe opens the emoji picker, click **Fix** there.
-4. Add your keys under **Settings → Providers**. The iPhone setup code needs an OpenAI key.
-5. For sync, open **Settings → Devices**, paste a GitHub token with the gist permission, and choose **Create Private Gist**, then **Save and Sync Now**.
+4. Add the keys (passwords) of your speech and writing services under **Settings → Providers**. The iPhone setup code needs an OpenAI key.
+5. For sync, open **Settings → Devices**, paste a GitHub token with the gist permission, and choose **Create Private Gist**. That is an unlisted, encrypted file in your own GitHub account. It uploads the first copy and switches sync on.
 
-All keys are kept in the macOS Keychain (`com.anthony.personalflow.cloud`). If Wispr Flow should use the keys for a while, choose **Pause Hotkeys** in the menu bar. Home then offers **Resume**.
+All service keys are kept in the macOS Keychain (`com.anthony.personalflow.cloud`). If Wispr Flow should use the shortcut keys for a while, choose **Pause Hotkeys** in the menu bar. Home then offers **Resume**.
 
 ### If dictation copies instead of pasting
 
@@ -22,7 +22,7 @@ If it keeps happening, close any password prompts and try a blank TextEdit docum
 2. On the Mac, choose **Settings → Devices → Renew Now**, or run `bash scripts/resign-iphone.sh --force`.
 3. On the iPhone:
    - If asked, trust your developer certificate under **Settings → General → VPN & Device Management**.
-   - In Personal Flow choose **Settings → Set up from Mac** and scan the code from **Settings → Devices → Show Setup Code** on the Mac.
+   - In Personal Flow choose **Settings → Set up from Mac** and scan the code from **Settings → Devices → Show Setup Code** on the Mac. The code holds your keys, so show it only to your own phone.
    - Under **Settings → General → Keyboard → Keyboards → Add New Keyboard…** choose **Personal Flow**. Tap it and turn on **Allow Full Access**.
 4. In any text field, switch to **Personal Flow** with the globe, tap the waveform at the upper right and wait for **Listening**.
 

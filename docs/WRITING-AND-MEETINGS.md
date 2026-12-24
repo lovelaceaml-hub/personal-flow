@@ -84,11 +84,11 @@ With the setting off, only line breaks, bullets, checkboxes, quotations, “scra
 
 ## Recover text
 
-Look in **Records** when a paste fails, and compare **Original** with the delivered text before you copy or retry. **May not have arrived** means the app could not confirm the paste, so check the other app before you paste again. **Retry** needs the recording.
+Look in **Records** when a paste fails, and compare **Original** with the delivered text before you copy or retry. Check the other app before you paste again. **Retry** needs the recording.
 
 ## Dictionary and snippets
 
-A word in the library protects a spelling. A snippet turns a short trigger into a longer text. Say the trigger while you dictate, or type it: [Quick Text](USER-MANUAL.md#mac-controls) on the Mac, `;agenda` and a space on the iPhone keyboard with **Typed snippets** on. **Undo** brings the trigger back.
+A word in the library protects a spelling. A snippet turns a short trigger into a longer text. Say the trigger while you dictate, or type it: alone with [Quick Text](USER-MANUAL.md#mac-controls) on, on both devices, or `;agenda` and a space on the iPhone keyboard with **Typed snippets** on. **Undo** brings the trigger back.
 
 - **Hide the text in lists** only masks the list. The full text still goes to the clipboard, into sync and into the app you use it in.
 - **Fill in dates and times** replaces `{{date}}`, `{{time}}` and `{{datetime}}`.
