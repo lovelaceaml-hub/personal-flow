@@ -178,7 +178,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Evidence: 7 review dates and the monthly provider check depended on someone opening a session. No report page existed
 - Severity Medium, priority 1. Status: **Implemented**
 - Cause: The due list only runs when asked
-- Action: Schedule the weekly, monthly and quarterly reviews in GOVERNANCE.md and keep one page a week
+- Action: Schedule the weekly, monthly and quarterly reviews in GOVERNANCE.md. The report goes in the session, and to Personal Flow Desk when the session can reach it
 - Owner: Coordinating session. Due: 2026-12-28. Blocked by: None
 - Expected: A due date is noticed without Anthony. Measured: 1 task scheduled that holds all 3 reviews. 0 have run
 - Check: The first weekly run reports, and its row in the job list has a date. Result: Read back on December 23, 2026: the task is on and its next run is December 28, 1:41 PM. No review has run yet
