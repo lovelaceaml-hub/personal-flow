@@ -21,14 +21,11 @@ public struct TranscriptionResult: Sendable, Equatable {
     public let text: String
     public let model: String
     public let durationMS: Int
-    /// Mean word confidence (0...1) when the provider reports one (Deepgram does). Logged, not yet a gate.
-    public let confidence: Double?
 
-    public init(text: String, model: String, durationMS: Int, confidence: Double? = nil) {
+    public init(text: String, model: String, durationMS: Int) {
         self.text = text
         self.model = model
         self.durationMS = durationMS
-        self.confidence = confidence
     }
 }
 
@@ -113,14 +110,14 @@ final class OpenAITranscriber: Sendable {
         struct Resp: Decodable {
             struct Results: Decodable { let channels: [Channel] }
             struct Channel: Decodable { let alternatives: [Alternative] }
-            struct Alternative: Decodable { let transcript: String; let confidence: Double? }
+            struct Alternative: Decodable { let transcript: String }
             let results: Results
         }
         guard let decoded = try? JSONDecoder().decode(Resp.self, from: response.data),
               let best = decoded.results.channels.first?.alternatives.first else {
             throw Self.unexpected("Deepgram", response)
         }
-        return try Self.result(best.transcript, model: "nova-3", elapsed: elapsed, confidence: best.confidence)
+        return try Self.result(best.transcript, model: "nova-3", elapsed: elapsed)
     }
 
     private func readAudio(_ url: URL) throws -> Data {
@@ -161,12 +158,12 @@ final class OpenAITranscriber: Sendable {
                    retryable: true, httpStatus: response.statusCode)
     }
 
-    private static func result(_ text: String, model: String, elapsed: Int, confidence: Double? = nil) throws -> TranscriptionResult {
+    private static func result(_ text: String, model: String, elapsed: Int) throws -> TranscriptionResult {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
             throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
         }
-        return TranscriptionResult(text: text, model: model, durationMS: elapsed, confidence: confidence)
+        return TranscriptionResult(text: text, model: model, durationMS: elapsed)
     }
 
     func transcribe(

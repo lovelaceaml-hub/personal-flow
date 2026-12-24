@@ -108,7 +108,7 @@ struct DeepgramIntegrityTests {
         }
     }
 
-    @Test("a stream confirmed by Metadata after CloseStream returns its final text and mean confidence")
+    @Test("a stream confirmed by Metadata after CloseStream returns its final text")
     func confirmedStreamReturnsText() async throws {
         let conn = ScriptedConnection(inbox: [finalResult], sendsMetadata: true)
         let streamer = DeepgramRealtimeStreamer(apiKey: "test-key", factory: ScriptedFactory(conn: conn))
@@ -117,7 +117,6 @@ struct DeepgramIntegrityTests {
 
         let result = try await streamer.finish(timeoutSeconds: 2)
         #expect(result.text == "hello world")
-        #expect(result.confidence == 0.9)
     }
 
     @Test("interim corrections clear stale captions and final speech remains intact")

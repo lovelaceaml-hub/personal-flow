@@ -895,8 +895,7 @@ struct V2EngineTests {
 
         let out1 = try await polisher.polishDictation(text: "um cleaned sentence", tone: nil, vocabularyHint: "", context: nil, config: cfg)
         let out2 = try await polisher.polishDictation(text: "um another sentence", tone: nil, vocabularyHint: "", context: nil, config: cfg)
-        #expect(out1.usedFallbackProvider)
-        #expect(out2.usedFallbackProvider)
+        #expect(out1.model == "gpt-6-luna (failover)")
         #expect(out2.model == "gpt-6-luna (failover)")
         #expect(rec1.anthropicCalls == 1)
         #expect(rec1.openAIModels == ["gpt-6-luna", "gpt-6-luna"])
@@ -991,7 +990,6 @@ struct V2EngineTests {
         let out = try await polisher.polishDictation(text: "um fast groq output", tone: nil, vocabularyHint: "", context: nil, config: cfg)
         #expect(out.text == "Fast Groq output.")
         #expect(out.model == "qwen/qwen3.8-27b")
-        #expect(!out.usedFallbackProvider)
         #expect(box.urls == ["https://api.groq.com/openai/v1/chat/completions"])
         #expect(box.models == ["qwen/qwen3.8-27b"])
         #expect(box.efforts == ["none"])

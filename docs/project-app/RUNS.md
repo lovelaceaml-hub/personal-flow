@@ -40,7 +40,7 @@ After switching one on, read it back, run it once by hand, look at its log and a
 
 1. Use the newest `main`. Work in a temporary folder outside the repository, here `$T`.
 2. Save the app's collections with `db_list` (`as_file: true`, `limit: 1000`): `record`, `waiting`, `answers`, `changes`, `builds`, `activity`, `holds`, `reports`. Then for each, empty ones too: `python3 docs/project-app/tools/pf_record.py unpack $T/have/<collection> <saved file>`.
-3. Build the record: `python3 docs/project-app/tools/pf_record.py record $T/new --ref origin/main --previous $T/have/record`. A cloud run cannot read the Mac. The tool keeps the last signing date and installed versions with the day they were read, and the app says so.
+3. Build the record: `python3 docs/project-app/tools/pf_record.py record $T/new --ref origin/main --previous $T/have/record`. A cloud run cannot read the Mac. The tool keeps the last signing date and installed versions with the day they were read, and the app says so. The commit of the Mac app comes from “Installed from” in the table of [HANDOFF.md](../HANDOFF.md#installed), never from the version number. If the table is behind, the app says that the commit is not known. Say so in the report, and never fill it in by hand.
    After the repository was replaced, the tool keeps `record/archive` beside the new pull requests and checks. If it stops and says why, leave `record` as it is and report that. Never work around it.
 4. New activity lines: `python3 docs/project-app/tools/pf_record.py activity $T/lines --github $T/new/github.json --have $T/have/activity`.
 5. Go through `waiting` with `answers`:

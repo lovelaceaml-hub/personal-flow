@@ -4,7 +4,6 @@ struct PolishOutput: Sendable, Equatable {
     let text: String
     let model: String
     let durationMS: Int
-    let usedFallbackProvider: Bool
     let finishReason: String?
 
     var isTruncated: Bool {
@@ -125,7 +124,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: cleaned,
             model: raw.model,
             durationMS: raw.durationMS,
-            usedFallbackProvider: raw.usedFallbackProvider,
             finishReason: raw.finishReason
         )
     }
@@ -164,7 +162,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: cleaned,
             model: raw.model,
             durationMS: raw.durationMS,
-            usedFallbackProvider: raw.usedFallbackProvider,
             finishReason: raw.finishReason
         )
     }
@@ -473,7 +470,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: combined,
             model: model,
             durationMS: elapsed,
-            usedFallbackProvider: false,
             finishReason: decoded.stop_reason
         )
     }
@@ -555,7 +551,6 @@ final class AnthropicPolisher: @unchecked Sendable {
             text: first.message.content ?? "",
             model: isFallback ? "\(model) (failover)" : model,
             durationMS: elapsed,
-            usedFallbackProvider: isFallback,
             finishReason: first.finish_reason
         )
     }

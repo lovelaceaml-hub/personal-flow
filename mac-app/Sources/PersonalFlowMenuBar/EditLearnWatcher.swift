@@ -4,36 +4,60 @@ import PersonalFlowContracts
 
 @MainActor
 final class EditLearnWatcher {
+    /// Reads the text of the field that had the keyboard when the watch began.
+    typealias FieldText = @MainActor () -> String?
+
     private var watchTask: Task<Void, Never>?
+    private let settle: Duration
+    private let window: Duration
+    private let focusedField: @MainActor () -> FieldText?
+
+    /// Tests pass short times and a stand-in for the focused field.
+    init(settle: Duration = .milliseconds(350), window: Duration = .seconds(7),
+         focusedField: @escaping @MainActor () -> FieldText? = EditLearnWatcher.fieldOnScreen) {
+        self.settle = settle
+        self.window = window
+        self.focusedField = focusedField
+    }
+
+    private static func fieldOnScreen() -> FieldText? {
+        guard let element = AXFocus.current() else { return nil }
+        return { AXFocus.string(element, kAXValueAttribute) }
+    }
+
+    /// Waits until the watch has ended, for tests.
+    func finished() async { await watchTask?.value }
 
     func cancel() {
         watchTask?.cancel()
         watchTask = nil
     }
 
+    /// `mayRead` is asked before each look at the field, so turning Context Awareness off also stops a
+    /// watch that is already running.
     func watchAfterPaste(
         pastedText: String,
+        mayRead: @escaping @MainActor () -> Bool,
         onCorrection: @escaping @MainActor (String, String) -> Void
     ) {
         cancel()
         let trimmedPasted = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmedPasted.count >= 4, trimmedPasted.count <= 320 else { return }
+        guard trimmedPasted.count >= 4, trimmedPasted.count <= 320, mayRead() else { return }
 
         watchTask = Task {
             // Let the target app finish committing the Cmd+V paste.
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
+            try? await Task.sleep(for: settle)
+            guard !Task.isCancelled, mayRead() else { return }
 
-            guard let element = AXFocus.current(),
-                  let baselineValue = AXFocus.string(element, kAXValueAttribute) else {
+            guard let field = focusedField(), let baselineValue = field() else {
                 return
             }
 
-            // Watch for 7 seconds for a quick manual spelling fix.
-            try? await Task.sleep(nanoseconds: 7_000_000_000)
-            guard !Task.isCancelled else { return }
+            // Leave time for a quick manual spelling fix.
+            try? await Task.sleep(for: window)
+            guard !Task.isCancelled, mayRead() else { return }
 
-            guard let currentValue = AXFocus.string(element, kAXValueAttribute),
+            guard let currentValue = field(),
                   currentValue != baselineValue else {
                 return
             }

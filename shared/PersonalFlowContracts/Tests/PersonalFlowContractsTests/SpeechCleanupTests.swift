@@ -150,9 +150,9 @@ struct SpeechCleanupTests {
 
     @Test("The speaker's own opening is kept, the model's is removed")
     func openings() {
-        #expect(TextPipeline.cleanDictationOutput("Here's my address: 12 Main St", fallback: "here's my address 12 main st")
+        #expect(TextPipeline.cleanedDictation("Here's my address: 12 Main St", spoken: "here's my address 12 main st")
                 == "Here's my address: 12 Main St")
-        #expect(TextPipeline.cleanDictationOutput("Here is the cleaned text: Call Bob.", fallback: "um call bob") == "Call Bob.")
+        #expect(TextPipeline.cleanedDictation("Here is the cleaned text: Call Bob.", spoken: "um call bob") == "Call Bob.")
     }
 
     @Test func numberWords() {

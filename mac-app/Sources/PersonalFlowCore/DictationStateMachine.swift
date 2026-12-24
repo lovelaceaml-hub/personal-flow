@@ -73,6 +73,8 @@ public enum DictationEvent: Sendable {
     /// Menu → Retry. Re-POSTs the wav that is still on disk.
     case retryRequested(at: Timestamp)
     case stopRequested(at: Timestamp)
+    /// The text went into an app, by itself or through Paste Last. Not sent when it was only copied.
+    case pasted(requestID: UUID, at: Timestamp)
     case pasteLastRequested(at: Timestamp)
     case permissionsChanged(PermissionState, at: Timestamp)
 }
@@ -245,6 +247,9 @@ public struct DictationStateMachine: Sendable {
         case .requestFailed(let requestID, let error, _): return requestFailed(requestID, error)
         case .retryRequested: return retry()
         case .stopRequested: return stopNow()
+        case .pasted(let requestID, let now):
+            if lastDictation?.requestID == requestID { backtrackWindow.pasted(requestID: requestID, at: now) }
+            return []
         case .pasteLastRequested(let now): return pasteLast(at: now)
         case .permissionsChanged(let permissions, _):
             self.permissions = permissions
@@ -466,7 +471,8 @@ public struct DictationStateMachine: Sendable {
             // Pasting into the app he is dictating into, mid-dictation, is never what he meant.
             return [.notify("Finish the current dictation first.")]
         }
-        if last.polished && last.rawText != last.text && backtrackWindow.recordPaste(requestID: last.requestID, at: now) {
+        // Also without a writing service: lists, spelling and spoken marks change the words too.
+        if last.rawText != last.text && backtrackWindow.take(requestID: last.requestID, at: now) {
             return [.replaceWithRaw(requestID: last.requestID, rawText: last.rawText)]
         }
         return [.pasteAgain(requestID: last.requestID, text: last.text)]

@@ -16,6 +16,7 @@ final class QuickTextExpander {
         let expires: Date
     }
     private var undo: Undo?
+    private var entries = QuickTextEntries()
 
     var canUndo: Bool { undo.map { Date() < $0.expires } ?? false }
 
@@ -58,8 +59,8 @@ final class QuickTextExpander {
         let activePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         pending = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
-            let snippets = database.listSnippets()
-            guard snippets.contains(where: { $0.quickText == true && $0.deletedAt == nil }),
+            let snippets = self.entries.current(version: database.snippetVersion) { try database.readSnippets() }
+            guard !snippets.isEmpty,
                   activePID == NSWorkspace.shared.frontmostApplication?.processIdentifier,
                   AXIsProcessTrusted(), !IsSecureEventInputEnabled(), let initialFocus = focused() else { return }
             do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
