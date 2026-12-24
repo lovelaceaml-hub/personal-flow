@@ -50,6 +50,7 @@ Words both apps use: Original and Polished, Play, Copy, Retry, Teach word, Tone,
 ## Rules
 
 - The keyboard shows provisional words only inside its recording panel. Final text is inserted once, after the delivery checks.
+- Live words keep a fixed height and always show the newest words.
 - When words will not appear live, the panel says "Words appear after you tap Done".
 - A saved key alone never reads as "Connected".
 - Use native controls and system symbols. Avoid permanent overlays, decorative cards and pill clutter.
