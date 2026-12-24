@@ -10,6 +10,7 @@
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/verify.yml
+!/.github/workflows/typing-measure.yml
 !/docs/
 !/mac-app/
 !/ios/
