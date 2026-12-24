@@ -63,6 +63,9 @@ struct StyleGuardTests {
     @Test("What is plainly another message is refused with its reason", arguments: [
         ("pay Omar $450 on Friday", "Please pay Omar $540 on Friday.", StyleRefusal.number),
         ("we have 12 chairs and 4 tables for lunch", "We have chairs and 4 tables for lunch.", .number),
+        // A pause between two numbers that have nothing to do with each other takes nothing back.
+        ("we need 12 chairs at 4, um, for 30 people", "We need chairs at 4 for 30 people.", .number),
+        ("the 12 chairs come on the 4th, uh, by 30 minutes past", "The chairs come on the 4th, by 30 minutes past.", .number),
         ("the invoice is ready to send", "The invoice, number 7, is ready to send.", .number),
         ("the shop shuts at half past five", "The shop shuts at 6:30.", .number),
         ("take 15 mg with food", "Take 50 mg with food.", .number),

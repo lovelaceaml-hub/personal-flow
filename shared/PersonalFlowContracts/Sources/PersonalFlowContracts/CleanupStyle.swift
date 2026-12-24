@@ -255,6 +255,10 @@ extension ToneProfile {
         #endif
     }()
 
+    /// Released on the Mac or the iPhone only, so the same id is a rewrite here and a light tone there. An edit of one would put a
+    /// rewriting instruction into the other's light cleanup, or the old tone in place of the rewrite. It stays on the device it was made on.
+    @TaskLocal static var differing: Set<String> = releasedOnMac.symmetricDifference(releasedOnPhone)
+
     /// Stands for every style the person wrote.
     static let ownID = "own"
     /// Every style that would rewrite a dictation.
