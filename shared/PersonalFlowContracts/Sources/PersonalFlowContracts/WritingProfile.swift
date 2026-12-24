@@ -175,12 +175,13 @@ extension FlowDatabase {
         try setSettings([writingProfileKey(bundleID): value])
     }
 
-    /// Changes one thing and keeps the rest as it is stored now, not as a screen last read it.
-    public func updateWritingProfile(_ change: (inout WritingProfile) -> Void) throws {
+    /// Changes one thing and keeps the rest as it is stored now, not as a screen last read it. An app without
+    /// settings of its own gets them, starting from the shared ones.
+    public func updateWritingProfile(forBundleID bundleID: String? = nil, _ change: (inout WritingProfile) -> Void) throws {
         try transaction {
-            var profile = resolveWritingProfile(forBundleID: nil)
+            var profile = resolveWritingProfile(forBundleID: bundleID)
             change(&profile)
-            try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: writingProfileKey(nil))
+            try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: writingProfileKey(bundleID))
         }
     }
 }

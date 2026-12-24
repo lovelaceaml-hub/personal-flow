@@ -75,4 +75,15 @@ struct WritingProfileTests {
         #expect(TextPipeline.protectedValuesIntact(source: "Review 42 items", candidate: "1. Review 42 items"))
         #expect(!TextPipeline.protectedValuesIntact(source: "Review 42 items", candidate: "Review 43 items"))
     }
+
+    @Test func aChangeInTheAppKeepsWhatTheKeyboardChoseMeanwhile() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try FlowDatabase(rootDirectory: root), keyboard = try FlowDatabase(rootDirectory: root)
+        try app.updateWritingProfile { $0.strength = .light }
+        try keyboard.updateWritingProfile { $0.strength = .verbatim }
+        try app.updateWritingProfile { $0.structurePrompts = true }
+        let now = keyboard.resolveWritingProfile(forBundleID: nil)
+        #expect(now.strength == .verbatim && now.structurePrompts)
+    }
 }

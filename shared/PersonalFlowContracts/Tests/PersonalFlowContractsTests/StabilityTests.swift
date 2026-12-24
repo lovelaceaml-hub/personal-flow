@@ -289,6 +289,9 @@ struct StabilityTests {
             #expect(db.searchHistory("oldest").map(\.id) == ["0"])
             #expect(db.searchHistory("50%").map(\.id) == ["0"])
             #expect(db.searchHistory("r_w 1").isEmpty)
+            // Every word, in any order.
+            #expect(db.searchHistory("off oldest").map(\.id) == ["0"])
+            #expect(db.searchHistory("oldest missing").isEmpty)
             #expect(db.searchHistory("  ").count == 250)
         }
     }

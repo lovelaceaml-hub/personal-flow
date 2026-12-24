@@ -122,10 +122,10 @@ final class MeetingCalendarAlerts: ObservableObject {
     }
 }
 
-/// Opening Meetings only suggests a title. Recording still requires a separate action.
+/// Opens the recorder with the title filled in. Recording still needs a separate action there.
 struct UpcomingMeetingRow: View {
     @ObservedObject private var alerts = MeetingCalendarAlerts.shared
-    let onOpenMeetings: (String) -> Void
+    let onRecord: (String) -> Void
 
     var body: some View {
         if alerts.enabled, let item = alerts.upcoming.first {
@@ -136,7 +136,7 @@ struct UpcomingMeetingRow: View {
                     Text(item.start, style: .time).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Open Meetings") { onOpenMeetings(item.title) }
+                Button("Record…") { onRecord(item.title) }
             }
         }
     }

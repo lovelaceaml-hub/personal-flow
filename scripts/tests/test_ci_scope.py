@@ -1,5 +1,6 @@
 import importlib.util
 import pathlib
+import re
 import unittest
 
 PATH = pathlib.Path(__file__).resolve().parents[1] / "ci_scope.py"
@@ -30,6 +31,13 @@ class ScopeTests(unittest.TestCase):
     def test_skipped_failed_or_missing_checks_do_not_count(self):
         self.assertTrue(scope.needs_mac_for_runs(["completed skipped", "completed failure", "completed cancelled"]))
         self.assertTrue(scope.needs_mac_for_runs([]))
+
+    def test_job_names_are_plain_and_only_one_is_the_normal_check(self):
+        # The workflow looks up earlier results by this exact name, and a skipped job shows a formula as it is written.
+        workflow = (PATH.parents[1] / ".github/workflows/verify.yml").read_text()
+        names = re.findall(r"^    name: (.+)$", workflow, re.M)
+        self.assertEqual(names, ["Quick checks", "Verify Personal Flow", "Verify Personal Flow (macOS 26)"])
+        self.assertIn("check_name='Verify Personal Flow' ", workflow)
 
 
 if __name__ == "__main__":

@@ -29,15 +29,15 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## Systems, privacy, cost and jobs
 
-38 findings, 36 not yet verified or closed. [All findings](FINDINGS.md)
+38 findings, 34 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-7 | Same five places on Mac and iPhone, two panes on the open Duo | In progress | Built, checked on each screen and released | Finish Records and Insights on the claude/app-records branch |
-| W-10 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Move the iPhone app and Mac Hub screens to styles after W-7 merges, then run scripts/check-styles.sh with the installed app |
+| W-7 | Same five places on Mac and iPhone, two panes on the open Duo | In progress | Built, checked on each screen and released | The coordinating session reviews, merges and releases the claude/app-records pull request. Then try folding, sync and a real recording on the devices |
+| W-10 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Build and check the iPhone app and Mac window screens, then run scripts/check-styles.sh with the installed app |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | Start after W-7 is released |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
@@ -89,6 +89,7 @@ flowchart LR
 | D-14 | The correction watcher ignores the Context Awareness setting | Identified | reported |  | Check the setting before starting the watcher, with a test |
 | D-16 | The pull request check never runs most iPhone code | Identified | reported | W-9 | Decide with W-9 |
 | D-18 | Opening an older database copy can replace good text with empty items | Identified | read in the source by two readers, not reproduced |  | Write a failing test, then stamp the added item with the recording's own time or let sync win. Until then docs/RECOVERY.md moves the recordings away first |
+| D-20 | Folding the Duo ends a running microphone check | Identified | verified |  | Move the running check out of its page if anyone meets this. A fold also changes the distance to the microphone, so a check that went on would mix two readings |
 
 ## Risks and assumptions
 
@@ -130,6 +131,7 @@ flowchart LR
 - **L-3** Merge before installing on the iPhone. Merge, update the main checkout, then install.
 - **L-4** Tests with deadlines must not share the processor with heavy work. verify.sh compiles every package first, and pf_swift runs tests one at a time. Reproduce with LIBDISPATCH_COOPERATIVE_POOL_STRICT=1 and side by side tests.
 - **L-5** The open Duo turns the app sideways without a landscape setting. Leave Info.plist alone for the two-pane layout, so closed and ordinary iPhones keep their rotation.
+- **L-6** Take a register number at the last moment. Fetch main and take the next free number at the last commit before review. If two still clash, the coordinator renumbers the later one at the merge.
 - **L-7** A rewrite needs a guard for each amount of freedom. Give a new style a stated freedom, and add a refused example and an accepted example to StyleGuardTests.
 
 ## Made, not yet verified
@@ -148,7 +150,7 @@ The change is in. Nobody has yet seen the real result it was for.
 - **D-11** Retry is not safe across the app and the keyboard. A recording is claimed in the shared database before upload, and the second Retry gets the stored words. SharedRetryTests. Next: Press Retry in the app and the keyboard on the same recording.
 - **D-12** Old audio and remote deletions are cleared only at launch. The sweep also runs daily and after a sync that brings a deletion. DailyRetentionTests and DeletionSyncTests. Next: Count recordings older than 14 days in the weekly review.
 - **D-17** Cancel on an iPhone Quick Note deletes the recording. From 3 seconds on, Cancel keeps the note in History with Retry, by the same rule and code as Esc on the Mac. RecordingTests cancelKeepsLongerNotes. Next: Cancel a note longer than 3 seconds on the iPhone.
-- **D-19** Live words leave the screen while speaking. One shared view, LiveWords, keeps a fixed height and always ends with the newest word. LiveWordsTests and LiveCaptionPillTests, plus drawn keyboard pictures at every width. Not yet seen with a real microphone. Next: After the next install, dictate for 30 seconds on the Mac and on the iPhone and watch the newest words.
+- **D-19** Live words leave the screen while speaking. One shared view, LiveWords, keeps a fixed height and always ends with the newest word. LiveWordsTests and LiveCaptionPillTests, plus drawn keyboard pictures at every width. Installed in Mac 2.7 build 20 and iPhone 3.7 build 36 on December 23, 2026. Not yet seen with a real microphone. Next: Anthony dictates for 30 seconds on the Mac and on the iPhone and watches the newest words.
 
 ## Verified or closed
 

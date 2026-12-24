@@ -10,7 +10,7 @@ import UIKit
 
 @MainActor
 @Observable
-public final class SessionHost: NSObject, AVAudioPlayerDelegate {
+public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     // MARK: - Observable State
 
@@ -22,11 +22,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     /// What the recording bar says.
     private(set) var messages = RecordingMessages()
 
-    private(set) var stats = DictationStats()
-    private(set) var history: [HistoryItem] = []
-    /// Changes whenever History is read again, so a search on screen can refresh too.
-    private(set) var historyRevision = 0
-    private(set) var notes: [QuickNote] = []
     private(set) var vocabulary: [VocabEntry] = []
     private(set) var snippets: [SnippetEntry] = []
     private(set) var tones: [ToneProfile] = []
@@ -37,15 +32,19 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private(set) var isSyncing = false
     private(set) var syncError: String?
     private(set) var profileExpiresAt: Date?
-    private(set) var playingHistoryID: String?
+    public private(set) var playingHistoryID: String?
     /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
     var selectedTab: AppTab = .home
+    /// The open page in Settings.
+    var settingsPage: SettingsPage?
 
     // MARK: - Collaborators
 
     let vault = KeychainVault()
     let database: FlowDatabase
     let coordinator: DictationCoordinator
+    let records: RecordsModel
+    let insights: InsightsModel
     private let recorder = DictationRecorder()
     private let pathMonitor = NWPathMonitor()
     private var liveActivity: Activity<FlowActivityAttributes>?
@@ -57,6 +56,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private var startingRecording = false
     private var checkingMicrophone = false
     private var retryingOffline = false
+    private var syncTime: BackgroundTime?
 
     private static let toneID = "auto"
     private static let setupMessage = "Set up from Mac. Syncing your library…"
@@ -69,9 +69,20 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     private init(database db: FlowDatabase) {
         self.database = db
         self.coordinator = DictationCoordinator(database: db, vault: vault)
+        self.records = RecordsModel(coordinator: coordinator, archive: .local())
+        self.insights = InsightsModel(database: db)
         self.appGroup = AppGroup.probe()
         self.microphone = DictationRecorder.microphoneStatus()
         super.init()
+        records.actions = self
+        records.beforeMeetingDelete = { id in
+            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
+        }
+        records.canFinishDelete = { [weak self] in self?.activity ?? .idle == .idle }
+        records.onChange = { [weak self] in
+            self?.reloadLibrary()
+            self?.coordinator.triggerBackgroundSync()
+        }
 
         if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             do {
@@ -116,41 +127,32 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
                 self.syncFinished(error: self.coordinator.lastSyncError)
             }
         }
+        NotificationCenter.default.addObserver(forName: DictationCoordinator.syncsDidEnd, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.coordinator.isSyncing else { return }
+                self.syncTime?.end()
+                self.syncTime = nil
+            }
+        }
         coordinator.syncIfStale()
     }
 
-    private func reloadHistory() {
-        stats = database.computeStats()
-        history = database.listHistory(limit: 250)
-        historyRevision += 1
-        notes = database.listNotes()
+    private func reloadHistory() { records.reload() }
+
+    // MARK: - Places
+
+    func open(_ record: FlowRecord) {
+        records.show(.all)
+        records.open(record.id)
+        selectedTab = .records
     }
 
-    /// Every retained item, not only the ones loaded for the list.
-    func searchHistory(_ query: String) async -> [HistoryItem] {
-        await Task.detached { [database] in database.searchHistory(query) }.value
+    func showAttention() {
+        records.showAttention()
+        selectedTab = .records
     }
 
-    /// Saves a changed or deleted note unless it changed since `original` was shown. Returns the
-    /// reason when nothing was saved.
-    func replaceNote(_ note: QuickNote, ifUnchanged original: QuickNote) -> String? {
-        do {
-            let saved = try database.replaceNote(note, ifUnchanged: original)
-            notes = database.listNotes()
-            guard saved else { return "This note changed on another device. Copy any text you need, then open it again." }
-            coordinator.triggerBackgroundSync()
-            return nil
-        } catch {
-            return "The note could not be saved. Try again."
-        }
-    }
-
-    func toggleNotePin(_ current: QuickNote) -> String? {
-        var note = current
-        note.pinned.toggle()
-        note.updatedAt = Date()
-        return replaceNote(note, ifUnchanged: current)
-    }
+    public func copyText(_ text: String) { UIPasteboard.general.string = text }
 
     func reloadAll() {
         reloadHistory()
@@ -158,8 +160,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         // A failed read stays cached. iPhone never prompts for the Keychain, so asking again is safe.
         if vault.isUnavailable, let stored = try? vault.loadConfigOrThrow() { config = stored }
         keysUnavailable = vault.isUnavailable
-        reloadVocabulary()
-        snippets = database.listSnippets()
+        reloadLibrary()
         tones = database.listTones()
         lastSyncAt = database.getSetting("last_sync_at") ?? "Never"
         profileExpiresAt = Self.installedProfileExpiry
@@ -179,6 +180,17 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         Task { await retryOfflinePending() }
     }
 
+    /// Saves what is open and carries out a waiting delete. The sync that follows gets the time to reach the
+    /// other device.
+    func wentToBackground() {
+        records.saveEverything()
+        guard coordinator.isSyncing, syncTime == nil else { return }
+        syncTime = BackgroundTime("Finish sync") { [weak self] in
+            self?.coordinator.syncWasCutOff()
+            self?.syncTime = nil
+        }
+    }
+
     // Signing changes replace the app bundle. Read it once for this process.
     private static let installedProfileExpiry = embeddedProfileExpiry()
 
@@ -189,8 +201,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
 
     public func handleIncomingURL(_ url: URL) {
         guard url.scheme == KeyboardAppRoute.scheme else { return }
-        if let tab = AppTab.keyboardDestination(for: url) {
-            selectedTab = tab
+        if let place = AppPlace(name: url.host ?? "") {
+            if let filter = place.filter { records.show(filter) }
+            if place.tab == .settings { settingsPage = nil }
+            selectedTab = place.tab
             return
         }
         switch url.host {
@@ -271,7 +285,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             messages.showNotice(RecordingMessages.cancelled, recordingID: requestID)
             reloadHistory()
         case .unsaved:
-            messages.showProblem("Cancelled. The recording is saved but could not be added to History yet.")
+            messages.showProblem("Cancelled. The recording is saved but could not be added to Records yet.")
         }
         noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
@@ -352,7 +366,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
             reloadHistory()
         } catch {
             // The file stays on disk, and the recovery sweep adds it to History later.
-            messages.showProblem("The recording is on this iPhone but could not be added to History. Check available storage.")
+            messages.showProblem("The recording is on this iPhone but could not be added to Records. Check available storage.")
         }
         return true
     }
@@ -457,7 +471,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
     }
 
     /// Returns the reason when the recording still could not be transcribed.
-    func retryRecording(id: String) async -> String? {
+    public func retryRecording(id: String) async -> String? {
         let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id) }
         reloadHistory()
         switch result {
@@ -482,69 +496,29 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate {
         if !failed.isEmpty { reloadHistory() }
     }
 
-    func reloadVocabulary() {
+    func reloadLibrary() {
         vocabulary = database.listVocabulary()
+        snippets = database.listSnippets()
     }
 
-    func addVocabulary(wrong: String, correct: String) -> Bool {
-        guard !wrong.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        do {
-            try saveLibraryWord(correct, replacing: wrong)
-            return true
-        } catch {
-            return false
-        }
-    }
+    /// The library without what waits for its delete.
+    var shownWords: [VocabEntry] { vocabulary.filter { !records.isLeaving($0) } }
+    var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
 
     func saveLibraryWord(_ word: String, replacing wrong: String) throws {
+        records.finishWordDelete()
         try database.saveLibraryWord(word, replacing: wrong)
-        reloadVocabulary()
+        reloadLibrary()
         coordinator.triggerBackgroundSync()
     }
 
-    func removeLibraryEntry(_ entry: VocabEntry) throws {
-        try database.removeLibraryEntry(entry)
-        reloadVocabulary()
-        coordinator.triggerBackgroundSync()
-    }
-
-    var recoveryItems: [HistoryItem] {
-        history.filter(PhoneHistoryPresentation.needsRecovery)
-    }
-
-    func saveEditedNote(_ text: String) -> Bool {
-        let draft = NoteDraft(body: text)
-        guard draft.canSave else { return false }
-        do {
-            try database.upsertNote(draft.applied(to: QuickNote(title: "", body: "")))
-            reloadHistory()
-            coordinator.triggerBackgroundSync()
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    func saveSnippet(_ entry: SnippetEntry) -> Bool {
-        do {
-            try database.upsertSnippet(entry)
-            snippets = database.listSnippets()
-            coordinator.triggerBackgroundSync()
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    func deleteSnippet(_ entry: SnippetEntry) {
-        var removed = entry
-        removed.deletedAt = Date()
-        removed.updatedAt = Date()
-        if !saveSnippet(removed) { messages.showProblem("The snippet couldn’t be removed. Try again.") }
+    func saveSnippet(_ draft: SnippetDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() } // Also after a clash, so the page can show the newer one.
+        return records.save(draft, overriding: overriding)
     }
 
     /// Plays or stops a saved recording. Returns the reason when it cannot play.
-    func togglePlayback(for item: HistoryItem) -> String? {
+    public func togglePlayback(for item: HistoryItem) -> String? {
         if playingHistoryID == item.id {
             stopPlayback()
             return nil
@@ -689,15 +663,11 @@ struct NoteActivity: Equatable, Sendable {
 
 /// The app's tabs, so a URL can pick one.
 enum AppTab: Hashable, Sendable {
-    case home, notes, history, library, settings
+    case home, records, library, insights, settings
 
     #if os(iOS)
     static func keyboardDestination(for url: URL) -> AppTab? {
-        switch KeyboardAppRoute(url: url) {
-        case .home: return .home
-        case .settings, .setup: return .settings
-        case nil: return nil
-        }
+        KeyboardAppRoute(url: url).flatMap { AppPlace(name: $0.rawValue)?.tab }
     }
     #endif
 }
