@@ -21,6 +21,7 @@ public struct PersonalFlowView: View {
             Tab("Insights", systemImage: "chart.bar", value: AppTab.insights) { InsightsTab(host: host) }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) { SettingsTab(host: host) }
         }
+        .overlay { if host.isDictating { ContinuousDictationPage(host: host) } }
         .flowTint()
         .problemAlert(Binding(get: { host.records.problem }, set: { host.records.problem = $0 }))
         // SessionHost already loaded the initial state. Refresh on later returns to the app.

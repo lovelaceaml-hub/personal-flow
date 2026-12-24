@@ -9,6 +9,8 @@ struct DictationFailure: Equatable, Sendable {
     let message: String
     /// The saved recording to send again. Nil when there is nothing to retry.
     var retryID: String?
+    /// The keyboard cannot record here, but the app can. The message comes with a link to it.
+    var offersApp = false
 
     init(_ cause: Cause, _ message: String, retryID: String? = nil) {
         self.cause = cause
@@ -22,6 +24,12 @@ struct DictationFailure: Equatable, Sendable {
                   error is CancellationError ? "Transcription was interrupted" : error.localizedDescription,
                   retryID: retryID)
     }
+
+    static let noSoundHere: Self = {
+        var failure = Self(.microphone, "No sound from the mic in this app. Personal Flow can listen instead.")
+        failure.offersApp = true
+        return failure
+    }()
 
     var symbol: String {
         switch cause {

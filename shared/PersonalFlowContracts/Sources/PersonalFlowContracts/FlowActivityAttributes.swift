@@ -23,9 +23,13 @@ public struct FlowActivityAttributes: ActivityAttributes, Sendable {
     }
 
     public var startedAt: Date
+    /// A dictation that goes on while the person uses other apps. Its Stop does not open Personal Flow.
+    /// Optional, so an activity from an earlier version can still be read and ended.
+    public var isDictation: Bool?
 
-    public init(startedAt: Date = Date()) {
+    public init(startedAt: Date = Date(), isDictation: Bool = false) {
         self.startedAt = startedAt
+        self.isDictation = isDictation
     }
 }
 #endif

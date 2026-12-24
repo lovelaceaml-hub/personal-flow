@@ -72,6 +72,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var onPCM: (@Sendable (Data) -> Void)?
     private var startedAt = Date()
     private var lastChunkAt: Date?
+    private var lastSoundAt: Date?
     private var maxGapMS = 0
     private var chunkCount = 0
     private var chunkRMS: [Double] = []
@@ -90,6 +91,12 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// audio suspended, or web process lost). The owner should stop and discard the capture.
     var wasInterrupted: Bool { interrupted || lostMidRecording }
 
+    /// Real sound has arrived. A blocked microphone delivers only zeros.
+    var hasSound: Bool { peak > 0 }
+    var capturedSeconds: Double { Double(bytesWritten) / 32_000 }
+    var secondsSinceAudio: Double { Date().timeIntervalSince(lastChunkAt ?? startedAt) }
+    var secondsSinceSound: Double { Date().timeIntervalSince(lastSoundAt ?? startedAt) }
+
     /// TEST ONLY: record a synthetic tone at this frequency instead of the microphone.
     #if DEBUG
     public var syntheticToneHz: Double?
@@ -100,9 +107,13 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     public override init() { super.init() }
 
     /// Adds the hidden web view to the keyboard and preloads the page so the first tap is fast.
+    /// A recording that outlived its keyboard moves to the one on screen now.
     public func attach(to view: UIView) {
         host = view
-        guard webView == nil else { return }
+        if let webView {
+            if webView.superview !== view { view.addSubview(webView) }
+            return
+        }
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -131,7 +142,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
 
     // MARK: Recording
 
-    public func start(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
+    public func start(to url: URL, within limit: Duration = .seconds(5),
+                      onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
         guard let webView else { throw RecorderError.notAttached }
         // A new start supersedes any earlier session that is still running or starting.
         if isRecording || fileHandle != nil || startContinuation != nil { cancel() }
@@ -171,6 +183,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         onPCM = onPCM16Chunk
         startedAt = Date()
         lastChunkAt = nil
+        lastSoundAt = nil
         maxGapMS = 0
         chunkCount = 0
         chunkRMS = []
@@ -190,7 +203,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 startContinuation = cont
                 startTimeout?.cancel()
                 startTimeout = Task { @MainActor [weak self] in
-                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                    do { try await Task.sleep(for: limit) } catch { return }
                     self?.settleStart(RecorderError.startTimedOut, gen: gen)
                 }
                 let hz = syntheticToneHz.map { String($0) } ?? "null"
@@ -221,6 +234,9 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         guard gen == generation else { throw CancellationError() }
         isRecording = true
     }
+
+    /// The audio goes only to the file from here on. The live words ended with the keyboard that showed them.
+    func stopStreaming() { onPCM = nil }
 
     /// Stops capture, flushes the last chunk and finalizes the WAV. Returns nil if there is
     /// nothing to hand back. Safe to call once; a second call while a stop is pending returns nil.
@@ -400,6 +416,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         }
         let level = Float(chunkPeak) / Float(Int16.max)
         inputLevel = level
+        if level > 0 { lastSoundAt = now }
         peak = max(peak, level)
         onPCM?(data)
     }

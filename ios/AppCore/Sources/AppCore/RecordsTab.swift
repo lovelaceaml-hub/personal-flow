@@ -29,6 +29,8 @@ struct RecordsTab: View {
         .sheet(isPresented: $recordingMeeting, onDismiss: { reloadMeetings() }) {
             MeetingCapturePanel(host: host, archive: records.archive) { reloadMeetings() }
         }
+        // A sheet would hide that the microphone is on, and how to go back.
+        .onChange(of: host.isDictating) { _, dictating in if dictating { recordingMeeting = false } }
         .confirmationDialog("Delete this meeting?", isPresented: Binding(
             get: { meetingToDelete != nil }, set: { if !$0 { meetingToDelete = nil } }
         ), titleVisibility: .visible, presenting: meetingToDelete) { meeting in
@@ -170,6 +172,7 @@ struct RecordsTab: View {
     private func startMeeting() {
         switch host.activity {
         case .idle: recordingMeeting = true
+        case .recording where host.isDictating: problem = "Finish your dictation first. Then you can record a meeting."
         case .recording: problem = "Finish your note first. Then you can record a meeting."
         case .processing: problem = "Your last note is still being transcribed. Try again in a moment."
         }

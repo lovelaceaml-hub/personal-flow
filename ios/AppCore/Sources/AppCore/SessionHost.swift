@@ -18,6 +18,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var microphone: AVAudioApplication.recordPermission
     private var noteActivity = NoteActivity()
     var activity: NoteActivity.State { noteActivity.state }
+    /// A keyboard's dictation is being recorded while the person uses other apps.
+    var isDictating: Bool { noteActivity.isDictation }
     private(set) var recordedSeconds: Double = 0
     /// What the recording bar says.
     private(set) var messages = RecordingMessages()
@@ -46,6 +48,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     let vault = KeychainVault()
     let database: FlowDatabase
     let coordinator: DictationCoordinator
+    private let continuous: ContinuousDictationStore
     let records: RecordsModel
     let insights: InsightsModel
     private let recorder = DictationRecorder()
@@ -62,6 +65,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private var syncTime: BackgroundTime?
 
     private static let setupMessage = "Set up from Mac. Syncing your library…"
+    private static let dictatingText = "Listening"
+    private static let needsLiveActivity = "Continuous dictation needs Live Activities, to show that the microphone is on. Turn them on for Personal Flow in the iPhone’s Settings."
     static let microphoneOff = "Personal Flow can’t use the microphone. Allow it in iPhone Settings."
 
     public static func open() throws -> SessionHost {
@@ -71,6 +76,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private init(database db: FlowDatabase) {
         self.database = db
         self.coordinator = DictationCoordinator(database: db, vault: vault)
+        self.continuous = ContinuousDictationStore(database: db)
         self.records = RecordsModel(coordinator: coordinator, archive: .local())
         self.insights = InsightsModel(database: db)
         self.appGroup = AppGroup.probe()
@@ -93,12 +99,22 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
                 }
             } catch { messages.showProblem("Check the Quick Text shortcut for conflicts in Library.") }
         }
+        // Nothing records yet, so a dictation that still says it does was cut off when the app closed.
+        coordinator.rescueContinuousDictation(in: continuous, appStarted: true)
         coordinator.sweepIfDue()
         reloadAll()
         retentionWork = coordinator.sweepDaily { [weak self] in self?.activity == .idle }
 
+        DictateControl.press = { [weak self] in try await self?.pressDictateControl() }
         NotificationCenter.default.addObserver(forName: .personalFlowStartQuickNote, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.startQuickNote() }
+        }
+        NotificationCenter.default.addObserver(forName: .personalFlowStopRecording, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.handle(.stopLink) }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            // The app ends when this returns, so nothing here may wait for later.
+            MainActor.assumeIsolated { self?.closeDictationBeforeExit() }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
@@ -218,6 +234,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             handle(.stopLink)
         case "quick-note":
             Task { await startQuickNote() }
+        case KeyboardAppRoute.dictate.rawValue:
+            Task { await startContinuousDictation() }
         default:
             break
         }
@@ -286,6 +304,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     func cancelQuickNote() {
         guard let requestID = noteActivity.recording else { return }
+        if isDictating { return cancelDictation() }
         defer { pickedStyleID = nil }
         endCapture()?.cancel()
         switch RecordingPolicy.cancel(recorder.finish(), requestID: requestID, coordinator: coordinator, styleID: pickedStyle?.id) {
@@ -340,6 +359,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     private func finishRecording(_ reason: RecordingPolicy.EndReason) {
         guard let requestID = noteActivity.recording else { return }
+        if isDictating { return finishDictation(reason) }
         defer { pickedStyleID = nil }
         let streamer = endCapture()
         let captured = recorder.finish()
@@ -443,6 +463,153 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
                 }
             }
         }
+    }
+
+    // MARK: - Continuous dictation
+
+    var hiddenSound: [HiddenSound] { continuous.hiddenSound }
+
+    /// Starts the dictation a keyboard asked for, because it got no sound itself. The link opened this app.
+    private func startContinuousDictation() async {
+        // Without a fresh request this is a link from somewhere else, or the same link again.
+        guard let request = continuous.takeRequest() else { return }
+        try? await record(request, inFront: true)
+    }
+
+    /// The Dictate control in Control Center, on the Lock Screen or on the Action Button. The app stays in the
+    /// background. The first press starts a dictation, the next one stops and saves it.
+    private func pressDictateControl() async throws {
+        if isDictating { return finishRecording(.asked) }
+        coordinator.rescueContinuousDictation(in: continuous)
+        if let running = continuous.current, running.isLive { // A keyboard records.
+            _ = continuous.finish(running.id)
+            return
+        }
+        guard try continuous.request() != nil, let request = continuous.takeRequest() else { return }
+        try await record(request, inFront: false)
+    }
+
+    private func record(_ request: ContinuousDictation, inFront: Bool) async throws {
+        func refuse(_ reason: String) -> DictateControl.Refusal {
+            continuous.refuse(request)
+            messages.showProblem(reason)
+            return .init(reason)
+        }
+        guard database.getSettingBool(ContinuousDictation.enabledSetting, default: false) else {
+            throw refuse("Continuous dictation is off. Turn it on in Personal Flow’s Settings.")
+        }
+        // In another app the Live Activity is the sign that the microphone is on, and the way to stop it.
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw refuse(Self.needsLiveActivity) }
+        if meetingCaptureActive || checkingMicrophone || startingRecording || !noteActivity.canRecord {
+            throw refuse("The microphone is in use. Finish that first, then dictate again.")
+        }
+        startingRecording = true
+        defer { startingRecording = false }
+        messages.clear()
+        if microphone != .granted, inFront { await requestMicrophone() }
+        guard microphone == .granted else { throw refuse(Self.microphoneOff) }
+        if inFront, await !isInFront() { throw refuse("The microphone could not start. Try again.") }
+        guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else {
+            throw refuse("The microphone could not start. Try again.")
+        }
+        stopPlayback()
+        recordedSeconds = 0
+        noteActivity.startRecording(request.id, isDictation: true)
+        // The sign comes first. iOS wants one for a recording that starts in the background.
+        startLiveActivity()
+        do {
+            guard liveActivity != nil else { throw refuse(Self.needsLiveActivity) }
+            do {
+                try recorder.start(to: recordingURL(request.id), use: .note)
+                try continuous.begin(request)
+            } catch {
+                recorder.cancel()
+                throw refuse("The microphone could not start. Close other apps that use it, then try again.")
+            }
+        } catch {
+            noteActivity.stopRecording(transcribing: false)
+            endLiveActivity()
+            throw error
+        }
+        followDictation(request)
+    }
+
+    /// The link can arrive while iOS is still bringing the app to the front.
+    private func isInFront() async -> Bool {
+        for _ in 0..<60 {
+            if UIApplication.shared.applicationState == .active { return true }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+        }
+        return false
+    }
+
+    /// Tells the keyboards how it goes, and does what one of them asks.
+    private func followDictation(_ request: ContinuousDictation) {
+        let id = request.id
+        var watch = DictationWatch(now: ProcessInfo.processInfo.systemUptime)
+        meter = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: .milliseconds(125)) } catch { return }
+                guard let self else { return }
+                let seconds = recorder.capturedSeconds
+                if Int(seconds) != Int(recordedSeconds) { recordedSeconds = seconds }
+                let level = recorder.takeLevel()
+                let step = watch.step(seconds: seconds, now: ProcessInfo.processInfo.systemUptime) {
+                    try self.continuous.report(id, level: level, seconds: seconds)
+                }
+                switch step {
+                case .goOn: break
+                case .showSign(let endsSoon, let warns):
+                    updateLiveActivity(phase: "recording", statusText: endsSoon ? ContinuousDictation.endsSoon(byKeyboard: false) : Self.dictatingText,
+                                       alert: warns)
+                case .finish(let reason, let asked): return finishDictation(reason, askedByKeyboard: asked)
+                case .cancel: return cancelDictation()
+                }
+            }
+        }
+    }
+
+    private func finishDictation(_ reason: RecordingPolicy.EndReason, askedByKeyboard: Bool = false) {
+        guard isDictating, let id = noteActivity.recording else { return }
+        _ = endCapture()
+        let saved = RecordingPolicy.close(recorder.finish(), dictation: id, styleID: continuous.current?.styleID, reason: reason,
+                                          askedByKeyboard: askedByKeyboard, coordinator: coordinator, store: continuous)
+        noteActivity.stopRecording(transcribing: false)
+        endLiveActivity()
+        reloadHistory()
+        guard !askedByKeyboard else { return } // That keyboard transcribes it and types the words.
+        if saved, let ending = reason.ending(askedByKeyboard: false) {
+            messages.showNotice(ending.message(saved: true), recordingID: id)
+        }
+        Task { await retryOfflinePending() }
+    }
+
+    private func cancelDictation() {
+        guard isDictating, let id = noteActivity.recording else { return }
+        _ = endCapture()
+        let result = RecordingPolicy.cancel(recorder.finish(), requestID: id, coordinator: coordinator,
+                                            source: .iPhoneKeyboard, styleID: continuous.current?.styleID)
+        continuous.drop(id)
+        if result == .kept { messages.showNotice(RecordingMessages.cancelled, recordingID: id) }
+        noteActivity.stopRecording(transcribing: false)
+        endLiveActivity()
+        reloadHistory()
+    }
+
+    private func closeDictationBeforeExit() {
+        guard isDictating, let id = noteActivity.recording else { return }
+        _ = endCapture()
+        RecordingPolicy.close(recorder.finish(), dictation: id, styleID: continuous.current?.styleID, reason: .appClosed,
+                              askedByKeyboard: false, coordinator: coordinator, store: continuous)
+        noteActivity.stopRecording(transcribing: false)
+        guard let activity = liveActivity?.id else { return }
+        // A sign that says "Listening" must not outlive the microphone.
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            await Self.endActivities([activity])
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 1)
     }
 
     // MARK: - Sync & Keychain Actions
@@ -615,10 +782,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     // MARK: - Live Activity
 
     private func activityContent(phase: String, statusText: String, startedAt: Date) -> ActivityContent<FlowActivityAttributes.ContentState> {
-        let end = startedAt.addingTimeInterval(RecordingPolicy.maxSeconds)
+        let end = startedAt.addingTimeInterval(isDictating ? ContinuousDictation.maxSeconds : RecordingPolicy.maxSeconds)
         return ActivityContent(
             state: .init(phase: phase, statusText: statusText, toneName: noteStyle.name, expiresAt: end),
-            staleDate: end
+            // A dictation renews its sign while it runs, so a crash does not leave one that says "Listening".
+            staleDate: isDictating ? Date(timeIntervalSinceNow: 45) : end
         )
     }
 
@@ -628,28 +796,37 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         let startedAt = Date()
         // Non-fatal on simulator or if the person turned Live Activities off.
         liveActivity = try? Activity.request(
-            attributes: FlowActivityAttributes(startedAt: startedAt),
-            content: activityContent(phase: "recording", statusText: "Recording note", startedAt: startedAt),
+            attributes: FlowActivityAttributes(startedAt: startedAt, isDictation: isDictating),
+            content: activityContent(phase: "recording", statusText: isDictating ? Self.dictatingText : "Recording note",
+                                     startedAt: startedAt),
             pushType: nil
         )
     }
 
-    private func updateLiveActivity(phase: String, statusText: String) {
+    /// `alert` opens the Dynamic Island for a moment, for something the person should not miss in another app.
+    private func updateLiveActivity(phase: String, statusText: String, alert: Bool = false) {
         guard let liveActivity else { return }
         let id = liveActivity.id
         let content = activityContent(phase: phase, statusText: statusText, startedAt: liveActivity.attributes.startedAt)
-        Task { await Self.updateActivity(id: id, content: content) }
+        let news = alert ? AlertConfiguration(title: "\(statusText)", body: "Finish in the keyboard.", sound: .default) : nil
+        Task { await Self.updateActivity(id: id, content: content, alert: news) }
     }
 
     private func endLiveActivity() {
         guard let id = liveActivity?.id else { return }
         liveActivity = nil
-        Task { await Self.endActivities([id]) }
+        // In the background iOS may stop the app right after the microphone. The sign has to go first.
+        let time = BackgroundTime("End recording sign") {}
+        Task {
+            await Self.endActivities([id])
+            time.end()
+        }
     }
 
-    private nonisolated static func updateActivity(id: String, content: ActivityContent<FlowActivityAttributes.ContentState>) async {
+    private nonisolated static func updateActivity(id: String, content: ActivityContent<FlowActivityAttributes.ContentState>,
+                                                   alert: AlertConfiguration?) async {
         if let act = Activity<FlowActivityAttributes>.activities.first(where: { $0.id == id }) {
-            await act.update(content)
+            await act.update(content, alertConfiguration: alert)
         }
     }
 
@@ -686,16 +863,22 @@ struct NoteActivity: Equatable, Sendable {
 
     /// The note being recorded now.
     private(set) var recording: String?
+    /// The recording belongs to a keyboard, and its words go there instead of into a note.
+    private(set) var isDictation = false
     private var transcribing: Set<String> = []
 
     var state: State { recording != nil ? .recording : transcribing.isEmpty ? .idle : .processing }
     var canRecord: Bool { recording == nil }
 
-    mutating func startRecording(_ id: String) { recording = id }
+    mutating func startRecording(_ id: String, isDictation: Bool = false) {
+        recording = id
+        self.isDictation = isDictation
+    }
 
     mutating func stopRecording(transcribing continues: Bool) {
         if continues, let recording { transcribing.insert(recording) }
         recording = nil
+        isDictation = false
     }
 
     mutating func finishTranscribing(_ id: String) { transcribing.remove(id) }

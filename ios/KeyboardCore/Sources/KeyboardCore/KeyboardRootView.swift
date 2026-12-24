@@ -77,7 +77,7 @@ public struct KeyboardRootView: View {
                 KeyboardDictationPanel(
                     content: .recording(ready: dictation.isMicrophoneReady,
                                         seconds: dictation.recordedSeconds, levels: levels,
-                                        caption: dictation.partialTranscript,
+                                        caption: dictation.continuousWarning ?? dictation.partialTranscript,
                                         afterStop: dictation.showsWordsAfterRecording),
                     cancel: {
                         if preferences.keyboardHaptics { impactLight.impactOccurred() }
@@ -85,7 +85,7 @@ public struct KeyboardRootView: View {
                     },
                     confirm: {
                         if preferences.keyboardHaptics { impactLight.impactOccurred() }
-                        dictation.stopDictation()
+                        dictation.stopDictation(context: fieldContext)
                     },
                     style: .init(name: dictation.styleName, id: dictation.styleID, choices: dictation.styles,
                                  pick: dictation.pickStyle,
@@ -648,7 +648,9 @@ public struct KeyboardRootView: View {
             Image(systemName: failure.symbol).foregroundStyle(.orange).font(.caption).accessibilityHidden(true)
             Text(failure.message).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.85)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if failure.retryID != nil {
+            if failure.offersApp {
+                KeyboardRecordLink(dictation: dictation)
+            } else if failure.retryID != nil {
                 Button("Retry") { dictation.retryFailedDictation() }
                     .font(.caption.weight(.semibold)).frame(minWidth: 48, minHeight: 44)
             } else {
@@ -678,18 +680,22 @@ public struct KeyboardRootView: View {
         if arrangement == .standard { dictationButton(on: nil) }
     }
 
+    private var fieldContext: FieldContext {
+        FieldContext(
+            surroundingText: ReferenceContextPolicy.keyboardWindow(
+                before: target?.textBeforeCursor,
+                after: target?.textAfterCursor
+            ),
+            isSingleLine: isSingleLineField
+        )
+    }
+
     private func dictationButton(on cell: KeyboardGrid.Cell?) -> some View {
         Button {
             letterTouches.flushPendingTaps()
             swipeResult = nil
             if preferences.keyboardHaptics { impactLight.impactOccurred() }
-            dictation.startDictation(context: FieldContext(
-                surroundingText: ReferenceContextPolicy.keyboardWindow(
-                    before: target?.textBeforeCursor,
-                    after: target?.textAfterCursor
-                ),
-                isSingleLine: isSingleLineField
-            ))
+            dictation.startDictation(context: fieldContext)
         } label: {
             let bars = HStack(spacing: 2.5) {
                 Capsule().frame(width: 2.5, height: 7)
