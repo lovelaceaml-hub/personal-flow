@@ -36,6 +36,23 @@ test("only their own words are a yes", () => {
   assert.equal(R.answerOf("D1", { D1: said("D1", "yes") }).value, "yes");
 });
 
+test("an answer given in a chat counts with their exact words, only for what was asked, and never releases a build", () => {
+  const plain = wait("D1", { cost: "Nothing" });
+  const chat = (o) => ({ value: "yes", words: "yes", at: "2026-12-23T18:00:00Z", how: "Said to a thread", shown: R.shownOf(plain), ...o });
+  const row = (w, answers) => view({ waiting: [w], answers: answers || {} });
+  const v = row({ ...plain, said: chat() });
+  assert.equal(v.c.waiting.value, 0);
+  assert.deepEqual(v.waiting.answered.map((i) => [i.id, i.status, i.answer.text]), [["D1", "Planned", "yes"]]);
+  for (const bad of [{ words: " " }, { how: "" }, { at: "" }, { value: "maybe" }, { shown: "" }])
+    assert.equal(row({ ...plain, said: chat(bad) }).c.waiting.value, 1, JSON.stringify(bad));
+  assert.equal(row({ ...plain, cost: "99 USD", said: chat() }).c.waiting.value, 1, "a changed cost asks again");
+  const no = row({ ...plain, said: chat() }, { D1: said("D1", "no", {}, plain) });
+  assert.equal(no.items.find((i) => i.id === "D1").status, "Closed", "what they pressed here comes first");
+  const release = { ...wait("D2", { build: "B1", tip: "abc" }) };
+  release.said = chat({ shown: R.shownOf(release) });
+  assert.equal(R.mayRelease({ id: "B1", tip: "abc" }, release, {}, "abc").ok, false);
+});
+
 test("silence, a recommendation and an assumption all stay pending", () => {
   const v = view({ waiting: [wait("D1", { recommend: "Yes", cost: "Nothing" }), wait("Q1", { assume: "It stays on" })] });
   assert.deepEqual(v.waiting.all.map((i) => [i.id, i.status]), [["D1", "Awaiting authorization"], ["Q1", "Awaiting authorization"]]);

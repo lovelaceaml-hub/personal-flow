@@ -98,7 +98,7 @@
         P.section("First five", "Due within 7 days by date, then the biggest", P.list(w.top.filter(keep).map(row), f === "all" ? "Nothing is waiting on you." : "None of this kind in the first five.")),
         w.rest.length ? P.section("The rest", `${w.rest.length} more, all shown`, P.list(w.rest.filter(keep).map(row), "None of this kind here.")) : null,
         builds.length ? P.section("Built, waiting for you to try", "", P.list(builds.map((i) => P.row(i)))) : null,
-        w.answered.length ? P.section("Answered, not yet carried out", P.pickupWords(), P.list(w.answered.filter(keep).map((i) => P.row(i, { actions: P.answerButtons(i, false) })))) : null,
+        w.answered.length ? P.section("Answered, not yet carried out", w.answered.every((i) => i.answer.inChat) ? "" : P.pickupWords(), P.list(w.answered.filter(keep).map((i) => P.row(i, { actions: P.answerButtons(i, false), reason: i.answer.inChat ? i.raw.next : null })))) : null,
         w.held.length ? P.section("On hold", "Off the counts, in your words", P.list(w.held.map((i) => P.row(i, { reason: "“" + i.held.words + "”" })))) : null,
         w.closed.length ? h("details.block", {}, h("summary", {}, `Closed (${w.closed.length})`), P.list(w.closed.map((i) => P.row(i, { reason: i.raw.closed.how })))) : null,
         rulings(),
