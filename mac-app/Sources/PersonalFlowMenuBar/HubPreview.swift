@@ -3,6 +3,7 @@ import AppKit
 import PersonalFlowContracts
 import SwiftUI
 
+/// Draws the window's pages into pictures, from made-up records in a folder of its own.
 @MainActor
 enum HubPreview {
     private enum Failure: Error { case arguments, bitmap }
@@ -41,39 +42,89 @@ enum HubPreview {
         defer { try? files.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         let coordinator = DictationCoordinator(database: db, vault: KeychainVault(readOnly: CloudConfig()))
-        let model = HubModel(coordinator: coordinator, isPreview: true)
+        let archive = MeetingArchive(directory: root, profileID: UUID())
+        let model = HubModel(coordinator: coordinator, archive: archive, isPreview: true)
+        let records = model.records
         let now = Date()
+        var dictation: HistoryItem?
         for (index, text) in [
             "The workshop agenda is ready for review.",
             "Please send the revised project timeline before Friday.",
-            "We can discuss the accessibility checklist at the next meeting."
+            "We can discuss the accessibility checklist at the next meeting.",
+            "The blue notebook is on the kitchen table.",
+            "Let us meet at noon by the fountain."
         ].enumerated() {
-            let date = now.addingTimeInterval(Double(-index * 3600))
-            try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered,
-                rawText: text, polishedText: text, deliveredText: text, appName: "Example Editor",
-                durationMS: 5200, wordCount: text.split(separator: " ").count, pinned: index == 0, createdAt: date, updatedAt: date))
+            let date = now.addingTimeInterval(Double(-index * 5400 - 600))
+            let item = HistoryItem(source: index == 1 ? .iPhoneKeyboard : .macDictation, state: .delivered,
+                rawText: "um " + text.lowercased(), polishedText: text, deliveredText: text, appName: index == 1 ? nil : "Example Editor",
+                durationMS: 5200, wordCount: text.split(separator: " ").count, createdAt: date, updatedAt: date)
+            try db.upsertHistory(item)
+            if index == 0 { dictation = item }
         }
-        try db.upsertNote(QuickNote(title: "Workshop follow-up", body: "Review the agenda and share the updated timeline.", pinned: true))
+        for day in 1..<6 {
+            let date = now.addingTimeInterval(Double(-day * 86400))
+            for count in 0..<(day * 2 % 5 + 1) {
+                let text = "The soup needs more salt and a little lemon. Item \(day * 10 + count)."
+                try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, rawText: text, polishedText: text,
+                    deliveredText: text, appName: "Example Editor", durationMS: 4000, wordCount: 11,
+                    createdAt: date.addingTimeInterval(Double(-count * 300)), updatedAt: date))
+            }
+        }
+        let waiting = now.addingTimeInterval(-7200)
+        try db.upsertHistory(HistoryItem(source: .macDictation, state: .failedRetryable, audioRelPath: "sample.wav",
+            errorCode: "network_unreachable", errorMessage: "Could not reach OpenAI. The recording is saved, so you can retry.",
+            durationMS: 6000, createdAt: waiting, updatedAt: waiting))
+        let note = QuickNote(title: "Workshop follow-up", body: "Review the agenda and share the updated timeline.", pinned: true)
+        try db.upsertNote(note)
+        try db.upsertNote(QuickNote(title: "Shelf sizes", body: "Two boards at 80 cm and one at 60 cm. Ask about the oak finish."))
         try db.upsertVocabulary(VocabEntry(wrong: "flow bar", correct: "FlowBar", starred: true))
+        try db.upsertVocabulary(VocabEntry(wrong: "", correct: "Wrenfield"))
         try db.upsertSnippet(SnippetEntry(trigger: "/agenda", expansion: "Here is the agenda for our workshop."))
-        let archive = MeetingArchive(directory: root, profileID: UUID())
-        try await archive.save(MeetingRecord(title: "Workshop planning", segments: [
-            MeetingSegment(start: 0, end: 12, speaker: "Speaker 1", text: "Let us review the workshop agenda.")
-        ]))
-        model.stats = db.computeStats()
-        model.history = db.listHistory(limit: 250)
-        model.notes = db.listNotes()
-        model.vocabulary = db.listVocabulary()
-        model.snippets = db.listSnippets()
-        model.tones = db.listTones()
-        model.appMappings = db.listAppToneMappings()
-        model.transforms = db.listTransforms()
-        // MeetingsView refreshes the production recovery directory on appearance.
-        // Use the mounted meeting library directly with the private preview archive.
+        let meeting = MeetingRecord(title: "Workshop planning", segments: [
+            MeetingSegment(start: 0, end: 55, speaker: "Speaker 1", text: "Let us review the workshop agenda."),
+            MeetingSegment(start: 60, end: 115, speaker: "Speaker 2", text: "We decided to move the workshop to the larger room."),
+            MeetingSegment(start: 120, end: 175, speaker: "Speaker 1", text: "Action item: Robin will send the room plan by Friday.")
+        ])
+        try await archive.save(meeting)
+        model.willShow()
+        await records.reloadMeetings()
+
+        let scenes: [(String, @MainActor () -> Void)] = [
+            // First, and not loaded beforehand, so the picture shows whether the page loads its own numbers.
+            ("Insights", { model.selectedSection = .insights }),
+            ("Home", { model.selectedSection = .home }),
+            ("Records", {
+                model.show(.all)
+                if let dictation { records.open(.dictation(dictation.id)) }
+            }),
+            ("Records-Notes", {
+                model.show(.notes)
+                records.open(.note(note.id))
+            }),
+            ("Records-Dictations-waiting", {
+                model.showAttention()
+            }),
+            ("Records-Meetings", {
+                model.show(.meetings)
+                records.open(.meeting(meeting.id))
+            }),
+            ("Records-search", {
+                model.show(.all)
+                records.query = "workshop agenda"
+            }),
+            ("Records-nothing-open", { model.show(.all) }),
+            ("Library-Words", { model.selectedSection = .library; model.libraryPage = .words }),
+            ("Library-Snippets", { model.libraryPage = .snippets }),
+            ("Library-Writing", { model.libraryPage = .writing }),
+            ("Settings-Dictation", { model.showSettings(.dictation) }),
+            ("Settings-Providers", { model.showSettings(.providers) }),
+            ("Settings-Devices", { model.showSettings(.devices) }),
+            ("Settings-Privacy", { model.showSettings(.privacy) })
+        ]
         for size in [NSSize(width: 820, height: 560), NSSize(width: 980, height: 680)] {
-            for section in HubModel.Section.allCases {
-                model.selectedSection = section
-                let view = NSHostingView(rootView: PreviewRoot(model: model, archive: archive, section: section).allowsHitTesting(false))
+            for (name, arrange) in scenes {
+                arrange()
+                let view = NSHostingView(rootView: HubRootView(model: model, onSectionShown: nil).allowsHitTesting(false))
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                     styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                     backing: .buffered, defer: false)
@@ -85,38 +136,20 @@ enum HubPreview {
                 view.frame = NSRect(origin: .zero, size: size)
                 window.orderBack(nil)
                 view.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(450))
+                if name == "Insights", size.width < 900 {
+                    let start = Date()
+                    for _ in 0..<100 where model.insights.current == nil { try await Task.sleep(for: .milliseconds(100)) }
+                    print(model.insights.current == nil
+                        ? "Insights did not load its numbers in 10 seconds."
+                        : "Insights loaded its own numbers after \(Int(Date().timeIntervalSince(start) * 1000)) ms.")
+                }
+                try await Task.sleep(for: .milliseconds(700))
                 view.layoutSubtreeIfNeeded()
                 guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure.bitmap }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 guard let png = rep.representation(using: .png, properties: [:]) else { throw Failure.bitmap }
-                let name = "\(Int(size.width))-\(section.rawValue.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "&", with: "and")).png"
-                try png.write(to: output.appendingPathComponent(name), options: .withoutOverwriting)
+                try png.write(to: output.appendingPathComponent("\(Int(size.width))-\(name).png"), options: .withoutOverwriting)
                 window.close()
-            }
-        }
-    }
-
-    private struct PreviewRoot: View {
-        @Bindable var model: HubModel
-        let archive: MeetingArchive
-        let section: HubModel.Section
-
-        var body: some View {
-            if section == .meetings {
-                NavigationSplitView {
-                    List(HubModel.Section.allCases, selection: $model.selectedSection) { item in
-                        Label(item.rawValue, systemImage: item.icon).tag(item)
-                    }
-                    .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 250)
-                } detail: {
-                    MeetingLibraryView(archive: archive, revision: 0, beforeDelete: { _ in }) {}
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(.ultraThinMaterial)
-                }
-                .flowTint()
-            } else {
-                HubRootView(model: model, onSectionShown: nil)
             }
         }
     }

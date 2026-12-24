@@ -29,6 +29,8 @@ struct HomeTab: View {
                     } label: {
                         Label("Quick Note", systemImage: "waveform")
                             .fontWeight(.semibold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                             .frame(maxWidth: .infinity, minHeight: 36)
                     }
                     .flowProminent()

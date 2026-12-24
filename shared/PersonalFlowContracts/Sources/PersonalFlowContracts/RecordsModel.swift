@@ -603,6 +603,9 @@ public final class RecordsModel {
         await reloadMeetings()
     }
 
+    /// Why a meeting that is still being recorded or recovered stays.
+    public static let meetingInUse = CloudError(
+        code: "meeting_in_use", message: "This meeting is still being recorded or recovered. Finish that first.", retryable: true)
     private static let storageProblem = "Your change could not be saved. Check available storage and try again."
     private static let changedElsewhere = "This note changed on another device. Look at it again before you change it."
 }

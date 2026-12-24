@@ -65,7 +65,7 @@ public struct FlowInsightsView: View {
 
 /// What changed: words, time saved and each day.
 public struct InsightsOverview: View {
-    @AppStorage("insights_typing_wpm") private var typingWPM = 55
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable private var model: InsightsModel
 
     public init(model: InsightsModel) { self.model = model }
@@ -86,16 +86,66 @@ public struct InsightsOverview: View {
                 }
                 .flowCard()
             } else if let stats = model.current {
-                HStack(alignment: .top, spacing: 12) {
-                    metric("Words", stats.words.formatted(), model.earlier.flatMap { FlowWords.change(from: $0.words, to: stats.words) })
-                    metric("Time saved", stats.estimatedMinutesSaved(typingWPM: typingWPM).map(minutes) ?? "None yet", timeChange(stats))
-                }
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                layout { InsightsNumbers(model: model) }
                 chart(stats)
             } else {
                 ProgressView("Loading insights").frame(maxWidth: .infinity, minHeight: 120)
             }
         }
         .task(id: model.days) { await model.load() }
+    }
+
+    private func chart(_ stats: FlowInsights) -> some View {
+        let peak = max(1, stats.days.map(\.dictations).max() ?? 1)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Dictations each day").font(.footnote).foregroundStyle(.secondary)
+            HStack(alignment: .bottom, spacing: stats.days.count > 7 ? 2 : 4) {
+                ForEach(stats.days) { day in
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(.tint.opacity(day.dictations == 0 ? 0.2 : 1))
+                        .frame(height: max(2, 72 * CGFloat(day.dictations) / CGFloat(peak)))
+                        .frame(maxWidth: .infinity, minHeight: 72, alignment: .bottom)
+                        .accessibilityLabel(day.date.formatted(date: .abbreviated, time: .omitted))
+                        .accessibilityValue("\(day.dictations) dictations")
+                }
+            }
+            let first = Text(stats.days.first?.date ?? Date(), format: .dateTime.month(.abbreviated).day())
+            let last = Text(stats.days.last?.date ?? Date(), format: .dateTime.month(.abbreviated).day())
+            let most = Text("Most in a day: \(stats.days.map(\.dictations).max() ?? 0)")
+            Group {
+                if typeSize.isAccessibilitySize {
+                    Text("\(first) to \(last)")
+                    most
+                } else {
+                    HStack {
+                        first
+                        Spacer()
+                        most
+                        Spacer()
+                        last
+                    }
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+        .flowCard()
+    }
+}
+
+/// Words and time saved for the chosen days, each against the days before. Put them in a row or a column.
+public struct InsightsNumbers: View {
+    @AppStorage("insights_typing_wpm") private var typingWPM = 55
+    private let model: InsightsModel
+
+    public init(model: InsightsModel) { self.model = model }
+
+    public var body: some View {
+        if let stats = model.current {
+            metric("Words", stats.words.formatted(), model.earlier.flatMap { FlowWords.change(from: $0.words, to: stats.words) })
+            metric("Time saved", stats.estimatedMinutesSaved(typingWPM: typingWPM).map(minutes) ?? "None yet", timeChange(stats))
+        }
     }
 
     private func minutes(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(value < 10 ? 1 : 0)))) min" }
@@ -115,32 +165,6 @@ public struct InsightsOverview: View {
         }
         .flowCard()
         .accessibilityElement(children: .combine)
-    }
-
-    private func chart(_ stats: FlowInsights) -> some View {
-        let peak = max(1, stats.days.map(\.dictations).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Dictations each day").font(.footnote).foregroundStyle(.secondary)
-            HStack(alignment: .bottom, spacing: stats.days.count > 7 ? 2 : 4) {
-                ForEach(stats.days) { day in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(.tint.opacity(day.dictations == 0 ? 0.2 : 1))
-                        .frame(height: max(2, 72 * CGFloat(day.dictations) / CGFloat(peak)))
-                        .frame(maxWidth: .infinity, minHeight: 72, alignment: .bottom)
-                        .accessibilityLabel(day.date.formatted(date: .abbreviated, time: .omitted))
-                        .accessibilityValue("\(day.dictations) dictations")
-                }
-            }
-            HStack {
-                Text(stats.days.first?.date ?? Date(), format: .dateTime.month(.abbreviated).day())
-                Spacer()
-                Text("Most in a day: \(stats.days.map(\.dictations).max() ?? 0)")
-                Spacer()
-                Text(stats.days.last?.date ?? Date(), format: .dateTime.month(.abbreviated).day())
-            }
-            .font(.footnote).foregroundStyle(.secondary)
-        }
-        .flowCard()
     }
 }
 

@@ -23,7 +23,7 @@ struct WritingHubView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Writing").font(.largeTitle.bold())
+                Text("Writing").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 GroupBox {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {

@@ -2,37 +2,8 @@ import SwiftUI
 import PersonalFlowContracts
 import PersonalFlowCore
 
-struct MeetingsView: View {
-    let archive: MeetingArchive
-    let config: CloudConfig
-    @ObservedObject var capture: MeetingCaptureService
-    @Binding var proposedTitle: String
-    @State private var showCapture = false
-    @State private var revision = 0
-
-    var body: some View {
-        MeetingLibraryView(archive: archive, config: config, revision: revision, beforeDelete: { id in
-            guard capture.canDeleteMeeting(id: id) else { throw CocoaError(.userCancelled) }
-            try MeetingShareStore(profileID: MeetingArchive.defaultProfileID).revoke(id)
-            capture.refreshRecovery()
-            if capture.recoverableRecords.contains(where: { $0.id == id }) {
-                try capture.discardRecovery(id: id)
-            }
-        }) {
-            showCapture = true
-        }
-        .sheet(isPresented: $showCapture, onDismiss: { revision += 1; proposedTitle = "" }) {
-            MacMeetingCapturePanel(capture: capture, title: proposedTitle)
-                .interactiveDismissDisabled(capture.isRecording)
-        }
-        .onAppear {
-            capture.refreshRecovery()
-            if !proposedTitle.isEmpty { showCapture = true }
-        }
-    }
-}
-
-private struct MacMeetingCapturePanel: View {
+/// Starts, pauses and saves a meeting recording, and lists the ones that still need recovering.
+struct MacMeetingCapturePanel: View {
     @ObservedObject var capture: MeetingCaptureService
     @Environment(\.dismiss) private var dismiss
     @State var title: String

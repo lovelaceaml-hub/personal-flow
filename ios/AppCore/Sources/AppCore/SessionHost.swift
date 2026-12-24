@@ -75,7 +75,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         super.init()
         records.actions = self
         records.beforeMeetingDelete = { id in
-            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw CocoaError(.userCancelled) }
+            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
         }
         records.onChange = { [weak self] in
             self?.reloadVocabulary()

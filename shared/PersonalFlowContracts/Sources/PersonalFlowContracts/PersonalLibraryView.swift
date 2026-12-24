@@ -53,7 +53,12 @@ public struct PersonalLibraryView: View {
                 }
                 ForEach(filtered) { entry in
                     HStack(spacing: 0) {
+                        // The menu belongs to the button. Around it, a long press only opens the snippet.
                         Button { edit(entry) } label: { label(entry) }.buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Edit") { edit(entry) }
+                                Button("Delete", role: .destructive) { delete(entry) }
+                            }
                         Button { star(entry) } label: {
                             Image(systemName: entry.starred ? "star.fill" : "star")
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -62,11 +67,7 @@ public struct PersonalLibraryView: View {
                         .accessibilityLabel(entry.starred ? "Remove favorite" : "Add favorite")
                     }
                     .selectedRow(selected == entry.id)
-                    .swipeActions { Button("Delete", role: .destructive) { delete(entry) } }
-                    .contextMenu {
-                        Button("Edit") { edit(entry) }
-                        Button("Delete", role: .destructive) { delete(entry) }
-                    }
+                    .swipeActions { Button("Delete", role: .destructive) { delete(entry) }.tint(FlowTheme.deleteSwipe) }
                 }
             } footer: {
                 #if os(macOS)

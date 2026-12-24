@@ -66,18 +66,22 @@ struct RecordsTab: View {
             }
             ForEach(records.rows) { record in
                 RecordRow(record, showsCopy: arrangement == .single, isRetrying: isRetrying(record),
-                          open: { records.open(record.id) }, copy: host.copyText, retry: retry)
-                    .listRowInsets(insets)
-                    .selectedRow(records.selection == record.id && arrangement != .single)
-                    .swipeActions(edge: .leading) {
-                        if let text = record.copyText {
-                            Button("Copy", systemImage: "doc.on.doc") { host.copyText(text) }.tint(FlowTheme.swipe)
-                        }
+                          open: { records.open(record.id) }, copy: host.copyText, retry: retry) {
+                    RecordMenu(model: records, record: record, delete: delete)
+                }
+                .listRowInsets(insets)
+                .selectedRow(records.selection == record.id && arrangement != .single)
+                .swipeActions(edge: .leading) {
+                    if let text = record.copyText {
+                        Button("Copy", systemImage: "doc.on.doc") { host.copyText(text) }.tint(FlowTheme.swipe)
                     }
-                    .swipeActions(edge: .trailing) {
-                        Button("Delete", systemImage: "trash", role: .destructive) { delete(record) }
-                    }
-                    .contextMenu { menu(record) }
+                }
+                .swipeActions(edge: .trailing) {
+                    // A meeting asks first, so its row must not slide away as if it were gone.
+                    let asks = if case .meeting = record { true } else { false }
+                    Button("Delete", systemImage: "trash", role: asks ? nil : .destructive) { delete(record) }
+                        .tint(FlowTheme.deleteSwipe)
+                }
             }
             if records.hasMore, records.query.isEmpty, !records.showsAttention, records.filter == .all || records.filter == .dictations {
                 ProgressView()
@@ -143,43 +147,6 @@ struct RecordsTab: View {
     }
 
     // MARK: Actions
-
-    @ViewBuilder private func menu(_ record: FlowRecord) -> some View {
-        if let text = record.copyText {
-            Button("Copy", systemImage: "doc.on.doc") { host.copyText(text) }
-        }
-        switch record {
-        case .note(let note):
-            Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") { records.togglePin(note) }
-        case .dictation(let item):
-            if item.canRetry { Button("Retry", systemImage: "arrow.clockwise") { retry(item) } }
-            if item.audioRelPath != nil {
-                let playing = host.playingHistoryID == item.id
-                Button(playing ? "Stop" : "Play", systemImage: playing ? "stop" : "play") { records.play(item) }
-            }
-            if item.hasOriginal {
-                Button("Original", systemImage: "text.quote") {
-                    records.showingOriginal.insert(record.id)
-                    records.open(record.id)
-                }
-            }
-            if !item.bestText.isEmpty {
-                Menu("Rewrite", systemImage: "wand.and.sparkles") {
-                    ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
-                        Button(preset.displayName) {
-                            records.open(record.id)
-                            Task { await records.rewrite(item, with: preset.spec) }
-                        }
-                    }
-                }
-                Button("Teach word", systemImage: "character.book.closed") { records.startTeaching(item) }
-                Button("Save as note", systemImage: "note.text.badge.plus") { records.saveAsNote(item) }
-            }
-        case .meeting:
-            EmptyView()
-        }
-        Button("Delete", systemImage: "trash", role: .destructive) { delete(record) }
-    }
 
     private func isRetrying(_ record: FlowRecord) -> Bool {
         if case .dictation(let item) = record { records.retryingIDs.contains(item.id) } else { false }

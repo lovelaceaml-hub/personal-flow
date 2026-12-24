@@ -48,12 +48,6 @@ public struct MeetingRecord: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-public struct MeetingHit: Sendable, Equatable {
-    public var meetingID: UUID
-    public var title: String
-    public var segment: MeetingSegment
-}
-
 /// A separate local store. The caller supplies the private application support directory.
 /// Nothing in this store participates in dictation history, dictionary sync or cloud backup.
 public actor MeetingArchive {
@@ -146,17 +140,5 @@ public actor MeetingArchive {
         try checkDirectory()
         let url = path(id)
         if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
-    }
-
-    public func search(_ query: String) throws -> [MeetingHit] {
-        let terms = MeetingIntelligence.terms(query)
-        guard !terms.isEmpty else { return [] }
-        return try records().flatMap { record in
-            record.segments.compactMap { segment in
-                let words = MeetingIntelligence.terms(segment.text + " " + (segment.speaker ?? ""))
-                guard !terms.isDisjoint(with: words) else { return nil }
-                return MeetingHit(meetingID: record.id, title: record.title, segment: segment)
-            }
-        }
     }
 }

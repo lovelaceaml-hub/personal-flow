@@ -13,9 +13,17 @@ public enum FlowTheme {
     /// Something to fix. Always beside words, never colour alone.
     public static let attention = FlowColor(light: Color(red: 156 / 255, green: 78 / 255, blue: 0),
                                             dark: Color(red: 255 / 255, green: 179 / 255, blue: 64 / 255))
+    /// The smallest side of something to tap or click. A finger needs more room than a pointer.
+    #if os(iOS)
+    public static let target: CGFloat = 44
+    #else
+    public static let target: CGFloat = 30
+    #endif
     /// Something that did not work.
     public static let failure = FlowColor(light: Color(red: 190 / 255, green: 28 / 255, blue: 28 / 255),
                                           dark: Color(red: 255 / 255, green: 125 / 255, blue: 117 / 255))
+    /// Behind the white icon of a swipe that deletes. The teal tint would otherwise colour it like Copy.
+    public static let deleteSwipe = failure.light
 }
 
 /// One colour with a light and a dark value, readable as small text on either background.

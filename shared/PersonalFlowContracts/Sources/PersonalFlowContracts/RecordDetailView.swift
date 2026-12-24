@@ -48,12 +48,17 @@ struct RecordPage<Content: View>: View {
 }
 
 private struct RecordHeader: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let source: String
     let date: Date
     let copy: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        // Beside a large button there is no room left for large words.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
             Text("\(source) · \(FlowWords.moment(date))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -117,6 +122,7 @@ private struct PlayButton: View {
 // MARK: - Dictation
 
 private struct DictationDetail: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: RecordsModel
     let item: HistoryItem
 
@@ -128,7 +134,10 @@ private struct DictationDetail: View {
         RecordPage {
             RecordHeader(source: source, date: item.createdAt, copy: visibleText.isEmpty ? nil : { model.actions?.copyText(visibleText) })
             if let problem = item.problem {
-                HStack(alignment: .firstTextBaseline) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                layout {
                     Text(problem)
                         .font(.subheadline)
                         .foregroundStyle(item.needsAttention ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))

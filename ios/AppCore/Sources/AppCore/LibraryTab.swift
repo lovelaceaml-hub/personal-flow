@@ -108,7 +108,7 @@ struct LibraryTab: View {
                     }
                     .buttonStyle(.plain)
                     .selectedRow(arrangement != .single && page == .word(entry))
-                    .swipeActions { Button("Remove", role: .destructive) { remove(entry) } }
+                    .swipeActions { Button("Remove", role: .destructive) { remove(entry) }.tint(FlowTheme.deleteSwipe) }
                 }
             }
         }

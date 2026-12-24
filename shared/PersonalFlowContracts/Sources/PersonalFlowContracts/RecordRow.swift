@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One record in a list, the same on both devices: where it came from, its words, and when.
 /// Only an item with a problem carries a status.
-public struct RecordRow: View {
+public struct RecordRow<Menu: View>: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     private let record: FlowRecord
     private let showsCopy: Bool
@@ -10,19 +10,24 @@ public struct RecordRow: View {
     private let open: () -> Void
     private let copy: (String) -> Void
     private let retry: (HistoryItem) -> Void
+    private let menu: Menu
 
-    /// Leave Copy out where the open item, which has its own, is beside the list.
+    /// Leave Copy out where the open item, which has its own, is beside the list. `menu` is what a long
+    /// press or a right click offers. It belongs to the row's button: on a list row around the button,
+    /// a long press opens the record and the menu never comes.
     public init(_ record: FlowRecord, showsCopy: Bool = true, isRetrying: Bool = false, open: @escaping () -> Void,
-                copy: @escaping (String) -> Void, retry: @escaping (HistoryItem) -> Void) {
+                copy: @escaping (String) -> Void, retry: @escaping (HistoryItem) -> Void, @ViewBuilder menu: () -> Menu) {
         self.record = record
         self.showsCopy = showsCopy
         self.isRetrying = isRetrying
         self.open = open
         self.copy = copy
         self.retry = retry
+        self.menu = menu()
     }
 
     private var isLarge: Bool { typeSize.isAccessibilitySize }
+    private var target: CGFloat { FlowTheme.target }
 
     public var body: some View {
         HStack(spacing: 0) {
@@ -35,10 +40,11 @@ public struct RecordRow: View {
                     if !isLarge { time }
                 }
                 .padding(.vertical, 8)
-                .frame(minHeight: 44)
+                .frame(minHeight: target)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .contextMenu { menu }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
             .accessibilityAddTraits(.isButton)
@@ -85,10 +91,10 @@ public struct RecordRow: View {
             .disabled(isRetrying)
             .fixedSize()
             .padding(.leading, 12)
-            .frame(minHeight: 44)
+            .frame(minHeight: target)
         } else if showsCopy {
             // The same width in every row, so the times line up.
-            if let text = record.copyText { CopyButton { copy(text) } } else { Color.clear.frame(width: 44, height: 44) }
+            if let text = record.copyText { CopyButton { copy(text) } } else { Color.clear.frame(width: target, height: target) }
         }
     }
 
@@ -104,6 +110,14 @@ public struct RecordRow: View {
     }
 }
 
+extension RecordRow where Menu == EmptyView {
+    /// A row without a menu.
+    public init(_ record: FlowRecord, showsCopy: Bool = true, isRetrying: Bool = false, open: @escaping () -> Void,
+                copy: @escaping (String) -> Void, retry: @escaping (HistoryItem) -> Void) {
+        self.init(record, showsCopy: showsCopy, isRetrying: isRetrying, open: open, copy: copy, retry: retry) { EmptyView() }
+    }
+}
+
 extension View {
     /// Marks the row whose page is open beside the list.
     public func selectedRow(_ selected: Bool) -> some View {
@@ -115,6 +129,57 @@ private struct SelectedRow: View {
     @Environment(\.flowCard) private var fill
 
     var body: some View { Rectangle().fill(fill).overlay(Rectangle().fill(.tint.opacity(0.14))) }
+}
+
+/// What a long press or a right click offers for a record. The same actions are on its open page.
+public struct RecordMenu: View {
+    private let model: RecordsModel
+    private let record: FlowRecord
+    private let delete: (FlowRecord) -> Void
+
+    /// `delete` decides how: a meeting is asked about first, the rest can be undone.
+    public init(model: RecordsModel, record: FlowRecord, delete: @escaping (FlowRecord) -> Void) {
+        self.model = model
+        self.record = record
+        self.delete = delete
+    }
+
+    public var body: some View {
+        if let text = record.copyText {
+            Button("Copy", systemImage: "doc.on.doc") { model.actions?.copyText(text) }
+        }
+        switch record {
+        case .note(let note):
+            Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") { model.togglePin(note) }
+        case .dictation(let item):
+            if item.canRetry { Button("Retry", systemImage: "arrow.clockwise") { Task { await model.retry(item) } } }
+            if item.audioRelPath != nil {
+                let playing = model.actions?.playingHistoryID == item.id
+                Button(playing ? "Stop" : "Play", systemImage: playing ? "stop" : "play") { model.play(item) }
+            }
+            if item.hasOriginal {
+                Button("Original", systemImage: "text.quote") {
+                    model.showingOriginal.insert(record.id)
+                    model.open(record.id)
+                }
+            }
+            if !item.bestText.isEmpty {
+                Menu("Rewrite", systemImage: "wand.and.sparkles") {
+                    ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
+                        Button(preset.displayName) {
+                            model.open(record.id)
+                            Task { await model.rewrite(item, with: preset.spec) }
+                        }
+                    }
+                }
+                Button("Teach word", systemImage: "character.book.closed") { model.startTeaching(item) }
+                Button("Save as note", systemImage: "note.text.badge.plus") { model.saveAsNote(item) }
+            }
+        case .meeting:
+            EmptyView()
+        }
+        Button("Delete", systemImage: "trash", role: .destructive) { delete(record) }
+    }
 }
 
 /// A Copy icon that turns into a check for a moment, so a copy never needs a message.
@@ -140,7 +205,7 @@ public struct CopyButton: View {
                 .flowProminent()
             } else {
                 Button { act() } label: {
-                    Image(systemName: symbol).frame(width: 44, height: 44).contentShape(Rectangle())
+                    Image(systemName: symbol).frame(width: FlowTheme.target, height: FlowTheme.target).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(showsCheck ? "Copied" : "Copy")
