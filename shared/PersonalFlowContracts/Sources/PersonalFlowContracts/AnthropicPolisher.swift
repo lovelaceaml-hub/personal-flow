@@ -170,6 +170,16 @@ final class AnthropicPolisher: @unchecked Sendable {
         )
     }
 
+    // MARK: - Questions
+
+    /// Answers a question with the models that rewrite selected text, and with instructions of its own: those for
+    /// rewriting say never to answer anything.
+    func answer(system: String, messages: [(role: String, content: String)], config: CloudConfig, within seconds: TimeInterval) async throws -> PolishOutput {
+        try await runWithFailover(system: system, messages: messages, maxTokens: 2048, anthropicKey: config.anthropicKey,
+                                  anthropicModel: config.anthropicCommandModel, openAIKey: config.openAIKey,
+                                  openAIModel: config.openAIFallbackCommandModel, within: seconds)
+    }
+
     // MARK: - Provider Execution & Failover
 
     private static let longestSilence: TimeInterval = 35

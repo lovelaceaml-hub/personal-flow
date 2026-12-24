@@ -44,6 +44,16 @@ public enum PendingDelete: Equatable, Sendable {
     var recordID: FlowRecord.ID? { if case .record(let record) = self { record.id } else { nil } }
 }
 
+/// What a search found. A meeting opens at the passage with the words.
+public struct RecordMatches: Equatable, Sendable {
+    public var rows: [FlowRecord] = []
+    var passages: [UUID: UUID] = [:]
+    public init() {}
+    init(rows: [FlowRecord], passages: [UUID: UUID]) { (self.rows, self.passages) = (rows, passages) }
+
+    public func passage(of meeting: UUID) -> UUID? { passages[meeting] }
+}
+
 /// A Quick Note while it is being edited.
 public struct NoteDraft: Equatable, Sendable {
     public let original: QuickNote
@@ -115,9 +125,8 @@ public final class RecordsModel {
     public private(set) var openedRecording: HistoryItem?
     /// Records whose original words are on screen instead of the polished ones.
     public var showingOriginal: Set<FlowRecord.ID> = []
-    /// Ask about meetings is on screen in place of an item.
+    /// Ask AI is on screen in place of an item.
     public private(set) var asking = false
-    public var question = MeetingQuestion()
 
     /// What the page beside or over the list shows.
     public enum Page: Equatable, Sendable { case ask, record(FlowRecord) }
@@ -182,15 +191,8 @@ public final class RecordsModel {
         var canSave: Bool { ![heard, correct].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     }
 
-    public struct MeetingQuestion: Equatable, Sendable {
-        public var text = ""
-        public fileprivate(set) var answer: MeetingAnswer?
-        /// The meetings the answer was made from.
-        fileprivate var sources: Set<UUID> = []
-        public fileprivate(set) var isAsking = false
-        public fileprivate(set) var problem: String?
-        public init() {}
-    }
+    /// Ask AI, over the same records.
+    @ObservationIgnored public private(set) lazy var assistant = AskModel(records: self)
 
     // MARK: Collaborators
 
@@ -332,13 +334,26 @@ public final class RecordsModel {
         }
     }
 
+    /// Everything with these words, newest first, without touching the list. Nothing leaves the device.
+    public func find(_ text: String) async -> RecordMatches {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return RecordMatches() }
+        let database = database, records = meetingRecords, notes = notes, meetings = meetings, hidden = pendingDelete?.recordID
+        return await Task.detached {
+            let hits = Self.hits(text, in: records)
+            let rows = RecordList.results(filter: .all, query: text, notes: notes, dictations: database.searchHistory(text),
+                                          meetings: meetings.filter { hits[$0.id] != nil })
+            return RecordMatches(rows: rows.filter { $0.id != hidden }, passages: hits)
+        }.value
+    }
+
     /// Meetings with every word of the query, and the first passage that has one of them.
     nonisolated static func hits(_ query: String, in records: [MeetingRecord]) -> [UUID: UUID] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         return records.reduce(into: [:]) { hits, record in
             let texts = record.segments.map { [$0.speaker, $0.text].compactMap(\.self).joined(separator: " ") }
             guard words.allSatisfy({ word in
-                record.title.localizedStandardContains(word) || texts.contains { $0.localizedStandardContains(word) }
+                record.title.localizedStandardContains(word) || record.thoughts?.localizedStandardContains(word) == true || texts.contains { $0.localizedStandardContains(word) }
             }) else { return }
             let first = texts.firstIndex { text in words.contains { text.localizedStandardContains($0) } }
             // A match in the title alone opens at the top.
@@ -383,6 +398,21 @@ public final class RecordsModel {
     public func open(meeting: UUID, at segment: UUID) {
         selection = .meeting(meeting)
         meetingHits = [meeting: segment]
+    }
+
+    /// The record an answer came from, if it is still there.
+    public func record(_ source: AskSource) -> FlowRecord? {
+        switch source.recordID {
+        case nil: nil
+        case .note(let id): notes.first { $0.id == id }.map(FlowRecord.note)
+        case .dictation(let id): (history.first { $0.id == id } ?? database.historyItem(id: id)).flatMap { $0.deletedAt == nil ? .dictation($0) : nil }
+        case .meeting(let id): meetings.first { $0.id == id }.map(FlowRecord.meeting)
+        }
+    }
+
+    func open(_ source: AskSource) {
+        guard let record = record(source) else { return problem = "This record is gone." }
+        if case .meeting(let meeting) = record, let passage = source.passage { open(meeting: meeting.id, at: passage) } else { open(record.id) }
     }
 
     func startPassage(of meeting: UUID) -> UUID? { meetingHits[meeting] }
@@ -965,39 +995,9 @@ public final class RecordsModel {
         let known = Set(meetingRecords.map(\.id))
         summaries = summaries.filter { known.contains($0.key) }
         summaryProblems = summaryProblems.filter { known.contains($0.key) }
-        if !question.sources.isSubset(of: known) { (question.answer, question.sources) = (nil, []) }
     }
 
     // MARK: - Meetings and AI
-
-    /// Answers on this device, from the passages that match.
-    func answerHere() {
-        let text = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        let answer = MeetingIntelligence.answer(text, in: meetingRecords)
-        (question.answer, question.sources, question.problem) = (answer, Set(answer.evidence.map(\.meetingID)), nil)
-    }
-
-    /// Sends the passages that match. The answer is dropped when the question changed, or when a meeting that
-    /// was sent is gone.
-    public func ask(_ provider: @Sendable (String, [MeetingRecord]) async throws -> MeetingAnswer) async {
-        let asked = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sent = meetingRecords
-        guard !asked.isEmpty, !question.isAsking else { return }
-        question.isAsking = true
-        question.problem = nil
-        defer { question.isAsking = false }
-        do {
-            let answer = try await provider(asked, sent)
-            // The provider gets the passages of the local answer and nothing else.
-            let sources = Set(MeetingIntelligence.answer(asked, in: sent).evidence.map(\.meetingID))
-            guard question.text.trimmingCharacters(in: .whitespacesAndNewlines) == asked else { return }
-            guard sources.isSubset(of: Set(meetingRecords.map(\.id))) else {
-                return question.problem = "A meeting this answer came from was deleted, so it is not shown."
-            }
-            (question.answer, question.sources) = (answer, sources)
-        } catch { question.problem = error.localizedDescription }
-    }
 
     func summarize(_ record: MeetingRecord, _ provider: @Sendable (MeetingRecord) async throws -> MeetingSummary) async {
         guard summarizing.insert(record.id).inserted else { return }

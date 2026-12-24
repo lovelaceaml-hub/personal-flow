@@ -17,7 +17,7 @@ public struct RecordDetailView: View {
     public var body: some View {
         Group {
             switch page {
-            case .ask: MeetingQuestionView(model: model, config: config)
+            case .ask: AskView(model: model.assistant, config: config) { model.open($0) }
             case .record(.note(let note)): NoteDetail(model: model, note: note).id(note.id)
             case .record(.dictation(let item)): DictationDetail(model: model, item: item).id(item.id)
             case .record(.meeting(let meeting)): MeetingRecordView(model: model, id: meeting.id, config: config).id(meeting.id)

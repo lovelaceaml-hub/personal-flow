@@ -714,48 +714,6 @@ struct RecordsModelTests {
         MeetingRecord(title: title, segments: [MeetingSegment(start: 0, end: 5, text: words)])
     }
 
-    @Test func anAnswerLeavesWithTheMeetingItQuotes() async throws {
-        try await withModel { model, _, _ in
-            let garden = meeting("Garden", "We plant hydrangeas by the wall."), porch = meeting("Porch", "Paint the boards.")
-            for record in [garden, porch] { try await model.archive.save(record) }
-            await model.reloadMeetings()
-            model.question.text = "hydrangeas"
-            model.answerHere()
-            #expect(model.question.answer?.text.contains("hydrangeas") == true)
-            try await model.deleteMeeting(porch.id)
-            #expect(model.question.answer != nil, "It quotes the other meeting")
-            try await model.deleteMeeting(garden.id)
-            #expect(model.question.answer == nil)
-
-            // One still on its way is dropped too, and a second is not sent meanwhile.
-            let shed = meeting("Shed", "Fix the shed roof.")
-            try await model.archive.save(shed)
-            await model.reloadMeetings()
-            model.question.text = "roof"
-            await model.ask { _, records in
-                #expect(records.map(\.id) == [shed.id])
-                try await model.deleteMeeting(shed.id)
-                return MeetingAnswer(text: "Fix the shed roof.", evidence: [], usedProvider: true)
-            }
-            #expect(model.question.answer == nil && !model.question.isAsking && model.question.problem != nil)
-
-            // A meeting that was not sent can go, before and after the answer comes.
-            let fence = meeting("Fence", "Mend the fence."), gate = meeting("Gate", "Oil the hinges."), wall = meeting("Wall", "Clean the bricks.")
-            for record in [fence, gate, wall] { try await model.archive.save(record) }
-            await model.reloadMeetings()
-            model.question.text = "fence"
-            await model.ask { _, _ in
-                try await model.deleteMeeting(gate.id)
-                return MeetingAnswer(text: "Mend it.", evidence: [], usedProvider: true)
-            }
-            #expect(model.question.answer != nil)
-            try await model.deleteMeeting(wall.id)
-            #expect(model.question.answer != nil)
-            try await model.deleteMeeting(fence.id)
-            #expect(model.question.answer == nil)
-        }
-    }
-
     @Test func aPaidSummaryIsAskedForOnceAndItsEndIsKept() async throws {
         try await withModel { model, _, _ in
             let garden = meeting("Garden", "We plant hydrangeas.")
