@@ -103,6 +103,8 @@ public final class RecordsModel {
     public var selection: FlowRecord.ID? {
         didSet {
             guard selection != oldValue else { return }
+            // Going to another place closes nothing.
+            guard !isEntering else { return refreshOpened() }
             asking = false
             if let oldValue { leave(oldValue) }
             refreshOpened()
@@ -212,6 +214,26 @@ public final class RecordsModel {
     private var searching: Task<Void, Never>?
     private var draftSaves: [String: Task<Void, Never>] = [:]
     private var deletion: Task<Void, Never>?
+
+    /// What waits in a place while the person is in another one.
+    private struct Place {
+        var selection: FlowRecord.ID?
+        var asking = false
+        var query = ""
+        var found: Found?
+        var showsAttention = false
+        var teaching: Teaching?
+        var instruction = ""
+        var outcome: Outcome?
+        #if os(iOS)
+        var typing: Typing?
+        #endif
+
+        var isOpen: Bool { selection != nil || asking }
+    }
+
+    private var places: [RecordFilter: Place] = [:]
+    private var isEntering = false
 
     private struct Found {
         var query: String
@@ -332,17 +354,22 @@ public final class RecordsModel {
                 if case .dictation(let item) = record, waiting.contains(item.id) { return false }
                 return record.id != hidden
             }.prefix(5))
-        let next: [FlowRecord]
+        let next = visibleRows(filter: filter, found: found, showsAttention: showsAttention)
+        if next != rows { rows = next }
+    }
+
+    private func visibleRows(filter: RecordFilter, found: Found?, showsAttention: Bool) -> [FlowRecord] {
+        let all: [FlowRecord]
         if showsAttention {
-            next = attention.map(FlowRecord.dictation)
+            all = attention.map(FlowRecord.dictation)
         } else if let found {
-            next = RecordList.results(filter: filter, query: found.query, notes: notes, dictations: found.history,
-                                      meetings: meetings.filter { found.hits[$0.id] != nil })
+            all = RecordList.results(filter: filter, query: found.query, notes: notes, dictations: found.history,
+                                     meetings: meetings.filter { found.hits[$0.id] != nil })
         } else {
-            next = RecordList.rows(filter: filter, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
+            all = RecordList.rows(filter: filter, notes: notes, dictations: history, meetings: meetings, complete: !hasMore)
         }
-        let visible = hidden == nil ? next : next.filter { $0.id != hidden }
-        if visible != rows { rows = visible }
+        guard let hidden = pendingDelete?.recordID else { return all }
+        return all.filter { $0.id != hidden }
     }
 
     // MARK: - Opening
@@ -380,8 +407,8 @@ public final class RecordsModel {
     }
 
     /// Lists the recordings that wait, or opens the only one.
-    public func showAttention() {
-        show(.all)
+    public func showAttention(in place: RecordFilter = .all) {
+        show(place)
         guard !attention.isEmpty else { return }
         if attention.count == 1 { return open(.dictation(attention[0].id)) }
         showsAttention = true
@@ -427,6 +454,52 @@ public final class RecordsModel {
             saveAsCopy(note)
         }
     }
+
+    // MARK: - Places
+
+    /// Where each kind of record has a place of its own, as on iPhone: goes there and brings back what was
+    /// open, searched and half typed. A record of that kind that is open already stays open.
+    public func enter(_ place: RecordFilter) {
+        guard place != filter else { return }
+        let arrived = selection.flatMap { $0.kind == place ? $0 : nil }
+        var left = Place(selection: arrived == nil ? selection : nil, asking: asking, query: query, found: found, showsAttention: showsAttention)
+        var next = places.removeValue(forKey: place) ?? Place()
+        let here = Place(teaching: teaching, instruction: instruction, outcome: outcome)
+        if arrived == nil {
+            (left.teaching, left.instruction, left.outcome) = (here.teaching, here.instruction, here.outcome)
+        } else {
+            next.selection = arrived
+            next.asking = false
+            (next.teaching, next.instruction, next.outcome) = (here.teaching, here.instruction, here.outcome)
+        }
+        #if os(iOS)
+        if arrived == nil { left.typing = typing } else { next.typing = typing }
+        typing = next.typing
+        #endif
+        places[filter] = left
+
+        isEntering = true
+        defer { isEntering = false }
+        filter = place
+        found = next.found
+        query = next.query
+        showsAttention = next.showsAttention
+        selection = next.selection
+        asking = next.asking
+        (teaching, instruction, outcome) = (next.teaching, next.instruction, next.outcome)
+        refreshRows()
+    }
+
+    /// The list of a place, also while the person is in another one, so it keeps its scroll position.
+    public func rows(in place: RecordFilter) -> [FlowRecord] {
+        guard place != filter else { return rows }
+        let waiting = places[place]
+        return visibleRows(filter: place, found: waiting?.found, showsAttention: waiting?.showsAttention == true)
+    }
+
+    public func query(in place: RecordFilter) -> String { place == filter ? query : places[place]?.query ?? "" }
+    public func isOpen(in place: RecordFilter) -> Bool { place == filter ? page != nil : places[place]?.isOpen == true }
+    public func page(in place: RecordFilter) -> Page? { place == filter ? page : nil }
 
     // MARK: - Notes
 

@@ -36,8 +36,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var syncError: String?
     private(set) var profileExpiresAt: Date?
     public private(set) var playingHistoryID: String?
-    /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
-    var selectedTab: AppTab = .home
+    private(set) var selectedTab: AppTab = .today
+    /// A page of the side menu, over the place it was opened from. `personalflow://settings` (the keyboard's gear key) sets it.
+    private(set) var sidePage: SidePage?
+    var showsSideMenu = false
     /// The open page in Settings.
     var settingsPage: SettingsPage?
 
@@ -77,6 +79,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         self.microphone = DictationRecorder.microphoneStatus()
         super.init()
         records.actions = self
+        records.enter(.dictations)
         records.beforeMeetingDelete = { id in
             guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
         }
@@ -89,9 +92,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             do {
                 if try OwnerQuickText.consumeIfRequested(in: db, directory: cache) {
-                    messages.showNotice("Quick Text is ready in Library.")
+                    messages.showNotice("Quick Text is ready in My Voice.")
                 }
-            } catch { messages.showProblem("Check the Quick Text shortcut for conflicts in Library.") }
+            } catch { messages.showProblem("Check the Quick Text shortcut for conflicts in My Voice.") }
         }
         coordinator.sweepIfDue()
         reloadAll()
@@ -143,15 +146,37 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     // MARK: - Places
 
-    func open(_ record: FlowRecord) {
-        records.show(.all)
-        records.open(record.id)
-        selectedTab = .records
+    func go(to place: AppPlace) {
+        showsSideMenu = false
+        switch place {
+        case .tab(let tab, let fromTop):
+            sidePage = nil
+            selectedTab = tab
+            guard let kind = tab.records else { return }
+            records.enter(kind)
+            if fromTop { records.show(kind) }
+        case .side(let page):
+            settingsPage = nil
+            sidePage = page
+        }
+    }
+
+    func openSettings(_ page: SettingsPage) {
+        go(to: .side(.settings))
+        settingsPage = page
+    }
+
+    func closeSidePage() { sidePage = nil }
+
+    /// Goes where an opened record lives.
+    func follow(_ opened: FlowRecord.ID?) {
+        guard let opened, selectedTab != AppTab(opened) else { return }
+        go(to: .tab(AppTab(opened)))
     }
 
     func showAttention() {
-        records.showAttention()
-        selectedTab = .records
+        go(to: .tab(.today))
+        records.showAttention(in: .dictations)
     }
 
     public func copyText(_ text: String) { UIPasteboard.general.string = text }
@@ -208,10 +233,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     public func handleIncomingURL(_ url: URL) {
         guard url.scheme == KeyboardAppRoute.scheme else { return }
         if let place = AppPlace(name: url.host ?? "") {
-            if let filter = place.filter { records.show(filter) }
-            if place.tab == .settings { settingsPage = nil }
-            selectedTab = place.tab
-            return
+            return go(to: place)
         }
         switch url.host {
         case "stop-flow":
@@ -294,7 +316,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             messages.showNotice(RecordingMessages.cancelled, recordingID: requestID)
             reloadHistory()
         case .unsaved:
-            messages.showProblem("Cancelled. The recording is saved but could not be added to Records yet.")
+            messages.showProblem("Cancelled. The recording is saved but could not be added to Today yet.")
         }
         noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
@@ -376,7 +398,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             reloadHistory()
         } catch {
             // The file stays on disk, and the recovery sweep adds it to History later.
-            messages.showProblem("The recording is on this iPhone but could not be added to Records. Check available storage.")
+            messages.showProblem("The recording is on this iPhone but could not be added to Today. Check available storage.")
         }
         return true
     }
@@ -706,15 +728,4 @@ struct NoteActivity: Equatable, Sendable {
         if microphoneCheck { return "No note was recorded. Finish the microphone check first." }
         return nil
     }
-}
-
-/// The app's tabs, so a URL can pick one.
-enum AppTab: Hashable, Sendable {
-    case home, records, library, insights, settings
-
-    #if os(iOS)
-    static func keyboardDestination(for url: URL) -> AppTab? {
-        KeyboardAppRoute(url: url).flatMap { AppPlace(name: $0.rawValue)?.tab }
-    }
-    #endif
 }

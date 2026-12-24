@@ -393,6 +393,96 @@ struct RecordsModelTests {
         }
     }
 
+    // MARK: Places
+
+    @Test func eachPlaceKeepsWhatWasOpenSearchedAndHalfTyped() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d", "The porch needs paint")
+            try add(database, "x", "Something else")
+            try database.upsertNote(QuickNote(id: "n", title: "Lamps", body: "Two warm ones"))
+            model.reload()
+            model.enter(.dictations)
+            model.query = "porch"
+            try await until { !model.isSearching && model.rows.count == 1 }
+            model.startTeaching(model.history.first { $0.id == "d" }!)
+            model.teaching?.heard = "portch"
+
+            model.enter(.notes)
+            #expect(model.query.isEmpty && model.page == nil && model.teaching == nil && model.rows.map(\.id) == [.note("n")])
+            // The place that was left still lists and says the same.
+            #expect(model.rows(in: .dictations).map(\.id) == [.dictation("d")] && model.query(in: .dictations) == "porch")
+            #expect(model.isOpen(in: .dictations) && !model.isOpen(in: .notes))
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Three warm ones"
+            model.editNote(draft)
+
+            model.enter(.dictations)
+            #expect(model.query == "porch" && model.selection == .dictation("d") && model.teaching?.heard == "portch")
+            try await until { !model.isSearching }
+            #expect(model.rows.map(\.id) == [.dictation("d")])
+            model.enter(.notes)
+            #expect(model.selection == .note("n") && model.draft(of: model.notes[0]).edited.body == "Three warm ones")
+        }
+    }
+
+    @Test func aBlankNoteWaitsWhileThePersonLooksElsewhere() async throws {
+        try await withModel { model, _, _ in
+            model.enter(.notes)
+            model.newNote()
+            let id = model.selection
+            model.enter(.dictations)
+            model.enter(.notes)
+            #expect(id != nil && model.selection == id && model.opened != nil)
+        }
+    }
+
+    @Test func aDictationSavedAsANoteOpensWithTheNotes() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d")
+            model.reload()
+            model.enter(.dictations)
+            model.open(.dictation("d"))
+            model.saveAsNote(model.history[0])
+            let note = try #require(model.selection)
+            #expect(note.kind == .notes)
+            model.enter(note.kind)
+            #expect(model.selection == note && model.outcome?.recordID == note && model.filter == .notes)
+            model.enter(.dictations)
+            #expect(model.selection == nil && model.outcome == nil)
+        }
+    }
+
+    @Test func meetingsKeepTheirQuestionAndADeleteLeavesEveryPlace() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d")
+            model.reload()
+            model.enter(.meetings)
+            model.ask()
+            model.enter(.dictations)
+            #expect(!model.asking && model.page == nil && model.isOpen(in: .meetings))
+            model.delete(.dictation(model.history[0]))
+            model.enter(.meetings)
+            #expect(model.page == .ask && model.rows(in: .dictations).isEmpty)
+            model.undoDelete()
+            #expect(model.rows(in: .dictations).count == 1)
+        }
+    }
+
+    @Test func recordingsThatWaitAreListedInTheirPlace() async throws {
+        try await withModel { model, database, _ in
+            for id in ["a", "b"] { try add(database, id, "", audio: "\(id).wav", state: .failedRetryable) }
+            try add(database, "d")
+            model.reload()
+            model.enter(.dictations)
+            model.showAttention(in: .dictations)
+            #expect(model.filter == .dictations && model.rows.count == 2)
+            model.enter(.notes)
+            model.enter(.dictations)
+            #expect(model.showsAttention && model.rows.count == 2)
+        }
+    }
+
     // MARK: Deletes and transcriptions that cross
 
     private func pipelineNote(_ database: FlowDatabase, _ id: String, _ words: String) throws {

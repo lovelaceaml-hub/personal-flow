@@ -59,7 +59,9 @@ struct LibraryTab: View {
                     }
                 }
             }
-            .navigationTitle("Library")
+            .navigationTitle("My Voice")
+            .navigationBarTitleDisplayMode(.inline)
+            .sideMenuButton(host)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(part.addTitle, systemImage: "plus") {

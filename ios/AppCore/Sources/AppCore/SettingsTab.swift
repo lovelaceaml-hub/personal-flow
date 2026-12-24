@@ -59,6 +59,8 @@ struct SettingsTab: View {
             }
             .paneList()
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .sidePageBack(host)
         } main: { arrangement in
             Lingering(value: host.settingsPage ?? (arrangement == .single ? nil : .keyboard), isOn: arrangement == .single) { page in
                 if let page {

@@ -9,6 +9,14 @@ public enum FlowRecord: Identifiable, Equatable, Sendable {
     /// Says which store an item is in. A voice note and the dictation it came from share their raw ID.
     public enum ID: Hashable, Sendable {
         case note(String), dictation(String), meeting(UUID)
+
+        public var kind: RecordFilter {
+            switch self {
+            case .note: .notes
+            case .dictation: .dictations
+            case .meeting: .meetings
+            }
+        }
     }
 
     public var id: ID {

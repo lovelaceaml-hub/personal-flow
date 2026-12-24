@@ -34,7 +34,7 @@ struct RecordingMessages: Equatable {
         var recordingID: String?
     }
 
-    static let cancelled = "Cancelled. Kept in Records."
+    static let cancelled = "Cancelled. Kept in Today."
 
     private(set) var problem: Message?
     private(set) var notice: Message?
@@ -209,6 +209,7 @@ private struct RecordingBar: View {
             EmptyView()
         case .recording:
             closeButton("Cancel recording") { host.cancelQuickNote() }
+            NoteStyleMenu(host: host)
             Button { host.finishQuickNote() } label: {
                 Text("Done").fontWeight(.semibold).frame(minWidth: 44, minHeight: 30)
             }
