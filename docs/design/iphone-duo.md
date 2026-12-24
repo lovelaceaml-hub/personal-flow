@@ -2,8 +2,6 @@
 
 How Personal Flow behaves on the Duo, and what Apple documents about it. What to try on the phone is in [the release checks](../CHECKLISTS.md#iphone-duo). A new phone is set up as in [Recovery](../RECOVERY.md#a-new-or-erased-iphone).
 
-Keep the old phone until its older history and recordings are confirmed on the Duo. The [one-time transfer tool](../../scripts/duo/README.md) stays until then.
-
 ## The screens
 
 | Pose | What matters |
