@@ -90,7 +90,7 @@ By hand:
 ### After a change to emoji or the look
 
 - Search `heart` and insert one: the search words stay out of the text. Try a skin tone, a flag, a family, recents, **Clear** and **ABC**.
-- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the emoji style from the gear and go back to **Automatic**.
+- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the writing style from the gear and go back to **Automatic**: the waveform still starts a dictation.
 - Look at the rows in portrait and landscape, light and dark, with and without Full Access. Return shows an arrow in a note and the action in a search field.
 
 ## iPhone Duo
