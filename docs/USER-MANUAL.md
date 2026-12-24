@@ -44,6 +44,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 Choose other keys under **Settings → Dictation → Keys**.
 
 - **After `Esc`:** a recording of 3 seconds or more, or one that was already being transcribed, stays in Records with **Retry** for 14 days. Shorter ones are deleted.
+- **Backtrack from Mac 2.15:** one double-tap is enough, within four seconds after your words were pasted, by dictating or by pasting the last dictation. In another app or field, the double-tap pastes the last dictation there instead.
 - **On the desktop, with no text field:** the text is saved as a note in **Records** and copied to the clipboard.
 - **In another app, if nothing appears:** click into a text field and double-tap **Right Option**, or copy the text from **Records**.
 - **You switched to another app:** if more than 5 seconds have passed since you stopped speaking, the text goes to the clipboard and not into that app. The same happens in a password field.

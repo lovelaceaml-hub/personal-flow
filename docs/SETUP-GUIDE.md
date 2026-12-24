@@ -8,7 +8,7 @@
 4. Add the keys (passwords) of your speech and writing services under **Settings → Providers**. The iPhone setup code needs an OpenAI key.
 5. For sync, open **Settings → Devices**, paste a GitHub token with the gist permission, and choose **Create Private Gist**. That is an unlisted, encrypted file in your own GitHub account. It uploads the first copy and switches sync on.
 
-All service keys are kept in the macOS Keychain (`com.anthony.personalflow.cloud`). If Wispr Flow should use the shortcut keys for a while, choose **Pause Hotkeys** in the menu bar. Home then offers **Resume**.
+All service keys are kept in the macOS Keychain (`com.anthony.personalflow.cloud`). If another dictation app should use the shortcut keys for a while, choose **Pause Hotkeys** in the menu bar. Home then offers **Resume**.
 
 ### If dictation copies instead of pasting
 
