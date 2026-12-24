@@ -1235,7 +1235,7 @@ struct CleanupStyleTests {
 
     // MARK: Until a style is released
 
-    @Test("Nothing that rewrites is offered, listed, synced or reached by an old choice until it is released", .stylesAsShipped)
+    @Test("Nothing that rewrites is offered, listed, synced or reached by an old choice until it is released", .noStylesReleased)
     func heldBack() async throws {
         #expect(ToneProfile.released.isEmpty)
         try await withRoot { root in
@@ -1264,7 +1264,7 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("With nothing released, every request is the one the last version sent", .stylesAsShipped, arguments: [
+    @Test("With nothing released, every request is the one the last version sent", .noStylesReleased, arguments: [
         ("auto", "Smart Auto", "Match the natural tone of the speaker and surrounding context."),
         ("personal", "Personal", "Keep a natural, warm, conversational tone with clean punctuation."),
         ("work", "Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
@@ -1306,7 +1306,7 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("With nothing released, apps that came with a tone and saved strengths send what they did, and selected text keeps every rewrite", .stylesAsShipped)
+    @Test("With nothing released, apps that came with a tone and saved strengths send what they did, and selected text keeps every rewrite", .noStylesReleased)
     func restIsUnchanged() async throws {
         for migrated in [false, true] {
             try await automaticIsUnchanged(migrated: migrated)
@@ -1325,7 +1325,7 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("Releasing styles replaces the old tones, keeps what was edited, and tells whoever had chosen one. Taking them back works too", .stylesAsShipped)
+    @Test("Releasing styles replaces the old tones, keeps what was edited, and tells whoever had chosen one. Taking them back works too", .noStylesReleased)
     func releasing() async throws {
         let rewrite = "Tell Omar that the boxes come at 4 on Friday."
         try await withBench(fumbled, replies: [rewrite]) { bench in
@@ -1455,7 +1455,7 @@ struct CleanupStyleTests {
     private static let allApps = "writing.profile.global"
     private static func oneApp(_ bundle: String) -> String { "writing.profile.app." + bundle.lowercased() }
 
-    @Test("An app set to Default with a cleanup strength of its own sends what it did, and can be given another style", .stylesAsShipped,
+    @Test("An app set to Default with a cleanup strength of its own sends what it did, and can be given another style", .noStylesReleased,
           arguments: [CleanupStrength.legacy, .verbatim, .light], CleanupStrength.allCases)
     func defaultAppKeepsItsStrength(everywhere: CleanupStrength, strength: CleanupStrength) async throws {
         // The tone the last version used for each of them.
@@ -1518,7 +1518,7 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("Going back to the last version finds every cleanup strength, also after a change made here", .stylesAsShipped)
+    @Test("Going back to the last version finds every cleanup strength, also after a change made here", .noStylesReleased)
     func strengthsStayForTheLastVersion() async throws {
         try await withRoot { root in
             let mail = Self.oneApp("com.apple.mail"), new = Self.oneApp("com.example.new")
@@ -1569,6 +1569,252 @@ struct CleanupStyleTests {
             // Shown again, it stays shown.
             try db.setStyleHidden("action-bullets", false)
             #expect(style("action-bullets", in: try FlowDatabase(rootDirectory: root))?.isHidden == false)
+        }
+    }
+
+    // MARK: The three styles the Mac offers
+
+    private let rewrite = "Tell Omar that the boxes come at 4 on Friday."
+
+    /// A bench whose files were made by the version before, where nothing rewrites.
+    private func withLightBench(_ said: String, replies: [String], isolation: isolated (any Actor)? = #isolation, _ body: (Bench) async throws -> Void) async throws {
+        let list = ToneProfile.released
+        try await ToneProfile.$released.withValue([]) {
+            try await withBench(said, replies: replies) { bench in try await ToneProfile.$released.withValue(list) { try await body(bench) } }
+        }
+    }
+
+    /// Whether the last request asked Claude for a rewrite.
+    private func askedForRewrite(_ bench: Bench) throws -> Bool { try sentRequest(bench).system.contains("dictated speech to rewrite") }
+
+    @Test("On the Mac, an app from the shipped list that nobody changed still gets Automatic, tuned and light", .stylesOnMac, arguments: [
+        ("com.apple.mail", "Email", "Format as polished email prose with clear paragraph breaks."),
+        ("com.microsoft.Outlook", "Email", "Format as polished email prose with clear paragraph breaks."),
+        ("com.microsoft.teams2", "Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
+    ], [false, true])
+    func macLeavesUnchosenAppsAlone(app: (bundle: String, name: String, instructions: String), migrated: Bool) async throws {
+        try await withBench(fumbled, replies: [tidy]) { bench in
+            let bench = migrated ? try asBeforeStyles(bench) : bench
+            let style = try #require(bench.db.resolveTone(forBundleID: app.bundle, overrideToneID: nil))
+            #expect(style.id == "auto" && style.tuning != nil && style.allowedFreedom == .light)
+            let context = FieldContext(appName: "Example", bundleID: app.bundle, surroundingText: "The boxes are blue.")
+            let result = try await bench.dictate(nil, context: context)
+            #expect(try sentRequest(bench).system == earlierRequest(name: app.name, instructions: app.instructions, level: nil, context: context, said: fumbled).system)
+            #expect(try !askedForRewrite(bench) && result.text == tidy && bench.coordinator.notice(for: result) == nil)
+        }
+    }
+
+    @Test("On the Mac, an app where somebody had chosen one of them rewrites, and says so once", .stylesOnMac, arguments: [("work", "Professional"), ("email", "Email")], [false, true])
+    func macRewritesWhereChosen(style: (id: String, name: String), shipped: Bool) async throws {
+        try await withLightBench(fumbled, replies: [rewrite, rewrite, rewrite]) { bench in
+            let app = shipped ? "com.apple.mail" : "com.example.app"
+            // Chosen while it was a light tone, in the version before this one.
+            try ToneProfile.$released.withValue([]) {
+                try bench.db.setAppStyle(style.id, forBundleID: app, named: "Example")
+                #expect(bench.db.resolveTone(forBundleID: app, overrideToneID: nil)?.allowedFreedom == .light)
+            }
+            let bench = try bench.reopened(), context = FieldContext(appName: "Example", bundleID: app)
+            let first = try await bench.dictate(nil, context: context)
+            #expect(try askedForRewrite(bench) && first.text == rewrite)
+            #expect(bench.coordinator.notice(for: first) == "\(style.name) now rewrites. For light cleanup, choose Automatic.")
+            let second = try await bench.dictate(nil, context: context)
+            #expect(second.text == rewrite && bench.coordinator.notice(for: second) == nil)
+            let again = try bench.reopened(), third = try await again.dictate(nil, context: context)
+            #expect(again.coordinator.notice(for: third) == nil)
+        }
+    }
+
+    @Test("On the Mac, AI prompt is new, so choosing it needs no announcement. The spoken cue uses it when its switch is on", .stylesOnMac)
+    func macWritesPrompts() async throws {
+        try await withBench("Structure prompt: tell Omar that the boxes come at 4 on Friday", replies: [rewrite, rewrite]) { bench in
+            try bench.db.setHearsStructurePrompt(true)
+            let cued = try await bench.dictate(nil)
+            #expect(try askedForRewrite(bench) && cued.item.toneID == "prompt" && cued.text == rewrite)
+            try bench.db.setAppStyle("prompt", forBundleID: "com.example.app", named: "Example")
+            let chosen = try await bench.dictate(nil, context: FieldContext(appName: "Example", bundleID: "com.example.app"))
+            #expect(try askedForRewrite(bench) && bench.coordinator.notice(for: chosen) == nil)
+        }
+    }
+
+    @Test("On the Mac, the three are asked for in the words that were measured", .stylesOnMac, arguments: ["work", "email", "prompt"])
+    func macSendsWhatWasMeasured(id: String) async throws {
+        try await withBench(fumbled, replies: [rewrite, rewrite]) { bench in
+            _ = try await bench.dictate(id)
+            let sent = try sentRequest(bench)
+            // As the style check asks, with every style on.
+            try await ToneProfile.$released.withValue(ToneProfile.rewriting) { _ = try await bench.dictate(id) }
+            let measured = try sentRequest(bench)
+            #expect(sent.system == measured.system && sent.turns == measured.turns)
+        }
+    }
+
+    @Test("On the Mac, the new Professional takes the place of the old rewrite of selected text. One that somebody edited stays and works", .stylesOnMac, arguments: [false, true])
+    func macReplacesOldProfessional(isEdited: Bool) async throws {
+        let text = "Tell Omar the boxes come at 4 on Friday."
+        try await withLightBench(text, replies: [rewrite, "Tell Omar that the boxes come at 5 on Friday."]) { bench in
+            try ToneProfile.$released.withValue([]) {
+                var old = try #require(style("writing-professional", in: bench.db))
+                if isEdited { (old.instructions, old.updatedAt) = ("The way I write to clients.", Date()); try bench.db.upsertTone(old) }
+            }
+            let bench = try bench.reopened(), offered = bench.db.rewriteStyles()
+            #expect(offered.contains { $0.id == "work" && $0.name == "Professional" && $0.allowedFreedom == .reword })
+            #expect(offered.first { $0.id == "writing-professional" }?.instructions == (isEdited ? "The way I write to clients." : nil))
+            // Short is not released, so the rewrite it would replace is still there.
+            #expect(offered.contains { $0.id == "writing-concise" })
+            let used = try #require(offered.first { $0.id == (isEdited ? "writing-professional" : "work") })
+            let good = try await bench.coordinator.rewriteSelection(selection: text, style: used)
+            #expect(good.verdict.ok && good.rewrittenText == rewrite)
+            let wrong = try await bench.coordinator.rewriteSelection(selection: text, style: used)
+            #expect(!wrong.verdict.ok && wrong.rewrittenText == text)
+        }
+    }
+
+    @Test("On the Mac, a tone somebody edited before styles stays light cleanup in their own words", .stylesOnMac, arguments: ["work", "email"])
+    func macKeepsEditedTones(id: String) async throws {
+        try await withBench(fumbled, replies: [tidy]) { bench in
+            let bench = try asBeforeStyles(bench) {
+                try $0.upsertTone(ToneProfile(id: id, name: "Mine", instructions: "The way I write.", isBuiltIn: true))
+                try $0.setDefaultStyle(id, for: .mac)
+            }
+            let result = try await bench.dictate(nil)
+            #expect(try !askedForRewrite(bench) && sentRequest(bench).system.contains("The way I write."))
+            #expect(result.text == tidy && bench.coordinator.notice(for: result) == nil)
+        }
+    }
+
+    @Test("What is changed in the three on the Mac stays there, and so does what is changed in the old tones on the iPhone", .stylesOnMac, arguments: [false, true])
+    func theThreeDoNotCross(isOlder: Bool) async throws {
+        try await withRoot { root in
+            let mac = try FlowDatabase(rootDirectory: root.appendingPathComponent("mac")), sync = EncryptedGistSync()
+            let phone = try ToneProfile.$released.withValue([]) { try FlowDatabase(rootDirectory: root.appendingPathComponent("phone")) }
+            /// What the iPhone sends. Version 3.8 knows no freedom, and sends these rows too.
+            func fromPhone() throws -> SyncSnapshot {
+                try ToneProfile.$released.withValue([]) {
+                    guard isOlder else { return sync.exportLocalSnapshot(from: phone) }
+                    return try ToneProfile.$differing.withValue([]) { try olderSnapshot(sync.exportLocalSnapshot(from: phone)) }
+                }
+            }
+            func text(_ db: FlowDatabase, _ list: Set<String>) -> [[String?]] {
+                ToneProfile.$released.withValue(list) {
+                    ToneProfile.releasedOnMac.sorted().map { id in
+                        let it = style(id, in: db)
+                        return [it?.name, it?.instructions, it?.summary, it?.allowedFreedom.rawValue]
+                    }
+                }
+            }
+            let offered = ToneProfile.releasedOnMac, before = (mac: text(mac, offered), phone: text(phone, []))
+            #expect(before.mac != before.phone)
+
+            // Changed on the Mac, only the description too, and put back again.
+            for id in offered.sorted() {
+                for change in ["summary", "instructions", "restored"] {
+                    var draft = StyleDraft(try #require(style(id, in: mac)))
+                    let original = try #require(ToneProfile.original(id: id))
+                    switch change {
+                    case "summary": draft.edited.summary = "My line."
+                    case "instructions": draft.edited.instructions = "Rewrite it my way."
+                    default: (draft.edited.summary, draft.edited.instructions) = (original.summary, original.instructions)
+                    }
+                    #expect(try mac.saveStyle(draft))
+                    let sent = sync.exportLocalSnapshot(from: mac)
+                    #expect(!sent.tones.contains { offered.contains($0.id) }, "\(id) \(change)")
+                    // Version 3.8 takes every row it gets.
+                    try ToneProfile.$released.withValue([]) {
+                        try ToneProfile.$differing.withValue(isOlder ? [] : offered) { try phone.importSnapshot(isOlder ? olderSnapshot(sent) : sent) }
+                    }
+                    #expect(text(phone, []) == before.phone, "\(id) \(change)")
+                }
+            }
+            #expect(text(mac, offered) == before.mac)
+
+            // The other way round. The vault keeps the iPhone's row for the iPhone.
+            for id in ["work", "email"] {
+                for words in ["The way I write.", try #require(ToneProfile.$released.withValue([]) { ToneProfile.original(id: id) }).instructions] {
+                    try ToneProfile.$released.withValue([]) {
+                        var draft = StyleDraft(try #require(style(id, in: phone)))
+                        draft.edited.instructions = words
+                        #expect(try phone.saveStyle(draft))
+                    }
+                    let sent = try fromPhone()
+                    #expect(sent.tones.contains { $0.id == id } == isOlder)
+                    try mac.importSnapshot(sent)
+                    #expect(text(mac, offered) == before.mac, "\(id)")
+                    let vault = EncryptedGistSync.merge(local: sync.exportLocalSnapshot(from: mac), remote: sent)
+                    #expect(vault.tones.first { $0.id == id }?.instructions == (isOlder ? words : nil))
+                    #expect(vault.tones.first { $0.id == id }.map { $0.freedom != .reword } != false)
+                }
+            }
+            // A style of one's own still goes both ways.
+            try mac.upsertTone(ToneProfile(id: "mine", name: "Mine", instructions: "Plain words."))
+            try ToneProfile.$released.withValue([]) { try phone.importSnapshot(sync.exportLocalSnapshot(from: mac)) }
+            #expect(style("mine", in: phone)?.instructions == "Plain words.")
+        }
+    }
+
+    @Test("The Mac's choices do not make a device without the three rewrite", .stylesOnMac)
+    func macChoicesStayLightElsewhere() async throws {
+        try await withRoot { root in
+            let mac = try FlowDatabase(rootDirectory: root.appendingPathComponent("mac"))
+            try mac.setAppStyle("prompt", forBundleID: "com.example.app", named: "Example")
+            try mac.setAppStyle("work", forBundleID: "com.example.other", named: "Other")
+            let sent = try olderSnapshot(EncryptedGistSync().exportLocalSnapshot(from: mac))
+            try ToneProfile.$released.withValue([]) {
+                let older = try FlowDatabase(rootDirectory: root.appendingPathComponent("older"))
+                try older.importSnapshot(sent)
+                #expect(older.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Work & Direct", "Personal", "Email", "Text message", "Technical"])
+                #expect(older.resolveTone(forBundleID: "com.example.app", overrideToneID: nil)?.id == "auto")
+                #expect(older.resolveTone(forBundleID: "com.example.other", overrideToneID: nil)?.name == "Work & Direct")
+                #expect(older.listTones().filter(\.isForSpeaking).allSatisfy { [.exact, .light].contains($0.allowedFreedom) })
+            }
+        }
+    }
+
+    @Test("On the Mac, a rewrite that replaces selected text at once keeps every \"not\", quote and piece of code", .stylesOnMac, arguments: ["work", "email", "prompt"], [
+        ("Do not ship the blue boxes yet", "Please ship the blue boxes."),
+        ("Maybe Ines can bring the blue boxes", "Ines will bring the blue boxes."),
+        ("Omar wrote \"blue boxes first\" on the list", "Omar wrote on the list that the blue boxes come first."),
+        ("Run `ship_boxes` for the blue boxes", "Please run the command for the blue boxes."),
+    ])
+    func macProtectsVoiceEdit(id: String, text: (said: String, wrong: String)) async throws {
+        try await withBench("unused", replies: [text.wrong, text.wrong, text.said + "."]) { bench in
+            let used = try #require(style(id, in: bench.db))
+            // Voice Edit asks this way.
+            let refused = try await bench.coordinator.processCommand(selectionText: text.said, style: used)
+            #expect(!refused.verdict.ok && refused.rewrittenText == text.said)
+            // Shown before it is used, so the person decides.
+            #expect(try await bench.coordinator.rewriteSelection(selection: text.said, style: used, isShownFirst: true).verdict.ok)
+            #expect(try await bench.coordinator.processCommand(selectionText: text.said, style: used).verdict.ok)
+        }
+    }
+
+    @Test("On the Mac, a chosen style that was set to keep the wording says nothing about rewriting", .stylesOnMac)
+    func macSaysNothingWhenLight() async throws {
+        try await withLightBench(fumbled, replies: [tidy]) { bench in
+            try ToneProfile.$released.withValue([]) { try bench.db.setAppStyle("work", forBundleID: "com.example.app", named: "Example") }
+            let bench = try bench.reopened()
+            var draft = StyleDraft(try #require(style("work", in: bench.db)))
+            draft.edited.freedom = .light
+            #expect(try bench.db.saveStyle(draft))
+            let result = try await bench.dictate(nil, context: FieldContext(appName: "Example", bundleID: "com.example.app"))
+            #expect(try !askedForRewrite(bench) && result.text == tidy && bench.coordinator.notice(for: result) == nil)
+        }
+    }
+
+    @Test("On the Mac, the other four and own styles are held back, and nothing shows them as rewriting", .stylesOnMac)
+    func macHoldsBackTheRest() async throws {
+        try await withBench(fumbled, replies: [tidy]) { bench in
+            let db = bench.db
+            #expect(db.pickerStyles().map(\.name) == ["Automatic", "Exact words", "Professional", "Personal", "Email", "Text message", "AI prompt", "Technical"])
+            #expect(Set(db.listTones().filter { $0.isForSpeaking && ![.exact, .light].contains($0.allowedFreedom) }.map(\.id)) == ToneProfile.releasedOnMac)
+            #expect(style("personal", in: db)?.instructions == "Keep a natural, warm, conversational tone with clean punctuation.")
+            for id in ["precise", "short", "notes"] {
+                #expect(style(id, in: db) == nil && db.resolveTone(forBundleID: nil, overrideToneID: id)?.id == "auto")
+                #expect(!db.rewriteStyles().contains { $0.id == id })
+            }
+            try db.upsertTone(ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", freedom: .reword))
+            #expect(style("mine", in: db)?.allowedFreedom == .light && StyleDraft.new().edited.allowedFreedom == .light)
+            _ = try await bench.dictate("personal")
+            #expect(try !askedForRewrite(bench))
         }
     }
 }

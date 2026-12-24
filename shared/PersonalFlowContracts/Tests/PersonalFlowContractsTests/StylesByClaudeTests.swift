@@ -275,9 +275,13 @@ struct StylesByClaudeTests {
         #expect(writers(transport).last == "api.anthropic.com")
     }
 
-    @Test("No style is released on the iPhone, and each device has its own list", .stylesAsShipped)
+}
+
+@Suite("What each device releases")
+struct ReleasedStylesTests {
+    @Test("Three styles are released on the Mac, none on the iPhone, and each device has its own list")
     func releasedByDevice() {
-        #expect(ToneProfile.releasedOnPhone.isEmpty)
+        #expect(ToneProfile.releasedOnMac == ["work", "email", "prompt"] && ToneProfile.releasedOnPhone.isEmpty)
         #if os(macOS)
         #expect(ToneProfile.released == ToneProfile.releasedOnMac)
         #else

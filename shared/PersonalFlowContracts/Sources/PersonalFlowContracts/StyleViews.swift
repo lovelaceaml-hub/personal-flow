@@ -185,8 +185,9 @@ public struct StyleEditorView: View {
                         }
                     }
                     // A row, because a Mac form aligns footers to the right.
-                    Text(style.allowedFreedom.explanation + (forSelections ? " You see the result before it replaces anything."
-                        : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
+                    Text(style.allowedFreedom.explanation + (forSelections ? Self.whenSelected
+                        : style.rewrites ? " If a number or link changes, you get your own words. Other mistakes can get through, so read the result."
+                        : " If a number, link, quote or \u{201C}not\u{201D} changes, you get your own words."))
                         .font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -238,6 +239,14 @@ public struct StyleEditorView: View {
                 .multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static var whenSelected: String {
+        #if os(macOS)
+        " Voice Edit replaces the text at once. Elsewhere you see the result first."
+        #else
+        " You see the result before it replaces anything."
+        #endif
     }
 
     private func restore(_ original: ToneProfile) {

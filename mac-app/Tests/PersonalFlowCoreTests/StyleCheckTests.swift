@@ -270,8 +270,7 @@ import Testing
         #expect(good.requests == 4 && abs(good.costAtMostUSD - 0.0006) < 0.0011 && !good.stoppedEarly)
         let refused = try await run(Service(status: 200, answer: "Can you ask Lena to look at the draft before Friday?"))
         #expect(refused.outcomes.allSatisfy { $0.verdict == .refused && $0.faults.contains("lost: Priya") })
-        // They are tried although nothing that rewrites is released.
-        #expect(ToneProfile.released.isEmpty && StyleCheck.summary(good).lines[0].hasPrefix("work: "))
+        #expect(StyleCheck.summary(good).lines[0].hasPrefix("work: "))
         let down = try await run(Service(status: 500, answer: ""))
         #expect(down.outcomes.allSatisfy { $0.verdict == .providerError } && down.outcomes.count == 4)
         // A failure that may pass is tried again before it counts.
@@ -452,7 +451,8 @@ import Testing
     }
 
     @Test func everyRequestCarriesTheStylesOwnInstruction() async throws {
-        #expect(ToneProfile.released.isEmpty)
+        // All seven are tried, also the ones that are held back.
+        #expect(ToneProfile.released.isStrictSubset(of: ToneProfile.rewriting))
         try await withFolder { root in
             let casesFile = try usedCases(in: root)
             let file = root.appendingPathComponent("report.json"), service = Echo()
@@ -470,7 +470,7 @@ import Testing
                 let own = try #require(ToneProfile.$released.withValue(ToneProfile.rewriting) { ToneProfile.original(id: id) })
                 #expect(system.contains("Style/Tone (\(own.name)): \(own.instructions)") && system.contains("dictated speech to rewrite"), "\(id)")
                 // The light tone of the same name, which ships until the style is released.
-                if let light = ToneProfile.original(id: id) { #expect(!system.contains(light.instructions), "\(id)") }
+                if let light = ToneProfile.original(id: id), light.allowedFreedom == .light { #expect(!system.contains(light.instructions), "\(id)") }
             }
         }
     }
@@ -550,8 +550,8 @@ import Testing
                 #expect(throws: StyleCheck.Failure.instruction(style: "notes")) { try cases().verifyStyles(in: edited) }
             }
             let light = try FlowDatabase(rootDirectory: root.appendingPathComponent("light"))
-            #expect(throws: StyleCheck.Failure.heldBack(style: "work")) {
-                try StyleCheck(styles: ["work"], cases: []).verifyStyles(in: light)
+            #expect(throws: StyleCheck.Failure.heldBack(style: "personal")) {
+                try StyleCheck(styles: ["personal"], cases: []).verifyStyles(in: light)
             }
         }
     }

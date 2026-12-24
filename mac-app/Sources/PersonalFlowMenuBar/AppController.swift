@@ -1041,7 +1041,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             do {
                 let result = try await coordinator.rewriteSelection(
-                    selection: original, style: style
+                    selection: original, style: style, isShownFirst: true
                 )
                 guard !Task.isCancelled, transformSession == session else { return }
                 transformTask = nil
