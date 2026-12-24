@@ -1,12 +1,9 @@
 # Governance: jobs, measurements and reviews
 
-How Personal Flow keeps Anthony's standing rules on where work runs, what it costs, privacy and records. Started December 23, 2026.
+What runs by itself, what it costs, the limits, and how reviews run. How to work, what stays private and how a change is merged is in [AGENTS.md](../../AGENTS.md).
 
-- The rules: [Cloud-first operations](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/CLOUD-FIRST-OPERATIONS.md) and [Personal intelligence](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/PERSONAL-INTELLIGENCE.md). Those are the only copies. If a session cannot open them, it says so in its report.
+- The rules behind this page: [Cloud-first operations](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/CLOUD-FIRST-OPERATIONS.md) and [Personal intelligence](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/PERSONAL-INTELLIGENCE.md). Those are the only copies.
 - The findings: [FINDINGS.md](FINDINGS.md), written from [register.jsonl](register.jsonl). Matters that cover every project are in the [workspace register](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/WORKSPACE-GOVERNANCE.md).
-- This page: what runs by itself, the measurements, the limits, and how reviews run.
-
-This repository is public by Anthony's decision (C-6), so everything here can be read by anyone. No names, contact details, keys, dictated text or private addresses. A finding that would name someone or point at an open hole gets a neutral line, and the detail goes to Anthony privately.
 
 ## Status words
 
@@ -27,37 +24,23 @@ An Implemented entry stays on the due list until someone checks it. A number is 
 ## Where work runs
 
 1. **Reading, planning, documents, script tests, reviews:** a cloud session.
-2. **The full check:** GitHub, on the pull request. It is the only full run a merge needs.
-3. **This Mac:** only for signing, installing, the real microphone, the simulator while designing, and focused tests of the files being changed. Run those with `nice -n 19` and `PF_SWIFT_JOBS=3`, and look at `uptime` first. Above a load of 20, wait or let GitHub run them.
-4. **Never both.** Do not run the full check on the Mac while GitHub runs it, and do not start a manual run for a commit whose pull request check passed.
-5. **Few pushes.** Finish and test, then push once. Open the pull request as a draft while more pushes are coming: a draft gets the Linux checks only. Marking it ready starts the Mac check.
+2. **The full check:** GitHub, on the pull request.
+3. **This Mac:** only for signing, installing, the real microphone, the simulator while designing, and focused tests of the files being changed.
 
-What the pull request check does: **Quick checks** run on Linux for every pull request. The Mac check, **Verify Personal Flow**, follows unless every changed file is a document, a register file or something else in the short list in `scripts/ci_scope.py`. An unknown file counts as code.
-
-## Before and after each task
-
-**Before:** read the [status page](README.md), run `python3 scripts/project_intelligence.py due`, decide where the work runs, and say what private data it touches. Use made-up data in tests and examples.
-
-**After:**
-
-1. Check the result where it is used, not only that the build passed.
-2. Add or update the register entry, then run `python3 scripts/project_intelligence.py render`.
-3. Stop the programs you started and remove your own temporary files.
-4. Merge with `gh pr merge NUMBER --repo lovelaceaml-hub/personal-flow --merge --delete-branch`, so the finished branch leaves GitHub with it. Then remove the worktree and its build folder with `bash scripts/clean-worktree.sh PATH`, and the local branch with `git branch -d NAME`. To keep the worktree, use `--build-folder PATH`.
-5. Say what is left over, and record it.
+The rules for checks, pushes and merging are in [AGENTS.md](../../AGENTS.md#checks-and-merging).
 
 ## What runs by itself
 
-Las Vegas time. "Last good" is what was seen on December 23, 2026.
+Las Vegas time. "Last good" is what was seen on December 23, 2026, unless the row says another day.
 
 | Job | Where | When | Last good | Next | State |
 | --- | --- | --- | --- | --- | --- |
-| iPhone renewal, `com.anthony.personal-flow-signer` | Mac | 10:15 AM and 8:15 PM | Dec 23, 8:15 PM. It had nothing to renew | Dec 24, 10:15 AM. First real renewal Dec 27, about 10:15 AM | On. 4 errors in the last 20 runs (G-12) |
+| iPhone renewal, `com.anthony.personal-flow-signer` | Mac | 10:15 AM and 8:15 PM | Dec 24, 10:15 AM. It had nothing to renew | Twice a day. First real renewal Dec 27, about 10:15 AM | On. 4 errors in the last 20 runs (G-12) |
 | Family iPhone renewal, `app.personalflow.family.renew` | Mac | 10:25 AM and 8:25 PM | Dec 21, 8:25 PM, the last time it renewed | First run inside the last 72 hours: Dec 25, 8:25 PM | On. Runs unmerged code and keeps no log (G-13) |
 | Family relay, `app.personalflow.family.local` | Mac | Always | Running at 3:41 PM | Always | On. Probably not needed (G-14) |
 | Family speech relay | Cloudflare | On request | Not checked | On request | Not checked |
 | History cleanup, 30 days | Inside the apps | Daily while open | Not checked | Daily | On |
-| Database copy to Drive | Mac, the backup project's job | Nightly | A copy dated Dec 23 is in Drive | Tonight | Its last run ended with an error, not looked into here (workspace register W9) |
+| Database copy to Drive | Mac, the backup project's job | Nightly | A copy dated Dec 23 is in Drive | Every night | Its last run ended with an error, not looked into here (workspace register W9) |
 | Verify | GitHub | On a pull request, or by hand | Dec 23 | Next pull request | On |
 | Dependabot, for GitHub Actions versions | GitHub | Monthly | Dec 9 | January | On |
 | Copilot Agent Merge | GitHub | What starts it is not known | Dec 23, 12 runs | Not known | On (G-15) |
@@ -212,12 +195,3 @@ At most one screen, in this order:
 3. What was checked and is now Verified.
 4. What could not be checked, and why.
 5. The pull request, if there is one.
-
-## Changes to this page
-
-| Date | Change |
-| --- | --- |
-| 2026-12-23 | First version, from the audit of December 23 |
-| 2026-12-23 | The reviews are scheduled, and the first release after the audit is recorded |
-| 2026-12-23 | The review report goes in the session, and to Personal Flow Desk when it can be reached |
-| 2026-12-23 | The register's counts moved to the status page, which is written from the register |
