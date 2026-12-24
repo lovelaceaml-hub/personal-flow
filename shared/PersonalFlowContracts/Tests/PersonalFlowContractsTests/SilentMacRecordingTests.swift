@@ -3,7 +3,8 @@ import Testing
 @testable import PersonalFlowContracts
 
 /// A transcriber given silence invents words. On the Mac nothing else stands between a silent
-/// recording and a paste, so the coordinator does not send one.
+/// recording and a paste, so the coordinator does not send one. It may be a soft voice, so the
+/// recording is kept and sent when the person asks again.
 @Suite("A silent recording on the Mac")
 struct SilentMacRecordingTests {
     /// A 16 kHz mono recording from made-up samples.
@@ -24,7 +25,7 @@ struct SilentMacRecordingTests {
     private static func quiet(seconds: Double) -> [Int16] { Array(repeating: 0, count: Int(seconds * 16_000)) }
 
     enum Sound: String, CaseIterable, Sendable {
-        /// Nothing at all, and a quiet room with a key click, as loud as the loudest measured silence.
+        /// Nothing at all, and a quiet room with a key click just under the line.
         case nothing, roomNoise
         /// A few soft words in eight seconds, softer than the quietest measured voice, and half a second of a normal one.
         case softSentence, shortWord
@@ -103,21 +104,27 @@ struct SilentMacRecordingTests {
         #expect(RecordedSound.peak(unreadable) == nil)
     }
 
-    @Test("Silence is not sent, nothing comes back to paste, and the recording is kept", arguments: [Sound.nothing, .roomNoise])
+    @Test("Silence is not sent, nothing comes back to paste, and the recording waits for Retry", arguments: [Sound.nothing, .roomNoise])
     func silenceIsNotSent(sound: Sound) async throws {
         try await withCoordinator(sound) { coordinator, db, audio, transport in
             do {
                 let result = try await coordinator.processRecording(requestID: "held", audioURL: audio, source: .macDictation, durationMS: 2000)
                 Issue.record("Words nobody said came back: \(result.text)")
             } catch let error as CloudError {
-                #expect(error.code == "no_speech")
+                #expect(error.code == "audio_quiet")
+                // The Mac offers Retry for an error that can be retried.
+                #expect(error.retryable)
             }
             #expect(uploads(transport) == 0)
+            // Kept like any recording that was not transcribed: listed, and never removed for its age.
             let item = try #require(db.historyItem(id: "held"))
-            #expect(item.state == .cancelled)
-            #expect(item.errorCode == "no_speech")
-            #expect(item.canRetry)
-            #expect(!item.needsRetry)
+            #expect(item.state == .failedRetryable)
+            #expect(item.errorCode == "audio_quiet")
+            #expect(item.needsRetry)
+            #expect(db.historyNeedingAttention().map(\.id) == ["held"])
+            let stored = try #require(item.audioRelPath)
+            try db.runRetentionSweep(audioDays: 0, historyDays: 0)
+            #expect(FileManager.default.fileExists(atPath: db.recordingsDirectory.appendingPathComponent(stored).path))
         }
     }
 
@@ -130,34 +137,74 @@ struct SilentMacRecordingTests {
         }
     }
 
-    @Test("Retry sends a recording that was held back")
-    func retrySendsItAnyway() async throws {
-        try await withCoordinator(.roomNoise) { coordinator, _, audio, transport in
-            _ = try? await coordinator.processRecording(requestID: "held", audioURL: audio, source: .macDictation, durationMS: 2000)
+    /// The code of the error a call ends with, or nil when it returned.
+    private func failure(_ call: () async throws -> Void) async -> String? {
+        do { try await call() } catch let error as CloudError { return error.code } catch { return "other" }
+        return nil
+    }
+
+    @Test("Retry in Records sends a recording that was held back")
+    func retryInRecordsSendsIt() async throws {
+        try await withCoordinator(.roomNoise) { coordinator, db, audio, transport in
+            #expect(await failure { _ = try await coordinator.processRecording(
+                requestID: "held", audioURL: audio, source: .macDictation, durationMS: 2000) } == "audio_quiet")
             #expect(uploads(transport) == 0)
             let result = try await coordinator.retryFailedItem(id: "held")
+            #expect(result.text == "Thank you.")
+            #expect(uploads(transport) == 1)
+            #expect(db.historyItem(id: "held")?.state == .delivered)
+        }
+    }
+
+    @Test("Asking again for the same recording sends it, as Retry on the Mac's pill does")
+    func askingAgainSendsIt() async throws {
+        try await withCoordinator(.roomNoise) { coordinator, db, audio, transport in
+            let stored = { db.recordingsDirectory.appendingPathComponent(db.historyItem(id: "held")?.audioRelPath ?? "") }
+            #expect(await failure { _ = try await coordinator.processRecording(
+                requestID: "held", audioURL: audio, source: .macDictation, durationMS: 2000) } == "audio_quiet")
+            #expect(uploads(transport) == 0)
+            // The pill sends the same request once more, with the file the first attempt stored.
+            let result = try await coordinator.processRecording(requestID: "held", audioURL: stored(), source: .macDictation, durationMS: 2000)
             #expect(result.text == "Thank you.")
             #expect(uploads(transport) == 1)
         }
     }
 
-    @Test("Silence after a live stream failed is not sent either")
-    func silenceAfterAFailedStream() async throws {
-        try await withCoordinator(.nothing) { coordinator, _, audio, transport in
-            await #expect(throws: CloudError.self) {
-                try await coordinator.processRecording(audioURL: audio, source: .macDictation, durationMS: 2000,
-                                                       activeStreamer: FailedStream())
-            }
+    @Test("After a live stream failed, silence is held back and a voice is sent")
+    func afterAFailedStream() async throws {
+        try await withCoordinator(.nothing) { coordinator, db, audio, transport in
+            #expect(await failure { _ = try await coordinator.processRecording(
+                requestID: "held", audioURL: audio, source: .macDictation, durationMS: 2000, activeStreamer: FailedStream()) } == "audio_quiet")
             #expect(uploads(transport) == 0)
+            #expect(db.historyItem(id: "held")?.state == .failedRetryable)
+        }
+        try await withCoordinator(.shortWord) { coordinator, _, audio, transport in
+            let result = try await coordinator.processRecording(audioURL: audio, source: .macDictation, durationMS: 2000,
+                                                                activeStreamer: FailedStream())
+            #expect(result.text == "Thank you.")
+            #expect(uploads(transport) == 1)
         }
     }
 
-    @Test("A spoken instruction for selected text that holds no sound is not sent")
+    @Test("A silent Quick Note on the Mac makes no note until Retry")
+    func silentQuickNote() async throws {
+        try await withCoordinator(.nothing) { coordinator, db, audio, transport in
+            #expect(await failure { _ = try await coordinator.processRecording(
+                requestID: "note", audioURL: audio, source: .macDictation, durationMS: 2000, saveToNotes: true) } == "audio_quiet")
+            #expect(uploads(transport) == 0)
+            #expect(db.listNotes().isEmpty)
+            #expect(db.historyItem(id: "note")?.source == .macNote)
+            _ = try await coordinator.retryFailedItem(id: "note")
+            #expect(db.listNotes().count == 1)
+        }
+    }
+
+    @Test("A spoken instruction for selected text that holds no sound ends as no speech, and is not sent")
     func silentInstructionIsNotSent() async throws {
         try await withCoordinator(.nothing) { coordinator, _, audio, transport in
-            await #expect(throws: CloudError.self) {
-                try await coordinator.processCommand(audioURL: audio, selectionText: "A made-up sentence to change.")
-            }
+            // Its caller deletes the recording, so there is nothing to keep or retry.
+            #expect(await failure { _ = try await coordinator.processCommand(
+                audioURL: audio, selectionText: "A made-up sentence to change.") } == "no_speech")
             #expect(uploads(transport) == 0)
         }
     }

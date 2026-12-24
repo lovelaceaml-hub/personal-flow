@@ -231,17 +231,18 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// The live words, or the saved recording when the live service failed or heard nothing in audio
-    /// that does hold sound.
+    /// that does hold sound. A Mac recording with no sound in it is not sent (`refuseSilence`), unless
+    /// the person asked again. `isInstruction` is the spoken instruction for changing selected text.
     private func transcribe(
         streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig,
-        source: AudioSourceKind, askedAgain: Bool = false
+        source: AudioSourceKind, askedAgain: Bool = false, isInstruction: Bool = false
     ) async throws -> TranscriptionResult {
         // Cleanup comes after this and needs a few seconds too.
         let deadline = ContinuousClock.now + .seconds(Self.timeLimit(durationMS: durationMS) - 10)
         // A service works on a long recording for longer before it says anything.
         let silence = 10 + Double(durationMS) / 10_000
         guard let streamer else {
-            if !askedAgain { try Self.refuseSilence(audioURL, from: source) }
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
             return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
         }
         do {
@@ -252,18 +253,31 @@ public final class DictationCoordinator: Sendable {
             throw CancellationError()
         } catch {
             if (error as? CloudError)?.code == "no_speech", !RecordedSound.mayHoldSpeech(audioURL) { throw error }
-            if !askedAgain { try Self.refuseSilence(audioURL, from: source) }
+            // A stream that failed gave no verdict, even if it showed words before it broke.
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
             return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
         }
     }
 
+    /// The code of a Mac recording that was too quiet to send. iPhone notes use the same code.
+    static let quietRecordingCode = "audio_quiet"
+
     /// A transcriber given silence invents words, and the Mac would paste them. The keyboard and the
     /// iPhone check a recording for sound before it gets here. The Mac does not, so a Mac recording
-    /// with no sound in it is not sent when no live service has heard it. It stays in Records, and
-    /// Retry sends it anyway. A recording that cannot be read is sent as before.
-    private static func refuseSilence(_ audioURL: URL, from source: AudioSourceKind) throws {
+    /// with no sound in it is not sent when no live service has given a verdict on it.
+    ///
+    /// A dictation held back this way may be a soft voice, so it is kept like any recording that was
+    /// not transcribed: listed in Records, never removed for its age, and sent when the person asks
+    /// again. A spoken instruction is not kept by its caller, so it ends as "no speech". A recording
+    /// that cannot be read is sent as before.
+    private static func refuseSilence(_ audioURL: URL, from source: AudioSourceKind, isInstruction: Bool) throws {
         guard source.isMac, let peak = RecordedSound.peak(audioURL), peak < RecordedSound.quietPeak else { return }
-        throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
+        if isInstruction {
+            throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
+        }
+        throw CloudError(code: quietRecordingCode,
+                         message: "This recording is very quiet. It is saved. Choose Retry to transcribe it anyway.",
+                         retryable: true)
     }
 
     private func markCancelled(_ item: inout HistoryItem) {
@@ -300,7 +314,8 @@ public final class DictationCoordinator: Sendable {
             toneOverrideID: toneOverrideID, saveToNotes: saveToNotes, activeStreamer: activeStreamer, askedAgain: false)
     }
 
-    /// `askedAgain` is a Retry: the person wants this recording transcribed even if it looks silent.
+    /// `askedAgain` is a Retry from Records: the person wants this recording transcribed even if it looks
+    /// silent. A recording that was held back once is also sent the next time, whichever Retry asked.
     private func processRecording(
         requestID: String,
         audioURL: URL,
@@ -314,6 +329,8 @@ public final class DictationCoordinator: Sendable {
     ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
         try Task.checkCancellation()
+        // Read before this attempt replaces what the last one stored.
+        let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
@@ -729,7 +746,8 @@ public final class DictationCoordinator: Sendable {
             } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
                 instruction = typed
             } else if let audioURL {
-                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config, source: source)
+                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config,
+                                               source: source, isInstruction: true)
                 // "Add a question mark" is the instruction, not a mark to type.
                 instruction = TextPipeline.applyVocabulary(asr.text, entries: vocab)
                 item.asrModel = asr.model
