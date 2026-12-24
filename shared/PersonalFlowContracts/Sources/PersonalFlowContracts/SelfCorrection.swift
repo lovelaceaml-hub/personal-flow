@@ -60,11 +60,6 @@ enum SelfCorrection {
         if StyleGuard.isForRewrites {
             text = text.replacingOccurrences(of: #"(?i)\b(the|a|an|my|our)\s+(\p{L}+),?\s+no,?\s+not\s+\1\s+\2,\s+(?=\1\s+\p{L})"#, with: "", options: .regularExpression)
         }
-        // "Can you look at it before Thursday? Actually no, before Wednesday": the recognizer hears the pause as the end of a sentence.
-        // The same small word before both, two correcting words, and nothing after the new value leave no doubt.
-        if StyleGuard.isForRewrites {
-            text = text.replacingOccurrences(of: #"(?i)\b(before|by|on|at|until|after)\s+(\p{L}+|\d[\d:]*)[.?]\s+(?:(?:actually|sorry|wait),?\s+no|no,?\s+(?:sorry|wait|actually)),?\s+(?=\1\s+(?:\p{L}+|\d[\d:]*)[.!?]?(?:\s*$|(?<=[.!?])\s))"#, with: "$1 $2, no wait, ", options: .regularExpression)
-        }
         var slips: [Slip] = [], open: [Open] = [], from = 0
         var words = words(text)
         // An apology that opens the text may not vanish either.

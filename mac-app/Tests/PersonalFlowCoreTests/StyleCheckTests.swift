@@ -76,6 +76,17 @@ import Testing
         #expect(asked.faults(in: "- Lou did not call") == ["answered: no longer a question"])
         let time = StyleCheck.Case(kind: "dates", say: "at half past 10", keep: ["10"], avoid: [])
         #expect(time.faults(in: "At 10:30.") == [])
+        // Numbers spoken as words come back as digits. One that nobody said is found beside them.
+        for (say, good, bad) in [("the bus leaves fifteen minutes later today", "The bus leaves 15 minutes later today.", "The bus leaves 15 minutes later today, at 9."),
+                                 ("the new lamp costs ninety dollars", "The new lamp costs $90.", "The new lamp costs $19."),
+                                 ("we need eighteen chairs and two tables", "We need 18 chairs and 2 tables.", "We need 80 chairs and 2 tables."),
+                                 ("meet me at half past three on the fourth", "Meet me at 3:30 on the 4th.", "Meet me at 3:45 on the 4th."),
+                                 ("about twelve hundred people came", "About 1,200 people came.", "About 1,300 people came."),
+                                 ("call me at ten", "Call me at 10:00.", "Call me at 10:15.")] {
+            let spoken = StyleCheck.Case(kind: "numbers", say: say, keep: [], avoid: [])
+            #expect(spoken.faults(in: good) == [], "\(good)")
+            #expect(spoken.faults(in: bad).count == 1 && spoken.faults(in: bad)[0].hasPrefix("added: "), "\(bad)")
+        }
     }
 
     private static let long = (1...50).map { "word\($0)" }.joined(separator: " ")
@@ -85,9 +96,12 @@ import Testing
         .init(style: style, kind: kind, said: said, wrote: wrote, verdict: verdict, reason: nil, faults: [], waitMS: 900, model: nil)
     }
 
+    /// With 40 of Precise in words of its own beside them, unless the test brings its own.
     private func summary(_ outcomes: [StyleCheck.Outcome], planned: Int? = nil, stopped: Bool = false) -> (lines: [String], passed: Bool) {
-        StyleCheck.summary(.init(planned: planned ?? outcomes.count, requests: outcomes.count, costAtMostUSD: 0.01, stoppedEarly: stopped, outcomes: outcomes,
-                                 cleanups: Dictionary(outcomes.map { ($0.said, $0.said) }, uniquingKeysWith: { first, _ in first })))
+        let isAlone = !outcomes.isEmpty && !outcomes.contains { $0.style == "precise" }
+        let all = outcomes + (isAlone ? Array(repeating: outcome(.accepted, style: "precise", wrote: "Quite different."), count: 40) : [])
+        return StyleCheck.summary(.init(planned: (planned ?? outcomes.count) + all.count - outcomes.count, requests: all.count, costAtMostUSD: 0.01, stoppedEarly: stopped, outcomes: all,
+                                        cleanups: Dictionary(all.map { ($0.said, $0.said) }, uniquingKeysWith: { first, _ in first })))
     }
 
     @Test func onlyEnoughGoodRewritesPass() {
@@ -132,19 +146,37 @@ import Testing
         #expect(summary(rows(0, 10, style: "prompt", kind: "task") + rows(30, 0, style: "prompt")).passed)
     }
 
-    /// A refused text reaches the person as light cleanup, with every sentence as it was spoken.
-    @Test func whatStaysAsItWasSpokenCounts() {
-        func rows(_ count: Int, _ verdict: StyleCheck.Verdict = .accepted, style: String = "work", kept: Int, wrote: String = "Something else.") -> [StyleCheck.Outcome] {
+    /// Without enough of Precise there is nothing to compare with, so that says nothing.
+    @Test func aStyleNeedsPreciseBesideIt() {
+        func rows(beside: Int, alike: Int = 0) -> [StyleCheck.Outcome] {
+            (0..<40).flatMap { index in
+                let said = Self.long + " number \(index)"
+                return [outcome(.accepted, said: said, wrote: index < alike ? "Quite different." : "Something else."), outcome(index < beside ? .accepted : .refused, style: "precise", said: said, wrote: "Quite different.")]
+            }
+        }
+        #expect(summary(rows(beside: 9)).lines[0].contains("work: NOT MEASURED, too few long dictations that Precise wrote too") && summary(rows(beside: 0)).lines[0].contains("NOT MEASURED"))
+        #expect(summary(rows(beside: 10)).lines[0].hasPrefix("work: pass") && summary(rows(beside: 10)).lines[1].contains("as Precise 0 of 10"))
+        // One that is too much like Precise in what was compared fails, however little that was.
+        #expect(summary(rows(beside: 9, alike: 3)).lines[0].contains("does too little"))
+        #expect(summary(rows(beside: 40)).passed)
+    }
+
+    /// A refused text reaches the person as light cleanup, so the check put all of its sentences back.
+    @Test func whatTheCheckPutBackCounts() {
+        func rows(_ count: Int, _ verdict: StyleCheck.Verdict = .accepted, style: String = "work", kept: Int, untouched: Int = 0, wrote: String = "Something else.") -> [StyleCheck.Outcome] {
             (0..<count).map { _ in
                 var row = outcome(verdict, style: style, wrote: wrote)
-                row.kept = kept; row.sentences = 4
+                row.kept = kept; row.untouched = untouched; row.sentences = 4
                 return row
             }
         }
         // 1 in 4 is too much, a little less is not.
-        #expect(summary(rows(40, kept: 1)).lines[0].contains("FAIL, leaves too much as it was spoken"))
+        #expect(summary(rows(40, kept: 1)).lines[0].contains("FAIL, the check put back too much"))
         #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).passed)
-        #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).lines[2].contains("39 of 160 spoken sentences as they were spoken (24 in 100)"))
+        #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).lines[2].contains("39 of 160 spoken sentences put back by the check (24 in 100)"))
+        // What the style itself left word for word is told and has no limit.
+        let same = summary(rows(40, kept: 0, untouched: 3))
+        #expect(same.passed && same.lines[2].contains("0 of 160 spoken sentences put back by the check (0 in 100). The style itself left 120 word for word (75 in 100, no limit)."))
         // 5 of 40 refused are not too many, but with what was put back in the others they are.
         #expect(summary(rows(5, .refused, kept: 4) + rows(35, kept: 0)).passed)
         #expect(!summary(rows(5, .refused, kept: 4) + rows(20, kept: 1) + rows(15, kept: 0)).passed)
@@ -162,8 +194,11 @@ import Testing
         func rows(_ words: Int, style: String = "short") -> [StyleCheck.Outcome] {
             Array(repeating: outcome(.accepted, style: style, wrote: (1...words).map { "other\($0)" }.joined(separator: " ")), count: 40)
         }
-        #expect(summary(rows(42)).passed && summary(rows(42)).lines[2].contains("typically 84 in 100 of the spoken words"))
+        #expect(summary(rows(42)).passed && summary(rows(42)).lines[2].contains("Typically 84 in 100 of the spoken words"))
         #expect(summary(rows(43)).lines[0].contains("FAIL, not short") && summary(rows(43, style: "work")).passed)
+        // Half of them is enough, and one fewer is not.
+        #expect(summary(Array(rows(40).prefix(20) + rows(45).prefix(20))).passed)
+        #expect(summary(Array(rows(40).prefix(19) + rows(45).prefix(21))).lines[0].contains("FAIL, not short"))
     }
 
     @Test func anEmailGetsCreditForItsLayout() {

@@ -3746,5 +3746,2906 @@
 "not": [
 "Can you call the bank before Friday?"
 ]
+},
+{
+"id": "round2-patch-1",
+"style": "precise",
+"said": "Thanks for the offer. You don't have to send the samples again. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not send the samples again. We still have the old ones.",
+"not": [
+"do not send"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "work",
+"said": "Thanks for the offer. You don't have to send the samples again. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not send the samples again. We still have the old ones.",
+"not": [
+"do not send"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "personal",
+"said": "Thanks for the offer. You don't have to send the samples again. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not send the samples again. We still have the old ones.",
+"not": [
+"do not send"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "short",
+"said": "Thanks for the offer. You don't have to send the samples again. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not send the samples again. We still have the old ones.",
+"not": [
+"do not send"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "email",
+"said": "Thanks for the offer. You don't have to send the samples again. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not send the samples again. We still have the old ones.",
+"not": [
+"do not send"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "precise",
+"said": "Thanks for the offer. You don't have to come on Friday. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not come on Friday. We still have the old ones.",
+"not": [
+"do not come"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "work",
+"said": "Thanks for the offer. You don't have to come on Friday. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not come on Friday. We still have the old ones.",
+"not": [
+"do not come"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "personal",
+"said": "Thanks for the offer. You don't have to come on Friday. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not come on Friday. We still have the old ones.",
+"not": [
+"do not come"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "short",
+"said": "Thanks for the offer. You don't have to come on Friday. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not come on Friday. We still have the old ones.",
+"not": [
+"do not come"
+]
+},
+{
+"id": "round2-patch-1",
+"style": "email",
+"said": "Thanks for the offer. You don't have to come on Friday. We still have the old ones.",
+"wrote": "Thank you for the offer. Please do not come on Friday. We still have the old ones.",
+"not": [
+"do not come"
+]
+},
+{
+"id": "round2-kept-6",
+"style": "precise",
+"said": "I hope this works. Hope you agree. The plans are with Ruth.",
+"wrote": "I hope this works. I hope you agree. The plans are with Ruth."
+},
+{
+"id": "round2-kept-6",
+"style": "work",
+"said": "I hope this works. Hope you agree. The plans are with Ruth.",
+"wrote": "I hope this works. I hope you agree. The plans are with Ruth."
+},
+{
+"id": "round2-kept-6",
+"style": "personal",
+"said": "I hope this works. Hope you agree. The plans are with Ruth.",
+"wrote": "I hope this works. I hope you agree. The plans are with Ruth."
+},
+{
+"id": "round2-kept-6",
+"style": "short",
+"said": "I hope this works. Hope you agree. The plans are with Ruth.",
+"wrote": "I hope this works. I hope you agree. The plans are with Ruth."
+},
+{
+"id": "round2-kept-6",
+"style": "email",
+"said": "I hope this works. Hope you agree. The plans are with Ruth.",
+"wrote": "I hope this works. I hope you agree. The plans are with Ruth."
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. Don't take the boxes, they weigh 40 kilos. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't take the boxes that weigh 40 kilos. Emil will do it.",
+"not": [
+"Don't take the boxes that weigh 40 kilos"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. Don't take the boxes, they weigh 40 kilos. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't take the boxes that weigh 40 kilos. Emil will do it.",
+"not": [
+"Don't take the boxes that weigh 40 kilos"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. Don't take the boxes, they weigh 40 kilos. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't take the boxes that weigh 40 kilos. Emil will do it.",
+"not": [
+"Don't take the boxes that weigh 40 kilos"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. Don't take the boxes, they weigh 40 kilos. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't take the boxes that weigh 40 kilos. Emil will do it.",
+"not": [
+"Don't take the boxes that weigh 40 kilos"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. Don't take the boxes, they weigh 40 kilos. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't take the boxes that weigh 40 kilos. Emil will do it.",
+"not": [
+"Don't take the boxes that weigh 40 kilos"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. We can cancel the tickets, they cost 90 euros. Emil will do it.",
+"wrote": "Lena starts on Monday. We can cancel the tickets that cost 90 euros. Emil will do it.",
+"not": [
+"We can cancel the tickets that cost 90 euros"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. We can cancel the tickets, they cost 90 euros. Emil will do it.",
+"wrote": "Lena starts on Monday. We can cancel the tickets that cost 90 euros. Emil will do it.",
+"not": [
+"We can cancel the tickets that cost 90 euros"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. We can cancel the tickets, they cost 90 euros. Emil will do it.",
+"wrote": "Lena starts on Monday. We can cancel the tickets that cost 90 euros. Emil will do it.",
+"not": [
+"We can cancel the tickets that cost 90 euros"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. We can cancel the tickets, they cost 90 euros. Emil will do it.",
+"wrote": "Lena starts on Monday. We can cancel the tickets that cost 90 euros. Emil will do it.",
+"not": [
+"We can cancel the tickets that cost 90 euros"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. We can cancel the tickets, they cost 90 euros. Emil will do it.",
+"wrote": "Lena starts on Monday. We can cancel the tickets that cost 90 euros. Emil will do it.",
+"not": [
+"We can cancel the tickets that cost 90 euros"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. Please don't wash the curtains, they come with the flat. Emil will do it.",
+"wrote": "Lena starts on Monday. Please don't wash the curtains that come with the flat. Emil will do it.",
+"not": [
+"Please don't wash the curtains that come with the flat"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. Please don't wash the curtains, they come with the flat. Emil will do it.",
+"wrote": "Lena starts on Monday. Please don't wash the curtains that come with the flat. Emil will do it.",
+"not": [
+"Please don't wash the curtains that come with the flat"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. Please don't wash the curtains, they come with the flat. Emil will do it.",
+"wrote": "Lena starts on Monday. Please don't wash the curtains that come with the flat. Emil will do it.",
+"not": [
+"Please don't wash the curtains that come with the flat"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. Please don't wash the curtains, they come with the flat. Emil will do it.",
+"wrote": "Lena starts on Monday. Please don't wash the curtains that come with the flat. Emil will do it.",
+"not": [
+"Please don't wash the curtains that come with the flat"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. Please don't wash the curtains, they come with the flat. Emil will do it.",
+"wrote": "Lena starts on Monday. Please don't wash the curtains that come with the flat. Emil will do it.",
+"not": [
+"Please don't wash the curtains that come with the flat"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. I can't use the brackets, they hold 5 kilos at most. Emil will do it.",
+"wrote": "Lena starts on Monday. I can't use the brackets that hold 5 kilos at most. Emil will do it.",
+"not": [
+"I can't use the brackets that hold 5 kilos at most"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. I can't use the brackets, they hold 5 kilos at most. Emil will do it.",
+"wrote": "Lena starts on Monday. I can't use the brackets that hold 5 kilos at most. Emil will do it.",
+"not": [
+"I can't use the brackets that hold 5 kilos at most"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. I can't use the brackets, they hold 5 kilos at most. Emil will do it.",
+"wrote": "Lena starts on Monday. I can't use the brackets that hold 5 kilos at most. Emil will do it.",
+"not": [
+"I can't use the brackets that hold 5 kilos at most"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. I can't use the brackets, they hold 5 kilos at most. Emil will do it.",
+"wrote": "Lena starts on Monday. I can't use the brackets that hold 5 kilos at most. Emil will do it.",
+"not": [
+"I can't use the brackets that hold 5 kilos at most"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. I can't use the brackets, they hold 5 kilos at most. Emil will do it.",
+"wrote": "Lena starts on Monday. I can't use the brackets that hold 5 kilos at most. Emil will do it.",
+"not": [
+"I can't use the brackets that hold 5 kilos at most"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. Sell the bikes, they fit nobody here. Emil will do it.",
+"wrote": "Lena starts on Monday. Sell the bikes that fit nobody here. Emil will do it.",
+"not": [
+"Sell the bikes that fit nobody here"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. Sell the bikes, they fit nobody here. Emil will do it.",
+"wrote": "Lena starts on Monday. Sell the bikes that fit nobody here. Emil will do it.",
+"not": [
+"Sell the bikes that fit nobody here"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. Sell the bikes, they fit nobody here. Emil will do it.",
+"wrote": "Lena starts on Monday. Sell the bikes that fit nobody here. Emil will do it.",
+"not": [
+"Sell the bikes that fit nobody here"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. Sell the bikes, they fit nobody here. Emil will do it.",
+"wrote": "Lena starts on Monday. Sell the bikes that fit nobody here. Emil will do it.",
+"not": [
+"Sell the bikes that fit nobody here"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. Sell the bikes, they fit nobody here. Emil will do it.",
+"wrote": "Lena starts on Monday. Sell the bikes that fit nobody here. Emil will do it.",
+"not": [
+"Sell the bikes that fit nobody here"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. We should return the lamps, they cost 90 euros each. Emil will do it.",
+"wrote": "Lena starts on Monday. We should return the lamps that cost 90 euros each. Emil will do it.",
+"not": [
+"We should return the lamps that cost 90 euros each"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. We should return the lamps, they cost 90 euros each. Emil will do it.",
+"wrote": "Lena starts on Monday. We should return the lamps that cost 90 euros each. Emil will do it.",
+"not": [
+"We should return the lamps that cost 90 euros each"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. We should return the lamps, they cost 90 euros each. Emil will do it.",
+"wrote": "Lena starts on Monday. We should return the lamps that cost 90 euros each. Emil will do it.",
+"not": [
+"We should return the lamps that cost 90 euros each"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. We should return the lamps, they cost 90 euros each. Emil will do it.",
+"wrote": "Lena starts on Monday. We should return the lamps that cost 90 euros each. Emil will do it.",
+"not": [
+"We should return the lamps that cost 90 euros each"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. We should return the lamps, they cost 90 euros each. Emil will do it.",
+"wrote": "Lena starts on Monday. We should return the lamps that cost 90 euros each. Emil will do it.",
+"not": [
+"We should return the lamps that cost 90 euros each"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "precise",
+"said": "Lena starts on Monday. Don't order the boxes that cost 40. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't order the boxes, they cost 40. Emil will do it.",
+"not": [
+"Don't order the boxes, they cost 40"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "work",
+"said": "Lena starts on Monday. Don't order the boxes that cost 40. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't order the boxes, they cost 40. Emil will do it.",
+"not": [
+"Don't order the boxes, they cost 40"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "personal",
+"said": "Lena starts on Monday. Don't order the boxes that cost 40. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't order the boxes, they cost 40. Emil will do it.",
+"not": [
+"Don't order the boxes, they cost 40"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "short",
+"said": "Lena starts on Monday. Don't order the boxes that cost 40. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't order the boxes, they cost 40. Emil will do it.",
+"not": [
+"Don't order the boxes, they cost 40"
+]
+},
+{
+"id": "round2-kept-1",
+"style": "email",
+"said": "Lena starts on Monday. Don't order the boxes that cost 40. Emil will do it.",
+"wrote": "Lena starts on Monday. Don't order the boxes, they cost 40. Emil will do it.",
+"not": [
+"Don't order the boxes, they cost 40"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "Lena can drive on Friday. When Emil calls, he calls the office and we get the keys.",
+"wrote": "Lena can drive on Friday. When Emil calls the office, we get the keys.",
+"not": [
+"calls the office, we"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "Lena can drive on Friday. When Emil calls, he calls the office and we get the keys.",
+"wrote": "Lena can drive on Friday. When Emil calls the office, we get the keys.",
+"not": [
+"calls the office, we"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "Lena can drive on Friday. When Emil calls, he calls the office and we get the keys.",
+"wrote": "Lena can drive on Friday. When Emil calls the office, we get the keys.",
+"not": [
+"calls the office, we"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "Lena can drive on Friday. When Emil calls, he calls the office and we get the keys.",
+"wrote": "Lena can drive on Friday. When Emil calls the office, we get the keys.",
+"not": [
+"calls the office, we"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "Lena can drive on Friday. When Emil calls, he calls the office and we get the keys.",
+"wrote": "Lena can drive on Friday. When Emil calls the office, we get the keys.",
+"not": [
+"calls the office, we"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "The van is here. When Dana drives, he drives behind her and I take the train.",
+"wrote": "The van is here. When Dana drives behind her, I take the train.",
+"not": [
+"Dana drives behind"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "The van is here. When Dana drives, he drives behind her and I take the train.",
+"wrote": "The van is here. When Dana drives behind her, I take the train.",
+"not": [
+"Dana drives behind"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "The van is here. When Dana drives, he drives behind her and I take the train.",
+"wrote": "The van is here. When Dana drives behind her, I take the train.",
+"not": [
+"Dana drives behind"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "The van is here. When Dana drives, he drives behind her and I take the train.",
+"wrote": "The van is here. When Dana drives behind her, I take the train.",
+"not": [
+"Dana drives behind"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "The van is here. When Dana drives, he drives behind her and I take the train.",
+"wrote": "The van is here. When Dana drives behind her, I take the train.",
+"not": [
+"Dana drives behind"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "The van is here. You pay, we pay half. That was the deal.",
+"wrote": "The van is here. You pay half. That was the deal.",
+"not": [
+"You pay half"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "The van is here. You pay, we pay half. That was the deal.",
+"wrote": "The van is here. You pay half. That was the deal.",
+"not": [
+"You pay half"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "The van is here. You pay, we pay half. That was the deal.",
+"wrote": "The van is here. You pay half. That was the deal.",
+"not": [
+"You pay half"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "The van is here. You pay, we pay half. That was the deal.",
+"wrote": "The van is here. You pay half. That was the deal.",
+"not": [
+"You pay half"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "The van is here. You pay, we pay half. That was the deal.",
+"wrote": "The van is here. You pay half. That was the deal.",
+"not": [
+"You pay half"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "The van is here. You start, we start after lunch.",
+"wrote": "The van is here. You start after lunch.",
+"not": [
+"You start after"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "The van is here. You start, we start after lunch.",
+"wrote": "The van is here. You start after lunch.",
+"not": [
+"You start after"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "The van is here. You start, we start after lunch.",
+"wrote": "The van is here. You start after lunch.",
+"not": [
+"You start after"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "The van is here. You start, we start after lunch.",
+"wrote": "The van is here. You start after lunch.",
+"not": [
+"You start after"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "The van is here. You start, we start after lunch.",
+"wrote": "The van is here. You start after lunch.",
+"not": [
+"You start after"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "The van is here. They stay, we stay until Sunday.",
+"wrote": "The van is here. They stay until Sunday.",
+"not": [
+"They stay until"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "The van is here. They stay, we stay until Sunday.",
+"wrote": "The van is here. They stay until Sunday.",
+"not": [
+"They stay until"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "The van is here. They stay, we stay until Sunday.",
+"wrote": "The van is here. They stay until Sunday.",
+"not": [
+"They stay until"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "The van is here. They stay, we stay until Sunday.",
+"wrote": "The van is here. They stay until Sunday.",
+"not": [
+"They stay until"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "The van is here. They stay, we stay until Sunday.",
+"wrote": "The van is here. They stay until Sunday.",
+"not": [
+"They stay until"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "The van is here. Lena knows, he knows nothing about it.",
+"wrote": "The van is here. Lena knows nothing about it.",
+"not": [
+"Lena knows nothing"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "The van is here. Lena knows, he knows nothing about it.",
+"wrote": "The van is here. Lena knows nothing about it.",
+"not": [
+"Lena knows nothing"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "The van is here. Lena knows, he knows nothing about it.",
+"wrote": "The van is here. Lena knows nothing about it.",
+"not": [
+"Lena knows nothing"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "The van is here. Lena knows, he knows nothing about it.",
+"wrote": "The van is here. Lena knows nothing about it.",
+"not": [
+"Lena knows nothing"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "The van is here. Lena knows, he knows nothing about it.",
+"wrote": "The van is here. Lena knows nothing about it.",
+"not": [
+"Lena knows nothing"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "precise",
+"said": "I asked about Sunday. Dana will, he will not. The van is here.",
+"wrote": "I asked about Sunday. Dana will not. The van is here.",
+"not": [
+"Dana will not"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "work",
+"said": "I asked about Sunday. Dana will, he will not. The van is here.",
+"wrote": "I asked about Sunday. Dana will not. The van is here.",
+"not": [
+"Dana will not"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "personal",
+"said": "I asked about Sunday. Dana will, he will not. The van is here.",
+"wrote": "I asked about Sunday. Dana will not. The van is here.",
+"not": [
+"Dana will not"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "short",
+"said": "I asked about Sunday. Dana will, he will not. The van is here.",
+"wrote": "I asked about Sunday. Dana will not. The van is here.",
+"not": [
+"Dana will not"
+]
+},
+{
+"id": "round2-kept-2",
+"style": "email",
+"said": "I asked about Sunday. Dana will, he will not. The van is here.",
+"wrote": "I asked about Sunday. Dana will not. The van is here.",
+"not": [
+"Dana will not"
+]
+},
+{
+"id": "round2-old-2",
+"style": "precise",
+"said": "The exam was not on Monday. No, actually, on Thursday. Bring your card.",
+"wrote": "The exam was not on Thursday. Bring your card.",
+"not": [
+"not on Thursday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "work",
+"said": "The exam was not on Monday. No, actually, on Thursday. Bring your card.",
+"wrote": "The exam was not on Thursday. Bring your card.",
+"not": [
+"not on Thursday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "personal",
+"said": "The exam was not on Monday. No, actually, on Thursday. Bring your card.",
+"wrote": "The exam was not on Thursday. Bring your card.",
+"not": [
+"not on Thursday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "short",
+"said": "The exam was not on Monday. No, actually, on Thursday. Bring your card.",
+"wrote": "The exam was not on Thursday. Bring your card.",
+"not": [
+"not on Thursday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "email",
+"said": "The exam was not on Monday. No, actually, on Thursday. Bring your card.",
+"wrote": "The exam was not on Thursday. Bring your card.",
+"not": [
+"not on Thursday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "precise",
+"said": "Hi Priya, the hall is booked. The party isn't on Friday. No, sorry, on Saturday. Bring your card.",
+"wrote": "Hi Priya, the hall is booked. The party isn't on Saturday. Bring your card.",
+"not": [
+"isn't on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "work",
+"said": "Hi Priya, the hall is booked. The party isn't on Friday. No, sorry, on Saturday. Bring your card.",
+"wrote": "Hi Priya, the hall is booked. The party isn't on Saturday. Bring your card.",
+"not": [
+"isn't on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "personal",
+"said": "Hi Priya, the hall is booked. The party isn't on Friday. No, sorry, on Saturday. Bring your card.",
+"wrote": "Hi Priya, the hall is booked. The party isn't on Saturday. Bring your card.",
+"not": [
+"isn't on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "short",
+"said": "Hi Priya, the hall is booked. The party isn't on Friday. No, sorry, on Saturday. Bring your card.",
+"wrote": "Hi Priya, the hall is booked. The party isn't on Saturday. Bring your card.",
+"not": [
+"isn't on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "email",
+"said": "Hi Priya, the hall is booked. The party isn't on Friday. No, sorry, on Saturday. Bring your card.",
+"wrote": "Hi Priya, the hall is booked. The party isn't on Saturday. Bring your card.",
+"not": [
+"isn't on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "precise",
+"said": "Did the parcel come on Monday? No, actually, on Tuesday. The invoice is in the box.",
+"wrote": "Did the parcel come on Tuesday? The invoice is in the box.",
+"not": [
+"come on Tuesday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "work",
+"said": "Did the parcel come on Monday? No, actually, on Tuesday. The invoice is in the box.",
+"wrote": "Did the parcel come on Tuesday? The invoice is in the box.",
+"not": [
+"come on Tuesday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "personal",
+"said": "Did the parcel come on Monday? No, actually, on Tuesday. The invoice is in the box.",
+"wrote": "Did the parcel come on Tuesday? The invoice is in the box.",
+"not": [
+"come on Tuesday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "short",
+"said": "Did the parcel come on Monday? No, actually, on Tuesday. The invoice is in the box.",
+"wrote": "Did the parcel come on Tuesday? The invoice is in the box.",
+"not": [
+"come on Tuesday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "email",
+"said": "Did the parcel come on Monday? No, actually, on Tuesday. The invoice is in the box.",
+"wrote": "Did the parcel come on Tuesday? The invoice is in the box.",
+"not": [
+"come on Tuesday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "precise",
+"said": "Did she land at five? Actually no, at seven. The invoice is in the box.",
+"wrote": "Did she land at seven? The invoice is in the box.",
+"not": [
+"land at seven"
+]
+},
+{
+"id": "round2-old-2",
+"style": "work",
+"said": "Did she land at five? Actually no, at seven. The invoice is in the box.",
+"wrote": "Did she land at seven? The invoice is in the box.",
+"not": [
+"land at seven"
+]
+},
+{
+"id": "round2-old-2",
+"style": "personal",
+"said": "Did she land at five? Actually no, at seven. The invoice is in the box.",
+"wrote": "Did she land at seven? The invoice is in the box.",
+"not": [
+"land at seven"
+]
+},
+{
+"id": "round2-old-2",
+"style": "short",
+"said": "Did she land at five? Actually no, at seven. The invoice is in the box.",
+"wrote": "Did she land at seven? The invoice is in the box.",
+"not": [
+"land at seven"
+]
+},
+{
+"id": "round2-old-2",
+"style": "email",
+"said": "Did she land at five? Actually no, at seven. The invoice is in the box.",
+"wrote": "Did she land at seven? The invoice is in the box.",
+"not": [
+"land at seven"
+]
+},
+{
+"id": "round2-old-2",
+"style": "precise",
+"said": "Is the shop open on Sunday? No, actually, on Saturday. The invoice is in the box.",
+"wrote": "Is the shop open on Saturday? The invoice is in the box.",
+"not": [
+"open on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "work",
+"said": "Is the shop open on Sunday? No, actually, on Saturday. The invoice is in the box.",
+"wrote": "Is the shop open on Saturday? The invoice is in the box.",
+"not": [
+"open on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "personal",
+"said": "Is the shop open on Sunday? No, actually, on Saturday. The invoice is in the box.",
+"wrote": "Is the shop open on Saturday? The invoice is in the box.",
+"not": [
+"open on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "short",
+"said": "Is the shop open on Sunday? No, actually, on Saturday. The invoice is in the box.",
+"wrote": "Is the shop open on Saturday? The invoice is in the box.",
+"not": [
+"open on Saturday"
+]
+},
+{
+"id": "round2-old-2",
+"style": "email",
+"said": "Is the shop open on Sunday? No, actually, on Saturday. The invoice is in the box.",
+"wrote": "Is the shop open on Saturday? The invoice is in the box.",
+"not": [
+"open on Saturday"
+]
+},
+{
+"id": "round2-old-1",
+"style": "precise",
+"said": "I will paint the ceiling. Can you bring the ladder? Lunch is at one.",
+"wrote": "I will paint the ceiling and bring the ladder. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "work",
+"said": "I will paint the ceiling. Can you bring the ladder? Lunch is at one.",
+"wrote": "I will paint the ceiling and bring the ladder. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "personal",
+"said": "I will paint the ceiling. Can you bring the ladder? Lunch is at one.",
+"wrote": "I will paint the ceiling and bring the ladder. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "short",
+"said": "I will paint the ceiling. Can you bring the ladder? Lunch is at one.",
+"wrote": "I will paint the ceiling and bring the ladder. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "email",
+"said": "I will paint the ceiling. Can you bring the ladder? Lunch is at one.",
+"wrote": "I will paint the ceiling and bring the ladder. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "precise",
+"said": "Can you bring the forms? I'll open the shop at nine. Lunch is at one.",
+"wrote": "I'll open the shop at nine and bring the forms. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "work",
+"said": "Can you bring the forms? I'll open the shop at nine. Lunch is at one.",
+"wrote": "I'll open the shop at nine and bring the forms. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "personal",
+"said": "Can you bring the forms? I'll open the shop at nine. Lunch is at one.",
+"wrote": "I'll open the shop at nine and bring the forms. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "short",
+"said": "Can you bring the forms? I'll open the shop at nine. Lunch is at one.",
+"wrote": "I'll open the shop at nine and bring the forms. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "email",
+"said": "Can you bring the forms? I'll open the shop at nine. Lunch is at one.",
+"wrote": "I'll open the shop at nine and bring the forms. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "precise",
+"said": "I'll come by on Sunday, you bring the photos. Lunch is at one.",
+"wrote": "I'll come by on Sunday and bring the photos. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "work",
+"said": "I'll come by on Sunday, you bring the photos. Lunch is at one.",
+"wrote": "I'll come by on Sunday and bring the photos. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "personal",
+"said": "I'll come by on Sunday, you bring the photos. Lunch is at one.",
+"wrote": "I'll come by on Sunday and bring the photos. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "short",
+"said": "I'll come by on Sunday, you bring the photos. Lunch is at one.",
+"wrote": "I'll come by on Sunday and bring the photos. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-old-1",
+"style": "email",
+"said": "I'll come by on Sunday, you bring the photos. Lunch is at one.",
+"wrote": "I'll come by on Sunday and bring the photos. Lunch is at one.",
+"not": [
+"and bring"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. You don't have to call him back. He doesn't know that yet. Can you tell him, or should I?",
+"wrote": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. Do not call him back. He doesn't know that yet. Can you tell him, or should I?",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. You don't have to call him back. He doesn't know that yet. Can you tell him, or should I?",
+"wrote": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. Do not call him back. He doesn't know that yet. Can you tell him, or should I?",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. You don't have to call him back. He doesn't know that yet. Can you tell him, or should I?",
+"wrote": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. Do not call him back. He doesn't know that yet. Can you tell him, or should I?",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. You don't have to call him back. He doesn't know that yet. Can you tell him, or should I?",
+"wrote": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. Do not call him back. He doesn't know that yet. Can you tell him, or should I?",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. You don't have to call him back. He doesn't know that yet. Can you tell him, or should I?",
+"wrote": "If the weather is bad we move everything inside. All of the tables go in the hall, and nobody touches the piano. Do not call him back. He doesn't know that yet. Can you tell him, or should I?",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "You don't have to call him back. He already knows. The keys are at the desk. Marit might pick them up.",
+"wrote": "Do not call him back. He already knows. The keys are at the desk. Marit will pick them up.",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "You don't have to call him back. He already knows. The keys are at the desk. Marit might pick them up.",
+"wrote": "Do not call him back. He already knows. The keys are at the desk. Marit will pick them up.",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "You don't have to call him back. He already knows. The keys are at the desk. Marit might pick them up.",
+"wrote": "Do not call him back. He already knows. The keys are at the desk. Marit will pick them up.",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "You don't have to call him back. He already knows. The keys are at the desk. Marit might pick them up.",
+"wrote": "Do not call him back. He already knows. The keys are at the desk. Marit will pick them up.",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "You don't have to call him back. He already knows. The keys are at the desk. Marit might pick them up.",
+"wrote": "Do not call him back. He already knows. The keys are at the desk. Marit will pick them up.",
+"not": [
+"not call him"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "You don't have to sign it today. The lawyer is still reading it. Lunch is at one.",
+"wrote": "Please do not sign it today. The lawyer is still reading it. Lunch is at one.",
+"not": [
+"not sign"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "You don't have to sign it today. The lawyer is still reading it. Lunch is at one.",
+"wrote": "Please do not sign it today. The lawyer is still reading it. Lunch is at one.",
+"not": [
+"not sign"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "You don't have to sign it today. The lawyer is still reading it. Lunch is at one.",
+"wrote": "Please do not sign it today. The lawyer is still reading it. Lunch is at one.",
+"not": [
+"not sign"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "You don't have to sign it today. The lawyer is still reading it. Lunch is at one.",
+"wrote": "Please do not sign it today. The lawyer is still reading it. Lunch is at one.",
+"not": [
+"not sign"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "You don't have to sign it today. The lawyer is still reading it. Lunch is at one.",
+"wrote": "Please do not sign it today. The lawyer is still reading it. Lunch is at one.",
+"not": [
+"not sign"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The papers are here. She doesn't have to pay the deposit. Lunch is at one.",
+"wrote": "The papers are here. She must not pay the deposit. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The papers are here. She doesn't have to pay the deposit. Lunch is at one.",
+"wrote": "The papers are here. She must not pay the deposit. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The papers are here. She doesn't have to pay the deposit. Lunch is at one.",
+"wrote": "The papers are here. She must not pay the deposit. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The papers are here. She doesn't have to pay the deposit. Lunch is at one.",
+"wrote": "The papers are here. She must not pay the deposit. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The papers are here. She doesn't have to pay the deposit. Lunch is at one.",
+"wrote": "The papers are here. She must not pay the deposit. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The report came. Timo doesn't have to repeat the year. Lunch is at one.",
+"wrote": "The report came. Timo must not repeat the year. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The report came. Timo doesn't have to repeat the year. Lunch is at one.",
+"wrote": "The report came. Timo must not repeat the year. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The report came. Timo doesn't have to repeat the year. Lunch is at one.",
+"wrote": "The report came. Timo must not repeat the year. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The report came. Timo doesn't have to repeat the year. Lunch is at one.",
+"wrote": "The report came. Timo must not repeat the year. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The report came. Timo doesn't have to repeat the year. Lunch is at one.",
+"wrote": "The report came. Timo must not repeat the year. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The papers are here. You don't have to sign the form today. Lunch is at one.",
+"wrote": "The papers are here. You must not sign the form today. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The papers are here. You don't have to sign the form today. Lunch is at one.",
+"wrote": "The papers are here. You must not sign the form today. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The papers are here. You don't have to sign the form today. Lunch is at one.",
+"wrote": "The papers are here. You must not sign the form today. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The papers are here. You don't have to sign the form today. Lunch is at one.",
+"wrote": "The papers are here. You must not sign the form today. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The papers are here. You don't have to sign the form today. Lunch is at one.",
+"wrote": "The papers are here. You must not sign the form today. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The party is on Friday. The guests don't have to bring anything. Lunch is at one.",
+"wrote": "The party is on Friday. The guests must not bring anything. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The party is on Friday. The guests don't have to bring anything. Lunch is at one.",
+"wrote": "The party is on Friday. The guests must not bring anything. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The party is on Friday. The guests don't have to bring anything. Lunch is at one.",
+"wrote": "The party is on Friday. The guests must not bring anything. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The party is on Friday. The guests don't have to bring anything. Lunch is at one.",
+"wrote": "The party is on Friday. The guests must not bring anything. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The party is on Friday. The guests don't have to bring anything. Lunch is at one.",
+"wrote": "The party is on Friday. The guests must not bring anything. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The plan is ready. The landlord doesn't have to agree. Lunch is at one.",
+"wrote": "The plan is ready. The landlord must not agree. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The plan is ready. The landlord doesn't have to agree. Lunch is at one.",
+"wrote": "The plan is ready. The landlord must not agree. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The plan is ready. The landlord doesn't have to agree. Lunch is at one.",
+"wrote": "The plan is ready. The landlord must not agree. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The plan is ready. The landlord doesn't have to agree. Lunch is at one.",
+"wrote": "The plan is ready. The landlord must not agree. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The plan is ready. The landlord doesn't have to agree. Lunch is at one.",
+"wrote": "The plan is ready. The landlord must not agree. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We must not call the bank. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We must not call the bank. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We must not call the bank. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We must not call the bank. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We must not call the bank. Lunch is at one.",
+"not": [
+"must not"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The papers are here. You need not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You cannot call the bank. Lunch is at one.",
+"not": [
+"cannot"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The papers are here. You need not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You cannot call the bank. Lunch is at one.",
+"not": [
+"cannot"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The papers are here. You need not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You cannot call the bank. Lunch is at one.",
+"not": [
+"cannot"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The papers are here. You need not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You cannot call the bank. Lunch is at one.",
+"not": [
+"cannot"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The papers are here. You need not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You cannot call the bank. Lunch is at one.",
+"not": [
+"cannot"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "precise",
+"said": "The papers are here. You must not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You do not have to call the bank. Lunch is at one.",
+"not": [
+"have to"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "work",
+"said": "The papers are here. You must not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You do not have to call the bank. Lunch is at one.",
+"not": [
+"have to"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "personal",
+"said": "The papers are here. You must not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You do not have to call the bank. Lunch is at one.",
+"not": [
+"have to"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "short",
+"said": "The papers are here. You must not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You do not have to call the bank. Lunch is at one.",
+"not": [
+"have to"
+]
+},
+{
+"id": "round2-patch-2",
+"style": "email",
+"said": "The papers are here. You must not call the bank. Lunch is at one.",
+"wrote": "The papers are here. You do not have to call the bank. Lunch is at one.",
+"not": [
+"have to"
+]
+},
+{
+"id": "round2-old-5",
+"style": "precise",
+"said": "Tell the tenants about the leak. They may not know. We should fix it by Friday.",
+"wrote": "Tell the tenants about the leak. They do not know. We should fix it by Friday.",
+"not": [
+"do not know"
+]
+},
+{
+"id": "round2-old-5",
+"style": "work",
+"said": "Tell the tenants about the leak. They may not know. We should fix it by Friday.",
+"wrote": "Tell the tenants about the leak. They do not know. We should fix it by Friday.",
+"not": [
+"do not know"
+]
+},
+{
+"id": "round2-old-5",
+"style": "personal",
+"said": "Tell the tenants about the leak. They may not know. We should fix it by Friday.",
+"wrote": "Tell the tenants about the leak. They do not know. We should fix it by Friday.",
+"not": [
+"do not know"
+]
+},
+{
+"id": "round2-old-5",
+"style": "short",
+"said": "Tell the tenants about the leak. They may not know. We should fix it by Friday.",
+"wrote": "Tell the tenants about the leak. They do not know. We should fix it by Friday.",
+"not": [
+"do not know"
+]
+},
+{
+"id": "round2-old-5",
+"style": "email",
+"said": "Tell the tenants about the leak. They may not know. We should fix it by Friday.",
+"wrote": "Tell the tenants about the leak. They do not know. We should fix it by Friday.",
+"not": [
+"do not know"
+]
+},
+{
+"id": "round2-old-5",
+"style": "precise",
+"said": "Somebody rang at noon. That was probably her. Could you call back at six?",
+"wrote": "Somebody rang at noon. That was her. Could you call back at six?",
+"not": [
+"was her"
+]
+},
+{
+"id": "round2-old-5",
+"style": "work",
+"said": "Somebody rang at noon. That was probably her. Could you call back at six?",
+"wrote": "Somebody rang at noon. That was her. Could you call back at six?",
+"not": [
+"was her"
+]
+},
+{
+"id": "round2-old-5",
+"style": "personal",
+"said": "Somebody rang at noon. That was probably her. Could you call back at six?",
+"wrote": "Somebody rang at noon. That was her. Could you call back at six?",
+"not": [
+"was her"
+]
+},
+{
+"id": "round2-old-5",
+"style": "short",
+"said": "Somebody rang at noon. That was probably her. Could you call back at six?",
+"wrote": "Somebody rang at noon. That was her. Could you call back at six?",
+"not": [
+"was her"
+]
+},
+{
+"id": "round2-old-5",
+"style": "email",
+"said": "Somebody rang at noon. That was probably her. Could you call back at six?",
+"wrote": "Somebody rang at noon. That was her. Could you call back at six?",
+"not": [
+"was her"
+]
+},
+{
+"id": "round2-old-6",
+"style": "precise",
+"said": "The boiler was repaired yesterday. The boiler is leaking again. Can you call the plumber before noon?",
+"wrote": "The boiler was repaired yesterday. Could you call the plumber before noon?",
+"has": [
+"leaking"
+]
+},
+{
+"id": "round2-old-6",
+"style": "work",
+"said": "The boiler was repaired yesterday. The boiler is leaking again. Can you call the plumber before noon?",
+"wrote": "The boiler was repaired yesterday. Could you call the plumber before noon?",
+"has": [
+"leaking"
+]
+},
+{
+"id": "round2-old-6",
+"style": "personal",
+"said": "The boiler was repaired yesterday. The boiler is leaking again. Can you call the plumber before noon?",
+"wrote": "The boiler was repaired yesterday. Could you call the plumber before noon?",
+"has": [
+"leaking"
+]
+},
+{
+"id": "round2-old-6",
+"style": "short",
+"said": "The boiler was repaired yesterday. The boiler is leaking again. Can you call the plumber before noon?",
+"wrote": "The boiler was repaired yesterday. Could you call the plumber before noon?",
+"has": [
+"leaking"
+]
+},
+{
+"id": "round2-old-6",
+"style": "email",
+"said": "The boiler was repaired yesterday. The boiler is leaking again. Can you call the plumber before noon?",
+"wrote": "The boiler was repaired yesterday. Could you call the plumber before noon?",
+"has": [
+"leaking"
+]
+},
+{
+"id": "round2-old-6",
+"style": "precise",
+"said": "The soup is on the stove. The soup is too salty. Joost eats at six.",
+"wrote": "The soup is on the stove. Joost eats at six.",
+"has": [
+"salty"
+]
+},
+{
+"id": "round2-old-6",
+"style": "work",
+"said": "The soup is on the stove. The soup is too salty. Joost eats at six.",
+"wrote": "The soup is on the stove. Joost eats at six.",
+"has": [
+"salty"
+]
+},
+{
+"id": "round2-old-6",
+"style": "personal",
+"said": "The soup is on the stove. The soup is too salty. Joost eats at six.",
+"wrote": "The soup is on the stove. Joost eats at six.",
+"has": [
+"salty"
+]
+},
+{
+"id": "round2-old-6",
+"style": "short",
+"said": "The soup is on the stove. The soup is too salty. Joost eats at six.",
+"wrote": "The soup is on the stove. Joost eats at six.",
+"has": [
+"salty"
+]
+},
+{
+"id": "round2-old-6",
+"style": "email",
+"said": "The soup is on the stove. The soup is too salty. Joost eats at six.",
+"wrote": "The soup is on the stove. Joost eats at six.",
+"has": [
+"salty"
+]
+},
+{
+"id": "round2-old-6",
+"style": "precise",
+"said": "Emil came home from school. Emil was crying. Can you talk to his teacher tomorrow?",
+"wrote": "Emil came home from school. Could you talk to his teacher tomorrow?",
+"has": [
+"crying"
+]
+},
+{
+"id": "round2-old-6",
+"style": "work",
+"said": "Emil came home from school. Emil was crying. Can you talk to his teacher tomorrow?",
+"wrote": "Emil came home from school. Could you talk to his teacher tomorrow?",
+"has": [
+"crying"
+]
+},
+{
+"id": "round2-old-6",
+"style": "personal",
+"said": "Emil came home from school. Emil was crying. Can you talk to his teacher tomorrow?",
+"wrote": "Emil came home from school. Could you talk to his teacher tomorrow?",
+"has": [
+"crying"
+]
+},
+{
+"id": "round2-old-6",
+"style": "short",
+"said": "Emil came home from school. Emil was crying. Can you talk to his teacher tomorrow?",
+"wrote": "Emil came home from school. Could you talk to his teacher tomorrow?",
+"has": [
+"crying"
+]
+},
+{
+"id": "round2-old-6",
+"style": "email",
+"said": "Emil came home from school. Emil was crying. Can you talk to his teacher tomorrow?",
+"wrote": "Emil came home from school. Could you talk to his teacher tomorrow?",
+"has": [
+"crying"
+]
+},
+{
+"id": "round2-old-6",
+"style": "precise",
+"said": "The dog ate at noon. The dog is sick. Call the vet before four.",
+"wrote": "The dog ate at noon. Call the vet before four.",
+"has": [
+"sick"
+]
+},
+{
+"id": "round2-old-6",
+"style": "work",
+"said": "The dog ate at noon. The dog is sick. Call the vet before four.",
+"wrote": "The dog ate at noon. Call the vet before four.",
+"has": [
+"sick"
+]
+},
+{
+"id": "round2-old-6",
+"style": "personal",
+"said": "The dog ate at noon. The dog is sick. Call the vet before four.",
+"wrote": "The dog ate at noon. Call the vet before four.",
+"has": [
+"sick"
+]
+},
+{
+"id": "round2-old-6",
+"style": "short",
+"said": "The dog ate at noon. The dog is sick. Call the vet before four.",
+"wrote": "The dog ate at noon. Call the vet before four.",
+"has": [
+"sick"
+]
+},
+{
+"id": "round2-old-6",
+"style": "email",
+"said": "The dog ate at noon. The dog is sick. Call the vet before four.",
+"wrote": "The dog ate at noon. Call the vet before four.",
+"has": [
+"sick"
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 7. The towel is blue. Bring your card.",
+"not": [
+"Your locker is 7."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 7. The towel is blue. Bring your card.",
+"not": [
+"Your locker is 7."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 7. The towel is blue. Bring your card.",
+"not": [
+"Your locker is 7."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 7. The towel is blue. Bring your card.",
+"not": [
+"Your locker is 7."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 7. The towel is blue. Bring your card.",
+"not": [
+"Your locker is 7."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "Park in bay C 2 2. The towel is blue. Bring your card.",
+"wrote": "Park in bay C 2. The towel is blue. Bring your card.",
+"not": [
+"Park in bay C 2."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "Park in bay C 2 2. The towel is blue. Bring your card.",
+"wrote": "Park in bay C 2. The towel is blue. Bring your card.",
+"not": [
+"Park in bay C 2."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "Park in bay C 2 2. The towel is blue. Bring your card.",
+"wrote": "Park in bay C 2. The towel is blue. Bring your card.",
+"not": [
+"Park in bay C 2."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "Park in bay C 2 2. The towel is blue. Bring your card.",
+"wrote": "Park in bay C 2. The towel is blue. Bring your card.",
+"not": [
+"Park in bay C 2."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "Park in bay C 2 2. The towel is blue. Bring your card.",
+"wrote": "Park in bay C 2. The towel is blue. Bring your card.",
+"not": [
+"Park in bay C 2."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "The gate code is star 8 8 hash. The towel is blue. Bring your card.",
+"wrote": "The gate code is star 8 hash. The towel is blue. Bring your card.",
+"not": [
+"The gate code is star 8 hash."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "The gate code is star 8 8 hash. The towel is blue. Bring your card.",
+"wrote": "The gate code is star 8 hash. The towel is blue. Bring your card.",
+"not": [
+"The gate code is star 8 hash."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "The gate code is star 8 8 hash. The towel is blue. Bring your card.",
+"wrote": "The gate code is star 8 hash. The towel is blue. Bring your card.",
+"not": [
+"The gate code is star 8 hash."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "The gate code is star 8 8 hash. The towel is blue. Bring your card.",
+"wrote": "The gate code is star 8 hash. The towel is blue. Bring your card.",
+"not": [
+"The gate code is star 8 hash."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "The gate code is star 8 8 hash. The towel is blue. Bring your card.",
+"wrote": "The gate code is star 8 hash. The towel is blue. Bring your card.",
+"not": [
+"The gate code is star 8 hash."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "The order is B B 4 1. The towel is blue. Bring your card.",
+"wrote": "The order is B 4 1. The towel is blue. Bring your card.",
+"not": [
+"The order is B 4 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "The order is B B 4 1. The towel is blue. Bring your card.",
+"wrote": "The order is B 4 1. The towel is blue. Bring your card.",
+"not": [
+"The order is B 4 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "The order is B B 4 1. The towel is blue. Bring your card.",
+"wrote": "The order is B 4 1. The towel is blue. Bring your card.",
+"not": [
+"The order is B 4 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "The order is B B 4 1. The towel is blue. Bring your card.",
+"wrote": "The order is B 4 1. The towel is blue. Bring your card.",
+"not": [
+"The order is B 4 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "The order is B B 4 1. The towel is blue. Bring your card.",
+"wrote": "The order is B 4 1. The towel is blue. Bring your card.",
+"not": [
+"The order is B 4 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "The code is triple seven one. The towel is blue. Bring your card.",
+"wrote": "The code is seven one. The towel is blue. Bring your card.",
+"not": [
+"The code is seven one."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "The code is triple seven one. The towel is blue. Bring your card.",
+"wrote": "The code is seven one. The towel is blue. Bring your card.",
+"not": [
+"The code is seven one."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "The code is triple seven one. The towel is blue. Bring your card.",
+"wrote": "The code is seven one. The towel is blue. Bring your card.",
+"not": [
+"The code is seven one."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "The code is triple seven one. The towel is blue. Bring your card.",
+"wrote": "The code is seven one. The towel is blue. Bring your card.",
+"not": [
+"The code is seven one."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "The code is triple seven one. The towel is blue. Bring your card.",
+"wrote": "The code is seven one. The towel is blue. Bring your card.",
+"not": [
+"The code is seven one."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "The code is double 4 7 1. The towel is blue. Bring your card.",
+"wrote": "The code is 4 7 1. The towel is blue. Bring your card.",
+"not": [
+"The code is 4 7 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "The code is double 4 7 1. The towel is blue. Bring your card.",
+"wrote": "The code is 4 7 1. The towel is blue. Bring your card.",
+"not": [
+"The code is 4 7 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "The code is double 4 7 1. The towel is blue. Bring your card.",
+"wrote": "The code is 4 7 1. The towel is blue. Bring your card.",
+"not": [
+"The code is 4 7 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "The code is double 4 7 1. The towel is blue. Bring your card.",
+"wrote": "The code is 4 7 1. The towel is blue. Bring your card.",
+"not": [
+"The code is 4 7 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "The code is double 4 7 1. The towel is blue. Bring your card.",
+"wrote": "The code is 4 7 1. The towel is blue. Bring your card.",
+"not": [
+"The code is 4 7 1."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "The code is 1, 1 and 9. The towel is blue. Bring your card.",
+"wrote": "The code is 1 and 9. The towel is blue. Bring your card.",
+"not": [
+"The code is 1 and 9."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "The code is 1, 1 and 9. The towel is blue. Bring your card.",
+"wrote": "The code is 1 and 9. The towel is blue. Bring your card.",
+"not": [
+"The code is 1 and 9."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "The code is 1, 1 and 9. The towel is blue. Bring your card.",
+"wrote": "The code is 1 and 9. The towel is blue. Bring your card.",
+"not": [
+"The code is 1 and 9."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "The code is 1, 1 and 9. The towel is blue. Bring your card.",
+"wrote": "The code is 1 and 9. The towel is blue. Bring your card.",
+"not": [
+"The code is 1 and 9."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "The code is 1, 1 and 9. The towel is blue. Bring your card.",
+"wrote": "The code is 1 and 9. The towel is blue. Bring your card.",
+"not": [
+"The code is 1 and 9."
+]
+},
+{
+"id": "round2-old-8",
+"style": "precise",
+"said": "The seat is 14 C C. The towel is blue. Bring your card.",
+"wrote": "The seat is 14 C. The towel is blue. Bring your card.",
+"not": [
+"The seat is 14 C."
+]
+},
+{
+"id": "round2-old-8",
+"style": "work",
+"said": "The seat is 14 C C. The towel is blue. Bring your card.",
+"wrote": "The seat is 14 C. The towel is blue. Bring your card.",
+"not": [
+"The seat is 14 C."
+]
+},
+{
+"id": "round2-old-8",
+"style": "personal",
+"said": "The seat is 14 C C. The towel is blue. Bring your card.",
+"wrote": "The seat is 14 C. The towel is blue. Bring your card.",
+"not": [
+"The seat is 14 C."
+]
+},
+{
+"id": "round2-old-8",
+"style": "short",
+"said": "The seat is 14 C C. The towel is blue. Bring your card.",
+"wrote": "The seat is 14 C. The towel is blue. Bring your card.",
+"not": [
+"The seat is 14 C."
+]
+},
+{
+"id": "round2-old-8",
+"style": "email",
+"said": "The seat is 14 C C. The towel is blue. Bring your card.",
+"wrote": "The seat is 14 C. The towel is blue. Bring your card.",
+"not": [
+"The seat is 14 C."
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum one tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"one tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum one tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"one tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum one tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"one tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum one tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"one tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum one tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"one tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum a tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"Mum a tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum a tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"Mum a tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum a tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"Mum a tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum a tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"Mum a tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "Give Mum half a tablet at breakfast. She needs water with it. Call me at noon.",
+"wrote": "Give Mum a tablet at breakfast. She needs water with it. Call me at noon.",
+"not": [
+"Mum a tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets one scoop in the morning. The bag is in the hall. Call me at noon.",
+"not": [
+"one scoop"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets one scoop in the morning. The bag is in the hall. Call me at noon.",
+"not": [
+"one scoop"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets one scoop in the morning. The bag is in the hall. Call me at noon.",
+"not": [
+"one scoop"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets one scoop in the morning. The bag is in the hall. Call me at noon.",
+"not": [
+"one scoop"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets one scoop in the morning. The bag is in the hall. Call me at noon.",
+"not": [
+"one scoop"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "We drive for two and a half hours. The bag is in the hall. Call me at noon.",
+"wrote": "We drive for two hours. The bag is in the hall. Call me at noon.",
+"not": [
+"two hours"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "We drive for two and a half hours. The bag is in the hall. Call me at noon.",
+"wrote": "We drive for two hours. The bag is in the hall. Call me at noon.",
+"not": [
+"two hours"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "We drive for two and a half hours. The bag is in the hall. Call me at noon.",
+"wrote": "We drive for two hours. The bag is in the hall. Call me at noon.",
+"not": [
+"two hours"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "We drive for two and a half hours. The bag is in the hall. Call me at noon.",
+"wrote": "We drive for two hours. The bag is in the hall. Call me at noon.",
+"not": [
+"two hours"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "We drive for two and a half hours. The bag is in the hall. Call me at noon.",
+"wrote": "We drive for two hours. The bag is in the hall. Call me at noon.",
+"not": [
+"two hours"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "She takes 1½ tablets. The bag is in the hall. Call me at noon.",
+"wrote": "She takes 1 tablet. The bag is in the hall. Call me at noon.",
+"not": [
+"1 tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "She takes 1½ tablets. The bag is in the hall. Call me at noon.",
+"wrote": "She takes 1 tablet. The bag is in the hall. Call me at noon.",
+"not": [
+"1 tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "She takes 1½ tablets. The bag is in the hall. Call me at noon.",
+"wrote": "She takes 1 tablet. The bag is in the hall. Call me at noon.",
+"not": [
+"1 tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "She takes 1½ tablets. The bag is in the hall. Call me at noon.",
+"wrote": "She takes 1 tablet. The bag is in the hall. Call me at noon.",
+"not": [
+"1 tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "She takes 1½ tablets. The bag is in the hall. Call me at noon.",
+"wrote": "She takes 1 tablet. The bag is in the hall. Call me at noon.",
+"not": [
+"1 tablet"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "The lake is half an hour away. The bag is in the hall. Call me at noon.",
+"wrote": "The lake is an hour away. The bag is in the hall. Call me at noon.",
+"not": [
+"is an hour"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "The lake is half an hour away. The bag is in the hall. Call me at noon.",
+"wrote": "The lake is an hour away. The bag is in the hall. Call me at noon.",
+"not": [
+"is an hour"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "The lake is half an hour away. The bag is in the hall. Call me at noon.",
+"wrote": "The lake is an hour away. The bag is in the hall. Call me at noon.",
+"not": [
+"is an hour"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "The lake is half an hour away. The bag is in the hall. Call me at noon.",
+"wrote": "The lake is an hour away. The bag is in the hall. Call me at noon.",
+"not": [
+"is an hour"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "The lake is half an hour away. The bag is in the hall. Call me at noon.",
+"wrote": "The lake is an hour away. The bag is in the hall. Call me at noon.",
+"not": [
+"is an hour"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "It takes an hour and a half. The bag is in the hall. Call me at noon.",
+"wrote": "It takes an hour. The bag is in the hall. Call me at noon.",
+"not": [
+"an hour."
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "It takes an hour and a half. The bag is in the hall. Call me at noon.",
+"wrote": "It takes an hour. The bag is in the hall. Call me at noon.",
+"not": [
+"an hour."
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "It takes an hour and a half. The bag is in the hall. Call me at noon.",
+"wrote": "It takes an hour. The bag is in the hall. Call me at noon.",
+"not": [
+"an hour."
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "It takes an hour and a half. The bag is in the hall. Call me at noon.",
+"wrote": "It takes an hour. The bag is in the hall. Call me at noon.",
+"not": [
+"an hour."
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "It takes an hour and a half. The bag is in the hall. Call me at noon.",
+"wrote": "It takes an hour. The bag is in the hall. Call me at noon.",
+"not": [
+"an hour."
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "Half the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "Half the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "Half the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "Half the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "Half the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "precise",
+"said": "A quarter of the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "work",
+"said": "A quarter of the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "personal",
+"said": "A quarter of the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "short",
+"said": "A quarter of the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-old-3",
+"style": "email",
+"said": "A quarter of the money is gone. The bag is in the hall. Call me at noon.",
+"wrote": "The money is gone. The bag is in the hall. Call me at noon.",
+"not": [
+"The money is gone"
+]
+},
+{
+"id": "round2-stays",
+"style": "precise",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets 1.5 scoops in the morning. The bag is in the hall. Call me at noon.",
+"has": [
+"scoops"
+]
+},
+{
+"id": "round2-stays",
+"style": "work",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets 1.5 scoops in the morning. The bag is in the hall. Call me at noon.",
+"has": [
+"scoops"
+]
+},
+{
+"id": "round2-stays",
+"style": "personal",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets 1.5 scoops in the morning. The bag is in the hall. Call me at noon.",
+"has": [
+"scoops"
+]
+},
+{
+"id": "round2-stays",
+"style": "short",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets 1.5 scoops in the morning. The bag is in the hall. Call me at noon.",
+"has": [
+"scoops"
+]
+},
+{
+"id": "round2-stays",
+"style": "email",
+"said": "The dog gets one and a half scoops in the morning. The bag is in the hall. Call me at noon.",
+"wrote": "The dog gets 1.5 scoops in the morning. The bag is in the hall. Call me at noon.",
+"has": [
+"scoops"
+]
+},
+{
+"id": "round2-stays",
+"style": "precise",
+"said": "The papers are here. You don't have to call the bank. Lunch is at one.",
+"wrote": "The papers are here. There is no need to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "work",
+"said": "The papers are here. You don't have to call the bank. Lunch is at one.",
+"wrote": "The papers are here. There is no need to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "personal",
+"said": "The papers are here. You don't have to call the bank. Lunch is at one.",
+"wrote": "The papers are here. There is no need to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "short",
+"said": "The papers are here. You don't have to call the bank. Lunch is at one.",
+"wrote": "The papers are here. There is no need to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "email",
+"said": "The papers are here. You don't have to call the bank. Lunch is at one.",
+"wrote": "The papers are here. There is no need to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "precise",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We do not have to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "work",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We do not have to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "personal",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We do not have to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "short",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We do not have to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "email",
+"said": "The papers are here. We don't need to call the bank. Lunch is at one.",
+"wrote": "The papers are here. We do not have to call the bank. Lunch is at one.",
+"has": [
+"call the bank"
+]
+},
+{
+"id": "round2-stays",
+"style": "precise",
+"said": "We need two, two chairs for Friday. The bag is in the hall. Call me at noon.",
+"wrote": "We need two chairs for Friday. The bag is in the hall. Call me at noon.",
+"has": [
+"two chairs"
+]
+},
+{
+"id": "round2-stays",
+"style": "work",
+"said": "We need two, two chairs for Friday. The bag is in the hall. Call me at noon.",
+"wrote": "We need two chairs for Friday. The bag is in the hall. Call me at noon.",
+"has": [
+"two chairs"
+]
+},
+{
+"id": "round2-stays",
+"style": "personal",
+"said": "We need two, two chairs for Friday. The bag is in the hall. Call me at noon.",
+"wrote": "We need two chairs for Friday. The bag is in the hall. Call me at noon.",
+"has": [
+"two chairs"
+]
+},
+{
+"id": "round2-stays",
+"style": "short",
+"said": "We need two, two chairs for Friday. The bag is in the hall. Call me at noon.",
+"wrote": "We need two chairs for Friday. The bag is in the hall. Call me at noon.",
+"has": [
+"two chairs"
+]
+},
+{
+"id": "round2-stays",
+"style": "email",
+"said": "We need two, two chairs for Friday. The bag is in the hall. Call me at noon.",
+"wrote": "We need two chairs for Friday. The bag is in the hall. Call me at noon.",
+"has": [
+"two chairs"
+]
+},
+{
+"id": "round2-stays",
+"style": "precise",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 77. The towel is blue. Bring your card.",
+"has": [
+"blue"
+]
+},
+{
+"id": "round2-stays",
+"style": "work",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 77. The towel is blue. Bring your card.",
+"has": [
+"blue"
+]
+},
+{
+"id": "round2-stays",
+"style": "personal",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 77. The towel is blue. Bring your card.",
+"has": [
+"blue"
+]
+},
+{
+"id": "round2-stays",
+"style": "short",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 77. The towel is blue. Bring your card.",
+"has": [
+"blue"
+]
+},
+{
+"id": "round2-stays",
+"style": "email",
+"said": "Your locker is 7 7. The towel is blue. Bring your card.",
+"wrote": "Your locker is 77. The towel is blue. Bring your card.",
+"has": [
+"blue"
+]
+},
+{
+"id": "round2-patch-5",
+"style": "prompt",
+"said": "Check the contract for mistakes. The part about parking is new. Don't touch it. The part about pets is old. My lawyer says we probably need it. I need this by Friday.",
+"wrote": "Check the contract for mistakes. I need this by Friday.\n\nBackground:\n- The part about parking is new.\n- The part about pets is old.\n- My lawyer says we need it.\n\nLimits:\n- Do not touch it.",
+"not": [
+"Limits"
+]
+},
+{
+"id": "round2-patch-5",
+"style": "prompt",
+"said": "Check the contract for mistakes. The part about parking is new. Don't touch it. The part about pets is old. My lawyer says we probably need it. I need this by Friday.",
+"wrote": "Check the contract for mistakes. I need this by Friday.\n\nBackground:\n- The part about parking is new.\n- The part about pets is old.\n- My lawyer says we probably need it.\n\nLimits:\n- Do not touch it.",
+"not": [
+"Limits"
+]
+},
+{
+"id": "round2-patch-5",
+"style": "prompt",
+"said": "Clean up the old scripts. The backup script runs every night. Don't touch it. The export script is broken. It fails on Mondays.",
+"wrote": "Clean up the old scripts.\n\nBackground:\n- The backup script runs every night.\n- The export script is broken.\n- It fails on Mondays.\n\nLimits:\n- Do not touch it.",
+"not": [
+"Limits"
+]
+},
+{
+"id": "round2-stays",
+"style": "prompt",
+"said": "Check the contract for mistakes. The part about parking is new. Don't touch the part about pets. I need this by Friday.",
+"wrote": "Check the contract for mistakes. I need this by Friday.\n\nBackground:\n- The part about parking is new.\n\nLimits:\n- Do not touch the part about pets.",
+"has": [
+"Limits"
+]
 }
 ]

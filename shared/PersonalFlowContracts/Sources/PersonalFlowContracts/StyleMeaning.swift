@@ -1,8 +1,5 @@
 import Foundation
 
-/// Orders that end like "bringing" does.
-private let onlyLooksGoingOn: Set<String> = ["bring", "ring", "sing"]
-
 /// Reads both texts as clauses and compares what each clause claims: "not", how sure, how strong, who, under
 /// what condition, and whether it states, asks or orders. A claim belongs to the words of its clause, so
 /// moving a "not" from one half of a sentence to the other is as visible as dropping it.
@@ -844,8 +841,6 @@ enum StyleMeaning {
             let token = tokens[index]
             return StyleWords.verbs.contains(token.root) || StyleWords.past[token.text] != nil
         }
-        /// "Doing" is no order. "Bring" and "ring" only look like it.
-        func isGoingOn(_ token: Token) -> Bool { token.text.hasSuffix("ing") && !(isForRewrites && onlyLooksGoingOn.contains(token.text)) }
         func isFinite(_ index: Int) -> Bool {
             guard tokens.indices.contains(index) else { return false }
             let token = tokens[index]
@@ -863,7 +858,7 @@ enum StyleMeaning {
                 let place = index + step
                 return tokens.indices.contains(place) && tokens[place].pause == .none ? tokens[place] : nil
             }
-            if isVerb(index), !token.isCapital || token.pause != .none, !isGoingOn(token) {
+            if isVerb(index), !token.isCapital || token.pause != .none, !token.text.hasSuffix("ing") {
                 guard let after = next(1) else { return false }
                 return determiners.contains(after.text) || prepositions.contains(after.text) || after.isCapital || after.isNumber || objects.contains(after.text) || after.isMark
             }
@@ -985,7 +980,7 @@ enum StyleMeaning {
                 // "What time does the library close": its verb is still to come.
                 if current.contains(where: { ["do", "does", "did"].contains($0.text) }), !current.contains(where: { StyleWords.verbs.contains($0.root) && $0.text != "do" }) { return false }
                 // "… the bigger pack ask Ruth how much": an order that follows without a break.
-                if isVerb(index), !isLed, !isGoingOn(token), !token.text.hasSuffix("s"), StyleWords.past[token.text] == nil, !token.text.hasSuffix("ed"),
+                if isVerb(index), !isLed, !token.text.hasSuffix("ing"), !token.text.hasSuffix("s"), StyleWords.past[token.text] == nil, !token.text.hasSuffix("ed"),
                    index + 1 < tokens.count, tokens[index + 1].pause == .none, !last.isNumber, tokens[index + 1].isCapital || objects.contains(tokens[index + 1].text) || determiners.contains(tokens[index + 1].text),
                    !prepositions.contains(last.text), !determiners.contains(last.text), !StyleWords.verbs.contains(last.root) || ["~if", "when", "before", "after", "until"].contains(current[0].text) || current.dropLast().last.map({ determiners.contains($0.text) || $0.isNumber }) ?? false, subjects[last.text] == nil,
                    !objects.contains(last.text), !finite.contains(last.text), !questionWords.contains(last.text),
@@ -1194,8 +1189,7 @@ extension StyleMeaning.Clause {
         else if asks || endsInQuestion || indirect || texts.contains("~tag") { kind = .question }
         else if isReported { kind = .statement }
         else if isAsked, !remindsOfFact { kind = .order }
-        // "Bring" and "ring" only look like "bringing".
-        else if let first = orderly.first, StyleWords.verbs.contains(first.root), StyleWords.past[first.text] == nil, !first.text.hasSuffix("ed"), !first.text.hasSuffix("ing") || StyleGuard.isForRewrites && onlyLooksGoingOn.contains(first.text),
+        else if let first = orderly.first, StyleWords.verbs.contains(first.root), StyleWords.past[first.text] == nil, !first.text.hasSuffix("ed"), !first.text.hasSuffix("ing"),
                 !(first.text.hasSuffix("s") && !first.text.hasSuffix("ss")),
                 orderly.dropFirst().first.map({ !Meaning.isFiniteWord($0.text) && !(StyleGuard.isForRewrites && Meaning.neverNouns.contains($0.text)) }) ?? true { kind = .order }
         else if !tokens.indices.contains(where: { place in

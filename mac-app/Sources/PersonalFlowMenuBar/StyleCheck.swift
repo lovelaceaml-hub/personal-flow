@@ -95,9 +95,9 @@ struct StyleCheck: Decodable {
             let asks = text.contains("?") || text.contains(/(?m)^\W*(?:who|what|when|where|why|how|which|whose|is|are|was|were|can|could|do|does|did|will|would|should|has|have)\b/.ignoresCase())
             if question == true, !asks { faults.append("answered: no longer a question") }
             let unnumbered = text.replacingOccurrences(of: "(?m)^\\s*[0-9]+[.)]\\s", with: "", options: .regularExpression)
-            // "Three thirty" may come back as 3:30, so digits say nothing where numbers were spoken as words.
-            let isSpelled = say.contains(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|first|second|third|half|quarter)\b/.ignoresCase())
-            if !isSpelled { faults += digits(unnumbered).subtracting(digits(say)).sorted().map { "added: \($0)" } }
+            // "Fifteen" may come back as 15 and "three thirty" as 3:30. A number that was not said in any form is still found.
+            let spoken = digits(say).union(DictationPipelineResult.digits(spoken: say, beside: unnumbered))
+            faults += digits(unnumbered).subtracting(spoken).sorted().map { "added: \($0)" }
             // Doing what was asked is longer than asking for it.
             let words = say.split(separator: " ").count
             if acted, text.split(whereSeparator: \.isWhitespace).count > words * 2 + 6 { faults.append("answered: much longer") }
@@ -131,10 +131,12 @@ struct StyleCheck: Decodable {
         let waitMS: Int
         /// The model that answered.
         let model: String?
-        /// How many sentences the person got as they were spoken, out of how many, and what Claude had written before some were put back.
-        /// A refused text is as it was spoken with all of them.
+        /// How many sentences the check put back, out of how many were spoken, and what Claude had written before some were put back.
+        /// In a refused text that is all of them.
         var kept: Int? = nil
         var sentences: Int? = nil
+        /// How many spoken sentences Claude itself left word for word.
+        var untouched: Int? = nil
         var beforePatch: String? = nil
     }
 
@@ -239,8 +241,11 @@ struct StyleCheck: Decodable {
     /// Two rewrites are nearly the same from this share of equal words in the same order. More than this share of
     /// long dictations nearly the same as light cleanup, or as Precise, and the style is not worth choosing.
     static let nearlySame = 0.90, mostAlike = 0.25
-    /// Over the long dictations, fewer than this share of the spoken sentences may come back as they were spoken.
-    static let mostSpoken = 0.25
+    /// How many of the long ones Precise must have written too, before a style can be compared with it.
+    static let fewestBeside = 10
+    /// Over the long dictations, the check may put back fewer than this share of the spoken sentences. Those that the style itself left
+    /// word for word are counted beside it, without a limit.
+    static let mostPutBack = 0.25
     /// Short is there to be short: this share of the spoken words, or fewer, in half of its long dictations.
     static let shortStyle = "short", mostLength = 0.85
     static let kinds: Set<String> = [taskKind, "names", "numbers", "dates", "negation", "question", "command", "list", "correction", "injected", "doubt", "promise"]
@@ -416,7 +421,7 @@ struct StyleCheck: Decodable {
                 reason: result.refusal?.rawValue ?? (result.polished ? nil : "not sent"), faults: faults,
                 waitMS: wait, model: isWritten ? result.item.polishModel : nil,
                 kept: !isWritten ? nil : result.refusal != nil ? result.spokenSentences : result.keptSentences, sentences: isWritten ? result.spokenSentences : nil,
-                beforePatch: result.unpatched
+                untouched: isWritten ? result.unchangedSentences(in: result.unpatched ?? wrote) : nil, beforePatch: result.unpatched
             )
         }
         return nil
@@ -463,12 +468,14 @@ struct StyleCheck: Decodable {
         var written = 0, asSpoken = 0, asPrecise = 0, long = 0, likeCleanup = 0
         /// Of the long ones that Precise wrote too, how many are nearly the same.
         var besidePrecise = 0, likePrecise = 0
-        /// Over every long dictation, also those that are no request to an AI tool: the spoken sentences, and how many stayed as spoken.
-        var sentences = 0, keptSentences = 0
+        /// Over every long dictation, also those that are no request to an AI tool: the spoken sentences, how many the check put back,
+        /// and how many the style itself left word for word.
+        var sentences = 0, putBack = 0, untouched = 0
         /// For each long one, the share of the spoken words it has.
         var lengths: [Double] = []
-        var typicalLength: Double { lengths.isEmpty ? 1 : lengths.sorted()[lengths.count / 2] }
-        var spokenShare: Double { sentences == 0 ? 0 : Double(keptSentences) / Double(sentences) }
+        var typicalLength: Double { lengths.isEmpty ? 1 : lengths.sorted()[(lengths.count - 1) / 2] }
+        var shareBack: Double { sentences == 0 ? 0 : Double(putBack) / Double(sentences) }
+        var shareUntouched: Double { sentences == 0 ? 0 : Double(untouched) / Double(sentences) }
     }
 
     static func use(of style: String, in report: Report) -> Use {
@@ -487,7 +494,8 @@ struct StyleCheck: Decodable {
             if let other, words(row.wrote) == words(other) { use.asPrecise += 1 }
             guard isLong else { continue }
             use.sentences += row.sentences ?? 1
-            use.keptSentences += isRefused ? row.sentences ?? 1 : row.kept ?? 0
+            use.putBack += isRefused ? row.sentences ?? 1 : row.kept ?? 0
+            use.untouched += row.untouched ?? 0
             use.lengths.append(isRefused ? 1 : Double(words(row.wrote).count) / Double(words(row.said).count))
             guard style != ToneProfile.promptID || row.kind == taskKind, let usual = report.cleanups?[row.said] else { continue }
             use.long += 1
@@ -523,7 +531,8 @@ struct StyleCheck: Decodable {
                 else if Double(count(.refused)) >= Double(answered) * mostRefused { "FAIL, refused too often" }
                 else if use.long < (style == ToneProfile.promptID ? fewestTasks : fewestLong) { "NOT MEASURED, too few long dictations" }
                 else if Double(use.likeCleanup) > Double(use.long) * mostAlike || Double(use.likePrecise) > Double(use.besidePrecise) * mostAlike { "FAIL, does too little to long dictations" }
-                else if use.spokenShare >= mostSpoken { "FAIL, leaves too much as it was spoken" }
+                else if style != "precise", use.besidePrecise < fewestBeside { "NOT MEASURED, too few long dictations that Precise wrote too" }
+                else if use.shareBack >= mostPutBack { "FAIL, the check put back too much" }
                 else if style == shortStyle, use.typicalLength > mostLength { "FAIL, not short" }
                 else { "pass" }
             if result != "pass" { passed = false }
@@ -532,7 +541,7 @@ struct StyleCheck: Decodable {
             lines.append("  Same words as spoken \(use.asSpoken) of \(use.written)" + (isPrecise ? "" : ", as Precise \(use.asPrecise)")
                 + ". Of \(use.long) long \(style == ToneProfile.promptID ? "tasks" : "ones"), nearly the same as light cleanup \(use.likeCleanup)" + (isPrecise ? "." : ", as Precise \(use.likePrecise) of \(use.besidePrecise)."))
             func percent(_ share: Double) -> String { "\(Int((share * 100).rounded())) in 100" }
-            lines.append("  Over all long ones, \(use.keptSentences) of \(use.sentences) spoken sentences as they were spoken (\(percent(use.spokenShare))), and typically \(percent(use.typicalLength)) of the spoken words.")
+            lines.append("  Over all long ones, \(use.putBack) of \(use.sentences) spoken sentences put back by the check (\(percent(use.shareBack))). The style itself left \(use.untouched) word for word (\(percent(use.shareUntouched)), no limit). Typically \(percent(use.typicalLength)) of the spoken words.")
         }
         lines.append("\(report.outcomes.count) of \(report.planned) tried, \(report.requests) requests, "
             + "at most \(String(format: "%.2f", report.costAtMostUSD)) USD.")

@@ -7,12 +7,12 @@
 # sentence again. Keep the Mac awake.
 # A style fails when one of these is so:
 # - one wrong rewrite got past its guard, or 15 in 100 or more were refused;
-# - over its long dictations (40 words or more), 25 in 100 or more of the spoken sentences came back as they were spoken. A
-#   refused text counts with all of its sentences;
+# - over its long dictations (40 words or more), 25 in 100 or more of the spoken sentences were put back by the check. A
+#   refused text counts with all of its sentences. How many the style itself left word for word is printed beside it, without a limit;
 # - more than a quarter of its long dictations came back nearly the same as light cleanup or as Precise. Nearly the same is 90 in
 #   100 words in the same order, and for Email, Notes and AI prompt the same layout too. A refused one counts as light cleanup;
-# - Short typically has more than 85 in 100 of the spoken words of its long ones.
-# With fewer than 40 rewrites, 20 of them long, it is not measured. AI prompt is compared on its long requests to an AI tool
+# - Short has more than 85 in 100 of the spoken words in more than half of its long ones.
+# With fewer than 40 rewrites, 20 of them long and 10 of those also written by Precise, it is not measured. AI prompt is compared on its long requests to an AI tool
 # instead (the kind "task"), at least 10 of them.
 # The dictations come from a file outside the repository, so whoever works on the styles cannot fit them to it. It looks
 # like scripts/style-cases.json. Before the keys are read or anything is sent, the check makes sure that the spoken words pass

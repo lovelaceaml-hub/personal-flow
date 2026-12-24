@@ -18,6 +18,10 @@ public struct DictationPipelineResult: Sendable, Equatable {
     public let unpatched: String?
     /// How many sentences were spoken.
     public var spokenSentences: Int { StylePatch.count(rawText) }
+    /// How many of them stand word for word in a text.
+    public func unchangedSentences(in written: String) -> Int { StylePatch.unchanged(rawText, in: written) }
+    /// The digits of what was spoken, also of numbers that were spoken as words.
+    public static func digits(spoken: String, beside written: String) -> Set<String> { StyleGuard.spokenDigits(spoken, beside: written) }
 
     public init(item: HistoryItem, text: String, rawText: String, polished: Bool,
                 styleNotice: String? = nil, refusal: StyleRefusal? = nil, keptSentences: Int = 0, unpatched: String? = nil) {

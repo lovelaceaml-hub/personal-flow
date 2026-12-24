@@ -76,6 +76,8 @@ struct StylesByClaudeTests {
             for said in row.has ?? [] { #expect(result.text.contains(said), "lacks “\(said)”, \(place)") }
             // Nothing changes without a word about it.
             if ![row.wrote, ToneProfile.bullets(row.wrote)].contains(result.text), !row.wrote.contains("*") { #expect(result.styleNotice != nil, "no notice, \(place)") }
+            // Nobody knows what "some sentences, and that is none" means later on.
+            #expect(result.item.polishSkippedReason != "as_spoken_0", "\(place)")
             // Records say the same later on.
             let later = DictationPipelineResult(stored: result.item, styles: ToneProfile.builtInDefaults)
             #expect(later.text == result.text && later.styleNotice == result.styleNotice && later.refusal == result.refusal && later.polished == result.polished, "read back, \(place)")

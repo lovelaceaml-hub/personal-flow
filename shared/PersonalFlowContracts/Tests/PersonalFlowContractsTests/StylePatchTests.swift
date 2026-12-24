@@ -29,7 +29,7 @@ import Testing
         #expect(refusal(Self.said, written.joined(separator: " ")) != nil)
         let result = try #require(patched(Self.said, written.joined(separator: " ")))
         written[place] = own
-        #expect(result == .init(text: written.joined(separator: " "), kept: 1, sentences: 4) && result.notice == "One sentence stayed as you said it.")
+        #expect(result == .init(text: written.joined(separator: " "), kept: 1) && result.notice == "One sentence stayed as you said it.")
         #expect(refusal(Self.said, result.text) == nil)
     }
 
@@ -58,6 +58,20 @@ import Testing
         // The ladder, Omar and the paint are one part here, and it goes back whole.
         #expect(patched(said, "Bring the ladder and paint the van. Omar has the keys. Lena might come.").map { $0.text == said } ?? true)
         #expect(patched(said, "Bring the ladder. Omar has the keys. The paint is in the van. Lena will come.")?.kept == 1)
+    }
+
+    @Test("When nothing can be blamed, everything is as it was said")
+    func nothingPutBack() {
+        // Every sentence passes on its own and the whole does not.
+        for (said, wrote) in [("Thanks for the offer. You don't have to send the samples again. We still have the old ones.", "Thank you for the offer. Please do not send the samples again. We still have the old ones."),
+                              ("I hope this works. Hope you agree.", "I hope this works. I hope you agree.")] {
+            #expect(refusal(said, wrote) != nil && patched(said, wrote)?.kept != 0, "\(wrote)")
+        }
+        // Only a sign-off went, so what is left has to pass as a whole.
+        let right = Self.good.joined(separator: " ")
+        #expect(patched(Self.said, right + "\n\nBest regards,") == .init(text: right, kept: 0, tookOut: true))
+        #expect(patched(Self.said, right + "\n\nBest regards,")?.code == "as_spoken_0_out")
+        #expect(patched("I hope this works. Hope you agree. The plans are with Ruth.", "I hope this works. I hope you agree. The plans are with Ruth.\n\nBest regards,") == nil)
     }
 
     @Test("What another sentence took along cannot be put back, so everything is as it was said")
@@ -104,11 +118,18 @@ import Testing
 
     @Test("In an AI prompt only whole parts change places, and nothing that points back at another sentence does")
     func prompts() throws {
-        let said = "The heater broke in March. Write a letter to the landlord. He promised to fix it. Not more than 200 words."
-        let good = "Write a letter to the landlord.\n\nBackground:\n- The heater broke in March.\n- He promised to fix it.\n\nLimits:\n- Not more than 200 words."
+        let said = "The heater broke in March. Write a letter to the landlord. He promised a repair. Not more than 200 words."
+        let good = "Write a letter to the landlord.\n\nBackground:\n- The heater broke in March.\n- He promised a repair.\n\nLimits:\n- Not more than 200 words."
         #expect(refusal(said, good, .reshape) == nil)
         #expect(patched(said, good.replacingOccurrences(of: "March", with: "April"), .reshape)?.text == good)
-        #expect(patched(said, good.replacingOccurrences(of: "- He promised to fix it.", with: "- He refused to fix it."), .reshape) == nil)
+        #expect(patched(said, good.replacingOccurrences(of: "- He promised a repair.", with: "- He refused a repair."), .reshape) == nil)
+        // "It" after another sentence than before may be something else, also when every sentence passes on its own.
+        let part = "Check the contract. The part about parking is new. Don't touch it. The part about pets is old. We probably need it."
+        for wrong in ["we need it", "we probably need it"] {
+            let moved = "Check the contract.\n\nBackground:\n- The part about parking is new.\n- The part about pets is old.\n- \(wrong).\n\nLimits:\n- Do not touch it."
+            #expect(refusal(part, moved, .reshape) != nil && patched(part, moved, .reshape) == nil, "\(wrong)")
+        }
+        #expect(refusal(part, "Check the contract.\n\nBackground:\n- The part about parking is new.\n- Do not touch it.\n- The part about pets is old.\n- We probably need it.", .reshape) == nil)
         #expect(patched(said, good.replacingOccurrences(of: "\n\nLimits:\n- Not more than 200 words.", with: ""), .reshape) == nil)
     }
 

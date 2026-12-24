@@ -80,7 +80,7 @@ enum StyleGuard {
     ) -> StyleRefusal? {
         var written = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else { return .empty }
-        var source = source, isUnsettled = false
+        var source = source, isUnsettled = false, whole = written
         if isForRewrites {
             // What counts is what the speaker settled on, so what they took back is a word nobody said.
             // "For Ann, sorry, for Joan" may not come back as "for Joan, sorry, Ann", nor as "for Ann and Joan".
@@ -92,6 +92,7 @@ enum StyleGuard {
             // "The test was positive, sorry, negative": nobody can tell what replaces what, so the "sorry" has to stay.
             isUnsettled = !meant.isKept(in: kept)
             (source, written) = (withoutWindUps(plainHalves(source)), withoutWindUps(plainHalves(written)))
+            whole = written
             // The two headings the AI prompt style is told to use say nothing themselves.
             if freedom == .reshape { written = written.replacingOccurrences(of: #"(?m)^(?:Background|Limits):[ \t]*\n"#, with: "", options: .regularExpression) }
         }
@@ -107,6 +108,7 @@ enum StyleGuard {
                     ?? checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists)
             }
         }
+        if isForRewrites, found == nil, freedom == .reshape, !isUnsettled, StylePatch.pointsElsewhere(source: source, written: whole) { return .meaning }
         return found ?? (isUnsettled ? .meaning : nil)
     }
 
@@ -129,7 +131,7 @@ enum StyleGuard {
         if addsCourtesy(said, out) { return .invented }
         if let refusal = checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists) { return refusal }
         if let refusal = checkAmount(said, out, freedom: freedom, cuts: cuts) { return refusal }
-        if isForRewrites, StyleMeaning.dropsClosingRequest(said, out) { return .dropped }
+        if isForRewrites, StyleMeaning.dropsClosingRequest(said, out) || StyleExact.losesSentence(source, written, cuts: cuts) { return .dropped }
         return nil
     }
 
@@ -419,6 +421,16 @@ enum StyleGuard {
         return old.allSatisfy { !theirs[$0.value, default: []].isDisjoint(with: ours[$0.value, default: []]) }
     }
 
+    /// The digits in what was said, with numbers that were spoken as words and clock times read as such: "fifteen" has 15 and "half past
+    /// three" has 3 and 30. For the style check, which compares them itself.
+    static func spokenDigits(_ spoken: String, beside written: String) -> Set<String> {
+        amounts(spoken, written).said.all.reduce(into: []) { found, number in
+            found.formUnion(number.value.matches(of: /\d+/).map { String($0.output) })
+            // "Three thirty" may come back as "3:30" and "ten" as "10:00".
+            if number.value.contains(/^\d{1,2}(?:[ap]m)?$/) { found.insert("00") }
+        }
+    }
+
     /// The word a number counts or goes with: the next one of its phrase, or else the one before it.
     private static func partners(of location: Int, in text: String) -> Set<String> {
         let ns = text as NSString
@@ -469,12 +481,9 @@ enum StyleGuard {
             (start + #"(?:the thing is|here['’]s the thing|what i['’]m trying to say is|what i mean is|i mean|to be honest|long story short),? (?:that )?"#, "$1$2"),
             // "Hey Priya, um, so the thing is I was going through the sheet".
             (#"((?:^|\n)[ \t]*(?:hi|hello|hey|dear) \p{L}+, )(?:(?:um|uh|so|okay|ok|and),? )*(?:the thing is,? (?:that )?)?"#, "$1"),
-            // "Two dumbbells, they go up to 40 pounds" and "two dumbbells that go up to 40 pounds".
-            (#"\b(\p{L}{3,}s), they (?=(?:go up to|come with|come in|cost|weigh|hold|fit)\b)"#, "$1 that "),
             (start + #"i was (?:just )?thinking about ([^,.!?\n]{1,40}), right\?"#, "$1$2about $3."),
-            // "The starter, feed it at eight" and "plastics go, they go in the yellow bags".
+            // "The starter, feed it at eight".
             (start + #"((?:the|my|our) (?:(?!(?:is|are|was|were|has|had|have|will|can|could|should|must|may|might|got|gets|needs?|looks?)\b)\p{L}+ ?){1,3}), (feed|put|take|send|bring|check|move|call|book|fix|paint|wash|cancel|give|leave|keep|open|close|sign|print|post|pay|return|sell) it\b"#, "$1$2$4 $3"),
-            (#"\b(\p{L}{3,}) (\p{L}{2,}), (?:they|she|he|it|we) \2\b"#, "$1 $2"),
             // "I'm planning the garden and want to know".
             (#"\b(i(?:['’]m| am|['’]ve| have)? [^.!?\n]{2,80} and) (?=want to know\b)"#, "$1 I "),
             // Two orders of the same words, or the same thing said twice.

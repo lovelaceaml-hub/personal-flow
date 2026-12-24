@@ -11,14 +11,15 @@ import NaturalLanguage
 enum StylePatch {
     struct Result: Equatable {
         let text: String
-        /// How many spoken sentences took the place of rewritten ones, and out of how many.
-        let kept: Int, sentences: Int
+        /// How many spoken sentences took the place of rewritten ones.
+        let kept: Int
         /// Whether a greeting, a sign-off or a subject that nobody said was taken out.
         var tookOut = false
 
         var notice: String? { Self.notice(kept: kept, tookOut: tookOut) }
 
-        /// Stored with the dictation, so whoever reads it back is told as well. Older versions pass over it.
+        /// Stored with the dictation, so whoever reads it back is told as well. A version from before there were any counts such a
+        /// dictation as one without cleanup, so every device needs this one before a style that rewrites is switched on.
         var code: String { "as_spoken_\(kept)" + (tookOut ? "_out" : "") }
 
         static func notice(code: String?) -> String? {
@@ -121,12 +122,12 @@ enum StylePatch {
         }
     }
 
-    private static func group(_ said: [String], _ wrote: [Sentence], mayMove: Bool) -> (groups: [Group], added: Set<Int>)? {
+    /// The spoken sentences each written one comes from, in the order of its words, or nil when that cannot be told. `added` said nothing that was spoken.
+    private static func origins(_ said: [String], _ wrote: [Sentence], mayMove: Bool) -> (owners: [[Int]], added: Set<Int>)? {
         let from = said.map(subjects), to = wrote.map { $0.isHeading ? [] : subjects($0.text) }
         // A word that only one spoken sentence has shows where a written one comes from.
         var owner: [String: Int] = [:]
         for (index, sentence) in from.enumerated() { for word in sentence.reduce(into: Set<String>(), { $0.formUnion($1) }) { owner[word] = owner[word] == nil || owner[word] == index ? index : -1 } }
-        /// The spoken sentences a written one comes from, in the order of its words.
         var owners = to.map { sentence in sentence.compactMap { word in word.compactMap { owner[$0] }.filter { $0 >= 0 }.min() } }
 
         // One without such a word, such as "He might not know": the spoken one like it that stands between the same neighbours.
@@ -147,7 +148,16 @@ enum StylePatch {
             guard isCourtesy(wrote, index) else { return nil }
             added.insert(index)
         }
+        return (owners, added)
+    }
 
+    /// For each spoken sentence the written ones that come from it.
+    static func partners(_ said: [String], _ wrote: [Sentence]) -> [[Int]]? {
+        origins(said, wrote, mayMove: false).map { found in said.indices.map { index in wrote.indices.filter { found.owners[$0].contains(index) } } }
+    }
+
+    private static func group(_ said: [String], _ wrote: [Sentence], mayMove: Bool) -> (groups: [Group], added: Set<Int>, owners: [[Int]])? {
+        guard let (owners, added) = origins(said, wrote, mayMove: mayMove) else { return nil }
         var groups: [Group] = []
         for index in wrote.indices where !owners[index].isEmpty {
             let mine = owners[index]
@@ -175,7 +185,7 @@ enum StylePatch {
                 groups[0].isShort = true
             }
         }
-        return (groups, added)
+        return (groups, added, owners)
     }
 
     /// A subject line, a greeting or a sign-off, where those stand.
@@ -207,7 +217,8 @@ enum StylePatch {
 
         // Only AI prompt puts its headings, and what stands under them, in another order.
         let isMoved = freedom == .reshape && wrote.contains(where: \.isHeading)
-        guard let (groups, added) = group(said, wrote, mayMove: isMoved) else { return nil }
+        guard let (groups, added, owners) = group(said, wrote, mayMove: isMoved) else { return nil }
+        if isMoved, pointsElsewhere(said, wrote, owners) { return nil }
         func own(_ group: Group) -> [String] { Array(said[group.said]) }
         func theirs(_ group: Group) -> String {
             let isList = group.wrote.contains { wrote[$0].isBullet }
@@ -251,7 +262,41 @@ enum StylePatch {
             text += (piece.lead.isEmpty ? " " : piece.lead) + piece.text
         }
         guard StyleGuard.hasSameFacts(source, text, inOrder: !isMoved) else { return nil }
-        return Result(text: text, kept: kept, sentences: said.count, tookOut: !added.isEmpty)
+        // Every part is right on its own and the whole is not, so nobody knows which sentence is wrong.
+        if kept == 0 {
+            guard !added.isEmpty, StyleGuard.refusal(source: source, candidate: text, freedom: freedom, mayAddLists: false, vocabulary: vocabulary, cuts: cuts) == nil else { return nil }
+        }
+        return Result(text: text, kept: kept, tookOut: !added.isEmpty)
+    }
+
+    /// "The part about parking is new. Don't touch it." with the second one under "Limits:", after something else that it now seems to be about.
+    private static func pointsElsewhere(_ said: [String], _ wrote: [Sentence], _ owners: [[Int]]) -> Bool {
+        // "Keep it short" is about the answer, "I need this by Friday" about the task and "he said that they" about nothing.
+        let pointer = #"(?i)(?<!\bkeep )(?<!\bmake )\b(?:it|its|it['’]s|they|them|their|these|those|that['’]s)\b|\b(?:keep|make) it (?:up|away|in|on|at|there|to)\b|\bthat(?=[.,;!?]|$| (?:is|was|one|will|has|by|for|to|from|in|on|at|too)\b)"#
+        func points(_ text: String) -> Bool { text.range(of: pointer, options: .regularExpression) != nil }
+        return wrote.indices.contains { index in
+            guard let own = owners[index].first, own > 0, points(wrote[index].text), points(said[own]) else { return false }
+            let before = wrote[..<index].lastIndex { !$0.isHeading }
+            return !(before.map { owners[$0].contains(own) || owners[$0].contains(own - 1) } ?? false)
+        }
+    }
+
+    /// The same for a whole text that the rest of the check has nothing against. Where nobody can tell what belongs to what, it says no.
+    static func pointsElsewhere(source: String, written: String) -> Bool {
+        let said = spoken(source), wrote = sentences(written)
+        guard wrote.contains(where: \.isHeading), said.count <= mostSentences, wrote.count <= mostSentences,
+              let owners = group(said, wrote, mayMove: true)?.owners else { return false }
+        return pointsElsewhere(said, wrote, owners)
+    }
+
+    /// How many spoken sentences stand in a text word for word, whoever left them so.
+    static func unchanged(_ source: String, in written: String) -> Int {
+        func plain(_ text: String) -> String {
+            " " + text.lowercased().replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression).replacingOccurrences(of: #"[^\p{L}\p{N}']+"#, with: " ", options: .regularExpression)
+                .split(separator: " ").filter { !["um", "uh", "erm"].contains($0) }.joined(separator: " ") + " "
+        }
+        let written = plain(written)
+        return spoken(source).count { written.contains(plain($0)) }
     }
 
     private static func pointsBack(_ sentence: String) -> Bool {

@@ -567,8 +567,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             system += "\n- Style/Tone (\(tone.nameForWriting)): \(tone.instructionsForWriting.style)"
             switch tone.allowedFreedom {
             case .reword: system += " Keep the points in the order they were said. Do not add headings or lists unless the text already has them."
-            // Its own instruction says that the points stay in order.
-            case .reshape where tone.id == ToneProfile.notesID: break
+            // Their own instructions say what may move and which headings there are.
+            case .reshape where [ToneProfile.notesID, ToneProfile.promptID].contains(tone.id): break
             case .reshape: system += " You may group related points and use headings or bullets where they help."
             case .exact, .light, .extend: break
             }
