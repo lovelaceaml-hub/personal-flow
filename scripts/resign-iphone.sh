@@ -17,7 +17,12 @@ umask 077
 mkdir -p "$STATUS_DIR"
 decide() { python3 -B "$ROOT/scripts/iphone_signing.py" "$@"; }
 REMAINING_HOURS="$(decide hours "$STATUS_FILE")"
-in_window() { [ "$REMAINING_HOURS" = "unknown" ] || [ "$REMAINING_HOURS" -lt 72 ]; }
+# Checks run at 10:15 AM and 8:15 PM. A new profile lasts 168 hours, so this renews every other day.
+RENEW_BELOW=126
+below() { [ "$REMAINING_HOURS" = "unknown" ] || [ "$REMAINING_HOURS" -lt "$1" ]; }
+in_window() { below "$RENEW_BELOW"; }
+# An early try that fails has days of further tries, so it stays quiet until this point.
+urgent() { below 72; }
 
 # Only the scheduled job sends notices. Someone who runs this by hand sees the output.
 notify() {
@@ -42,7 +47,7 @@ if [ "${PF_SIGNER_LOCKED:-}" != "1" ]; then
     echo "An iPhone signing run is already in progress."
     if [ "$MODE" = "--auto" ]; then
       # Leave the other run alone. It may be waiting for the keychain.
-      if in_window; then
+      if urgent; then
         notify "Another renewal is still running, so this one did not start. Look for an open prompt on this Mac."
       fi
       exit 0
@@ -55,13 +60,13 @@ DEV_JSON="$(mktemp -t pf-iphone-devices)"
 XCODE_LOG="$(mktemp -t pf-iphone-build)"
 SEE_LOG="See ~/.personal-flow/logs/iphone-signer.log."
 # Each stage sets the notice for its own failure. An expired profile stops the app and
-# keyboard from opening, so every scheduled failure inside the renewal window is shown.
+# keyboard from opening, so every scheduled failure in the last 72 hours is shown.
 WARNING="Renewal could not read its settings. $SEE_LOG"
 ALWAYS_NOTIFY=0
 finish() {
   local status=$?
   rm -f "$DEV_JSON" "$XCODE_LOG"
-  if [ -n "$WARNING" ] && { [ "$ALWAYS_NOTIFY" = 1 ] || in_window; }; then notify "$WARNING"; fi
+  if [ -n "$WARNING" ] && { [ "$ALWAYS_NOTIFY" = 1 ] || urgent; }; then notify "$WARNING"; fi
   exit "$status"
 }
 trap finish EXIT
@@ -159,7 +164,7 @@ elif ! lockf -k -s -t 0 "$HOME/.mac-build.lock" true; then
   echo "Another build is running on this Mac. Waiting for it."
 fi
 status=0
-"${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$TEAM" "$TARGET_BUNDLE" \
+"${TURN[@]}" python3 "$ROOT/scripts/refresh_profiles.py" "$RENEW_BELOW" "$TEAM" "$TARGET_BUNDLE" \
   xcodebuild build -project "$ROOT/ios/PersonalFlow.xcodeproj" -scheme PersonalFlow \
   -configuration Release -destination "generic/platform=iOS" -derivedDataPath "$DERIVED" \
   -jobs 2 -allowProvisioningUpdates >"$XCODE_LOG" 2>&1 || status=$?
