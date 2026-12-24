@@ -471,7 +471,8 @@ public struct DictationStateMachine: Sendable {
             // Pasting into the app he is dictating into, mid-dictation, is never what he meant.
             return [.notify("Finish the current dictation first.")]
         }
-        if last.polished && last.rawText != last.text && backtrackWindow.take(requestID: last.requestID, at: now) {
+        // Also without a writing service: lists, spelling and spoken marks change the words too.
+        if last.rawText != last.text && backtrackWindow.take(requestID: last.requestID, at: now) {
             return [.replaceWithRaw(requestID: last.requestID, rawText: last.rawText)]
         }
         return [.pasteAgain(requestID: last.requestID, text: last.text)]

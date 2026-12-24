@@ -44,6 +44,11 @@ final class QuickTextPolicyTests: XCTestCase {
         for _ in 1...10 { XCTAssertTrue(typed().isEmpty) }
         XCTAssertEqual(reads, 1)
 
+        // A read that failed is not the same as an empty library: the next word reads again.
+        var failing = QuickTextEntries()
+        XCTAssertTrue(failing.current(version: 1) { throw CocoaError(.fileReadUnknown) }.isEmpty)
+        XCTAssertEqual(failing.current(version: 1) { [entry] }, [entry])
+
         // Added, edited and deleted are each seen at the next word.
         var quick = entry
         try database.upsertSnippet(quick)

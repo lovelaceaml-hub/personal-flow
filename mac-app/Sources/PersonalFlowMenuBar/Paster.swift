@@ -130,7 +130,7 @@ final class Paster {
         restoreGeneration &+= 1
         let generation = restoreGeneration
 
-        PasteboardIO.writeDictated(text, briefly: saved != nil, to: pasteboard)
+        PasteboardIO.writeDictated(text, briefly: saved?.isEmpty == false, to: pasteboard)
         let changeCountAfterOurWrite = pasteboard.changeCount
 
         if saved != nil { recordPasteTarget(text: text, requestID: requestID) }
@@ -157,6 +157,7 @@ final class Paster {
             // The text is safely on the clipboard and the caller tells him so. Nothing is
             // restored — replacing the clipboard now would take away the only copy of what
             // he just said. Any older debt is dropped for the same reason.
+            if saved?.isEmpty == false { PasteboardIO.writeDictated(text, briefly: false, to: pasteboard) }
             pendingSaved = nil
             pendingChangeCount = nil
             lastPaste = nil
@@ -196,10 +197,14 @@ final class Paster {
         PasteboardIO.writeDictated(text, briefly: false)
     }
 
-    /// He is in another app than the one that got the last paste, so there is nothing here to undo.
+    /// He is in another app or field than the one that got the last paste, so there is nothing here to undo.
+    /// Some apps name the same field anew each time, so a field with that paste before the cursor is still the one.
     var leftLastPaste: Bool {
         guard let lastPaste, let app = NSWorkspace.shared.frontmostApplication else { return false }
-        return app.processIdentifier != lastPaste.processID
+        guard app.processIdentifier == lastPaste.processID else { return true }
+        guard !IsSecureEventInputEnabled(), let before = lastPasteElement, let element = AXFocus.current(), !CFEqual(before, element),
+              let range = AXFocus.selectedRange(element), let value = AXFocus.string(element, kAXValueAttribute) else { return false }
+        return !BacktrackGuard.holds(lastPaste.pastedText, before: range.location, in: value)
     }
 
     /// Backtrack: undo the last paste with Cmd+Z and paste the raw transcript instead —

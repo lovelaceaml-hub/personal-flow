@@ -59,7 +59,7 @@ final class QuickTextExpander {
         let activePID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         pending = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
-            let snippets = self.entries.current(version: database.snippetVersion) { database.listSnippets() }
+            let snippets = self.entries.current(version: database.snippetVersion) { try database.readSnippets() }
             guard !snippets.isEmpty,
                   activePID == NSWorkspace.shared.frontmostApplication?.processIdentifier,
                   AXIsProcessTrusted(), !IsSecureEventInputEnabled(), let initialFocus = focused() else { return }

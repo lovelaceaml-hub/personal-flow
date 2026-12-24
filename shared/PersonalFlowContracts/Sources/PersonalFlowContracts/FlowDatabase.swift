@@ -974,12 +974,16 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     public func listSnippets(includeDeleted: Bool = false) -> [SnippetEntry] {
-        lock.withLock {
+        (try? readSnippets(includeDeleted: includeDeleted)) ?? []
+    }
+
+    /// For a caller that must tell an empty library from one that could not be read.
+    public func readSnippets(includeDeleted: Bool = false) throws -> [SnippetEntry] {
+        try lock.withLock {
             let whereClause = includeDeleted ? "" : "WHERE deleted_at IS NULL"
-            let rows = (try? queryRowsLocked(
+            return try queryRowsLocked(
                 "SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items \(whereClause) ORDER BY starred DESC, trigger_phrase COLLATE NOCASE ASC"
-            )) ?? []
-            return rows.map(Self.snippetFromRow)
+            ).map(Self.snippetFromRow)
         }
     }
 

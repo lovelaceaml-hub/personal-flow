@@ -127,6 +127,13 @@ public enum BacktrackGuard {
         return .undoAndPasteRaw
     }
 
+    /// Whether this text ends at the cursor. Offsets are in UTF-16 units, as Accessibility reports them.
+    public static func holds(_ text: String, before caret: Int, in field: String) -> Bool {
+        let field = field as NSString, length = text.utf16.count
+        guard length > 0, caret >= length, caret <= field.length else { return false }
+        return normalized(field.substring(with: NSRange(location: caret - length, length: length))) == normalized(text)
+    }
+
     /// Editors store line breaks their own way; only the text matters.
     static func normalized(_ s: String) -> String {
         s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")

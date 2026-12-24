@@ -57,6 +57,23 @@ final class V2MacHotkeyTests: XCTestCase {
                        [.replaceWithRaw(requestID: fixedID, rawText: "um polished text")])
     }
 
+    /// "bullet point milk" becomes a list without any writing service, and the spoken words can still be had back.
+    func testWordsLaidOutOnTheDeviceCanBeTakenBack() {
+        let id = UUID()
+        var sm = DictationStateMachine(makeRequestID: { id })
+        sm.restoreLast(.init(requestID: id, text: "- Milk", rawText: "bullet point milk", polished: false))
+        sm.handle(.pasted(requestID: id, at: 1))
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 2)), [.replaceWithRaw(requestID: id, rawText: "bullet point milk")])
+    }
+
+    func testThePasteIsFoundBeforeTheCursor() {
+        XCTAssertTrue(BacktrackGuard.holds("one\ntwo", before: 10, in: "🙂 one\rtwo and"))
+        XCTAssertFalse(BacktrackGuard.holds("one", before: 2, in: "one"))
+        XCTAssertFalse(BacktrackGuard.holds("one", before: 3, in: "two"))
+        XCTAssertFalse(BacktrackGuard.holds("one", before: 9, in: "one"))
+        XCTAssertFalse(BacktrackGuard.holds("", before: 0, in: "one"))
+    }
+
     /// Text that went to the clipboard or into a note is not in the app, so there is nothing to take back.
     func testPasteLastPastesWhenTheDictationWasOnlyCopiedOrIsOld() {
         let id = UUID()

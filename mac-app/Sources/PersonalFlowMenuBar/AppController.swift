@@ -499,10 +499,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
         case .pasteAgain(let requestID, let text):
+            editWatcher.cancel()
             paste(text, requestID: requestID, startedInBundleID: nil, waited: 0)
 
         case .replaceWithRaw(let requestID, let rawText):
-            // In another app he wants the text there, not the last paste changed.
+            // The words that come back are no correction to learn from.
+            editWatcher.cancel()
+            // In another app or field he wants the text there, not the last paste changed.
             if paster.leftLastPaste, let last = machine.lastDictation, last.requestID == requestID {
                 paste(last.text, requestID: requestID, startedInBundleID: nil, waited: 0)
                 return

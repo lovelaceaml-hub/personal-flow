@@ -14,10 +14,10 @@ public struct QuickTextEntries: Sendable {
     public init() {}
 
     /// Every snippet, because one that is not Quick Text can still make a trigger ambiguous. Empty when no
-    /// snippet is Quick Text. `load` runs only when a snippet was written since the last call.
-    public mutating func current(version: Int, load: () -> [SnippetEntry]) -> [SnippetEntry] {
+    /// snippet is Quick Text. `load` runs only when a snippet was written since the last call, or when it failed.
+    public mutating func current(version: Int, load: () throws -> [SnippetEntry]) -> [SnippetEntry] {
         if self.version != version {
-            let all = load()
+            guard let all = try? load() else { return [] }
             entries = all.contains { $0.quickText == true && $0.deletedAt == nil } ? all : []
             self.version = version
         }

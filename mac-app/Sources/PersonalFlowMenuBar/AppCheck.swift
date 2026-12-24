@@ -132,9 +132,8 @@ enum AppCheck: String {
         board.clearContents()
         guard board.setString("Original", forType: .string) else { throw Failure.paste }
         let original = PasteboardIO.snapshot(board)
-        board.clearContents()
         let phrase = "The blue notebook is on the table."
-        guard board.setString(phrase, forType: .string) else { throw Failure.paste }
+        PasteboardIO.writeDictated(phrase, briefly: true, to: board)
         let written = board.changeCount
         guard field.readSelection(from: board, type: .string), field.string == phrase,
               ClipboardRestorePolicy.decideRestore(saved: original, changeCountAfterOurWrite: written,
