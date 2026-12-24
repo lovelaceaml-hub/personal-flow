@@ -19,6 +19,7 @@ public enum KeyboardLayoutPreview {
         var dark = false
         var caption = "See you at the lake"
         var textSize = UIContentSizeCategory.large
+        var style: String?
     }
 
     /// Made-up words, numbered so a picture shows which ones are in view.
@@ -82,6 +83,24 @@ public enum KeyboardLayoutPreview {
         result.append(Shot(name: "split-words-large", width: 800, split: true, opensSideways: true, phase: .recording, globe: true,
                            caption: spoken(200), textSize: .accessibilityExtraExtraExtraLarge))
         result.append(Shot(name: "upright-words", width: 669, phase: .recording, dark: true, caption: spoken(200)))
+        // The style in the recording panel, with a long name, and what a refused style says in the bar.
+        let refused = KeyboardDictation.Phase.ready(.init(text: "See you at 3.", rawText: "see you at 3", mayAutoInsert: true,
+                                                          styleNotice: "Kept your words. Professional changed a number."))
+        for width in [320, 390, 440] as [CGFloat] {
+            for dark in [false, true] {
+                let look = dark ? "dark" : "light"
+                result.append(Shot(name: "phone-\(Int(width))-style-\(look)", width: width, phase: .recording, dark: dark,
+                                   caption: spoken(18), style: "work"))
+                result.append(Shot(name: "phone-\(Int(width))-style-refused-\(look)", width: width, phase: refused, dark: dark))
+            }
+        }
+        result.append(Shot(name: "phone-320-style-large", width: 320, phase: .recording, caption: spoken(18),
+                           textSize: .accessibilityExtraExtraExtraLarge, style: "work"))
+        result.append(Shot(name: "phone-390-style-settings", width: 390, actions: [.showSettings]))
+        for dark in [false, true] {
+            result.append(Shot(name: "split-style-\(dark ? "dark" : "light")", width: 800, split: true, opensSideways: true,
+                               phase: .recording, dark: dark, caption: spoken(60), style: "work"))
+        }
         return result
     }
 
@@ -127,7 +146,7 @@ public enum KeyboardLayoutPreview {
                 try? await Task.sleep(for: .milliseconds(500))
             }
             if let phase = shot.phase {
-                input.preview(phase, seconds: 7, caption: shot.caption)
+                input.preview(phase, seconds: 7, caption: shot.caption, style: shot.style)
                 try? await Task.sleep(for: .milliseconds(1200))
             }
             let format = UIGraphicsImageRendererFormat()
@@ -139,6 +158,8 @@ public enum KeyboardLayoutPreview {
                (try? data.write(to: directory.appendingPathComponent(shot.name + ".png"), options: .atomic)) != nil {
                 written.append(shot.name)
             }
+            // `-pfLayoutHold YES` leaves the first picture on screen, to try its menus by hand.
+            if UserDefaults.standard.bool(forKey: "pfLayoutHold") { try? await Task.sleep(for: .seconds(600)) }
             host.willMove(toParent: nil)
             canvas.removeFromSuperview()
             host.removeFromParent()

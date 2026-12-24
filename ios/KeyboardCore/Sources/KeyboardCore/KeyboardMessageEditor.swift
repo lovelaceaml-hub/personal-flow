@@ -105,7 +105,7 @@ final class KeyboardMessageEditor {
         }
     }
 
-    func request(_ preset: WritingTransformPreset, using dictation: KeyboardDictation,
+    func request(_ style: ToneProfile, using dictation: KeyboardDictation,
                  isCurrent: @escaping @MainActor () -> Bool) {
         guard let input = source, !invalid, !busy else { return }
         guard dictation.canRewrite, isCurrent() else { invalidate(); return }
@@ -114,11 +114,11 @@ final class KeyboardMessageEditor {
         feedback = ""
         job = Task { [weak self] in
             do {
-                let output = try await dictation.rewrite(input.text, preset: preset)
+                let output = try await dictation.rewrite(input.text, style: style)
                 guard !Task.isCancelled, let self else { return }
                 guard isCurrent() else { self.invalidate(); return }
                 if !output.verdict.ok {
-                    self.feedback = "The rewrite changed protected details. Your text is unchanged."
+                    self.feedback = output.verdict.message ?? "The rewrite could not be checked, so your text was left alone."
                 } else if output.unchanged || output.rewrittenText.isEmpty {
                     self.feedback = "No changes suggested. Try another style."
                 } else {
@@ -170,9 +170,10 @@ struct QuickEditButtons: View {
 
 struct MessageEditPanel: View {
     let editor: KeyboardMessageEditor
-    let canUseService: Bool
+    /// Empty when nothing may be sent.
+    let styles: [ToneProfile]
     let run: (QuickTextEdit) -> Void
-    let rewrite: (WritingTransformPreset) -> Void
+    let rewrite: (ToneProfile) -> Void
     let apply: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -234,7 +235,7 @@ struct MessageEditPanel: View {
                         VStack(alignment: .leading, spacing: 8) {
                             format("Checklist", .checklist, "checklist")
                             format("Clean up", .cleanUp, "wand.and.stars")
-                            if canUseService { moreTools }
+                            if !styles.isEmpty { moreTools }
                         }
                     }
                 }
@@ -269,12 +270,17 @@ struct MessageEditPanel: View {
     }
 
     private var moreTools: some View {
-        DisclosureGroup("More writing tools") {
+        DisclosureGroup("Rewrite in a style") {
             Text("Choosing a style sends this text to your configured writing service for a preview.")
                 .font(.footnote).foregroundStyle(.secondary)
-            ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
-                Button(preset.displayName) { rewrite(preset) }
+            ForEach(styles) { style in
+                Button { rewrite(style) } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(style.name)
+                        if style.mayAddWords { Text("May add words").font(.footnote).foregroundStyle(.secondary) }
+                    }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
             }
         }
         .frame(minHeight: 44)
@@ -303,7 +309,7 @@ struct MessageEditPanel: View {
                             format("Checklist", .checklist, "checklist")
                         }
                         format("Clean up", .cleanUp, "wand.and.stars")
-                        if canUseService { moreTools }
+                        if !styles.isEmpty { moreTools }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

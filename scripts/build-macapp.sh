@@ -68,10 +68,11 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.8</string>
-  <key>CFBundleVersion</key><string>21</string>
+  <key>CFBundleShortVersionString</key><string>2.9</string>
+  <key>CFBundleVersion</key><string>23</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
+  <key>PFStyleCheck</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Personal Flow uses the microphone to transcribe dictations, voice edits, notes and meetings you start.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Show upcoming meetings from calendars on this Mac when you enable calendar access.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>Show your incomplete reminders when you enable reminders in Connections.</string>

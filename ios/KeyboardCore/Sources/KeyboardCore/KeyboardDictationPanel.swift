@@ -6,12 +6,23 @@ import SwiftUI
 struct KeyboardDictationPanel: View {
     enum Content {
         case recording(ready: Bool, seconds: TimeInterval, levels: [Float], caption: String, afterStop: Bool)
-        case review(text: String, insertFailed: Bool)
+        case review(text: String, insertFailed: Bool, notice: String? = nil)
+    }
+
+    /// The style of the dictation in progress.
+    struct Style {
+        let name: String
+        let id: String
+        let choices: [ToneProfile]
+        let pick: (String) -> Void
+        /// Nil when the style already is the default.
+        let makeDefault: (() -> Void)?
     }
 
     let content: Content
     let cancel: () -> Void
     let confirm: () -> Void
+    var style: Style?
     var nextKeyboard: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.keyboardArrangement) private var arrangement
@@ -40,8 +51,9 @@ struct KeyboardDictationPanel: View {
                 switch content {
                 case .recording(let ready, _, let levels, _, _):
                     recordingState(ready: ready, levels: levels).frame(maxWidth: .infinity)
-                case .review(_, let insertFailed):
-                    reviewTitle(insertFailed: insertFailed).padding(.horizontal, 12)
+                    styleMenu.frame(maxWidth: .infinity)
+                case .review(_, let insertFailed, let notice):
+                    reviewTitle(insertFailed: insertFailed, notice: notice).padding(.horizontal, 12)
                 }
                 Spacer(minLength: 0)
                 if let nextKeyboard { globeButton(nextKeyboard) }
@@ -55,7 +67,7 @@ struct KeyboardDictationPanel: View {
                 case .recording(_, _, _, let caption, let afterStop):
                     recordingWords(caption, afterStop: afterStop).layoutPriority(1)
                     Spacer(minLength: 0)
-                case .review(let text, _):
+                case .review(let text, _, _):
                     reviewText(text)
                 }
             }
@@ -76,16 +88,23 @@ struct KeyboardDictationPanel: View {
             switch content {
             case .recording(let ready, _, let levels, let caption, let afterStop):
                 VStack(spacing: 8) {
-                    recordingState(ready: ready, levels: levels)
+                    // Side by side, so the style takes no height from the words below.
+                    HStack(spacing: 8) {
+                        recordingState(ready: ready, levels: levels)
+                        if style != nil {
+                            Spacer(minLength: 0)
+                            styleMenu
+                        }
+                    }
                     recordingWords(caption, afterStop: afterStop)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
                 .padding(.bottom, nextKeyboard == nil ? 8 : 0)
-            case .review(let text, let insertFailed):
+            case .review(let text, let insertFailed, let notice):
                 VStack(alignment: .leading, spacing: 8) {
-                    reviewTitle(insertFailed: insertFailed)
+                    reviewTitle(insertFailed: insertFailed, notice: notice)
                     reviewText(text)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -131,6 +150,7 @@ struct KeyboardDictationPanel: View {
         VStack(spacing: 8) {
             Text(ready ? "Listening" : "Starting microphone")
                 .font(.headline)
+                .lineLimit(1).minimumScaleFactor(0.6)
             if ready {
                 waveform(levels)
             } else {
@@ -155,10 +175,40 @@ struct KeyboardDictationPanel: View {
         }
     }
 
-    private func reviewTitle(insertFailed: Bool) -> some View {
-        Text(insertFailed ? "Tap a text field, then Insert" : "Review dictation")
-            .font(.headline)
-            .accessibilityAddTraits(.isHeader)
+    /// The current style by name. One tap opens the others.
+    @ViewBuilder
+    private var styleMenu: some View {
+        if let style {
+            Menu {
+                StyleMenuItems(styles: style.choices, selected: style.id, first: 6, pick: style.pick, makeDefault: style.makeDefault)
+            } label: {
+                HStack(spacing: 5) {
+                    // Smaller letters rather than a cut name: the name says how the words will be written.
+                    Text(style.name).lineLimit(1).minimumScaleFactor(0.5)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.semibold))
+                        .dynamicTypeSize(...DynamicTypeSize.large)
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(Color.primary)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 44)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 13))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Style")
+            .accessibilityValue(style.name)
+            .accessibilityHint("Changes how this dictation is written.")
+        }
+    }
+
+    private func reviewTitle(insertFailed: Bool, notice: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(insertFailed ? "Tap a text field, then Insert" : "Review dictation")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+        }
     }
 
     private func reviewText(_ text: String) -> some View {

@@ -820,11 +820,10 @@ struct DictatedLayoutTests {
     // MARK: Through the coordinator
 
     private func dictate(_ said: String, cleaned: String, context: FieldContext? = nil,
-                         profile: WritingProfile = .init()) async throws -> (HistoryItem, cleanupRequests: Int) {
+                         style: String? = nil) async throws -> (HistoryItem, cleanupRequests: Int) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-layout-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
-        try db.setWritingProfile(profile)
         let audio = root.appendingPathComponent("capture.wav")
         try testWAV(seconds: 2).write(to: audio)
         let transport = ScriptedTransport { request in
@@ -835,7 +834,7 @@ struct DictatedLayoutTests {
         }
         let vault = KeychainVault(backend: FlakyKeychain(CloudConfig(openAIKey: "o", anthropicKey: "a", groqTurboEnabled: false)), accessGroup: nil)
         let result = try await DictationCoordinator(database: db, vault: vault, transport: transport)
-            .processRecording(audioURL: audio, source: .macDictation, durationMS: 2000, context: context)
+            .processRecording(audioURL: audio, source: .macDictation, durationMS: 2000, context: context, toneOverrideID: style)
         return (result.item, transport.bodies(host: "api.anthropic.com").count)
     }
 
@@ -850,14 +849,15 @@ struct DictatedLayoutTests {
         #expect(local.polishSkippedReason == "layout_changed")
     }
 
-    @Test("A clean list needs no cleanup request, and Verbatim has no layout")
-    func requestsAndVerbatim() async throws {
+    @Test("A clean list needs no cleanup request, and Exact words has no layout")
+    func requestsAndExactWords() async throws {
         let said = "Bullet point buy milk. Bullet point call Sam."
         let (clean, requests) = try await dictate(said, cleaned: "unused")
         #expect(requests == 0)
         #expect(clean.deliveredText == "- Buy milk\n- Call Sam")
-        let (verbatim, _) = try await dictate(said, cleaned: "unused", profile: WritingProfile(strength: .verbatim))
-        #expect(verbatim.deliveredText == said)
+        let (exact, none) = try await dictate(said, cleaned: "unused", style: "exact")
+        #expect(none == 0)
+        #expect(exact.deliveredText == said)
     }
 
     @Test("A one-line field never receives a line break")

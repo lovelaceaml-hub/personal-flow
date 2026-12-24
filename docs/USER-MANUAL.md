@@ -1,6 +1,6 @@
 # Personal Flow User Manual
 
-See [Writing and meetings](WRITING-AND-MEETINGS.md) for cleanup strengths, transforms, recovery, snippets, Insights and the optional meeting tools.
+See [Writing and meetings](WRITING-AND-MEETINGS.md) for styles, recovery, snippets, Insights and the optional meeting tools.
 
 ## Where things are
 
@@ -8,13 +8,13 @@ The Mac window and the iPhone app have the same five places.
 
 - **Home:** Quick Note, anything that needs your attention, and the five newest records.
 - **Records:** every note, dictation and meeting in one list. Choose **All**, **Notes**, **Dictations** or **Meetings**. On iPhone the choice is above the list. On the Mac it is under Records in the sidebar. One search covers all of them. Type words in any order.
-- **Library:** Words and Snippets, and the writing settings.
+- **Library:** Words, Snippets and Writing, where the styles and writing choices are.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
 Open a record to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone you can also swipe a row right to copy it or left to delete it, and hold a row for the other actions. On the Mac, right-click a row.
 
-**Delete** removes a note, dictation, snippet or word at once and shows **Undo** for 8 seconds. From that moment a deleted recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device.
+**Delete** removes a note, dictation, snippet, word or style of your own at once and shows **Undo** for 8 seconds. From that moment a deleted recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device.
 
 Dictations stay for 30 days and their recordings for 14 days. A recording that still waits for **Retry** is kept until you retry or delete it. Notes and meetings stay until you delete them.
 
@@ -28,7 +28,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 
 Choose **Record Quick Note** in the menu bar, or **Quick Note** on Home, to start hands-free immediately. Use Stop to save the note or Esc to cancel. Retry in the recording alert keeps the original destination and recording duration. A retry from Records stores the recovered result there without pasting into the current app.
 
-The menu bar menu starts with one line that says **Ready**, **Paused** or **Needs attention**, and when the last sync was. Anything to fix is listed right under it. Then come **Paste Last Dictation**, **Undo Last Quick Text**, **Record Quick Note**, **Transform Selection…**, **Tone**, **Pause Hotkeys**, **Open Personal Flow…** and **Quit**. Sounds are turned on or off in **Settings → Dictation**. To sync right away, use **Settings → Devices → Save and Sync Now**.
+The menu bar menu starts with one line that says **Ready**, **Paused** or **Needs attention**, and when the last sync was. Anything to fix is listed right under it. Then come **Paste Last Dictation**, **Undo Last Quick Text**, **Record Quick Note**, **Rewrite Selection…**, **Style**, **Pause Hotkeys**, **Open Personal Flow…** and **Quit**. Sounds are turned on or off in **Settings → Dictation**. To sync right away, use **Settings → Devices → Save and Sync Now**.
 
 Mac Settings has four pages: **Dictation** (keys, live transcription, sounds, microphone check), **Providers** (each key shows **Key saved** with **Change**, and is never shown again), **Devices** (sync, the iPhone setup code, iPhone renewal, family dictation) and **Privacy and startup**.
 
@@ -40,7 +40,7 @@ Mac Settings has four pages: **Dictation** (keys, live transcription, sounds, mi
 - For Backtrack, double-tap **Right Option** again within four seconds. Personal Flow checks that the previous paste is still at the cursor. After Undo, it checks the field, cursor and text length again before pasting the raw transcript. If the app cannot verify the change, check the text and use the clipboard to paste manually.
 - **Lists and layout:** Say “bullet point”, “number one”, “checkbox”, “new paragraph” or “end list” while you dictate. [See everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
 - **No editable field focused:** Dictated text is saved as a note in **Records** and copied to your clipboard, so nothing is lost.
-- **Speed and providers (Settings):** **Live transcription** uses Deepgram Nova-3 (`~81 ms` ASR) when configured, falling back to OpenAI Realtime (`gpt-4o-transcribe`). **Use Groq first** (`qwen/qwen3.8-27b`, `reasoning_effort: "none"`) runs first for fast polish, with Claude (`claude-haiku-5-5` / `claude-sonnet-5-5`) and OpenAI (`gpt-6-luna` / `gpt-6.1-terra`) fallback, plus `0 ms` Smart Clean bypass for `auto`, `casual`, and `technical` tones.
+- **Speed and providers (Settings):** **Live transcription** uses Deepgram Nova-3 (`~81 ms` ASR) when configured, falling back to OpenAI Realtime (`gpt-4o-transcribe`). **Use Groq first** (`qwen/qwen3.8-27b`, `reasoning_effort: "none"`) runs first for fast polish, with Claude (`claude-haiku-5-5` / `claude-sonnet-5-5`) and OpenAI (`gpt-6-luna` / `gpt-6.1-terra`) fallback, plus `0 ms` Smart Clean bypass for the Automatic, Text message and Technical styles.
 
 ## Notes
 
@@ -107,16 +107,16 @@ Quick edits run on the phone. **More writing tools** uses the configured writing
    - Hold the spacebar for a moment, then slide to move the cursor like a trackpad. A small wobble still types a space.
    - In a sentence field, double-tap Space after a word for a period and a space. In fields that turn off capitalization, the keyboard leaves a lowercase `i` alone. Selecting text and typing a space or punctuation changes only the selection.
    - Hold Backspace for accelerating word-by-word deletion.
-   - Tap the gear, then **Writing tone**, to choose **Smart Auto** or another writing style. Control **Predictive text** and **Emoji suggestions** separately. Scroll for **Auto-capitalization**, **Double-space period** and **Open App Settings**. Word predictions consider up to three preceding words and use the system spelling checker. Try typing `Let me know ` for **if** or `Have a great we` for **weekend**. The keyboard does not save your sentences to train predictions.
+   - Tap the gear, then **Style**, to choose the style the keyboard normally uses. While you record, tap the style’s name to use another one once. Control **Predictive text** and **Emoji suggestions** separately. Scroll for **Auto-capitalization**, **Double-space period** and **Open App Settings**. Word predictions consider up to three preceding words and use the system spelling checker. Try typing `Let me know ` for **if** or `Have a great we` for **weekend**. The keyboard does not save your sentences to train predictions.
    - Type or swipe a word like `love`, `coffee` or `hello`, or a phrase like `thank you`. Tap a suggested emoji to replace the matching word or phrase. For example, tapping ❤️ after `I love` gives `I ❤️`. Use the full picker to insert emoji without replacing a word. If you keep typing, the keyboard separates the next word with a space. Suggestions are optional and run on the phone. The keyboard remembers selected emoji in the picker’s recent list.
    - Say the layout as you dictate: “new paragraph”, “bullet point”, “number one”, “checkbox”, “sub bullet”, “end list” or “heading: Budget”. “Shopping list: apples, pears and milk” becomes a titled list. [See everything you can say](WRITING-AND-MEETINGS.md#smart-formatting-and-lists).
    - Dictation reads the text around your cursor to spell names and fix misheard words. Words you **star** in the Dictionary, or teach a correction for (wrong → right), are listened for specially.
    - Tap **Undo** or **Use Raw** within 6 seconds after insertion to revert or swap to raw text.
-3. **Quick Notes (Companion App):** Tap **Quick Note** in Personal Flow. A recording bar appears above the tab bar and stays there while you look through the app. Tap **Done** to save or **×** to cancel. A cancelled note of 3 seconds or more stays in Records with **Retry**, and the iPhone keeps its recording for 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what happened and offers **Retry** or **Settings** when that helps. The microphone is released when you finish or cancel. A call or Siri ends the note and keeps what you said. The Control Center and Lock Screen control starts a Quick Note too. Open a dictation in **Records** to read it again, or use **Teach word** there to save a spelling.
+3. **Quick Notes (Companion App):** Tap **Quick Note** in Personal Flow. The line under it names the style and lets you pick another for this note, or always use it. You can change it until you tap **Done**. A recording bar appears above the tab bar and stays there while you look through the app. Tap **Done** to save or **×** to cancel. A cancelled note of 3 seconds or more stays in Records with **Retry**, and the iPhone keeps its recording for 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what happened and offers **Retry** or **Settings** when that helps. The microphone is released when you finish or cancel. A call or Siri ends the note and keeps what you said. The Control Center and Lock Screen control starts a Quick Note too. Open a dictation in **Records** to read it again, or use **Teach word** there to save a spelling.
 
 ## Cross-Device Sync & Privacy
 
-- Dictionary words, Snippets, Tones, App Mappings, Saved Transforms, notes, and your latest 200 dictations sync through your private GitHub gist, encrypted with AES-256-GCM before leaving your device.
+- Dictionary words, Snippets, styles, app choices, notes, and your latest 200 dictations sync through your private GitHub gist, encrypted with AES-256-GCM before leaving your device.
 - Every live Deepgram stream opts out of Deepgram's Model Improvement Program (`mip_opt_out=true`), so Deepgram does not keep the audio or transcript for training. Text sent to OpenAI for polishing is marked `store: false`. Groq's own data retention is set in the Groq console, not by the app.
 - If Personal Flow quits or the keyboard is stopped in the middle of a dictation, the saved audio is not lost. The next time the app opens, it repairs the recording and lists it in Records as an interrupted dictation, ready for **Retry**. Quitting or putting the Mac to sleep during a dictation keeps it the same way. Recordings too short or too damaged to use are kept for a week before cleanup.
 - Audio stays out of the sync vault. Dictation sends audio to the configured transcription service. When processing fails and a recording is available, choose **Retry** in Records. On Mac, the dictation menu offers an immediate retry only for recoverable failures. If the provider rejects your credentials, check the provider settings first.

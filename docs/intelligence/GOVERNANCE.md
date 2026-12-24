@@ -52,7 +52,7 @@ Las Vegas time. "Last good" is what was seen on December 23, 2026.
 
 | Job | Where | When | Last good | Next | State |
 | --- | --- | --- | --- | --- | --- |
-| iPhone renewal, `com.anthony.personal-flow-signer` | Mac | 10:15 AM and 8:15 PM | Dec 23, 10:15 AM. It had nothing to renew | Dec 23, 8:15 PM. First real renewal Dec 27, about 10:15 AM | On. 4 errors in the last 20 runs (G-12) |
+| iPhone renewal, `com.anthony.personal-flow-signer` | Mac | 10:15 AM and 8:15 PM | Dec 23, 8:15 PM. It had nothing to renew | Dec 24, 10:15 AM. First real renewal Dec 27, about 10:15 AM | On. 4 errors in the last 20 runs (G-12) |
 | Family iPhone renewal, `app.personalflow.family.renew` | Mac | 10:25 AM and 8:25 PM | Dec 21, 8:25 PM, the last time it renewed | First run inside the last 72 hours: Dec 25, 8:25 PM | On. Runs unmerged code and keeps no log (G-13) |
 | Family relay, `app.personalflow.family.local` | Mac | Always | Running at 3:41 PM | Always | On. Probably not needed (G-14) |
 | Family speech relay | Cloudflare | On request | Not checked | On request | Not checked |
@@ -62,6 +62,7 @@ Las Vegas time. "Last good" is what was seen on December 23, 2026.
 | Dependabot, for GitHub Actions versions | GitHub | Monthly | Dec 9 | January | On |
 | Copilot Agent Merge | GitHub | What starts it is not known | Dec 23, 8 runs | Not known | On (G-15) |
 | Codex review | GitHub | On a pull request | Not established | Next pull request | On, stops when its allowance runs out (G-16) |
+| Desk app: morning figures, afternoon figures and report, improve and learn | Claude cloud | Weekdays 7:35 AM and 4:35 PM. Tuesday and Thursday 11:35 AM | Never | Not switched on | Off. The first two were refused by Claude's auto mode, the third is paused. Anthony decides (D17 in the app). [Texts](../project-app/RUNS.md) |
 | Weekly, monthly and quarterly review, "Personal Flow: weekly review" | Claude, in the cloud | Mondays, 1:41 PM. The first Monday of a month and of a quarter adds the longer steps | Never run | Dec 28, 1:41 PM | On since Dec 23 (G-33) |
 
 Update this table in each review. When a job is added, switched off or moved, change its row in the same pull request and tell the workspace register.
@@ -75,14 +76,14 @@ Update this table in each review. When a job is added, switched off or moved, ch
 | Actions on December 23 | 444 Mac minutes in 64 jobs: 279 passed, 99 failed, 66 cancelled | Measured, GitHub job times |
 | Mac minutes in failed or cancelled jobs, December | 32 percent (603 of 1,898, each job rounded up) | Measured |
 | One passing pull request check | 6.9 minutes on average | Measured |
-| Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 56 GiB at 4:35 PM | Measured |
+| Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 56 GiB at 4:35 PM, 75 GiB at 8:41 PM | Measured |
 | Build folders of this project on the Mac | 0.8 GiB for the main checkout and one active worktree, plus this work's own | Measured |
 | Mac load average, 10 cores | 611 at the first reading, 15 at 3:41 PM | Measured, two moments |
 | Heavy local builds on December 23 | About 137 commands and 28 full runs | Estimated from session logs |
 | Speech and cleanup services | About 0.69 USD a month | Estimated from History and list prices |
 | iPhone profile | Ends December 30, 12:00 AM | Measured, signing receipt |
 | Family iPhone profile | Ends December 28, 4:05 PM | Measured, signing receipt |
-| Register | 38 findings, 4 Verified, 18 waiting for Anthony | Measured |
+| Register | Counted on the [status page](README.md) | Written from the register |
 | Claude and Codex usage for this project | Not available | The plans do not report it by project |
 | Mac battery, network and memory over time | Not available | Nobody records them |
 
@@ -218,3 +219,4 @@ At most one screen, in this order:
 | 2026-12-23 | First version, from the audit of December 23 |
 | 2026-12-23 | The reviews are scheduled, and the first release after the audit is recorded |
 | 2026-12-23 | The review report goes in the session, and to Personal Flow Desk when it can be reached |
+| 2026-12-23 | The register's counts moved to the status page, which is written from the register |

@@ -71,7 +71,7 @@ private struct DictationSettings: View {
                 LabeledContent("Microphone") { Button("Check…") { showMicrophoneCheck = true } }
             }
             Section("Writing") {
-                LabeledContent("Cleanup, tones and transforms") {
+                LabeledContent("Styles, formatting and app defaults") {
                     Button("Open Writing") {
                         model.libraryPage = .writing
                         model.selectedSection = .library

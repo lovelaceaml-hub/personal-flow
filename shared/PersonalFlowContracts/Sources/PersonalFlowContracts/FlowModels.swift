@@ -15,6 +15,9 @@ public enum AudioSourceKind: String, Codable, Sendable, CaseIterable {
         }
     }
 
+    /// Whose default style a recording from here uses.
+    var stylePlace: StylePlace { isMac ? .mac : self == .iPhoneNote ? .notes : .keyboard }
+
     public var displayLabel: String {
         switch self {
         case .macDictation: return "Mac"
@@ -164,6 +167,9 @@ public struct HistoryItem: Codable, Sendable, Identifiable, Equatable {
     /// The code of a dictation or note that was cancelled with its recording kept.
     static let cancelledCode = "cancelled"
 
+    /// Its raw text is what somebody said. An edit of selected text keeps its instruction there, on either device.
+    var isSpoken: Bool { source != .macCommand && selectionOriginal == nil }
+
     /// Saved audio can be transcribed again after any failure, or after a cancel that kept it. A dictation
     /// cancelled in the keyboard has no error code and is never offered.
     public var canRetry: Bool {
@@ -238,13 +244,31 @@ public struct SnippetEntry: Codable, Sendable, Identifiable, Equatable {
     }
 }
 
-public struct ToneProfile: Codable, Sendable, Identifiable, Equatable {
+/// A cleanup style: how dictated words are written. Stored and synced as "tones", the name it had before
+/// styles also took over cleanup strength and transforms. See `CleanupStyle.swift`.
+public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable {
     public let id: String
     public var name: String
     public var instructions: String
     public var isBuiltIn: Bool
     public var updatedAt: Date
     public var deletedAt: Date?
+    // Optional for compatibility with earlier synced snapshots. Nil means "not said", never "cleared".
+    public var summary: String?
+    public var freedom: StyleFreedom?
+    public var exampleBefore: String?
+    public var exampleAfter: String?
+    public var position: Double?
+    public var isHidden: Bool?
+    /// For text that is already written. Never offered while speaking.
+    public var isForSelections: Bool?
+    /// The kind of app Automatic is tuned for right now, as the id of the style that suits it. Never stored.
+    public internal(set) var tuning: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, instructions, isBuiltIn, updatedAt, deletedAt
+        case summary, freedom, exampleBefore, exampleAfter, position, isHidden, isForSelections
+    }
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -252,7 +276,14 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable {
         instructions: String,
         isBuiltIn: Bool = false,
         updatedAt: Date = Date(),
-        deletedAt: Date? = nil
+        deletedAt: Date? = nil,
+        summary: String? = nil,
+        freedom: StyleFreedom? = nil,
+        exampleBefore: String? = nil,
+        exampleAfter: String? = nil,
+        position: Double? = nil,
+        isHidden: Bool? = nil,
+        isForSelections: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -260,16 +291,23 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable {
         self.isBuiltIn = isBuiltIn
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+        self.summary = summary
+        self.freedom = freedom
+        self.exampleBefore = exampleBefore
+        self.exampleAfter = exampleAfter
+        self.position = position
+        self.isHidden = isHidden
+        self.isForSelections = isForSelections
     }
+}
 
-    public static let builtInDefaults: [ToneProfile] = [
-        ToneProfile(id: "auto", name: "Smart Auto", instructions: "Match the natural tone of the speaker and surrounding context.", isBuiltIn: true, updatedAt: Date(timeIntervalSince1970: 1)),
-        ToneProfile(id: "personal", name: "Personal", instructions: "Keep a natural, warm, conversational tone with clean punctuation.", isBuiltIn: true, updatedAt: Date(timeIntervalSince1970: 1)),
-        ToneProfile(id: "work", name: "Work & Direct", instructions: "Write clearly, concisely, and professionally without unnecessary fluff.", isBuiltIn: true, updatedAt: Date(timeIntervalSince1970: 1)),
-        ToneProfile(id: "email", name: "Email", instructions: "Format as polished email prose with clear paragraph breaks.", isBuiltIn: true, updatedAt: Date(timeIntervalSince1970: 1)),
-        ToneProfile(id: "technical", name: "Technical", instructions: "Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim.", isBuiltIn: true, updatedAt: Date(timeIntervalSince1970: 1)),
-        ToneProfile(id: "casual", name: "Casual", instructions: "Keep it relaxed and natural for quick texting; light punctuation.", isBuiltIn: true, updatedAt: Date(timeIntervalSince1970: 1)),
-    ]
+/// Where a style stands and whether menus show it. It has a time stamp of its own, so moving or hiding a
+/// style never outranks an edit or a delete of its text, and never sends built-in text to an older version.
+public struct StyleArrangement: Codable, Sendable, Equatable {
+    public let id: String
+    public var position: Double?
+    public var isHidden: Bool?
+    public var updatedAt = Date()
 }
 
 public struct AppToneMapping: Codable, Sendable, Identifiable, Equatable {
@@ -294,6 +332,9 @@ public struct AppToneMapping: Codable, Sendable, Identifiable, Equatable {
         self.deletedAt = deletedAt
     }
 
+    /// Whether this entry came with the app and nobody chose it. Such an app uses Automatic.
+    public var isShipped: Bool { Self.builtInDefaults.contains(self) }
+
     public static let builtInDefaults: [AppToneMapping] = [
         AppToneMapping(bundleID: "com.apple.MobileSMS", appName: "Messages", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),
         AppToneMapping(bundleID: "com.tinyspeck.slackmacgap", appName: "Slack", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),
@@ -311,6 +352,7 @@ public struct AppToneMapping: Codable, Sendable, Identifiable, Equatable {
     ]
 }
 
+/// From before styles. Kept so an older version on the other device can still sync; see `ToneProfile(adopting:)`.
 public struct TransformSpec: Codable, Sendable, Identifiable, Equatable {
     public let id: String
     public var name: String

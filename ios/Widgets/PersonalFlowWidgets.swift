@@ -28,7 +28,7 @@ struct FlowLiveActivityWidget: Widget {
                     Text(context.state.statusText)
                         .font(.headline)
                         .foregroundStyle(.white)
-                    Text("Tone: \(context.state.toneName)")
+                    Text("Style: \(context.state.toneName)")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                 }

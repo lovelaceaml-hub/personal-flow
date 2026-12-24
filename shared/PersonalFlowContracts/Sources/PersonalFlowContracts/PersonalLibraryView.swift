@@ -80,7 +80,7 @@ public struct PersonalLibraryView: View {
                 }
             } footer: {
                 #if os(macOS)
-                Text("Say a trigger while you dictate. Verbatim cleanup keeps the spoken words.")
+                Text("Say a trigger while you dictate. The Exact words style keeps the spoken words.")
                 #endif
             }
             #if os(iOS)

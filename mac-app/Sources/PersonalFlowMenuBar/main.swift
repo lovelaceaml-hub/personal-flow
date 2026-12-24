@@ -16,6 +16,15 @@ if CommandLine.arguments.contains("--pf-preview-hub") {
     #endif
 }
 
+if CommandLine.arguments.dropFirst().first == "--pf-preview-styles" {
+    #if DEBUG
+    StylePreview.run(arguments: CommandLine.arguments)
+    #else
+    print("Style preview requires a debug build.")
+    exit(EXIT_FAILURE)
+    #endif
+}
+
 if CommandLine.arguments.contains("--pf-import-quick-text") {
     do {
         let db = try FlowDatabase.defaultDatabase()
@@ -30,6 +39,12 @@ if CommandLine.arguments.contains("--pf-import-quick-text") {
     }
 }
 
+// A check this version does not have must not open the real app a second time.
+if let name = CommandLine.arguments.dropFirst().first, name.hasPrefix("--check-"), AppCheck(rawValue: name) == nil {
+    print("This version of Personal Flow has no \(name).")
+    exit(EXIT_FAILURE)
+}
+
 let application = NSApplication.shared
 application.setActivationPolicy(.accessory)
 if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "") {
@@ -39,7 +54,8 @@ if let check = AppCheck(rawValue: CommandLine.arguments.dropFirst().first ?? "")
             exit(EXIT_SUCCESS)
         } catch {
             // Provider errors can contain response text. Only report a fixed, local stage.
-            print("Check failed at \((error as? AppCheck.Failure)?.rawValue ?? "setup or provider request").")
+            let stage = (error as? StyleCheck.Failure)?.line ?? "\((error as? AppCheck.Failure)?.rawValue ?? "setup or provider request")."
+            print("Check stopped at \(stage)")
             exit(EXIT_FAILURE)
         }
     }

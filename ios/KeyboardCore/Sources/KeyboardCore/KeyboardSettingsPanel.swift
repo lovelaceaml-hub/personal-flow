@@ -241,16 +241,8 @@ struct KeyboardSettingsPanel: View {
         switch page {
         case nil:
             settingsCard {
-                let tone = ToneProfile.builtInDefaults.first { $0.id == dictation.activeToneID }
-                settingsPickerRow("Writing tone", value: tone?.name ?? "Custom") {
-                    Picker("Writing tone", selection: Binding(
-                        get: { dictation.activeToneID },
-                        set: { dictation.setTone($0) }
-                    )) {
-                        ForEach(ToneProfile.builtInDefaults) { tone in
-                            Text(tone.name).tag(tone.id)
-                        }
-                    }
+                settingsPickerRow("Style", value: dictation.styleName) {
+                    StyleMenuItems(styles: dictation.styles, selected: dictation.defaultStyleID, first: 6, pick: dictation.setDefaultStyle)
                 }
             }
             settingsCard {
@@ -303,41 +295,19 @@ struct KeyboardSettingsPanel: View {
             }
             settingsCard {
                 let _ = dictation.writingSettingsRevision
-                settingsPickerRow("Dictation cleanup", value: dictation.writingProfile.strength.displayName) {
-                    Picker("Dictation cleanup", selection: Binding(
-                        get: { dictation.writingProfile.strength },
-                        set: { value in
-                            var profile = dictation.writingProfile
-                            profile.strength = value
-                            dictation.setWritingProfile(profile)
-                        }
-                    )) {
-                        ForEach(CleanupStrength.allCases, id: \.self) { strength in
-                            Text(strength.displayName).tag(strength)
-                        }
-                    }
-                }
-                Divider()
                 settingsToggle("Smart dictation formatting", isOn: Binding(
                     get: { dictation.writingProfile.smartFormatting },
-                    set: { value in
-                        var profile = dictation.writingProfile
-                        profile.smartFormatting = value
-                        dictation.setWritingProfile(profile)
-                    }
+                    set: { value in dictation.updateWritingProfile { $0.smartFormatting = value } }
                 ))
-                .disabled(dictation.writingProfile.strength == .verbatim)
-                Text("Say “bullet point” or “new paragraph” to organize your dictation. Verbatim keeps the original text.")
+                Text("Say “bullet point” or “new paragraph” to organize your dictation. The Exact words style keeps the original text.")
                     .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
                 Divider()
-                settingsToggle("Structure prompts", isOn: Binding(
+                settingsToggle("Listen for “structure prompt:”", isOn: Binding(
                     get: { dictation.writingProfile.structurePrompts },
-                    set: { value in
-                        var profile = dictation.writingProfile
-                        profile.structurePrompts = value
-                        dictation.setWritingProfile(profile)
-                    }
+                    set: { value in dictation.updateWritingProfile { $0.structurePrompts = value } }
                 ))
+                Text("Say it first to write one dictation as an AI prompt.")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
                 Divider()
                 settingsToggle("Typed snippets", isOn: Binding(
                     get: { dictation.typedSnippetsEnabled },
