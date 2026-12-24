@@ -64,6 +64,15 @@ private struct DictationSettings: View {
                     get: { model.config.realtimeStreamingEnabled },
                     set: { value in model.updateConfig { $0.realtimeStreamingEnabled = value } }
                 ))
+                if model.config.realtimeStreamingEnabled, model.config.hasDeepgramKey {
+                    Toggle(isOn: Binding(
+                        get: { model.config.nearVoiceOnly },
+                        set: { value in model.updateConfig { $0.nearVoiceOnly = value } }
+                    )) {
+                        Text("Leave out distant voices")
+                        Text("Such as a video in the room")
+                    }
+                }
                 Toggle("Sounds for start, stop and paste", isOn: Binding(
                     get: { model.soundCuesEnabled },
                     set: { model.setSoundCues($0) }

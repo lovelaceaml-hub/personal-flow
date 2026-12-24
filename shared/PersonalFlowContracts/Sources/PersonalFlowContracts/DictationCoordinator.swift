@@ -111,8 +111,11 @@ public final class DictationCoordinator: Sendable {
         self.sync = EncryptedGistSync(transport: transport)
     }
 
+    /// `keepsEveryVoice`: no word is left out, whatever the setting says. For speech whose recording is not
+    /// kept, because a word left out there could not be found again.
     public func startStreamingSession(
         context: FieldContext? = nil,
+        keepsEveryVoice: Bool = false,
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
     ) -> (any RealtimeTranscriptionStreamer)? {
         let config = vault.loadConfig()
@@ -133,6 +136,7 @@ public final class DictationCoordinator: Sendable {
                 apiKey: config.deepgramKey,
                 model: "nova-3",
                 vocabularyHint: vocabHint,
+                nearVoiceOnly: config.nearVoiceOnly && !keepsEveryVoice,
                 onPartialTranscript: onPartialTranscript
             )
             Task { await streamer.start() }

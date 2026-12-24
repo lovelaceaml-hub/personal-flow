@@ -24,6 +24,14 @@ The Mac window and the iPhone app have the same five places.
 
 **Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
+**Distant voices:** while you dictate, the app leaves out words from a video or from someone across the room.
+
+- It goes by loudness. A voice nearly as loud as yours still gets in, so hold the device close.
+- When in doubt it keeps the words, so some background words still get in. A whisper and a soft voice close by should stay. It can still be wrong, most likely when you suddenly speak much more softly or from farther away.
+- The recording keeps everything. **Play** in the record lets you hear it.
+- It works on the live words from Deepgram. **Retry**, meetings and changing selected text by voice use every voice.
+- To switch it off: **Settings → Leave out distant voices** on iPhone, **Settings → Dictation** on the Mac. Each device has its own switch.
+
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.
 
 **iPhone Duo, open:** the list is on one side and the open record on the other. Half open like a laptop, the record stands on top and the list lies below. While the keyboard covers the lower half, the page you type in, or the search, stands on top with the recording bar. Folding and turning the phone keep the open record, your text, the search and your place in the list.
@@ -57,7 +65,7 @@ Choose other keys under **Settings → Dictation → Keys**.
 
 **Settings** has four pages:
 
-- **Dictation:** keys, live transcription, sounds, microphone check.
+- **Dictation:** keys, live transcription, [distant voices](#where-things-are), sounds, microphone check.
 - **Providers:** the keys for the speech and writing services. A saved key shows **Key saved** with **Change**, and is never shown again.
 - **Devices:** sync, the iPhone setup code, iPhone renewal and family dictation. **Save and Sync Now** syncs right away.
 - **Privacy and startup:** whether the text around the cursor may be used, calendar, reminders and sharing meetings, and **Open at login**.
@@ -85,7 +93,7 @@ A cancelled note of 3 seconds or more stays in Records with **Retry**, and its r
 
 **Record a meeting:** **Records → + → Record Meeting**. Ask everyone first. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings** has live transcription, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Home warns when fewer than 48 hours are left.
+**Settings** has live transcription, [distant voices](#where-things-are), the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Home warns when fewer than 48 hours are left.
 
 ### Typing and swipe practice
 

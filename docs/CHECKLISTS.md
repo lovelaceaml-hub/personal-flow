@@ -54,6 +54,7 @@ By hand:
 - Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there. A switch before Backtrack pastes the last dictation, and a switch just after the Undo leaves the original words on the clipboard.
 - Rewrite a selected sentence with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
 - Dictate with no text field open: the note is saved.
+- **Distant voices:** play a video across the room, dictate three sentences and wait 5 seconds after each. Only your sentences arrive, all of them. Whisper one dictation: it is complete. Switch **Leave out distant voices** off and repeat: the video's words are back. Repeat with AirPods.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.
 - During a dictation connect or disconnect AirPods, quit the app, and close the lid. Each time the speech is in Records with **Retry**.
 - Tap another key while dictating hands-free. The recording goes on.
@@ -63,6 +64,7 @@ By hand:
 ## iPhone
 
 1. **Dictate** a short quiet sentence and a longer passage. Each arrives once, silence inserts nothing, and the microphone is off after you close the panel.
+   - **Distant voices:** the same tries as [on the Mac](#mac), in the keyboard and in a Quick Note.
 2. **Cancel** while starting, listening and processing. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
 3. **Interrupt it:** hide the keyboard, or take a call. The speech is in Records with **Retry** and nothing was inserted. Then dictate again.
 4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Home.

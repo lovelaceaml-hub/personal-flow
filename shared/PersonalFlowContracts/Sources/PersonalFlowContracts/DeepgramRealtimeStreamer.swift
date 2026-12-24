@@ -22,8 +22,10 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     /// Set only when Deepgram confirms the end of the stream (Metadata after CloseStream).
     private var serverFinished = false
     private var ingestDone = false
-    private var finalizedSegments: [String] = []
-    private var currentInterim: String = ""
+    private var finalizedSegments: [Segment] = []
+    private var currentInterim = Segment(text: "", words: [])
+    /// Nil when every voice is wanted.
+    private var nearVoice: NearVoice?
     private var lastPreview = ""
     private var terminalError: CloudError?
 
@@ -31,12 +33,14 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         apiKey: String,
         model: String = "nova-3",
         vocabularyHint: String = "",
+        nearVoiceOnly: Bool = false,
         factory: any RealtimeWebSocketFactory = URLSessionRealtimeWebSocketFactory(),
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
     ) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = model
         self.vocabularyHint = vocabularyHint
+        self.nearVoice = nearVoiceOnly ? NearVoice() : nil
         self.factory = factory
         self.onPartialTranscript = onPartialTranscript
         // Unbounded on purpose: ~3.2 KB per 100 ms chunk, so a 10-minute dictation buffers about 19 MB.
@@ -165,7 +169,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             throw err
         }
         let completed = serverFinished
-        let text = assembledFinalText()
+        let (text, leftOut) = assembledText(finalizedSegments.isEmpty ? [currentInterim] : finalizedSegments)
         closeInternal()
 
         guard completed else {
@@ -176,7 +180,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
 
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
-        return TranscriptionResult(text: text, model: "deepgram-\(model)+realtime", durationMS: elapsed)
+        return TranscriptionResult(text: text, model: "deepgram-\(model)\(leftOut ? "+near" : "")+realtime", durationMS: elapsed)
     }
 
     private static func incomplete(_ message: String) -> CloudError {
@@ -193,6 +197,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         defer { ingestDone = true }
         for await chunk in chunkStream {
             if isClosed { break }
+            nearVoice?.add(chunk)
             do {
                 try await conn.sendData(chunk)
             } catch {
@@ -259,37 +264,59 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
 
         let channel = obj["channel"] as? [String: Any]
         let alternatives = channel?["alternatives"] as? [[String: Any]]
-        guard let rawTranscript = alternatives?.first?["transcript"] as? String else { return }
-        let transcript = rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let best = alternatives?.first, let rawTranscript = best["transcript"] as? String else { return }
+        let segment = Segment(text: rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
+                              words: nearVoice == nil ? [] : Self.words(best["words"]))
         let isFinal = obj["is_final"] as? Bool ?? false
 
         if isFinal {
-            if !transcript.isEmpty { finalizedSegments.append(transcript) }
-            currentInterim = ""
+            if !segment.text.isEmpty { finalizedSegments.append(segment) }
+            currentInterim = Segment(text: "", words: [])
         } else {
-            currentInterim = transcript
+            currentInterim = segment
         }
 
         guard let onPartialTranscript else { return }
-        let live = assembledLiveText()
+        let live = assembledText(finalizedSegments + [currentInterim]).text
         guard live != lastPreview else { return }
         lastPreview = live
         onPartialTranscript(live)
     }
 
-    private func assembledLiveText() -> String {
-        var parts = finalizedSegments
-        if !currentInterim.isEmpty {
-            parts.append(currentInterim)
+    /// A piece of the answer. `words` is empty when they cannot be used to rebuild the text.
+    private struct Segment {
+        let text: String
+        let words: [HeardWord]
+
+        init(text: String, words: [HeardWord]) {
+            self.text = text
+            let same = words.map(\.text).joined(separator: " ") == text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            self.words = same ? words : []
         }
-        return parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private func assembledFinalText() -> String {
-        if !finalizedSegments.isEmpty {
-            return finalizedSegments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func words(_ raw: Any?) -> [HeardWord] {
+        (raw as? [[String: Any]] ?? []).compactMap { word in
+            guard let text = (word["punctuated_word"] ?? word["word"]) as? String,
+                  let start = word["start"] as? Double, let end = word["end"] as? Double else { return nil }
+            return HeardWord(text: text, start: start, end: end)
         }
-        return currentInterim.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The text without words from a distant voice, and whether any were left out. Every new answer
+    /// decides again about all words, because the person may start to speak after the video did.
+    private func assembledText(_ segments: [Segment]) -> (text: String, leftOut: Bool) {
+        let keeps = nearVoice?.keeps(segments.flatMap(\.words)) ?? []
+        var next = 0, leftOut = false
+        let parts = segments.map { segment in
+            let kept = keeps.isEmpty ? [] : keeps[next..<next + segment.words.count]
+            next += segment.words.count
+            guard kept.contains(false) else { return segment.text }
+            leftOut = true
+            return zip(segment.words, kept).filter(\.1).map(\.0.text).joined(separator: " ")
+        }
+        let text = parts.filter { !$0.isEmpty }.joined(separator: " ")
+        return (text.trimmingCharacters(in: .whitespacesAndNewlines), leftOut)
     }
 
     private func closeInternal() {

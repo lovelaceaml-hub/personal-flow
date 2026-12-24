@@ -16,6 +16,8 @@ public struct CloudConfig: Codable, Sendable, Equatable {
     public var openAIFallbackPolishModel: String
     public var openAIFallbackCommandModel: String
     public var realtimeStreamingEnabled: Bool
+    /// Leave out words of distant voices from live dictation. Each device has its own switch.
+    public var nearVoiceOnly: Bool
     public var groqTurboEnabled: Bool
 
     public init(
@@ -32,6 +34,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         openAIFallbackPolishModel: String = "gpt-6-luna",
         openAIFallbackCommandModel: String = "gpt-6.1-terra",
         realtimeStreamingEnabled: Bool = true,
+        nearVoiceOnly: Bool = true,
         groqTurboEnabled: Bool = true
     ) {
         self.openAIKey = openAIKey
@@ -47,6 +50,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         self.openAIFallbackPolishModel = openAIFallbackPolishModel
         self.openAIFallbackCommandModel = openAIFallbackCommandModel
         self.realtimeStreamingEnabled = realtimeStreamingEnabled
+        self.nearVoiceOnly = nearVoiceOnly
         self.groqTurboEnabled = groqTurboEnabled
     }
 
@@ -69,6 +73,7 @@ public struct CloudConfig: Codable, Sendable, Equatable {
         let decodedFallbackCommand = try c.decodeIfPresent(String.self, forKey: .openAIFallbackCommandModel) ?? "gpt-6.1-terra"
         self.openAIFallbackCommandModel = (decodedFallbackCommand == "gpt-4.1") ? "gpt-6.1-terra" : decodedFallbackCommand
         self.realtimeStreamingEnabled = try c.decodeIfPresent(Bool.self, forKey: .realtimeStreamingEnabled) ?? true
+        self.nearVoiceOnly = try c.decodeIfPresent(Bool.self, forKey: .nearVoiceOnly) ?? true
         self.groqTurboEnabled = try c.decodeIfPresent(Bool.self, forKey: .groqTurboEnabled) ?? true
     }
 

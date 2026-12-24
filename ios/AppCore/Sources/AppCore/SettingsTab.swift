@@ -27,6 +27,14 @@ struct SettingsTab: View {
                             Text(liveStatus).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
+                    if host.config.realtimeStreamingEnabled, host.config.hasDeepgramKey {
+                        Toggle(isOn: nearVoiceOnly) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Leave out distant voices")
+                                Text("Such as a video in the room").font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
                 }
                 Section {
                     row("Keyboard", host.appGroup.isUsable ? nil : "Not connected", page: .keyboard, open: open,
@@ -91,6 +99,12 @@ struct SettingsTab: View {
     private var liveTranscription: Binding<Bool> {
         Binding(get: { host.config.realtimeStreamingEnabled }, set: { enabled in
             problem = host.updateConfig { $0.realtimeStreamingEnabled = enabled }
+        })
+    }
+
+    private var nearVoiceOnly: Binding<Bool> {
+        Binding(get: { host.config.nearVoiceOnly }, set: { enabled in
+            problem = host.updateConfig { $0.nearVoiceOnly = enabled }
         })
     }
 
