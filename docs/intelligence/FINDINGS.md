@@ -86,7 +86,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Severity High, priority 1. Status: **Awaiting authorization**
 - Cause: The first ignore rules were too narrow
 - Action: Follow the prepared plan: move this repository aside as a private archive and publish a cleaned one in its place
-- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23, 37, 47 and 48 on December 23), the family branch and their linked checkouts must be finished or remade first
+- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23, 37 and 48 on December 23), the family branch and their linked checkouts must be finished or remade first
 - Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 5 branches and 13 tags would change (December 23, after the branch clean-up). 383 commits were counted earlier that day and need a new count before the work starts
 - Check: The scan finds nothing in any branch or tag, and old versions no longer open without a login. Result: Not checked yet
 - Choice: Publish a cleaned repository in place of this one and keep the old one as a private archive? Cost: No money. About half a day with no other work open. Copies others already made cannot be recalled. Recommended: Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged
