@@ -155,7 +155,7 @@ git grep -hoIE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[a-z]{2,}' -- ':!spikes' | sed 
 [ -n "$PRIVATE_WORDS" ] && git grep -IilE "$PRIVATE_WORDS" | sort | uniq -c
 ```
 
-The first line should show only example addresses and one made-up mail address (baseline December 23, 2026: 34 matches in 4 domains). `PRIVATE_WORDS` is a pattern of the private words to look for. It comes from the task's private instructions and is never written in this repository. Without it, report that the word search did not run.
+The first line should show only made-up domains (baseline December 24, 2026: 38 matches in `example.com`, `example.invalid` and `b.com`). `PRIVATE_WORDS` is a pattern of the private words to look for. It comes from the task's private instructions and is never written in this repository. Without it, report that the word search did not run.
 
 On the Mac only:
 

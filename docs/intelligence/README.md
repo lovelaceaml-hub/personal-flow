@@ -8,7 +8,6 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 |  | Choice | Cost | Recommended |
 | --- | --- | --- | --- |
-| G-3 | Publish a cleaned repository in place of this one and keep the old one as a private archive? | No money. About half a day with no other work open. Copies others already made cannot be recalled | Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged |
 | G-19 | Replace the sync file and its key now, and then once a month? | No money. The old versions cannot be brought back | Yes, with the fix for D-8, so versions also grow more slowly |
 | G-31 | Pay for the Apple Developer Program? | 99 USD a year | Yes, if a second renewal failure happens or the December 27 run fails. Otherwise decide by January 15 |
 | G-4 | Delete these six local commits for good? | No money. The unreachable commits, 36 on December 23, cannot be brought back afterwards | Yes, together with G-3 |
@@ -26,14 +25,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## Systems, privacy, cost and jobs
 
-44 findings, 37 not yet verified or closed. [All findings](FINDINGS.md)
+44 findings, 35 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
-| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Install Mac 2.9 build 24, run scripts/check-styles.sh on the 30 new sentences, let blind readers judge every rewrite, and switch on each style that keeps the release rule. Mac first, the iPhone once its screens have been seen |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Let Claude write the rewriting styles, and leave light cleanup as it is. Then measure on sentences not used before. Nothing is released, and the styles stay switched off |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
@@ -104,7 +103,7 @@ flowchart LR
 - **P-2** Upload meetings in longer parts, three at a time. An hour is cut into about 180 parts that are sent one by one after saving.
 - **P-3** Speech recognition on the device when offline. Every route needs the network today. Apple's SpeechAnalyzer runs on iOS 26 and macOS 26 outside the app's memory. Its DictationTranscriber accepts custom words. Whether a keyboard may use it is unknown and needs one real-phone test.
 - **P-4** One on-device file transcriber for Personal Flow and Personal Plaud. Both turn long recordings into text, one through cloud services and one with a model on the Mac. It depends on the accuracy test in P-3 and on Personal Plaud's own rules.
-- **P-5** Remove the unused dictation totals. FlowDatabase.computeStats and DictationStats are used only by their own tests since W-7. Checked by a search of the source on December 23, 2026.
+- **P-5** Remove the unused dictation totals. Done. Pull request 48 removed FlowDatabase.computeStats and DictationStats, and the tests now check the same numbers through insights(days:). Merged on December 24, 2026, not released yet.
 
 ## Open questions
 
@@ -137,6 +136,7 @@ flowchart LR
 - **L-12** A checker that passes on invented mistakes is not proven. Measure a checker on what the real service writes before trusting it, and count the real mistakes it missed.
 - **L-13** Deleting a branch can close someone else's pull request. Before deleting a branch, check that no open pull request uses it as its source or its base.
 - **L-14** A database copy that looks empty may still hold its text. Before calling a copied database empty, also open it without its side files. To remove a private file, erase it, because the Trash keeps it.
+- **L-15** A test can use up a service Anthony depends on. Give a test that calls a live service a limit of its own, well below the daily allowance, and stop at it.
 
 ## Made, not yet verified
 
@@ -146,7 +146,7 @@ The change is in. Nobody has yet seen the real result it was for.
 - **W-3** Stop losing recordings and deletions. Merged in pull request 31 and installed as Mac 2.5 build 18 and iPhone 3.5 build 34 on December 23, 2026. Each fix has a test. The first Mac sync added 16 iPhone rows and lost, changed or revived none. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app. Next: Try a real call during a meeting, overlapping notes and Esc on the devices.
 - **W-6** Recording bar on every page, one color, plain errors. Step 1 of the approved layout. One bar shows recording, transcribing, problems and Retry on every tab and page. Checked in the simulator on iPhone 17e in light, dark and the largest text, and on the Duo closed, open both ways, and folded with a draft open. Not checked with a real microphone or on the real iPhone. Installed as Mac 2.6 build 19 and iPhone 3.6 build 35 on December 23, 2026 from commit 6b10b91. Next: Record once with the real microphone on the iPhone and look at the bar.
 - **W-7** Same five places on Mac and iPhone, two panes on the open Duo. Released in Mac 2.8 build 21 and iPhone 3.8 build 37 on December 23, 2026, from c6ad21b (pull request 40). Step 1 is W-6. Step 2 is one Records place, the same five tabs on both devices, Undo after a delete, and two pages on the open Duo. Tested in the simulator. Nobody has used it for real yet. Next: Anthony looks something up in Records, tries Undo, and opens the Duo with a record open.
-- **W-10** One private app where Anthony runs and shapes this project. The app is made and holds real data. Pull request 37 went through its loop up to Anthony's yes. The scheduled runs are off, so figures change only when a session refreshes them. It has not been tried as an installed Mac app. Next: Anthony decides on the scheduled runs (D17) and the first release through the loop (D18).
+- **W-10** One private app where Anthony runs and shapes this project. The app is made and holds real data. Pull request 37 went through its loop: marked in the app, approved by Anthony and merged. It is not released yet. The scheduled runs are off, so figures change only when a session refreshes them. It has not been tried as an installed Mac app. Next: Anthony decides on the scheduled runs (D17) and the first release through the loop (D18).
 - **D-1** A renewal can install an older or unfinished app. Older builds are refused in every mode, and scheduled runs need a clean main checkout. Next: The December 27 scheduled run must refuse nothing it should install.
 - **D-2** Renewal failures name the wrong cause or say nothing. Each kind of failure has its own notice. The wording that recognises Apple's errors has not met a real one yet. Next: Compare the wording with the next real failure.
 - **D-3** Esc deletes a long hands-free recording on the Mac. From 3 seconds on, Esc keeps the recording in History with Retry. CancelAndErrorTests and StabilityTests. Next: Press Esc during a long dictation in the running Mac app.

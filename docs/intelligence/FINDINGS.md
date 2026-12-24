@@ -5,8 +5,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Finding | Severity | Status | Due |
 | --- | --- | --- | --- | --- |
 | [G-1](#g-1) | Repository visibility changed twice in a day with no recorded decision | High | Verified | 2026-12-23 |
-| [G-2](#g-2) | Tests and examples must use made-up text only | High | Implemented | 2026-12-26 |
-| [G-3](#g-3) | The history holds more than the project needs | High | Awaiting authorization | 2026-12-29 |
+| [G-2](#g-2) | Tests and examples must use made-up text only | High | Verified | 2026-12-26 |
+| [G-3](#g-3) | Publish a clean history | High | Planned | 2026-12-29 |
 | [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
 | [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
 | [G-13](#g-13) | The family app has no record here, and its renewal runs unmerged code | High | Identified | 2026-12-26 |
@@ -40,7 +40,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-26](#g-26) | The renewal log grows without limit and has no times | Low | Identified | 2027-01-23 |
 | [G-30](#g-30) | The project directive exists twice, word for word | Low | Awaiting authorization | 2027-01-23 |
 | [G-36](#g-36) | Codex keeps its own notes on this project | Low | Planned | 2027-01-23 |
-| [G-37](#g-37) | Merged branches stay on GitHub | Low | Implemented | 2027-01-15 |
+| [G-37](#g-37) | Merged branches stay on GitHub | Low | Verified | 2027-01-15 |
 | [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
 | [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
 | [G-40](#g-40) | The clean-up helper cannot remove a build folder whose checkout is gone | Low | Implemented | 2027-01-15 |
@@ -69,28 +69,27 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: shared tests, one shared source file and one Mac source file
 - Evidence: 12 files needed new text: 8 found by a count-only search, and 4 more found by readers late on December 23
-- Severity High, priority 1. Status: **Implemented**
+- Severity High, priority 1. Status: **Verified**
 - Cause: No rule asked for made-up text
 - Action: Use made-up names, employer, address and email everywhere
 - Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: None
-- Expected: No real detail in any current file. Measured: 0 of 12 files left on the records branch
-- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 23, 2026: the first search passed on main at c6ad21b, but its word list was too short. With the longer list, 0 files match on the records branch
-- Next: Repeat the search with the longer word list on main after the merge, and give the weekly review the same list. Last review: 2026-12-23
+- Expected: No real detail in any current file. Measured: 0 of 12 files left
+- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 24, 2026, about 12:25 AM: on main at a75ca08 the search with the full private word list finds 0 files, and every mail address is made up
+- Next: None. The weekly review repeats the search with the same list and reports counts only. Last review: 2026-12-24
 
 ## G-3
 
-**The history holds more than the project needs**
+**Publish a clean history**
 
-- Found: 2026-12-23. Where: Older versions of the repository
-- Evidence: Large build output and other files that were removed long ago are still in older versions. The detail is kept privately
-- Severity High, priority 1. Status: **Awaiting authorization**
-- Cause: The first ignore rules were too narrow
-- Action: Follow the prepared plan: move this repository aside as a private archive and publish a cleaned one in its place
-- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23, 37 and 48 on December 23), the family branch and their linked checkouts must be finished or remade first
-- Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 5 branches and 13 tags would change (December 23, after the branch clean-up). 383 commits were counted earlier that day and need a new count before the work starts
-- Check: The scan finds nothing in any branch or tag, and old versions no longer open without a login. Result: Not checked yet
-- Choice: Publish a cleaned repository in place of this one and keep the old one as a private archive? Cost: No money. About half a day with no other work open. Copies others already made cannot be recalled. Recommended: Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged
-- Next: Anthony reads the plan and says yes or no. Nothing changes before that. Last review: 2026-12-23
+- Found: 2026-12-23. Where: The repository
+- Evidence: The earliest versions were made before today's rules. The detail is kept privately
+- Severity High, priority 1. Status: **Planned**
+- Cause: The first rules were too narrow
+- Action: Follow the prepared plan: keep this repository as a private archive and publish a clean one in its place
+- Owner: Coordinating session. Due: 2026-12-29. Blocked by: Every open pull request (23 on December 24), the family branch and all linked checkouts must be finished or remade first
+- Expected: Every version follows today's rules, and a clone is much smaller. Measured: 3 branches and 13 tags would change (December 24, after the branch clean-up). 383 commits were counted on December 23 and need a new count before the work starts
+- Check: The prepared scan passes on every version of the published repository. Result: Not done yet. Anthony approved it on December 24, 2026
+- Next: Rehearse in a throwaway copy, then do it on December 28 or 29, after the December 27 renewal has worked and not during the Monday review. Deleting the archive needs its own yes. Last review: 2026-12-24
 
 ## G-8
 
@@ -187,8 +186,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Schedule the weekly, monthly and quarterly reviews in GOVERNANCE.md. The report goes in the session, and to Personal Flow Desk when the session can reach it
 - Owner: Coordinating session. Due: 2026-12-28. Blocked by: None
 - Expected: A due date is noticed without Anthony. Measured: 1 task scheduled that holds all 3 reviews. 0 have run
-- Check: The first weekly run reports, and its row in the job list has a date. Result: Read back on December 23, 2026: the task is on and its next run is December 28, 1:41 PM. No review has run yet
-- Next: Read the first report after December 28, 1:41 PM. Last review: 2026-12-23
+- Check: The first weekly run reports, and its row in the job list has a date. Result: Read back by the coordinating session on December 24, 2026, after its private word list was completed: the task is on and its next run is December 28, 1:41 PM. No review has run yet
+- Next: Read the first report after December 28, 1:41 PM. It holds counts only, never a private word. Last review: 2026-12-24
 
 ## G-19
 
@@ -303,9 +302,9 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Find the setting, then keep it with a rule or switch it off
 - Owner: Anthony. Due: 2027-01-04. Blocked by: None
 - Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD, read on December 23 when there were 8 runs
-- Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026
+- Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026. At 11:46 PM that day pull request 23 was marked ready for review and Copilot was assigned to it two seconds later, through the project's own account. Neither the coordinating nor the governance session did it. Who or what did is not established
 - Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. Each push it makes starts a new check. Recommended: Switch it off. Sessions already merge main
-- Next: Anthony looks at Copilot's settings on GitHub. Last review: 2026-12-23
+- Next: Anthony looks at Copilot's settings on GitHub, and says whether Copilot should work on pull request 23. Last review: 2026-12-24
 
 ## G-16
 
@@ -348,8 +347,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: The install script copies the library first, checks the copy, and keeps the last two, none older than 30 days. Older ones are erased, not moved to the Trash. A failed copy stops the install
 - Owner: Governance thread. Due: 2026-12-30. Blocked by: None
 - Expected: Deleted text does not live on in a forgotten copy. Measured: 2 copies left
-- Check: After the next Mac install the folder holds its new copy and one older one. Result: December 23, 2026: Anthony said yes, and the November 30 copy and the older copies were erased for good at about 11:40 PM. The folder holds two copies and the Trash holds none. The script has five tests and made three copies in a row of the real library in a throwaway folder. No real install has used it yet. The age limit is applied at an install, not on a clock
-- Next: Read the folder after the next Mac install. Last review: 2026-12-23
+- Check: After the next Mac install the folder holds its new copy and one older one. Result: December 23 and 24, 2026: Anthony said yes to this rule, and the November 30 copy and the older copies were erased for good. The folder holds two copies and the Trash holds none. The script has five tests and made three copies in a row of the real library in a throwaway folder. No real install has used it yet. The age limit is applied at an install, not on a clock
+- Next: Read the folder after the next Mac install. Last review: 2026-12-24
 
 ## G-22
 
@@ -574,13 +573,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: GitHub branches
 - Evidence: On December 23, 18 of 28 branches belonged to merged pull requests, and pull request 20 had conflicted since December 21
-- Severity Low, priority 3. Status: **Implemented**
+- Severity Low, priority 3. Status: **Verified**
 - Cause: Nothing deletes a branch after a merge
 - Action: Delete finished branches, and delete each new one when its pull request is merged, with the command in GOVERNANCE.md. No GitHub setting changes
 - Owner: Coordinating session. Due: 2027-01-15. Blocked by: None
-- Expected: Only live work is listed. Measured: 35 finished branches deleted. 5 were left right after that: main and 4 that open pull requests used
-- Check: Only main and open work are listed. Result: Branches read on December 23, 2026, after the deletion. The last commit of each deleted branch is written down outside the repository. Pull request 20 is closed, because main already holds its fixes. GitHub's automatic deletion is off
-- Next: See that the branch goes with the next merge that uses the command. Last review: 2026-12-23
+- Expected: Only live work is listed. Measured: 35 finished branches deleted on December 23, and 5 more after their merges (46 to 49 and 37)
+- Check: Only main and open work are listed. Result: December 24, 2026, about 12:25 AM: GitHub lists 3 branches, main and the two that pull request 23 needs. The last commit of each branch deleted on December 23 is written down outside the repository. GitHub's automatic deletion is off
+- Next: None. The weekly review counts the branches. Last review: 2026-12-24
 
 ## G-38
 
