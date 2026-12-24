@@ -493,6 +493,21 @@ import Testing
         }
     }
 
+    @Test func aTrialMayBeSmallAndPassesNothing() async throws {
+        try await withFolder { root in
+            let file = root.appendingPathComponent("cases.json"), report = root.appendingPathComponent("report.json")
+            let samples = Array(Self.enough.prefix(3))
+            try JSONSerialization.data(withJSONObject: ["styles": ["precise"], "cases": samples, "trial": true]).write(to: file)
+            var lines: [String] = []
+            await #expect(throws: StyleCheck.Failure.notPassed) {
+                try await StyleCheck.run(cases: file, report: report, limit: .init(inner: Echo()), config: { keys }, show: { lines.append($0) })
+            }
+            let saved = try Self.report(report)
+            #expect(saved.isTrial == true && saved.outcomes.count == 3 && lines.last?.contains("trial") == true)
+            #expect(StyleCheck.trialCost < 0.1 && StyleCheck.trialRequests <= 200)
+        }
+    }
+
     @Test func oneFailureEndsNothing() async throws {
         // A dictation without words cannot be written in any style.
         let check = StyleCheck(styles: ["work"], cases: [

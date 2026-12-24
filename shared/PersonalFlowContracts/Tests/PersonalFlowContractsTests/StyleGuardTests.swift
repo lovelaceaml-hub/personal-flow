@@ -7,6 +7,7 @@ import Testing
 struct StyleGuardTests {
     private func check(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written, followsRequests: true) }
     /// As in AI prompt and for selected text, where a wish for a length has to stay.
+    private func prompt(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written, hasParts: true) }
     private func strict(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written) }
 
     @Test("Every worked example passes")
@@ -14,7 +15,7 @@ struct StyleGuardTests {
         for style in ToneProfile.builtInDefaults where style.rewrites {
             #expect(!style.isForSpeaking || style.examplesForWriting.count >= 4)
             for example in style.examplesForWriting {
-                let refusal = style.followsRequests ? check(example.before, example.after) : strict(example.before, example.after)
+                let refusal = style.followsRequests ? check(example.before, example.after) : prompt(example.before, example.after)
                 #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
@@ -106,8 +107,15 @@ struct StyleGuardTests {
                 let example = try #require(examples.first { $0.before.contains("put that in bullets") }, "\(style.name)")
                 #expect(example.after.components(separatedBy: "\n- ").count == 3 && !example.after.contains("bullets"), "\(style.name)")
             }
+            let titled = try #require(examples.first { $0.before.contains("Give that a title") }, "\(style.name)")
+            // Friendlier too, which nothing here can see.
+            #expect(titled.after.localizedCaseInsensitiveContains("title") == (style.id == ToneProfile.promptID) && titled.after.contains(/^[^\n]{8,80}\n\n/), "\(style.name)")
+            if style.id == ToneProfile.promptID {
+                let list = try #require(examples.first { $0.before.contains("numbered list") })
+                #expect(list.after.hasPrefix("Turn this into a numbered list") && !list.after.contains("1. "))
+            }
             // Neither done nor left in the text is the one wrong way to treat a wish.
-            for said in ["write to the manager", " her", "keep it light", "half a page", "poem about cats", "tell Ines"] {
+            for said in ["a letter", "her husband", "keep it light", "half a page", "poem about cats", "bag of ice"] where style.id != ToneProfile.promptID || said != "bag of ice" {
                 let example = try #require(examples.first { $0.before.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said) }, "\(style.name)")
                 #expect(example.after.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said), "\(style.name)")
             }
@@ -126,6 +134,29 @@ struct StyleGuardTests {
     ])
     func followedLengths(_ said: String, _ written: String) {
         #expect(check(said, written) == nil && strict(said, written) == .number)
+    }
+
+    @Test("A title that was asked for may have words and capitals of its own")
+    func titles() {
+        let said = "the porch is getting new tiles on Monday so use the back door, give that a title"
+        #expect(check(said, "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday, so use the back door.") == nil)
+        #expect(check(said, "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday, so ask Bertram.") == .name)
+        #expect(check(said, "Porch Closed Until 9\n\nThe porch is getting new tiles on Monday, so use the back door.") == .number)
+        #expect(strict(said, "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday, so use the back door.") == .name)
+        #expect(check("the porch is getting new tiles on Monday", "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday.") == .name)
+    }
+
+    @Test("Thanks a million is no number, and a million is one")
+    func aMillion() {
+        #expect(check("please wash up your mugs", "Would you mind washing up your mugs? Thanks a million!") == nil)
+        #expect(check("the roof costs a lot", "The roof costs a million.") == .number)
+    }
+
+    @Test("Only an AI prompt may name a thing in the task and in the background")
+    func parts() {
+        let said = "so plan a walk for the club on Sunday along the river with a stop for lunch and a way back by bus because some of them can't walk that far", long = Array(repeating: said, count: 2).joined(separator: ". ")
+        #expect(prompt(said, long) == nil && check(said, long) == .tooLong)
+        #expect(prompt(said, Array(repeating: said, count: 4).joined(separator: ". ")) == .tooLong)
     }
 
     @Test("A long dictation may become the one sentence that was asked for")

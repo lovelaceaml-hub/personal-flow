@@ -51,7 +51,8 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
 /// "maybe" gets through. Preventing those is up to the instruction to Claude.
 enum StyleGuard {
     /// `followsRequests` lets a wish for a length go, such as "keep it under 100 words", because it may have been followed.
-    static func refusal(source: String, candidate: String, vocabulary: [VocabEntry] = [], followsRequests: Bool = false) -> StyleRefusal? {
+    /// `hasParts` is for an AI prompt, where the task, the background and the limits may each name the same thing.
+    static func refusal(source: String, candidate: String, vocabulary: [VocabEntry] = [], followsRequests: Bool = false, hasParts: Bool = false) -> StyleRefusal? {
         let source = plain(source), candidate = plain(candidate)
         guard candidate.contains(where: { $0.isLetter || $0.isNumber }) else { return .empty }
         let (links, said) = TextPipeline.separatingAddresses(source), (writtenLinks, written) = TextPipeline.separatingAddresses(candidate)
@@ -78,13 +79,15 @@ enum StyleGuard {
 
         // "Ann" is in "Ann's", and "WhatsApp" in "whats app".
         let heard = before.joined(), shown = after.joined()
-        guard names(in: written).allSatisfy({ name in
+        // A title that was asked for may have capitals and words of its own.
+        let isTitled = followsRequests && said.contains(#/\b(?:title|heading|headline)\b/#.ignoresCase())
+        guard names(in: isTitled ? written.replacing(#/^[^\n]{1,80}\n/#, with: "") : written).allSatisfy({ name in
             // The library may spell a name better than the recognizer did.
             heard.contains(name) || vocabulary.contains { $0.correct.lowercased().contains(name) && TextPipeline.rawHasSoundAlike(of: $0, in: said) }
         }) else { return .name }
         guard corrects || names(in: said).allSatisfy(shown.contains) else { return .name }
 
-        if after.count > before.count * 3 / 2 + 15 { return .tooLong }
+        if after.count > before.count * (hasParts ? 5 : 3) / 2 + 15 { return .tooLong }
         // The briefest good one of this length that was judged kept 4 in 10. "Make that one sentence" may leave less.
         if before.count >= 20, after.count * 10 < before.count * (followsRequests && unasked != said ? 1 : 3) { return .dropped }
         // An answer or another language shares few of its longer words with what was said. "Delivered" and "delivery" begin alike.
@@ -136,6 +139,7 @@ enum StyleGuard {
     static func numbers(in text: String, beside other: String) -> [String] {
         var text = text
         func change(_ pattern: String, _ template: String) { text = text.replacingOccurrences(of: "(?i)" + pattern, with: template, options: .regularExpression) }
+        change(#"\b(?:thanks|one in) a million\b"#, "")
         change(#"\ban? (?=hundred|thousand|million)"#, "one ")
         change(#"(?<=\p{L}) k\b"#, " thousand")
         change("\\b(\(ones.joined(separator: "|"))|\\d+) grand\\b", "$1 thousand")

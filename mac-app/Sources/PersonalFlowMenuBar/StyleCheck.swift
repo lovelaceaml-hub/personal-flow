@@ -156,6 +156,8 @@ struct StyleCheck: Decodable {
         var cleanups: [String: String]? = nil
         /// The version and build whose instructions were measured, such as "2.15 (30)".
         var app: String? = StyleCheck.app
+        /// A few known dictations, to see whether a change helps. It never passes a style.
+        var isTrial: Bool? = nil
     }
 
     static let app: String? = {
@@ -268,10 +270,13 @@ struct StyleCheck: Decodable {
     /// The styles that rewrite. Every case runs once in each.
     let styles: [String]
     let cases: [Case]
+    /// Set in a file with too few or known dictations. The limit is then much lower, and no style can pass.
+    var trial: Bool? = nil
+    static let trialRequests = 200, trialCost = 0.06
 
     /// The whole check, from the file with cases to the report. `config` reads the keys, once everything else is right.
     static func run(
-        cases: URL, report: URL, limit: Limit = Limit(), config: () throws -> CloudConfig, show: (String) -> Void = { print($0) }
+        cases: URL, report: URL, limit: Limit? = nil, config: () throws -> CloudConfig, show: (String) -> Void = { print($0) }
     ) async throws {
         guard let data = try? Data(contentsOf: cases), let check = try? JSONDecoder().decode(StyleCheck.self, from: data),
               !check.styles.isEmpty, !check.cases.isEmpty else { throw Failure.cases }
@@ -280,7 +285,9 @@ struct StyleCheck: Decodable {
         guard flawed.isEmpty else { throw Failure.flawed(cases: flawed.map { $0 + 1 }) }
         let (counts, problem) = check.coverage()
         counts.forEach(show)
-        if let problem { throw Failure.tooFew(problem) }
+        let isTrial = check.trial == true
+        if let problem, !isTrial { throw Failure.tooFew(problem) }
+        let limit = limit ?? (isTrial ? Limit(requests: trialRequests, cost: trialCost) : Limit())
         guard !FileManager.default.fileExists(atPath: report.path) else { throw Failure.reportExists }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -292,7 +299,7 @@ struct StyleCheck: Decodable {
             guard config.hasAnthropicKey, !config.hasSyncConfig else { throw Failure.configuration }
             // Before the first request, so nothing is paid for that cannot be kept.
             try save(Report(planned: check.styles.count * check.cases.count, requests: 0, costAtMostUSD: 0, stoppedEarly: false,
-                            outcomes: [], isFinished: false))
+                            outcomes: [], isFinished: false, isTrial: check.trial))
             return config
         }, limit: limit, progress: { try? save($0) }) // The last one below says if it failed.
         let summary = summary(results)
@@ -360,7 +367,7 @@ struct StyleCheck: Decodable {
         var isClosed = false
         func soFar(isFinished: Bool = false) -> Report {
             Report(planned: styles.count * cases.count, requests: limit.sent, costAtMostUSD: (limit.spent * 1_000).rounded(.up) / 1_000,
-                   stoppedEarly: limit.isSpent, outcomes: outcomes, isFinished: isFinished, cleanups: cleanups)
+                   stoppedEarly: limit.isSpent, outcomes: outcomes, isFinished: isFinished, cleanups: cleanups, isTrial: trial)
         }
         // One at a time, so each wait is what a single dictation would see. By case, so that stopping early
         // leaves every style with about the same number of results.
@@ -550,6 +557,10 @@ struct StyleCheck: Decodable {
         lines.append("\(report.outcomes.count) of \(report.planned) tried, \(report.requests) requests, "
             + "at most \(String(format: "%.2f", report.costAtMostUSD)) USD.")
         if report.stoppedEarly { lines.append("Stopped at the limit.") }
+        if report.isTrial == true {
+            passed = false
+            lines.append("This was a trial. It releases no style, whatever the lines above say.")
+        }
         return (lines, passed)
     }
 }

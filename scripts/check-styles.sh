@@ -30,6 +30,8 @@
 # installed, so build it without installing and name it:
 #   bash scripts/build-macapp.sh --build-only
 #   PF_APP="the path that prints" bash scripts/check-styles.sh REPORT.json CASES.json
+# A file with "trial": true may hold a few known dictations, to see whether a change helps. A trial stops at 0.06 USD or 200 requests and
+# never passes a style.
 # Without PF_APP it takes the installed app. The report holds the version and build.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
