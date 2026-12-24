@@ -34,7 +34,10 @@ struct ClickTriggerRows: View {
         .onDisappear(perform: stopAll)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stopAll() }
         // The window is kept when it closes, so the rows do not disappear.
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in stopAll() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            // Not when a menu closes, which has a window of its own.
+            if (note.object as? NSWindow)?.styleMask.contains(.titled) == true { stopAll() }
+        }
     }
 
     private func row(_ purpose: ClickPurpose) -> some View {
@@ -79,7 +82,7 @@ struct ClickTriggerRows: View {
         }
         guard let trigger else { return "A mouse button, or a shortcut sent by Logi Options+." }
         let words = "Click to start and stop, or hold it while you talk."
-        if case .mouse = trigger { return words + " Option-click: an ordinary click." }
+        if case .mouse = trigger { return words + " Hold left Option for an ordinary click." }
         return words
     }
 

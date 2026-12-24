@@ -34,7 +34,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 
 | To do this | Press |
 | --- | --- |
-| Dictate into the field you are in | Hold `Fn` / Globe, and release to paste. The words appear above the pill while you speak |
+| Dictate into the field you are in | Hold `Fn` / Globe, and release to paste. With a Deepgram key the words appear above the pill while you speak |
 | Dictate hands-free, up to 20 minutes | Double-tap `Fn`. Tap it once to finish |
 | Cancel | `Esc` |
 | Change selected text by voice | Hold **Right Option** and say how, such as “make this shorter and friendlier”. The text is replaced in place. If the app cannot be sure of the selection, it copies the result: press **⌘V** while the text is still selected |
@@ -62,7 +62,7 @@ Choose other keys under **Settings → Dictation → Keys**. A mouse button or s
 | Talk only while you hold it | Hold it, and release to paste |
 | Cancel | `Esc` |
 | Control the Mac | Double click. [What you can say](#control-the-mac-by-voice) |
-| Make an ordinary middle click | Hold **Option** and click |
+| Make an ordinary middle click | Hold the left **Option** key and click |
 
 While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS uses, and what another app holds for itself alone, is refused with the reason. Shortcuts in the menus of other apps are not checked: this one then wins.
 
@@ -243,8 +243,7 @@ With Full Access it goes into your one library, which follows you to your other 
 
 | Step | Order |
 | --- | --- |
-| Live words while you speak | Deepgram Nova-3. OpenAI Realtime (`gpt-4o-transcribe`) without a Deepgram key. Deepgram’s words are final |
-| The saved recording: after live words from OpenAI | OpenAI once more, for the final text |
+| Live words while you speak | Deepgram Nova-3, and its words are final. Without a Deepgram key there are no live words: the text comes after you stop |
 | The saved recording: without live words, for **Retry** and for meetings | Groq with **Use Groq first when its key is saved** on, then OpenAI, then Deepgram |
 | Light cleanup | Groq (`qwen/qwen3.8-27b`) with the same switch on, then Claude (`claude-haiku-5-5`), then OpenAI (`gpt-6-luna`) |
 | Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |

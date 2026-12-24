@@ -96,9 +96,8 @@ struct SettingsTab: View {
 
     private var liveStatus: String {
         guard host.config.realtimeStreamingEnabled else { return "Off. Words appear after you tap Done." }
-        // The same order the dictation coordinator uses.
-        if host.config.hasDeepgramKey { return "On · Deepgram" }
-        return host.config.hasASRKey ? "On · OpenAI" : "Needs a Deepgram or OpenAI key"
+        // Live words come from Deepgram only. Without its key the recording is transcribed after Done.
+        return host.config.hasDeepgramKey ? "On · Deepgram" : "Needs a Deepgram key"
     }
 
     private var microphone: String {

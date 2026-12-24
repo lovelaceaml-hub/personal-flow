@@ -302,7 +302,7 @@ final class HotkeyManager {
                 // The mouse tap sits before this one, so a click seen here was not kept: macOS refused that tap, switched
                 // it off, or gives it no events. It still dictates, and also reaches the app underneath.
                 clicked(down ? .down : .up, purpose, name: ClickTrigger.mouse(btn).displayName, at: now)
-            } else if down, commandKeyDown {
+            } else if down, commandKeyDown, bindings.clickButtons.contains(btn) {
                 // Option for an ordinary click may be the voice edit key. Then the click is what it was held for.
                 pasteLastDetector.interrupt()
                 onAction?(.commandChord, now)

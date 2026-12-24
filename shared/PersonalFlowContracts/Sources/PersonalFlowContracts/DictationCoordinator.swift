@@ -139,57 +139,8 @@ public final class DictationCoordinator: Sendable {
             return streamer
         }
 
-        guard config.hasASRKey else { return nil }
-        let streamer = OpenAIRealtimeStreamer(
-            apiKey: config.openAIKey,
-            model: config.openAIASRModel,
-            contextHint: contextText,
-            onPartialTranscript: onPartialTranscript
-        )
-        Task { await streamer.start() }
-        return streamer
-    }
-
-    /// OpenAI's live stream transcribes each pause-to-pause piece on its own, so words at the
-    /// cuts and quiet words the voice detector skips go missing (device history, 2026-11-30).
-    /// After a live OpenAI stream, the whole recording is transcribed once more in one piece and
-    /// that text is used, unless it fails, takes too long, or comes back shorter than the live
-    /// text (a sign it lost something itself). No prompt is sent: a prompted transcriber can
-    /// write the prompt back as speech. Deepgram streams keep one session and are used as is.
-    private func fullRecordingPass(
-        live: TranscriptionResult,
-        audioURL: URL,
-        durationMS: Int,
-        config: CloudConfig,
-        timeout: TimeInterval = 12
-    ) async -> TranscriptionResult {
-        guard config.hasASRKey, durationMS >= 1500 else { return live }
-        let started = Date()
-        let transcriber = self.transcriber
-        let model = config.openAIFileASRModel
-        let key = config.openAIKey
-        do {
-            let full = try await BoundedSend.run(timeout: timeout, timeoutMessage: "full-recording pass timed out") {
-                let uploadURL = await self.compressIfLarge(url: audioURL)
-                defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-                return try await transcriber.transcribe(audioURL: uploadURL, apiKey: key, model: model)
-            }
-            return Self.preferFullPass(live: live, full: full, extraMS: Int(Date().timeIntervalSince(started) * 1000))
-        } catch {
-            return live
-        }
-    }
-
-    /// The full pass wins unless it has fewer words than the live text.
-    static func preferFullPass(live: TranscriptionResult, full: TranscriptionResult, extraMS: Int) -> TranscriptionResult {
-        func words(_ s: String) -> Int { s.split(whereSeparator: { $0.isWhitespace }).count }
-        let fullText = full.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fullText.isEmpty, words(fullText) >= words(live.text) else { return live }
-        return TranscriptionResult(
-            text: fullText,
-            model: full.model + "+fullpass",
-            durationMS: live.durationMS + extraMS
-        )
+        // Without a Deepgram key there are no live words. The saved recording is transcribed after Done.
+        return nil
     }
 
     /// How long somebody waits for selected text to be rewritten.
@@ -292,8 +243,7 @@ public final class DictationCoordinator: Sendable {
         do {
             let live = try await streamer.finish()
             try Task.checkCancellation()
-            guard streamer is OpenAIRealtimeStreamer else { return live }
-            return await fullRecordingPass(live: live, audioURL: audioURL, durationMS: durationMS, config: config)
+            return live
         } catch is CancellationError {
             throw CancellationError()
         } catch {

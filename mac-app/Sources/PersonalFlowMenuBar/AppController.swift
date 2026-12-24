@@ -391,6 +391,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             commandBusy: commandMachine.isBusy
         ) ?? (machine.isBusy ? FlowGate.commandBusyMessage : nil)
         if let refusal { return pill.showNotice(refusal) }
+        hotkeys.onTest = nil
         // Its question would come over the pill.
         editWatcher.cancel()
         voice.start(at: timestamp)
@@ -444,6 +445,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         captureSaveToNotes = true
+        // Its button has to be able to stop it.
+        hotkeys.onTest = nil
         send(.quickNoteRequested(at: now()))
     }
 
