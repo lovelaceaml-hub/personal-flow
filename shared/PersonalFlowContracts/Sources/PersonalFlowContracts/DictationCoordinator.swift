@@ -69,7 +69,7 @@ public final class DictationCoordinator: Sendable {
     private let waitingSync = OSAllocatedUnfairLock(initialState: Task<Void, Never>?.none)
     /// The shortest time between two syncs that only dictations asked for.
     private let dictationSyncGap: TimeInterval
-    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0, failures: 0))
+    private let syncStatus = OSAllocatedUnfairLock(initialState: (error: String?.none, attempted: Date.distantPast, running: 0, failures: 0, counted: Date.distantPast))
 
     /// Posted on the main actor after every background sync. `lastSyncError` says how it went.
     public static let syncDidFinish = Notification.Name("PersonalFlowSyncDidFinish")
@@ -915,13 +915,23 @@ public final class DictationCoordinator: Sendable {
 
     /// The dictations of a sync that failed wait for another one. The wait doubles each time, up to an hour, because a
     /// key that was withdrawn does not come back. A new dictation does not wait for that.
-    private func trySyncAgain(after failures: Int) {
+    private func trySyncAgain() {
         guard database.hasDictation(since: lastSync) else { return }
-        sync(in: min(max(3600, dictationSyncGap), dictationSyncGap * pow(2, Double(min(failures, 12) - 1))))
+        let failures = syncStatus.withLock {
+            // Several edits in a row without a network are one failure.
+            if abs(Date().timeIntervalSince($0.counted)) >= dictationSyncGap {
+                $0.failures += 1
+                $0.counted = Date()
+            }
+            return $0.failures
+        }
+        sync(in: min(max(3600, dictationSyncGap), dictationSyncGap * pow(2, Double(min(failures, 12) - 1))), unlessWaiting: true)
     }
 
-    private func sync(in wait: TimeInterval) {
+    private func sync(in wait: TimeInterval, unlessWaiting: Bool = false) {
         waitingSync.withLock { waiting in
+            // One that a dictation asked for in the meantime comes sooner.
+            if unlessWaiting, waiting != nil { return }
             waiting?.cancel()
             waiting = Task.detached(priority: .utility) { [weak self] in
                 do { try await Task.sleep(for: .seconds(wait), clock: .continuous) } catch { return }
@@ -981,12 +991,8 @@ public final class DictationCoordinator: Sendable {
                         $0.failures = 0
                     }
                 } catch {
-                    let failures = status.withLock {
-                        $0.error = error.localizedDescription
-                        $0.failures += 1
-                        return $0.failures
-                    }
-                    self?.trySyncAgain(after: failures)
+                    status.withLock { $0.error = error.localizedDescription }
+                    self?.trySyncAgain()
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }

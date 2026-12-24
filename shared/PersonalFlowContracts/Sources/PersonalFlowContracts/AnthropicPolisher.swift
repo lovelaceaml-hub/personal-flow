@@ -330,7 +330,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         if !ant.isEmpty && !(isAnthropicCircuitOpen && !oai.isEmpty) {
             let resolvedModel = effectiveAnthropicModel(anthropicModel)
             do {
-                return try await callAnthropic(
+                let answer = try await callAnthropic(
                     system: system,
                     messages: messages,
                     maxTokens: maxTokens,
@@ -338,6 +338,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                     model: resolvedModel,
                     silence: silence(before: oai)
                 )
+                lock.withLock { anthropicLastUntil = nil }
+                return answer
             } catch {
                 try Task.checkCancellation()
                 if error is CancellationError { throw error }

@@ -193,8 +193,12 @@ struct SilentServiceTests {
         }
         await #expect(throws: CloudError.self) { _ = try await polish() }
         offline.withLock { $0 = false }
-        let text = try await polish()
-        #expect(text == "Hi.")
+        for _ in 0..<2 {
+            let text = try await polish()
+            #expect(text == "Hi.")
+        }
+        // Once Claude answers, it is asked first again.
+        #expect(hosts(transport) == ["api.anthropic.com", "api.openai.com", "api.openai.com", "api.anthropic.com", "api.anthropic.com"])
     }
 
     @Test("Cleanup gives the first service most of the time, and passes over a silent one for a while")
@@ -378,6 +382,24 @@ struct SharedSyncTests {
             #expect(app.lastSyncError != nil)
             online.withLock { $0 = true }
             try await wait { try phone.synced == ["a"] }
+        }
+    }
+
+    @Test("Several edits without a network do not put the next try off")
+    func editsWhileOffline() async throws {
+        try await withPhone { phone in
+            let online = OSAllocatedUnfairLock(initialState: false)
+            let app = phone.open(gap: 1, online: { online.withLock { $0 } })
+            try await phone.dictate("a", with: app)
+            for _ in 0..<5 {
+                try await settle(app)
+                app.triggerBackgroundSync()
+            }
+            try await settle(app)
+            online.withLock { $0 = true }
+            let start = ContinuousClock.now
+            try await wait { try phone.synced == ["a"] }
+            #expect(ContinuousClock.now - start < .seconds(10), "Counted one by one, the wait would be 32 seconds.")
         }
     }
 
