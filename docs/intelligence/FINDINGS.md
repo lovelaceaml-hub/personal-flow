@@ -42,7 +42,12 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-36](#g-36) | Codex keeps its own notes on this project | Low | Planned | 2027-01-23 |
 | [G-37](#g-37) | Merged branches stay on GitHub, and an old draft conflicts | Low | Awaiting authorization | 2027-01-15 |
 | [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
+| [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
 | [G-40](#g-40) | The clean-up helper cannot remove a build folder whose checkout is gone | Low | Identified | 2027-01-15 |
+| [G-41](#g-41) | A recording that waits for Retry during the update to styles can lose its cleanup strength | Low | Identified | 2027-01-23 |
+| [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Identified | 2027-01-23 |
+| [G-43](#g-43) | Two differences from before styles are meant | Low | Closed | 2027-01-23 |
+| [G-44](#g-44) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
 
 ## G-1
 
@@ -594,6 +599,20 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Check: Each active initiative has an expectation, and the next release records the accessibility check. Result: Not checked at a release yet
 - Next: Look at both in the first monthly review. Last review: 2026-12-23
 
+## G-39
+
+**Three rare ways a style setting can act differently on a second device**
+
+- Found: 2026-12-23. Where: FlowDatabase.swift, tone_profiles and app choices
+- Evidence: Found by reading the code in the review of pull request 39. (1) A cleanup strength set for one Mac's app reaches another Mac with the app choices. (2) A Mac that gets the rewriting styles later counts tones chosen in between as old choices and says once that they now rewrite. (3) Hiding a style also sends its place from this device, which can undo a move made elsewhere just before
+- Severity Low, priority 3. Status: **Identified**
+- Cause: Place and hiding share one time stamp, and app choices and earlier tones carry no version
+- Action: Give place and hiding their own time stamps, and store with a choice whether the style reworded when it was chosen
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: Each change on one device undoes nothing on another. Measured: Not seen in use
+- Check: One test for each of the three, with two databases that sync. Result: Not fixed
+- Next: Fix (2) before the first style is switched on, the others with the next change to sync. Last review: 2026-12-23
+
 ## G-40
 
 **The clean-up helper cannot remove a build folder whose checkout is gone**
@@ -607,3 +626,60 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: The weekly list needs no work by hand. Measured: 1 folder, 143 MiB
 - Check: The helper removes such a folder and refuses one that is in use. Result: Listed on December 23, 2026
 - Next: Add it with the next change to the scripts. Last review: 2026-12-23
+
+## G-41
+
+**A recording that waits for Retry during the update to styles can lose its cleanup strength**
+
+- Found: 2026-12-23. Where: FlowDatabase.swift, releaseWaitingRecordings
+- Evidence: Reproduced in the same review. With a tone picked by hand and an app on Verbatim, Retry sends the words for cleanup. With Light or Concise it leaves out that instruction
+- Severity Low, priority 3. Status: **Identified**
+- Cause: Only the strength for all apps is read, and only Verbatim is carried over
+- Action: Read the strength of the recording’s app and store the style that combines both
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: Retry writes such a recording as the last version would have. Measured: Happens once, for recordings that failed before the update and had a picked tone
+- Check: A test with an app’s own Verbatim, Light and Concise. Result: Not fixed
+- Next: Fix it before the first public release with styles, or accept it, because each recording is affected once. Last review: 2026-12-23
+
+## G-42
+
+**A device on the last version lists styles it does not know as tones**
+
+- Found: 2026-12-23. Where: EncryptedGistSync.swift and seedDefaultsIfNeeded
+- Evidence: Reproduced in the same review. An iPhone that is not updated lists the Mac’s own transforms and kept strengths under Tones. A Mac that goes back lists 18 tones instead of 6, two of them renamed, and sends them on
+- Severity Low, priority 3. Status: **Identified**
+- Cause: New kinds of style share the tone list that the last version reads
+- Action: Send styles for selected text and kept strengths in a field of their own, and store a built-in style only once it is changed
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: The last version shows the tones it had. Measured: No text or setting is lost, and the old keyboard offers only its six tones. A shipped transform that was deleted no longer arrives
+- Check: Export from this version, import with the last one, and compare its tone list. Result: Not fixed
+- Next: Not needed once both devices are updated. Look again if going back is ever used. Last review: 2026-12-23
+
+## G-43
+
+**Two differences from before styles are meant**
+
+- Found: 2026-12-23. Where: DictationCoordinator.swift and docs/WRITING-AND-MEETINGS.md
+- Evidence: Found in the same review. (1) A style picked by name replaces Light, Concise and Verbatim, where a tone used to be combined with them. (2) A keyboard recording found after a crash waits for Retry when the keyboard and Quick Note use different styles
+- Severity Low, priority 3. Status: **Closed**
+- Cause: One style now stands for tone and strength together, and a found recording does not say whether it was a note or a dictation
+- Action: None. The manual says both
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: Nobody is surprised by either. Measured: Reproduced, both light cleanup
+- Check: The manual names both. Result: Read in the manual on December 23, 2026
+- Outcome: Kept as designed. The manual says both
+- Next: None. Last review: 2026-12-23
+
+## G-44
+
+**“May expand text” switched off on a shipped transform is on again after the update to styles**
+
+- Found: 2026-12-23. Where: CleanupStyle.swift, ToneProfile(adopting:)
+- Evidence: Reproduced for Prompt engineer, Create a plan, Extract tasks and Structured prompt in the review of pull request 39. The request is the same, and a result four times as long is accepted
+- Severity Low, priority 3. Status: **Identified**
+- Cause: The built-in freedom of these four is used when the switch is off
+- Action: Store the switched-off transform as one that may reword and not add
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: The switch keeps its value through the update. Measured: 4 of 4 transforms affected. The result is still shown before it replaces anything
+- Check: One test for each of the four with the switch off. Result: Not fixed
+- Next: Fix it with the next change to styles. Last review: 2026-12-23

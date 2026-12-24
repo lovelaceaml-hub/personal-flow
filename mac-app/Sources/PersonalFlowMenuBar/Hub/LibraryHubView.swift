@@ -14,15 +14,17 @@ struct LibraryHubView: View {
     }
 }
 
-private struct LibraryHeader<Action: View>: View {
+struct LibraryHeader<Action: View>: View {
     let title: String
-    let count: Int
+    var count: Int?
     @ViewBuilder let action: Action
 
     var body: some View {
         HStack {
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            Text(count.formatted()).font(.title3).foregroundStyle(.secondary).accessibilityLabel("\(count) saved")
+            if let count {
+                Text(count.formatted()).font(.title3).foregroundStyle(.secondary).accessibilityLabel("\(count) saved")
+            }
             Spacer()
             action
         }

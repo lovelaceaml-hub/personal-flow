@@ -724,9 +724,9 @@ struct V2EngineTests {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-tones-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
         let db = try FlowDatabase(rootDirectory: tmpDir)
-        #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "email")
-        #expect(db.resolveTone(forBundleID: "com.apple.MobileSMS", overrideToneID: nil)?.id == "casual")
-        #expect(db.resolveTone(forBundleID: "com.todesktop.230313mzl4w4u92", overrideToneID: nil)?.id == "technical")
+        #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.tuning == "email")
+        #expect(db.resolveTone(forBundleID: "com.apple.MobileSMS", overrideToneID: nil)?.tuning == "casual")
+        #expect(db.resolveTone(forBundleID: "com.todesktop.230313mzl4w4u92", overrideToneID: nil)?.tuning == "technical")
     }
 
     @Test("TextPipeline single-word edit detection")

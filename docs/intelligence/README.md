@@ -29,26 +29,31 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## Systems, privacy, cost and jobs
 
-39 findings, 33 not yet verified or closed. [All findings](FINDINGS.md)
+44 findings, 37 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
 |  | Work | State | Done when | Next |
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Merge with the rewriting styles switched off, install the Mac app, run scripts/check-styles.sh, and switch on each style only on its numbers: wrong rewrites that got through, good ones refused, and added wait. If the second opinion does better than the word rules, it becomes the main guard |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | W-7 is released, so this can start |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
+| W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both with scripts/check-styles.sh after W-11 is measured |
 
 ```mermaid
 flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
+  W11["W-11 Cleanup styles that rewrite for a purpose"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
+  W12["W-12 Measure one added safety instruction in Automatic"]
   W4 --> W8
+  W11 --> W12
 ```
 
 ## Objectives
@@ -130,6 +135,7 @@ flowchart LR
 - **L-8** Keep one navigation stack while the Duo unfolds. Keep one stack for each tab, and fold and unfold a running app before calling a Duo layout done.
 - **L-9** Put a list row's menu on its button. Attach the menu to the button itself, and try the long press in a running app.
 - **L-10** A passing test run is not a review. For a change that touches saved data, have readers who did not write it look for defects, have others try to disprove each finding, and repeat after the fixes.
+- **L-7** A rewrite needs a guard for each amount of freedom. Compare what each clause says, and refuse when it cannot be told. Give a new style a stated freedom, add wrong and faithful rewrites to Tests/StyleRewrites, and score the guard on sentences its author has not seen. When reviewers still beat it after two rounds (13 of 120 wrong ones passed, 52 of 120 good ones were refused), stop adding word rules, ship it switched off and measure what the real service writes.
 
 ## Made, not yet verified
 

@@ -205,22 +205,13 @@ private struct RewriteMenu: View {
 
     var body: some View {
         Menu {
-            ForEach(WritingTransformPreset.allCases, id: \.self) { preset in
-                Button(preset.displayName) { Task { await model.rewrite(item, with: preset.spec) } }
-            }
+            RewriteItems(styles: model.rewriteStyles(for: item)) { style in Task { await model.rewrite(item, with: style) } }
             Divider()
             Button("Your own instruction…") { writing = true }
         } label: {
-            if model.rewritingID == item.id {
-                HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Rewriting") }
-            } else {
-                Text("Rewrite")
-            }
+            RewriteLabel(isWorking: model.rewritingID == item.id)
         }
-        .menuStyle(.button)
-        .recordAction()
-        .fixedSize()
-        .disabled(model.rewritingID != nil)
+        .rewriteMenu(model)
         .alert("Rewrite", isPresented: $writing) {
             TextField("What should change?", text: $model.instruction)
             Button("Cancel", role: .cancel) {}
@@ -230,6 +221,38 @@ private struct RewriteMenu: View {
             }
             .disabled(model.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+    }
+}
+
+/// The styles in a Rewrite menu: those for speaking, then those for finished text.
+struct RewriteItems: View {
+    let styles: (speaking: [ToneProfile], text: [ToneProfile])
+    let pick: (ToneProfile) -> Void
+
+    var body: some View {
+        ForEach(styles.speaking) { style in Button(style.name) { pick(style) } }
+        if !styles.text.isEmpty {
+            Divider()
+            ForEach(styles.text) { style in Button(style.name) { pick(style) } }
+        }
+    }
+}
+
+private struct RewriteLabel: View {
+    let isWorking: Bool
+
+    var body: some View {
+        if isWorking {
+            HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Rewriting") }
+        } else {
+            Text("Rewrite")
+        }
+    }
+}
+
+private extension View {
+    func rewriteMenu(_ model: RecordsModel) -> some View {
+        menuStyle(.button).recordAction().fixedSize().disabled(model.rewritingID != nil)
     }
 }
 
@@ -308,6 +331,16 @@ private struct NoteDetail: View {
             OutcomeLine(model: model, id: id)
             WrapLayout {
                 if let recording = model.openedRecording, recording.audioRelPath != nil { PlayButton(model: model, item: recording) }
+                if let recording = model.rewritable(note) {
+                    Menu {
+                        RewriteItems(styles: (model.rewriteStyles(for: recording).speaking, [])) { style in
+                            Task { await model.rewrite(note, with: style) }
+                        }
+                    } label: {
+                        RewriteLabel(isWorking: model.rewritingID == note.id)
+                    }
+                    .rewriteMenu(model)
+                }
                 if !draft.isNew {
                     Button(draft.edited.pinned ? "Unpin" : "Pin", systemImage: draft.edited.pinned ? "pin.slash" : "pin") { model.togglePin(note) }
                         .recordAction()

@@ -8,7 +8,7 @@ Approved by Anthony on December 16, 2026 for the owner iPhone. Keep these choice
 | Microphone key | Five-bar waveform, 44-point target, spoken label "Dictate". Done and Cancel differ by shape and text. |
 | Keyboard | Compact keybed with no brand title. Wide blank spacebar, emoji beside it, gear at the upper left and waveform at the upper right. |
 | iPhone Duo, open on its side | Match Apple's keyboard: Full or Split, chosen under More at the upper left. The waveform sits beside Return in Apple's microphone place. Decided by Anthony on December 23, 2026. See [Duo keyboard](design/iphone-duo.md#keyboard-on-the-open-screen). |
-| Gear | Writing tone first, then Typing, Swipe, Privacy and Layout in a 2 by 2 grid. App settings in the header. |
+| Gear | Style first, then Typing, Swipe, Privacy and Layout in a 2 by 2 grid. App settings in the header. |
 | App settings | Live transcription first. Owner and family controls stay separate. |
 | Icon | Five-bar waveform in the six iPhone appearances. See [app icon](design/app-icon.md). |
 | Library | One word library per person, synced only inside that person's own vault. See [word library](design/word-library.md). |
@@ -36,16 +36,19 @@ How it is built, so the next change keeps it:
 | One owner | `RecordsModel` in the shared package owns the list, search, filter, open item, drafts, delete with Undo, retry, rewrite and Teach word on both devices. `RecordRow`, `RecordMenu` and `RecordDetailView` are the only row, menu and open page. |
 | Rows | Where it came from, the words, the time. A status only when there is a problem. Copy is on the row where the open item is not beside it. |
 | Actions | On the open item. On iPhone also swipe (Copy, Delete) and long press. On the Mac also right-click. |
-| Delete | A note, dictation, snippet or word goes at once with Undo for 8 seconds. The database marks a recording that waits for its delete, on this device only, so no retry sends it and no late transcription turns it into a note. A note that changed on another device meanwhile stays. A meeting asks first. |
+| Delete | A note, dictation, snippet, word or style of your own goes at once with Undo for 8 seconds. A waiting delete is carried out before the next save of the same kind. The database marks a recording that waits for its delete, on this device only, so no retry sends it and no late transcription turns it into a note. A note that changed on another device meanwhile stays. A meeting asks first. |
 | iPhone pages | `Panes` puts the list and the open item on one page or two. Open sideways, the pages part at the hinge with a 24 point gutter. Open upright, they share the width with only page margins. Half open upright, the item stands on top and the list lies below. When the keyboard leaves the list too little room, the page being typed in or the search takes the upper half, with the recording bar. While the phone unfolds, iOS can leave its tab bar stretched over the whole screen. `Panes` notices that its pages have no height and has the tabs laid out again. |
 | What survives folding | The open item, drafts, the search, the filter, the list's place and the cursor, because they live in `RecordsModel` and not in the views. |
 | Mac window | Sidebar: Home, Records (Notes, Dictations, Meetings), Library (Words, Snippets, Writing), Insights, Settings, with one status line at the bottom. Material on the sidebar only. A confirmation clears itself. A failure stays and offers the fix. |
 | Mac Settings | Dictation, Providers, Devices, Privacy and startup. A saved key reads "Key saved · Change" and is never shown again. |
-| Mac menu | State and sync age, what needs fixing, Paste Last Dictation, Undo Last Quick Text, Record Quick Note, Transform Selection…, Tone, Pause Hotkeys, Open Personal Flow…, Quit. Sounds and Sync Now are in Settings. |
+| Mac menu | State and sync age, what needs fixing, Paste Last Dictation, Undo Last Quick Text, Record Quick Note, Rewrite Selection…, Style, Pause Hotkeys, Open Personal Flow…, Quit. Sounds and Sync Now are in Settings. |
+| Styles | One list under Library, Writing on both devices, with one editor. On an open Duo the list stays beside the style. Quick Note has one quiet line under it that names the style, so it stays the one main button. The recording panel, the Mac menu and the Mac pill name the style too. A keyboard cannot see the app in front, so only the Mac has a style per app. |
+| Saving a style | Compared with what is stored in the same write, part by part. When both sides changed the same part, the person chooses. |
+| Rewriting a record | Always starts from what was said. A dictation shows the result as an edit. A voice note is saved, unless it was edited by hand, and Original keeps the spoken words. |
 | Old links | `personalflow://notes`, `history` and `meetings` open Records on that kind. |
-| Left out | Anything without data behind it: "Fixed by hand", suggestion cards, a 90 day range (text is kept 30 days) and "most used" tones in the menu. Also gone from the Mac: the Mac or iPhone filter of History, because the row's icon shows the device, and the list of every matching passage in meetings, because a found meeting opens at its first match. |
+| Left out | Anything without data behind it: "Fixed by hand", suggestion cards, a 90 day range (text is kept 30 days) and "most used" styles in the menu. Also gone from the Mac: the Mac or iPhone filter of History, because the row's icon shows the device, and the list of every matching passage in meetings, because a found meeting opens at its first match. |
 
-Words both apps use: Original and Polished, Play, Copy, Retry, Teach word, Tone, Cleanup, Sync, Setup code. Messages are plain sentences. Codes, file formats and service terms stay out of the interface.
+Words both apps use: Original and Polished, Play, Copy, Retry, Teach word, Rewrite, Style, Sync, Setup code. Messages are plain sentences. Codes, file formats and service terms stay out of the interface.
 
 ## Rules
 

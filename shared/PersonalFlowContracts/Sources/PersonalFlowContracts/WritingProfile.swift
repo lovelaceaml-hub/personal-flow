@@ -1,5 +1,6 @@
 import Foundation
 
+/// From before styles. Read once, to turn it into a style (`ToneProfile.combining`).
 public enum CleanupStrength: String, Codable, CaseIterable, Sendable {
     case legacy, verbatim, light, concise
 
@@ -45,6 +46,7 @@ public struct WritingProfile: Codable, Sendable, Equatable {
     }
 }
 
+/// From before styles. Kept to tell a transform someone wrote from one that styles replaced.
 public enum WritingTransformPreset: String, CaseIterable, Sendable {
     case organize, plan, professional, concise, task, technical, structuredPrompt
 
@@ -93,22 +95,23 @@ extension TextPipeline {
     private static let meaningWords = try! NSRegularExpression(
         pattern: #"(?i)\b(?:not|never|no|cannot|\w+n't|without|maybe|perhaps|possibly|probably|might|may|uncertain|unsure)\b"#)
 
-    /// Content that must survive optional cleanup: code, paths, links, quoted text, and every word that
-    /// says "no" or "maybe". Case, curly quotes, a repeated word and a correction the speaker made
-    /// ("no wait") are cleanup, not a change of meaning.
-    static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
-        func plain(_ text: String) -> String {
-            text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
-                .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
-                .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
-                // Writers put a comma or period inside the closing quote, whoever said it.
-                .replacingOccurrences(of: #"[.,]"(?=[\s.,;:!?)]|$)"#, with: "\"", options: .regularExpression)
-        }
-        func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
-            let ns = text as NSString
-            return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
-        }
-        let said = plain(source), written = plain(candidate)
+    private static func plainQuotes(_ text: String) -> String {
+        text.replacingOccurrences(of: "[‘’]", with: "'", options: .regularExpression)
+            .replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)\b([ap])\.m\b\.?"#, with: "$1m", options: .regularExpression)
+            // Writers put a comma or period inside the closing quote, whoever said it.
+            .replacingOccurrences(of: #"[.,]"(?=[\s.,;:!?)]|$)"#, with: "\"", options: .regularExpression)
+    }
+
+    private static func matches(_ regex: NSRegularExpression, _ text: String) -> [String] {
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+    }
+
+    /// Code, paths, links and quoted text are written exactly as they were said. Every style keeps this.
+    /// Case and curly quotes are cleanup, not a change.
+    static func literalsIntact(source: String, candidate: String) -> Bool {
+        let said = plainQuotes(source), written = plainQuotes(candidate)
         let saidLower = said.lowercased()
         for regex in literalPatterns {
             guard matches(regex, said).allSatisfy({ literal in
@@ -120,7 +123,13 @@ extension TextPipeline {
                 saidLower.contains($0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "`\".,;:!?")))
             }) else { return false }
         }
+        return true
+    }
 
+    /// For styles that keep the speaker's wording: the literals, and every word that says "no" or "maybe".
+    /// A repeated word and a correction the speaker made ("no wait") are cleanup, not a change of meaning.
+    static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
+        guard literalsIntact(source: source, candidate: candidate) else { return false }
         func meaning(_ text: String) -> [String: Int] {
             let text = text.lowercased()
                 .replacingOccurrences(of: #"\bno,?\s+wait\b"#, with: " ", options: .regularExpression)
@@ -132,8 +141,8 @@ extension TextPipeline {
             }
             return counts
         }
-        let before = meaning(said), after = meaning(written)
-        guard hasCorrectionCue(said) else { return before == after }
+        let before = meaning(plainQuotes(source)), after = meaning(plainQuotes(candidate))
+        guard hasCorrectionCue(source) else { return before == after }
         // A correction may take back a word like these. It never adds one.
         return after.allSatisfy { $1 <= before[$0, default: 0] }
     }
@@ -145,31 +154,56 @@ extension FlowDatabase {
         return "writing.profile.app." + bundleID.lowercased()
     }
 
-    /// A missing app setting inherits the global profile.
+    private func storedProfile(_ key: String) -> WritingProfile? {
+        getSetting(key).flatMap { try? JSONDecoder().decode(WritingProfile.self, from: Data($0.utf8)) }
+    }
+
+    /// The key of the profile that counts for an app, or for all.
+    private func usedKey(_ bundleID: String?) -> String {
+        let key = writingProfileKey(bundleID)
+        return storedProfile(key) == nil ? writingProfileKey(nil) : key
+    }
+
+    /// A missing app setting inherits the global profile. A strength that is a style now reads as none.
     public func resolveWritingProfile(forBundleID bundleID: String?) -> WritingProfile {
-        func read(_ key: String) -> WritingProfile? {
-            guard let value = getSetting(key), let data = value.data(using: .utf8) else { return nil }
-            return try? JSONDecoder().decode(WritingProfile.self, from: data)
-        }
-        if let bundleID, let app = read(writingProfileKey(bundleID)) { return app }
-        return read(writingProfileKey(nil)) ?? WritingProfile()
+        let key = usedKey(bundleID)
+        var profile = storedProfile(key) ?? WritingProfile()
+        if convertedStrengths[key] == profile.strength { profile.strength = .legacy }
+        return profile
     }
 
-    public func writingProfileOverride(forBundleID bundleID: String) -> WritingProfile? {
-        guard let value = getSetting(writingProfileKey(bundleID)), let data = value.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(WritingProfile.self, from: data)
-    }
-
-    /// Changes one thing in the shared settings as they are stored now. The keyboard changes them too.
-    public func updateWritingProfile(_ change: (inout WritingProfile) -> Void) throws {
-        var profile = resolveWritingProfile(forBundleID: nil)
-        change(&profile)
-        try setWritingProfile(profile)
-    }
+    public func writingProfileOverride(forBundleID bundleID: String) -> WritingProfile? { storedProfile(writingProfileKey(bundleID)) }
 
     /// Pass nil with a bundle ID to restore inheritance.
     public func setWritingProfile(_ profile: WritingProfile?, forBundleID bundleID: String? = nil) throws {
-        let value = try profile.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) } ?? ""
-        try setSettings([writingProfileKey(bundleID): value])
+        try transaction { try store(profile, bundleID) }
+    }
+
+    /// A strength that became a style stays in what is stored, for the last version. Call it inside a transaction.
+    private func store(_ profile: WritingProfile?, _ bundleID: String?) throws {
+        let key = writingProfileKey(bundleID), used = usedKey(bundleID)
+        var converted = convertedStrengths
+        guard var profile else {
+            if converted.removeValue(forKey: key) != nil { try rememberConverted(converted) }
+            return try saveSetting("", as: key)
+        }
+        if profile.strength == .legacy, let old = storedProfile(used)?.strength, old != .legacy, converted[used] == old {
+            profile.strength = old
+            if key != used {
+                converted[key] = old
+                try rememberConverted(converted)
+            }
+        }
+        try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: key)
+    }
+
+    /// Changes one thing and keeps the rest as it is stored now, not as a screen last read it. An app without
+    /// settings of its own gets them, starting from the shared ones.
+    public func updateWritingProfile(forBundleID bundleID: String? = nil, _ change: (inout WritingProfile) -> Void) throws {
+        try transaction {
+            var profile = resolveWritingProfile(forBundleID: bundleID)
+            change(&profile)
+            try store(profile, bundleID)
+        }
     }
 }

@@ -16,6 +16,15 @@ if CommandLine.arguments.contains("--pf-preview-hub") {
     #endif
 }
 
+if CommandLine.arguments.dropFirst().first == "--pf-preview-styles" {
+    #if DEBUG
+    StylePreview.run(arguments: CommandLine.arguments)
+    #else
+    print("Style preview requires a debug build.")
+    exit(EXIT_FAILURE)
+    #endif
+}
+
 if CommandLine.arguments.contains("--pf-import-quick-text") {
     do {
         let db = try FlowDatabase.defaultDatabase()
@@ -28,6 +37,12 @@ if CommandLine.arguments.contains("--pf-import-quick-text") {
         print("Check the shortcut and existing library for conflicts.")
         exit(EXIT_FAILURE)
     }
+}
+
+// A check this version does not have must not open the real app a second time.
+if let name = CommandLine.arguments.dropFirst().first, name.hasPrefix("--check-"), AppCheck(rawValue: name) == nil {
+    print("This version of Personal Flow has no \(name).")
+    exit(EXIT_FAILURE)
 }
 
 let application = NSApplication.shared

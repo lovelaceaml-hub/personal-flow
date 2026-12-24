@@ -64,7 +64,6 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     var snippets: [SnippetEntry] = []
     var tones: [ToneProfile] = []
     var appMappings: [AppToneMapping] = []
-    var transforms: [TransformSpec] = []
 
     var config = CloudConfig()
     var contextAwarenessEnabled = true
@@ -237,9 +236,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         reloadHistory()
         reloadLibrary()
         let db = coordinator.database
-        tones = db.listTones()
         appMappings = db.listAppToneMappings()
-        transforms = db.listTransforms()
         config = coordinator.vault.loadConfig()
         contextAwarenessEnabled = db.getSettingBool("context_awareness_enabled", default: true)
         soundCuesEnabled = db.getSettingBool("sound_cues_enabled", default: true)
@@ -258,11 +255,18 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     func reloadLibrary() {
         vocabulary = coordinator.database.listVocabulary()
         snippets = coordinator.database.listSnippets()
+        tones = coordinator.database.listTones()
     }
 
     /// The library without what waits for its delete.
     var shownWords: [VocabEntry] { vocabulary.filter { !records.isLeaving($0) } }
     var shownSnippets: [SnippetEntry] { snippets.filter { !records.isLeaving($0) } }
+    var shownStyles: [ToneProfile] { tones.filter { !records.isLeaving($0) } }
+
+    func saveStyle(_ draft: StyleDraft, overriding: Bool) -> RecordsModel.SnippetResult {
+        defer { reloadLibrary() }
+        return records.save(draft, overriding: overriding)
+    }
 
     func checkEnvironmentHelpers() {
         // Query Launch Services directly. Reading every application's bundle
@@ -353,18 +357,9 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         defer { isSyncing = false }
         do {
             let key = config.gistAESKeyBase64.isEmpty ? EncryptedGistSync.generateAESKeyBase64() : config.gistAESKeyBase64
-            let snap = SyncSnapshot(
-                vocabulary: vocabulary,
-                snippets: snippets,
-                tones: tones,
-                appToneMappings: appMappings,
-                transforms: transforms,
-                notes: coordinator.database.listNotes(),
-                recentHistory: coordinator.database.listHistory(limit: 200)
-            )
             let gistID = try await coordinator.sync.createSecretGist(
                 token: config.githubToken,
-                initialSnapshot: snap,
+                initialSnapshot: coordinator.sync.exportLocalSnapshot(from: coordinator.database),
                 keyBase64: key
             )
             updateConfig(saved: "Private gist created. Sync is on.") {
@@ -424,7 +419,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {
         guard !bundleID.isEmpty else { return }
         persist { db in
-            try db.upsertAppToneMapping(AppToneMapping(bundleID: bundleID, appName: appName, toneID: toneID))
+            try db.setAppStyle(toneID, forBundleID: bundleID, named: appName)
             appMappings = db.listAppToneMappings()
         }
     }
@@ -439,21 +434,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
     }
 
-    func deleteTransform(_ spec: TransformSpec) {
-        var copy = spec
-        copy.deletedAt = Date()
-        saveTransform(copy)
-    }
-
-    @discardableResult
-    func saveTransform(_ spec: TransformSpec) -> Bool {
-        var copy = spec
-        copy.updatedAt = Date()
-        return persist { db in
-            try db.upsertTransform(copy)
-            transforms = db.listTransforms()
-        }
-    }
+    /// A writing choice that takes effect at once.
+    func changeWriting(_ change: (FlowDatabase) throws -> Void) { persist(change) }
 
     // MARK: - What Records asks of this Mac
 
@@ -484,13 +466,11 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
     }
 
-    /// Returns the reason when the recording still could not be transcribed.
-    func retryRecording(id: String) async -> String? {
+    func retryRecording(id: String) async -> RetryResult {
         do {
-            _ = try await coordinator.retryFailedItem(id: id)
-            return nil
+            return .done(notice: coordinator.notice(for: try await coordinator.retryFailedItem(id: id)))
         } catch {
-            return error.localizedDescription
+            return .failed(error.localizedDescription)
         }
     }
 

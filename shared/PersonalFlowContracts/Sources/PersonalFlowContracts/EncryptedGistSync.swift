@@ -8,6 +8,8 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
     public var vocabulary: [VocabEntry]
     public var snippets: [SnippetEntry]
     public var tones: [ToneProfile]
+    /// Nil in a snapshot from an older version, which has no order.
+    public var styleArrangements: [StyleArrangement]?
     public var appToneMappings: [AppToneMapping]
     public var transforms: [TransformSpec]
     public var notes: [QuickNote]
@@ -20,6 +22,7 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         vocabulary: [VocabEntry] = [],
         snippets: [SnippetEntry] = [],
         tones: [ToneProfile] = [],
+        styleArrangements: [StyleArrangement]? = nil,
         appToneMappings: [AppToneMapping] = [],
         transforms: [TransformSpec] = [],
         notes: [QuickNote] = [],
@@ -31,6 +34,7 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         self.vocabulary = vocabulary
         self.snippets = snippets
         self.tones = tones
+        self.styleArrangements = styleArrangements
         self.appToneMappings = appToneMappings
         self.transforms = transforms
         self.notes = notes
@@ -68,6 +72,7 @@ public struct SyncSnapshot: Codable, Sendable, Equatable {
         copy.vocabulary.sort { $0.id < $1.id }
         copy.snippets.sort { $0.id < $1.id }
         copy.tones.sort { $0.id < $1.id }
+        copy.styleArrangements?.sort { $0.id < $1.id }
         copy.appToneMappings.sort { $0.bundleID < $1.bundleID }
         copy.transforms.sort { $0.id < $1.id }
         copy.notes.sort { $0.id < $1.id }
@@ -229,7 +234,9 @@ public final class EncryptedGistSync: Sendable {
             iphoneProfileExpiresAt: [local.iphoneProfileExpiresAt, remote.iphoneProfileExpiresAt].compactMap { $0 }.max(),
             vocabulary: mergeByID(local.vocabulary, remote.vocabulary, id: \.id, updatedAt: \.updatedAt),
             snippets: mergeByID(local.snippets, remote.snippets, id: \.id, updatedAt: \.updatedAt),
-            tones: mergeByID(local.tones, remote.tones, id: \.id, updatedAt: \.updatedAt),
+            tones: mergeStyles(local.tones, remote.tones),
+            styleArrangements: local.styleArrangements == nil && remote.styleArrangements == nil ? nil
+                : mergeByID(local.styleArrangements ?? [], remote.styleArrangements ?? [], id: \.id, updatedAt: \.updatedAt),
             appToneMappings: mergeByID(local.appToneMappings, remote.appToneMappings, id: \.bundleID, updatedAt: \.updatedAt),
             transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt),
             notes: mergeByID(local.notes, remote.notes, id: \.id, updatedAt: \.updatedAt),
@@ -244,6 +251,13 @@ public final class EncryptedGistSync: Sendable {
     private static func cappedHistory(_ items: [HistoryItem]) -> [HistoryItem] {
         items.filter { $0.deletedAt != nil }
             + items.filter { $0.deletedAt == nil }.sorted { $0.createdAt > $1.createdAt }.prefix(liveHistoryLimit)
+    }
+
+    /// The newest wins, but an older version leaves out fields it does not know. Those come from the other copy.
+    private static func mergeStyles(_ a: [ToneProfile], _ b: [ToneProfile]) -> [ToneProfile] {
+        let local = Dictionary(a.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let remote = Dictionary(b.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return mergeByID(a, b, id: \.id, updatedAt: \.updatedAt).map { $0.filled(from: local[$0.id]).filled(from: remote[$0.id]) }
     }
 
     private static func mergeByID<T>(
@@ -329,7 +343,8 @@ public final class EncryptedGistSync: Sendable {
         }
     }
 
-    private func exportLocalSnapshot(from db: FlowDatabase) -> SyncSnapshot {
+    public func exportLocalSnapshot(from db: FlowDatabase) -> SyncSnapshot {
+        let arrangements = db.listStyleArrangements()
         let expiresISO = db.getSetting("iphone_profile_expires_at")
         let expiresDate = expiresISO.flatMap { ISO8601DateFormatter().date(from: $0) }
         // Words that arrive while a recording waits for its delete stay here.
@@ -339,7 +354,13 @@ public final class EncryptedGistSync: Sendable {
             iphoneProfileExpiresAt: expiresDate,
             vocabulary: db.listVocabulary(includeDeleted: true),
             snippets: db.listSnippets(includeDeleted: true),
-            tones: db.listTones(includeDeleted: true),
+            // Every version has its own built-in styles. Sending an untouched one would change an older version's text.
+            tones: db.listTones(includeDeleted: true).filter { !$0.isBuiltIn || $0.updatedAt > ToneProfile.builtInRevision }.map {
+                var style = $0
+                (style.position, style.isHidden) = (nil, nil)
+                return style
+            },
+            styleArrangements: arrangements.isEmpty ? nil : arrangements,
             appToneMappings: db.listAppToneMappings(includeDeleted: true),
             transforms: db.listTransforms(includeDeleted: true),
             notes: db.listNotes(includeDeleted: true),

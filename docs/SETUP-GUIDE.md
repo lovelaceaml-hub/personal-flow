@@ -23,7 +23,7 @@ If it keeps happening, close any password prompts, click into a blank TextEdit d
    - Go to **Settings > General > VPN & Device Management** and trust your Apple ID developer certificate if prompted.
    - Open **Personal Flow**, tap **Set Up from Mac** in **Settings**, and scan the code from **Show Setup Code** in Mac Settings.
    - Go to **Settings > General > Keyboard > Keyboards > Add New Keyboard... > Personal Flow**, then tap it and enable **Allow Full Access**.
-4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap the microphone at the upper right and wait for **Listening**. Choose a writing style under **Gear > Writing tone**. Open the companion app when you want to record a Quick Note.
+4. In an editable field, switch to **Personal Flow** with the globe key. Swipe across the letters of an English word, or tap the microphone at the upper right and wait for **Listening**. Choose a writing style under **Gear > Style**. Open the companion app when you want to record a Quick Note.
 
 ### Emoji
 
