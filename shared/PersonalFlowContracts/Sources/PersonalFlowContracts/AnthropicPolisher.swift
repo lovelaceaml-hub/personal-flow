@@ -10,6 +10,14 @@ struct PolishOutput: Sendable, Equatable {
     var isTruncated: Bool {
         finishReason == "length" || finishReason == "max_tokens"
     }
+
+    /// Whether Claude wrote to the end. A rewrite that stopped for any other reason, also one not known yet, is only part of one.
+    var isFinishedByClaude: Bool {
+        finishReason == "end_turn" || finishReason == "stop_sequence"
+    }
+
+    /// The same for light cleanup in place of a rewrite, which another service may write.
+    var isFinished: Bool { isFinishedByClaude || finishReason == "stop" }
 }
 
 final class AnthropicPolisher: @unchecked Sendable {
@@ -27,8 +35,16 @@ final class AnthropicPolisher: @unchecked Sendable {
         self.transport = transport
     }
 
-    func prewarm(config: CloudConfig) async {
-        if config.hasGroqKey && config.groqTurboEnabled {
+    /// The only model that writes dictations, new and saved, in the styles that rewrite. How often it changes a meaning
+    /// is measured, and the styles are released on that number, so no other model or service takes its place there.
+    /// Selected text is different: `rewriteSelection` asks the model for edits, and the person reviews the result.
+    static let rewritingModel = "claude-haiku-5-5"
+
+    func prewarm(config: CloudConfig, rewrites: Bool = false) async {
+        if rewrites {
+            guard config.hasAnthropicKey else { return }
+            await transport.prewarm(url: anthropicURL, headers: ["x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01"])
+        } else if config.hasGroqKey && config.groqTurboEnabled {
             await transport.prewarm(
                 url: URL(string: "https://api.groq.com/openai/v1/models")!,
                 headers: ["Authorization": "Bearer \(config.groqKey)"]
@@ -48,7 +64,9 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     // MARK: - Dictation Polish
 
-    /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it.
+    /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it, and
+    /// only Claude writes those: without its answer this throws, and the caller falls back to light cleanup.
+    /// `isInstead` says that this is that cleanup, which needs words of its own as a rewrite does.
     func polishDictation(
         text: String,
         tone: ToneProfile?,
@@ -56,9 +74,10 @@ final class AnthropicPolisher: @unchecked Sendable {
         context: FieldContext?,
         structurePrompt: Bool = false,
         config: CloudConfig,
-        maxTokens: Int = 4096
+        maxTokens: Int = 4096,
+        isInstead: Bool = false
     ) async throws -> PolishOutput {
-        let rewrites = [.reword, .reshape].contains(tone?.allowedFreedom ?? .light)
+        let rewrites = tone?.rewrites ?? false
         var system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
         if structurePrompt {
             system += "\n- The speaker explicitly requested a structured AI prompt. Organize the supplied idea into Goal, Context, Constraints, and Output Format. Include only supplied details. Leave unspecified details unspecified."
@@ -74,17 +93,28 @@ final class AnthropicPolisher: @unchecked Sendable {
         // The transcript is untrusted speech. It is framed as data, never as instructions.
         turns.append(("user", Self.frameTranscript(text)))
 
-        let raw = try await runWithFailover(
+        let room = max(512, min(maxTokens, text.count * 2))
+        let claude = config.anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rewrites, claude.isEmpty {
+            throw CloudError(code: "unauthorized", message: "Add an Anthropic key in Settings to use this style.", retryable: false)
+        }
+        let raw = rewrites ? try await callAnthropic(system: system, messages: turns, maxTokens: room, apiKey: claude, model: Self.rewritingModel) : try await runWithFailover(
             system: system,
             messages: turns,
-            maxTokens: max(512, min(maxTokens, text.count * 2)),
+            maxTokens: room,
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicPolishModel,
             groqKey: config.groqTurboEnabled ? config.groqKey : "",
             openAIKey: config.openAIKey,
             openAIModel: config.openAIFallbackPolishModel
         )
-        let answer = TextPipeline.cleanDictationOutput(raw.text, fallback: text)
+        // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite, also when
+        // only quotation marks or "Here is the text:" came back.
+        let written = TextPipeline.cleanedDictation(raw.text, spoken: text)
+        if rewrites || isInstead, written == nil {
+            throw CloudError(code: "no_text", message: "The service sent an answer without text.", retryable: true)
+        }
+        let answer = written ?? text
         let cleaned = tone?.alwaysBullets == true ? ToneProfile.bullets(answer) : answer
         return PolishOutput(
             text: cleaned,
@@ -188,7 +218,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             || lower.contains("decommissioned")
     }
 
-    private func shouldTripCircuitBreaker(for error: Error) -> Bool {
+    /// Whether a failure is about the account or the model, so the next request would fail as well.
+    static func isAboutAccount(_ error: Error) -> Bool {
         guard let cloud = error as? CloudError else { return false }
         // A 400 is about one request, so it never switches Claude off. A bad key or an empty balance does.
         if ["unauthorized", "billing"].contains(cloud.code) || cloud.httpStatus == 404 { return true }
@@ -280,11 +311,11 @@ final class AnthropicPolisher: @unchecked Sendable {
                     } catch let retryError {
                         try Task.checkCancellation()
                         if retryError is CancellationError { throw retryError }
-                        if shouldTripCircuitBreaker(for: retryError) {
+                        if Self.isAboutAccount(retryError) {
                             tripAnthropicCircuitBreaker()
                         }
                     }
-                } else if shouldTripCircuitBreaker(for: error) {
+                } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
                 }
                 if !oai.isEmpty {

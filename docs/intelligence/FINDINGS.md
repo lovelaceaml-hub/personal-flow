@@ -34,6 +34,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | Awaiting authorization | 2027-01-15 |
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
 | [G-35](#g-35) | The app this one replaces is still installed | Medium | Awaiting authorization | 2027-01-10 |
+| [G-45](#g-45) | The check for rewriting styles misses some corrections, requests at the end and swaps | Medium | Identified | 2027-01-10 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
 | [G-14](#g-14) | A family relay still runs on the Mac although the cloud relay replaced it | Low | Awaiting authorization | 2027-01-04 |
@@ -480,6 +481,20 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Check: This entry holds the answer. Result: Size and date only. Its files were not opened
 - Choice: Is Wispr Flow still paid for or needed? Cost: Its fee, if any (not known). Recommended: Cancel and remove it after a week without needing it
 - Next: Anthony checks for a subscription. Last review: 2026-12-23
+
+## G-45
+
+**The check for rewriting styles misses some corrections, requests at the end and swaps**
+
+- Found: 2026-12-24. Where: SelfCorrection.swift, StyleMeaning.dropsClosingRequest and StyleGuard.swift
+- Evidence: Found on December 24, 2026 with made-up sentences, by probes and in the second review of pull request 52. (1) Corrections without a correcting word: “the test was positive, uh, negative” came back as positive. (2) Corrections that nothing tracks: “Send it to Carla. I mean Denise.” and “tea wait coffee” came back with both. (3) Two values that do not belong together: “We can’t meet Monday, I mean Friday is the deadline” lost Monday. “For Hannah no, for Philip yes” lost Hannah, and “The pool closes at 5, actually 6 on Fridays” lost 5. (4) Requests at the end: “in a table”, “number the points”, “underline the time”, “reorder the points”, “be more polite” and “Insert a heading.” were dropped. (5) Swaps: “the inspection is Monday and the party is Saturday” passes the other way round, and so do two names, two amounts or two steps. (6) A rewrite that no longer says who got the keys
+- Severity Medium, priority 2. Status: **Identified**
+- Cause: The check goes by the shape of a sentence and does not understand it
+- Action: Settle these before a style is released, or show with the next measurement that Claude does not do this
+- Owner: Styles thread. Due: 2027-01-10. Blocked by: None
+- Expected: No wrong rewrite of this kind passes, and fewer than 15 in 100 good ones are refused. Measured: 2 of 23 probes passed in Professional and in Short. In the second review 42 of 616 forms of 65 requests passed, and 4 of 93 wrong rewrites that were not aimed at a rule, all 4 swaps. Of 92 good rewrites that a reader wrote freely, about half were refused, much as before. Of 507 good ones by the services, 10. Nobody is affected while the styles are off
+- Check: The examples above and scripts/check-styles.sh. Result: Not fixed
+- Next: Look at all of them in the results of the next run (W-11). Do not loosen the check for the good ones before that. Last review: 2026-12-24
 
 ## G-7
 

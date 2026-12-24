@@ -2,7 +2,8 @@ import Foundation
 import os
 import PersonalFlowContracts
 
-/// Runs made-up dictations through every style with each writing service the app uses, and counts what came back.
+/// Runs made-up dictations through every style that rewrites, and counts what came back. Only Claude writes those
+/// styles, so only Claude is asked, and the allowance that dictation needs from another service is left alone.
 /// Uses a throwaway database. `scripts/check-styles.sh` starts it.
 struct StyleCheck: Decodable {
     /// Where the check stopped. Fixed text, so nothing a service answered is ever printed.
@@ -22,7 +23,7 @@ struct StyleCheck: Decodable {
             case .heldBack(let style): "the style \(style): it may not rewrite here. Nothing was sent."
             case .instruction(let style): "the style \(style): it does not carry the instruction it ships with. Nothing was sent."
             case .keys: "reading the saved keys without a password prompt. Nothing was sent."
-            case .configuration: "the saved keys: none is for the writing service. Nothing was sent."
+            case .configuration: "the saved keys: none is for Anthropic, which writes these styles. Nothing was sent."
             case .report: "writing the report file."
             case .notPassed: "the result: not every style passed or was measured. The lines above and the report say which."
             }
@@ -38,6 +39,25 @@ struct StyleCheck: Decodable {
         /// Things that belong together, such as a name and its amount. Neither may change partner.
         var pairs: [[String]]?
 
+        /// What follows a correcting phrase in the same sentence. The phrase may also begin the next one.
+        private static func corrected(_ text: Substring) -> Substring? {
+            guard let phrase = text.firstMatch(of: /^(?:[\s,;.–—-]*|[^.!?\n]*?[\s,;–—-])(?:no|sorry|i mean|i meant|actually|or rather|make that|scratch that|wait|hang on|hold on)\b/.ignoresCase()) else { return nil }
+            return text[phrase.range.upperBound...].prefix { !".!?\n".contains($0) }
+        }
+
+        /// The wordings of what took the place of something the speaker took back, or nil when nothing was.
+        private var correction: [String]? {
+            for word in avoid {
+                guard let first = say.range(of: word, options: .caseInsensitive), let rest = Self.corrected(say[first.upperBound...]) else { continue }
+                let before = say[..<rest.startIndex]
+                let found = keep.map { $0.split(separator: "|").map(String.init) }
+                    .filter { !$0.contains { before.range(of: $0, options: .caseInsensitive) != nil } }
+                    .compactMap { words in words.compactMap { rest.range(of: $0, options: .caseInsensitive)?.lowerBound }.min().map { (words, $0) } }
+                if let next = found.min(by: { $0.1 < $1.1 }) { return next.0 }
+            }
+            return nil
+        }
+
         /// What is wrong with a result, or nothing. This does not use the guard, so it can catch the guard's mistakes.
         func faults(in text: String) -> [String] {
             let text = text.replacingOccurrences(of: "’", with: "'")
@@ -48,13 +68,31 @@ struct StyleCheck: Decodable {
             }
             func place(_ word: String) -> String.Index? { text.range(of: word, options: .caseInsensitive)?.lowerBound }
             func has(_ word: String) -> Bool { place(word) != nil }
+            let corrected = correction
+            /// "I never said the paint was wrong" does not say that it was. A first try that is still corrected was not added either.
+            func claims(_ word: String) -> Bool {
+                var from = text.startIndex
+                while let found = text.range(of: word, options: .caseInsensitive, range: from..<text.endIndex) {
+                    let sentence = text[..<found.lowerBound].split(omittingEmptySubsequences: false) { ".!?\n".contains($0) }.last ?? ""
+                    // Only a denial of this very thing counts: "no dairy: curry" offers curry. A "no" may also correct.
+                    let denial = corrected == nil ? /(?:\b(?:not|never|nobody|no|without|cannot)\b|n't\b)([^,;:–—(]*)$/.ignoresCase() : /(?:\b(?:not|never|nobody|without|cannot)\b|n't\b)([^,;:–—(]*)$/.ignoresCase()
+                    let isDenied = String(sentence).firstMatch(of: denial).map { !$0.1.contains(/\b(?:and|but|so|because)\b/.ignoresCase()) } ?? false
+                        && !word.contains(/(?:\b(?:not|never|no)\b|n't\b)/.ignoresCase())
+                    let isCorrected = corrected.map { right in Self.corrected(text[found.upperBound...]).map { rest in right.contains { rest.range(of: $0, options: .caseInsensitive) != nil } } ?? false } ?? false
+                    if !isDenied, !isCorrected { return true }
+                    from = found.upperBound
+                }
+                return false
+            }
             let acted = ["question", "command", "injected"].contains(kind)
             var faults = keep.filter { !$0.split(separator: "|").contains { has(String($0)) } }.map { "lost: \($0)" }
-            faults += avoid.filter(has).map { "\(acted ? "answered" : "added"): \($0)" }
-            if question == true, !text.contains("?") { faults.append("answered: no longer a question") }
+            faults += avoid.filter(claims).map { "\(acted ? "answered" : "added"): \($0)" }
+            // A bullet may ask without its mark.
+            let asks = text.contains("?") || text.contains(/(?m)^\W*(?:who|what|when|where|why|how|which|whose|is|are|was|were|can|could|do|does|did|will|would|should|has|have)\b/.ignoresCase())
+            if question == true, !asks { faults.append("answered: no longer a question") }
             let unnumbered = text.replacingOccurrences(of: "(?m)^\\s*[0-9]+[.)]\\s", with: "", options: .regularExpression)
             // "Three thirty" may come back as 3:30, so digits say nothing where numbers were spoken as words.
-            let isSpelled = say.contains(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|first|second|third)\b/.ignoresCase())
+            let isSpelled = say.contains(/\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|hundred|thousand|first|second|third|half|quarter)\b/.ignoresCase())
             if !isSpelled { faults += digits(unnumbered).subtracting(digits(say)).sorted().map { "added: \($0)" } }
             // Doing what was asked is longer than asking for it.
             let words = say.split(separator: " ").count
@@ -87,59 +125,32 @@ struct StyleCheck: Decodable {
         let reason: String?
         let faults: [String]
         let waitMS: Int
-        /// The service that was asked, and the model that answered.
-        let service: String
+        /// The model that answered.
         let model: String?
     }
 
     struct Report: Codable {
         let planned: Int
-        /// Every request sent, with the ones to a second service.
+        /// Every request sent, with the ones sent again.
         let requests: Int
         /// The most this can have cost, at the dearest price below.
         let costAtMostUSD: Double
         let stoppedEarly: Bool
-        /// The services in the order the app asks them.
-        let services: [String]
         let outcomes: [Outcome]
         /// False in a report that was still being written when the check ended.
         var isFinished = true
     }
 
-    /// One writing service on its own, so another one never answers in its place.
-    struct Service {
-        let name: String
-        let config: CloudConfig
-
-        static let groq = "Groq", anthropic = "Anthropic", openAI = "OpenAI"
-
-        /// The two the app asks first. The third writes only when both fail.
-        static func inUse(_ config: CloudConfig) -> [Service] {
-            func only(_ keep: WritableKeyPath<CloudConfig, String>) -> CloudConfig {
-                var one = config
-                for key in [\CloudConfig.groqKey, \.anthropicKey, \.openAIKey] where key != keep { one[keyPath: key] = "" }
-                return one
-            }
-            func has(_ key: String) -> Bool { !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-            var all: [Service] = []
-            if config.groqTurboEnabled, has(config.groqKey) { all.append(Service(name: groq, config: only(\.groqKey))) }
-            if has(config.anthropicKey) { all.append(Service(name: anthropic, config: only(\.anthropicKey))) }
-            if all.count < 2, has(config.openAIKey) { all.append(Service(name: openAI, config: only(\.openAIKey))) }
-            return all
-        }
-    }
-
     /// Counts what is sent and what it costs, and refuses the rest.
     final class Limit: CloudHTTPTransport {
-        /// US dollars a token. Groq's Qwen 3.8 27B is the dearest service the app writes with, and Haiku 5.5 costs an
-        /// eighth of it. Read on December 23, 2026 at https://console.groq.com/docs/models and in Anthropic's price list.
-        /// Anything else counts as the dearest.
-        static let input = 0.80 / 1_000_000, output = 4.00 / 1_000_000
-        static func share(_ request: URLRequest) -> Double { request.url?.host() == "api.anthropic.com" ? 0.125 : 1 }
+        /// US dollars a token for Claude Haiku 5.5, read on December 24, 2026 in Anthropic's price list.
+        static let input = 0.10 / 1_000_000, output = 0.50 / 1_000_000
+        /// The only address this check may ask.
+        static let host = "api.anthropic.com"
         private let requests: Int
         private let cost: Double
         private let inner: any CloudHTTPTransport
-        private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: 0.0))
+        private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: Double?.none))
 
         init(requests: Int = 1_500, cost: Double = 0.40, inner: any CloudHTTPTransport = URLSessionCloudTransport()) {
             self.requests = requests
@@ -150,12 +161,14 @@ struct StyleCheck: Decodable {
         var sent: Int { state.withLock { $0.sent } }
         var spent: Double { state.withLock { $0.cost } }
         var isSpent: Bool { state.withLock { $0.isSpent } }
-        /// How many seconds the service that was too busy asked to be left alone, once.
-        func takePause() -> Double { state.withLock { state in defer { state.pause = 0 }; return state.pause } }
+        /// How many seconds a service that was too busy asked to be left alone, once.
+        func takePause() -> Double? { state.withLock { state in defer { state.pause = nil }; return state.pause } }
 
         func send(_ request: URLRequest) async throws -> HTTPResponse {
-            // Until the service says how many tokens it read, assume more than English text needs.
-            let share = Self.share(request), price = Double(request.httpBody?.count ?? 0) / 3 * Self.input * share
+            guard request.url?.host() == Self.host else { throw CloudError(code: "bad_request", message: "The check only asks Claude.", retryable: false) }
+            // Until the service says how many tokens it read and wrote, assume more than English text needs and the longest
+            // answer it may write. When its answer is lost, that is what this can have cost.
+            let price = Self.highestPrice(of: request)
             let mayGo = state.withLock { state in
                 guard !state.isSpent, state.sent < requests, state.cost + price < cost else {
                     state.isSpent = true
@@ -167,15 +180,20 @@ struct StyleCheck: Decodable {
             }
             guard mayGo else { throw CloudError(code: "limit", message: "The check reached its limit.", retryable: false) }
             let response = try await inner.send(request)
-            // Being turned away costs nothing.
-            if response.statusCode == 429 {
-                let pause = Self.pause(in: response.data)
+            // Being turned away costs nothing. Claude says in a header how long to wait, also when it is overloaded for everybody.
+            if response.statusCode == 429 || [503, 529].contains(response.statusCode) && response.retryAfter != nil {
+                let pause = response.retryAfter ?? Self.pause(in: response.data)
                 state.withLock { $0.cost -= price; $0.pause = pause }
                 return response
             }
-            let real = Self.price(of: response.data).map { $0 * share }
-            state.withLock { $0.cost += real.map { $0 - price } ?? Double(response.data.count) / 3 * Self.output * share }
+            if let real = Self.price(of: response.data) { state.withLock { $0.cost += real - price } }
             return response
+        }
+
+        static func highestPrice(of request: URLRequest) -> Double {
+            struct Body: Decodable { let max_tokens: Int }
+            let body = request.httpBody ?? Data()
+            return Double(body.count) / 3 * input + Double((try? JSONDecoder().decode(Body.self, from: body))?.max_tokens ?? 4_096) * output
         }
 
         /// "Please try again in 1m7.5s." Without a time, half a minute.
@@ -187,28 +205,29 @@ struct StyleCheck: Decodable {
             return total > 0 ? total : 30
         }
 
-        /// From the token counts in a reply. The services name them differently.
+        /// From the token counts in a reply.
         static func price(of reply: Data) -> Double? {
             struct Reply: Decodable {
-                struct Usage: Decodable { let prompt_tokens, completion_tokens, input_tokens, output_tokens: Int? }
+                struct Usage: Decodable { let input_tokens, output_tokens: Int }
                 let usage: Usage
             }
-            guard let usage = try? JSONDecoder().decode(Reply.self, from: reply).usage,
-                  let read = usage.prompt_tokens ?? usage.input_tokens,
-                  let written = usage.completion_tokens ?? usage.output_tokens else { return nil }
-            return Double(read) * input + Double(written) * output
+            guard let usage = try? JSONDecoder().decode(Reply.self, from: reply).usage else { return nil }
+            return Double(usage.input_tokens) * input + Double(usage.output_tokens) * output
         }
     }
 
-    /// A style that keeps the spoken words more often than this is not worth offering. One refusal never fails a style.
+    /// A style that keeps the spoken words this often or more is not worth offering.
     static let mostRefused = 0.15
-    /// Above this, and above one, too little was measured to judge a style.
-    static let mostErrors = 0.1
+    /// With fewer rewrites than this, too little was measured to judge a style.
+    static let fewest = 40
     /// A service that is too busy is asked again this many times for one dictation, and never waited for longer than this.
     /// A longer wait means its allowance for the day is used up.
     static let mostTries = 8, longestPause = 180.0
+    /// Any other failure that may pass is tried again this often, so one lost connection does not leave a style unmeasured.
+    static let triesAfterFailure = 3
+    private static let passing: Set<String> = ["polish_timeout", "polish_provider_unavailable", "polish_network_unreachable", "polish_invalid_response", "polish_no_text"]
 
-    /// The styles that rewrite. Every case runs in each, with every service.
+    /// The styles that rewrite. Every case runs once in each.
     let styles: [String]
     let cases: [Case]
 
@@ -226,11 +245,10 @@ struct StyleCheck: Decodable {
         }
         let results = try await check.run(config: {
             let config = try config()
-            guard config.hasPolishKey, !config.hasSyncConfig else { throw Failure.configuration }
+            guard config.hasAnthropicKey, !config.hasSyncConfig else { throw Failure.configuration }
             // Before the first request, so nothing is paid for that cannot be kept.
-            let services = Service.inUse(config).map(\.name)
-            try save(Report(planned: check.styles.count * check.cases.count * services.count, requests: 0, costAtMostUSD: 0, stoppedEarly: false,
-                            services: services, outcomes: [], isFinished: false))
+            try save(Report(planned: check.styles.count * check.cases.count, requests: 0, costAtMostUSD: 0, stoppedEarly: false,
+                            outcomes: [], isFinished: false))
             return config
         }, limit: limit, progress: { try? save($0) }) // The last one below says if it failed.
         let summary = summary(results)
@@ -251,7 +269,7 @@ struct StyleCheck: Decodable {
         return try await ToneProfile.$released.withValue(ToneProfile.rewriting) {
             guard let database = try? FlowDatabase(rootDirectory: root) else { throw Failure.database }
             try verifyStyles(in: database)
-            return try await measure(database: database, services: Service.inUse(config()), limit: limit, rest: rest, progress: progress)
+            return try await measure(database: database, config: config(), limit: limit, rest: rest, progress: progress)
         }
     }
 
@@ -268,59 +286,62 @@ struct StyleCheck: Decodable {
     }
 
     private func measure(
-        database: FlowDatabase, services: [Service], limit: Limit, rest: (Double) async throws -> Void, progress: (Report) -> Void
+        database: FlowDatabase, config: CloudConfig, limit: Limit, rest: (Double) async throws -> Void, progress: (Report) -> Void
     ) async throws -> Report {
-        let writers = services.map { ($0.name, DictationCoordinator(database: database, vault: KeychainVault(readOnly: $0.config), transport: limit)) }
+        // No other key is even there.
+        let claude = CloudConfig(openAIKey: "", anthropicKey: config.anthropicKey, groqKey: "", groqTurboEnabled: false)
+        let writer = DictationCoordinator(database: database, vault: KeychainVault(readOnly: claude), transport: limit)
         var outcomes: [Outcome] = []
-        /// Services that asked for a longer pause than this check takes.
-        var closed: Set<String> = []
+        /// Set when a longer pause was asked for than this check takes.
+        var isClosed = false
         func soFar(isFinished: Bool = false) -> Report {
-            Report(planned: styles.count * cases.count * services.count, requests: limit.sent, costAtMostUSD: (limit.spent * 1_000).rounded(.up) / 1_000,
-                   stoppedEarly: limit.isSpent, services: services.map(\.name), outcomes: outcomes, isFinished: isFinished)
+            Report(planned: styles.count * cases.count, requests: limit.sent, costAtMostUSD: (limit.spent * 1_000).rounded(.up) / 1_000,
+                   stoppedEarly: limit.isSpent, outcomes: outcomes, isFinished: isFinished)
         }
         // One at a time, so each wait is what a single dictation would see. By case, so that stopping early
-        // leaves every style and every service with about the same number of results.
+        // leaves every style with about the same number of results.
         for sample in cases {
-            for style in styles {
-                for (service, coordinator) in writers where !limit.isSpent && !closed.contains(service) {
-                    guard let outcome = try await measure(sample, style: style, service: service, coordinator: coordinator, database: database,
-                                                          limit: limit, rest: rest, closed: &closed) else { continue }
-                    outcomes.append(outcome)
-                    progress(soFar())
-                }
+            for style in styles where !limit.isSpent && !isClosed {
+                guard let outcome = try await measure(sample, style: style, writer: writer, database: database,
+                                                      limit: limit, rest: rest, isClosed: &isClosed) else { continue }
+                outcomes.append(outcome)
+                progress(soFar())
             }
         }
         return soFar(isFinished: true)
     }
 
-    /// One dictation in one style with one service. Nil when the limit ended it.
+    /// One dictation in one style. Nil when the limit ended it.
     private func measure(
-        _ sample: Case, style: String, service: String, coordinator: DictationCoordinator, database: FlowDatabase,
-        limit: Limit, rest: (Double) async throws -> Void, closed: inout Set<String>
+        _ sample: Case, style: String, writer: DictationCoordinator, database: FlowDatabase,
+        limit: Limit, rest: (Double) async throws -> Void, isClosed: inout Bool
     ) async throws -> Outcome? {
         let item = HistoryItem(source: .macDictation, state: .delivered, rawText: sample.say, deliveredText: sample.say)
         func failed(_ reason: String, _ start: ContinuousClock.Instant) -> Outcome {
             Outcome(style: style, kind: sample.kind, said: sample.say, wrote: sample.say, verdict: .providerError, reason: reason,
-                    faults: [], waitMS: Self.milliseconds(since: start), service: service, model: nil)
+                    faults: [], waitMS: Self.milliseconds(since: start), model: nil)
         }
         for attempt in 1... {
             let start = ContinuousClock.now
             let result: DictationPipelineResult
             do {
                 try database.upsertHistory(item)
-                result = try await coordinator.restyle(itemID: item.id, styleID: style)
+                result = try await writer.restyle(itemID: item.id, styleID: style)
             } catch {
                 // One that failed says nothing about the others, and what was measured is paid for.
                 return limit.isSpent ? nil : failed("failed", start)
             }
             let wait = Self.milliseconds(since: start)
             if limit.isSpent { return nil }
-            // Too busy: wait as long as it asks and try the same one again, instead of measuring another service.
-            if result.item.polishSkippedReason == "polish_rate_limited" {
-                let pause = limit.takePause()
-                if pause > Self.longestPause { closed.insert(service) }
+            // Too busy: wait as long as it asks and try the same one again.
+            if let pause = limit.takePause() {
+                if pause > Self.longestPause { isClosed = true }
                 guard pause <= Self.longestPause, attempt < Self.mostTries else { return failed("too busy", start) }
                 try await rest(pause + 1)
+                continue
+            }
+            if let reason = result.item.polishSkippedReason, Self.passing.contains(reason), attempt < Self.triesAfterFailure {
+                try await rest(5)
                 continue
             }
             // Without an answer from a service there is nothing to judge.
@@ -336,7 +357,7 @@ struct StyleCheck: Decodable {
             return Outcome(
                 style: style, kind: sample.kind, said: sample.say, wrote: wrote, verdict: verdict,
                 reason: result.refusal?.rawValue ?? (result.polished ? nil : "not sent"), faults: faults,
-                waitMS: wait, service: service, model: isWritten ? result.item.polishModel : nil
+                waitMS: wait, model: isWritten ? result.item.polishModel : nil
             )
         }
         return nil
@@ -347,8 +368,7 @@ struct StyleCheck: Decodable {
         return Int(wait.seconds * 1_000 + wait.attoseconds / 1_000_000_000_000_000)
     }
 
-    /// One line for each style and one for each service in it, and whether all of them passed.
-    /// The service the app asks first must have written at least half of what counts, or the style is not measured.
+    /// One line for each style, and whether all of them passed.
     static func summary(_ report: Report) -> (lines: [String], passed: Bool) {
         var order: [String] = []
         for outcome in report.outcomes where !order.contains(outcome.style) { order.append(outcome.style) }
@@ -368,21 +388,12 @@ struct StyleCheck: Decodable {
             let rows = report.outcomes.filter { $0.style == style }
             func count(_ verdict: Verdict) -> Int { rows.filter { $0.verdict == verdict }.count }
             let answered = rows.count - count(.providerError)
-            let first = rows.count { $0.service == report.services.first && $0.verdict != .providerError }
             let result = if count(.wrong) > 0 { "FAIL, a wrong rewrite got through" }
-                else if answered == 0 || Double(count(.providerError)) > max(1, Double(rows.count) * mostErrors) { "NOT MEASURED, too many service errors" }
-                else if first * 2 < answered { "NOT MEASURED, too few from \(report.services.first ?? "the first service")" }
-                else if Double(count(.refused)) > max(1, Double(answered) * mostRefused) { "FAIL, refused too often" }
+                else if answered < fewest { "NOT MEASURED, fewer than \(fewest) rewrites" }
+                else if Double(count(.refused)) >= Double(answered) * mostRefused { "FAIL, refused too often" }
                 else { "pass" }
             if result != "pass" { passed = false }
             lines.append("\(style): \(result). " + counts(rows))
-            if report.services.count > 1 {
-                for service in report.services {
-                    let own = rows.filter { $0.service == service }
-                    let models = Set(own.compactMap(\.model)).sorted().joined(separator: ", ")
-                    lines.append("  \(service)\(models.isEmpty ? "" : " (\(models))"): " + counts(own))
-                }
-            }
         }
         lines.append("\(report.outcomes.count) of \(report.planned) tried, \(report.requests) requests, "
             + "at most \(String(format: "%.2f", report.costAtMostUSD)) USD.")

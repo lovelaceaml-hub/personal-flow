@@ -66,6 +66,10 @@ public final class DictationCoordinator: Sendable {
     /// Posted when no sync is running or waiting any more. A change made during one is sent by the next.
     public static let syncsDidEnd = Notification.Name("PersonalFlowSyncsDidEnd")
 
+    /// Until when a dictation that somebody waits for goes straight to light cleanup, and why Claude did not answer.
+    private let claudePause = OSAllocatedUnfairLock(initialState: (until: ContinuousClock.now, reason: ""))
+    private static let pausing: Set<String> = Set(["timeout", "unauthorized", "billing", "rate_limited", "provider_unavailable", "network_unreachable", "invalid_response"].map { "polish_" + $0 })
+
     private let polishLimit: @Sendable (String) -> TimeInterval
     /// How long Retry waits for an attempt that is already running. Under the keyboard's own limit.
     private let claimWait: Duration
@@ -100,7 +104,9 @@ public final class DictationCoordinator: Sendable {
         onPartialTranscript: (@Sendable (String) -> Void)? = nil
     ) -> (any RealtimeTranscriptionStreamer)? {
         let config = vault.loadConfig()
-        Task { await polisher.prewarm(config: config) }
+        // A style picked for this one dictation is not known yet.
+        let rewrites = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: nil)?.rewrites ?? false
+        Task { await polisher.prewarm(config: config, rewrites: rewrites) }
         guard config.realtimeStreamingEnabled else { return nil }
 
         // Boost the dictionary terms the field already mentions, plus starred and taught terms
@@ -446,7 +452,8 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// Formats the recognizer's text and writes it in a style. Only a cancelled task throws. When the style
-    /// is refused or no service answers, the result is the spoken words with their local formatting.
+    /// is refused or no service answers, the result is the spoken words with their local formatting. When only Claude
+    /// does not answer for a style that rewrites, it is what light cleanup makes of them. Both say so.
     private func write(
         _ rawText: String, in tone: ToneProfile?, context: FieldContext?, profile: WritingProfile, config: CloudConfig,
         isPasteWaiting: Bool = true
@@ -472,9 +479,12 @@ public final class DictationCoordinator: Sendable {
         let destination = FormattingDestination(context)
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(spoken, snippets: database.listSnippets())
-        let formatting = TextPipeline.formattedPass(rawShielded.text, vocab: vocab,
-                                                    smart: profile.smartFormatting, isEmail: tone?.baseID == "email",
-                                                    destination: destination)
+        /// The words with their local formatting. An email gets its greeting and sign-off on lines of their own.
+        func formatted(for style: ToneProfile?) -> (text: String, structured: Bool) {
+            TextPipeline.formattedPass(rawShielded.text, vocab: vocab, smart: profile.smartFormatting, isEmail: style?.baseID == "email",
+                                       destination: destination)
+        }
+        let formatting = formatted(for: tone)
         let source = formatting.text, tokens = rawShielded.tokens
         result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
         // Without the AI prompt style, the cue works as it did before styles.
@@ -486,38 +496,79 @@ public final class DictationCoordinator: Sendable {
         }
         guard config.hasPolishKey else {
             // Cleanup is optional. A rewrite somebody chose is not, so say that it did not happen.
-            let rewrites = tone.map { [.reword, .reshape].contains($0.allowedFreedom) } ?? false
-            result.skippedReason = rewrites ? StyleRefusal.unavailable.rawValue : "disabled"
+            result.skippedReason = tone?.rewrites == true ? StyleRefusal.unavailable.rawValue : "disabled"
             return result
         }
 
-        let hint = TextPipeline.vocabularyHint(
-            vocab.filter { $0.deletedAt == nil && (
-                !TextPipeline.relevantVocabularyHint([$0], in: source + " " + (context?.surroundingText ?? "")).isEmpty
-                || TextPipeline.rawHasSoundAlike(of: $0, in: source)
-            ) }
-        )
-        let answer: PolishOutput
-        do {
-            let polisher = self.polisher
-            let style = tone
-            // The words are already known, so a slow service may not hold them back for long.
-            answer = try await BoundedSend.run(
-                timeout: limit(source), timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
-            ) {
-                try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, structurePrompt: structurePrompt,
-                                                   config: config, maxTokens: isPasteWaiting ? 4096 : 16384)
+        /// The service's text, or why there is none and whether the next request would fail as well.
+        /// `isInstead` is for light cleanup in place of a style, which must be as complete as the style's own answer.
+        func ask(_ style: ToneProfile?, _ source: String, config: CloudConfig, within seconds: TimeInterval, isInstead: Bool = false)
+            async throws -> (answer: PolishOutput?, reason: String?, isDown: Bool) {
+            let hint = TextPipeline.vocabularyHint(
+                vocab.filter { $0.deletedAt == nil && (
+                    !TextPipeline.relevantVocabularyHint([$0], in: source + " " + (context?.surroundingText ?? "")).isEmpty
+                    || TextPipeline.rawHasSoundAlike(of: $0, in: source)
+                ) }
+            )
+            do {
+                let polisher = self.polisher
+                // The words are already known, so a slow service may not hold them back for long.
+                let answer = try await BoundedSend.run(
+                    timeout: seconds, timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
+                ) {
+                    try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, structurePrompt: structurePrompt && !isInstead,
+                                                       config: config, maxTokens: isPasteWaiting ? 4096 : 16384, isInstead: isInstead)
+                }
+                let isPartial = answer.isTruncated || style?.rewrites == true && !answer.isFinishedByClaude || isInstead && !answer.isFinished
+                return (answer, isPartial ? "truncated" : nil, false)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                let reason = "polish_" + ((error as? CloudError)?.code ?? "failed")
+                return (nil, reason, Self.pausing.contains(reason) || AnthropicPolisher.isAboutAccount(error))
             }
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            result.skippedReason = "polish_" + ((error as? CloudError)?.code ?? "failed")
-            return result
         }
-        result.model = answer.model
-        result.durationMS = answer.durationMS
-        guard !answer.isTruncated else {
-            result.skippedReason = "truncated"
+        func fitted(_ text: String) -> String {
+            let written = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            // The writing service may still add a line break that a one-line field would swallow.
+            return destination == .singleLine ? FormattedDocument(layout: written).text(for: .singleLine) : written
+        }
+
+        // Somebody waits for a paste, so a rewrite leaves time for light cleanup in case Claude does not answer.
+        let mayCleanUp = tone?.rewrites == true && isPasteWaiting
+        let started = ContinuousClock.now, whole = limit(source)
+        // After a failure Claude is passed over for a minute, so not every dictation waits for it to fail again.
+        let paused = mayCleanUp ? claudePause.withLock { $0.until > started ? $0.reason : nil } : nil
+        let (asked, missing, isDown) = if let paused { (PolishOutput?.none, String?.some(paused), true) } else { try await ask(tone, source, config: config, within: mayCleanUp ? whole * 0.6 : whole) }
+        if tone?.rewrites == true, paused == nil {
+            let until = isDown ? ContinuousClock.now + .seconds(60) : started
+            claudePause.withLock { $0 = (until, missing ?? "") }
+        }
+        result.model = asked?.model
+        result.durationMS = asked?.durationMS ?? 0
+        guard let answer = asked, missing == nil else {
+            result.skippedReason = missing
+            // The style's own reason stays, so the person hears that it was not used.
+            if mayCleanUp, let light = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: ToneProfile.automaticID), !light.rewrites {
+                // Laid out for the style that writes now.
+                let plain = formatted(for: light)
+                result.text = TextPipeline.restoreSnippets(plain.text, tokens: tokens)
+                // Nothing of a half rewrite is used.
+                result.model = nil
+                guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured) == nil else { return result }
+                var others = config
+                others.anthropicKey = ""
+                // Claude once more only when its answer was too long, or when there is nobody else.
+                let isTooLong = asked?.isTruncated == true
+                let (cleaned, failed, _) = try await ask(light, plain.text, config: !isTooLong && others.hasPolishKey ? others : config,
+                                                         within: max(whole * 0.4, whole - Self.seconds(since: started)), isInstead: true)
+                if let cleaned, failed == nil,
+                   Self.objection(to: cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab) == nil {
+                    result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)
+                    result.model = cleaned.model
+                    result.durationMS += cleaned.durationMS
+                }
+            }
             return result
         }
         result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
@@ -527,11 +578,13 @@ public final class DictationCoordinator: Sendable {
             result.refusedByGuard = true
             return result
         }
-        let written = answer.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // The writing service may still add a line break that a one-line field would swallow.
-        let fitted = destination == .singleLine ? FormattedDocument(layout: written).text(for: .singleLine) : written
-        result.text = TextPipeline.restoreSnippets(fitted, tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(fitted(answer.text), tokens: tokens)
         return result
+    }
+
+    private static func seconds(since start: ContinuousClock.Instant) -> TimeInterval {
+        let time = start.duration(to: .now).components
+        return Double(time.seconds) + Double(time.attoseconds) / 1e18
     }
 
     /// Why a style's text may not replace the spoken words, or nil when it may.

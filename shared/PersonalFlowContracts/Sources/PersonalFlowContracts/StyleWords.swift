@@ -5,9 +5,11 @@ enum StyleWords {
     private static func set(_ words: String) -> Set<String> { Set(words.split(whereSeparator: \.isWhitespace).map(String.init)) }
 
     /// Phrases that say one thing, written as marks (`~not`) or as one plain word. The longest one wins.
-    static let phrases: [String: [(parts: [String], marks: [String])]] = {
+    static let phrases = table(phraseList + "\n" + fromRewrites), lightPhrases = table(phraseList)
+
+    private static func table(_ list: String) -> [String: [(parts: [String], marks: [String])]] {
         var table: [String: [(parts: [String], marks: [String])]] = [:]
-        for line in phraseList.split(separator: "\n") {
+        for line in list.split(separator: "\n") {
             let sides = line.components(separatedBy: " = ")
             guard sides.count == 2 else { continue }
             let marks = sides[1] == "." ? [] : sides[1].split(separator: " ").map(String.init)
@@ -17,7 +19,17 @@ enum StyleWords {
             }
         }
         return table.mapValues { $0.sorted { $0.parts.count > $1.parts.count } }
-    }()
+    }
+
+    /// Learned from rewrites, so only for the styles that rewrite.
+    private static let fromRewrites = """
+    but not sure | but not certain = but ~unsure
+    bullet point this | bullet point that | bullet point these | bullet point the following | bullet this | bullet the following = list this
+    the following = this
+    give back = return
+    gave back | given back = returned
+    taken off | took off = removed
+    """
 
     private static let phraseList = """
     not only | not just | not merely | not simply = ~notonly

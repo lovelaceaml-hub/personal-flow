@@ -3,10 +3,13 @@ import Foundation
 public struct HTTPResponse: Sendable {
     public let statusCode: Int
     public let data: Data
+    /// How many seconds a busy service asked to be left alone, from its `retry-after` header.
+    public let retryAfter: Double?
 
-    public init(statusCode: Int, data: Data) {
+    public init(statusCode: Int, data: Data, retryAfter: Double? = nil) {
         self.statusCode = statusCode
         self.data = data
+        self.retryAfter = retryAfter
     }
 }
 
@@ -31,7 +34,7 @@ public struct URLSessionCloudTransport: CloudHTTPTransport {
         guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
         }
-        return HTTPResponse(statusCode: http.statusCode, data: data)
+        return HTTPResponse(statusCode: http.statusCode, data: data, retryAfter: http.value(forHTTPHeaderField: "retry-after").flatMap(Double.init))
     }
 
     public func prewarm(url: URL, headers: [String: String]) async {
