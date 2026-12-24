@@ -21,7 +21,8 @@ enum SelfCorrection {
     }
     enum Kind { case name, day, number, thing }
 
-    /// A correcting phrase that was not carried out, and the word right after it.
+    /// A correcting phrase that was not carried out, and the word that must still come after it. After "sorry" that is the new
+    /// value, and empty when it only apologizes.
     struct Open: Equatable { let phrase: Phrase, next: String }
     enum Phrase { case sorry, waiting, other }
 
@@ -42,7 +43,7 @@ enum SelfCorrection {
                     case .waiting: ["wait", "hang", "hold", "moment", "minute", "second"].contains(words[place].text)
                     case .other: ["no", "wait", "scratch", "rather", "correction", "mean", "meant", "actually", "instead", "sorry"].contains(words[place].text)
                     }
-                    return isSaid && (cue.next.isEmpty || cue.phrase == .sorry || words[place...].contains { StyleWords.root($0.text) == StyleWords.root(cue.next) })
+                    return isSaid && (cue.next.isEmpty || words[place...].contains { StyleWords.root($0.text) == StyleWords.root(cue.next) })
                 }
             }
         }
@@ -68,12 +69,21 @@ enum SelfCorrection {
                 from = 0
                 open.removeAll()
             } else {
-                if let phrase = cue.open { open.append(Open(phrase: phrase, next: words.indices.contains(cue.words.upperBound) ? words[cue.words.upperBound].text : "")) }
+                if let phrase = cue.open { open.append(Open(phrase: phrase, next: next(words, after: cue))) }
                 from = cue.words.upperBound
             }
         }
         if isApology { open.append(Open(phrase: .sorry, next: "")) }
         return Reading(text: slips.isEmpty ? source : text, slips: slips, open: open)
+    }
+
+    /// The word that tells which way an open correction goes: "coffee" in "she wants tea, sorry, coffee".
+    private static func next(_ words: [Word], after cue: Cue) -> String {
+        guard words.indices.contains(cue.words.upperBound) else { return "" }
+        guard cue.open == .sorry else { return words[cue.words.upperBound].text }
+        // "Sorry, I was driving" and "sorry about that" put nothing in place of anything.
+        let value = clause(words, from: cue.words.upperBound).map { words[$0].text }.drop { links.contains($0) }
+        return value.contains(where: isVerb) ? "" : value.first ?? ""
     }
 
     // MARK: - Words
@@ -204,13 +214,23 @@ enum SelfCorrection {
         return false
     }
 
+    /// Whether this comes on top of what was said, so it takes nothing back: "no, he can't come on Tuesday either".
+    private static func addsMore(_ after: [Word]) -> Bool {
+        let end = clause(after, from: 0).upperBound
+        // "We like Philip, too".
+        let last = end < after.count && clause(after, from: end).count == 1 ? end + 1 : end
+        return after[..<last].indices.contains { place in
+            ["either", "too", "also", "even"].contains(after[place].text) || after[place].text == "well" && place > 0 && after[place - 1].text == "as"
+        }
+    }
+
     /// Replaces what was taken back by what took its place, or nil when these are not clearly two of a kind.
     private static func settle(_ text: String, _ words: [Word], _ cue: Cue) -> (String, Slip)? {
         let ns = text as NSString
         guard cue.words.upperBound < words.count, words[cue.words.upperBound].before != .stop, !cue.isOrder, !cue.startsSentence else { return nil }
         let own = Array(words[(words[..<cue.words.lowerBound].lastIndex { $0.before == .stop } ?? 0)..<cue.words.lowerBound])
         let after = Array(words[cue.words.upperBound..<(words[(cue.words.upperBound + 1)...].firstIndex { $0.before == .stop } ?? words.count)])
-        guard !own.isEmpty else { return nil }
+        guard !own.isEmpty, !addsMore(after) else { return nil }
 
         /// Neighbours of one kind that make one value: "twelve hundred", "Dana Reyes".
         func run(_ words: [Word], around index: Int, _ kind: Kind) -> ClosedRange<Int> {
@@ -304,6 +324,9 @@ enum SelfCorrection {
             // Unless it began with the same verb: "tell Ruben, sorry, tell Ines the boxes are here".
             let isLed = repeats.map { $0 + lead == first.lowerBound } ?? false && ledBy.contains { StyleWords.verbs.contains(StyleWords.root($0)) && !links.contains($0) }
             if saysMore(after, after: last.upperBound), !isLed, !(cue.isFirm && found == .day) { return nil }
+            // "At 5, wait, 2 more things": a time is no amount. "At 5, no, 6 tomorrow" and "8 o'clock" are times.
+            if found == .number, tail.isEmpty, first.lowerBound > 0, ["at", "by", "until", "till", "before", "after"].contains(own[first.lowerBound - 1].text), !ledBy.contains(own[first.lowerBound - 1].text), let other = next, other.before == .none,
+               !links.contains(other.text), !joints.contains(other.text), Self.kind(other) == nil, !["am", "pm", "a", "p", "o'clock", "sharp"].contains(other.text) { return nil }
             // "I need 2 minutes, hang on, 1 thing": minutes are not things.
             if found == .number, let unit = tail.first, let other = next, other.before == .none, !isRepeated, !links.contains(unit.text), !links.contains(other.text), !joints.contains(other.text) { return nil }
 

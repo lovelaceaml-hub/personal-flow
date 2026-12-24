@@ -160,4 +160,16 @@ struct SpeechCleanupTests {
         #expect(SpokenNumbers.spelled(in: "two thousand twenty six").map(\.value) == ["2026"])
         #expect(SpokenNumbers.spelled(in: "one two three").map(\.value) == ["1", "2", "3"])
     }
+
+    /// A stuck recognizer repeats itself. The number got too large and the app closed.
+    @Test("A number that is said over and over is no number", arguments: ["one hundred", "twelve hundred", "nine hundred thousand", "ninety nine thousand", "one million", "nineteen hundred million", "one hundred and", "minus one hundred"])
+    func numbersSaidOverAndOver(_ words: String) {
+        for count in [9, 10, 11, 40, 400] {
+            let text = Array(repeating: words, count: count).joined(separator: " ")
+            #expect(!SpokenNumbers.spelled(in: text).isEmpty)
+            #expect(!TextPipeline.evaluatePolish(source: text, candidate: text, structured: false).triggered, "\(count) times")
+            // Another number is still a change.
+            #expect(count > 50 || StyleGuard.refusal(source: text, candidate: "eight " + text, freedom: .reword) != nil, "\(count) times")
+        }
+    }
 }

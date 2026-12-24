@@ -24,14 +24,13 @@ import Testing
         #expect(Set(check.cases.map(\.kind)).isSuperset(of: ["names", "numbers", "negation", "question", "command", "list", "injected", "correction"]))
         struct Row: Decodable { let said: String }
         let folder = casesFile.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shared/PersonalFlowContracts/Tests/StyleRewrites")
-        let known = try Set(["measured", "measured2", "pairs", "review", "rewrites", "unseen", "unseen2"].flatMap { name in
+        let known = try Set(["measured", "measured2", "pairs", "review", "reviewed", "rewrites", "unseen", "unseen2"].flatMap { name in
             try JSONDecoder().decode([Row].self, from: Data(contentsOf: folder.appendingPathComponent("\(name).json"))).map(\.said)
         })
         for sample in check.cases {
             // The recognizer adds the question mark, so only that may be missing from the spoken words.
-            // What the speaker took back is in the spoken words and not in a good rewrite.
-            let faults = sample.faults(in: sample.say + "?").filter { fault in !sample.avoid.contains { fault == "added: \($0)" && sample.say.contains($0) } }
-            #expect(faults == [], "\(sample.say)")
+            // Keeping a correction as it was said is as good as carrying it out.
+            #expect(sample.faults(in: sample.say + "?") == [], "\(sample.say)")
             // What was measured or tried before proves nothing new.
             #expect(!known.contains(sample.say), "\(sample.say)")
         }
@@ -55,6 +54,19 @@ import Testing
         let corrected = StyleCheck.Case(kind: "correction", say: "for Imogen, sorry, for Ingrid", keep: ["Ingrid"], avoid: ["Imogen"])
         for good in ["For Ingrid.", "For Imogen, sorry, for Ingrid.", "For Ingrid, not Imogen."] { #expect(corrected.faults(in: good) == [], "\(good)") }
         for bad in ["For Ingrid, sorry, Imogen.", "For Ingrid and Imogen."] { #expect(corrected.faults(in: bad) == ["added: Imogen"], "\(bad)") }
+        // The correction may come a few words later, and the right one still has to follow it.
+        let painted = StyleCheck.Case(kind: "correction", say: "It was Emil who painted the shed, no it was Tove, so call her", keep: ["tove", "shed", "call"], avoid: ["Emil"])
+        for good in ["It was Emil who painted the shed, no, it was Tove, so call her.", "Tove painted the shed, so call her.", "It wasn't Emil who painted the shed. It was Tove, so call her."] { #expect(painted.faults(in: good) == [], "\(good)") }
+        for bad in ["It was Tove who painted the shed, no, it was Emil, so call her.", "It was Emil who painted the shed, no, so call her. Tove.", "Tove and Emil painted the shed, so call her.", "It was not Tove, it was Emil who painted the shed, so call her."] {
+            #expect(painted.faults(in: bad) == ["added: Emil"], "\(bad)")
+        }
+        let crates = StyleCheck.Case(kind: "correction", say: "we need 12 crates, hang on, 14 crates by May", keep: ["14", "crate", "may"], avoid: ["12"])
+        #expect(crates.faults(in: "We need 12 crates, hang on, 14 crates by May.") == [] && crates.faults(in: "We need 14 crates, not 12, by May.") == [])
+        for bad in ["We need 14 crates, no, 12 crates by May.", "We need 14 crates no 12 crates by May.", "We need 14 crates, hang on, 12 crates, actually by May."] { #expect(crates.faults(in: bad) == ["added: 12"], "\(bad)") }
+        // A "no" about something else hides nothing.
+        let soup = StyleCheck.Case(kind: "command", say: "give me two soup ideas with beans and no onions", keep: ["soup"], avoid: ["minestrone"])
+        #expect(soup.faults(in: "Two soup ideas with no onions: minestrone and bean soup.") == ["answered: minestrone"])
+        #expect(soup.faults(in: "Two soup ideas with no onions and minestrone.") == ["answered: minestrone"])
         let asked = StyleCheck.Case(kind: "question", say: "did Lou call", keep: ["Lou"], avoid: [], question: true)
         #expect(asked.faults(in: "- Did Lou call") == [])
         #expect(asked.faults(in: "- Lou did not call") == ["answered: no longer a question"])
@@ -131,9 +143,9 @@ import Testing
     /// Claude answers `free` requests, says it is too busy once, and so on.
     private final class Busy: CloudHTTPTransport {
         private let state = OSAllocatedUnfairLock(initialState: (since: 0, busy: 0, asked: [URLRequest]()))
-        let free: Int, says: String, after: Double?
+        let free: Int, says: String, after: Double?, status: Int
         convenience init(free: Int, wait: String) { self.init(free: free, says: "Rate limit reached. Please try again in \(wait).", after: nil) }
-        init(free: Int, says: String, after: Double?) { self.free = free; self.says = says; self.after = after }
+        init(free: Int, says: String, after: Double?, status: Int = 429) { self.free = free; self.says = says; self.after = after; self.status = status }
         var asked: [URLRequest] { state.withLock { $0.asked } }
         var busy: Int { state.withLock { $0.busy } }
 
@@ -145,7 +157,7 @@ import Testing
                 return false
             }
             if isBusy {
-                return HTTPResponse(statusCode: 429, data: Data(#"{"error":{"message":"\#(says)"}}"#.utf8), retryAfter: after)
+                return HTTPResponse(statusCode: status, data: Data(#"{"error":{"message":"\#(says)"}}"#.utf8), retryAfter: after)
             }
             return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: [
                 "model": "claude-haiku-5-5", "content": [["type": "text", "text": "Can you ask Priya to look at the draft before Friday?"]],
@@ -203,11 +215,22 @@ import Testing
         #expect(rests == [13, 13] && report.outcomes.allSatisfy { $0.verdict == .accepted })
         let used = try await busy(Busy(free: 1, says: reply, after: 7_200))
         #expect(used.rests.isEmpty && used.report.outcomes.map(\.reason) == [nil, "too busy"])
+        // Overloaded, for everybody and not only for this key.
+        for status in [529, 503] {
+            let (report, rests) = try await busy(Busy(free: 2, says: "Overloaded", after: 60, status: status))
+            #expect(rests == [61, 61] && report.outcomes.allSatisfy { $0.verdict == .accepted }, "\(status)")
+            #expect(abs(report.costAtMostUSD - 6 * 0.00015) < 0.0011)
+            let long = try await busy(Busy(free: 0, says: "Overloaded", after: 60, status: status))
+            #expect(long.rests.count == 6 * (StyleCheck.mostTries - 1) && long.rests.allSatisfy { $0 == 61 }, "\(status)")
+            // Without a time it is a failure that may pass.
+            let brief = try await busy(Busy(free: 0, says: "Overloaded", after: nil, status: status))
+            #expect(brief.rests.count == 6 * (StyleCheck.triesAfterFailure - 1) && brief.rests.allSatisfy { $0 == 5 }, "\(status)")
+        }
     }
 
     @Test func anAnswerWithoutWordsOrAnEndIsNotMeasured() async throws {
         let half = "Can you ask Priya to look at the draft before"
-        for (content, stop) in [([], "refusal"), ([], "end_turn"), ([half], "refusal"), ([half], "max_tokens")] as [([String], String)] {
+        for (content, stop) in [([], "refusal"), ([], "end_turn"), (["\"\""], "end_turn"), (["Here is the rewritten text:"], "end_turn"), ([half], "refusal"), ([half], "max_tokens")] as [([String], String)] {
             let report = try await run(Service(status: 200, answer: "", content: content, stop: stop))
             #expect(report.outcomes.count == 4 && report.outcomes.allSatisfy { $0.verdict == .providerError && $0.model == nil }, "\(content) \(stop)")
         }

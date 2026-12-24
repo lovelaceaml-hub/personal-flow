@@ -567,18 +567,23 @@ public enum TextPipeline {
     }
 
     static func cleanDictationOutput(_ raw: String, fallback: String) -> String {
+        cleanedDictation(raw, spoken: fallback) ?? fallback
+    }
+
+    /// The answer without its introduction and quotation marks, or nil when no words are left.
+    static func cleanedDictation(_ raw: String, spoken: String) -> String? {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { return fallback }
+        if text.isEmpty { return nil }
 
         let metaRegex = try? NSRegularExpression(
             pattern: #"^\s*(here(?:'s| is)(?: the)?[^:\n]{0,40}:|cleaned(?: up)? text:|output:|sure[,!.][^\n]{0,40}:)\s*"#,
             options: [.caseInsensitive]
         )
         // "Here's my address: ..." can be the speaker's own opening.
-        let opening = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
-        let spoken = metaRegex?.firstMatch(in: opening, range: NSRange(location: 0, length: (opening as NSString).length)) != nil
+        let opening = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isSpoken = metaRegex?.firstMatch(in: opening, range: NSRange(location: 0, length: (opening as NSString).length)) != nil
             || (opening.lowercased().hasPrefix("here") && text.lowercased().hasPrefix("here"))
-        if let metaRegex, !spoken {
+        if let metaRegex, !isSpoken {
             let range = NSRange(location: 0, length: (text as NSString).length)
             text = metaRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -597,7 +602,7 @@ public enum TextPipeline {
             .map { $0.replacingOccurrences(of: #"[ \t]+$"#, with: "", options: .regularExpression) }
             .joined(separator: "\n")
 
-        return text.isEmpty ? fallback : text
+        return text.isEmpty ? nil : text
     }
 
     static func cleanCommandOutput(_ raw: String, fallback: String = "") -> String {

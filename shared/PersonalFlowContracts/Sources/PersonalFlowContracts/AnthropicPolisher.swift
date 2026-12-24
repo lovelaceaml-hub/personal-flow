@@ -15,6 +15,9 @@ struct PolishOutput: Sendable, Equatable {
     var isFinishedByClaude: Bool {
         finishReason == "end_turn" || finishReason == "stop_sequence"
     }
+
+    /// The same for light cleanup in place of a rewrite, which another service may write.
+    var isFinished: Bool { isFinishedByClaude || finishReason == "stop" }
 }
 
 final class AnthropicPolisher: @unchecked Sendable {
@@ -63,6 +66,7 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it, and
     /// only Claude writes those: without its answer this throws, and the caller falls back to light cleanup.
+    /// `isInstead` says that this is that cleanup, which needs words of its own as a rewrite does.
     func polishDictation(
         text: String,
         tone: ToneProfile?,
@@ -70,7 +74,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         context: FieldContext?,
         structurePrompt: Bool = false,
         config: CloudConfig,
-        maxTokens: Int = 4096
+        maxTokens: Int = 4096,
+        isInstead: Bool = false
     ) async throws -> PolishOutput {
         let rewrites = tone?.rewrites ?? false
         var system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
@@ -103,11 +108,13 @@ final class AnthropicPolisher: @unchecked Sendable {
             openAIKey: config.openAIKey,
             openAIModel: config.openAIFallbackPolishModel
         )
-        // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite.
-        if rewrites, raw.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw CloudError(code: "no_text", message: "Claude sent an answer without text.", retryable: true)
+        // The spoken words stand in for an empty answer in light cleanup. A rewrite without words is no rewrite, also when
+        // only quotation marks or "Here is the text:" came back.
+        let written = TextPipeline.cleanedDictation(raw.text, spoken: text)
+        if rewrites || isInstead, written == nil {
+            throw CloudError(code: "no_text", message: "The service sent an answer without text.", retryable: true)
         }
-        let answer = TextPipeline.cleanDictationOutput(raw.text, fallback: text)
+        let answer = written ?? text
         let cleaned = tone?.alwaysBullets == true ? ToneProfile.bullets(answer) : answer
         return PolishOutput(
             text: cleaned,

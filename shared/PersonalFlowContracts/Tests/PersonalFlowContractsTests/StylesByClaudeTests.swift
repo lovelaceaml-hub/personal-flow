@@ -14,12 +14,12 @@ struct StylesByClaudeTests {
 
     /// Claude rewrites or fails. Every other service cleans up, unless it is down too.
     private func write(_ style: String, _ claude: Claude, config: CloudConfig = all, isOtherDown: Bool = false, again: Bool = false,
-                       words: String? = nil, app: String? = nil, times: Int = 1)
+                       words: String? = nil, app: String? = nil, times: Int = 1, cleanup: (text: String, finish: String?)? = nil, hearsCue: Bool = false)
         async throws -> (result: DictationPipelineResult, sent: ScriptedTransport, notice: String?) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let (said, rewritten, cleaned) = (words ?? said, rewritten, words.map { $0 + "." } ?? cleaned)
+        let (said, rewritten, cleaned) = (words ?? said, rewritten, cleanup?.text ?? words.map { $0 + "." } ?? cleaned), finish = cleanup == nil ? "stop" : cleanup?.finish
         let transport = ScriptedTransport { request in
             func json(_ body: [String: Any], _ status: Int = 200) throws -> HTTPResponse { HTTPResponse(statusCode: status, data: try JSONSerialization.data(withJSONObject: body)) }
             if request.url?.path.contains("transcriptions") == true { return try json(["text": said]) }
@@ -38,9 +38,12 @@ struct StylesByClaudeTests {
             }
             if request.url?.host()?.contains("deepgram") == true { return try json(["results": ["channels": [["alternatives": [["transcript": said]]]]]]) }
             if isOtherDown { return try json(["error": ["message": "down"]], 500) }
-            return try json(["choices": [["message": ["content": cleaned], "finish_reason": "stop"]]])
+            var choice: [String: Any] = ["message": ["content": cleaned]]
+            choice["finish_reason"] = finish
+            return try json(["choices": [choice]])
         }
         let database = try FlowDatabase(rootDirectory: root)
+        if hearsCue { try database.setHearsStructurePrompt(true) }
         let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: config), transport: transport, polishLimit: { _ in 2 })
         if again {
             let item = HistoryItem(source: .macDictation, state: .delivered, rawText: said, deliveredText: said)
@@ -106,6 +109,65 @@ struct StylesByClaudeTests {
         #expect(try await write("work", .says(rewritten, stop: "stop_sequence")).result.text == rewritten)
     }
 
+    @Test("An answer that is empty once it is cleaned is no rewrite", arguments: ["\"\"", "“ ”", "Here is the rewritten text:", "Sure, here you go:\n\n"])
+    func needsWordsAfterCleaning(_ answer: String) async throws {
+        let (result, sent, notice) = try await write("work", .says(answer, stop: "end_turn"))
+        #expect(result.text == cleaned && !result.polished && notice == "Kept your words. Professional was not available.")
+        #expect(writers(sent) == ["api.anthropic.com", "api.groq.com"])
+        // The style check asks this way, so it counts as a failure of the service.
+        let again = try await write("work", .says(answer, stop: "end_turn"), again: true).result
+        #expect(again.refusal == .unavailable && again.item.polishSkippedReason == "polish_no_text")
+    }
+
+    @Test("Light cleanup in place of a style is used only when it is finished and has words")
+    func needsAFinishedCleanup() async throws {
+        let said = "um the gate is stuck again and we should call the fitter today because the hinge looks bent and please do not open it before he comes"
+        let half = "The gate is stuck again and we should call the fitter today because the hinge looks bent, and please do not open it"
+        var alone = Self.all
+        (alone.groqKey, alone.openAIKey, alone.deepgramKey) = ("", "", "d")
+        // Claude stops partway twice.
+        for stop in ["refusal", "model_context_window_exceeded", nil] {
+            let (result, sent, notice) = try await write("work", .says(half, stop: stop), config: alone, words: said)
+            #expect(result.text.contains("before he comes") && !result.polished && notice == "Kept your words. Professional stopped partway.", "\(stop ?? "none")")
+            #expect(writers(sent) == ["api.anthropic.com", "api.anthropic.com"] && (result.item.polishModel ?? "") == "")
+        }
+        // Claude fails, and the other service stops partway or says nothing.
+        for (text, finish) in [(half, "content_filter"), (half, nil), (half, "length"), ("", "stop"), ("\"\"", "stop")] as [(String, String?)] {
+            let (result, _, notice) = try await write("work", .fails(500), words: said, cleanup: (text, finish))
+            #expect(result.text.contains("before he comes") && notice == "Kept your words. Professional was not available.", "\(finish ?? "none")")
+            #expect((result.item.polishModel ?? "") == "", "\(finish ?? "none")")
+        }
+        // Automatic itself is as it was.
+        #expect(try await write("auto", .answers, words: said, cleanup: (half, "content_filter")).result.text == half)
+    }
+
+    @Test("After an answer without words, or one that was stopped, another service that has a key cleans up")
+    func asksAnotherServiceAfterNothing() async throws {
+        var config = Self.all
+        config.groqKey = ""
+        for claude in [Claude.says(nil, stop: "refusal"), .says("\"\"", stop: "end_turn"), .says("Please tell", stop: "refusal")] {
+            let (result, sent, _) = try await write("work", claude, config: config)
+            #expect(result.text == cleaned && writers(sent) == ["api.anthropic.com", "api.openai.com"], "\(claude)")
+        }
+    }
+
+    @Test("“Structure prompt:” in a style that rewrites falls back too while AI prompt is not released")
+    func structurePromptFallsBack() async throws {
+        try await ToneProfile.$released.withValue(["work"]) {
+            let said = "structure prompt: um look at my budget sheet and and tell me where I'm overspending"
+            let light = "Structure prompt: look at my budget sheet and tell me where I'm overspending."
+            let (result, sent, notice) = try await write("work", .fails(500), words: said, times: 2, cleanup: (light, "stop"), hearsCue: true)
+            #expect(result.text == light && notice == "Kept your words. Professional was not available.")
+            // The second one does not wait for Claude.
+            #expect(writers(sent) == ["api.anthropic.com", "api.groq.com", "api.groq.com"])
+            // It keeps the words, so it is not asked to arrange them.
+            let system = try #require((sent.bodies(host: "api.groq.com").first?["messages"] as? [[String: Any]])?.first?["content"] as? String)
+            #expect(system.hasPrefix(TextPipeline.dictationSystemPrompt) && !system.contains("structured AI prompt"))
+            let asked = try #require(sent.bodies(host: "api.anthropic.com").first?["system"] as? String)
+            #expect(asked.contains("structured AI prompt"))
+        }
+    }
+
     @Test("While Claude does not answer, light cleanup asks another service that has a key")
     func cleansUpWithoutClaude() async throws {
         var config = Self.all
@@ -133,9 +195,19 @@ struct StylesByClaudeTests {
 
     @Test("The light cleanup in place of a style is the one Automatic gives in that app", arguments: ["com.apple.Terminal", "com.apple.mail", "com.apple.MobileSMS", "com.example.notes"])
     func keepsTheAppsCleanup(_ app: String) async throws {
-        let instead = try await write("work", .fails(500), app: app).sent.bodies(host: "api.groq.com").first
-        let usual = try await write("auto", .answers, app: app).sent.bodies(host: "api.groq.com").first
-        #expect(try #require(instead) as NSDictionary == #require(usual) as NSDictionary)
+        // A sign-off is laid out in a mail, and only there.
+        let mail = "hi Dana, um thanks for the draft. I read it last night and I don't have any changes. best regards, Sam"
+        for words in [nil, mail] {
+            let usual = try await write("auto", .answers, words: words, app: app)
+            for style in ["work", "email"] {
+                let instead = try await write(style, .fails(500), words: words, app: app)
+                #expect(try #require(instead.sent.bodies(host: "api.groq.com").first) as NSDictionary == #require(usual.sent.bodies(host: "api.groq.com").first) as NSDictionary, "\(style)")
+                #expect(instead.result.text == usual.result.text, "\(style)")
+                // Also when nobody cleans up.
+                let (bare, plain) = try await (write(style, .fails(500), isOtherDown: true, words: words, app: app), write("auto", .fails(500), isOtherDown: true, words: words, app: app))
+                #expect(bare.result.text == plain.result.text, "\(style)")
+            }
+        }
     }
 
     @Test("Without a key for Claude nothing else writes the style either")

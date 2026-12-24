@@ -39,6 +39,25 @@ struct StyleCheck: Decodable {
         /// Things that belong together, such as a name and its amount. Neither may change partner.
         var pairs: [[String]]?
 
+        /// What follows a correcting phrase in the same sentence. The phrase may also begin the next one.
+        private static func corrected(_ text: Substring) -> Substring? {
+            guard let phrase = text.firstMatch(of: /^(?:[\s,;.–—-]*|[^.!?\n]*?[\s,;–—-])(?:no|sorry|i mean|i meant|actually|or rather|make that|scratch that|wait|hang on|hold on)\b/.ignoresCase()) else { return nil }
+            return text[phrase.range.upperBound...].prefix { !".!?\n".contains($0) }
+        }
+
+        /// The wordings of what took the place of something the speaker took back, or nil when nothing was.
+        private var correction: [String]? {
+            for word in avoid {
+                guard let first = say.range(of: word, options: .caseInsensitive), let rest = Self.corrected(say[first.upperBound...]) else { continue }
+                let before = say[..<rest.startIndex]
+                let found = keep.map { $0.split(separator: "|").map(String.init) }
+                    .filter { !$0.contains { before.range(of: $0, options: .caseInsensitive) != nil } }
+                    .compactMap { words in words.compactMap { rest.range(of: $0, options: .caseInsensitive)?.lowerBound }.min().map { (words, $0) } }
+                if let next = found.min(by: { $0.1 < $1.1 }) { return next.0 }
+            }
+            return nil
+        }
+
         /// What is wrong with a result, or nothing. This does not use the guard, so it can catch the guard's mistakes.
         func faults(in text: String) -> [String] {
             let text = text.replacingOccurrences(of: "’", with: "'")
@@ -49,13 +68,17 @@ struct StyleCheck: Decodable {
             }
             func place(_ word: String) -> String.Index? { text.range(of: word, options: .caseInsensitive)?.lowerBound }
             func has(_ word: String) -> Bool { place(word) != nil }
-            /// "I never said the paint was wrong" does not say that it was. A first try next to its correction was not added either.
+            let corrected = correction
+            /// "I never said the paint was wrong" does not say that it was. A first try that is still corrected was not added either.
             func claims(_ word: String) -> Bool {
                 var from = text.startIndex
                 while let found = text.range(of: word, options: .caseInsensitive, range: from..<text.endIndex) {
                     let sentence = text[..<found.lowerBound].split(omittingEmptySubsequences: false) { ".!?\n".contains($0) }.last ?? ""
-                    let isDenied = sentence.contains(/(?:\b(?:not|never|nobody|no|without|cannot)\b|n't\b)/.ignoresCase()) && !word.contains(/(?:\b(?:not|never|no)\b|n't\b)/.ignoresCase())
-                    let isCorrected = text[found.upperBound...].contains(/^[\s,;.–—-]*(?:no|sorry|i mean|i meant|actually|or rather|make that|scratch that|wait)\b/.ignoresCase())
+                    // Only a denial of this very thing counts: "no dairy: curry" offers curry. A "no" may also correct.
+                    let denial = corrected == nil ? /(?:\b(?:not|never|nobody|no|without|cannot)\b|n't\b)([^,;:–—(]*)$/.ignoresCase() : /(?:\b(?:not|never|nobody|without|cannot)\b|n't\b)([^,;:–—(]*)$/.ignoresCase()
+                    let isDenied = String(sentence).firstMatch(of: denial).map { !$0.1.contains(/\b(?:and|but|so|because)\b/.ignoresCase()) } ?? false
+                        && !word.contains(/(?:\b(?:not|never|no)\b|n't\b)/.ignoresCase())
+                    let isCorrected = corrected.map { right in Self.corrected(text[found.upperBound...]).map { rest in right.contains { rest.range(of: $0, options: .caseInsensitive) != nil } } ?? false } ?? false
                     if !isDenied, !isCorrected { return true }
                     from = found.upperBound
                 }
@@ -127,7 +150,7 @@ struct StyleCheck: Decodable {
         private let requests: Int
         private let cost: Double
         private let inner: any CloudHTTPTransport
-        private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: 0.0))
+        private let state = OSAllocatedUnfairLock(initialState: (sent: 0, cost: 0.0, isSpent: false, pause: Double?.none))
 
         init(requests: Int = 1_500, cost: Double = 0.40, inner: any CloudHTTPTransport = URLSessionCloudTransport()) {
             self.requests = requests
@@ -139,7 +162,7 @@ struct StyleCheck: Decodable {
         var spent: Double { state.withLock { $0.cost } }
         var isSpent: Bool { state.withLock { $0.isSpent } }
         /// How many seconds a service that was too busy asked to be left alone, once.
-        func takePause() -> Double { state.withLock { state in defer { state.pause = 0 }; return state.pause } }
+        func takePause() -> Double? { state.withLock { state in defer { state.pause = nil }; return state.pause } }
 
         func send(_ request: URLRequest) async throws -> HTTPResponse {
             guard request.url?.host() == Self.host else { throw CloudError(code: "bad_request", message: "The check only asks Claude.", retryable: false) }
@@ -157,8 +180,8 @@ struct StyleCheck: Decodable {
             }
             guard mayGo else { throw CloudError(code: "limit", message: "The check reached its limit.", retryable: false) }
             let response = try await inner.send(request)
-            // Being turned away costs nothing. Claude says in a header how long to wait.
-            if response.statusCode == 429 {
+            // Being turned away costs nothing. Claude says in a header how long to wait, also when it is overloaded for everybody.
+            if response.statusCode == 429 || [503, 529].contains(response.statusCode) && response.retryAfter != nil {
                 let pause = response.retryAfter ?? Self.pause(in: response.data)
                 state.withLock { $0.cost -= price; $0.pause = pause }
                 return response
@@ -311,8 +334,7 @@ struct StyleCheck: Decodable {
             let wait = Self.milliseconds(since: start)
             if limit.isSpent { return nil }
             // Too busy: wait as long as it asks and try the same one again.
-            if result.item.polishSkippedReason == "polish_rate_limited" {
-                let pause = limit.takePause()
+            if let pause = limit.takePause() {
                 if pause > Self.longestPause { isClosed = true }
                 guard pause <= Self.longestPause, attempt < Self.mostTries else { return failed("too busy", start) }
                 try await rest(pause + 1)
