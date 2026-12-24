@@ -9,7 +9,10 @@ public enum LocalCleanup {
     public typealias Speller = (_ word: String, _ before: String, _ after: String) -> String?
 
     public static func clean(_ input: String, spell: Speller = { _, _, _ in nil }) -> String {
-        keepingLiterals(in: input) { tidy($0, spell: spell) }
+        let guess = language(of: input)
+        return keepingLiterals(in: input) {
+            tidy($0, isEnglish: guess?.language == .english, isForeign: isForeign(guess), spell: spell)
+        }
     }
 
     /// What a style starts from: the person's own words with only spacing and punctuation tidied. "Friday.please" would
@@ -17,11 +20,17 @@ public enum LocalCleanup {
     public static func forRewriting(_ text: String) -> String { clean(text) }
 
     /// The corrections of both apps know English only. In text that is surely in another language they would put wrong words.
-    public static func isInAnotherLanguage(_ text: String) -> Bool {
+    public static func isInAnotherLanguage(_ text: String) -> Bool { isForeign(language(of: text)) }
+
+    private static func language(of text: String) -> (language: NLLanguage, certainty: Double)? {
         let guess = NLLanguageRecognizer()
         guess.processString(text)
-        guard let (language, certainty) = guess.languageHypotheses(withMaximum: 1).first else { return false }
-        return language != .english && certainty > 0.8
+        return guess.languageHypotheses(withMaximum: 1).first.map { ($0.key, $0.value) }
+    }
+
+    private static func isForeign(_ guess: (language: NLLanguage, certainty: Double)?) -> Bool {
+        guard let guess else { return false }
+        return guess.language != .english && guess.certainty > 0.8
     }
 
     /// Keeps links, quotes, code and identifiers byte for byte, while the text around them may change.
@@ -47,21 +56,24 @@ public enum LocalCleanup {
     }
 
     private static let literal = try! NSRegularExpression(
-        pattern: #"(?i:https?://|www\.)\S+|\b[^\s@]+@[^\s@]+|\x60[^\x60]*\x60|“[^”]*”|"[^"\n]*"|\b\w+_\w+|\b\p{L}+[a-z][A-Z][a-zA-Z]*\b|\b(?:Dr|Mrs|Ms|Mr|Jr|Sr|Prof|e\.g|i\.e)\.(?=\s)|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.(?:com|org|net|dev|io|swift|js|py|html|json|pdf|txt)\b(?:[/?#:][^\s]*)?"#)
+        pattern: #"(?i:https?://|www\.)\S+|\b[^\s@]+@[^\s@]+|\x60[^\x60]*\x60|“[^”]*”|"[^"\n]*"|\b\w+_\w+|\b\p{L}*[a-z][A-Z][a-zA-Z]*\b|\b(?i:Dr|Mrs|Ms|Mr|Jr|Sr|Prof|etc|vs|approx|Inc|Ltd|Corp|Ph\.D|e\.g|i\.e)\.(?=[\s,:;)])|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.\p{L}{2,}[/?]\S+|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.(?:com|org|net|dev|io|swift|js|py|html|json|pdf|txt)\b(?:[/?#:][^\s]*)?"#)
     private static let words = try! NSRegularExpression(pattern: #"\b[A-Za-z]+(?:['’][A-Za-z]+)?\b"#)
 
     private static func replace(_ text: String, _ pattern: String, _ replacement: String) -> String {
         text.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
     }
 
-    private static func tidy(_ input: String, spell: Speller) -> String {
+    private static func tidy(_ input: String, isEnglish: Bool, isForeign: Bool, spell: Speller) -> String {
         var text = replace(input, #"(?<=\S)[ \t]{2,}(?=\S)"#, " ")
-        text = replace(text, #"(?<=\p{L})[ \t]+(?=[,!?;])"#, "")
+        // French puts a space before ! ? and ;.
+        text = replace(text, isForeign ? #"(?<=\p{L})[ \t]+(?=,)"# : #"(?<=\p{L})[ \t]+(?=[,!?;])"#, "")
         text = replace(text, #"([,!?;])(?=\p{L})"#, "$1 ")
         // Avoid decimal points, domains and abbreviations. "it" and "i" are left out: they end addresses and initials.
         text = replace(text, #"(?i)(?<=\p{L})\.(?=(?:please|the|we|you|this|that|thank|let|can|what)\b)"#, ". ")
-        text = replace(text, #"(?i)\b(the|a|an|to|and|of|for|is|in|on|we|it|you|i)(?:[ \t]+\1\b)+"#, "$1")
-        text = replace(text, #"\bi(?=\b|['’])"#, "I")
+        // "is", "in" and "on" are left out: "what it is is" and "log in in time" are right. So is "with it it's".
+        if !isForeign { text = replace(text, #"(?i)\b(the|a|an|to|and|of|for|we|it|you|i)(?:[ \t]+\1\b(?!['’-]))+"#, "$1") }
+        // "i" is a word of its own in other languages, and part of names, numbering and "i.e."
+        if isEnglish { text = replace(text, #"(?<![\w.'’/-])i(?![\w/)-]|\.\w)"#, "I") }
         let ns = text as NSString
         let hits = words.matches(in: text, range: NSRange(location: 0, length: ns.length))
         let mutable = NSMutableString(string: text)
@@ -83,8 +95,21 @@ public enum LocalCleanup {
         let result = NSMutableString(string: text)
         for hit in capitals.matches(in: text, range: NSRange(location: 0, length: original.length)).reversed() {
             let letter = hit.range(at: 2)
+            if goesOn(original, at: hit.range.location, isForeign: isForeign) { continue }
             result.replaceCharacters(in: letter, with: original.substring(with: letter).uppercased())
         }
         return result as String
+    }
+
+    /// Whether the text before a possible sentence start is not finished: a long line that was only wrapped,
+    /// or a day like "3." in a language that writes it so.
+    private static func goesOn(_ text: NSString, at start: Int, isForeign: Bool) -> Bool {
+        guard start > 0 else { return false }
+        func character(_ index: Int) -> Character? { UnicodeScalar(text.character(at: index)).map(Character.init) }
+        guard character(start - 1) == "\n" else {
+            return isForeign && character(start) == "." && character(start - 1)?.isNumber == true
+        }
+        let line = text.substring(with: text.lineRange(for: NSRange(location: start - 1, length: 0))).trimmingCharacters(in: .whitespacesAndNewlines)
+        return line.count > 40 && line.last?.isLetter == true && character(start)?.isLowercase == true
     }
 }

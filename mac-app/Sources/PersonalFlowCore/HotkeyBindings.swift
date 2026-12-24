@@ -29,6 +29,14 @@ public enum TriggerBinding: Codable, Sendable, Equatable, Hashable {
         }
     }
 
+    /// Whether one tap of it alone can be told apart from its other uses.
+    public var canBeTapped: Bool {
+        switch self {
+        case .fnGlobe, .mouseButton: false
+        case .rightCommand, .rightOption, .rightControl, .rightShift: true
+        }
+    }
+
     public func matchesKeyCode(_ code: UInt16) -> Bool {
         switch self {
         case .fnGlobe: return code == KeyCodes.fnGlobe || code == KeyCodes.fnGlobeAppleSilicon

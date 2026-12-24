@@ -46,8 +46,6 @@ public enum KeyboardLayoutPreview {
             open("split-numbers", split: true, text: draft, actions: [.numbers]),
             open("split-symbols-globe", split: true, actions: [.symbols], globe: true),
             open("full-numbers", split: false, actions: [.numbers]),
-            open("split-more", split: true, text: draft, actions: [.openMore]),
-            open("full-more-dark", split: false, text: draft, actions: [.openMore], dark: true),
             open("split-recording", split: true, phase: .recording),
             open("split-review", split: true, phase: review),
             open("split-failed", split: true, text: draft, phase: .failed(DictationFailure(.service, "Could not reach the speech service"))),
@@ -55,7 +53,7 @@ public enum KeyboardLayoutPreview {
             open("split-emoji-search", split: true, actions: [.openEmoji, .searchEmoji]),
             open("split-settings", split: true, actions: [.showSettings]),
             open("split-settings-dark", split: true, actions: [.showSettings, .showPrivacy], dark: true),
-            open("split-format", split: true, text: "Bring water. Pack lunch. Call Sam.", actions: [.openFormat]),
+            open("full-settings", split: false, text: "Bring water. Pack lunch. Call Sam.", actions: [.showSettings]),
             open("split-edit", split: true, text: String(repeating: "Bring the blue notebook. ", count: 8) + "Meet  outside.",
                  actions: [.quickClean]),
             Shot(name: "upright-light", width: 669, split: true, text: draft),
@@ -101,32 +99,34 @@ public enum KeyboardLayoutPreview {
             result.append(Shot(name: "split-style-\(dark ? "dark" : "light")", width: 800, split: true, opensSideways: true,
                                phase: .recording, dark: dark, caption: spoken(60), style: "work"))
         }
-        // The wand: styles after Clean up, on text that was clean, all of them, while one is written, and its result.
+        // The bar at rest, the panel behind the three lines, listening, and Clean up and a style from the wand.
         let messy = "hello  team,the hall opens at 9 on Friday.please bring the blue notebook"
         for width in [320, 390, 466] as [CGFloat] {
             for dark in [false, true] {
                 let look = "\(Int(width))-\(dark ? "dark" : "light")"
                 result += [
-                    Shot(name: "wand-\(look)-styles", width: width, text: messy, actions: [.quickClean], dark: dark),
-                    Shot(name: "wand-\(look)-all", width: width, text: messy, actions: [.quickClean, .showStyles], dark: dark),
-                    Shot(name: "wand-\(look)-result", width: width, text: messy, actions: [.quickClean, .chooseStyle("work")], dark: dark)
+                    Shot(name: "bar-\(look)-empty", width: width, dark: dark),
+                    Shot(name: "bar-\(look)-words", width: width, text: draft, dark: dark),
+                    Shot(name: "bar-\(look)-panel", width: width, text: messy, actions: [.showSettings], dark: dark),
+                    Shot(name: "bar-\(look)-listening", width: width, phase: .recording, dark: dark, caption: ""),
+                    Shot(name: "wand-\(look)-clean", width: width, text: messy, actions: [.quickClean], dark: dark),
+                    Shot(name: "wand-\(look)-result", width: width, text: messy, actions: [.chooseStyle("work")], dark: dark)
                 ]
             }
         }
         result += [
-            Shot(name: "wand-390-clean", width: 390, text: "The hall opens at 9 on Friday.", actions: [.quickClean]),
-            Shot(name: "wand-390-writing", width: 390, text: "please  wait  for me at the hall", actions: [.quickClean, .chooseStyle("work")]),
-            Shot(name: "wand-390-large-styles", width: 390, text: messy, actions: [.quickClean], textSize: .accessibilityExtraExtraExtraLarge),
-            Shot(name: "wand-390-large-result", width: 390, text: messy, actions: [.quickClean, .chooseStyle("work")],
+            Shot(name: "wand-390-writing", width: 390, text: "please  wait  for me at the hall", actions: [.chooseStyle("work")]),
+            Shot(name: "wand-390-large-result", width: 390, text: messy, actions: [.chooseStyle("work")],
                  textSize: .accessibilityExtraExtraExtraLarge),
-            Shot(name: "wand-upright-styles", width: 669, split: true, text: messy, actions: [.quickClean])
+            Shot(name: "bar-390-large-panel", width: 390, text: messy, actions: [.showSettings], textSize: .accessibilityExtraExtraExtraLarge),
+            Shot(name: "bar-upright-words", width: 669, split: true, text: draft)
         ]
         for split in [true, false] {
-            let name = "wand-open-\(split ? "split" : "full")"
+            let name = split ? "split" : "full"
             result += [
-                open(name + "-styles", split: split, text: messy, actions: [.quickClean]),
-                open(name + "-all", split: split, text: messy, actions: [.quickClean, .showStyles], dark: !split),
-                open(name + "-result", split: split, text: messy, actions: [.quickClean, .chooseStyle("work")], dark: !split)
+                open("bar-open-\(name)-words", split: split, text: draft),
+                open("bar-open-\(name)-listening", split: split, phase: .recording),
+                open("wand-open-\(name)-result", split: split, text: messy, actions: [.chooseStyle("work")], dark: !split)
             ]
         }
         return result

@@ -227,15 +227,16 @@ final class TransformReviewPanel: NSObject, NSWindowDelegate {
     }
 
     /// Says why nothing changed, with the choices still there.
-    func say(_ note: String) {
+    func say(_ note: String, takesKeys: Bool = true) {
         model.note = note
-        show(.choices, takesKeys: true)
+        show(.choices, takesKeys: takesKeys)
     }
 
     /// Gives the keys back to the other app at once, so its selection can be checked again.
     func wait(for name: String) { show(.writing(name), takesKeys: false) }
 
-    func review(original: String, result: String, note: String, canReplace: Bool, takesKeys: Bool = true) {
+    func review(original: String, result: String, note: String, canReplace: Bool, takesKeys: Bool = true, offersOthers: Bool = true) {
+        if !offersOthers { model.styles = [] }
         show(.result(original: original, text: result, note: note, canReplace: canReplace), takesKeys: takesKeys)
     }
 

@@ -99,11 +99,13 @@ The result counts the expected words that matched and the extra words. The time 
 
 ### Edit a message before sending
 
-Select the message, then tap the wand, **Clean up**, above the keys. It fixes spacing, punctuation, repeated words and obvious typos on the phone. The wand at the end of a draft, or just after dictating, does the same. Short edits apply at once, longer ones show a preview.
+Select the message and tap the wand beside the waveform. A menu opens. **Clean up**, its first line, fixes spacing, punctuation, repeated words and obvious typos on the phone. It works at the end of a draft and just after dictating too. Short edits apply at once, longer ones show a preview. Double-tap the wand to clean up straight away.
 
-**To rewrite,** tap a style in the row that appears after the wand. The style you used last comes first, and **All** shows the whole list. The row goes when you type, dictate or change the field, or with its **X**. **Undo** stays after the **X**, and the wand brings the row back. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Tapping a style sends the text to your writing service. The wand alone sends nothing.
+**To rewrite,** tap the wand and a style under **By your writing service**. The others are under **More styles**. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Select a message longer than 160 characters first. Tapping a style sends the text to your writing service. Opening the menu sends nothing.
 
-The list icon, **Format**, makes paragraphs, bullets, numbers and checklists on the phone.
+**The style of your dictations** is in the same menu, with a check mark beside it. The check mark is the difference: a line that can have one is a setting, any other line changes the text now. With text in the field it is under **Dictation style**, otherwise the list opens at once. A choice made there stays. One made while you record is for that dictation, and **Always use** keeps it.
+
+**Paragraphs**, **Bullets**, **Numbered** and **Checklist** are behind the three lines at the upper left. They work on the phone.
 
 For a long message, select all of it first, because some apps show the keyboard only a part. To undo a long change, select the changed text and tap **Undo**. Changing the field or the selection cancels a waiting edit. The keyboard never presses Send for you.
 
@@ -119,9 +121,9 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 **Full Access** (iPhone Settings → Personal Flow) is needed for dictation, rewriting in a style, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
 
-**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Format message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
+**Find your way around.** The three lines at the upper left open **Format and settings**: the four ways to format your text, then four groups of settings: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
 
-**iPhone Duo, open on its side:** tap **•••** at the upper left for **Full**, **Split** or **Keyboard settings**. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return. Where this page says gear, use **••• → Keyboard settings** in that position.
+**iPhone Duo, open on its side:** choose **Full** or **Split** behind the three lines. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return.
 
 #### Swipe
 
@@ -156,7 +158,7 @@ All of this is under **Gear → Privacy**, stays on the phone and can be cleared
 
 | Switch | What it does |
 | --- | --- |
-| **Private typing** | Pauses learning, saved words, snippets, rewriting in a style and recent emoji. A shield replaces the gear, or stands beside **•••** on the open Duo. Dictation still uses your provider, and some of the text around the cursor still goes with it |
+| **Private typing** | Pauses learning, saved words, snippets, rewriting in a style and recent emoji. A small shield stands on the three lines. Dictation still uses your provider, and some of the text around the cursor still goes with it |
 | **Learn frequent words and phrases** | Starts off. Suggests words and short phrases you typed at least three times. **Review learned words** forgets one or all |
 | **Personalize taps** | Moves the edges of the letter keys to suit your taps. The keys stay where they are |
 | **Learn from Undo** | After you undo the same correction twice, it stops for good. Choosing the suggestion brings it back |

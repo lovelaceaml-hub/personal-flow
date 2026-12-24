@@ -4,8 +4,6 @@ import SwiftUI
 /// Shared defaults for the live keyboard and its settings, with stable migration keys.
 struct KeyboardPreferences: DynamicProperty {
     @AppStorage("learnFromUndo") var learnFromUndo = true
-    /// The style whose result was put in last. It comes first in the row after Clean up.
-    @AppStorage("lastRewriteStyle") var lastRewriteStyle = ""
     @AppStorage("personalizeTaps") var personalizeTaps = true
     @AppStorage("sentenceCorrections") var sentenceCorrections = true
     @AppStorage("suggestEmoji") var suggestEmoji = true

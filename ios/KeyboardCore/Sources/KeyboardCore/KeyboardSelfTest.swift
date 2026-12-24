@@ -142,23 +142,16 @@ public enum KeyboardSelfTest {
             hostChanged()
             try? await Task.sleep(for: .milliseconds(150))
         }
-        /// Clean up at once, then a style from the words before it, then one Undo.
+        /// Every line of the wand's menu: Clean up at once, a style shown first, one Undo, and the dictation style.
         func checkWand() async {
             let words = "hello  team,teh hall opens at 7:30 PM", clean = "Hello team, the hall opens at 7:30 PM"
             let written = "Good morning team. The hall opens at 7:30 PM."
-            let settled = Duration.milliseconds(Int(StyleRow.settling * 1000) + 100)
-            let lastStyle = defaults.string(forKey: "lastRewriteStyle")
-            defer { defaults.set(lastStyle, forKey: "lastRewriteStyle") }
             offline.rewrite = written
             await selectMessage(words)
             input.testAction = .quickClean
             _ = await waitFor { target.field.text == clean }
             hostChanged()
-            // The second tap of a double tap lands on a style, because the row is where the wand was.
-            input.testAction = .chooseStyle("work")
-            try? await Task.sleep(for: settled)
-            checks["styleDoubleTapSafe"] = offline.sent.isEmpty && target.field.text == clean
-            input.testAction = nil
+            try? await Task.sleep(for: .milliseconds(200))
             preview("wand")
             let sentNothing = offline.sent.isEmpty
             input.testAction = .chooseStyle("work")
@@ -170,42 +163,42 @@ public enum KeyboardSelfTest {
             checks["styleFromOwnWords"] = offline.sent.last?.contains("Hello team, teh hall") == true
             input.testAction = .applyPreview
             checks["styleReplaces"] = await waitFor { target.field.text == written }
-            checks["styleRemembered"] = defaults.string(forKey: "lastRewriteStyle") == "work"
             input.testAction = .undoMessage
             checks["styleUndo"] = await waitFor { target.field.text == words }
 
+            // Without Clean up first, on text that was clean already.
             offline.sent = []
-            await selectMessage("The hall opens at noon.")
-            input.testAction = .quickClean
-            try? await Task.sleep(for: .milliseconds(400))
-            preview("wand-clean")
-            try? await Task.sleep(for: .milliseconds(400))
-            // The text changed under the row of styles: nothing is sent and nothing is replaced.
-            await selectMessage("Another text.")
-            input.testAction = .chooseStyle("work")
-            try? await Task.sleep(for: .milliseconds(300))
-            let stale = offline.sent.isEmpty && target.field.text == "Another text."
-            input.testAction = .closeEditor
-            try? await Task.sleep(for: .milliseconds(100))
             offline.rewrite = "The hall will open at noon."
             await selectMessage("The hall opens at noon.")
             input.testAction = .quickClean
-            try? await Task.sleep(for: .milliseconds(900))
+            try? await Task.sleep(for: .milliseconds(400))
             input.testAction = .chooseStyle("work")
             let offered = await waitFor { offline.sent.count == 1 }
             try? await Task.sleep(for: .milliseconds(300))
             checks["styleOnCleanText"] = offered && target.field.text == "The hall opens at noon."
-            checks["styleChangeSafe"] = stale
+            // The text changed under the preview, so it no longer replaces anything.
+            await selectMessage("Another text.")
+            input.testAction = .applyPreview
+            try? await Task.sleep(for: .milliseconds(300))
+            checks["styleChangeSafe"] = target.field.text == "Another text."
             input.testAction = .closeEditor
             try? await Task.sleep(for: .milliseconds(100))
 
+            // The dictation style is a setting. It leaves the text alone and sends nothing.
             offline.sent = []
+            await selectMessage(words)
+            let style = input.defaultStyleID
+            input.testAction = .pickStyle("email")
+            let picked = await waitFor { input.defaultStyleID == "email" && db.defaultStyleID(for: .keyboard) == "email" }
+            checks["wandDictationStyle"] = picked && offline.sent.isEmpty && target.field.text == words
+            input.testAction = .pickStyle(style)
+            _ = await waitFor { input.defaultStyleID == style }
+
             defaults.set(true, forKey: "privateTyping")
             try? await Task.sleep(for: .milliseconds(150))
             await selectMessage(words)
             input.testAction = .quickClean
             let cleaned = await waitFor { target.field.text == clean }
-            try? await Task.sleep(for: settled)
             input.testAction = .chooseStyle("work")
             try? await Task.sleep(for: .milliseconds(300))
             checks["stylePrivateBlocked"] = cleaned && offline.sent.isEmpty && target.field.text == clean
@@ -221,7 +214,7 @@ public enum KeyboardSelfTest {
         input.testAction = .undoMessage
         checks["undoMessage"] = await waitFor { target.field.text == draft }
         await selectMessage("Call Sam; Buy milk; Pack bags")
-        input.testAction = .openFormat
+        input.testAction = .showSettings
         try? await Task.sleep(for: .milliseconds(200))
         preview("format")
         input.testAction = .chooseFormat(.numbered)
@@ -240,11 +233,11 @@ public enum KeyboardSelfTest {
         checks["longEditPreview"] = heldLong && replacedLong
         input.testAction = .clearTest
         try? await Task.sleep(for: .milliseconds(100))
-        await selectMessage("Apples, pears, oranges")
-        input.testAction = .openFormat
-        try? await Task.sleep(for: .milliseconds(140))
+        await selectMessage(lengthy)
+        input.testAction = .quickClean
+        try? await Task.sleep(for: .milliseconds(450))
         await selectMessage("New selection")
-        input.testAction = .chooseFormat(.bullets)
+        input.testAction = .applyPreview
         try? await Task.sleep(for: .milliseconds(160))
         checks["editChangeSafe"] = target.field.text == "New selection"
         input.testAction = .closeEditor

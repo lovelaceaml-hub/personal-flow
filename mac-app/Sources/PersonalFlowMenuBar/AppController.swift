@@ -145,6 +145,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pill.onWand = { [weak self] in
             guard let self, case .recording = self.commandMachine.state else { return }
             // The choice is made by hand now, so what was being said is dropped. The text it was about is not.
+            // Where the wand cannot open, the recording goes on.
+            guard !IsSecureEventInputEnabled(), !AXContextReader.isPrivate(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+            else { return NSSound.beep() }
             let captured = self.capturedCommandSelection
             self.sendCommand(.escPressed(at: self.now()))
             self.beginTransform(captured: captured)
@@ -1060,6 +1063,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let cleaned = MacCleanup.clean(original, protected: Set(database.listVocabulary().map { $0.correct.lowercased() }))
         guard cleaned != original, !cleaned.isEmpty else { return transformPanel.say("Already clean.") }
         transformResult = cleaned
+        transformStyle = nil
         if transformCanReplace, max(original.utf16.count, cleaned.utf16.count) <= TransformCommandPolicy.seenAtAGlance {
             applyTransform()
         } else {
@@ -1112,18 +1116,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func sayAfterWaiting(_ message: String) {
+        transformStyle = nil
         guard transformFocus == nil || transformStillStands() else {
             cancelTransform()
             return pill.showToast(message, isError: true)
         }
-        transformPanel.say(message)
+        // Text from an app that hides its selection cannot be checked, so the person may be typing elsewhere by now.
+        transformPanel.say(message, takesKeys: transformFocus != nil)
     }
 
     /// The result stays in view, without the keys, when it can no longer go where it belongs.
     private func offerCopy(_ note: String) {
         guard let original = transformOriginal, let result = transformResult else { return }
         transformCanReplace = false
-        transformPanel.review(original: original, result: result, note: note, canReplace: false, takesKeys: false)
+        transformPanel.review(original: original, result: result, note: note, canReplace: false, takesKeys: false,
+                              offersOthers: false)
     }
 
     private func applyTransform() {

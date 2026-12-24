@@ -6,9 +6,9 @@ Approved by Anthony on December 16, 2026 for the owner iPhone. Keep these choice
 | --- | --- |
 | Direction | Flow Wave: compact teal bars. Voice Deck was the alternate and is not used. |
 | Microphone key | Five-bar waveform, 44-point target, spoken label "Dictate". Done and Cancel differ by shape and text. |
-| Keyboard | Compact keybed with no brand title. Wide blank spacebar, emoji beside it, gear at the upper left and waveform at the upper right. |
+| Keyboard | Compact keybed with no brand title. Wide blank spacebar, emoji beside it, three lines at the upper left, wand and waveform at the upper right. |
 | iPhone Duo, open on its side | Match Apple's keyboard: Full or Split, chosen under More at the upper left. The waveform sits beside Return in Apple's microphone place. Decided by Anthony on December 23, 2026. See [Duo keyboard](design/iphone-duo.md#keyboard-on-the-open-screen). |
-| Gear | Style first, then Typing, Swipe, Privacy and Layout in a 2 by 2 grid. App settings in the header. |
+| Three lines | Formatting first, then Typing, Swipe, Privacy and Layout in a 2 by 2 grid. Full or Split above them on the open Duo. App settings in the header. |
 | App settings | Live transcription first. Owner and family controls stay separate. |
 | Icon | Five-bar waveform in the six iPhone appearances. See [app icon](design/app-icon.md). |
 | Library | One word library per person, synced only inside that person's own vault. See [word library](design/word-library.md). |
@@ -42,8 +42,8 @@ How it is built, so the next change keeps it:
 | Mac Settings and menu | Four settings pages. A saved key reads "Key saved · Change" and is never shown again. The menu starts with the state and what needs fixing. Sounds and Sync Now are in Settings, not in the menu. |
 | Styles | One list under Library, Writing on both devices, with one editor. On an open Duo the list stays beside the style. Quick Note has one quiet line under it that names the style, so it stays the one main button. The recording panel, the Mac menu and the Mac pill name the style too. A keyboard cannot see the app in front, so only the Mac has a style per app. |
 | Saving a style | Compared with what is stored in the same write, part by part. When both sides changed the same part, the person chooses. |
-| The wand | One control for Clean up and rewriting on the keyboard, on a record and beside selected text on the Mac. Clean up comes first and stays on the device, then the styles in the same order. Only the row on the keyboard starts with the style used last, set when it opens. The Mac list marks that style for Return. A style is always shown before it replaces anything. One line near them says that a style sends the text. |
-| Rewriting a record | Always starts from what was said. A dictation shows the result as an edit. A note shows it before it replaces anything, and Original keeps the spoken words. |
+| The wand | One control for Clean up and rewriting on the keyboard, on a record and beside selected text on the Mac. Clean up comes first and stays on the device, then the styles in the same order. On the keyboard it is the system's menu, which also has the dictation style. Only a setting has a check mark. The Mac list marks that style for Return. A style is always shown before it replaces anything. One line near them says that a style sends the text. |
+| Rewriting a record | Starts from what was said, or from the page when the words were edited by hand. The result is shown before it replaces anything. On a dictation it becomes an edit. On a note, Original keeps the spoken words. |
 | Old links | `personalflow://notes`, `history` and `meetings` open Records on that kind. |
 | Left out | Anything without data behind it: "Fixed by hand", suggestion cards, a 90 day range (text is kept 30 days) and "most used" styles in the menu. Also gone from the Mac: the Mac or iPhone filter of History, because the row's icon shows the device, and the list of every matching passage in meetings, because a found meeting opens at its first match. |
 

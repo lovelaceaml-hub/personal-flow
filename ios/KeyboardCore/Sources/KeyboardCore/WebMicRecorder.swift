@@ -76,6 +76,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var chunkCount = 0
     private var chunkRMS: [Double] = []
     private var startNote = ""
+    /// The microphone iOS chose, as it names it. Shown while listening, and never saved.
+    private(set) var microphoneName = ""
     private var writeFailed = false
     private var interrupted = false
     private var lostMidRecording = false
@@ -175,6 +177,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         chunkCount = 0
         chunkRMS = []
         startNote = ""
+        microphoneName = ""
         writeFailed = false
         interrupted = false
         lostMidRecording = false
@@ -503,6 +506,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         switch kind {
         case "started":
             startNote = (body["text"] as? String) ?? ""
+            microphoneName = (body["mic"] as? String) ?? ""
             settleStart(nil)
         case "error":
             settleStart(RecorderError.denied((body["text"] as? String) ?? "unknown"))

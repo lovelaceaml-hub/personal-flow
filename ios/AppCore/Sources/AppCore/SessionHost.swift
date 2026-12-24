@@ -36,7 +36,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var syncError: String?
     private(set) var profileExpiresAt: Date?
     public private(set) var playingHistoryID: String?
-    /// The app's visible tab. `personalflow://settings` (the keyboard's gear key) sets it.
+    /// The app's visible tab. `personalflow://` links set it.
     var selectedTab: AppTab = .home
     /// The open page in Settings.
     var settingsPage: SettingsPage?

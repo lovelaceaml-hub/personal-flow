@@ -71,7 +71,7 @@ By hand:
 4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Home.
 5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Compare the transcript around it.
 6. **Type and swipe** in one field. Fix a word from its suggestions, slide on the spacebar, change keyboards with the globe. Repeat common words with Full Access off.
-7. **The wand:** type a message with a mistake and tap it. The styles stand in the bar, the one used last first. Double-tap the wand: nothing is sent. The **X** closes the row and keeps **Undo**. Tap one, then **Replace text**, then **Undo**: your first words are back. Repeat on a message that is already clean, with Private typing on, and with Full Access off: the last two offer no styles. On the page of a dictation and of a note, try Clean up, a style and **Undo**.
+7. **The wand:** type a message with a mistake and tap it. The menu starts with **Clean up**, and all of it can be reached by scrolling. Double-tap the wand: the text is cleaned and nothing is sent. Choose a style, then **Replace text**, then **Undo**: your first words are back. In an empty field the menu shows the dictation styles with a check mark, and a double tap changes nothing. Open it while listening too, on a closed and an open Duo. With Private typing on, and with Full Access off, it offers no rewriting. On the page of a dictation and of a note, try Clean up, a style and **Undo**.
 8. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
 9. **Sync:** dictate twice in a row with the keyboard and switch to another app. Wait five minutes, open the keyboard again, wait a minute and open the Mac window: both are there. Delete one on the iPhone, wait another minute and open the Mac window again: it is gone.
 
@@ -82,7 +82,7 @@ By hand:
 - **Rounded and off-center swipes:** try `left` and `hello`. Choosing another word changes only the last one.
 - **The word before:** with **‹**, change the older of two swiped words, also when both are the same. The newer word, spaces and capitals stay. Undo ends after six seconds and leaves a restored typo alone.
 - **Nothing old may change new text:** move the cursor, change the field, select text or open a panel, then try an older suggestion or Undo. Also between two identical paragraphs.
-- **Panels:** swipe `hello`, open emoji or the gear, return, type `world`. Expect `Hello world`.
+- **Panels:** swipe `hello`, open emoji or the three lines, return, type `world`. Expect `Hello world`.
 - **Spacebar:** tap near each end. Hold a quarter second and slide to move the cursor.
 - **Fields without autocorrection:** a swipe still gives a word. Selecting `word` in `iword` and pressing Space gives `i `.
 - **Suggestions:** `Thank ` offers **you**, `as soon ` offers a phrase that goes away on Return, `helllo ` is corrected and can be undone. Each switch works alone: predictions, emoji, auto-insert, **Delete swipe by word**. With the last one on, one Backspace removes a fresh swipe, and after a cursor move it deletes a letter again.
@@ -95,7 +95,7 @@ By hand:
 ### After a change to emoji or the look
 
 - Search `heart` and insert one: the search words stay out of the text. Try a skin tone, a flag, a family, recents, **Clear** and **ABC**.
-- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the writing style from the gear and go back to **Automatic**: the waveform still starts a dictation.
+- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the dictation style from the wand and go back to **Automatic**: the waveform still starts a dictation.
 - Look at the rows in portrait and landscape, light and dark, with and without Full Access. Return shows an arrow in a note and the action in a search field.
 
 ## iPhone Duo

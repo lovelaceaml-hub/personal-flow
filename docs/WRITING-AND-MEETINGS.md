@@ -4,10 +4,10 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 ## Dictation and writing
 
-- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **Library → Writing** on either device, or with the gear on the keyboard.
-- **The wand** cleans up and rewrites, in the same order everywhere: Clean up first, then the styles. Only the row on the keyboard starts with the style you used last. Clean up works on the device. A style sends the text to your writing service, and without one only Clean up is offered.
+- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **Library → Writing** on either device, or with the wand on the keyboard.
+- **The wand** cleans up and rewrites, in the same order everywhere: Clean up first, then the styles. Clean up works on the device. A style sends the text to your writing service, and without one only Clean up is offered.
 - **On the Mac, in any app,** select text and tap **Right Option** once, or the key you chose for voice edits. **Clean Up or Rewrite Selection** in the menu opens the same list. So does a shortcut that starts switched off, under **Library → Writing**. Keep the same text selected until it is replaced. Clean up replaces up to 160 characters at once and shows longer text first. A mouse button or Fn as the key does not open the list.
-- **On the keyboard** the wand works on selected text or the last dictation, while the cursor is still there. Private typing and password fields offer no styles.
+- **On the keyboard** the wand works on selected text or the last dictation, while the cursor is still there. Private typing and password fields offer no rewriting. The same menu has the style of your dictations, with a check mark.
 
 ### Styles
 
@@ -37,7 +37,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 **For selected or saved text only.** Fix grammar, Executive tighten, Organize thoughts, Action bullets, Extract tasks, Create a plan, Clarify technical, Structured prompt, Prompt engineer and Make concise are the earlier transforms with the same instructions. On the iPhone so is Professional, which the new Professional replaces on the Mac. They are never offered while you speak. Extract tasks, Create a plan, Structured prompt and Prompt engineer may add words you did not say, so read the result.
 
-**Pick one.** On the keyboard, tap the style's name while you record. On the Mac, click it in the recording bar, or use **Style** in the menu. That choice is for one dictation and goes when you cancel it. **Always use** makes it the default. The Mac menu also sets the style for the next dictation only and for the app in front. The keyboard cannot see which app it is in, so it has one default.
+**Pick one.** On the keyboard, tap the wand while you record. Chosen there before you record, a style stays. On the Mac, click it in the recording bar, or use **Style** in the menu. That choice is for one dictation and goes when you cancel it. **Always use** makes it the default. The Mac menu also sets the style for the next dictation only and for the app in front. The keyboard cannot see which app it is in, so it has one default.
 
 **Quick Notes on iPhone.** The line under **Quick Note** names the style. Pick another for the next note, or choose **Always use**.
 

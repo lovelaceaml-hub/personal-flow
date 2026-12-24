@@ -681,7 +681,7 @@ public final class RecordsModel {
         guard canUndoWand(record), let last = wandEdits[record.id] else { return }
         outcome = nil
         if let recording = last.recording {
-            guard save(recording, saying: last.before) else { return }
+            guard settle(record), save(recording, saying: last.before) else { return }
             reload()
         } else {
             put(last.before, in: record)
@@ -710,7 +710,12 @@ public final class RecordsModel {
         case .note(let note):
             if let spoken {
                 recording = canUndoWand(record) ? wandEdits[record.id]?.recording : database.historyItem(id: note.id)
-                guard rewritable(current(note)) != nil, save(spoken, saying: text) else { return false }
+                guard settle(record) else { return false }
+                guard rewritable(current(note)) != nil else {
+                    outcome = Outcome(recordID: record.id, text: Self.changedMeanwhile, isProblem: true)
+                    return false
+                }
+                guard save(spoken, saying: text) else { return false }
             } else {
                 put(text, in: record)
             }
@@ -719,6 +724,17 @@ public final class RecordsModel {
         showingOriginal.remove(record.id)
         wandEdits[record.id] = WandEdit(before: first, after: text, recording: recording)
         return true
+    }
+
+    /// A new title that is not saved yet goes first. The note and its recording could not be saved over it.
+    private func settle(_ record: FlowRecord) -> Bool {
+        guard case .note(let note) = record else { return true }
+        switch saveDraft(note.id) ?? .saved {
+        case .saved: return true
+        case .conflict: outcome = Outcome(recordID: record.id, text: Self.changedMeanwhile, isProblem: true)
+        case .failed: outcome = Outcome(recordID: record.id, text: Self.storageProblem, isProblem: true)
+        }
+        return false
     }
 
     /// A voice note and its recording change together, so the page keeps its Original and its way back to what was said.
@@ -843,6 +859,9 @@ public final class RecordsModel {
             var text = "Rewritten."
             if case .note = record, shown.spoken != nil { text = "Rewritten and saved. Original keeps what you said." }
             outcome = Outcome(recordID: record.id, text: text, isProblem: false)
+        } else {
+            // It could not be saved. The result stays, so it can be tried again.
+            proposal = shown
         }
         reload()
     }

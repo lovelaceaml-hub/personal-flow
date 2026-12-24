@@ -984,6 +984,31 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("A new title that is not saved yet stands in the way of neither Replace text nor Undo on a voice note")
+    @MainActor func titleBesideTheWand() async throws {
+        let said = "tell Omar the boxes come at 4 on Friday", formal = "Please inform Omar that the boxes will arrive at 4 on Friday."
+        try await withBench(said, replies: [formal]) { bench in
+            _ = try await bench.dictate("exact", id: "n", note: true)
+            let model = model(bench)
+            model.reload()
+            model.open(.note("n"))
+            @MainActor func rename(_ title: String) throws {
+                var draft = model.draft(of: try #require(model.notes.first))
+                draft.edited.title = title
+                model.editNote(draft)
+            }
+            let before = try #require(model.notes.first), record = FlowRecord.note(before)
+            await model.rewrite(record, with: try #require(style("work", in: bench.db)))
+            try rename("Boxes")
+            model.useProposal()
+            #expect(model.notes.first?.body == formal && model.notes.first?.title == "Boxes" && model.outcome?.isProblem == false)
+            try rename("Boxes on Friday")
+            model.undoWand(record)
+            #expect(model.notes.first?.body == before.body && model.notes.first?.title == "Boxes on Friday" && model.outcome == nil)
+            #expect(bench.db.historyItem(id: "n")?.deliveredText == before.body && model.conflictedNoteID == nil)
+        }
+    }
+
     @Test("A typed note takes a style from the words before Clean up, and Undo brings those back in one step")
     @MainActor func wandOnATypedNote() async throws {
         let typed = "please  bring 4 chairs,the hall is open", cleaned = "Please bring 4 chairs, the hall is open"
