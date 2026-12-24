@@ -25,7 +25,7 @@ const BREAKS = [
   ["A no does not release", "rules.js", 'if (a.value !== "yes") return { ok: false, why: "You did not say yes." };', ""],
   ["A yes covers only the exact build shown", "rules.js", "if (!build.tip || a.forTip !== build.tip)", "if (false)"],
   ["A yes covers only its own build", "rules.js", "if (decision.build !== build.id)", "if (false)"],
-  ["Made is Implemented, not Verified", "rules.js", 'done: "Implemented",', 'done: "Verified",'],
+  ["Made is Implemented, not Verified", "rules.js", '      done: "Implemented",\n      verified:', '      done: "Verified",\n      verified:'],
   ["Verified needs a recorded check", "rules.js", 'if (word === "Implemented" && entry.verified) return "Verified";', 'if (word === "Implemented") return "Verified";'],
   ["An unknown status is never guessed", "rules.js", "if (!word) return null;", 'if (!word) return "Identified";'],
   ["A source not read is not counted", "rules.js", "R.figure(null, null, name));", "R.figure(0, null, name));"],

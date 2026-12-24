@@ -37,7 +37,7 @@
     if (!where.startsWith("panel") && main.scrollWidth > main.clientWidth + 1) out.push(`${where}: the screen scrolls sideways (${main.scrollWidth} in ${main.clientWidth})`);
     if (innerWidth <= 760)
       for (const el of document.querySelectorAll("button, summary, select, #tabbar a"))
-        if (seen(el) && !el.classList.contains("link") && !el.classList.contains("th")) {
+        if (seen(el) && !el.classList.contains("link") && !(el.matches(".row-title") && el.closest(".row")) /* the whole row is the target */ && !el.classList.contains("th")) {
           const b = el.getBoundingClientRect();
           if (b.height && b.height < 28) out.push(`${where}: "${name(el)}" is ${Math.round(b.height)} high`);
         }

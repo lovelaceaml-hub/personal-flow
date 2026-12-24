@@ -232,7 +232,8 @@ class ReportTests(unittest.TestCase):
     reg = {"through": "2026-12-23", "items": [entry("D-1", "defect", "fixed"), entry("D-2", "defect", "Identified"), entry("W-1", "initiative", "active")]}
     waiting = [{"id": "D1", "kind": "D", "title": "a", "by": "2026-12-28"}, {"id": "D2", "kind": "D", "title": "b", "closed": {"at": "2026-12-20", "how": "Withdrawn"}}]
     lines = [{"at": "2026-12-23T18:00:00Z", "kind": "done", "what": "Merged", "who": "Claude"}, {"at": "2026-12-20T18:00:00Z", "kind": "done", "what": "Old", "who": "Claude"},
-             {"at": "2026-12-23T18:00:00Z", "kind": "changed", "what": "You asked for build request B1", "who": "Anthony"}]
+             {"at": "2026-12-23T18:00:00Z", "kind": "changed", "what": "You asked for build request B1", "who": "Anthony"},
+             {"at": "2026-12-23T18:00:00Z", "kind": "corrected", "what": "You took back your answer to D1", "who": "Anthony"}]
     end = "2026-12-24T00:35:00Z"  # 4:35 PM on December 23 in Las Vegas
 
     def make(self, kind="daily", day="2026-12-23", reg=None, previous=None, waiting=None, answers=None, holds=None, gh=GH, end=None, lines=None):

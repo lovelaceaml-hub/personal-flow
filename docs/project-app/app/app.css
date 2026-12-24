@@ -421,6 +421,7 @@ ol.plan li::before { content: counter(n); position: absolute; left: 12px; color:
   .leaf, .pick { min-height: 44px; }
   .th { min-height: 32px; }
   .link { padding-block: 6px; }
+  tr:not(.row) button.row-title { min-height: 36px; }
   .seg button { min-height: 44px; }
   summary:not(.btn) { padding-block: 11px !important; }
   .chip { min-height: 40px; }

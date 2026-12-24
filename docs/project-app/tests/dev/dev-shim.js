@@ -5,6 +5,8 @@
 //   ?slow=1        the database answers after 12 seconds, to test the slow-loading state
 //   ?nodb=1        no database at all, to test the error state
 //   ?empty=1       an empty database, to test the empty states
+//   ?mine=1        made-up things of Anthony's own: reminders, drafts, a version, a view, a hold, a note, an answer,
+//                  a build request and a sleeping alert, so the buttons on those can be pressed too
 //   ?reset=1       forget the writes kept in this tab
 (function () {
   "use strict";
@@ -16,6 +18,30 @@
   const subs = [];
   const loaded = (q.has("empty") ? Promise.resolve({}) : fetch("/__data/db.json").then((r) => (r.ok ? r.json() : {}))).then((d) => {
     docs = { ...d };
+    if (q.has("mine")) {
+      const at = new Date(Date.now() - 3600000).toISOString(),
+        day = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
+      const edit = (id, text) => ({ id, at, from: "you", nodeName: "Home", app: "iphone", node: "iphone.place.Home", what: "rename", scope: "one", before: "Home", after: "Start", text, files: [] });
+      const waits = Object.values(docs).filter((x) => x.kind === "D" && x.facts && !x.closed);
+      Object.assign(docs, {
+        "reminders/T1": { id: "T1", title: "Made-up reminder, late", kind: "reminder", due: day(-3), created: at },
+        "reminders/T2": { id: "T2", title: "Made-up tracker", kind: "tracker", due: day(3), repeat: "month", created: at },
+        "reminders/T3": { id: "T3", title: "Made-up follow-up, done", kind: "followup", due: day(-1), done: true, doneAt: at, created: at },
+        "drafts/a": edit("a", "Made-up draft one"),
+        "drafts/b": edit("b", "Made-up draft two"),
+        "versions/v1": { id: "v1", name: "Made-up version", at, edits: [edit("a", "Made-up draft one"), edit("c", "Made-up draft three")] },
+        "views/w1": { id: "w1", name: "Made-up view", screen: "work", filters: { q: "", show: "all", kind: "all", sort: "id", dir: 1 } },
+        "changes/B2": { id: "B2", title: "Made-up build request", created: at, from: "studio", needs: "code", edits: [edit("a", "Made-up draft one")], affects: [] },
+        "quiet/x": { id: "x", until: day(9), at },
+      });
+      if (waits[0]) docs["holds/" + waits[0].id] = { id: waits[0].id, words: "made-up reason", at };
+      if (waits[1]) {
+        docs["answers/" + waits[1].id] = { id: waits[1].id, value: "yes", text: "", at, by: "anthony", shown: window.PFRules ? window.PFRules.shownOf(waits[1]) : "" };
+        docs["notes/" + waits[1].id + "~n1"] = { id: waits[1].id + "~n1", item: waits[1].id, at, text: "Made-up note" };
+      }
+      if (waits[2]) docs["answers/" + waits[2].id] = { id: waits[2].id, value: "no", text: "", at, by: "anthony", shown: "older words" };
+      docs["quiet/defect-D-7"] = { id: "defect-D-7", until: day(9), at };
+    }
     for (const [p, v] of Object.entries(writes)) if (v === null) delete docs[p]; else docs[p] = v;
   });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

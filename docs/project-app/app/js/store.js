@@ -60,7 +60,11 @@
   PF.openStore = async function () {
     const use = window.claude && window.claude.use;
     try {
-      db = use ? await Promise.race([use("db"), new Promise((r) => setTimeout(() => r(null), 60000))]) : null;
+      if (use) {
+        let timer;
+        db = await Promise.race([use("db"), new Promise((r) => (timer = setTimeout(() => r(null), 60000)))]);
+        clearTimeout(timer);
+      }
     } catch (e) {
       db = null;
     }
@@ -133,7 +137,12 @@
   const TAB = PF.id();
   const LEASE = 5000;
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
-  const inTime = (p, what) => Promise.race([p, nap(15000).then(() => Promise.reject(new Error(what || "the database did not answer")))]);
+  /** The answer of a database call, or a failure after 15 seconds of silence. */
+  const inTime = (p) =>
+    new Promise((yes, no) => {
+      const timer = setTimeout(() => no(new Error("the database did not answer")), 15000);
+      p.then(yes, no).finally(() => clearTimeout(timer));
+    });
   async function lease(name) {
     const ref = db.doc("locks/" + name.replace(/[^\w.-]/g, "-"));
     if (!ref.acquire) return; // a view without leases still reads fresh before it writes
