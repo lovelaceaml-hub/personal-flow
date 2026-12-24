@@ -191,10 +191,10 @@ public struct StyleEditor: View {
                         Picker("May change", selection: $freedom) {
                             ForEach(StyleFreedom.allCases.filter { $0 != .exact && ($0 != .extend || forSelections) }, id: \.self) { Text($0.displayName).tag($0) }
                         }
-                    } footer: {
+                        // A row, because a Mac form aligns footers to the right.
                         Text(freedom.explanation + (forSelections ? " You see the result before it replaces anything."
                             : " Names, numbers, dates and links always stay. If one changes, you get your own words."))
-                            .multilineTextAlignment(.leading)
+                            .font(.footnote).foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Section("Instructions") {
