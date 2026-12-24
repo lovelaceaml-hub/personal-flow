@@ -28,7 +28,7 @@ flowchart LR
 | Keyboard | `ios/KeyboardCore` | Store typed text or swipe traces |
 | iPhone app | `ios/AppCore` | Move a control because of learning |
 | Mac app and Hub | `mac-app` | Paste into a secure field |
-| Family phone | `family/worker` and the `codex/family-*` branches | Join the owner's vault |
+| Family phone | `family/worker` and the `codex/family-signing-refresh` branch | Join the owner's vault |
 | Building, signing, renewal | `scripts` | Put an older app on the phone |
 | Checks before a merge | `verify.yml` and `ci_scope.py` | Skip the Mac check for a file it does not know |
 
@@ -37,7 +37,7 @@ flowchart LR
 | Dependency | If it fails | Protection today |
 | --- | --- | --- |
 | Apple free signing, 7 days | App and keyboard stop opening | Two renewal tries a day in the last 72 hours |
-| Deepgram, OpenAI, Groq, Anthropic | Slower or uncleaned text | Backup order, Retry in History |
+| Deepgram, OpenAI, Groq, Anthropic | Slower or uncleaned text | Backup order, Retry in Records |
 | GitHub Gist | Devices drift apart | Each device keeps its own copy |
 | The Mac being awake | The phone's app is not renewed | None beyond a Mac notice |
 

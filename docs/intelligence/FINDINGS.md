@@ -5,7 +5,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 |  | Finding | Severity | Status | Due |
 | --- | --- | --- | --- | --- |
 | [G-1](#g-1) | Repository visibility changed twice in a day with no recorded decision | High | Verified | 2026-12-23 |
-| [G-2](#g-2) | Tests and examples must use made-up text only | High | Verified | 2026-12-26 |
+| [G-2](#g-2) | Tests and examples must use made-up text only | High | Implemented | 2026-12-26 |
 | [G-3](#g-3) | The history holds more than the project needs | High | Awaiting authorization | 2026-12-29 |
 | [G-8](#g-8) | Build files of finished work filled the Mac's disk | High | Verified | 2026-12-23 |
 | [G-12](#g-12) | The scheduled iPhone renewal failed four times in a row | High | Implemented | 2026-12-27 |
@@ -17,7 +17,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-19](#g-19) | The encrypted sync file keeps every older version | High | Awaiting authorization | 2027-01-15 |
 | [G-31](#g-31) | Free signing needs the Mac every week | High | Awaiting authorization | 2027-01-15 |
 | [G-4](#g-4) | Six local commits hold a tool's cache that should not be in Git | Medium | Awaiting authorization | 2027-01-04 |
-| [G-5](#g-5) | .gitignore missed several private file types | Medium | Implemented | 2027-01-04 |
+| [G-5](#g-5) | .gitignore missed several private file types | Medium | Verified | 2027-01-04 |
 | [G-6](#g-6) | Main has no protection, and GitHub's safety settings are partly off | Medium | Awaiting authorization | 2027-01-04 |
 | [G-9](#g-9) | The Mac versions kept for going back were in a folder macOS empties | Medium | Verified | 2027-01-10 |
 | [G-10](#g-10) | Nothing removed build folders after the work | Medium | Verified | 2027-01-04 |
@@ -40,7 +40,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-26](#g-26) | The renewal log grows without limit and has no times | Low | Identified | 2027-01-23 |
 | [G-30](#g-30) | The project directive exists twice, word for word | Low | Awaiting authorization | 2027-01-23 |
 | [G-36](#g-36) | Codex keeps its own notes on this project | Low | Planned | 2027-01-23 |
-| [G-37](#g-37) | Merged branches stay on GitHub, and an old draft conflicts | Low | In progress | 2027-01-15 |
+| [G-37](#g-37) | Merged branches stay on GitHub | Low | Implemented | 2027-01-15 |
 | [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
 | [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
 | [G-40](#g-40) | The clean-up helper cannot remove a build folder whose checkout is gone | Low | Implemented | 2027-01-15 |
@@ -68,14 +68,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Tests and examples must use made-up text only**
 
 - Found: 2026-12-23. Where: shared tests, one shared source file and one Mac source file
-- Evidence: 8 files needed new text, found by a count-only search
-- Severity High, priority 1. Status: **Verified**
+- Evidence: 12 files needed new text: 8 found by a count-only search, and 4 more found by readers late on December 23
+- Severity High, priority 1. Status: **Implemented**
 - Cause: No rule asked for made-up text
 - Action: Use made-up names, employer, address and email everywhere
 - Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: None
-- Expected: No real detail in any current file. Measured: 0 of 8 files left
-- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 23, 2026: the word search on main at c6ad21b finds 0 files with a real employer, church name, mail address or surname, apart from the GitHub account name in links. The same search finds 7 files in the version before the fix
-- Next: One test uses a made-up address at a real mail provider. Change it to example.com with the next change to that file. Last review: 2026-12-23
+- Expected: No real detail in any current file. Measured: 0 of 12 files left on the records branch
+- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: December 23, 2026: the first search passed on main at c6ad21b, but its word list was too short. With the longer list, 0 files match on the records branch
+- Next: Repeat the search with the longer word list on main after the merge, and give the weekly review the same list. Last review: 2026-12-23
 
 ## G-3
 
@@ -86,8 +86,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Severity High, priority 1. Status: **Awaiting authorization**
 - Cause: The first ignore rules were too narrow
 - Action: Follow the prepared plan: move this repository aside as a private archive and publish a cleaned one in its place
-- Owner: Anthony. Due: 2026-12-29. Blocked by: Every branch, open pull request and linked checkout must be finished or remade first
-- Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 383 commits, 29 branches and 13 tags would change
+- Owner: Anthony. Due: 2026-12-29. Blocked by: Every open pull request (23, 37 and 46 on December 23), the family branch and their linked checkouts must be finished or remade first
+- Expected: Current and old versions are both clean, and a clone is much smaller. Measured: 5 branches and 13 tags would change (December 23, after the branch clean-up). 383 commits were counted earlier that day and need a new count before the work starts
 - Check: The scan finds nothing in any branch or tag, and old versions no longer open without a login. Result: Not checked yet
 - Choice: Publish a cleaned repository in place of this one and keep the old one as a private archive? Cost: No money. About half a day with no other work open. Copies others already made cannot be recalled. Recommended: Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged
 - Next: Anthony reads the plan and says yes or no. Nothing changes before that. Last review: 2026-12-23
@@ -118,14 +118,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
 - Expected: The phone app never stops opening. Measured: Profile ends December 30, 2026 at 12:00 AM. Read again after iPhone 3.8 was installed: the install did not move it
 - Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: Not checked. No scheduled run has needed to renew since the fix
-- Next: Read the job's log and receipt after about 10:15 AM on December 27, the first scheduled run inside the last 72 hours. If it failed, run bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-23
+- Next: Read the job's log and receipt after about 10:15 AM on December 27, the first scheduled run inside the last 72 hours. It installs whatever main then holds, now iPhone 3.9 build 38, so it also moves the phone off 3.8 unless 3.9 was installed and checked by hand before. The new iPhone screens must be seen before that run. If it failed, run bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-23
 
 ## G-13
 
 **The family app has no record here, and its renewal runs unmerged code**
 
-- Found: 2026-12-23. Where: codex/family-* branches, pull request 23 and Mac job app.personalflow.family.renew
-- Evidence: 7 branches, 11 to 20 commits ahead and 179 behind main. The job writes no log or heartbeat and lacks the December 23 renewal fixes. The profile ends December 28, 2026 at 4:05 PM
+- Found: 2026-12-23. Where: Branch codex/family-signing-refresh, pull request 23 and Mac job app.personalflow.family.renew
+- Evidence: 1 branch, 20 commits ahead and 263 behind main, with draft pull request 23. It holds the work of the older family branches. The job writes no log or heartbeat and lacks the December 23 renewal fixes. The profile ends December 28, 2026 at 4:05 PM
 - Severity High, priority 1. Status: **Identified**
 - Cause: The work was never merged
 - Action: Bring the renewal fixes over, add a log, then merge the family app or record why it stays apart. Write down what is kept about its user
@@ -224,15 +224,15 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 **Six local commits hold a tool's cache that should not be in Git**
 
-- Found: 2026-12-23. Where: The main checkout's Git reflog on the Mac
-- Evidence: 6 of 18 unreachable commits. None is on a branch, a tag or GitHub (measured)
+- Found: 2026-12-23. Where: Unreachable commits in the Mac's local Git store, no longer in any reflog
+- Evidence: 6 of 36 unreachable commits on December 23. None is on a branch, a tag or in a reflog (measured)
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: The cache folder was committed before .wrangler/ was ignored
-- Action: Expire those reflog entries and prune, when no session is working in the repository
-- Owner: Anthony. Due: 2027-01-04. Blocked by: Git removes 12 other unreachable commits at the same time
-- Expected: The cache cannot be pushed by mistake. Measured: 6 commits
-- Check: git log --reflog -- ':(glob)**/.wrangler/**' prints nothing. Result: GitHub did not know any of the six commits on December 23, 2026
-- Choice: Delete these six local commits for good? Cost: No money. The 18 unreachable commits cannot be brought back afterwards. Recommended: Yes, together with G-3
+- Action: Prune unreachable commits when no session is working in the repository. There are no reflog entries left to expire
+- Owner: Anthony. Due: 2027-01-04. Blocked by: Git removes the other unreachable commits at the same time, 30 on December 23
+- Expected: The cache cannot be pushed by mistake. Measured: 6 commits, still there at 11:25 PM on December 23
+- Check: No commit listed by git fsck --unreachable has a .wrangler/ path in git ls-tree -r. Result: December 23, 2026: the earlier check printed nothing although all six are still there, so it was replaced. GitHub did not know any of the six when asked again
+- Choice: Delete these six local commits for good? Cost: No money. The unreachable commits, 36 on December 23, cannot be brought back afterwards. Recommended: Yes, together with G-3
 - Next: Do it in the same quiet hour as G-3. Last review: 2026-12-23
 
 ## G-5
@@ -241,13 +241,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: The repository's .gitignore
 - Evidence: At least 20 types were not ignored inside the allowed folders: database side files, local secrets, keys, certificates and some audio. 0 were tracked
-- Severity Medium, priority 2. Status: **Implemented**
+- Severity Medium, priority 2. Status: **Verified**
 - Cause: Not established
 - Action: Add them
 - Owner: Governance thread. Due: 2027-01-04. Blocked by: None
 - Expected: None of these can be added by accident. Measured: 0 tracked files hidden by the new rules
-- Check: git check-ignore matches a sample of each type on main. Result: Six sample paths matched on the branch. Not yet read on main
-- Next: Repeat the check on main in the first weekly review. Last review: 2026-12-23
+- Check: git check-ignore matches a sample of each type on main. Result: December 23, 2026: on main at aabb136, git check-ignore matched 29 sample paths, covering database side files, local secrets, keys, certificates, profiles, audio and logs
+- Next: None. Last review: 2026-12-23
 
 ## G-6
 
@@ -297,12 +297,12 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Copilot merges main into pull requests by itself**
 
 - Found: 2026-12-23. Where: GitHub: Agent Merge
-- Evidence: 8 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established
+- Evidence: 12 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: Not established
 - Action: Find the setting, then keep it with a rule or switch it off
 - Owner: Anthony. Due: 2027-01-04. Blocked by: None
-- Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD on December 23
+- Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD, read on December 23 when there were 8 runs
 - Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026
 - Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. Each push it makes starts a new check. Recommended: Switch it off. Sessions already merge main
 - Next: Anthony looks at Copilot's settings on GitHub. Last review: 2026-12-23
@@ -311,13 +311,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 **The Codex review ran out, and releases were merged without one**
 
-- Found: 2026-12-23. Where: Pull requests 9, 32 and 33
-- Evidence: 3 of 33 pull requests got a usage-limit notice instead of a review
+- Found: 2026-12-23. Where: Pull request 9 and every one since 32
+- Evidence: 16 of 46 pull requests got a usage-limit notice instead of a review by December 23, every one since 32
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: The review allowance was used up. By what is not established
 - Action: Read the diff with another reviewer when the bot is out, and say so in the pull request
 - Owner: Anthony. Due: 2027-01-04. Blocked by: None
-- Expected: No release without a second look. Measured: 30 of 33 pull requests merged
+- Expected: No release without a second look. Measured: 41 of 46 pull requests merged
 - Check: Each merged pull request shows a finished review or names its reviewer. Result: Comments read December 23, 2026
 - Choice: Keep the Codex review bot, add credits, or switch it off? Cost: Credits cost extra (price not checked). The replacement review uses the Claude plan. Recommended: Keep it on without buying credits, and use a Claude review when it is out
 - Next: The rule is in AGENTS.md. Anthony decides on the bot. Last review: 2026-12-23
@@ -349,7 +349,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Governance thread. Due: 2026-12-30. Blocked by: None
 - Expected: Deleted text does not live on in a forgotten copy. Measured: 2 copies and the folder from November 30
 - Check: After the next Mac install the folder holds its new copy and one older one. Result: Five tests, and three copies in a row of the real library in a throwaway folder. No real install has used it yet. The age limit is applied at an install, not on a clock
-- Next: Read the folder after the next Mac install. The script leaves the November 30 folder alone, and it passes 30 days on December 30. The six older copies are in the Trash and still exist until it is emptied. Last review: 2026-12-23
+- Next: Read the folder after the next Mac install. The script leaves the November 30 folder alone. It still holds old dictations, so it must be erased for good and not only moved to the Trash. It passes 30 days on December 30, and erasing it waits for Anthony's yes to that folder. The six older copies are in the Trash and still exist until it is emptied. Last review: 2026-12-23
 
 ## G-22
 
@@ -507,7 +507,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Remove the caches, the merged worktree and empty folders. Keep the Duo simulator while Duo work continues
 - Owner: Coordinating session. Due: 2027-01-04. Blocked by: None
 - Expected: Up to 8.8 GiB back. Measured: 9,211,812 KB before (measured, one day). Not measured again
-- Check: The folders are gone and the app still opens. Result: December 23, 2026: the merged worktree, the August build cache (in the Trash) and 5 empty folders are gone. 17 empty Codex folders and 2 Xcode build folders are still there, one of them from the family renewal
+- Check: The folders are gone and the app still opens. Result: December 23, 2026: both finished Codex worktrees, the August build cache (in the Trash) and 5 empty folders are gone. 18 empty Codex folders and 2 Xcode build folders are still there, one of them from the family renewal
 - Next: Decide on the empty Codex folders and the Xcode build folders. The old experiment folder waits with G-25. Last review: 2026-12-23
 
 ## G-14
@@ -570,17 +570,17 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## G-37
 
-**Merged branches stay on GitHub, and an old draft conflicts**
+**Merged branches stay on GitHub**
 
-- Found: 2026-12-23. Where: GitHub branches and pull request 20
-- Evidence: On December 23, 18 of 28 branches belonged to merged pull requests. Pull request 20 has conflicted since December 21
-- Severity Low, priority 3. Status: **In progress**
+- Found: 2026-12-23. Where: GitHub branches
+- Evidence: On December 23, 18 of 28 branches belonged to merged pull requests, and pull request 20 had conflicted since December 21
+- Severity Low, priority 3. Status: **Implemented**
 - Cause: Nothing deletes a branch after a merge
 - Action: Delete finished branches, and delete each new one when its pull request is merged, with the command in GOVERNANCE.md. No GitHub setting changes
 - Owner: Coordinating session. Due: 2027-01-15. Blocked by: None
-- Expected: Only live work is listed. Measured: 35 finished branches deleted, 5 left: main and 4 with open work
-- Check: Only main and open work are listed. Result: Branches read on December 23, 2026, after the deletion. The last commit of each deleted branch is written down outside the repository
-- Next: Close or refresh pull request 20. Codex owns it. Last review: 2026-12-23
+- Expected: Only live work is listed. Measured: 35 finished branches deleted, 5 left: main and 4 that open pull requests use
+- Check: Only main and open work are listed. Result: Branches read on December 23, 2026, after the deletion. The last commit of each deleted branch is written down outside the repository. Pull request 20 is closed, because main already holds its fixes. GitHub's automatic deletion is off
+- Next: See that the branch goes with the next merge that uses the command. Last review: 2026-12-23
 
 ## G-38
 
@@ -636,7 +636,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Styles thread. Due: 2027-01-23. Blocked by: None
 - Expected: Retry writes such a recording as the last version would have. Measured: Happens once, for recordings that failed before the update and had a picked tone
 - Check: A test with an app’s own Verbatim, Light and Concise. Result: Not fixed
-- Next: Fix it before the first public release with styles, or accept it, because each recording is affected once. Last review: 2026-12-23
+- Next: The Mac took this one-time step with 2.9 on December 23. Only the iPhone is left, with 3.9, which the December 27 renewal installs if nobody does it before (G-12). Fix it before then, or accept it, because each recording is affected once. Last review: 2026-12-23
 
 ## G-42
 
@@ -650,7 +650,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Styles thread. Due: 2027-01-23. Blocked by: None
 - Expected: The last version shows the tones it had. Measured: No text or setting is lost, and the old keyboard offers only its six tones. A shipped transform that was deleted no longer arrives
 - Check: Export from this version, import with the last one, and compare its tone list. Result: Not fixed
-- Next: Not needed once both devices are updated. Look again if going back is ever used. Last review: 2026-12-23
+- Next: Can apply now: the Mac is on 2.9 and the iPhone on 3.8. Not looked at on the phone. It ends when iPhone 3.9 is installed. Look again if going back is ever used. Last review: 2026-12-23
 
 ## G-43
 

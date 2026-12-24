@@ -11,7 +11,7 @@ For recording changes, run `bash scripts/verify.sh --simulator UDID` against a d
 - Test calibration with a fresh profile and held-out words. Verify the three-observation threshold, orientation separation, movement limit and four-to-one weights. Check the privacy switch, dictionary removal, reset, and independent pair-learning switch. Keep numeric calibration data separate from saved words.
 - Compare wired activity traces with a separate unplugged run. Verify the process is the extension and that sample timestamps span the intended interval. A dropped device connection, charging power reading or companion-only trace cannot establish keyboard battery drain.
 - The mounted simulator test replays 100 consecutive words, checks the entire field after each lift and requires a warm p95 below 100 ms. Also compare the generated mixed traces and difficult endings against the build 13 baseline. Keep simulations separate from physical typing results.
-- Type `helllo ` and confirm the correction can be undone. In the automated tests, check that a repeated letter elsewhere cannot justify dropping a different key. Enable phrase suggestions, type `as soon `, and check the suggestion clears on Return.
+- Type `helllo ` and confirm the correction can be undone. In the automated tests, check that a repeated letter elsewhere cannot justify dropping a different key. With phrase suggestions on, type `as soon `, and check the suggestion clears on Return.
 - Verify the Mac failure path with synthetic provider errors. A timeout should allow retry. Rejected credentials should leave retry unavailable. Neither case should paste text.
 
 ## Cloud release check
@@ -59,7 +59,7 @@ For the hardware and host app checks, use disposable text.
 10. In a regular text field that disables autocorrection, swipe `hello` and check that you get a word. In a new field, type `Thank ` and tap **you**. Toggle **Predictive text** and **Emoji suggestions** independently. Disable **Auto-insert swipes** and verify you can choose a result. Enable **Delete swipe by word**, confirm one Backspace undoes a fresh swipe, and check that a cursor move cancels that behavior. Restore the original settings.
 11. Swipe `hello world good morning thank you` in a blank note, lifting once per word. Leave out the spacebar and check the text after each lift. Repeat in the app where typing failed. Test a rounded turn in `left` and an off-center `hello`. If a word is wrong, choose an alternative and verify that only the last word changes. Repeat with **Auto-insert swipes** off and check that each word waits for a tap. Restore the original setting.
 12. Swipe `hello`, open the emoji picker, return to letters without choosing anything and type `world`. Expect `Hello world`. Repeat with the gear. Move the cursor while a panel is open and confirm the old correction cannot change the text.
-13. Use **Settings → Keyboard Setup & Practice → Typing & Swipe Check** and score a missing word, a substitution and a duplicate. Verify that later correct words still count and only aggregate results survive leaving the screen.
+13. Use **Settings → Typing and swipe practice** and score a missing word, a substitution and a duplicate. Verify that later correct words still count and only aggregate results survive leaving the screen.
 
 14. Swipe two words with alternatives, including identical adjacent words. Allow a host text callback after each. Use the previous-word arrow and change the older word. Check that the second word, spaces and capitalization survive, then change the latest word. Repeat with a delayed proxy, a cursor move, and a different field.
 15. In a test keyboard profile, enable **Learn swipe corrections**. Change a close match, swipe the same path again, then disable learning and compare. Forget the pair and check after restarting. Check that the switch is off on a clean install. Verify that **Let me know** suggests **if** and a line break resets the phrase.
@@ -71,6 +71,17 @@ For the hardware and host app checks, use disposable text.
 19. Hide the keyboard, or take a call, during a dictation. Confirm the speech is in Records with **Retry** and nothing was inserted. Then start another dictation.
 20. Start a Quick Note from the Control Center control with the app closed. Stop it from the Lock Screen. Repeat with an incoming call, Siri and AirPods connecting or disconnecting. Each must leave a saved note.
 21. Record a meeting past twenty seconds with the phone locked. Decline a call and confirm the recording resumes. Compare the transcript around the interruption.
+
+## iPhone Duo
+
+The simulator cannot settle these. Use made-up text on the phone, in Notes and in Safari's search field.
+
+- Type, swipe, delete, and open emoji and settings with the phone closed, open upright and open on its side. The outermost keys work in each.
+- Open, turn, half fold and close the phone while typing, in the middle of a swipe, with emoji open, and while dictating. The text, cursor and draft stay. A finished dictation is inserted once or waits in Records.
+- Put the app beside Notes in Split View, swap the sides, and move between them during a draft. Each insert lands once at the current cursor, and the other side stays as it was.
+- Repeat typing and dictation on the open phone with VoiceOver and the largest text. Stop and Cancel are never cut off. Attach a hardware keyboard and take it off again.
+- Start a Quick Note from the Action Button and from Control Center on both screens, and tap the Live Activity. Each opens the right recording.
+- Type a paragraph on Split with two thumbs (W-1).
 
 ## Mac recording
 
@@ -96,7 +107,7 @@ Personal Flow runs as two private, signed native installations. Simulator previe
 1. Match the release source to the successful run. Use the same signing identities, bundle IDs, and entitlements. The Mac script keeps four replaced versions in `~/.personal-flow/previous-apps`.
 2. The Mac install copies the library to `~/.personal-flow/backups` first and checks the copy. If that fails, nothing is installed. It keeps the last two copies, none older than 30 days. After the launch, compare the row counts with the new copy.
 3. Stage the Mac app with `--build-only`, which prints where the signed app is. Run its window check (`--check-hub`) from there, and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately. Then update the table in [HANDOFF.md](HANDOFF.md#installed).
-4. Compare the new keyboard screenshots with the previous set. Retire only superseded `keyboard-previews` artifacts. Keep release packages, test logs and recovery bundles separate.
+4. Download the new keyboard screenshots the same day and look through them, beside the previous set if it is still there. GitHub deletes them after one day. Keep release packages, test logs and recovery bundles separate.
 5. With VoiceOver on and the largest text size, open each screen that changed on both devices. Every control has a name and nothing is cut off. Record the result with the release.
 6. Remove finished worktrees with their build folders: `bash scripts/clean-worktree.sh PATH`.
-7. Verify `main` matches the tested sources. Check for open pull requests and linked worktrees before removing branches. Preserve any unique history under a verified archive tag. Use the expected remote commit when deleting a branch.
+7. Verify `main` matches the tested sources. Before removing a branch, check that no linked worktree uses it and that no open pull request has it as its source or base. Preserve any unique history under a verified archive tag. Use the expected remote commit when deleting a branch.

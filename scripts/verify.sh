@@ -185,8 +185,6 @@ if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
   else
     ok "extension audio safety (no AVAudioSession/AVAudioEngine in extension targets)"
   fi
-elif [ "${PF_SKIP_IOS:-0}" = "1" ]; then
-  ok "iphoneos SDK skipped (PF_SKIP_IOS=1)"
 else
   bad "iphoneos SDK not present (required for release verification)"
 fi

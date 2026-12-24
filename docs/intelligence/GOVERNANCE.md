@@ -60,8 +60,8 @@ Las Vegas time. "Last good" is what was seen on December 23, 2026.
 | Database copy to Drive | Mac, the backup project's job | Nightly | A copy dated Dec 23 is in Drive | Tonight | Its last run ended with an error, not looked into here (workspace register W9) |
 | Verify | GitHub | On a pull request, or by hand | Dec 23 | Next pull request | On |
 | Dependabot, for GitHub Actions versions | GitHub | Monthly | Dec 9 | January | On |
-| Copilot Agent Merge | GitHub | What starts it is not known | Dec 23, 8 runs | Not known | On (G-15) |
-| Codex review | GitHub | On a pull request | Not established | Next pull request | On, stops when its allowance runs out (G-16) |
+| Copilot Agent Merge | GitHub | What starts it is not known | Dec 23, 12 runs | Not known | On (G-15) |
+| Codex review | GitHub | On a pull request | Dec 23, pull request 31 | Next pull request | On, but its allowance has been used up since pull request 32 (G-16) |
 | Desk app: morning figures, afternoon figures and report, improve and learn | Claude cloud | Weekdays 7:35 AM and 4:35 PM. Tuesday and Thursday 11:35 AM | Never | Not switched on | Off. The first two were refused by Claude's auto mode, the third is paused. Anthony decides (D17 in the app). [Texts](../project-app/RUNS.md) |
 | Weekly, monthly and quarterly review, "Personal Flow: weekly review" | Claude, in the cloud | Mondays, 1:41 PM. The first Monday of a month and of a quarter adds the longer steps | Never run | Dec 28, 1:41 PM | On since Dec 23 (G-33) |
 
@@ -73,11 +73,11 @@ Update this table in each review. When a job is added, switched off or moved, ch
 | --- | --- | --- |
 | Actions in December to date | 1,865 Mac minutes and 21 Linux minutes. 115.63 USD at list price, 3.95 USD billed | Measured, GitHub billing |
 | Price of a Mac minute | 0 USD while the repository is public (C-6). 0.062 USD if it were private | Measured, GitHub's price list |
-| Actions on December 23 | 444 Mac minutes in 64 jobs: 279 passed, 99 failed, 66 cancelled | Measured, GitHub job times |
+| Actions on December 23 | 573 Mac minutes in 84 jobs by 11:25 PM: 399 passed, 99 failed, 75 cancelled | Measured, GitHub job times |
 | Mac minutes in failed or cancelled jobs, December | 32 percent (603 of 1,898, each job rounded up) | Measured |
 | One passing pull request check | 6.9 minutes on average | Measured |
-| Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 56 GiB at 4:35 PM, 75 GiB at 8:41 PM | Measured |
-| Build folders of this project on the Mac | 0.8 GiB for the main checkout and one active worktree, plus this work's own | Measured |
+| Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 56 GiB at 4:35 PM, 75 GiB at 8:41 PM, 74 GiB at 11:25 PM | Measured |
+| Build folders of this project on the Mac | 0.5 GiB for the main checkout and 2.1 GiB for the styles worktree at 11:25 PM | Measured |
 | Mac load average, 10 cores | 611 at the first reading, 15 at 3:41 PM | Measured, two moments |
 | Heavy local builds on December 23 | About 137 commands and 28 full runs | Estimated from session logs |
 | Speech and cleanup services | About 0.69 USD a month | Estimated from History and list prices |
