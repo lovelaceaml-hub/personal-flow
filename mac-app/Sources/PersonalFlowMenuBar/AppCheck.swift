@@ -26,52 +26,59 @@ enum AppCheck: String {
 
     private func checkHub(_ db: FlowDatabase) async throws {
         let vault = KeychainVault(readOnly: CloudConfig())
-        let model = HubModel(coordinator: DictationCoordinator(database: db, vault: vault), isPreview: true)
-        model.meetingArchive = MeetingArchive(directory: db.rootDirectory, profileID: UUID())
+        let archive = MeetingArchive(directory: db.rootDirectory, profileID: UUID())
+        let model = HubModel(coordinator: DictationCoordinator(database: db, vault: vault), archive: archive, isPreview: true)
+        let records = model.records
         let hub = HubWindowController(model: model)
         var visible: HubModel.Section?
         hub.onSectionShown = { visible = $0 }
         try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, deliveredText: "Example", wordCount: 1))
         model.reloadHistory()
-        guard model.history.isEmpty else { throw Failure.storage }
-        var note = QuickNote(title: "Notebook", body: "First draft")
-        guard model.createNote(note), model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
-              model.saveSnippet(SnippetEntry(trigger: "insert test", expansion: "Sample")),
+        guard records.history.isEmpty else { throw Failure.storage }
+        guard model.addVocabulary(wrong: "flow test", correct: "FlowTest"),
+              model.saveSnippet(SnippetDraft(SnippetEntry(trigger: "insert test", expansion: "Sample"), isNew: true), overriding: false) == .saved,
               !model.addVocabulary(wrong: "missing spelling", correct: "   "),
               model.addVocabulary(wrong: " ", correct: "Alderwick"),
               model.addVocabulary(wrong: "", correct: "Alderwick"),
               model.vocabulary.count == 2,
               let personal = model.vocabulary.first(where: { $0.wrong.isEmpty && $0.correct == "Alderwick" })
         else { throw Failure.storage }
-        model.deleteVocabulary(personal)
+        records.remove(personal)
+        records.commitDelete()
         guard model.vocabulary.count == 1, model.vocabulary.first?.correct == "FlowTest" else {
             throw Failure.storage
         }
         print("Word library passed spelling-only save, duplicate, removal and correction checks.")
-        guard let original = model.notes.first else { throw Failure.storage }
-        note.body = "Revised"
-        let draft = HubModel.NoteDraft(original: original, edited: note)
-        guard model.commitNote(draft) == .saved, model.commitNote(draft) == .conflict,
-              let saved = model.notes.first,
-              QuickNote.matching("notebook revised", in: model.notes).first == saved else {
-            throw Failure.storage
-        }
-        var inProgress = saved
-        inProgress.body = "Unsaved text stays in the editor"
-        model.noteDrafts[saved.id] = .init(original: saved, edited: inProgress)
-        guard model.toggleNotePin(saved) == .saved,
-              let rebased = model.noteDrafts[saved.id], rebased.edited.pinned,
-              rebased.edited.body == inProgress.body,
-              model.commitNote(rebased) == .saved,
-              model.notes.first?.pinned == true,
-              model.notes.first?.body == inProgress.body else { throw Failure.storage }
-        guard let pinned = model.notes.first, model.toggleNotePin(pinned) == .saved,
-              let unpinned = model.notes.first, !unpinned.pinned else {
-            throw Failure.storage
-        }
+
+        // A new note is saved once it has words, and an edit replaces it.
+        records.newNote()
+        guard case .note(let blank)? = records.opened else { throw Failure.storage }
+        var first = records.draft(of: blank)
+        first.edited.title = "Notebook"
+        first.edited.body = "First draft"
+        records.editNote(first)
+        records.saveEverything()
+        guard let original = records.notes.first, original.body == "First draft" else { throw Failure.storage }
+        var revision = records.draft(of: original)
+        revision.edited.body = "Revised"
+        records.editNote(revision)
+        records.saveEverything()
+        guard records.notes.count == 1, let saved = records.notes.first, saved.body == "Revised",
+              QuickNote.matching("notebook revised", in: records.notes).first == saved else { throw Failure.storage }
+        // Words still being typed survive a pin.
+        var inProgress = records.draft(of: saved)
+        inProgress.edited.body = "Unsaved text stays in the editor"
+        records.editNote(inProgress)
+        records.togglePin(saved)
+        guard let rebased = records.noteDrafts[saved.id], rebased.edited.pinned,
+              rebased.edited.body == inProgress.edited.body else { throw Failure.storage }
+        records.saveEverything()
+        guard let pinned = records.notes.first, pinned.pinned, pinned.body == inProgress.edited.body else { throw Failure.storage }
+        records.togglePin(pinned)
+        guard let unpinned = records.notes.first, !unpinned.pinned else { throw Failure.storage }
         hub.show()
         defer { hub.window?.close() }
-        guard model.history.count == 1, model.notes.first?.body == inProgress.body, let term = model.vocabulary.first,
+        guard records.history.count == 1, records.notes.first?.body == inProgress.edited.body, let term = model.vocabulary.first,
               let snippet = model.snippets.first else { throw Failure.storage }
 
         for section in HubModel.Section.allCases {
@@ -83,19 +90,31 @@ enum AppCheck: String {
             guard view.bounds.width >= 800, view.bounds.height >= 500 else { throw Failure.section }
             print("Hub displayed \(section.rawValue)")
         }
+        // The old places open Records on the right kind.
+        model.show(.notes)
+        guard model.selectedSection == .records, records.rows.count == 1, records.rows.first?.id == .note(unpinned.id) else {
+            throw Failure.section
+        }
+        model.show(.dictations)
+        guard records.rows.count == 1, records.selection == nil else { throw Failure.section }
         hub.window?.close()
         try db.upsertHistory(HistoryItem(source: .iPhoneKeyboard, state: .delivered, wordCount: 2))
         model.reloadHistory()
-        guard !model.isPresented, model.history.count == 1 else { throw Failure.reopen }
-        guard model.commitNote(.init(original: unpinned, edited: unpinned), delete: true) == .saved else {
-            throw Failure.storage
-        }
-        model.deleteVocabulary(term)
-        model.deleteSnippet(snippet)
+        guard !model.isPresented, records.history.count == 1 else { throw Failure.reopen }
+        // Delete can be undone until it is carried out.
+        records.delete(.note(unpinned))
+        guard records.pendingDelete != nil else { throw Failure.storage }
+        records.undoDelete()
+        guard records.notes.count == 1, records.pendingDelete == nil else { throw Failure.storage }
+        records.delete(.note(unpinned))
+        records.commitDelete()
+        records.remove(term)
+        records.delete(snippet)
+        records.commitDelete()
         hub.show()
-        guard hub.window?.isVisible == true, model.history.count == 2, model.notes.isEmpty, model.vocabulary.isEmpty,
+        guard hub.window?.isVisible == true, records.history.count == 2, records.notes.isEmpty, model.vocabulary.isEmpty,
               model.snippets.isEmpty else { throw Failure.reopen }
-        print("Hub passed editing, pin persistence, draft retention, deletion and reopen.")
+        print("Hub passed editing, pin persistence, draft retention, deletion with undo and reopen.")
         try checkPasteboard()
     }
 

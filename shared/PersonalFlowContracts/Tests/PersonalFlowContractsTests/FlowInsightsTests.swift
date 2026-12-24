@@ -56,6 +56,32 @@ struct FlowInsightsTests {
         #expect(retained.averageWPM == 100)
     }
 
+    @Test func earlierDaysAreTheSameSpanJustBeforeAndStopWhereHistoryDoes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try FlowDatabase(rootDirectory: root)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        // Noon, so "up to the same time of day" has a morning before it and an afternoon after it.
+        let now = calendar.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+        func add(daysAgo: Double, hour: Double, words: Int) throws {
+            let date = calendar.startOfDay(for: now).addingTimeInterval(-daysAgo * 86400 + hour * 3600)
+            try db.upsertHistory(HistoryItem(source: .macDictation, state: .delivered, durationMS: 1000, wordCount: words, createdAt: date))
+        }
+        try add(daysAgo: 0, hour: 9, words: 10)   // this week
+        try add(daysAgo: 7, hour: 9, words: 20)   // the week before, before noon on its last day
+        try add(daysAgo: 7, hour: 15, words: 40)  // later that day than now is today, so it is left out
+        try add(daysAgo: 13, hour: 1, words: 5)   // the first day of the week before
+        try add(daysAgo: 14, hour: 23, words: 80) // a day too early
+        #expect(try db.insights(days: 7, now: now, calendar: calendar).words == 10)
+        let before = try #require(try db.earlierInsights(days: 7, now: now, calendar: calendar))
+        #expect(before.words == 25)
+        #expect(before.dictations == 2)
+        // Thirty days back from thirty days ago is older than the history that is kept.
+        #expect(try db.earlierInsights(days: 30, now: now, calendar: calendar) == nil)
+        #expect(try db.earlierInsights(days: 0, now: now, calendar: calendar) == nil)
+    }
+
     @Test func missingTimingIsUnavailable() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

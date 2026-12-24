@@ -219,6 +219,13 @@ public final class FlowDatabase: @unchecked Sendable {
             );
             CREATE INDEX IF NOT EXISTS idx_notes_updated ON quick_notes(updated_at DESC);
 
+            -- Recordings waiting out the time for Undo. Only on this device, never synced.
+            CREATE TABLE IF NOT EXISTS pending_deletes (
+                id TEXT PRIMARY KEY,
+                note_title TEXT,
+                note_body TEXT
+            );
+
             CREATE TABLE IF NOT EXISTS kv_settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
@@ -409,6 +416,7 @@ public final class FlowDatabase: @unchecked Sendable {
     /// Takes a recording for transcription in one step, so it is never uploaded twice at once.
     func claimRecording(_ item: HistoryItem, afterWaiting: Bool = false) throws -> RecordingClaim {
         try transaction {
+            if try isPendingDeleteLocked(item.id) { throw CancellationError() }
             var item = item
             if let earlier = historyItem(id: item.id) {
                 if FlowRequestState.finished.contains(earlier.state), earlier.deletedAt == nil { return .settled(earlier) }
@@ -425,12 +433,56 @@ public final class FlowDatabase: @unchecked Sendable {
 
     /// Pipeline writes cannot resurrect a row deleted while transcription was running, or replace
     /// words that arrived by another route with a failure.
-    /// A Quick Note and its history record commit together.
+    /// A Quick Note and its history record commit together. While the recording waits for its delete, the
+    /// note is held with the mark: Undo adds it, and the delete drops it.
     func savePipelineHistory(_ item: HistoryItem, note: QuickNote? = nil) throws {
         try transaction {
             try upsertHistoryLocked(item, preservingDeletion: true)
-            if let note { try upsertNoteLocked(note) }
+            guard let note else { return }
+            if try isPendingDeleteLocked(item.id) {
+                try runLocked("UPDATE pending_deletes SET note_title = ?, note_body = ? WHERE id = ?",
+                              params: [note.title, note.body, item.id])
+            } else {
+                try upsertNoteLocked(note)
+            }
         }
+    }
+
+    // MARK: - Pending deletes
+
+    /// Leaves out recordings that wait for their delete.
+    private static let notPendingDelete = "id NOT IN (SELECT id FROM pending_deletes)"
+
+    private func isPendingDeleteLocked(_ id: String) throws -> Bool {
+        try queryIntLocked("SELECT EXISTS(SELECT 1 FROM pending_deletes WHERE id = ?)", params: [id]) > 0
+    }
+
+    /// From now on nothing sends this recording or turns it into a note, until the delete is carried out or
+    /// taken back. An attempt that is already running may finish, so Undo still has its words.
+    func markPendingDelete(id: String) throws {
+        try lock.withLock { try runLocked("INSERT OR IGNORE INTO pending_deletes (id) VALUES (?)", params: [id]) }
+    }
+
+    /// Undo. A note whose transcription finished in the meantime appears now.
+    func clearPendingDelete(id: String) throws {
+        try transaction {
+            let rows = try queryRowsLocked("SELECT note_title, note_body FROM pending_deletes WHERE id = ?", params: [id])
+            try runLocked("DELETE FROM pending_deletes WHERE id = ?", params: [id])
+            guard let row = rows.first, let title = row[0] as? String, let body = row[1] as? String,
+                  try queryIntLocked("SELECT COUNT(*) FROM history_items WHERE deleted_at IS NULL AND id = ?", params: [id]) > 0
+            else { return }
+            try upsertNoteLocked(QuickNote(id: id, title: title, body: body))
+        }
+    }
+
+    /// Marks left by an app that ended before its delete was carried out. Those recordings come back whole.
+    func restorePendingDeletes() throws {
+        let ids = try lock.withLock { try queryRowsLocked("SELECT id FROM pending_deletes").compactMap { $0.first as? String } }
+        for id in ids { try clearPendingDelete(id: id) }
+    }
+
+    func pendingDeleteIDs() -> Set<String> {
+        lock.withLock { Set(((try? queryRowsLocked("SELECT id FROM pending_deletes")) ?? []).compactMap { $0.first as? String }) }
     }
 
     private func upsertHistoryLocked(_ item: HistoryItem, preservingDeletion: Bool, onlyIfNewer: Bool = false) throws {
@@ -498,23 +550,24 @@ public final class FlowDatabase: @unchecked Sendable {
     public func searchHistory(_ query: String, limit: Int = 250) -> [HistoryItem] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return listHistory(limit: limit) }
-        let escaped = query.replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let pattern = "%\(escaped)%"
+        // Every word has to be somewhere in the item, in any order, as in the search of notes.
+        let patterns = query.split(whereSeparator: \.isWhitespace).map { word in
+            "%" + word.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_") + "%"
+        }
+        let columns = ["raw_text", "delivered_text", "polished_text", "app_name", "error_message"]
+        let match = "(" + columns.map { "\($0) LIKE ? ESCAPE '\\'" }.joined(separator: " OR ") + ")"
+        let params: [Any?] = patterns.flatMap { Array(repeating: $0, count: columns.count) } + [limit]
         return lock.withLock {
             let rows = (try? queryRowsLocked(
                 """
                 SELECT \(Self.historyColumns)
                 FROM history_items
-                WHERE deleted_at IS NULL AND (
-                    raw_text LIKE ? ESCAPE '\\' OR delivered_text LIKE ? ESCAPE '\\'
-                    OR polished_text LIKE ? ESCAPE '\\' OR app_name LIKE ? ESCAPE '\\'
-                    OR error_message LIKE ? ESCAPE '\\'
-                )
+                WHERE deleted_at IS NULL AND \(patterns.map { _ in match }.joined(separator: " AND "))
                 ORDER BY created_at DESC LIMIT ?
                 """,
-                params: [pattern, pattern, pattern, pattern, pattern, limit]
+                params: params
             )) ?? []
             return rows.compactMap(Self.decodeHistoryRow)
         }
@@ -547,6 +600,19 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// Every recording that waits for the person, however old.
+    public func historyNeedingAttention() -> [HistoryItem] {
+        lock.withLock {
+            ((try? queryRowsLocked(
+                """
+                SELECT \(Self.historyColumns) FROM history_items
+                WHERE deleted_at IS NULL AND \(Self.notPendingDelete) AND state IN (?, ?) ORDER BY created_at DESC
+                """,
+                params: [FlowRequestState.failedRetryable.rawValue, FlowRequestState.insertionUncertain.rawValue]
+            )) ?? []).compactMap(Self.decodeHistoryRow)
+        }
+    }
+
     public func historyItem(id: String) -> HistoryItem? {
         lock.withLock {
             let rows = (try? queryRowsLocked(
@@ -569,6 +635,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 SELECT \(Self.historyColumns)
                 FROM history_items
                 WHERE deleted_at IS NULL AND state = 'failed_retryable' AND audio_rel_path IS NOT NULL
+                      AND \(Self.notPendingDelete)
                 ORDER BY created_at DESC LIMIT ?
                 """,
                 params: [limit]
@@ -637,9 +704,10 @@ public final class FlowDatabase: @unchecked Sendable {
     public func softDeleteHistory(id: String) throws {
         let now = Date().timeIntervalSince1970
         var audioRel: String?
-        try lock.withLock {
+        try transaction {
             let rows = try queryRowsLocked("SELECT audio_rel_path FROM history_items WHERE id = ?", params: [id])
             audioRel = rows.first?.first as? String
+            try runLocked("DELETE FROM pending_deletes WHERE id = ?", params: [id])
             // What is left is only a marker that tells other devices to delete it too.
             try runLocked(
                 """
@@ -831,6 +899,38 @@ public final class FlowDatabase: @unchecked Sendable {
 
     public func upsertSnippet(_ entry: SnippetEntry) throws {
         try upsertSnippet(entry, onlyIfNewer: false)
+    }
+
+    /// The stored row, also one that was deleted.
+    private func storedSnippetLocked(_ id: String) throws -> SnippetEntry? {
+        try queryRowsLocked("SELECT id, trigger_phrase, expansion, starred, updated_at, deleted_at, sensitive, templates_enabled, quick_text FROM snippet_items WHERE id = ?",
+                            params: [id]).first.map(Self.snippetFromRow)
+    }
+
+    /// Saves an edit on top of what is stored at this moment. Returns false, writing nothing, when the person
+    /// has to choose. `overriding` is their choice for their own version.
+    func saveSnippet(_ draft: SnippetDraft, overriding: Bool) throws -> Bool {
+        try transaction {
+            let row = try storedSnippetLocked(draft.original.id)
+            let stored = row?.deletedAt == nil ? row : nil
+            guard var entry = overriding ? draft.overriding(stored) : draft.merged(onto: stored) else { return false }
+            entry.updatedAt = max(Date(), row?.updatedAt.addingTimeInterval(0.001) ?? .distantPast)
+            entry.deletedAt = nil
+            try upsertSnippetLocked(entry, onlyIfNewer: false)
+            return true
+        }
+    }
+
+    /// Returns false, leaving it alone, when it is not the version the person deleted.
+    func deleteSnippet(ifUnchanged shown: SnippetEntry) throws -> Bool {
+        try transaction {
+            guard var entry = try storedSnippetLocked(shown.id), entry.deletedAt == nil else { return true }
+            guard entry == shown else { return false }
+            entry.updatedAt = max(Date(), entry.updatedAt.addingTimeInterval(0.001))
+            entry.deletedAt = entry.updatedAt
+            try upsertSnippetLocked(entry, onlyIfNewer: false)
+            return true
+        }
     }
 
     func upsertSnippet(_ entry: SnippetEntry, onlyIfNewer: Bool) throws {
@@ -1126,6 +1226,15 @@ public final class FlowDatabase: @unchecked Sendable {
         let end = calendar.date(byAdding: .day, value: 1, to: today) ?? now
         let dates = (0..<span).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
         return try loadInsights(start: start, end: end, dates: dates, today: today, calendar: calendar)
+    }
+
+    /// The same number of days just before those, up to the same time of day, so a day that is not over yet
+    /// is compared fairly. `nil` when some of it is older than the history that is kept.
+    public func earlierInsights(days: Int, now: Date = Date(), calendar: Calendar = .current) throws -> FlowInsights? {
+        guard days > 0, days * 2 <= Self.historyRetentionDays,
+              let end = calendar.date(byAdding: .day, value: -days, to: now),
+              let start = calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: end)) else { return nil }
+        return try loadInsights(start: start, end: end, dates: [], today: calendar.startOfDay(for: end), calendar: calendar)
     }
 
     private func loadInsights(start: Date, end: Date, dates: [Date], today: Date,
