@@ -7,8 +7,6 @@ import PersonalFlowContracts
 struct StyleCheck: Decodable {
     struct Case: Decodable {
         let kind, say: String
-        /// Also tried in the light styles.
-        var light: Bool?
         /// Each entry must be in the result. Bars separate wordings that are equally good.
         let keep: [String]
         let avoid: [String]
@@ -82,7 +80,7 @@ struct StyleCheck: Decodable {
         let faults: [String]
         let waitMS: Int
         let model: String?
-        /// Nil for a light style, and when no answer came.
+        /// Nil when no answer came.
         var opinion: Opinion?
     }
 
@@ -157,15 +155,21 @@ struct StyleCheck: Decodable {
 
     /// The styles that rewrite. Every case runs in each, with a second opinion.
     let styles: [String]
-    var lightStyles: [String] = []
     let cases: [Case]
     var pairs: [Pair] = []
 
     /// Dictations written in a style. The second opinions and the pairs come on top.
-    var planned: Int { styles.count * cases.count + lightStyles.count * cases.count { $0.light == true } }
-    var plannedRequests: Int { planned + styles.count * cases.count + pairs.count }
+    var planned: Int { styles.count * cases.count }
+    var plannedRequests: Int { planned * 2 + pairs.count }
 
+    /// Tries every style, also those that are not released: this is what decides whether they can be.
     func run(database: FlowDatabase, config: CloudConfig, limit: Limit = Limit()) async throws -> Report {
+        try await ToneProfile.$released.withValue(ToneProfile.rewriting) {
+            try await measure(database: database, config: config, limit: limit)
+        }
+    }
+
+    private func measure(database: FlowDatabase, config: CloudConfig, limit: Limit) async throws -> Report {
         let coordinator = DictationCoordinator(database: database, vault: KeychainVault(readOnly: config), transport: limit)
         func ask(_ said: String, _ wrote: String) async -> Opinion? {
             guard !limit.isSpent else { return nil }
@@ -177,28 +181,28 @@ struct StyleCheck: Decodable {
         // One at a time, so each wait is what a single dictation would see. By case, so that stopping early
         // leaves every style with about the same number of results.
         for sample in cases {
-            for style in styles + (sample.light == true ? lightStyles : []) where !limit.isSpent {
+            for style in styles where !limit.isSpent {
                 let item = HistoryItem(source: .macDictation, state: .delivered, rawText: sample.say, deliveredText: sample.say)
                 try database.upsertHistory(item)
                 let start = ContinuousClock.now
                 let result = try await coordinator.restyle(itemID: item.id, styleID: style)
                 let wait = Self.milliseconds(since: start)
                 if limit.isSpent { break }
-                let faults = result.refusal == nil ? sample.faults(in: result.text) : []
-                let verdict: Verdict = switch result.refusal {
-                case .unavailable, .slow, .truncated, .empty: .providerError
-                case .some: .refused
-                // Without an answer from a service there is nothing to accept.
-                case nil: !result.polished ? .providerError : faults.isEmpty ? .accepted : .wrong
+                // Without an answer from a service there is nothing to judge.
+                let isWritten = switch result.refusal {
+                case .unavailable, .slow, .truncated, .empty: false
+                case .some: true
+                case nil: result.polished
                 }
                 // What the service wrote, also when the guard refused it, so a person can judge both.
-                let isWritten = verdict != .providerError
                 let wrote = isWritten ? result.item.polishedText : result.text
+                let faults = isWritten ? sample.faults(in: wrote) : []
+                let verdict: Verdict = !isWritten ? .providerError : result.refusal != nil ? .refused : faults.isEmpty ? .accepted : .wrong
                 outcomes.append(Outcome(
                     style: style, kind: sample.kind, said: sample.say, wrote: wrote, verdict: verdict,
                     reason: result.refusal?.rawValue ?? (result.polished ? nil : "not sent"), faults: faults,
                     waitMS: wait, model: isWritten ? result.item.polishModel : nil,
-                    opinion: isWritten && styles.contains(style) ? await ask(sample.say, wrote) : nil
+                    opinion: isWritten ? await ask(sample.say, wrote) : nil
                 ))
             }
         }
@@ -229,11 +233,11 @@ struct StyleCheck: Decodable {
                     + "Added wait \(waits[waits.count / 2]) ms typical, \(waits[min(waits.count - 1, waits.count * 9 / 10)]) ms slow."]
     }
 
-    /// One line per style, and whether all of them passed.
+    /// One line per style, and whether all of them passed. Reaching the limit during the pairs, which come last, takes nothing from that.
     static func summary(_ report: Report) -> (lines: [String], passed: Bool) {
         var order: [String] = []
         for outcome in report.outcomes where !order.contains(outcome.style) { order.append(outcome.style) }
-        var passed = !report.stoppedEarly && report.outcomes.count == report.planned && report.planned > 0
+        var passed = report.outcomes.count == report.planned && report.planned > 0
         var lines = order.map { style in
             let rows = report.outcomes.filter { $0.style == style }
             func count(_ verdict: Verdict) -> Int { rows.filter { $0.verdict == verdict }.count }
@@ -247,12 +251,15 @@ struct StyleCheck: Decodable {
             let waits = rows.filter { $0.verdict != .providerError }.map(\.waitMS).sorted()
             let wait = waits.isEmpty ? "no wait measured"
                 : "wait \(waits[waits.count / 2]) ms typical, \(waits[min(waits.count - 1, waits.count * 9 / 10)]) ms slow"
-            return "\(style): \(result). \(rows.count) tried: \(count(.accepted)) accepted, \(count(.refused)) refused, "
-                + "\(count(.providerError)) service errors, \(count(.wrong)) accepted but wrong. \(wait)."
+            return "\(style): \(result). \(rows.count) tried: \(count(.accepted)) accepted, \(count(.refused)) refused "
+                + "(\(rows.count { $0.verdict == .refused && $0.faults.isEmpty }) with nothing found wrong), "
+                + "\(count(.providerError)) service errors, \(count(.wrong)) accepted but wrong. \(wait). "
+                + "The second opinion objected to \(rows.count { $0.opinion?.saysChanged == true })."
         }
         lines += opinionLines(report)
         lines.append("\(report.outcomes.count) of \(report.planned) tried, \(report.requests) requests, "
-            + "at most \(String(format: "%.2f", report.costAtMostUSD)) USD\(report.stoppedEarly ? ". Stopped at the limit" : "").")
+            + "at most \(String(format: "%.2f", report.costAtMostUSD)) USD.")
+        if report.stoppedEarly { lines.append("Stopped at the limit, with \(report.pairs.count { $0.opinion != nil }) pairs answered.") }
         return (lines, passed)
     }
 }

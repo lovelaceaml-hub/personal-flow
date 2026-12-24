@@ -3,11 +3,25 @@ import Testing
 @testable import PersonalFlowContracts
 
 /// Made-up text only.
-@Suite("Style guard")
+@Suite("Style guard", .allStylesReleased)
 struct StyleGuardTests {
     private func check(_ said: String, _ written: String, _ freedom: StyleFreedom = .reword, lists: Bool = false) -> StyleRefusal? {
         StyleGuard.refusal(source: said, candidate: written, freedom: freedom,
                            structured: FormattedDocument(layout: said).hasLayout, mayAddLists: lists)
+    }
+
+    @Test("What an “or”, an “once” and a limiting word say stays", arguments: [
+        ("Please send it to the client or the broker.", "Please send it to the client and the broker.", "Please send it to the broker or the client."),
+        ("We will pay once the roof is fixed.", "We will pay for the roof to be fixed.", "We will pay when the roof is fixed."),
+        ("They can use the hall after the band finishes.", "They can use the hall until the band finishes.", "They can use the hall once the band finishes."),
+        ("I take it every other day.", "I take it every day.", "I take it every second day."),
+        ("She gave a tentative yes to the plan.", "She gave a yes to the plan.", "She gave the plan a tentative yes."),
+        ("Omar sent the wrong form to the bank.", "Omar sent the form to the bank.", "Omar sent the incorrect form to the bank."),
+    ])
+    func smallWords(said: String, wrong: String, faithful: String) {
+        #expect(check(said, wrong) != nil)
+        #expect(check(said, faithful) == nil)
+        #expect(check(said, said) == nil)
     }
 
     @Test("Every worked example passes the guard of its own style")

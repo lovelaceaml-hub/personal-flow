@@ -371,12 +371,16 @@ public final class FlowDatabase: @unchecked Sendable {
                     params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970]
                 )
             }
-            guard getSetting(Self.stylesStarted) == nil else { return try adoptOldWritingSettings() }
+            guard getSetting(Self.stylesStarted) == nil else {
+                try adoptOldWritingSettings()
+                return try rememberOldChoices()
+            }
             // Before anything below is written, so only choices from before styles are older.
             try saveSetting(String(Date().timeIntervalSince1970), as: Self.stylesStarted)
             try releaseWaitingRecordings()
             try keepEditedTonesForTheirApps()
             try adoptOldWritingSettings()
+            try saveSetting("", as: Self.rewritesKnown)
             try rememberOldChoices()
         }
     }
@@ -385,6 +389,8 @@ public final class FlowDatabase: @unchecked Sendable {
     /// When this device got styles.
     var stylesStartedAt: Date { Date(timeIntervalSince1970: getSetting(Self.stylesStarted).flatMap(Double.init) ?? 0) }
     private static let rewritesNews = "style_rewrites_news"
+    /// The released styles at the last launch.
+    private static let rewritesKnown = "style_rewrites_known"
 
     /// A tone somebody edited before styles was used in the apps that shipped with it, so it is their choice there.
     private func keepEditedTonesForTheirApps() throws {
@@ -416,17 +422,24 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
-    /// Styles chosen before the update that only cleaned up then and rewrite now. Each says so once.
+    private func savedIDs(_ key: String) -> [String] { (getSetting(key) ?? "").split(separator: ",").map(String.init) }
+
+    /// Chosen styles that only cleaned up until this version and rewrite from now on. Each says so once.
     private func rememberOldChoices() throws {
-        let rewriting = Set(listTones().filter { [.reword, .reshape].contains($0.allowedFreedom) }.map(\.id))
+        let new = ToneProfile.released.subtracting(savedIDs(Self.rewritesKnown))
+        guard !new.isEmpty else { return }
+        let rewriting = listTones().filter { style in
+            [.reword, .reshape].contains(style.allowedFreedom) && new.contains(ToneProfile.rewriting.contains(style.id) ? style.id : ToneProfile.ownID)
+        }
         let chosen = StylePlace.allCases.map(defaultStyleID(for:)) + listAppToneMappings().filter { !$0.isShipped }.map(\.toneID)
-        let news = Set(chosen).intersection(rewriting)
-        if !news.isEmpty { try saveSetting(news.sorted().joined(separator: ","), as: Self.rewritesNews) }
+        let news = Set(chosen).intersection(rewriting.map(\.id)).union(savedIDs(Self.rewritesNews))
+        try saveSetting(news.sorted().joined(separator: ","), as: Self.rewritesNews)
+        try saveSetting(new.union(savedIDs(Self.rewritesKnown)).sorted().joined(separator: ","), as: Self.rewritesKnown)
     }
 
     /// What the first rewrite under an old choice should mention, once for each style.
     func takeRewriteNews(for style: ToneProfile) -> String? {
-        func waiting() -> [String] { (getSetting(Self.rewritesNews) ?? "").split(separator: ",").map(String.init) }
+        func waiting() -> [String] { savedIDs(Self.rewritesNews) }
         guard waiting().contains(style.id) else { return nil }
         let isFirst = try? transaction {
             let before = waiting()
@@ -1110,7 +1123,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 """
             )) ?? []
         }
-        return ToneProfile.inOrder(rows.map { r in
+        return ToneProfile.inOrder(rows.map { r -> ToneProfile in
             let id = r[0] as? String ?? ""
             return ToneProfile(
                 id: id,
@@ -1127,7 +1140,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 isHidden: (r[11] as? Int64).map { $0 != 0 },
                 isForSelections: (r[12] as? Int64).map { $0 != 0 }
             ).filled(from: ToneProfile.original(id: id))
-        })
+        }.filter { !$0.isHeldBack })
     }
 
     func listStyleArrangements() -> [StyleArrangement] {
@@ -1141,11 +1154,15 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Moves or hides a style, unless it was moved or hidden later than this.
-    func arrange(_ style: StyleArrangement) throws {
+    /// The person's own change always counts, also after one from a device whose clock is ahead.
+    func arrange(_ style: StyleArrangement, isOwnChange: Bool = false) throws {
         try lock.withLock {
-            try runLocked("UPDATE tone_profiles SET position = ?, is_hidden = ?, arranged_at = ? WHERE id = ? AND COALESCE(arranged_at, 0) < ?",
-                          params: [style.position, style.isHidden.map { $0 ? 1 : 0 }, style.updatedAt.timeIntervalSince1970, style.id,
-                                   style.updatedAt.timeIntervalSince1970])
+            try runLocked("""
+                UPDATE tone_profiles SET position = ?, is_hidden = ?, arranged_at = MAX(?, CASE WHEN ? THEN COALESCE(arranged_at, 0) + 0.001 ELSE 0 END)
+                WHERE id = ? AND (? OR COALESCE(arranged_at, 0) < ?)
+                """,
+                          params: [style.position, style.isHidden.map { $0 ? 1 : 0 }, style.updatedAt.timeIntervalSince1970, isOwnChange ? 1 : 0,
+                                   style.id, isOwnChange ? 1 : 0, style.updatedAt.timeIntervalSince1970])
         }
     }
 

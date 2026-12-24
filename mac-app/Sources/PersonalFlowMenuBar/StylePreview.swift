@@ -14,7 +14,10 @@ enum StylePreview {
         Task { @MainActor in
             do {
                 guard arguments.count == 3 else { throw Failure.arguments }
-                try await render(to: URL(fileURLWithPath: arguments[2], isDirectory: true))
+                let output = URL(fileURLWithPath: arguments[2], isDirectory: true)
+                try await render(to: output, prefix: "mac")
+                // The rewriting styles that are not released yet.
+                try await ToneProfile.$released.withValue(ToneProfile.rewriting) { try await render(to: output, prefix: "mac-all") }
                 exit(EXIT_SUCCESS)
             } catch {
                 print("Usage: --pf-preview-styles EXISTING_DIR")
@@ -25,11 +28,11 @@ enum StylePreview {
         exit(EXIT_FAILURE)
     }
 
-    private static func render(to output: URL) async throws {
+    private static func render(to output: URL, prefix: String) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
-        let styles = db.listTones()
+        let styles = db.listTones(), work = styles.first { $0.id == "work" }!, personal = styles.first { $0.id == "personal" }!
         let vault = KeychainVault(readOnly: CloudConfig(openAIKey: "fixture"))
         let records = RecordsModel(coordinator: DictationCoordinator(database: db, vault: vault), archive: MeetingArchive(directory: root, profileID: UUID()))
 
@@ -49,17 +52,17 @@ enum StylePreview {
         let pillSize = NSSize(width: 640, height: 190)
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
-            try await save(pill(recording("Automatic")), "mac-pill-\(look)", pillSize, dark, output)
+            try await save(pill(recording("Automatic")), "\(prefix)-pill-\(look)", pillSize, dark, output)
             try await save(pill(recording("Automatic", handsFree: true), tuned: .init(app: "Microsoft Outlook", style: "Email")),
-                           "mac-pill-tuned-\(look)", pillSize, dark, output)
-            try await save(pill(recording("Professional", handsFree: true), words: "Please send the blue folder to Dana before noon"),
-                           "mac-pill-words-\(look)", pillSize, dark, output)
-            try await save(pill(.toast(message: "Kept your words. Friendly changed a number.", actionTitle: nil, isError: true)),
-                           "mac-pill-refused-\(look)", pillSize, dark, output)
-            try await save(List { StyleSections(model: records, styles: styles, delete: { _ in }) { _ in } }.listStyle(.inset), "mac-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
-            try await save(StyleEditorView(draft: .constant(StyleDraft(styles.first { $0.id == "work" }!)), saved: nil,
+                           "\(prefix)-pill-tuned-\(look)", pillSize, dark, output)
+            try await save(pill(recording(work.name, handsFree: true), words: "Please send the blue folder to Dana before noon"),
+                           "\(prefix)-pill-words-\(look)", pillSize, dark, output)
+            try await save(pill(.toast(message: "Kept your words. \(personal.name) changed a number.", actionTitle: nil, isError: true)),
+                           "\(prefix)-pill-refused-\(look)", pillSize, dark, output)
+            try await save(List { StyleSections(model: records, styles: styles, delete: { _ in }) { _ in } }.listStyle(.inset), "\(prefix)-styles-\(look)", NSSize(width: 620, height: 720), dark, output)
+            try await save(StyleEditorView(draft: .constant(StyleDraft(work)), saved: nil,
                                                save: { _, _ in .saved }, delete: { _ in }, close: {}).formStyle(.grouped),
-                           "mac-style-edit-\(look)", NSSize(width: 480, height: 560), dark, output)
+                           "\(prefix)-style-edit-\(look)", NSSize(width: 480, height: 560), dark, output)
         }
     }
 

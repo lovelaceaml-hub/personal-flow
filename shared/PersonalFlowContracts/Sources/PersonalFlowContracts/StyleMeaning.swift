@@ -75,6 +75,7 @@ enum StyleMeaning {
         if let refusal = pair.check(.tense, { $0.isFormer == $1.isFormer }) { return refusal }
         if let refusal = pair.checkTenses() { return refusal }
         if let refusal = checkScope(said, out) { return refusal }
+        if let refusal = checkLinks(said, out) { return refusal }
         if let refusal = checkOwners(said, out) { return refusal }
         return pair.checkWords(cuts: cuts)
     }
@@ -394,6 +395,71 @@ enum StyleMeaning {
         guard let first = next(said), let second = next(out), first.word != second.word else { return false }
         func hasTime(_ words: ArraySlice<String>) -> Bool { words.contains { ["when", "if", "after", "before", "until", "on", "during", "once"].contains($0) } }
         return StyleWords.verbs.contains(first.word) != StyleWords.verbs.contains(second.word) && hasTime(first.rest) && hasTime(second.rest)
+    }
+
+    // MARK: - Or, once, until, and words that hold something back
+
+    /// What has to happen first. "Until" and "before" are the same after a "not", which is checked elsewhere.
+    private static let links: [String: Set<String>] = ["once": ["after", "when", "soon", "upon", "whenever"], "soon": ["once", "after", "when"], "until": ["till", "before", "pending"],
+        "till": ["until", "before"], "after": ["once", "when", "since", "following", "soon", "upon"], "before": ["until", "till", "prior"]]
+
+    /// Left out, each of these makes something sound more settled, complete or serious than it was. Any word of its line will do.
+    private static let limits: [Set<String>] = [
+        ["tentative", "tentatively", "provisional", "provisionally", "preliminary"], ["partial", "partially", "partly", "part", "half", "some"],
+        ["draft", "rough", "preliminary"], ["wrong", "incorrect", "mistaken", "mistake", "error", "problem", "issue", "mix", "off", "right", "correct"],
+        ["minor", "small", "slight", "little", "tiny"], ["temporary", "temporarily", "interim", "now"], ["proposed", "proposal", "suggested"],
+    ]
+
+    private static func checkLinks(_ said: Speech, _ out: Speech) -> StyleRefusal? {
+        guard said.corrections.isEmpty else { return nil }
+        let before = said.texts, after = out.texts
+        func content(_ words: ArraySlice<String>) -> String? { words.first { !small.contains($0) }.map(StyleWords.root) }
+
+        // "The client or the broker" is one of them, "the client and the broker" is both.
+        func joined(_ speech: Speech, by joint: String) -> Set<[String]> {
+            let words = speech.texts
+            return Set(words.indices.compactMap { index in
+                // "Not the red or the blue" is neither, in both wordings.
+                guard words[index] == joint, !words[..<index].suffix(8).contains(where: { ["not", "never", "no", "without", "cannot"].contains($0) }),
+                      let left = words[..<index].suffix(4).last(where: { !small.contains($0) }).map(StyleWords.root), let right = content(words[(index + 1)...].prefix(4)),
+                      !speech.words[(index + 1)...].prefix(4).contains(where: \.startsSentence) else { return nil }
+                return [left, right].sorted()
+            })
+        }
+        for (one, other) in [("or", "and"), ("and", "or")] {
+            if !joined(said, by: one).subtracting(joined(out, by: one)).isDisjoint(with: joined(out, by: other)) { return .meaning }
+        }
+
+        // "Once legal signs off" is not "for legal to sign off", and "after they finish" is not "until they finish".
+        for index in before.indices {
+            guard let same = links[before[index]], let next = content(before[(index + 1)...].prefix(4)), !(next.first?.isNumber ?? true), !numberWords.contains(next), !StyleGuard.isDay(next),
+                  // "Once a week", "at once".
+                  before[index] != "once" || index + 1 < before.count && !["a", "an", "per", "more", "again", "every"].contains(before[index + 1]) && !(index > 0 && before[index - 1] == "at") else { continue }
+            let places = after.indices.filter { StyleWords.root(after[$0]) == next }
+            let near = Set(places.flatMap { after[..<$0].suffix(4) })
+            let isOther = !near.isDisjoint(with: ["until", "till", "before", "after", "once"])
+            // Only these two always name a condition. The others also come with a plain time.
+            guard ["once", "until", "till"].contains(before[index]) || isOther, !places.isEmpty else { continue }
+            if near.isDisjoint(with: same.union([before[index]])) { return .condition }
+        }
+
+        func alternates(_ words: [String]) -> Bool {
+            zip(words, words.dropFirst()).contains { $0 == "every" && ["other", "second", "two", "2"].contains($1) } || words.contains { ["alternate", "alternating", "biweekly", "fortnightly"].contains($0) }
+        }
+        if alternates(before) != alternates(after) { return .scope }
+
+        for limit in limits {
+            let isSaid = before.indices.contains { index in
+                switch before[index] {
+                // The words that say it plainly. "Draft the letter" is an order.
+                case "tentative", "partial", "minor", "small", "temporary", "proposed", "provisional", "preliminary", "wrong", "incorrect": limit.contains(before[index])
+                case "draft", "rough": limit.contains("draft") && index > 0 && ["a", "the", "this", "my", "our", "your", "first"].contains(before[index - 1])
+                default: false
+                }
+            }
+            if isSaid, limit.isDisjoint(with: after) { return .meaning }
+        }
+        return nil
     }
 
     // MARK: - My and your

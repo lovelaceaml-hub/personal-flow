@@ -42,6 +42,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-36](#g-36) | Codex keeps its own notes on this project | Low | Planned | 2027-01-23 |
 | [G-37](#g-37) | Merged branches stay on GitHub, and an old draft conflicts | Low | Awaiting authorization | 2027-01-15 |
 | [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
+| [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
 
 ## G-1
 
@@ -592,3 +593,17 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: Results can be compared with what was hoped. Measured: 2 of 2 active initiatives now state one
 - Check: Each active initiative has an expectation, and the next release records the accessibility check. Result: Not checked at a release yet
 - Next: Look at both in the first monthly review. Last review: 2026-12-23
+
+## G-39
+
+**Three rare ways a style setting can act differently on a second device**
+
+- Found: 2026-12-23. Where: FlowDatabase.swift, tone_profiles and app choices
+- Evidence: Found by reading the code in the review of pull request 39. (1) A cleanup strength set for one Mac's app reaches another Mac with the app choices. (2) A Mac that gets the rewriting styles later counts tones chosen in between as old choices and says once that they now rewrite. (3) Hiding a style also sends its place from this device, which can undo a move made elsewhere just before
+- Severity Low, priority 3. Status: **Identified**
+- Cause: Place and hiding share one time stamp, and app choices and earlier tones carry no version
+- Action: Give place and hiding their own time stamps, and store with a choice whether the style reworded when it was chosen
+- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
+- Expected: Each change on one device undoes nothing on another. Measured: Not seen in use
+- Check: One test for each of the three, with two databases that sync. Result: Not fixed
+- Next: Fix (2) before the first style is switched on, the others with the next change to sync. Last review: 2026-12-23

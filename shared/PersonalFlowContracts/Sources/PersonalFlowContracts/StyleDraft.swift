@@ -14,7 +14,7 @@ public struct StyleDraft: Equatable, Sendable {
         self.isNew = isNew
     }
 
-    public static func new() -> StyleDraft { StyleDraft(ToneProfile(name: "", instructions: "", freedom: .reword), isNew: true) }
+    public static func new() -> StyleDraft { StyleDraft(ToneProfile(name: "", instructions: "", freedom: ToneProfile.mayRewrite(ToneProfile.ownID) ? .reword : .light), isNew: true) }
 
     public var isChanged: Bool { edited != original }
 

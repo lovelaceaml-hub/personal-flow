@@ -176,8 +176,13 @@ public struct StyleEditorView: View {
             }
             if !isExact {
                 Section {
-                    Picker("May change", selection: Binding(get: { style.allowedFreedom }, set: { draft.edited.freedom = $0 })) {
-                        ForEach(StyleFreedom.allCases.filter { $0 != .exact && ($0 != .extend || forSelections) }, id: \.self) { Text($0.displayName).tag($0) }
+                    let choices = StyleFreedom.allCases.filter {
+                        $0 != .exact && (forSelections || $0 == .light || ($0 != .extend && ToneProfile.mayRewrite(style.id)))
+                    }
+                    if choices.count > 1 {
+                        Picker("May change", selection: Binding(get: { style.allowedFreedom }, set: { draft.edited.freedom = $0 })) {
+                            ForEach(choices, id: \.self) { Text($0.displayName).tag($0) }
+                        }
                     }
                     // A row, because a Mac form aligns footers to the right.
                     Text(style.allowedFreedom.explanation + (forSelections ? " You see the result before it replaces anything."

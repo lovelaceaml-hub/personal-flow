@@ -27,9 +27,11 @@ public struct DictationPipelineResult: Sendable, Equatable {
     }
 
     /// Words already in History.
-    init(stored item: HistoryItem) {
+    init(stored item: HistoryItem, styles: [ToneProfile]) {
+        let refusal = item.polishSkippedReason.flatMap(StyleRefusal.init(code:))
         self.init(item: item, text: item.deliveredText, rawText: item.rawText,
-                  polished: !item.rawText.isEmpty && item.rawText != item.deliveredText, usedFallbackProvider: false)
+                  polished: item.polishModel != nil && item.polishSkippedReason == nil, usedFallbackProvider: false,
+                  styleNotice: refusal?.notice(style: styles.first { $0.id == item.toneID }?.name ?? "Cleanup"), refusal: refusal)
     }
 }
 
@@ -327,7 +329,7 @@ public final class DictationCoordinator: Sendable {
         switch try await claim(item) {
         case .started(let claimed): item = claimed
         case .settled(let earlier) where FlowRequestState.finished.contains(earlier.state):
-            return DictationPipelineResult(stored: earlier)
+            return DictationPipelineResult(stored: earlier, styles: database.listTones())
         case .settled(let earlier):
             throw CloudError(code: earlier.errorCode ?? "cancelled",
                              message: earlier.errorMessage ?? "This dictation was cancelled.", retryable: true)
@@ -459,9 +461,10 @@ public final class DictationCoordinator: Sendable {
         // From before the AI prompt style. Still works for whoever had the setting on.
         // The recognizer writes the colon as a mark or as the word.
         var limit = isPasteWaiting ? polishLimit : { _ in 35 }
-        if profile.structurePrompts, tone?.allowedFreedom != .exact,
+        let promptStyle = database.listTones().first { $0.id == ToneProfile.promptID }
+        if profile.structurePrompts, tone?.allowedFreedom != .exact, let promptStyle,
            let cue = rawText.firstMatch(of: /^\s*structure prompt(?:\s*:|\s+colon\b[:,.]?)\s*/.ignoresCase()) {
-            tone = database.listTones().first { $0.id == ToneProfile.promptID } ?? tone
+            tone = promptStyle
             spoken = String(rawText[cue.range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             limit = { _ in 30 }
         }
@@ -478,7 +481,10 @@ public final class DictationCoordinator: Sendable {
                                                     destination: destination)
         let source = formatting.text, tokens = rawShielded.tokens
         result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
-        if let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured) {
+        // Without the AI prompt style, the cue works as it did before styles.
+        let structurePrompt = profile.structurePrompts && promptStyle == nil && source.lowercased().hasPrefix("structure prompt:")
+        if structurePrompt { limit = { _ in 30 } }
+        if !structurePrompt, let reason = TextPipeline.shouldSkipPolish(source, tone: tone, structured: formatting.structured) {
             result.skippedReason = reason
             return result
         }
@@ -503,8 +509,8 @@ public final class DictationCoordinator: Sendable {
             answer = try await BoundedSend.run(
                 timeout: limit(source), timeoutCode: "timeout", timeoutMessage: "Cleanup took too long."
             ) {
-                try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, config: config,
-                                                   maxTokens: isPasteWaiting ? 4096 : 16384)
+                try await polisher.polishDictation(text: source, tone: style, vocabularyHint: hint, context: context, structurePrompt: structurePrompt,
+                                                   config: config, maxTokens: isPasteWaiting ? 4096 : 16384)
             }
         } catch is CancellationError {
             throw CancellationError()
@@ -521,7 +527,7 @@ public final class DictationCoordinator: Sendable {
         result.usedFallbackProvider = answer.usedFallbackProvider
         result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
         if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
-                                       structured: formatting.structured, vocab: vocab) {
+                                       structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
             result.skippedReason = reason
             result.refusedByGuard = true
             return result
@@ -536,7 +542,7 @@ public final class DictationCoordinator: Sendable {
     /// Why a style's text may not replace the spoken words, or nil when it may.
     private static func objection(
         to written: String, from source: String, tokens: [TextPipeline.ShieldToken], style: ToneProfile?,
-        structured: Bool, vocab: [VocabEntry]
+        structured: Bool, structurePrompt: Bool, vocab: [VocabEntry]
     ) -> String? {
         // The service dropped, duplicated or invented a snippet placeholder.
         if !tokens.isEmpty, !TextPipeline.snippetTokensIntact(tokens, in: written) { return "snippet_token" }
@@ -550,7 +556,8 @@ public final class DictationCoordinator: Sendable {
                                       mayAddLists: mayAddLists, vocabulary: vocab, cuts: style?.cutsLeadIns ?? false)?.rawValue
         }
         if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
-        let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured, mayAddLists: mayAddLists)
+        let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,
+                                                  mayAddLists: mayAddLists || structurePrompt, allowExpansion: structurePrompt)
         return verdict.triggered ? verdict.reason : nil
     }
 
@@ -736,7 +743,7 @@ public final class DictationCoordinator: Sendable {
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
         let stored = database.historyItem(id: id)
         if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
-            return DictationPipelineResult(stored: stored)
+            return DictationPipelineResult(stored: stored, styles: database.listTones())
         }
         guard let item = stored, item.canRetry || (item.deletedAt == nil && FlowRequestState.inProgress.contains(item.state)),
               let rel = item.audioRelPath else {
@@ -761,7 +768,12 @@ public final class DictationCoordinator: Sendable {
             "network_unreachable", "provider_unavailable", "rate_limited", "invalid_response",
             "stream_failed", "stream_incomplete", "stream_unavailable", "interrupted", "storage_failed"
         ]
-        let items = database.listRetryableHistory(limit: 50).filter { temporary.contains($0.errorCode ?? "") }
+        // A recording found without its record may be a keyboard dictation or a Quick Note. When those use different
+        // styles, it waits for a tap instead of being sent in the wrong one.
+        let isUnclear = database.defaultStyleID(for: .keyboard) != database.defaultStyleID(for: .notes)
+        let items = database.listRetryableHistory(limit: 50).filter {
+            temporary.contains($0.errorCode ?? "") && !(isUnclear && $0.errorMessage == FlowDatabase.interruptedMessage && $0.source == .iPhoneKeyboard && $0.toneID == nil)
+        }
         return Array(retryLog.withLock { log in
             items.filter { item in
                 let entry = log[item.id] ?? (0, .distantPast)

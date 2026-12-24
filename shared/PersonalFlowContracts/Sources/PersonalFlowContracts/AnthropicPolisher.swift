@@ -54,14 +54,18 @@ final class AnthropicPolisher: @unchecked Sendable {
         tone: ToneProfile?,
         vocabularyHint: String,
         context: FieldContext?,
+        structurePrompt: Bool = false,
         config: CloudConfig,
         maxTokens: Int = 4096
     ) async throws -> PolishOutput {
         let rewrites = [.reword, .reshape].contains(tone?.allowedFreedom ?? .light)
-        let system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
+        var system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
+        if structurePrompt {
+            system += "\n- The speaker explicitly requested a structured AI prompt. Organize the supplied idea into Goal, Context, Constraints, and Output Format. Include only supplied details. Leave unspecified details unspecified."
+        }
         let examples = rewrites
             ? (tone?.examplesForWriting ?? [])
-            : tone?.isKept == true ? [] : TextPipeline.dictationFewShot.map { (before: $0.user, after: $0.assistant) }
+            : tone?.isKept == true || structurePrompt ? [] : TextPipeline.dictationFewShot.map { (before: $0.user, after: $0.assistant) }
         var turns: [(role: String, content: String)] = []
         for example in examples {
             turns.append(("user", Self.frameTranscript(example.before)))

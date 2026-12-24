@@ -66,7 +66,7 @@ extension ToneProfile {
 
     /// In the order people see them. Ids from before styles existed are kept, so saved choices, app
     /// defaults and the other device keep working.
-    public static let builtInDefaults: [ToneProfile] = [
+    private static let designs: [ToneProfile] = [
         builtIn(automaticID, "Automatic", .light, "Cleans up what you said and suits the app you are in.",
                 before: "um can you send the the notes to Priya no wait to Omar by four",
                 after: "Can you send the notes to Omar by four?",
@@ -181,11 +181,61 @@ extension ToneProfile {
         return examples
     }
 
-    /// The built-in style as it shipped, to undo edits.
-    public static func original(id: String) -> ToneProfile? { builtInDefaults.first { $0.id == id } }
+    // MARK: Which styles may rewrite
+
+    /// The styles that may rewrite a dictation. Empty until each is measured with the real writing service
+    /// (`scripts/check-styles.sh`): the guard still lets some wrong rewrites through. Until a style is in here,
+    /// it is not offered anywhere. Personal, Work & Direct and Email are then the light tones they were before.
+    /// Only the style check and tests run with another list.
+    @TaskLocal public static var released: Set<String> = []
+
+    /// Stands for every style the person wrote.
+    static let ownID = "own"
+    /// Every style that would rewrite a dictation.
+    public static let rewriting = Set(designs.filter { $0.isForSelections != true && [.reword, .reshape].contains($0.freedom) }.map(\.id) + [ownID])
+
+    static func mayRewrite(_ id: String) -> Bool { released.contains(design[id] == nil ? ownID : id) }
+
+    private static let design = Dictionary(uniqueKeysWithValues: designs.map { ($0.id, $0) })
+
+    /// The rewrites of selected text whose work Professional and Short take over, for as long as those are not offered.
+    private static let standIns = [("work", WritingTransformPreset.professional), (shortID, .concise)].map { successor, preset in
+        (successor, ToneProfile(id: preset.spec.id, name: preset.displayName, instructions: preset.spec.instruction, isBuiltIn: true,
+                                updatedAt: builtInRevision, freedom: .reword, isForSelections: true))
+    }
+
+    /// The built-in style as it ships, to undo edits. Nil for one that is not offered.
+    public static func original(id: String) -> ToneProfile? {
+        if let style = design[id] {
+            guard rewriting.contains(id), !mayRewrite(id) else { return style }
+            return earlier[id].map {
+                // Older than the rewriting style, which takes its place once it is released.
+                ToneProfile(id: id, name: $0.name, instructions: $0.instructions, isBuiltIn: true,
+                            updatedAt: Date(timeIntervalSince1970: 1), freedom: .light)
+            }
+        }
+        return standIns.first { !mayRewrite($0.0) && $0.1.id == id }?.1
+    }
+
+    /// The built-in styles, in the order people see them.
+    public static var builtInDefaults: [ToneProfile] { (designs.map(\.id) + standIns.map(\.1.id)).compactMap(original) }
+
+    /// Whether this version knows the style and holds it back. Another device may have a version that offers it.
+    /// A rewrite of selected text that somebody edited stays, also after its successor is released.
+    var isHeldBack: Bool {
+        guard Self.original(id: id) == nil else { return false }
+        return Self.design[id] != nil || (Self.standIns.contains { $0.1.id == id } && isAsShipped)
+    }
+
+    /// Nobody edited this built-in style.
+    private var isAsShipped: Bool { isBuiltIn && updatedAt <= Self.builtInRevision }
 
     /// How far this style may go. One without a setting is treated as a rewrite, which is fully guarded.
-    public var allowedFreedom: StyleFreedom { freedom ?? Self.original(id: id)?.freedom ?? (isKept ? .light : .reword) }
+    public var allowedFreedom: StyleFreedom {
+        let wanted = freedom ?? Self.original(id: id)?.freedom ?? (isKept ? .light : .reword)
+        let isRewrite = isForSelections != true && [.reword, .reshape].contains(wanted)
+        return isRewrite && !Self.mayRewrite(id) ? .light : wanted
+    }
     public var isShownInPickers: Bool { !(isHidden ?? false) }
     /// Whether it can write a dictation. The others work on text that is already there.
     public var isForSpeaking: Bool { !(isForSelections ?? false) && allowedFreedom != .extend }
@@ -203,6 +253,14 @@ extension ToneProfile {
     func filled(from other: ToneProfile?) -> ToneProfile {
         guard let other else { return self }
         var copy = self
+        if isAsShipped {
+            // What was stored may be the text and freedom of another version, or from before the style was released.
+            copy = other
+            (copy.updatedAt, copy.deletedAt) = (updatedAt, deletedAt)
+            copy.position = position ?? other.position
+            copy.isHidden = isHidden ?? other.isHidden
+            return copy
+        }
         copy.summary = summary ?? other.summary
         copy.freedom = freedom ?? other.freedom
         copy.exampleBefore = exampleBefore ?? other.exampleBefore
@@ -213,15 +271,16 @@ extension ToneProfile {
         return copy
     }
 
-    private static let builtInOrder = Dictionary(uniqueKeysWithValues: builtInDefaults.enumerated().map { ($1.id, Double($0)) })
+    private static let builtInOrder = Dictionary(uniqueKeysWithValues: (designs + standIns.map(\.1)).enumerated().map { ($1.id, Double($0)) })
     var place: Double { position ?? Self.builtInOrder[id] ?? 1000 }
 
     /// The places that must change so that they rise from first to last, by index. As many as possible stay.
-    static func newPlaces(_ places: [Double]) -> [Int: Double] {
+    /// `mayShare` says which two may keep the same place.
+    static func newPlaces(_ places: [Double], mayShare: (Int, Int) -> Bool = { _, _ in false }) -> [Int: Double] {
         // The longest run of places that already rises, not counting the ones in between.
         var length = [Int](), before = [Int?]()
         for (index, place) in places.enumerated() {
-            let last = (0..<index).filter { places[$0] < place }.max { length[$0] < length[$1] }
+            let last = (0..<index).filter { places[$0] < place || (places[$0] == place && mayShare($0, index)) }.max { length[$0] < length[$1] }
             length.append((last.map { length[$0] } ?? 0) + 1)
             before.append(last)
         }
@@ -245,7 +304,7 @@ extension ToneProfile {
         }
         // No room left between two neighbors after very many moves: number them all again.
         let all = places.indices.map { result[$0] ?? places[$0] }
-        guard zip(all, all.dropFirst()).allSatisfy({ $0 < $1 }) else {
+        guard all.indices.dropLast().allSatisfy({ all[$0] < all[$0 + 1] || (all[$0] == all[$0 + 1] && mayShare($0, $0 + 1)) }) else {
             return Dictionary(uniqueKeysWithValues: places.indices.map { ($0, Double($0)) })
         }
         return result
@@ -289,6 +348,12 @@ extension ToneProfile {
 
     /// What the writing service is told this style is called.
     var nameForWriting: String {
+        // "Mine, light" was made from "Mine" (`combining`).
+        if isKept, let strength = id.split(separator: "-").last.flatMap({ CleanupStrength(rawValue: String($0)) }),
+           case let end = ", " + strength.displayName.lowercased(), name.hasSuffix(end) {
+            let own = String(name.dropLast(end.count))
+            return own == Self.design[baseID]?.name ? Self.earlier[baseID]?.name ?? own : own
+        }
         guard let earlier = Self.earlier[baseID] else { return name }
         let isUnnamed = name == Self.original(id: id)?.name && (id == Self.automaticID || instructions == earlier.instructions)
         return isKept || tuning != nil || isUnnamed ? earlier.name : name
@@ -402,8 +467,10 @@ extension FlowDatabase {
         try transaction {
             let stored = Dictionary(listTones().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let styles = ids.compactMap { stored[$0] }
-            for (index, place) in ToneProfile.newPlaces(styles.map(\.place)) {
-                try arrange(StyleArrangement(id: styles[index].id, position: place, isHidden: styles[index].isHidden))
+            // Two in the same place stand in the order of their names, which is fine when that is the order asked for.
+            let shown = Dictionary(uniqueKeysWithValues: ToneProfile.inOrder(styles).enumerated().map { ($1.id, $0) })
+            for (index, place) in ToneProfile.newPlaces(styles.map(\.place), mayShare: { shown[styles[$0].id]! < shown[styles[$1].id]! }) {
+                try arrange(StyleArrangement(id: styles[index].id, position: place, isHidden: styles[index].isHidden), isOwnChange: true)
             }
         }
     }
@@ -411,7 +478,7 @@ extension FlowDatabase {
     public func setStyleHidden(_ id: String, _ hidden: Bool) throws {
         try transaction {
             guard let style = listTones().first(where: { $0.id == id }), style.isShownInPickers == hidden else { return }
-            try arrange(StyleArrangement(id: id, position: style.position, isHidden: hidden))
+            try arrange(StyleArrangement(id: id, position: style.position, isHidden: hidden), isOwnChange: true)
         }
     }
 
@@ -421,9 +488,17 @@ extension FlowDatabase {
         try transaction {
             let stored = listTones().first { $0.id == draft.original.id }
             guard var style = overriding ? draft.overriding(stored) : draft.merged(onto: stored) else { return false }
-            style.updatedAt = Date()
-            style.deletedAt = nil
-            try upsertTone(style)
+            // Hiding has a time stamp of its own, so it never outranks another device's edit or delete.
+            let isHidden = style.isHidden
+            style.isHidden = stored?.isHidden
+            if style != stored {
+                style.updatedAt = Date()
+                style.deletedAt = nil
+                try upsertTone(style)
+            }
+            if isHidden != stored?.isHidden {
+                try arrange(StyleArrangement(id: style.id, position: stored?.position, isHidden: isHidden), isOwnChange: true)
+            }
             return true
         }
     }

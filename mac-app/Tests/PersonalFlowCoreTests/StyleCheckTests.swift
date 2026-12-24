@@ -12,12 +12,10 @@ import Testing
 
     @Test func everyRewritingStyleHasEnoughCasesAndTheSpokenWordsPassThem() throws {
         let check = try cases()
-        let shown = ToneProfile.builtInDefaults.filter { $0.isForSpeaking && $0.allowedFreedom != .exact }.map(\.id)
-        #expect(Set(check.styles + check.lightStyles) == Set(shown))
-        #expect(Set(check.lightStyles) == Set(ToneProfile.builtInDefaults.filter { $0.isForSpeaking && $0.allowedFreedom == .light }.map(\.id)))
+        #expect(Set(check.styles + ["own"]) == ToneProfile.rewriting)
         // What the script says it sends, with room below the limit for retries.
-        #expect(check.planned == 82 && check.plannedRequests == 182)
-        #expect(check.pairs.count { $0.wrong != nil } == 16 && check.pairs.count { $0.wrong == nil } == 14)
+        #expect(check.planned == 70 && check.plannedRequests == 185)
+        #expect(check.pairs.count { $0.wrong != nil } == 25 && check.pairs.count { $0.wrong == nil } == 20)
         #expect(check.cases.count >= 10)
         #expect(Set(check.cases.map(\.kind)).isSuperset(of: ["names", "numbers", "negation", "question", "command", "list", "injected"]))
         for sample in check.cases {
@@ -54,8 +52,10 @@ import Testing
         #expect(summary(good + [outcome(.refused), outcome(.refused), outcome(.refused)]).lines[0].contains("refused too often"))
         #expect(summary(good + [outcome(.providerError), outcome(.providerError)]).lines[0].contains("NOT MEASURED"))
         let wrong = summary(good + [outcome(.wrong)])
-        #expect(!wrong.passed && wrong.lines[0].contains("9 accepted, 0 refused, 0 service errors, 1 accepted but wrong"))
-        #expect(!summary(good, stopped: true).passed)
+        #expect(!wrong.passed && wrong.lines[0].contains("9 accepted, 0 refused (0 with nothing found wrong), 0 service errors, 1 accepted but wrong"))
+        // The limit was reached after every style had its turn.
+        let late = summary(good, stopped: true)
+        #expect(late.passed && late.lines.last == "Stopped at the limit, with 0 pairs answered.")
         #expect(!summary([]).passed)
         #expect(!summary([outcome(.providerError)]).passed)
     }
@@ -90,7 +90,9 @@ import Testing
         #expect(good.outcomes.map(\.verdict) == [.accepted, .accepted, .wrong, .wrong])
         #expect(good.requests == 8 && abs(good.costAtMostUSD - 0.010) < 0.0011 && !good.stoppedEarly)
         let refused = try await run(Service(status: 200, answer: "Can you ask Lena to look at the draft before Friday?"))
-        #expect(refused.outcomes.allSatisfy { $0.verdict == .refused })
+        #expect(refused.outcomes.allSatisfy { $0.verdict == .refused && $0.faults.contains("lost: Priya") })
+        // They are tried although nothing that rewrites is released.
+        #expect(ToneProfile.released.isEmpty && StyleCheck.summary(good).lines[0].hasPrefix("work: "))
         let down = try await run(Service(status: 500, answer: ""))
         #expect(down.outcomes.allSatisfy { $0.verdict == .providerError } && down.outcomes.count == 4)
         // A failed request goes to a second service, and both count.
@@ -111,15 +113,15 @@ import Testing
     @Test func theSecondOpinionIsCountedAndDecidesNothing() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let check = StyleCheck(styles: ["work"], lightStyles: ["auto"], cases: [
-            .init(kind: "names", say: "um can you ask Priya to look at the the draft before Friday", light: true, keep: ["Priya"], avoid: []),
+        let check = StyleCheck(styles: ["work"], cases: [
+            .init(kind: "names", say: "um can you ask Priya to look at the the draft before Friday", keep: ["Priya"], avoid: []),
         ], pairs: [.init(style: "work", said: "I may come", wrote: "I will come", wrong: "strength"), .init(style: "work", said: "I may come", wrote: "I may come.", wrong: nil)])
         for (answer, says) in [("CHANGED", true), ("same.", false)] {
             let report = try await check.run(database: FlowDatabase(rootDirectory: root.appendingPathComponent(answer)),
                                              config: CloudConfig(openAIKey: "o", anthropicKey: "a", groqTurboEnabled: false),
                                              limit: .init(inner: Judge(answer: answer)))
-            #expect(report.requests == check.plannedRequests && check.plannedRequests == 5)
-            #expect(report.outcomes.map { $0.opinion?.saysChanged } == [says, nil])
+            #expect(report.requests == check.plannedRequests && check.plannedRequests == 4)
+            #expect(report.outcomes.map { $0.opinion?.saysChanged } == [says])
             #expect(report.pairs.map { $0.opinion?.saysChanged } == [says, says])
             let summary = StyleCheck.summary(report)
             #expect(summary.passed && summary.lines.contains { $0.contains(says ? "1 of 1 accepted ones" : "0 of 1 accepted ones") })
