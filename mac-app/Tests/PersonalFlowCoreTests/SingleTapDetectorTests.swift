@@ -69,6 +69,59 @@ struct SingleTapDetectorTests {
     }
 }
 
+@Suite("The gestures of the command key together")
+struct CommandKeyGesturesTests {
+    @Test("Press, release and double tap are reported at the event itself, whatever the single tap waits for")
+    func addsNoWait() {
+        var keys = CommandKeyGestures(), pair = DoubleTapDetector()
+        #expect(keys.press(at: 1, alone: true) == [.down])
+        pair.keyDown(at: 1)
+        let first = keys.release(at: 1.1, alone: true)
+        #expect(first.events == [.up] && first.askAt == 1.5)
+        #expect(pair.keyUp(at: 1.1) == false)
+        #expect(keys.press(at: 1.3, alone: true) == [.down])
+        pair.keyDown(at: 1.3)
+        let second = keys.release(at: 1.4, alone: true)
+        #expect(second.events == [.up, .doubleTap] && second.askAt == nil)
+        #expect(pair.keyUp(at: 1.4) == true)
+        #expect(keys.tapped(at: 3) == false)
+    }
+
+    @Test("A hold is a press and a release, and no tap")
+    func hold() {
+        var keys = CommandKeyGestures()
+        #expect(keys.press(at: 1, alone: true) == [.down])
+        let release = keys.release(at: 4, alone: true)
+        #expect(release.events == [.up] && release.askAt == nil)
+        #expect(keys.tapped(at: 9) == false)
+    }
+
+    @Test("A letter during the press ends both taps. A click ends only the single one")
+    func interrupted() {
+        var letter = CommandKeyGestures()
+        _ = letter.press(at: 1, alone: true)
+        letter.interrupt()
+        #expect(letter.release(at: 1.1, alone: true).askAt == nil)
+
+        var click = CommandKeyGestures()
+        _ = click.press(at: 1, alone: true)
+        click.interruptSingle()
+        #expect(click.release(at: 1.1, alone: true).askAt == nil)
+        _ = click.press(at: 1.3, alone: true)
+        #expect(click.release(at: 1.4, alone: true).events == [.up, .doubleTap])
+    }
+
+    @Test("A press or release with a mouse button or another modifier held is no single tap")
+    func dragging() {
+        for (down, up) in [(false, true), (true, false)] {
+            var keys = CommandKeyGestures()
+            _ = keys.press(at: 1, alone: down)
+            #expect(keys.release(at: 1.1, alone: up).askAt == nil)
+            #expect(keys.tapped(at: 3) == false)
+        }
+    }
+}
+
 @Suite("The panel beside selected text")
 struct RewritePanelRulesTests {
     @Test("Number keys, arrows, Return and Escape")

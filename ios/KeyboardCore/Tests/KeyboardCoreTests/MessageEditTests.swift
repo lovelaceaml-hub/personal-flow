@@ -1,4 +1,5 @@
 import Foundation
+import PersonalFlowContracts
 import Testing
 @testable import KeyboardCore
 
@@ -77,5 +78,19 @@ struct MessageEditTests {
         #expect(MessageEdit.capture(after: undo, document: field("", "!", selected: true), selected: "Hi", before: "") == nil)
         let selected = try #require(MessageEdit.capture(after: undo, document: field("Hi ", "!", selected: true), selected: "I am", before: "Hi "))
         #expect(selected.scope == .selection && selected.original == "i  am")
+    }
+
+    @Test func theStyleUsedLastLeadsTheRowAndTheOthersKeepTheirOrder() {
+        let styles = ["work", "personal", "email"].map { ToneProfile(id: $0, name: $0, instructions: "", freedom: .light) }
+        #expect(StyleRow.order(styles, last: "email").map(\.id) == ["email", "work", "personal"])
+        // None yet, or one that was deleted or hidden.
+        #expect(StyleRow.order(styles, last: "").map(\.id) == ["work", "personal", "email"])
+        #expect(StyleRow.order(styles, last: "gone").map(\.id) == ["work", "personal", "email"])
+    }
+
+    @Test func aDoubleTapOnTheWandDoesNotReachAStyle() {
+        #expect(!StyleRow.takesTaps(shownAt: 10, now: 10))
+        #expect(!StyleRow.takesTaps(shownAt: 10, now: 10.5))
+        #expect(StyleRow.takesTaps(shownAt: 10, now: 10.75))
     }
 }

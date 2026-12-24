@@ -146,12 +146,19 @@ public enum KeyboardSelfTest {
         func checkWand() async {
             let words = "hello  team,teh hall opens at 7:30 PM", clean = "Hello team, the hall opens at 7:30 PM"
             let written = "Good morning team. The hall opens at 7:30 PM."
+            let settled = Duration.milliseconds(Int(StyleRow.settling * 1000) + 100)
+            let lastStyle = defaults.string(forKey: "lastRewriteStyle")
+            defer { defaults.set(lastStyle, forKey: "lastRewriteStyle") }
             offline.rewrite = written
             await selectMessage(words)
             input.testAction = .quickClean
             _ = await waitFor { target.field.text == clean }
             hostChanged()
-            try? await Task.sleep(for: .milliseconds(200))
+            // The second tap of a double tap lands on a style, because the row is where the wand was.
+            input.testAction = .chooseStyle("work")
+            try? await Task.sleep(for: settled)
+            checks["styleDoubleTapSafe"] = offline.sent.isEmpty && target.field.text == clean
+            input.testAction = nil
             preview("wand")
             let sentNothing = offline.sent.isEmpty
             input.testAction = .chooseStyle("work")
@@ -163,6 +170,7 @@ public enum KeyboardSelfTest {
             checks["styleFromOwnWords"] = offline.sent.last?.contains("Hello team, teh hall") == true
             input.testAction = .applyPreview
             checks["styleReplaces"] = await waitFor { target.field.text == written }
+            checks["styleRemembered"] = defaults.string(forKey: "lastRewriteStyle") == "work"
             input.testAction = .undoMessage
             checks["styleUndo"] = await waitFor { target.field.text == words }
 
@@ -171,6 +179,7 @@ public enum KeyboardSelfTest {
             input.testAction = .quickClean
             try? await Task.sleep(for: .milliseconds(400))
             preview("wand-clean")
+            try? await Task.sleep(for: .milliseconds(400))
             // The text changed under the row of styles: nothing is sent and nothing is replaced.
             await selectMessage("Another text.")
             input.testAction = .chooseStyle("work")
@@ -181,7 +190,7 @@ public enum KeyboardSelfTest {
             offline.rewrite = "The hall will open at noon."
             await selectMessage("The hall opens at noon.")
             input.testAction = .quickClean
-            try? await Task.sleep(for: .milliseconds(400))
+            try? await Task.sleep(for: .milliseconds(900))
             input.testAction = .chooseStyle("work")
             let offered = await waitFor { offline.sent.count == 1 }
             try? await Task.sleep(for: .milliseconds(300))
@@ -196,6 +205,7 @@ public enum KeyboardSelfTest {
             await selectMessage(words)
             input.testAction = .quickClean
             let cleaned = await waitFor { target.field.text == clean }
+            try? await Task.sleep(for: settled)
             input.testAction = .chooseStyle("work")
             try? await Task.sleep(for: .milliseconds(300))
             checks["stylePrivateBlocked"] = cleaned && offline.sent.isEmpty && target.field.text == clean

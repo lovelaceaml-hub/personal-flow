@@ -75,25 +75,44 @@ private struct RecordHeader: View {
     }
 }
 
+/// What just happened to the words, with the one way back.
 private struct OutcomeLine: View {
     let model: RecordsModel
     let record: FlowRecord
 
     var body: some View {
-        if let outcome = model.outcome, outcome.recordID == record.id {
+        if let text {
             HStack {
-                Text(outcome.text)
-                    .foregroundStyle(outcome.isProblem ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
-                if model.canUndoWand(record) {
+                Text(text)
+                    .foregroundStyle(outcome?.isProblem == true ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary))
+                if let back {
                     Spacer(minLength: 8)
-                    Button { model.undoWand(record) } label: {
-                        Text("Undo").frame(minWidth: FlowTheme.target, minHeight: FlowTheme.target, alignment: .trailing).contentShape(Rectangle())
+                    Button(action: back.action) {
+                        Text(back.name).frame(minWidth: FlowTheme.target, minHeight: FlowTheme.target, alignment: .trailing).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
                 }
             }
             .font(.footnote)
         }
+    }
+
+    private var outcome: RecordsModel.Outcome? { model.outcome.flatMap { $0.recordID == record.id ? $0 : nil } }
+
+    /// A dictation never changes, so words edited on its page are lost unless they become a note.
+    private var edited: HistoryItem? {
+        guard case .dictation(let item) = record, model.isEdited(item) else { return nil }
+        return item
+    }
+
+    private var text: String? {
+        guard edited != nil, outcome?.isProblem != true else { return outcome?.text }
+        return (outcome?.text ?? "Edited here.") + " Save it as a note to keep it."
+    }
+
+    private var back: (name: String, action: () -> Void)? {
+        if model.canUndoWand(record) { return ("Undo", { model.undoWand(record) }) }
+        return edited.map { item in ("Reset", { model.edit(item, nil) }) }
     }
 }
 
@@ -142,6 +161,7 @@ private struct DictationDetail: View {
 
     private var id: FlowRecord.ID { .dictation(item.id) }
     private var showsOriginal: Bool { item.hasOriginal && model.showingOriginal.contains(id) }
+    private var proposal: RecordsModel.Proposal? { model.proposal(for: id) }
     private var visibleText: String { showsOriginal ? item.rawText : model.text(of: item) }
 
     var body: some View {
@@ -163,8 +183,11 @@ private struct DictationDetail: View {
                     }
                 }
             }
-            if item.hasOriginal { VersionPicker(model: model, id: id, current: "Polished") }
-            if showsOriginal {
+            if item.hasOriginal, proposal == nil { VersionPicker(model: model, id: id, current: "Polished") }
+            if let proposal {
+                ProposalPage(model: model, proposal: proposal)
+                Spacer(minLength: 0)
+            } else if showsOriginal {
                 Text(item.rawText).textSelection(.enabled).flowCard()
                 Button("Use this version") {
                     model.edit(item, item.rawText)
@@ -177,14 +200,6 @@ private struct DictationDetail: View {
                     get: { model.text(of: item) }, set: { model.edit(item, $0) }
                 ))
                 .frame(minHeight: 160, maxHeight: .infinity)
-                if model.isEdited(item) {
-                    HStack {
-                        Text("Edited here. Save it as a note to keep it.").foregroundStyle(.secondary)
-                        Spacer(minLength: 8)
-                        Button("Reset") { model.edit(item, nil) }.buttonStyle(.borderless)
-                    }
-                    .font(.footnote)
-                }
             } else {
                 Spacer(minLength: 0)
             }
@@ -251,13 +266,7 @@ private struct WandMenu: View {
         }
     }
 
-    private var isWorking: Bool {
-        switch record {
-        case .dictation(let item): model.rewritingID == item.id
-        case .note(let note): model.rewritingID == note.id
-        case .meeting: false
-        }
-    }
+    private var isWorking: Bool { model.rewritingID == record.id }
 }
 
 /// Clean up, then the styles for speaking and those for finished text, in the order of every other list.
@@ -287,7 +296,7 @@ struct WandItems: View {
     }
 }
 
-/// A rewritten note, before it replaces the words. The wand stays above it for another style.
+/// A rewritten dictation or note, before it replaces the words. The wand stays above it for another style.
 private struct ProposalPage: View {
     let model: RecordsModel
     let proposal: RecordsModel.Proposal
@@ -357,7 +366,7 @@ private struct NoteDetail: View {
 
     private var id: FlowRecord.ID { .note(note.id) }
     private var draft: NoteDraft { model.draft(of: note) }
-    private var proposal: RecordsModel.Proposal? { model.proposal.flatMap { $0.noteID == note.id ? $0 : nil } }
+    private var proposal: RecordsModel.Proposal? { model.proposal(for: id) }
     private var showsOriginal: Bool { original != nil && model.showingOriginal.contains(id) }
 
     /// The words as they were heard, when the note says something else now.

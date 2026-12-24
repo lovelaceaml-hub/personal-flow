@@ -246,7 +246,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "postLiftContext", "postLiftCursorSafe", "learnedPrediction", "pausedPrediction",
          "previousSwipe", "twoCorrections", "noImplicitLearning", "learnCorrection",
          "previousUndo", "latestUndo", "typedCorrection", "typedUndo",
-         "cleanSelection", "undoMessage", "styleAfterClean", "styleFromOwnWords", "styleReplaces", "styleUndo",
+         "cleanSelection", "undoMessage", "styleAfterClean", "styleFromOwnWords", "styleReplaces", "styleUndo", "styleDoubleTapSafe", "styleRemembered",
          "styleOnCleanText", "styleChangeSafe", "stylePrivateBlocked", "formatSelection", "longEditPreview", "editChangeSafe",
          "mixedRepairs", "backspaceReversal", "noReapply", "smartPunctuation",
          "numberedReturn", "returnAfterCorrection", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",

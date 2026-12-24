@@ -21,6 +21,21 @@ struct LocalCleanupTests {
         #expect(!asked.contains("teh") && !asked.contains("example"))
     }
 
+    @Test("Addresses without https, initials, decimals and line breaks stay as they are", arguments: [
+        "Tickets at trenitalia.it before 5", "See x.com/i/status/42 today", "Open example.com/a,b now", "Go to shop.example.com/i?x=a,b now",
+        "The A.I. is on", "It ends at 5 p.m. on Friday", "About 3.5 km 🙂 or so", "One line\n\nAnother line",
+    ])
+    func leavesAlone(_ text: String) { #expect(LocalCleanup.clean(text) == text) }
+
+    @Test("Other languages are told apart from English, also from English with mistakes")
+    func languages() {
+        #expect(LocalCleanup.isInAnotherLanguage("Bitte bringen Sie morgen das blaue Heft und die Schlüssel mit"))
+        #expect(LocalCleanup.isInAnotherLanguage("Por favor trae mañana el cuaderno azul y las llaves"))
+        for text in ["hello  team,teh hall opens at 9", "plz bring teh blu notbook", "Already clean.", "ok"] {
+            #expect(!LocalCleanup.isInAnotherLanguage(text), "\(text)")
+        }
+    }
+
     @Test("The corrector gets the text around a word, and names in capitals are not offered")
     func speller() {
         var seen = [String: (String, String)]()

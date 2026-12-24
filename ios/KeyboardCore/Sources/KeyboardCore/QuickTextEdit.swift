@@ -71,6 +71,7 @@ enum QuickTextEdit: String, CaseIterable, Sendable {
 /// The keyboard's Clean up, for the pages of the iPhone app.
 public enum KeyboardCleanup {
     public static func clean(_ text: String, protected: Set<String>) -> String {
-        QuickTextEdit.cleanUp.apply(to: text, protected: Set(protected.map(TypingLexicon.normalized)))
+        if LocalCleanup.isInAnotherLanguage(text) { return LocalCleanup.clean(text) }
+        return QuickTextEdit.cleanUp.apply(to: text, protected: Set(protected.map(TypingLexicon.normalized)))
     }
 }

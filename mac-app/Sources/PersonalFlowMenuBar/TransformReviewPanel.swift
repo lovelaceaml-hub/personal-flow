@@ -9,12 +9,12 @@ final class TransformPanelModel {
     enum Step: Equatable {
         case choices
         case writing(String)
-        case result(original: String, text: String, note: String)
+        case result(original: String, text: String, note: String, canReplace: Bool = true)
     }
 
     var step = Step.choices
     var styles: [ToneProfile] = []
-    /// Moved with the arrow keys. Clean up is 0.
+    /// What Return picks: at first the style used last, then wherever the arrow keys go. Clean up is 0.
     var highlighted: Int?
     var note = ""
 
@@ -28,18 +28,25 @@ final class TransformPanelModel {
         if index == 0 { onCleanUp?() } else if styles.indices.contains(index - 1) { onChoose?(styles[index - 1]) }
     }
 
-    /// False for a key that means nothing here.
-    func handle(_ key: RewritePanelRules.Key) -> Bool {
+    /// Whether the key means something at this step.
+    func accepts(_ key: RewritePanelRules.Key) -> Bool {
         switch (key, step) {
-        case (.dismiss, _): onCancel?()
-        case (.choose(let index), .choices): choose(index)
-        case (.up, .choices): highlighted = max(0, (highlighted ?? 1) - 1)
-        case (.down, .choices): highlighted = min(styles.count, (highlighted ?? -1) + 1)
-        case (.confirm, .choices): if let highlighted { choose(highlighted) }
-        case (.confirm, .result): onApply?()
-        default: return false
+        case (.dismiss, _), (.up, .choices), (.down, .choices), (.confirm, .result): true
+        case (.choose(let index), .choices): index <= styles.count
+        case (.confirm, .choices): highlighted != nil
+        default: false
         }
-        return true
+    }
+
+    func handle(_ key: RewritePanelRules.Key) {
+        guard accepts(key) else { return }
+        switch key {
+        case .dismiss: onCancel?()
+        case .choose(let index): choose(index)
+        case .up: highlighted = max(0, (highlighted ?? 1) - 1)
+        case .down: highlighted = min(styles.count, (highlighted ?? -1) + 1)
+        case .confirm: if step == .choices { highlighted.map(choose) } else { onApply?() }
+        }
     }
 }
 
@@ -51,12 +58,13 @@ struct TransformPanelView: View {
             switch model.step {
             case .choices: choices.frame(width: 280)
             case .writing(let name): writing(name).frame(width: 280)
-            case .result(let original, let text, let note): result(original, text, note).frame(width: 400)
+            case .result(let original, let text, let note, let canReplace): result(original, text, note, canReplace).frame(width: 400)
             }
         }
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.12)))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .flowTint()
     }
 
     private var choices: some View {
@@ -81,7 +89,7 @@ struct TransformPanelView: View {
                     }
                     // Eight and a half rows, so it shows that there are more.
                     .frame(height: min(CGFloat(model.styles.count), 8.5) * 28)
-                    .onChange(of: model.highlighted) { _, index in if let index { list.scrollTo(index) } }
+                    .onChange(of: model.highlighted, initial: true) { _, index in if let index { list.scrollTo(index) } }
                 }
             }
         }
@@ -95,6 +103,7 @@ struct TransformPanelView: View {
                 Text(name).lineLimit(1)
                 Spacer(minLength: 8)
                 if let aside { Text(aside).font(.footnote).foregroundStyle(.secondary) }
+                if model.highlighted == index { Image(systemName: "return").font(.footnote).foregroundStyle(FlowTheme.accent) }
                 Text(index < 9 ? "\(index + 1)" : "").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(width: 12, alignment: .trailing)
             }
@@ -103,6 +112,7 @@ struct TransformPanelView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PanelRowStyle(isHighlighted: model.highlighted == index))
+        .accessibilityAddTraits(model.highlighted == index ? .isSelected : [])
         .accessibilityHint(index == 0 ? "On this Mac" : "Sends this text to your writing service and shows the result first")
     }
 
@@ -116,7 +126,7 @@ struct TransformPanelView: View {
         .padding(12)
     }
 
-    private func result(_ original: String, _ text: String, _ note: String) -> some View {
+    private func result(_ original: String, _ text: String, _ note: String, _ canReplace: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             passage(text, most: 220)
             Text(note).font(.footnote).foregroundStyle(.secondary)
@@ -127,7 +137,10 @@ struct TransformPanelView: View {
                 Button("Keep original") { model.onCancel?() }.help("Esc")
                 if !model.styles.isEmpty { Button("Other styles") { model.onBack?() } }
                 Spacer()
-                Button("Replace text") { model.onApply?() }.buttonStyle(.borderedProminent).help("Return")
+                Button { model.onApply?() } label: {
+                    Label(canReplace ? "Replace text" : "Copy", systemImage: canReplace ? "return" : "doc.on.doc")
+                }
+                .buttonStyle(PanelMainStyle()).help("Return")
             }
         }
         .padding(12)
@@ -139,6 +152,20 @@ struct TransformPanelView: View {
             ScrollView { Text(text).frame(maxWidth: .infinity, alignment: .leading) }
         }
         .frame(maxWidth: .infinity, maxHeight: most, alignment: .topLeading)
+    }
+}
+
+/// Filled whether or not the panel has the keys. The system's own prominent button turns grey without them.
+private struct PanelMainStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .fontWeight(.semibold)
+            .foregroundStyle(FlowTheme.onAccent)
+            .padding(.horizontal, 12)
+            .frame(height: 26)
+            .background(FlowTheme.accent, in: RoundedRectangle(cornerRadius: 6))
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .contentShape(Rectangle())
     }
 }
 
@@ -156,11 +183,32 @@ private struct PanelRowStyle: ButtonStyle {
 /// Nonactivating, so the other app stays in front and keeps its selection.
 private final class KeyPanel: NSPanel {
     var takesKeys = false
-    var onKey: ((NSEvent) -> Bool)?
+    enum Press { case done, onRelease, ignored }
+    /// What hands the keys back acts when its key comes up. One still held would type over the selected text.
+    var onPress: ((NSEvent) -> Press)?
+    var onRelease: ((NSEvent) -> Void)?
+    private var pressed: UInt16?
     override var canBecomeKey: Bool { takesKeys }
     override func keyDown(with event: NSEvent) {
-        if onKey?(event) != true { super.keyDown(with: event) }
+        if event.isARepeat, pressed == event.keyCode { return }
+        switch onPress?(event) ?? .ignored {
+        case .done: break
+        case .onRelease: pressed = event.keyCode
+        case .ignored: super.keyDown(with: event)
+        }
     }
+    override func keyUp(with event: NSEvent) {
+        guard pressed == event.keyCode else { return }
+        pressed = nil
+        onRelease?(event)
+    }
+    /// ⌘Q here would quit this app instead of the one in front, and ⌘V would go nowhere.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: event) }
+        onCommand?()
+        return true
+    }
+    var onCommand: (() -> Void)?
     override func cancelOperation(_ sender: Any?) {}
 }
 
@@ -170,10 +218,10 @@ final class TransformReviewPanel: NSObject, NSWindowDelegate {
     private var panel: KeyPanel?
     private var anchor = CGRect.zero
 
-    func choose(_ styles: [ToneProfile], near text: CGRect?) {
+    func choose(_ styles: [ToneProfile], last: String?, near text: CGRect?) {
         if let text { anchor = text }
         model.styles = styles
-        model.highlighted = nil
+        model.highlighted = styles.firstIndex { $0.id == last }.map { $0 + 1 }
         model.note = ""
         show(.choices, takesKeys: true)
     }
@@ -187,8 +235,8 @@ final class TransformReviewPanel: NSObject, NSWindowDelegate {
     /// Gives the keys back to the other app at once, so its selection can be checked again.
     func wait(for name: String) { show(.writing(name), takesKeys: false) }
 
-    func review(original: String, result: String, note: String) {
-        show(.result(original: original, text: result, note: note), takesKeys: true)
+    func review(original: String, result: String, note: String, canReplace: Bool, takesKeys: Bool = true) {
+        show(.result(original: original, text: result, note: note, canReplace: canReplace), takesKeys: takesKeys)
     }
 
     private func show(_ step: TransformPanelModel.Step, takesKeys: Bool) {
@@ -226,14 +274,26 @@ final class TransformReviewPanel: NSObject, NSWindowDelegate {
         let hosting = NSHostingView(rootView: TransformPanelView(model: model))
         hosting.sizingOptions = [.minSize, .intrinsicContentSize]
         window.contentView = hosting
-        window.onKey = { [weak self] event in
-            guard let self else { return false }
-            let key = RewritePanelRules.key(for: event.keyCode, commandOrControl: !event.modifierFlags.isDisjoint(with: [.command, .control]))
-            if let key, self.model.handle(key) { return true }
+        func meaning(_ event: NSEvent) -> RewritePanelRules.Key? {
+            RewritePanelRules.key(for: event.keyCode, commandOrControl: !event.modifierFlags.isDisjoint(with: [.command, .control]))
+        }
+        window.onPress = { [weak self] event in
+            guard let self else { return .ignored }
+            if let key = meaning(event), self.model.accepts(key) {
+                guard key == .up || key == .down else { return .onRelease }
+                self.model.handle(key)
+                return .done
+            }
             // Typing goes on in the other app, so the list must not stand in the way.
-            guard self.model.step == .choices else { return false }
+            guard self.model.step == .choices else { return .ignored }
             self.model.onCancel?()
-            return true
+            return .done
+        }
+        window.onRelease = { [weak self] event in
+            if let key = meaning(event) { self?.model.handle(key) }
+        }
+        window.onCommand = { [weak self] in
+            if self?.model.step == .choices { self?.model.onCancel?() }
         }
         return window
     }

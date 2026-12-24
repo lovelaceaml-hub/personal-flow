@@ -51,6 +51,46 @@ public struct SingleTapDetector: Sendable, Equatable {
     }
 }
 
+/// The hold, the double tap and the single tap of the command key, from the same presses. The first two are reported
+/// at the press or release itself. Only the single tap waits.
+public struct CommandKeyGestures: Sendable, Equatable {
+    public enum Event: Equatable, Sendable { case down, up, doubleTap }
+
+    private var pair: DoubleTapDetector
+    private var single: SingleTapDetector
+
+    public init(holdThreshold: TimeInterval = 0.25, window: TimeInterval = 0.40) {
+        pair = DoubleTapDetector(holdThreshold: holdThreshold, window: window)
+        single = SingleTapDetector(holdThreshold: holdThreshold, window: window)
+    }
+
+    /// `alone` is false while another modifier or a mouse button is held.
+    public mutating func press(at now: Timestamp, alone: Bool) -> [Event] {
+        pair.keyDown(at: now)
+        single.keyDown(at: now, alone: alone)
+        return [.down]
+    }
+
+    /// `askAt` is when to ask `tapped`, if this may have been a single tap.
+    public mutating func release(at now: Timestamp, alone: Bool) -> (events: [Event], askAt: Timestamp?) {
+        let isPair = pair.keyUp(at: now)
+        if !alone { single.interrupt() }
+        let askAt = single.keyUp(at: now)
+        return (isPair ? [.up, .doubleTap] : [.up], isPair ? nil : askAt)
+    }
+
+    /// Another key was typed.
+    public mutating func interrupt() {
+        pair.interrupt()
+        single.interrupt()
+    }
+
+    /// A click or another modifier. The double tap never minded those.
+    public mutating func interruptSingle() { single.interrupt() }
+
+    public mutating func tapped(at now: Timestamp) -> Bool { single.fires(at: now) }
+}
+
 /// The small panel beside selected text: which key means what, and where it stands.
 public enum RewritePanelRules {
     public enum Key: Equatable, Sendable {

@@ -33,6 +33,7 @@ public struct RecordPagePreview: View {
                 .navigationTitle("Records")
                 .navigationBarTitleDisplayMode(.inline)
         }
+        .flowTint()
     }
 
     private struct Sentence: CloudHTTPTransport {

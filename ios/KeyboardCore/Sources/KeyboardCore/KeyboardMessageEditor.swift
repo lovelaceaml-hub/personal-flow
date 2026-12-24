@@ -26,10 +26,19 @@ final class KeyboardMessageEditor {
     private(set) var invalid = false
     private(set) var feedback = ""
     private(set) var undo: MessageEdit.Undo?
-    private var offer: Offer?
+    private var offer: Offer? { didSet { if oldValue == nil, offer != nil { stylesAppeared() } } }
+    @ObservationIgnored private var stylesShownAt: TimeInterval = 0
     @ObservationIgnored private var job: Task<Void, Never>?
 
     var offersStyles: Bool { offer != nil }
+
+    /// False for a moment after the styles appear, so a double tap on the wand sends nothing.
+    var takesStyleTaps: Bool { StyleRow.takesTaps(shownAt: stylesShownAt, now: ProcessInfo.processInfo.systemUptime) }
+
+    private func stylesAppeared() { stylesShownAt = ProcessInfo.processInfo.systemUptime }
+
+    /// The row goes, the text and its Undo stay.
+    func leaveStyles() { offer = nil }
 
     func begin(_ input: MessageEdit?, with tool: Tool, present: Bool) {
         close()
@@ -145,6 +154,7 @@ final class KeyboardMessageEditor {
         proposed = nil
         feedback = ""
         showingPanel = present
+        if present { stylesAppeared() }
     }
 
     func showCleaned() {
@@ -184,6 +194,7 @@ final class KeyboardMessageEditor {
             if input.requiresPreview(for: result) {
                 if action == .cleanUp { self.cleaned = result }
                 self.showingPanel = true
+                self.stylesAppeared()
             } else {
                 apply()
             }
@@ -224,6 +235,7 @@ final class KeyboardMessageEditor {
                 } else {
                     self.proposed = output.rewrittenText
                     self.showingPanel = true
+                    self.stylesAppeared()
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -275,7 +287,7 @@ struct QuickEditButtons: View {
     }
 }
 
-/// The styles in one row, in the order of every other list. Nothing is sent before one is tapped.
+/// The styles in one row, the one used last first. Nothing is sent before one is tapped.
 struct StyleChips: View {
     let styles: [ToneProfile]
     var chosen: String?
@@ -333,6 +345,8 @@ struct MessageEditPanel: View {
     let editor: KeyboardMessageEditor
     /// Empty when nothing may be sent.
     let styles: [ToneProfile]
+    /// The same styles in the order of the row they were chosen from.
+    let row: [ToneProfile]
     let run: (QuickTextEdit) -> Void
     let rewrite: (ToneProfile) -> Void
     let apply: () -> Void
@@ -356,7 +370,7 @@ struct MessageEditPanel: View {
     @ViewBuilder
     private var header: some View {
         if isWand, !styles.isEmpty, !needsSelection, editor.proposed != nil || editor.busy {
-            StyleChips(styles: styles, chosen: editor.style?.id, clean: showCleaned, pick: rewrite)
+            StyleChips(styles: row, chosen: editor.style?.id, clean: showCleaned, pick: rewrite)
                 .disabled(editor.busy)
         } else {
             Text(editor.proposed != nil ? "Preview" : isWand ? "Rewrite" : "Format")

@@ -177,7 +177,7 @@ public enum KeyboardLayoutPreview {
             try? await Task.sleep(for: .milliseconds(400))
             for action in shot.actions {
                 input.testAction = action
-                try? await Task.sleep(for: .milliseconds(500))
+                try? await Task.sleep(for: .milliseconds(700))
             }
             if let phase = shot.phase {
                 input.preview(phase, seconds: 7, caption: shot.caption, style: shot.style)

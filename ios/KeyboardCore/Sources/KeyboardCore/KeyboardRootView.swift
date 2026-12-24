@@ -19,6 +19,8 @@ public struct KeyboardRootView: View {
     @State private var editor = KeyboardMessageEditor()
     /// Read when the wand is tapped. Empty when nothing may be sent.
     @State private var rewriteStyles: [ToneProfile] = []
+    /// Put in order when the wand is tapped, and never while the row is on screen.
+    @State private var styleRow: [ToneProfile] = []
     private enum EditPlacement { case none, typing, ready, selected }
     @State private var editPlacement = EditPlacement.none
     @State private var lastDictation: (text: String, document: KeyboardDocument)?
@@ -71,7 +73,7 @@ public struct KeyboardRootView: View {
     public var body: some View {
         Group {
             if editor.showingPanel {
-                MessageEditPanel(editor: editor, styles: preferences.privateTyping ? [] : rewriteStyles,
+                MessageEditPanel(editor: editor, styles: preferences.privateTyping ? [] : rewriteStyles, row: styleRow,
                                  run: runQuickEdit, rewrite: requestRewrite, apply: applyRewrite)
             } else {
             switch dictation.phase {
@@ -395,7 +397,7 @@ public struct KeyboardRootView: View {
     @ViewBuilder
     private var topFlowBar: some View {
         if arrangement == .standard {
-            statusBar.padding(.horizontal, 6)
+            statusBar.padding(.horizontal, 6).tint(KeyboardPalette.accent(scheme))
         } else {
             FoldSides(.keys) {
                 HStack(spacing: 0) {
@@ -406,7 +408,7 @@ public struct KeyboardRootView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                statusBar.frame(maxWidth: .infinity)
+                statusBar.frame(maxWidth: .infinity).tint(KeyboardPalette.accent(scheme))
             }
         }
     }
@@ -436,18 +438,22 @@ public struct KeyboardRootView: View {
                 }.accessibilityLabel("Dismiss message")
             }.padding(.horizontal, 12)
         case .styles:
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 if editor.undo != nil {
-                    Button("Undo", action: undoMessageEdit).frame(minWidth: 52, minHeight: 44)
+                    Button("Undo") { if editor.takesStyleTaps { undoMessageEdit() } }.frame(minWidth: 52, minHeight: 44)
                 } else {
                     Text("Already clean").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .lineLimit(2).multilineTextAlignment(.center).frame(width: 52)
                 }
-                StyleChips(styles: rewriteStyles, pick: requestRewrite)
-                Button(action: showStyles) {
-                    Image(systemName: "chevron.up.chevron.down").frame(width: 44, height: 44).contentShape(Rectangle())
+                StyleChips(styles: styleRow, pick: requestRewrite)
+                Button { if editor.takesStyleTaps { showStyles() } } label: {
+                    Text("All").frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("All styles")
+                Button { if editor.takesStyleTaps { editor.leaveStyles() } } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Close styles")
                 if dictation.blocker == nil { dictationButton }
             }
             // One line high, so the words stop growing where they still fit.
@@ -708,6 +714,7 @@ public struct KeyboardRootView: View {
         Button {
             letterTouches.flushPendingTaps()
             swipeResult = nil
+            editor.leaveStyles()
             if preferences.keyboardHaptics { impactLight.impactOccurred() }
             dictation.startDictation(context: FieldContext(
                 surroundingText: ReferenceContextPolicy.keyboardWindow(
@@ -873,6 +880,7 @@ public struct KeyboardRootView: View {
 
     private func cleanMessage() {
         rewriteStyles = dictation.canRewrite && !preferences.privateTyping ? dictation.rewriteStyles : []
+        styleRow = StyleRow.order(rewriteStyles, last: preferences.lastRewriteStyle)
         startEdit(with: .wand)
         if editor.source != nil { runQuickEdit(.cleanUp) }
     }
@@ -908,6 +916,7 @@ public struct KeyboardRootView: View {
 
     private func requestRewrite(_ style: ToneProfile) {
         guard !preferences.privateTyping else { editor.invalidate(); return }
+        guard editor.takesStyleTaps else { return }
         guard editor.source != nil || resumeWand(present: false) else { return }
         editor.request(style, using: dictation, isCurrent: sourceIsCurrent)
     }
@@ -927,6 +936,7 @@ public struct KeyboardRootView: View {
             editor.invalidate()
             return
         }
+        if let style = editor.style { preferences.lastRewriteStyle = style.id }
         editor.committed(input, replacement: output)
         refreshAfterEdit()
     }
@@ -1295,6 +1305,7 @@ public struct KeyboardRootView: View {
         guard showingEmoji, canUseSwipeResults, let target, target.canInsert else { return false }
         keyClick()
         swipeResult = nil
+        editor.leaveStyles()
         target.insertText(glyph)
         shift.consumedByCharacter()
         return true
@@ -1816,6 +1827,7 @@ public struct KeyboardRootView: View {
 
     private func deleteWordBackward() {
         forgetTap()
+        editor.leaveStyles()
         pending.snippet = nil
         guard let target else { return }
         let reversed = (target.textBeforeCursor ?? "").reversed()

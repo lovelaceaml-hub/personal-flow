@@ -1,4 +1,5 @@
 import Foundation
+import PersonalFlowContracts
 
 /// Captured only when a user taps an editing action. No document content is saved.
 struct MessageEdit {
@@ -87,4 +88,17 @@ struct MessageEdit {
                                       after: document.after, hasSelection: false)
         return Undo(original: original, replacement: replacement, document: anchor)
     }
+}
+
+/// The styles in one row after Clean up.
+enum StyleRow {
+    /// The style used last comes first, the others keep the order of every other list.
+    static func order(_ styles: [ToneProfile], last: String) -> [ToneProfile] {
+        styles.filter { $0.id == last } + styles.filter { $0.id != last }
+    }
+
+    /// The row appears where the wand was. A second tap on the wand must not choose a style, which would send the text.
+    static let settling: TimeInterval = 0.6
+
+    static func takesTaps(shownAt: TimeInterval, now: TimeInterval) -> Bool { now - shownAt >= settling }
 }

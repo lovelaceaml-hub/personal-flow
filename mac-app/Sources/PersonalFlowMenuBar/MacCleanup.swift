@@ -5,6 +5,7 @@ import PersonalFlowContracts
 @MainActor
 enum MacCleanup {
     static func clean(_ text: String, protected: Set<String>) -> String {
+        if LocalCleanup.isInAnotherLanguage(text) { return LocalCleanup.clean(text) }
         let checker = NSSpellChecker.shared
         let tag = NSSpellChecker.uniqueSpellDocumentTag()
         defer { checker.closeSpellDocument(withTag: tag) }

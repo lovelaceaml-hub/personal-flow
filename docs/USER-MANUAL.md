@@ -38,7 +38,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 | Dictate hands-free, up to 20 minutes | Double-tap `Fn`. Tap it once to finish |
 | Cancel | `Esc` |
 | Change selected text by voice | Hold **Right Option** and say how, such as “make this shorter and friendlier”. The text is replaced in place. If the app cannot be sure of the selection, it copies the result: press **⌘V** while the text is still selected |
-| Clean up or rewrite selected text | Tap **Right Option** once. A small list opens beside the text. Press **1** for Clean up, **2** to **9** for a style, or click one. **Return** replaces the text, **Esc** keeps it. While you change text by voice, the wand on the recording bar opens the same list |
+| Clean up or rewrite selected text | Tap **Right Option** once. A small list opens beside the text. Press **1** for Clean up, **2** to **9** for a style, or click one. **Return** picks the style you used last, which is marked. You see the result first: **Return** replaces the text, **Esc** keeps it. Text that cannot be edited can be copied instead. While you change text by voice, the wand on the recording bar opens the same list |
 | Paste the last dictation again | Double-tap **Right Option**. This also works after you reopen the app |
 | Go back to the words as you said them (Backtrack) | Double-tap **Right Option** within four seconds after the paste. What you said replaces the pasted text |
 
@@ -101,7 +101,7 @@ The result counts the expected words that matched and the extra words. The time 
 
 Select the message, then tap the wand, **Clean up**, above the keys. It fixes spacing, punctuation, repeated words and obvious typos on the phone. The wand at the end of a draft, or just after dictating, does the same. Short edits apply at once, longer ones show a preview.
 
-**To rewrite,** tap a style in the row that appears after the wand. The button beside the row shows them all. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Tapping a style sends the text to your writing service. The wand alone sends nothing.
+**To rewrite,** tap a style in the row that appears after the wand. The style you used last comes first, and **All** shows the whole list. The row goes when you type, dictate or change the field, or with its **X**. **Undo** stays after the **X**, and the wand brings the row back. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Tapping a style sends the text to your writing service. The wand alone sends nothing.
 
 The list icon, **Format**, makes paragraphs, bullets, numbers and checklists on the phone.
 
@@ -119,7 +119,7 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 **Full Access** (iPhone Settings → Personal Flow) is needed for dictation, rewriting in a style, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
 
-**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Edit message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
+**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Format message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
 
 **iPhone Duo, open on its side:** tap **•••** at the upper left for **Full**, **Split** or **Keyboard settings**. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return. Where this page says gear, use **••• → Keyboard settings** in that position.
 
