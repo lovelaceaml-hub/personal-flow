@@ -50,7 +50,7 @@ Search by title or text from **Records** on either device. You can combine words
 
 ## Microphone check
 
-On the Mac, open the Personal Flow window. On iPhone, open the app. Choose **Settings → Microphone** (on the Mac, **Settings → Dictation → Microphone → Check…**), finish any playback or recording, and select **Start microphone check**. Speak at your usual distance for six seconds and watch the level. Check for low input, clipping or interrupted audio. Try moving closer if the input is quiet or farther away if it clips. A pause in speech alone does not count as a dropout. The check measures the active input locally. It saves no recording and uses no transcription service. To stop early, select **Cancel** or leave the check.
+On the Mac, open the Personal Flow window. On iPhone, open the app. Choose **Settings → Microphone** (on the Mac, **Settings → Dictation → Microphone → Check…**), finish any playback or recording, and select **Start microphone check**. Speak at your usual distance for six seconds and watch the level. The result says in plain words whether you were too quiet, too loud, or some sound was missing, and what to do. A pause in speech alone does not count as a dropout. The check measures the active input locally. It saves no recording and uses no transcription service. To stop early, select **Cancel** or leave the check.
 
 ## iPhone Controls
 
