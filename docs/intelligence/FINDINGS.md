@@ -13,13 +13,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-18](#g-18) | Heavy builds ran on the Mac while GitHub ran the same check | High | Implemented | 2027-01-04 |
 | [G-27](#g-27) | No governance register, job list or measurements, and no word for made but not checked | High | Implemented | 2027-01-04 |
 | [G-17](#g-17) | The Mac check ran more than it needed to | Medium | Implemented | 2027-01-06 |
-| [G-33](#g-33) | No review runs by itself | Medium | In progress | 2026-12-28 |
+| [G-33](#g-33) | No review runs by itself | Medium | Implemented | 2026-12-28 |
 | [G-19](#g-19) | The encrypted sync file keeps every older version | High | Awaiting authorization | 2027-01-15 |
 | [G-31](#g-31) | Free signing needs the Mac every week | High | Awaiting authorization | 2027-01-15 |
 | [G-4](#g-4) | Six local commits hold a tool's cache that should not be in Git | Medium | Awaiting authorization | 2027-01-04 |
 | [G-5](#g-5) | .gitignore missed several private file types | Medium | Implemented | 2027-01-04 |
 | [G-6](#g-6) | Main has no protection, and GitHub's safety settings are partly off | Medium | Awaiting authorization | 2027-01-04 |
-| [G-9](#g-9) | The Mac versions kept for going back were in a folder macOS empties | Medium | Implemented | 2027-01-10 |
+| [G-9](#g-9) | The Mac versions kept for going back were in a folder macOS empties | Medium | Verified | 2027-01-10 |
 | [G-10](#g-10) | Nothing removed build folders after the work | Medium | Implemented | 2027-01-04 |
 | [G-15](#g-15) | Copilot merges main into pull requests by itself | Medium | Awaiting authorization | 2027-01-04 |
 | [G-16](#g-16) | The Codex review ran out, and releases were merged without one | Medium | Awaiting authorization | 2027-01-04 |
@@ -29,7 +29,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-23](#g-23) | The setup code stays on screen until it is closed | Medium | Planned | 2027-01-10 |
 | [G-24](#g-24) | One provider's keep-nothing setting was never confirmed | Medium | Awaiting authorization | 2027-01-04 |
 | [G-25](#g-25) | Test recordings from August are still on the Mac | Medium | Awaiting authorization | 2027-01-15 |
-| [G-28](#g-28) | Documents did not match what is installed | Medium | Implemented | 2027-01-10 |
+| [G-28](#g-28) | Documents did not match what is installed | Medium | Verified | 2027-01-10 |
 | [G-29](#g-29) | A session that starts from GitHub could not find the rules | Medium | Implemented | 2027-01-04 |
 | [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | Awaiting authorization | 2027-01-15 |
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
@@ -68,8 +68,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Use made-up names, employer, address and email everywhere
 - Owner: Governance thread, then the app thread for the last line. Due: 2026-12-26. Blocked by: The Mac source file is being edited on claude/app-records
 - Expected: No real detail in any current file. Measured: 7 of 8 files replaced in pull request 34
-- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: 108 tests in 8 suites passed on the Mac with the new text on December 23, 2026
-- Next: The app thread changes the last placeholder. Last review: 2026-12-23
+- Check: The private details search in GOVERNANCE.md, with the private word list, finds 0 files on main. Result: 108 tests in 8 suites passed on the Mac with the new text on December 23, 2026. The search on main at 8dac271 still finds 1 file
+- Next: Merge claude/app-records, where the last placeholder is already replaced, then search main again. Last review: 2026-12-23
 
 ## G-3
 
@@ -167,7 +167,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Quick checks on Linux first. The Mac starts only for changes it can test, not for drafts, and once per commit. The unused package job is gone, and a release run compiles the iPhone app twice
 - Owner: Governance thread. Due: 2027-01-06. Blocked by: None
 - Expected: A document uses 0 Mac minutes, checks finish sooner, and wasted minutes halve. Mac minutes are free while the repository is public (C-6), so this saves time now and money if that changes. Measured: Before: 32 percent of Mac minutes in cancelled or failed jobs, 6.9 minutes for an average check
-- Check: Repeat the measurement in GOVERNANCE.md for December 24 to January 6. Result: Not checked over time. Tests cover the choice, and the pull request that made it shows the first run
+- Check: Repeat the measurement in GOVERNANCE.md for December 24 to January 6. Result: Pull request 35: quick checks took 4 seconds and the Mac check 8 minutes. The wasted share is not measured yet. Tests cover which changes start the Mac
 - Next: Compare after two weeks. Expect under 15 percent of minutes in cancelled or failed jobs. Last review: 2026-12-23
 
 ## G-33
@@ -176,13 +176,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: Schedules
 - Evidence: 7 review dates and the monthly provider check depended on someone opening a session. No report page existed
-- Severity Medium, priority 1. Status: **In progress**
+- Severity Medium, priority 1. Status: **Implemented**
 - Cause: The due list only runs when asked
 - Action: Schedule the weekly, monthly and quarterly reviews in GOVERNANCE.md and keep one page a week
 - Owner: Coordinating session. Due: 2026-12-28. Blocked by: None
-- Expected: A due date is noticed without Anthony. Measured: 0 of 3 reviews scheduled
-- Check: The first weekly run reports, and its row in the job list has a date. Result: Not checked. The text is written, nothing is scheduled
-- Next: The coordinator creates the tasks from GOVERNANCE.md. Last review: 2026-12-23
+- Expected: A due date is noticed without Anthony. Measured: 1 task scheduled that holds all 3 reviews. 0 have run
+- Check: The first weekly run reports, and its row in the job list has a date. Result: Read back on December 23, 2026: the task is on and its next run is December 28, 1:41 PM. No review has run yet
+- Next: Read the first report after December 28, 1:41 PM. Last review: 2026-12-23
 
 ## G-19
 
@@ -264,13 +264,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: scripts/build-macapp.sh
 - Evidence: 4 versions in temporary folders, 1 of them with a single copy
-- Severity Medium, priority 2. Status: **Implemented**
+- Severity Medium, priority 2. Status: **Verified**
 - Cause: The script moved the old app into its temporary folder
 - Action: Keep each replaced app in ~/.personal-flow/previous-apps, newest four, and print the path
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
-- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.2 to 2.5
-- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: Not checked with a real install. The four copies pass their signature check, and three tests cover the script
-- Next: Read the folder after the next Mac install. Last review: 2026-12-23
+- Expected: Going back needs no rebuild. Measured: 4 versions kept, 2.3 to 2.6
+- Check: After the next Mac install the folder holds 2.6 and the newest four versions. Result: December 23, 2026: the install of Mac 2.7 kept 2.6 build 19 by itself and removed 2.2. The folder holds the newest four, 2.3 to 2.6, and the copy of 2.6 passes its signature check
+- Next: None. Last review: 2026-12-23
 
 ## G-10
 
@@ -282,9 +282,9 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Cleaning up was nobody's step
 - Action: The Mac script clears its stage folder, and scripts/clean-worktree.sh removes a worktree with its build folder
 - Owner: Governance thread. Due: 2027-01-04. Blocked by: None
-- Expected: Free space stays above 25 GiB without a clean-up day. Measured: Not measured yet
-- Check: The weekly list shows no build folder without a checkout. Result: Not checked in real use. Six tests cover the helper
-- Next: Use it on this worktree after the merge. Last review: 2026-12-23
+- Expected: Free space stays above 25 GiB without a clean-up day. Measured: 1 worktree and 1 build folder removed with the helper, in separate runs
+- Check: The weekly list shows no build folder without a checkout. Result: December 23, 2026: --build-folder removed one build folder, and a later run removed the merged governance worktree at the first try. Not yet seen removing both in one run. A worktree removed without the helper left its build folder behind, and the helper can list such a folder but not remove it
+- Next: Use it on a finished worktree that still has its build folder. Then let it remove folders without a checkout. Last review: 2026-12-23
 
 ## G-15
 
@@ -336,12 +336,12 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Database copies made before each install have no owner and no limit**
 
 - Found: 2026-12-23. Where: ~/.personal-flow/backups
-- Evidence: 4 copies from December 23 and 1 from November 30, 5.4 MB. No script makes or removes them
+- Evidence: 5 copies from December 23 and 1 from November 30, 5.7 MB. No script makes or removes them
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: Each session made one by hand
 - Action: Keep the last two, none older than 30 days, and write the step into the release checks
 - Owner: Anthony. Due: 2026-12-30. Blocked by: Drive must hold a good copy first
-- Expected: Deleted text does not live on in a forgotten copy. Measured: 5 copies
+- Expected: Deleted text does not live on in a forgotten copy. Measured: 6 copies
 - Check: The folder holds at most two copies, none older than 30 days. Result: Names and sizes only
 - Choice: Keep only the last two copies, on the Mac, for at most 30 days? Cost: No money. Removed copies cannot be brought back. Recommended: Yes
 - Next: Anthony says yes. The November 30 copy passes 30 days on December 30. Last review: 2026-12-23
@@ -411,13 +411,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: docs/HANDOFF.md, register, manual and backlog
 - Evidence: Both installed versions, one decision, one risk and one list were out of date
-- Severity Medium, priority 2. Status: **Implemented**
+- Severity Medium, priority 2. Status: **Verified**
 - Cause: Installing came after the merge, with no step to record it
 - Action: Correct them, and update the installed table with each release
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
 - Expected: The first page someone opens is right. Measured: 8 corrections
-- Check: The table matches the app's version and the signing receipt. Result: Compared with the installed app and the receipt on December 23, 2026: Mac 2.6 build 19, iPhone 3.6 build 35. The new release step has not run yet
-- Next: After the next release, compare the table with both devices. Last review: 2026-12-23
+- Check: The table matches the app's version and the signing receipt. Result: December 23, 2026: the release step ran for the first time. The table was compared with the installed Mac app (2.7 build 20) and the signing receipt (3.7 build 36, from commit 8dac271)
+- Next: None. Last review: 2026-12-23
 
 ## G-29
 
