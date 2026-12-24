@@ -561,7 +561,7 @@ enum StyleWords {
     one ones someone anyone it that this these those which who whom whose what where why how such same other another else
     because since while although though whereas until till before after during by via per within between among toward towards into onto upon
     over under above below through across against along up down out off back away again together apart
-    either any some many much own rather 
+    either any some many much own rather
     hi hey yeah yes yep nope oh um uh er hmm wow alright great good nice fine happy glad please kindly folks guys
     noworry worry noproblem including includes include included contain regards sincerely cheers attention note
     exactly precisely specifically particular particularly especially generally goal task context background
