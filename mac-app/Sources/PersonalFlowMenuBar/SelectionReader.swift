@@ -3,7 +3,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import PersonalFlowCore
 
-/// Reads the selected text for Voice Edit and transforms: Accessibility first, then a simulated ⌘C
+/// Reads the selected text for Voice Edit and styles: Accessibility first, then a simulated ⌘C
 /// that puts the clipboard back. The decisions live in `SelectionCapturePolicy`.
 @MainActor
 final class SelectionReader {

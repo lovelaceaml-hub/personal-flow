@@ -338,6 +338,15 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("Notes become bullets when the service answers with plain sentences")
+    func plainNotes() async throws {
+        let said = "I missed your call, I was driving, can we talk after six"
+        try await withBench(said, replies: ["I missed your call, I was driving. Can we talk after six?"]) { bench in
+            let result = try await bench.dictate("notes")
+            #expect(result.text == "- I missed your call, I was driving.\n- Can we talk after six?")
+        }
+    }
+
     @Test("A saved dictation can be written again in another style, and back")
     func restyles() async throws {
         let said = "um tell Omar the boxes come at 4 on Friday"
