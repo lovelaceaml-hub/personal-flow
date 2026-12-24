@@ -177,3 +177,31 @@ Second hotkey press while transcribing or pasting; cancel during the release tai
 1. Before installing 3.4: merge, update the main checkout, add the build-number guard (defect 1), fix the transfer's missing `split` field.
 2. Same week: renewal messages and retries (2, C2), Esc keeps long recordings (3), tombstone export (6), keyboard stops syncing (8).
 3. Next: stalled-provider failover (7), meeting resume (4), paste target decision (5), simulator self-test on pull requests (C4).
+
+## Where each finding is now
+
+Added December 24, 2026, after reading the code again at `c080a2c`. The findings above are left as they were written. The review's own P, B and C numbers are not the numbers of the [register](../register.jsonl).
+
+| Finding | Now |
+| --- | --- |
+| 1, 2, 3, 4, 5, 6 | D-1, D-2, D-3, D-4, D-5, D-6 |
+| 7, 8, 9, 10, 11, 12 | D-7, D-8, D-9, D-10, D-11, D-12 |
+| 13, 14 | D-13, D-14 |
+| 15 | P-2 |
+| 16 | D-16 and W-9 |
+| 17 | D-21. The replaced app is kept in a fixed folder since G-9 |
+| P1, P2, P3, P4 | D-22, D-23, D-24, D-25 |
+| P5 | Already fixed. The keyboard reads the keys again each time it appears: `KeyboardDictation.refreshFromHost` calls `loadConfigOrThrow`, which does not use the stored copy |
+| P6, P7, P8, P9, P10, P11 | D-26, D-27, D-28, D-29, D-30, D-31 |
+| P12 | Already fixed in pull request 63. `DictatedClipboardTests` covers the marks |
+| B1, B2, B3, B4, B5 | P-8, P-9, P-10, P-11, P-12 |
+| B6, B7, B8, B9, B10 | P-13, P-14, P-15, P-16, P-17 |
+| C1 | Already done in W-2 |
+| C2 | P-22. The messages are done in D-2 |
+| C3, C5, C8 | P-18, P-19, P-20 |
+| C4 | W-9 |
+| C6 | Done. `DeletionSyncTests` syncs two libraries through one made-up store, and `SteadySpeedTests` has services that hang |
+| C7 | P-21 |
+| C9 | No longer needed. The last three release checks that passed on December 23 took 29, 7 and 8 minutes, and the limit is 40 |
+| C10 | P-23 |
+| Missing Split layout in the move to a new phone | Already fixed. `KeyboardPreferenceTransfer.Calibration` has `split` |
