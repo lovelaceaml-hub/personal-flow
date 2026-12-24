@@ -257,6 +257,14 @@ struct StyleGuardTests {
         #expect(check(said, said + " " + Array(repeating: "It would be wise to have a qualified technician inspect the unit soon.", count: 3).joined(separator: " ")) != nil)
     }
 
+    /// Looking past the end for a "to me" stopped the app.
+    @Test("A text may end with who gets it", arguments: ["ask her", "tell her", "pay his", "show yours", "remind her", "I will lend mine"])
+    func endsWithAPerson(_ end: String) {
+        for said in ["Lena is in the garden. Please \(end)", end] {
+            for freedom in [StyleFreedom.light, .reword, .reshape] { #expect(check(said, said + ".", freedom) == nil, "\(said), \(freedom)") }
+        }
+    }
+
     @Test("Every refusal has one short sentence")
     func notices() {
         for refusal in StyleRefusal.allCases {
