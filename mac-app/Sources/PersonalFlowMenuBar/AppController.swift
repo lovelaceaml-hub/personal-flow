@@ -499,9 +499,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
         case .pasteAgain(let requestID, let text):
+            editWatcher.cancel()
             paste(text, requestID: requestID, startedInBundleID: nil, waited: 0)
 
         case .replaceWithRaw(let requestID, let rawText):
+            // The words that come back are no correction to learn from.
+            editWatcher.cancel()
+            // In another app or field he wants the text there, not the last paste changed.
+            if paster.leftLastPaste, let last = machine.lastDictation, last.requestID == requestID {
+                paste(last.text, requestID: requestID, startedInBundleID: nil, waited: 0)
+                return
+            }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 switch await self.paster.backtrackWithRaw(rawText: rawText, requestID: requestID) {
@@ -540,6 +548,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard case .copyOnly(let reason) = decision.action else {
             soundCues.play(.pasted)
             pill.hide()
+            machine.handle(.pasted(requestID: requestID, at: now()))
             return true
         }
         let why = switch reason {
@@ -1461,7 +1470,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func watchPasteForVocabulary(pastedText: String) {
-        editWatcher.watchAfterPaste(pastedText: pastedText) { [weak self] wrong, correct in
+        let mayRead: @MainActor () -> Bool = { [weak self] in
+            self?.readsFields == true && !IsSecureEventInputEnabled()
+                && !AXContextReader.isPrivate(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+        }
+        editWatcher.watchAfterPaste(pastedText: pastedText, mayRead: mayRead) { [weak self] wrong, correct in
             guard let self else { return }
             let alreadyExists = self.database.listVocabulary().contains {
                 $0.wrong.caseInsensitiveCompare(wrong) == .orderedSame

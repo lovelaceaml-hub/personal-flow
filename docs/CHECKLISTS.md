@@ -40,7 +40,7 @@ For the hardware and host app checks, use disposable text.
 
 - Dictate into Notes, a browser text field, and an app that re-formats pasted text. Confirm a single insertion and restoration of an existing clipboard item.
 - Check hold-to-dictate, hands-free, cancel, paste last, and Backtrack. A password field must receive no dictated text.
-- Try Backtrack in a disposable editor where Undo is disabled. No duplicate text should appear. Check that switching to a different field stops the replacement, including if the change happens just after Undo.
+- Try Backtrack in a disposable editor where Undo is disabled. No duplicate text should appear. Check that Backtrack right after a dictation replaces it instead of adding a second copy. Check that switching to a different field stops the replacement and pastes there, including if the change happens just after Undo.
 - Search for one term from a Quick Note title and another from its body. Change the draft, filter it out, then return. Wait for it to save. Test a concurrent edit with two temporary database connections. Save a separate copy and verify the newer original is intact.
 - Rewrite a selected test sentence with Right Option. Change the selection while processing and confirm protection against replacing the wrong text. If the host cannot verify the selection, expect the rewrite on the clipboard.
 - Dictate with no editable field and confirm the Quick Note is saved. Test one interrupted recording against the local retry path.

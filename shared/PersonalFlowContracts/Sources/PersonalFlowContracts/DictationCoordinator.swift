@@ -182,8 +182,7 @@ public final class DictationCoordinator: Sendable {
         return TranscriptionResult(
             text: fullText,
             model: full.model + "+fullpass",
-            durationMS: live.durationMS + extraMS,
-            confidence: full.confidence
+            durationMS: live.durationMS + extraMS
         )
     }
 

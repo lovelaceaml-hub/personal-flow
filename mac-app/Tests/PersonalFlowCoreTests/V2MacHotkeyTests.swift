@@ -11,13 +11,16 @@ final class V2MacHotkeyTests: XCTestCase {
         XCTAssertTrue(b.dictate.matchesKeyCode(KeyCodes.fnGlobeAppleSilicon))
     }
 
-    func testBacktrackWindowFiresOnSecondPasteWithinFourSeconds() {
+    func testAPasteCanBeTakenBackOnceWithinFourSeconds() {
         var tracker = BacktrackWindow(window: 4.0)
         let id = UUID()
-        XCTAssertFalse(tracker.recordPaste(requestID: id, at: 10.0))
-        XCTAssertTrue(tracker.recordPaste(requestID: id, at: 12.5))
-        // Third tap must start fresh
-        XCTAssertFalse(tracker.recordPaste(requestID: id, at: 13.0))
+        XCTAssertFalse(tracker.take(requestID: id, at: 9.0))
+        tracker.pasted(requestID: id, at: 10.0)
+        XCTAssertFalse(tracker.take(requestID: UUID(), at: 11.0))
+        XCTAssertTrue(tracker.take(requestID: id, at: 12.5))
+        XCTAssertFalse(tracker.take(requestID: id, at: 13.0))
+        tracker.pasted(requestID: id, at: 20.0)
+        XCTAssertFalse(tracker.take(requestID: id, at: 24.1))
     }
 
     func testTwentyMinuteCapAndBacktrackEffect() {
@@ -42,12 +45,46 @@ final class V2MacHotkeyTests: XCTestCase {
         )
         _ = sm.handle(.responseReceived(requestID: fixedID, response: resp, at: 101.0))
 
-        // First Paste-Last -> .paste
-        let firstPaste = sm.handle(.pasteLastRequested(at: 102.0))
-        XCTAssertEqual(firstPaste, [.pasteAgain(requestID: fixedID, text: "Polished text.")])
+        sm.handle(.pasted(requestID: fixedID, at: 101.0))
 
-        // Second Paste-Last within 4s -> .replaceWithRaw
-        let backtrack = sm.handle(.pasteLastRequested(at: 104.0))
-        XCTAssertEqual(backtrack, [.replaceWithRaw(requestID: fixedID, rawText: "um polished text")])
+        // The dictation just landed, so Paste Last swaps it for the spoken words. It once pasted a second copy.
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 103.0)),
+                       [.replaceWithRaw(requestID: fixedID, rawText: "um polished text")])
+        // Taken back once. The next one pastes again, and that paste can be taken back too.
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 104.0)), [.pasteAgain(requestID: fixedID, text: "Polished text.")])
+        sm.handle(.pasted(requestID: fixedID, at: 104.0))
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 106.0)),
+                       [.replaceWithRaw(requestID: fixedID, rawText: "um polished text")])
+    }
+
+    /// "bullet point milk" becomes a list without any writing service, and the spoken words can still be had back.
+    func testWordsLaidOutOnTheDeviceCanBeTakenBack() {
+        let id = UUID()
+        var sm = DictationStateMachine(makeRequestID: { id })
+        sm.restoreLast(.init(requestID: id, text: "- Milk", rawText: "bullet point milk", polished: false))
+        sm.handle(.pasted(requestID: id, at: 1))
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 2)), [.replaceWithRaw(requestID: id, rawText: "bullet point milk")])
+    }
+
+    func testThePasteIsFoundBeforeTheCursor() {
+        XCTAssertTrue(BacktrackGuard.holds("one\ntwo", before: 10, in: "🙂 one\rtwo and"))
+        XCTAssertFalse(BacktrackGuard.holds("one", before: 2, in: "one"))
+        XCTAssertFalse(BacktrackGuard.holds("one", before: 3, in: "two"))
+        XCTAssertFalse(BacktrackGuard.holds("one", before: 9, in: "one"))
+        XCTAssertFalse(BacktrackGuard.holds("", before: 0, in: "one"))
+    }
+
+    /// Text that went to the clipboard or into a note is not in the app, so there is nothing to take back.
+    func testPasteLastPastesWhenTheDictationWasOnlyCopiedOrIsOld() {
+        let id = UUID()
+        var sm = DictationStateMachine(makeRequestID: { id })
+        sm.restoreLast(.init(requestID: id, text: "Polished text.", rawText: "um polished text", polished: true))
+        let again = [DictationEffect.pasteAgain(requestID: id, text: "Polished text.")]
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 1)), again)
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 2)), again)
+        sm.handle(.pasted(requestID: UUID(), at: 2))
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 3)), again)
+        sm.handle(.pasted(requestID: id, at: 3))
+        XCTAssertEqual(sm.handle(.pasteLastRequested(at: 7.5)), again)
     }
 }

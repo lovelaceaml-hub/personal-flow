@@ -23,7 +23,6 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
     private var serverFinished = false
     private var ingestDone = false
     private var finalizedSegments: [String] = []
-    private var finalConfidences: [Double] = []
     private var currentInterim: String = ""
     private var lastPreview = ""
     private var terminalError: CloudError?
@@ -167,7 +166,6 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
         let completed = serverFinished
         let text = assembledFinalText()
-        let confidence = finalConfidences.isEmpty ? nil : finalConfidences.reduce(0, +) / Double(finalConfidences.count)
         closeInternal()
 
         guard completed else {
@@ -178,7 +176,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         }
 
         let elapsed = max(1, Int(Date().timeIntervalSince(started) * 1000))
-        return TranscriptionResult(text: text, model: "deepgram-\(model)+realtime", durationMS: elapsed, confidence: confidence)
+        return TranscriptionResult(text: text, model: "deepgram-\(model)+realtime", durationMS: elapsed)
     }
 
     private static func incomplete(_ message: String) -> CloudError {
@@ -266,12 +264,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         let isFinal = obj["is_final"] as? Bool ?? false
 
         if isFinal {
-            if !transcript.isEmpty {
-                finalizedSegments.append(transcript)
-                if let confidence = alternatives?.first?["confidence"] as? Double {
-                    finalConfidences.append(confidence)
-                }
-            }
+            if !transcript.isEmpty { finalizedSegments.append(transcript) }
             currentInterim = ""
         } else {
             currentInterim = transcript
