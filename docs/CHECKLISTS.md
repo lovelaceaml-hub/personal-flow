@@ -4,38 +4,44 @@ How a version gets onto the devices, and what a person still has to try. Rules f
 
 ## Release
 
-1. **Start from `main`.** The pull request is merged with **Verify Personal Flow** on success, and the main checkout is updated. Use the same signing identity, bundle ids and entitlements as before.
-2. **Mac:** `bash scripts/build-macapp.sh --build-only` prints where the signed app is. Run its window check from there (below). Make sure no dictation or meeting is running, then `bash scripts/build-macapp.sh`.
+1. **Start from `main`.** The pull request is merged with **Verify Personal Flow** on success, and the main checkout is updated. Check that `main` holds exactly the sources that were tested. If something else was merged since, run **Verify** on `main` first. Use the same signing identity, bundle ids and entitlements as before.
+2. **Mac:** `bash scripts/build-macapp.sh --build-only` prints where the signed app is. Run the [window check](#mac) on that copy. The next command closes the running app, so first make sure that nothing is recording or still being processed: no dictation, meeting, retry or rewrite. Then `bash scripts/build-macapp.sh`.
    - It first copies the library to `~/.personal-flow/backups` and checks the copy. If that fails, nothing is installed. The last two copies stay, none older than 30 days.
    - It keeps the newest four replaced versions in `~/.personal-flow/previous-apps`.
    - Afterwards look at the launch, the hotkeys and `pragma quick_check`, and compare the row counts with the new copy.
-3. **iPhone:** `bash scripts/resign-iphone.sh --force` from the updated main checkout, because renewals build from there and refuse a build older than the phone's. It checks the profiles of the app, the keyboard and the widgets. Confirm the version in the app's Settings, and the renewal status.
+3. **iPhone:** `bash scripts/resign-iphone.sh --force` from the updated main checkout, because renewals build from there and refuse a build older than the phone's. Stop if it prints “Continuing because of --force”: the checkout is not a clean `main`. It checks the profiles of the app, the keyboard and the widgets. It must end with “Verified Personal Flow” and the version and build on the iPhone. Then look at the renewal status.
 4. **Record it at once:** the table in [HANDOFF.md](HANDOFF.md#installed). For the Mac write the version and the commit it was built from, as “Installed from `1a2b3c4`”. Personal Flow Desk reads it there.
-5. **Try what changed** with the lists below. Use made-up text.
+5. **Try what changed** with the lists below. A change to recording, swiping, inserting text, hotkeys, signing or permissions always needs the device, because no simulator settles it.
 6. **Accessibility:** with VoiceOver on and the largest text, open each screen that changed on both devices. Every control has a name and nothing is cut off. Record the result with the release.
-7. **Clean up:** remove finished worktrees with `bash scripts/clean-worktree.sh PATH`. Before deleting a branch, check that no worktree uses it and that no open pull request has it as its source or base. Keep history that exists nowhere else under an archive tag, and name the expected remote commit when you delete.
+7. **Clean up:** remove finished worktrees with `bash scripts/clean-worktree.sh PATH`. Before deleting a branch, check that no worktree uses it and that no open pull request has it as its source or base. Keep history that exists nowhere else under a verified archive tag, and name the expected remote commit when you delete. Keep release packages, test logs and recovery bundles apart.
 
 ### Checks that run by themselves
 
 | Check | How | What it covers |
 | --- | --- | --- |
 | Pull request | GitHub | [verify.sh](../scripts/verify.sh): both apps, the extensions, bundle sizes, the Swift suites and the script tests. Compare sizes only between the same configuration and Xcode version |
-| Simulator | `bash scripts/verify.sh --simulator UDID`, on a simulator used for nothing else | The real keyboard over a test field, with a made-up tone and a fixed answer instead of a provider: recording, cancel and restart, insertion, Undo, review, emoji, corrections, 100 swipes in a row (slowest 5 in 100 under 100 ms), Full Access switched off |
-| Release run | The **Verify** workflow by hand, with **release**. Add **duo** for the iPhone Duo simulator, **repeat** to test a commit again, **compatibility** for the macOS 26 runner and its own Xcode when the usual queue is not available | The simulator check, the iPhone release build, an unsigned Mac build and pictures of the keyboard (`keyboard-previews`) |
+| Simulator | `bash scripts/verify.sh --simulator UDID`, on a simulator used for nothing else | The real keyboard over a test field, with a made-up tone and a fixed answer instead of a provider: recording, cancel and restart, insertion, Undo, review, emoji, corrections, 100 swipes in a row (at least 95 of 100 under 100 ms), Full Access switched off |
+| Release run | The **Verify** workflow by hand, with **release**. Add **duo** for the iPhone Duo simulator, **repeat** without **release** to test a commit again, **compatibility** for the macOS 26 runner and its own Xcode when the usual queue is not available | The simulator check, the iPhone release build, an unsigned Mac build and pictures of the keyboard (`keyboard-previews`) |
 
-GitHub deletes the pictures and the Mac build after one day. Look through the pictures the same day, beside the previous set if it is still there. Use only a successful run of the intended commit, and compare each SHA-256 with the one in its log before signing. To sign that build, set `PF_MAC_EXECUTABLE`, `PF_MAC_SHA256`, `PF_MCP_EXECUTABLE` and `PF_MCP_SHA256` for `build-macapp.sh`. The iPhone app is always built and signed on the Mac. Profiles and signing identities never leave it.
+GitHub deletes the pictures and the Mac build after one day. Look through the pictures the same day, beside the previous set if it is still there. Use only a successful run of the intended commit, and compare each SHA-256 with the one in its log before signing. To sign that build, set `PF_MAC_EXECUTABLE`, `PF_MAC_SHA256`, `PF_MCP_EXECUTABLE` and `PF_MCP_SHA256` for both commands of step 2, the one with `--build-only` first. The iPhone app is always built and signed on the Mac. Profiles and signing identities never leave it.
+
+**Before changing which provider comes first,** compare speed, accuracy and cost on the same recordings.
+
+For every list below: use made-up text, use a test profile for anything the keyboard learns, and put every switch back afterwards.
 
 ## Mac
 
-The window check needs no network and uses a temporary database and its own clipboard. It opens the five places, saves, deletes and undoes, and tests pasting.
+The window check needs no network and uses a temporary database and its own clipboard. It opens the five places, saves, deletes and undoes, and tests pasting. Before installing, use the path the build printed:
 
 ```bash
-"/Applications/Personal Flow.app/Contents/MacOS/Personal Flow" --check-hub
+"PRINTED-PATH/Personal Flow.app/Contents/MacOS/Personal Flow" --check-hub
 ```
 
-To look at every screen without your own data, a debug build draws them with made-up content into an empty folder: `--pf-preview-hub FOLDER`, and `--pf-preview-styles FOLDER` for the style picker.
+The same command with `/Applications` in place of `PRINTED-PATH` checks the installed app.
 
-The live check sends one fixed, computer-spoken sentence to the providers you have set up. **It may cost money, so run it only when a live check is meant.** It uses no microphone, words, history, clipboard or selection.
+To look at every screen without your own data, a debug build draws them with made-up content into an empty folder that already exists: `--pf-preview-hub FOLDER`, and `--pf-preview-styles FOLDER` for the style picker.
+
+The live check sends one fixed, computer-spoken sentence to the providers you have set up. **It may cost money, so run it only when a live check is meant.** It uses no microphone, words, history, clipboard or selection, and reports the time, the live captions and the words it recognized.
 
 ```bash
 "/Applications/Personal Flow.app/Contents/MacOS/Personal Flow" --check-dictation
@@ -45,7 +51,7 @@ By hand:
 
 - Dictate into Notes, a browser and an app that changes pasted text. The text arrives once, and what was on the clipboard comes back.
 - Try hold to dictate, hands-free, cancel, paste last and Backtrack. A password field gets no dictated text.
-- Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there, and the last dictation is pasted instead.
+- Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there. A switch before Backtrack pastes the last dictation, and a switch just after the Undo leaves the original words on the clipboard.
 - Rewrite a selected sentence with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
 - Dictate with no text field open: the note is saved.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.
@@ -66,7 +72,7 @@ By hand:
 
 ### After a change to typing or swiping
 
-- **Fast thumbs:** type quickly with two thumbs, and press Space, Shift and Delete while a letter is held. No letter is missing or out of order. A thumb that slides a little inside a letter types it once.
+- **Fast thumbs:** type quickly with two thumbs, and press Space, Shift and Delete while a letter is held. No letter is missing or out of order. A thumb that slides a little inside a letter types it once. In a long swipe the first letters still count.
 - **Swipes in a row:** swipe “Hello world good morning” twice without Space. On the last word lift about one and a half keys left of G. All eight words are there. Repeat in the app where typing failed, and with **Auto-insert swipes** off, where each word waits for a tap.
 - **Rounded and off-center swipes:** try `left` and `hello`. Choosing another word changes only the last one.
 - **The word before:** with **‹**, change the older of two swiped words, also when both are the same. The newer word, spaces and capitals stay. Undo ends after six seconds and leaves a restored typo alone.
@@ -74,17 +80,17 @@ By hand:
 - **Panels:** swipe `hello`, open emoji or the gear, return, type `world`. Expect `Hello world`.
 - **Spacebar:** tap near each end. Hold a quarter second and slide to move the cursor.
 - **Fields without autocorrection:** a swipe still gives a word. Selecting `word` in `iword` and pressing Space gives `i `.
-- **Suggestions:** `Thank ` offers **you**, `as soon ` offers a phrase that goes away on Return, `helllo ` is corrected and can be undone. Each switch works alone: predictions, emoji, auto-insert, **Delete swipe by word**.
+- **Suggestions:** `Thank ` offers **you**, `as soon ` offers a phrase that goes away on Return, `helllo ` is corrected and can be undone. Each switch works alone: predictions, emoji, auto-insert, **Delete swipe by word**. With the last one on, one Backspace removes a fresh swipe, and after a cursor move it deletes a letter again.
 - **Learned corrections** are off after a clean install. Switch them on, correct a close match, swipe it again, switch off and compare. Forget the pair and look again after a restart.
-- **Calibration:** use a fresh profile and words kept apart. Check the three observations it needs, that portrait and landscape stay separate, the limit on movement, the four-to-one weight, the privacy switch and the reset. Its numbers stay apart from saved words.
+- **Calibration:** use a fresh profile and words kept apart. Check the three observations it needs, that portrait and landscape stay separate, the limit on movement, the four-to-one weight, the privacy switch, a word removed from the dictionary and the reset. **Learn swipe corrections** works without it. Its numbers stay apart from saved words.
 - **Practice page:** score a missing, a wrong and a doubled word. Later correct words still count, and only totals stay after you leave.
-- **Accuracy:** compare with Apple's keyboard on the practice page with the same settings, in portrait, landscape and one-handed. Count wrong, missed, extra and hand-corrected words apart. Never mix simulated and real typing in one number. See the [typing benchmark](../bench/typing-benchmark.md).
+- **Accuracy:** compare with Apple's keyboard on the practice page with the same settings, in portrait, landscape and one-handed. Count wrong, missed, extra and hand-corrected words apart. Run the long check too, for speed over time. Never mix simulated and real typing in one number. See the [typing benchmark](../bench/typing-benchmark.md).
 - **Battery:** compare a wired recording with a separate unplugged run. Make sure the process is the keyboard and the times cover the whole test. A dropped connection, a charging reading or a recording of the app alone proves nothing about the keyboard.
 
 ### After a change to emoji or the look
 
 - Search `heart` and insert one: the search words stay out of the text. Try a skin tone, a flag, a family, recents, **Clear** and **ABC**.
-- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word.
+- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the emoji style from the gear and go back to **Automatic**.
 - Look at the rows in portrait and landscape, light and dark, with and without Full Access. Return shows an arrow in a note and the action in a search field.
 
 ## iPhone Duo

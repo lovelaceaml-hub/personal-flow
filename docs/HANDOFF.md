@@ -8,7 +8,7 @@ Checked December 24, 2026 against the installed app and the signing receipt. Upd
 
 | Device | Version | Notes |
 | --- | --- | --- |
-| Owner iPhone | 3.9 build 38 | Installed from `a1fd0f9`. Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
+| Owner iPhone | 3.9 build 38 | Installed from `a1fd0f9` on December 24, 2026. Not tried by hand yet. The rewriting styles are switched off in it (W-11). It has the fixes for Retry and restore (D-18, G-41). Free Apple team, 7-day profiles. The Mac renews them at 10:15 AM and 8:15 PM from the main checkout. |
 | Mac | 2.14 build 29 | `/Applications/Personal Flow.app`. Installed from `25e990a`. Three styles rewrite in it: Professional, Email and AI prompt (W-11). It also has the fixes for Retry and restore (D-18, G-41). The newest four versions it replaced are in `~/.personal-flow/previous-apps`. |
 | Family iPhone | Its own build and renewal job | Lives on the `codex/family-signing-refresh` branch. Its library is local and never joins the owner's vault. |
 
