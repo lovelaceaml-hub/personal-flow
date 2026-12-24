@@ -109,7 +109,7 @@ enum TapCorrection {
         if let split, split.confident, exact, nearby.isEmpty || splits[0].attested {
             return split
         }
-        let autoTitle = automaticInitial && title && source.count >= 5
+        let autoTitle = automaticInitial && title
         guard lower || (title && (autoTitle || source.count >= 8)) else { return split }
         let guesses = candidates()
         guard !guesses.contains(where: { $0.lowercased() == source }) else { return nil }
