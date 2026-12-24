@@ -146,7 +146,7 @@ public final class RecordsModel {
     /// A rewritten note, shown before it replaces anything.
     public private(set) var proposal: Proposal?
     /// Clean up as this device does it. The apps add their spelling correction.
-    @ObservationIgnored public var cleaner: @MainActor (_ text: String, _ protected: Set<String>) async -> String = { text, _ in LocalCleanup.clean(text) }
+    @ObservationIgnored public var cleaner: @MainActor (_ text: String, _ protected: Set<String>) async -> String = { text, _ in LocalCleanup.clean(text, endsText: true) }
     public var instruction = ""
     public var teaching: Teaching?
     /// AI summaries cost money, so one is kept while the app runs, and one that is on its way is not asked

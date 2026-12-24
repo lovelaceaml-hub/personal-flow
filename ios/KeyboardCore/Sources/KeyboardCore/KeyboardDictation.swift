@@ -607,6 +607,7 @@ public final class KeyboardDictation {
         inputLevel = 0
         recordedSeconds = 0
         isMicrophoneReady = false
+        microphoneName = ""
         pickedStyleID = nil
     }
 

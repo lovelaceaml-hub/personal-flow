@@ -4,12 +4,11 @@ import PersonalFlowContracts
 /// Clean up on the Mac: the shared rules with the Mac's own spelling correction. Nothing leaves this Mac.
 @MainActor
 enum MacCleanup {
-    static func clean(_ text: String, protected: Set<String>) -> String {
-        if LocalCleanup.isInAnotherLanguage(text) { return LocalCleanup.clean(text) }
+    static func clean(_ text: String, protected: Set<String>, endsText: Bool = false) -> String {
         let checker = NSSpellChecker.shared
         let tag = NSSpellChecker.uniqueSpellDocumentTag()
         defer { checker.closeSpellDocument(withTag: tag) }
-        return LocalCleanup.clean(text) { word, _, _ in
+        return LocalCleanup.clean(text, endsText: endsText) { word, _, _ in
             // Only plain lowercase words. A capital may be a name.
             guard word == word.lowercased(), !protected.contains(word) else { return nil }
             let range = NSRange(location: 0, length: word.utf16.count)

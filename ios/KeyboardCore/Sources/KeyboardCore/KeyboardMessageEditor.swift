@@ -25,8 +25,6 @@ final class KeyboardMessageEditor {
             feedback = "Select the text to edit, up to 12,000 characters."
             return
         }
-        // An Undo that belongs to other text must not stand beside this one.
-        if input.original == input.text { undo = nil }
         source = input
     }
 
@@ -89,16 +87,17 @@ final class KeyboardMessageEditor {
     }
 
     /// Clean up and Format, on this phone. Short text changes at once, longer text is shown first.
-    func run(_ action: QuickTextEdit, protected: Set<String>, level: CorrectionLevel,
+    /// `mayEnd` is false in a field for a few words, such as a search.
+    func run(_ action: QuickTextEdit, protected: Set<String>, level: CorrectionLevel, mayEnd: Bool,
              isCurrent: @escaping @MainActor () -> Bool,
              apply: @escaping @MainActor () -> Void) {
         guard !busy, !invalid, let input = source else { return }
         busy = true
         feedback = ""
-        let text = input.text
+        let text = input.text, endsText = mayEnd && input.endsText
         job = Task { [weak self] in
             let worker = Task.detached(priority: .userInitiated) {
-                action.apply(to: text, protected: protected, level: level)
+                action.apply(to: text, protected: protected, level: level, endsText: endsText)
             }
             let result = await withTaskCancellationHandler {
                 await worker.value
@@ -214,7 +213,7 @@ struct MessageEditPanel<Wand: View>: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Spacer(minLength: 0)
-                    wand.disabled(editor.busy)
+                    wand.disabled(editor.busy || editor.source == nil)
                 }
                 ScrollView { result }
                 footer
@@ -228,7 +227,7 @@ struct MessageEditPanel<Wand: View>: View {
                 closeButton
                 title
                 Spacer(minLength: 0)
-                wand.disabled(editor.busy)
+                wand.disabled(editor.busy || editor.source == nil)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {

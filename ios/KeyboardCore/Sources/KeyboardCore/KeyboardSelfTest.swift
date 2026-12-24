@@ -142,9 +142,10 @@ public enum KeyboardSelfTest {
             hostChanged()
             try? await Task.sleep(for: .milliseconds(150))
         }
-        /// Every line of the wand's menu: Clean up at once, a style shown first, one Undo, and the dictation style.
+        /// What the lines of the wand's menu do: Clean up at once, a style shown first, one Undo, and the dictation style.
+        /// The menu itself is the system's and is opened by hand (docs/CHECKLISTS.md).
         func checkWand() async {
-            let words = "hello  team,teh hall opens at 7:30 PM", clean = "Hello team, the hall opens at 7:30 PM"
+            let words = "hello  team,teh hall opens at 7:30 PM", clean = "Hello team, the hall opens at 7:30 PM."
             let written = "Good morning team. The hall opens at 7:30 PM."
             offline.rewrite = written
             await selectMessage(words)
@@ -179,8 +180,10 @@ public enum KeyboardSelfTest {
             // The text changed under the preview, so it no longer replaces anything.
             await selectMessage("Another text.")
             input.testAction = .applyPreview
+            try? await Task.sleep(for: .milliseconds(150))
+            input.testAction = .chooseStyle("work")
             try? await Task.sleep(for: .milliseconds(300))
-            checks["styleChangeSafe"] = target.field.text == "Another text."
+            checks["styleChangeSafe"] = target.field.text == "Another text." && offline.sent.count == 1
             input.testAction = .closeEditor
             try? await Task.sleep(for: .milliseconds(100))
 
@@ -210,7 +213,7 @@ public enum KeyboardSelfTest {
         await selectMessage(draft)
         preview("quick-edit")
         input.testAction = .quickClean
-        checks["cleanSelection"] = await waitFor { target.field.text == "Hello team, we meet at 7:30 PM. Please bring notes" }
+        checks["cleanSelection"] = await waitFor { target.field.text == "Hello team, we meet at 7:30 PM. Please bring notes." }
         input.testAction = .undoMessage
         checks["undoMessage"] = await waitFor { target.field.text == draft }
         await selectMessage("Call Sam; Buy milk; Pack bags")

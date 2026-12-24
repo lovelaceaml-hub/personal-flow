@@ -8,10 +8,13 @@ public enum LocalCleanup {
     /// What an app corrects a word to, given the text up to and after it. Nil leaves the word alone.
     public typealias Speller = (_ word: String, _ before: String, _ after: String) -> String?
 
-    public static func clean(_ input: String, spell: Speller = { _, _, _ in nil }) -> String {
-        let guess = language(of: input)
+    /// `endsText` is for a text that is finished: its last sentence gets the period it lacks. Part of a text may go on.
+    public static func clean(_ input: String, endsText: Bool = false, spell: Speller = { _, _, _ in nil }) -> String {
+        guard input.utf16.count <= maximumLength else { return input }
+        let guess = language(of: input), isEnglish = guess?.language == .english
         return keepingLiterals(in: input) {
-            tidy($0, isEnglish: guess?.language == .english, isForeign: isForeign(guess), spell: spell)
+            let text = tidy($0, isEnglish: isEnglish, isForeign: isForeign(guess), spell: spell)
+            return endsText && isEnglish ? ended(text) : text
         }
     }
 
@@ -19,15 +22,13 @@ public enum LocalCleanup {
     /// count as a web address that has to stay. Spelling is left to the writing service, which knows the whole text.
     public static func forRewriting(_ text: String) -> String { clean(text) }
 
-    /// The corrections of both apps know English only. In text that is surely in another language they would put wrong words.
-    public static func isInAnotherLanguage(_ text: String) -> Bool { isForeign(language(of: text)) }
-
     private static func language(of text: String) -> (language: NLLanguage, certainty: Double)? {
         let guess = NLLanguageRecognizer()
         guess.processString(text)
         return guess.languageHypotheses(withMaximum: 1).first.map { ($0.key, $0.value) }
     }
 
+    /// Surely not English.
     private static func isForeign(_ guess: (language: NLLanguage, certainty: Double)?) -> Bool {
         guard let guess else { return false }
         return guess.language != .english && guess.certainty > 0.8
@@ -56,7 +57,7 @@ public enum LocalCleanup {
     }
 
     private static let literal = try! NSRegularExpression(
-        pattern: #"(?i:https?://|www\.)\S+|\b[^\s@]+@[^\s@]+|\x60[^\x60]*\x60|“[^”]*”|"[^"\n]*"|\b\w+_\w+|\b\p{L}*[a-z][A-Z][a-zA-Z]*\b|\b(?i:Dr|Mrs|Ms|Mr|Jr|Sr|Prof|etc|vs|approx|Inc|Ltd|Corp|Ph\.D|e\.g|i\.e)\.(?=[\s,:;)])|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.\p{L}{2,}[/?]\S+|\b[\p{L}\d-]+(?:\.[\p{L}\d-]+)*\.(?:com|org|net|dev|io|swift|js|py|html|json|pdf|txt)\b(?:[/?#:][^\s]*)?"#)
+        pattern: #"(?i:https?://|www\.)\S+|\b[^\s@]+@[^\s@]+|\x60[^\x60]*\x60|“[^”]*”|"[^"\n]*"|\b\w+_\w+|\b\p{L}*[a-z][A-Z][a-zA-Z]*\b|\b(?i:Dr|Mrs|Ms|Mr|Jr|Sr|Prof|etc|vs|approx|Inc|Ltd|Corp|Ph\.D|e\.g|i\.e)\.(?=[\s,:;)])|\b[\p{L}\d-]{1,63}(?:\.[\p{L}\d-]{1,63}){0,6}\.\p{L}{2,}[/?]\S+|\b[\p{L}\d-]{1,63}(?:\.[\p{L}\d-]{1,63}){0,6}\.(?:com|org|net|dev|io|swift|js|py|html|json|pdf|txt)\b(?:[/?#:][^\s]*)?"#)
     private static let words = try! NSRegularExpression(pattern: #"\b[A-Za-z]+(?:['’][A-Za-z]+)?\b"#)
 
     private static func replace(_ text: String, _ pattern: String, _ replacement: String) -> String {
@@ -70,10 +71,11 @@ public enum LocalCleanup {
         text = replace(text, #"([,!?;])(?=\p{L})"#, "$1 ")
         // Avoid decimal points, domains and abbreviations. "it" and "i" are left out: they end addresses and initials.
         text = replace(text, #"(?i)(?<=\p{L})\.(?=(?:please|the|we|you|this|that|thank|let|can|what)\b)"#, ". ")
-        // "is", "in" and "on" are left out: "what it is is" and "log in in time" are right. So is "with it it's".
-        if !isForeign { text = replace(text, #"(?i)\b(the|a|an|to|and|of|for|we|it|you|i)(?:[ \t]+\1\b(?!['’-]))+"#, "$1") }
+        // Only words that are hardly ever right twice. "What it is is", "log in in time", "without it it stops",
+        // "I told you you could" and "vitamin A a day" are.
+        if !isForeign { text = replace(text, #"(?i)\b(the|an|to|and|of|for|we|i)(?:[ \t]+\1\b(?!['’-]))+"#, "$1") }
         // "i" is a word of its own in other languages, and part of names, numbering and "i.e."
-        if isEnglish { text = replace(text, #"(?<![\w.'’/-])i(?![\w/)-]|\.\w)"#, "I") }
+        if isEnglish { text = replace(text, #"(?m)(?!^i[.)])(?<![\w.'’/-])i(?![\w/)-]|\.\w)"#, "I") }
         let ns = text as NSString
         let hits = words.matches(in: text, range: NSRange(location: 0, length: ns.length))
         let mutable = NSMutableString(string: text)
@@ -82,6 +84,8 @@ public enum LocalCleanup {
             guard word.count >= 3, word.count <= 24,
                   // Keep initials, abbreviations, names and words adjacent to digits.
                   word == word.lowercased() || word == word.prefix(1).uppercased() + word.dropFirst().lowercased() else { continue }
+            // The corrections of both apps know English only.
+            if isForeign { break }
             if Task.isCancelled { return input }
             let end = NSMaxRange(hit.range)
             let count = min(end, 160)
@@ -90,7 +94,7 @@ public enum LocalCleanup {
             if let better = spell(word, before, after) { mutable.replaceCharacters(in: hit.range, with: better) }
         }
         text = mutable as String
-        let capitals = try! NSRegularExpression(pattern: #"(?m)(^[ \t]*(?:(?:[-•*]|\d+[.)])[ \t]+)?|(?<!\b\p{L}\.\p{L})[.!?][ \t]+)([a-z])"#)
+        let capitals = try! NSRegularExpression(pattern: #"(?m)(^[ \t]*(?:(?:[-•*]|\d+[.)])[ \t]+)?|(?<!\b\p{L}\.\p{L})[.!?][ \t]+)(?![ivx]+[.)])([a-z])"#)
         let original = text as NSString
         let result = NSMutableString(string: text)
         for hit in capitals.matches(in: text, range: NSRange(location: 0, length: original.length)).reversed() {
@@ -102,14 +106,36 @@ public enum LocalCleanup {
     }
 
     /// Whether the text before a possible sentence start is not finished: a long line that was only wrapped,
-    /// or a day like "3." in a language that writes it so.
+    /// a pause like "well... yes", or a day like "3." in a language that writes it so.
     private static func goesOn(_ text: NSString, at start: Int, isForeign: Bool) -> Bool {
         guard start > 0 else { return false }
         func character(_ index: Int) -> Character? { UnicodeScalar(text.character(at: index)).map(Character.init) }
         guard character(start - 1) == "\n" else {
-            return isForeign && character(start) == "." && character(start - 1)?.isNumber == true
+            guard character(start) == "." else { return false }
+            return character(start - 1) == "." || (isForeign && character(start - 1)?.isNumber == true)
         }
         let line = text.substring(with: text.lineRange(for: NSRange(location: start - 1, length: 0))).trimmingCharacters(in: .whitespacesAndNewlines)
-        return line.count > 40 && line.last?.isLetter == true && character(start)?.isLowercase == true
+        return line.count > 40 && line.last.map { !".!?:".contains($0) } == true && character(start)?.isLowercase == true
     }
+
+    /// A period after the last sentence. Left out where one may be wrong: after a question, a few words, a list,
+    /// a signature, a link or an emoji.
+    private static func ended(_ text: String) -> String {
+        let end = text.lastIndex { !$0.isWhitespace }.map(text.index(after:)) ?? text.startIndex
+        let whole = text[..<end]
+        guard whole.last?.isLetter == true || whole.last?.isNumber == true else { return text }
+        let lines = whole.split(separator: "\n", omittingEmptySubsequences: false)
+        guard let line = lines.last, line.split(separator: " ").count >= 4,
+              lines.count < 2 || lines[lines.count - 2].allSatisfy(\.isWhitespace),
+              line.range(of: #"^\s*(?:[-•*]|(?:\d{1,3}|\p{L}|[ivxIVX]+)[.)])\s"#, options: .regularExpression) == nil else { return text }
+        let start = line.range(of: #"[.!?]\s+(?=[^.!?]*$)"#, options: .regularExpression)?.upperBound ?? line.startIndex
+        guard line[start...].range(of: question, options: [.regularExpression, .caseInsensitive]) == nil else { return text }
+        return String(whole) + "." + String(text[end...])
+    }
+
+    private static let question = {
+        let asking = "can|could|would|will|do|does|did|is|are|am|was|were|has|have|had|should|shall|may|might"
+        return #"^\W*(?:(?:and|but|so|or|ok|okay|hey|hi|hello|well|also|please)\b\W*)*(?:who|whose|what|when|where|why|which|how|"# + asking
+            + #"|\w+n['’]t)\b|\b(?:"# + asking + #"|\w+n['’]t)\s+(?:you|we|i|they|he|she|it)\b"#
+    }()
 }

@@ -5,9 +5,9 @@ import PersonalFlowContracts
 enum QuickTextEdit: String, CaseIterable, Sendable {
     case cleanUp, paragraphs, bullets, numbered, checklist
 
-    func apply(to input: String, protected: Set<String> = [], level: CorrectionLevel = .balanced) -> String {
+    func apply(to input: String, protected: Set<String> = [], level: CorrectionLevel = .balanced, endsText: Bool = false) -> String {
         if self == .cleanUp {
-            return LocalCleanup.clean(input) { Self.spell($0, $1, $2, protected: protected, level: level) }
+            return LocalCleanup.clean(input, endsText: endsText) { Self.spell($0, $1, $2, protected: protected, level: level) }
         }
         return LocalCleanup.keepingLiterals(in: input, format)
     }
@@ -71,7 +71,6 @@ enum QuickTextEdit: String, CaseIterable, Sendable {
 /// The keyboard's Clean up, for the pages of the iPhone app.
 public enum KeyboardCleanup {
     public static func clean(_ text: String, protected: Set<String>) -> String {
-        if LocalCleanup.isInAnotherLanguage(text) { return LocalCleanup.clean(text) }
-        return QuickTextEdit.cleanUp.apply(to: text, protected: Set(protected.map(TypingLexicon.normalized)))
+        QuickTextEdit.cleanUp.apply(to: text, protected: Set(protected.map(TypingLexicon.normalized)), endsText: true)
     }
 }

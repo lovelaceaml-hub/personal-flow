@@ -99,7 +99,7 @@ The result counts the expected words that matched and the extra words. The time 
 
 ### Edit a message before sending
 
-Select the message and tap the wand beside the waveform. A menu opens. **Clean up**, its first line, fixes spacing, punctuation, repeated words and obvious typos on the phone. It works at the end of a draft and just after dictating too. Short edits apply at once, longer ones show a preview. Double-tap the wand to clean up straight away.
+Select the message and tap the wand beside the waveform. A menu opens. **Clean up**, its first line, fixes spacing, punctuation, repeated words and obvious typos on the phone. A whole message also gets the period it lacks at the end, unless it reads like a question or a list. It works at the end of a draft and just after dictating too. Short edits apply at once, longer ones show a preview. Double-tap the wand to clean up straight away.
 
 **To rewrite,** tap the wand and a style under **By your writing service**. The others are under **More styles**. You see the result first, and **Replace text** puts it in. A style starts from your own words, and **Undo** brings them back in one step, also after Clean up. Select a message longer than 160 characters first. Tapping a style sends the text to your writing service. Opening the menu sends nothing.
 
@@ -129,7 +129,7 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 Slide from the first letter through the rest of the word and lift. Keep going without tapping Space. Swiping is for English and works offline.
 
-The switches are under **Gear → Swipe**. **Swipe to Type** turns swiping on or off and starts on. The others show only while it is on.
+The switches are under **Three lines → Swipe**. **Swipe to Type** turns swiping on or off and starts on. The others show only while it is on.
 
 - **Wrong word?** Tap another one above the keys. After two swipes in a row, **‹** shows choices for the earlier word and **›** goes back. Choosing one keeps the newer word. Moving the cursor or editing clears old choices.
 - **No word?** The stroke was too short or ended outside the letters. Repeat it over the letter rows.
@@ -139,7 +139,7 @@ The switches are under **Gear → Swipe**. **Swipe to Type** turns swiping on or
 
 #### Suggestions and corrections
 
-All of these are under **Gear → Typing**.
+All of these are under **Three lines → Typing**.
 
 - **Predictive text** and **Phrase suggestions:** type `Thank ` to be offered **you**, or `as soon ` for **as possible**. A new line ends a phrase suggestion.
 - **Emoji suggestions:** type `I love` and tap ❤️ to get `I ❤️`. The next word gets its space by itself.
@@ -154,7 +154,7 @@ All of these are under **Gear → Typing**.
 
 #### What the keyboard learns
 
-All of this is under **Gear → Privacy**, stays on the phone and can be cleared there. The keyboard saves no sentences.
+All of this is under **Three lines → Privacy**, stays on the phone and can be cleared there. The keyboard saves no sentences.
 
 | Switch | What it does |
 | --- | --- |
@@ -169,7 +169,7 @@ All of this is under **Gear → Privacy**, stays on the phone and can be cleared
 
 #### Your own words
 
-Add a word under **Library → Words** in the app: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
+Add a word under **Library → Words** in the app: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Three lines → Privacy → Personal dictionary** before adding a space, and choose the word.
 
 With Full Access it goes into your one library, which follows you to your other devices. Without it, the keyboard keeps up to 128 words itself and hands them over the next time it has Full Access. Rules for misheard words are managed in the app. [When a saved word is suggested](design/word-library.md).
 
@@ -181,7 +181,7 @@ With Full Access it goes into your one library, which follows you to your other 
 - **Move the cursor:** hold the spacebar a moment, then slide.
 - **Full stop:** double-tap Space after a word.
 - **Backspace:** hold it to delete letters, then whole words after about a second and a half.
-- **One hand:** **Gear → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard haptics** is there too and starts off.
+- **One hand:** **Three lines → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard haptics** is there too and starts off.
 
 ## Cross-Device Sync & Privacy
 

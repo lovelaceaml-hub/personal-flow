@@ -16,6 +16,17 @@ struct WandMenuTests {
         #expect(!WandChoices(changesText: true).isEmpty)
     }
 
+    @Test func theMainStylesStandInTheMenuItself() {
+        func named(_ ids: [String]) -> [ToneProfile] { ids.map { ToneProfile(id: $0, name: $0, instructions: "") } }
+        let today = WandChoices(changesText: true, rewrites: named(["technical", "personal", "casual", "work", "email", "fix-grammar", "prompt-engineer"])).rewriteRows
+        #expect(today.shown.map(\.id) == ["technical", "personal", "work", "email"])
+        #expect(today.more.map(\.id) == ["casual", "fix-grammar", "prompt-engineer"])
+        // AI prompt joins them once the phone offers it.
+        let later = WandChoices(rewrites: named(["work", "personal", "email", "casual", "notes", ToneProfile.promptID, "technical"])).rewriteRows
+        #expect(later.shown.map(\.id) == ["work", "personal", "email", ToneProfile.promptID, "technical"])
+        #expect(WandChoices(rewrites: named(["casual", "mine"])).rewriteRows.shown.count == 2)
+    }
+
     /// The menu is only built again when one of these changed, so it may not miss one.
     @Test func everyChangeOfAChoiceIsSeen() {
         let choices = WandChoices(dictationStyles: styles)

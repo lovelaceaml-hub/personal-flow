@@ -18,6 +18,15 @@ struct WandChoices: Equatable {
     var dictationID = ToneProfile.automaticID
     var dictation = Dictation.everyTime
 
+    /// The styles that stand in the menu itself when there are many, in the person's own order.
+    /// One that this phone does not offer yet appears by itself once it does.
+    private static let main: Set<String> = ["work", "personal", "email", ToneProfile.promptID, "technical"]
+
+    var rewriteRows: (shown: [ToneProfile], more: [ToneProfile]) {
+        guard rewrites.count > Self.main.count + 1 else { return (rewrites, []) }
+        return (rewrites.filter { Self.main.contains($0.id) }, rewrites.filter { !Self.main.contains($0.id) })
+    }
+
     var isEmpty: Bool { !changesText && dictationStyles.isEmpty }
 
     var dictationName: String { dictationStyles.first { $0.id == dictationID }?.name ?? "Automatic" }
@@ -42,10 +51,6 @@ struct WandMenu: View, Equatable {
     @Environment(\.colorScheme) private var scheme
 
     nonisolated static func == (old: Self, new: Self) -> Bool { old.choices == new.choices && old.isRound == new.isRound }
-
-    /// How many styles stand in the menu itself. The others are one level down, so Clean up and
-    /// the dictation style stay in sight.
-    private static let first = 3
 
     var body: some View {
         Menu {
@@ -88,12 +93,12 @@ struct WandMenu: View, Equatable {
 
     @ViewBuilder
     private var rewrites: some View {
-        let more = choices.rewrites.count > Self.first + 1 ? choices.rewrites.dropFirst(Self.first) : []
-        rows(choices.rewrites.dropLast(more.count))
+        let (shown, more) = choices.rewriteRows
+        rows(shown)
         if !more.isEmpty { Menu("More styles") { rows(more) } }
     }
 
-    private func rows(_ styles: ArraySlice<ToneProfile>) -> some View {
+    private func rows(_ styles: [ToneProfile]) -> some View {
         ForEach(styles) { style in
             Button { actions.rewrite(style) } label: {
                 Text(style.name)

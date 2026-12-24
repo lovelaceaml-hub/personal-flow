@@ -812,7 +812,7 @@ public struct KeyboardRootView: View {
         guard prepareSource() else { return }
         guard sourceIsCurrent() else { editor.invalidate(); return }
         let terms = preferences.privateTyping ? [] : dictation.protectedWords
-        editor.run(action, protected: terms, level: preferences.correctionLevel,
+        editor.run(action, protected: terms, level: preferences.correctionLevel, mayEnd: !isSingleLineField,
                    isCurrent: sourceIsCurrent, apply: applyRewrite)
     }
 
@@ -1113,7 +1113,7 @@ public struct KeyboardRootView: View {
                 .accessibilityAction { tapSpace() }
 
         case .dictation:
-            let unavailable = dictation.blocker != nil || !canUseSwipeResults
+            let unavailable = dictation.blocker != nil || !canUseSwipeResults || editor.busy
             dictationButton(on: cell)
                 .opacity(unavailable ? 0.4 : 1)
                 .disabled(unavailable)
@@ -1781,10 +1781,10 @@ public struct KeyboardRootView: View {
         let selected = target.hasSelection
         let allowed = target.allowsSwipeTyping
         let after = target.textAfterCursor
-        hasText = allowed && (selected || (before?.contains { !$0.isWhitespace } == true && after?.isEmpty != false))
         let document = target.documentID.map {
             KeyboardDocument(id: $0, revision: target.documentRevision, before: before, after: after, hasSelection: selected)
         }
+        hasText = allowed && (selected || document.map(standsAfterText) == true)
         followText(document, full: before ?? "")
         refreshed = document.map { ($0, allowed, target.autocapitalization) }
         guard preferences.predictWords || preferences.suggestEmoji, allowed, !selected, let document else {
@@ -2145,8 +2145,15 @@ public struct KeyboardRootView: View {
         result.didInsert(revision: target.documentRevision)
         shift.consumedByCharacter()
         followText(result.document)
+        hasText = target.allowsSwipeTyping && standsAfterText(result.document)
         offerNextWord(after: result)
         return true
+    }
+
+    /// There is text at the cursor that the wand can change: the draft, or in the middle of a text what was just dictated.
+    private func standsAfterText(_ document: KeyboardDocument) -> Bool {
+        lastDictation?.document.sameInsertionPoint(as: document) == true
+            || (document.after.isEmpty && document.before.contains { !$0.isWhitespace })
     }
 
     private func offerNextWord(after result: SwipeResult) {

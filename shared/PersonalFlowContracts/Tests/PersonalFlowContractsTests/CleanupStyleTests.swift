@@ -677,16 +677,6 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("A menu in the keyboard shows six styles, the one in use, and the rest behind one tap")
-    @MainActor func shortMenu() {
-        let styles = ToneProfile.builtInDefaults.filter(\.isForSpeaking)
-        let split = StyleMenuItems.split(styles, selected: "technical", first: 6)
-        #expect(split.shown.map(\.name) == ["Automatic", "Exact words", "Precise", "Professional", "Friendly", "Short", "Technical"])
-        #expect(split.more.map(\.name) == ["Email", "Text message", "Notes", "AI prompt"])
-        #expect(StyleMenuItems.split(styles, selected: "auto", first: .max).more.isEmpty)
-        #expect(StyleMenuItems.split(Array(styles.prefix(7)), selected: "auto", first: 6).shown.count == 7)
-    }
-
     // MARK: Two devices
 
     @Test("The later edit wins, whichever version made it and whichever arrives last", arguments: [true, false])
@@ -959,7 +949,7 @@ struct CleanupStyleTests {
 
     @Test("Undo on a voice note brings back words, title and recording together, also after Clean up and two styles")
     @MainActor func undoOnAVoiceNote() async throws {
-        let said = "tell  Omar the boxes come at 4 on Friday", cleaned = "Tell Omar the boxes come at 4 on Friday"
+        let said = "tell  Omar the boxes come at 4 on Friday", cleaned = "Tell Omar the boxes come at 4 on Friday."
         let formal = "Please inform Omar that the boxes will arrive at 4 on Friday.", warm = "Hey, can you tell Omar the boxes come at 4 on Friday?"
         try await withBench(said, replies: [formal, warm]) { bench in
             _ = try await bench.dictate("exact", id: "n", note: true)
@@ -1011,7 +1001,7 @@ struct CleanupStyleTests {
 
     @Test("A typed note takes a style from the words before Clean up, and Undo brings those back in one step")
     @MainActor func wandOnATypedNote() async throws {
-        let typed = "please  bring 4 chairs,the hall is open", cleaned = "Please bring 4 chairs, the hall is open"
+        let typed = "please  bring 4 chairs,the hall is open", cleaned = "Please bring 4 chairs, the hall is open."
         let formal = "Please bring 4 chairs. The hall is open."
         try await withBench("", replies: [formal]) { bench in
             try bench.db.upsertNote(QuickNote(id: "t", title: "Hall", body: typed))
@@ -1024,7 +1014,7 @@ struct CleanupStyleTests {
             #expect(!model.rewriteStyles(for: record).speaking.map(\.id).contains("exact"))
             await model.rewrite(record, with: try #require(style("work", in: bench.db)))
             let sent = try #require(bench.transport.bodies(host: "api.anthropic.com").last?["messages"] as? [[String: Any]])
-            #expect(String(describing: sent.last ?? [:]).contains(cleaned))
+            #expect(String(describing: sent.last ?? [:]).contains(cleaned.dropLast()))
             #expect(model.proposal?.text == formal && model.words(of: record) == cleaned)
             model.useProposal()
             #expect(model.words(of: record) == formal)

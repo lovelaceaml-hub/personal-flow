@@ -123,7 +123,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
         records = RecordsModel(coordinator: coordinator, archive: archive)
         super.init()
         records.actions = self
-        records.cleaner = { text, protected in MacCleanup.clean(text, protected: protected) }
+        records.cleaner = { text, protected in MacCleanup.clean(text, protected: protected, endsText: true) }
         records.onChange = { [weak self, coordinator] in
             self?.reloadLibrary()
             coordinator.triggerBackgroundSync()

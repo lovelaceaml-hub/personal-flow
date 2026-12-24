@@ -50,6 +50,9 @@ struct MessageEdit {
                     scope: document.hasSelection ? .selection : .dictation, prefix: prefix)
     }
 
+    /// The end of this text is the end of what is in the field, and it is more than a few selected words.
+    var endsText: Bool { document.after.isEmpty && (scope != .selection || document.before.isEmpty) }
+
     var needsSelection: Bool { scope != .selection && text.utf16.count > Self.previewLimit }
 
     func requiresPreview(for result: String) -> Bool {
