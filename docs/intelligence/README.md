@@ -29,7 +29,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## Systems, privacy, cost and jobs
 
-39 findings, 35 not yet verified or closed. [All findings](FINDINGS.md)
+43 findings, 38 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 

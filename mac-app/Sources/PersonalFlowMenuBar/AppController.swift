@@ -1141,7 +1141,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Gives one app a style of its own.
     private func useStyle(_ id: String, inApp bundleID: String, named name: String) {
         do {
-            try database.upsertAppToneMapping(AppToneMapping(bundleID: bundleID, appName: name, toneID: id))
+            try database.setAppStyle(id, forBundleID: bundleID, named: name)
             hubModel.appMappings = database.listAppToneMappings()
             coordinator.triggerBackgroundSync()
         } catch { pill.showNotice("The style could not be saved.") }

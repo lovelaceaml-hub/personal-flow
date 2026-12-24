@@ -1422,4 +1422,144 @@ struct CleanupStyleTests {
             #expect(bench.coordinator.notice(for: again) == "Kept your words. Professional changed a name.")
         }
     }
+
+    // MARK: A database that the last version wrote
+
+    /// `BeforeStyles/default-apps.sql` was written by the code of the last version, with every app that came with a tone set to Default.
+    private func oldDatabase(_ root: URL, _ strengths: [String: CleanupStrength]) throws {
+        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        var sql = try String(contentsOf: folder.appendingPathComponent("BeforeStyles/default-apps.sql"), encoding: .utf8)
+        for (key, strength) in strengths {
+            sql += "INSERT INTO kv_settings VALUES('\(key)','{\"strength\":\"\(strength.rawValue)\",\"structurePrompts\":false,\"smartFormatting\":true}');\n"
+        }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try execute(sql, in: root)
+    }
+
+    private func execute(_ sql: String, in root: URL) throws {
+        var raw: OpaquePointer?
+        defer { sqlite3_close(raw) }
+        try #require(sqlite3_open(root.appendingPathComponent("personal-flow.db").path, &raw) == SQLITE_OK)
+        try #require(sqlite3_exec(raw, sql, nil, nil, nil) == SQLITE_OK)
+    }
+
+    private static let allApps = "writing.profile.global"
+    private static func oneApp(_ bundle: String) -> String { "writing.profile.app." + bundle.lowercased() }
+
+    @Test("An app set to Default with a cleanup strength of its own sends what it did, and can be given another style", .stylesAsShipped,
+          arguments: [CleanupStrength.legacy, .verbatim, .light], CleanupStrength.allCases)
+    func defaultAppKeepsItsStrength(everywhere: CleanupStrength, strength: CleanupStrength) async throws {
+        // The tone the last version used for each of them.
+        let email = ("Email", "Format as polished email prose with clear paragraph breaks.")
+        let casual = ("Casual", "Keep it relaxed and natural for quick texting; light punctuation.")
+        let technical = ("Technical", "Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim.")
+        let tones: [String: (String, String)] = [
+            "com.apple.mail": email, "com.microsoft.Outlook": email, "com.apple.MobileSMS": casual, "net.whatsapp.WhatsApp": casual,
+            "com.apple.Terminal": technical, "com.googlecode.iterm2": technical, "com.apple.dt.Xcode": technical, "com.microsoft.VSCode": technical,
+        ]
+        let apps = AppToneMapping.builtInDefaults.map(\.bundleID)
+        try await withRoot { root in
+            var strengths = Dictionary(uniqueKeysWithValues: apps.map { (Self.oneApp($0), strength) })
+            strengths[Self.allApps] = everywhere
+            try oldDatabase(root, strengths)
+            let said = fumbled, tidy = tidy
+            let transport = ScriptedTransport { request in
+                var answer: [String: Any] = ["text": said]
+                if request.url?.host() == "api.anthropic.com" { answer = ["content": [["type": "text", "text": tidy]], "stop_reason": "end_turn"] }
+                return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
+            }
+            let audio = root.appendingPathComponent("capture.wav")
+            try testWAV(seconds: 2).write(to: audio)
+            let vault = KeychainVault(readOnly: CloudConfig(openAIKey: "o", anthropicKey: "a", groqTurboEnabled: false))
+            var db = try FlowDatabase(rootDirectory: root)
+            db = try FlowDatabase(rootDirectory: root)
+            #expect(db.listAppToneMappings(includeDeleted: true).count == apps.count)
+            let bench = Bench(db: db, transport: transport, coordinator: DictationCoordinator(database: db, vault: vault, transport: transport), audio: audio)
+            for bundle in apps {
+                let context = FieldContext(appName: "Example", bundleID: bundle, surroundingText: "The boxes are blue.")
+                let before = bench.systemPrompts.count
+                let result = try await bench.dictate(nil, context: context)
+                if strength == .verbatim {
+                    #expect(bench.systemPrompts.count == before && result.text.lowercased().hasPrefix("um tell"), "\(bundle)")
+                } else {
+                    #expect(bench.systemPrompts.count == before + 1, "\(bundle)")
+                    let (name, instructions) = tones[bundle] ?? ("Smart Auto", auto)
+                    let request = earlierRequest(name: name, instructions: instructions, level: strength == .legacy ? nil : WritingProfile(strength: strength).prompt,
+                                                 context: context, said: fumbled)
+                    let sent = try sentRequest(bench)
+                    #expect(sent.system == request.system && sent.turns == request.turns, "\(bundle)")
+                }
+                // As the pill and the Writing page save it, whichever way the app spells its ID.
+                try db.setAppStyle("personal", forBundleID: bundle.uppercased(), named: "Example")
+                #expect(db.resolveTone(forBundleID: bundle, overrideToneID: nil)?.id == "personal")
+            }
+            #expect(Set(db.listAppToneMappings(includeDeleted: true).map(\.bundleID)) == Set(apps))
+        }
+    }
+
+    @Test("An entry that is in use wins over a deleted one with another spelling, and the newer of two wins")
+    func liveEntryWins() async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            try db.upsertAppToneMapping(AppToneMapping(bundleID: "com.example.App", appName: "A", toneID: "work", deletedAt: Date()))
+            try db.upsertAppToneMapping(AppToneMapping(bundleID: "com.example.app", appName: "B", toneID: "exact", updatedAt: Date() - 60))
+            #expect(db.resolveTone(forBundleID: "com.example.App", overrideToneID: nil)?.id == "exact")
+            try db.upsertAppToneMapping(AppToneMapping(bundleID: "COM.example.app", appName: "C", toneID: "casual"))
+            #expect(db.resolveTone(forBundleID: "com.example.App", overrideToneID: nil)?.id == "casual")
+        }
+    }
+
+    @Test("Going back to the last version finds every cleanup strength, also after a change made here", .stylesAsShipped)
+    func strengthsStayForTheLastVersion() async throws {
+        try await withRoot { root in
+            let mail = Self.oneApp("com.apple.mail"), new = Self.oneApp("com.example.new")
+            try oldDatabase(root, [Self.allApps: .verbatim, mail: .light])
+            var db = try FlowDatabase(rootDirectory: root)
+            func stored(_ key: String) throws -> WritingProfile { try JSONDecoder().decode(WritingProfile.self, from: Data(#require(db.getSetting(key)).utf8)) }
+            #expect(try stored(Self.allApps).strength == .verbatim && stored(mail).strength == .light)
+            #expect(db.defaultStyleID(for: .mac) == "exact" && db.resolveWritingProfile(forBundleID: nil).strength == .legacy)
+            // Other choices, for all apps, for one, and for one that had none of its own.
+            try db.setHearsStructurePrompt(true)
+            try db.updateWritingProfile(forBundleID: "com.apple.mail") { $0.smartFormatting = false }
+            try db.updateWritingProfile(forBundleID: "com.example.new") { _ in }
+            #expect(try stored(Self.allApps) == WritingProfile(strength: .verbatim, structurePrompts: true))
+            #expect(try stored(mail) == WritingProfile(strength: .light, smartFormatting: false))
+            #expect(try stored(new).strength == .verbatim)
+            // What was converted is not converted again: styles chosen since then stay.
+            try db.setDefaultStyle("work", for: .mac)
+            try db.setAppStyle("technical", forBundleID: "com.apple.mail", named: "Mail")
+            let apps = db.listAppToneMappings(includeDeleted: true)
+            db = try FlowDatabase(rootDirectory: root)
+            #expect(db.defaultStyleID(for: .mac) == "work" && db.listAppToneMappings(includeDeleted: true) == apps)
+            // A strength chosen in the last version, after going back to it, counts here too. The others stay as they are.
+            try execute("UPDATE kv_settings SET value = '{\"strength\":\"light\"}' WHERE key = '\(new)'", in: root)
+            db = try FlowDatabase(rootDirectory: root)
+            #expect(db.resolveTone(forBundleID: "com.example.new", overrideToneID: nil)?.id == "kept-auto-light")
+            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "technical")
+            try execute("UPDATE kv_settings SET value = '{\"strength\":\"verbatim\"}' WHERE key = '\(mail)'", in: root)
+            db = try FlowDatabase(rootDirectory: root)
+            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "exact" && db.defaultStyleID(for: .mac) == "work")
+        }
+    }
+
+    @Test("A shipped transform that was deleted is hidden here, and is no tone on a device with the last version", arguments: [false, true])
+    func deletedTransformStaysGone(isEdited: Bool) async throws {
+        try await withRoot { root in
+            var db = try FlowDatabase(rootDirectory: root)
+            var gone = try #require(TransformSpec.builtInDefaults.first { $0.id == "action-bullets" })
+            if isEdited { gone.instruction = "Three bullets." }
+            (gone.updatedAt, gone.deletedAt) = (Date(), Date())
+            try db.upsertTransform(gone)
+            db = try FlowDatabase(rootDirectory: root)
+            #expect(style("action-bullets", in: db)?.isHidden == true && !db.rewriteStyles().contains { $0.id == "action-bullets" })
+            let sent = EncryptedGistSync().exportLocalSnapshot(from: db)
+            #expect(sent.tones.isEmpty)
+            let other = try FlowDatabase(rootDirectory: root.appendingPathComponent("b"))
+            try other.importSnapshot(sent)
+            #expect(style("action-bullets", in: other)?.isHidden == true)
+            // Shown again, it stays shown.
+            try db.setStyleHidden("action-bullets", false)
+            #expect(style("action-bullets", in: try FlowDatabase(rootDirectory: root))?.isHidden == false)
+        }
+    }
 }

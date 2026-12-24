@@ -412,20 +412,19 @@ extension ToneProfile {
         }
     }
 
-    /// A transform the person wrote, changed or removed, as a style for selected text. Nil when it is one
+    /// A transform the person wrote or changed, as a style for selected text. Nil when it is one
     /// that shipped, because a built-in style already does the same.
     init?(adopting transform: TransformSpec) {
         let shipped = (TransformSpec.builtInDefaults + WritingTransformPreset.allCases.map(\.spec)).contains {
             $0.id == transform.id && $0.name == transform.name && $0.instruction == transform.instruction && $0.isExpanding == transform.isExpanding
         }
         let style = Self.original(id: transform.id)
-        if shipped, transform.deletedAt == nil || style == nil { return nil }
-        self.init(id: transform.id, name: shipped ? style!.name : transform.name, instructions: transform.instruction,
+        if shipped { return nil }
+        self.init(id: transform.id, name: transform.name, instructions: transform.instruction,
                   isBuiltIn: style != nil, updatedAt: transform.updatedAt,
-                  // One that shipped is hidden instead of deleted, so it can be shown again.
-                  deletedAt: style == nil ? transform.deletedAt : nil,
+                  deletedAt: transform.deletedAt,
                   freedom: transform.isExpanding ? .extend : style?.freedom ?? .reword,
-                  isHidden: style != nil && transform.deletedAt != nil ? true : nil, isForSelections: true)
+                  isForSelections: true)
     }
 }
 
@@ -510,7 +509,7 @@ extension FlowDatabase {
         let styles = listTones().filter(\.isForSpeaking)
         func style(_ id: String?) -> ToneProfile? { id.flatMap { id in styles.first { $0.id == id } } }
         let bundle = (bundleID ?? "").lowercased()
-        let entry = bundle.isEmpty ? nil : listAppToneMappings(includeDeleted: true).first { $0.bundleID.lowercased() == bundle }
+        let entry = bundle.isEmpty ? nil : appChoice(for: bundle)
         let app = entry.flatMap { $0.deletedAt == nil ? $0 : nil }
         let chosen = style(overrideToneID)
             ?? app.flatMap { style(styleID(of: $0)) }
@@ -525,7 +524,7 @@ extension FlowDatabase {
         AppToneMapping.builtInDefaults.first { $0.bundleID.lowercased() == bundle }?.toneID ?? kind(byName: bundle)
     }
 
-    private static func kind(byName bundle: String) -> String? {
+    static func kind(byName bundle: String) -> String? {
         func isLike(_ names: String...) -> Bool { names.contains { bundle.contains($0) } }
         if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { return "technical" }
         if isLike("mail", "superhuman", "outlook") { return "email" }

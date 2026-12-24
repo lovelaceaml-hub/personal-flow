@@ -419,7 +419,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     func saveAppMapping(bundleID: String, appName: String, toneID: String) {
         guard !bundleID.isEmpty else { return }
         persist { db in
-            try db.upsertAppToneMapping(AppToneMapping(bundleID: bundleID, appName: appName, toneID: toneID))
+            try db.setAppStyle(toneID, forBundleID: bundleID, named: appName)
             appMappings = db.listAppToneMappings()
         }
     }

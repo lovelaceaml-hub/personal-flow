@@ -154,25 +154,47 @@ extension FlowDatabase {
         return "writing.profile.app." + bundleID.lowercased()
     }
 
-    /// A missing app setting inherits the global profile.
-    public func resolveWritingProfile(forBundleID bundleID: String?) -> WritingProfile {
-        func read(_ key: String) -> WritingProfile? {
-            guard let value = getSetting(key), let data = value.data(using: .utf8) else { return nil }
-            return try? JSONDecoder().decode(WritingProfile.self, from: data)
-        }
-        if let bundleID, let app = read(writingProfileKey(bundleID)) { return app }
-        return read(writingProfileKey(nil)) ?? WritingProfile()
+    private func storedProfile(_ key: String) -> WritingProfile? {
+        getSetting(key).flatMap { try? JSONDecoder().decode(WritingProfile.self, from: Data($0.utf8)) }
     }
 
-    public func writingProfileOverride(forBundleID bundleID: String) -> WritingProfile? {
-        guard let value = getSetting(writingProfileKey(bundleID)), let data = value.data(using: .utf8) else { return nil }
-        return try? JSONDecoder().decode(WritingProfile.self, from: data)
+    /// The key of the profile that counts for an app, or for all.
+    private func usedKey(_ bundleID: String?) -> String {
+        let key = writingProfileKey(bundleID)
+        return storedProfile(key) == nil ? writingProfileKey(nil) : key
     }
+
+    /// A missing app setting inherits the global profile. A strength that is a style now reads as none.
+    public func resolveWritingProfile(forBundleID bundleID: String?) -> WritingProfile {
+        let key = usedKey(bundleID)
+        var profile = storedProfile(key) ?? WritingProfile()
+        if convertedStrengths[key] == profile.strength { profile.strength = .legacy }
+        return profile
+    }
+
+    public func writingProfileOverride(forBundleID bundleID: String) -> WritingProfile? { storedProfile(writingProfileKey(bundleID)) }
 
     /// Pass nil with a bundle ID to restore inheritance.
     public func setWritingProfile(_ profile: WritingProfile?, forBundleID bundleID: String? = nil) throws {
-        let value = try profile.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) } ?? ""
-        try setSettings([writingProfileKey(bundleID): value])
+        try transaction { try store(profile, bundleID) }
+    }
+
+    /// A strength that became a style stays in what is stored, for the last version. Call it inside a transaction.
+    private func store(_ profile: WritingProfile?, _ bundleID: String?) throws {
+        let key = writingProfileKey(bundleID), used = usedKey(bundleID)
+        var converted = convertedStrengths
+        guard var profile else {
+            if converted.removeValue(forKey: key) != nil { try rememberConverted(converted) }
+            return try saveSetting("", as: key)
+        }
+        if profile.strength == .legacy, let old = storedProfile(used)?.strength, old != .legacy, converted[used] == old {
+            profile.strength = old
+            if key != used {
+                converted[key] = old
+                try rememberConverted(converted)
+            }
+        }
+        try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: key)
     }
 
     /// Changes one thing and keeps the rest as it is stored now, not as a screen last read it. An app without
@@ -181,7 +203,7 @@ extension FlowDatabase {
         try transaction {
             var profile = resolveWritingProfile(forBundleID: bundleID)
             change(&profile)
-            try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: writingProfileKey(bundleID))
+            try store(profile, bundleID)
         }
     }
 }

@@ -1218,7 +1218,13 @@ public final class FlowDatabase: @unchecked Sendable {
     /// inside a transaction.
     func adoptOldWritingSettings(onPhone: Bool = FlowDatabase.isPhone) throws {
         for transform in listTransforms(includeDeleted: true) {
-            if let style = ToneProfile(adopting: transform) { try upsertTone(style, onlyIfNewer: true) }
+            if transform.deletedAt != nil, ToneProfile.original(id: transform.id) != nil {
+                // Only hidden, so it can be shown again. As a style with text it would come back as a tone on a device with the last version.
+                let position = listStyleArrangements().first { $0.id == transform.id }?.position
+                try arrange(StyleArrangement(id: transform.id, position: position, isHidden: true, updatedAt: transform.updatedAt))
+            } else if let style = ToneProfile(adopting: transform) {
+                try upsertTone(style, onlyIfNewer: true)
+            }
         }
 
         let prefix = "writing.profile."
@@ -1228,7 +1234,10 @@ public final class FlowDatabase: @unchecked Sendable {
             guard let key = row[0] as? String, let value = row[1] as? String else { continue }
             profiles[key] = try? JSONDecoder().decode(WritingProfile.self, from: Data(value.utf8))
         }
-        guard profiles.values.contains(where: { $0.strength != .legacy }) else { return }
+        // The stored strengths stay, because the last version reads them if somebody goes back to it.
+        let converted = convertedStrengths
+        func isNew(_ key: String) -> Bool { profiles[key].map { $0.strength != converted[key] } ?? false }
+        guard profiles.contains(where: { $1.strength != .legacy && isNew($0) }) else { return }
 
         /// The id of the style that does what this tone and strength did together.
         func combined(_ toneID: String, _ strength: CleanupStrength) throws -> String {
@@ -1238,7 +1247,7 @@ public final class FlowDatabase: @unchecked Sendable {
             return style.id
         }
         let everywhere = profiles[global]?.strength ?? .legacy
-        if everywhere != .legacy {
+        if everywhere != .legacy, isNew(global) {
             for place in onPhone ? [StylePlace.keyboard, .notes] : [.mac] {
                 try saveSetting(combined(defaultStyleID(for: place), everywhere), as: place.rawValue)
             }
@@ -1249,7 +1258,8 @@ public final class FlowDatabase: @unchecked Sendable {
             let mappings = listAppToneMappings()
             let own = Dictionary(uniqueKeysWithValues: profiles.filter { $0.key.hasPrefix(prefix + "app.") }
                 .map { (String($0.key.dropFirst((prefix + "app.").count)), $0.value.strength) })
-            for var mapping in mappings {
+            func isNewFor(_ bundle: String) -> Bool { isNew(own[bundle] == nil ? global : prefix + "app." + bundle) }
+            for var mapping in mappings where isNewFor(mapping.bundleID.lowercased()) {
                 let strength = own[mapping.bundleID.lowercased()]
                 if mapping.isShipped {
                     // Nobody chose this entry. Only a strength of its own makes it a choice, tuned to the app as before.
@@ -1266,16 +1276,31 @@ public final class FlowDatabase: @unchecked Sendable {
                 try upsertAppToneMapping(mapping)
             }
             // An app with a strength of its own but no tone.
-            for (bundle, strength) in own where !mappings.contains(where: { $0.bundleID.lowercased() == bundle }) {
+            for (bundle, strength) in own where isNewFor(bundle) && !mappings.contains(where: { $0.bundleID.lowercased() == bundle }) {
                 guard strength != everywhere else { continue }
                 let name = bundle.split(separator: ".").last.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? bundle
-                try upsertAppToneMapping(AppToneMapping(bundleID: bundle, appName: name, toneID: combined(ToneProfile.automaticID, strength)))
+                // "Default" deleted the entry. It comes back as it was, so the app never has two.
+                var app = appChoice(for: bundle) ?? AppToneMapping(bundleID: bundle, appName: name, toneID: "")
+                // Such an app had the tone its name suggests, or none. With none, the time of that choice keeps it so.
+                app.updatedAt = app.deletedAt == nil || Self.kind(byName: bundle) != nil ? Date() : app.updatedAt + 0.001
+                app.deletedAt = nil
+                app.toneID = try combined(ToneProfile.automaticID, strength)
+                try upsertAppToneMapping(app)
             }
         }
-        for (key, var profile) in profiles where profile.strength != .legacy {
-            profile.strength = .legacy
-            try saveSetting(String(decoding: JSONEncoder().encode(profile), as: UTF8.self), as: key)
-        }
+        try rememberConverted(profiles.mapValues(\.strength))
+    }
+
+    private static let strengthsConverted = "style_strengths_converted"
+
+    /// The cleanup strengths that are styles now, by the setting that still holds them.
+    var convertedStrengths: [String: CleanupStrength] {
+        getSetting(Self.strengthsConverted).flatMap { try? JSONDecoder().decode([String: CleanupStrength].self, from: Data($0.utf8)) } ?? [:]
+    }
+
+    /// Call it inside a transaction.
+    func rememberConverted(_ strengths: [String: CleanupStrength]) throws {
+        try saveSetting(String(decoding: JSONEncoder().encode(strengths.mapValues(\.rawValue)), as: UTF8.self), as: Self.strengthsConverted)
     }
 
     /// Inside a transaction, where `setSettings` cannot open its own.
@@ -1354,6 +1379,19 @@ public final class FlowDatabase: @unchecked Sendable {
                     deletedAt: (r[4] as? Double).map { Date(timeIntervalSince1970: $0) }
                 )
             }
+        }
+    }
+
+    /// The entry of an app, however its ID is spelled. One in use wins over a deleted one.
+    func appChoice(for bundle: String) -> AppToneMapping? {
+        listAppToneMappings(includeDeleted: true).filter { $0.bundleID.caseInsensitiveCompare(bundle) == .orderedSame }
+            .max { ($0.deletedAt == nil ? 1 : 0, $0.updatedAt) < ($1.deletedAt == nil ? 1 : 0, $1.updatedAt) }
+    }
+
+    /// Gives an app a style of its own, in the entry it already has.
+    public func setAppStyle(_ id: String, forBundleID bundle: String, named name: String) throws {
+        try transaction {
+            try upsertAppToneMapping(AppToneMapping(bundleID: appChoice(for: bundle)?.bundleID ?? bundle, appName: name, toneID: id))
         }
     }
 
