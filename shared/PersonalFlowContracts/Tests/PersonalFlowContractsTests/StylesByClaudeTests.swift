@@ -55,7 +55,7 @@ struct StylesByClaudeTests {
     func onlyClaude(_ style: String) async throws {
         var config = Self.all
         // Chosen for cleanup, which it still does.
-        config.anthropicPolishModel = "claude-haiku-4-5"
+        config.anthropicPolishModel = "claude-sonnet-5-5"
         let (_, sent, _) = try await write(style, .answers, config: config)
         #expect(writers(sent) == ["api.anthropic.com"])
         #expect(sent.bodies(host: "api.anthropic.com").first?["model"] as? String == "claude-haiku-5-5")
