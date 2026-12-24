@@ -1,9 +1,12 @@
-"""The cleanup helper and the kept Mac versions, in throwaway folders."""
+"""The cleanup helper, the kept Mac versions and the database copies, in throwaway folders."""
 import os
 import plistlib
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -91,6 +94,87 @@ class CleanWorktreeTests(unittest.TestCase):
         (self.builds / "123").mkdir()
         lines = self.clean("--list").stdout.splitlines()
         self.assertEqual(sorted(line.split("\t")[2] for line in lines), sorted([str(self.tree), "no checkout of this repository"]))
+
+    def test_leftover_goes_only_without_a_checkout_and_out_of_use(self):
+        mine, left = self.folder(self.tree), self.builds / "123"
+        left.mkdir()
+        self.assertIn(str(self.tree), self.clean("--leftover", mine.name).stderr)
+        with subprocess.Popen([sys.executable, "-c", "print(1, flush=True); input()", f"{left}/x"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as build:
+            build.stdout.readline()
+            self.assertIn("A build is using", self.clean("--leftover", "123").stderr)
+            build.communicate(b"\n")
+        self.assertEqual(self.clean("--leftover", "../main").returncode, 2)
+        self.assertTrue(left.exists() and self.main.exists())
+        self.assertEqual(self.clean("--leftover", "123").returncode, 0)
+        self.assertTrue(mine.exists() and not left.exists())
+
+
+@unittest.skipUnless(shutil.which("sqlite3"), "needs the sqlite3 command")
+class DatabaseCopyTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.library, self.copies = Path(temp.name) / "library.db", Path(temp.name) / "copies"
+        self.live = sqlite3.connect(self.library)
+        self.addCleanup(self.live.close)
+        self.live.executescript("pragma journal_mode=wal; create table notes(text); insert into notes values('made up');")
+
+    def copy(self, label="9.9-build-9"):
+        return subprocess.run(["bash", "-euo", "pipefail", "-c", f'source "{SCRIPTS}/database-copies.sh"; pf_copy_database "$1"', "x", label],
+                              env={**os.environ, "PF_DATABASE": str(self.library), "PF_DATABASE_COPIES": str(self.copies)},
+                              capture_output=True, text=True)
+
+    def old(self, name, days):
+        self.copies.mkdir(exist_ok=True)
+        for item in (self.copies / name, self.copies / f"{name}-wal"):
+            item.write_text("old")
+            os.utime(item, (time.time() - days * 86400,) * 2)
+
+    def names(self):
+        return sorted(item.name for item in self.copies.iterdir())
+
+    def test_copies_a_library_in_use_as_one_private_file(self):
+        result = self.copy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (name,) = self.names()
+        self.assertRegex(name, r"^before-mac-9\.9-build-9-\d{8}-\d{6}\.db$")
+        self.assertEqual((self.copies / name).stat().st_mode & 0o777, 0o600)
+        with sqlite3.connect(self.copies / name) as db:
+            self.assertEqual(db.execute("select text from notes").fetchall(), [("made up",)])
+        db.close()
+
+    def test_keeps_two_none_older_than_thirty_days_and_other_names(self):
+        self.old("before-mac-9.7-20260101.db", 3)
+        self.old("before-mac-9.8-20260102.db", 2)
+        self.old("pre-v2-20260101.db", 90)
+        self.assertEqual(self.copy().returncode, 0)
+        names = self.names()
+        self.assertEqual(len([name for name in names if name.startswith("before-mac-") and name.endswith(".db")]), 2)
+        self.assertIn("before-mac-9.8-20260102.db", names)
+        self.assertNotIn("before-mac-9.7-20260101.db-wal", names)
+        self.assertIn("pre-v2-20260101.db", names)
+
+    def test_a_single_older_copy_goes_when_it_passes_thirty_days(self):
+        self.old("before-mac-9.8-20260102.db", 31)
+        self.assertEqual(self.copy().returncode, 0)
+        self.assertEqual(len(self.names()), 1)
+
+    def test_a_bad_copy_fails_and_removes_nothing(self):
+        self.old("before-mac-9.7-20260101.db", 40)
+        self.live.close()
+        for item in self.library.parent.glob("library.db*"):
+            item.unlink()
+        self.library.write_text("not a database, only text that is long enough")
+        before = self.names()
+        self.assertNotEqual(self.copy().returncode, 0)
+        self.assertEqual(self.names(), before)
+
+    def test_no_library_yet_is_fine_and_a_strange_label_is_not(self):
+        self.assertNotEqual(self.copy("../x").returncode, 0)
+        self.live.close()
+        self.library.unlink()
+        self.assertEqual(self.copy().returncode, 0)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "needs ditto and PlistBuddy")

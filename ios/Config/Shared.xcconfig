@@ -7,7 +7,7 @@ CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = Apple Development
 
 // Free Apple Developer team: 7-day provisioning profiles, 10 App IDs per rolling week,
-// 3 apps per device. Both bundle ids below count against that budget.
+// 3 apps per device. All three bundle ids count against that budget.
 PF_BUNDLE_ID_PREFIX = com.anthony.personalflow
 PF_APP_GROUP = group.com.anthony.personalflow
 

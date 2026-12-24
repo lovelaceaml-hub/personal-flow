@@ -11,21 +11,18 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | G-3 | Publish a cleaned repository in place of this one and keep the old one as a private archive? | No money. About half a day with no other work open. Copies others already made cannot be recalled | Yes, on December 28 or 29, after both phone renewals have worked and the open branches are merged |
 | G-19 | Replace the sync file and its key now, and then once a month? | No money. The old versions cannot be brought back | Yes, with the fix for D-8, so versions also grow more slowly |
 | G-31 | Pay for the Apple Developer Program? | 99 USD a year | Yes, if a second renewal failure happens or the December 27 run fails. Otherwise decide by January 15 |
-| G-4 | Delete these six local commits for good? | No money. The 18 unreachable commits cannot be brought back afterwards | Yes, together with G-3 |
+| G-4 | Delete these six local commits for good? | No money. The unreachable commits, 36 on December 23, cannot be brought back afterwards | Yes, together with G-3 |
 | G-6 | Add a rule to main and turn on Dependabot and extra secret alerts? | No money while the repository is public | Yes, as part of G-3. Do not require the Mac check, because documents skip it on purpose |
 | G-15 | Keep Copilot Agent Merge or switch it off? | 0 USD so far. Each push it makes starts a new check | Switch it off. Sessions already merge main |
 | G-16 | Keep the Codex review bot, add credits, or switch it off? | Credits cost extra (price not checked). The replacement review uses the Claude plan | Keep it on without buying credits, and use a Claude review when it is out |
 | G-20 | Keep these backups for 14 days, or accept about 8 weeks and say so in the manual? | No money. A shorter limit means fewer versions to go back to | 14 daily copies and no weekly ones |
-| G-21 | Keep only the last two copies, on the Mac, for at most 30 days? | No money. Removed copies cannot be brought back | Yes |
 | G-22 | Should deleting a note, snippet or word erase its text everywhere? | No money. A deleted note could no longer be recovered | Yes |
 | G-24 | Is zero data retention on in the Groq console? | 0 USD | Turn it on |
 | G-25 | Delete the August recordings, or keep 8 of them for the on-device speech test? | No money. Deleted recordings cannot be brought back | Keep 8 until the P-3 test, then delete all |
 | G-32 | Remove OpenAI live transcription instead of moving it to the new model? | 0 USD. Moving it would cost about 2.8 times more a minute | Remove it |
 | G-35 | Is Wispr Flow still paid for or needed? | Its fee, if any (not known) | Cancel and remove it after a week without needing it |
-| G-11 | Remove the old build cache, the merged Codex worktree and the unused simulators? | No money. Caches and simulators can be made again | Yes to the cache (0.8 GiB), the old Xcode build folders and the merged worktree. Keep PF-Duo-Split while Duo work continues |
 | G-14 | Does the family phone still use home mode, or can the relay be switched off? | No money. It can be switched on again | Switch it off |
 | G-30 | Which copy of the directive stays? | No money | The projects-index copy, with a short link here |
-| G-37 | Delete the 18 merged branches and turn on automatic deletion? | No money. GitHub can restore a branch from its pull request | Yes |
 
 ## Systems, privacy, cost and jobs
 
@@ -137,12 +134,15 @@ flowchart LR
 - **L-10** A passing test run is not a review. For a change that touches saved data, have readers who did not write it look for defects, have others try to disprove each finding, and repeat after the fixes.
 - **L-7** A rewrite needs a guard for each amount of freedom. Compare what each clause says, and refuse when it cannot be told. Give a new style a stated freedom, add wrong and faithful rewrites to Tests/StyleRewrites, and score the guard on sentences its author has not seen. When reviewers still beat it after two rounds (13 of 120 wrong ones passed, 52 of 120 good ones were refused), stop adding word rules, ship it switched off and measure what the real service writes.
 - **L-11** A check looks better on the sentences it was fixed for. Before believing a better number, try the change on examples nobody looked at, and report both. Once they are used for a fix, they count as seen too.
+- **L-12** A checker that passes on invented mistakes is not proven. Measure a checker on what the real service writes before trusting it, and count the real mistakes it missed.
+- **L-13** Deleting a branch can close someone else's pull request. Before deleting a branch, check that no open pull request uses it as its source or its base.
+- **L-14** A database copy that looks empty may still hold its text. Before calling a copied database empty, also open it without its side files. To remove a private file, erase it, because the Trash keeps it.
 
 ## Made, not yet verified
 
 The change is in. Nobody has yet seen the real result it was for.
 
-- **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 20 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen. Next: Read the December 27 scheduled renewal in the log and receipt.
+- **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 20 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen. Next: Read the December 27 scheduled renewal in the log and receipt. It should show main's build and a later expiry (G-12).
 - **W-3** Stop losing recordings and deletions. Merged in pull request 31 and installed as Mac 2.5 build 18 and iPhone 3.5 build 34 on December 23, 2026. Each fix has a test. The first Mac sync added 16 iPhone rows and lost, changed or revived none. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app. Next: Try a real call during a meeting, overlapping notes and Esc on the devices.
 - **W-6** Recording bar on every page, one color, plain errors. Step 1 of the approved layout. One bar shows recording, transcribing, problems and Retry on every tab and page. Checked in the simulator on iPhone 17e in light, dark and the largest text, and on the Duo closed, open both ways, and folded with a draft open. Not checked with a real microphone or on the real iPhone. Installed as Mac 2.6 build 19 and iPhone 3.6 build 35 on December 23, 2026 from commit 6b10b91. Next: Record once with the real microphone on the iPhone and look at the bar.
 - **W-7** Same five places on Mac and iPhone, two panes on the open Duo. Released in Mac 2.8 build 21 and iPhone 3.8 build 37 on December 23, 2026, from c6ad21b (pull request 40). Step 1 is W-6. Step 2 is one Records place, the same five tabs on both devices, Undo after a delete, and two pages on the open Duo. Tested in the simulator. Nobody has used it for real yet. Next: Anthony looks something up in Records, tries Undo, and opens the Duo with a record open.

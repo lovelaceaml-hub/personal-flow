@@ -75,8 +75,6 @@ node_modules/
 # `-target` instead of `-scheme`.
 ios/build/
 ios/*/build/
-ios/.build-device/
-ios/.build-sim/
 xcuserdata/
 *.xcuserstate
 

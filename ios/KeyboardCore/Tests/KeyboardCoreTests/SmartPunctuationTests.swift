@@ -55,7 +55,7 @@ struct SmartPunctuationTests {
     }
 
     @Test func leavesAddressesFilesAndEmoticonsAlone() {
-        for text in ["Go to amazon.com", "Ask john.smith@gmail.com", "Read the README.md", "Built with Node.js",
+        for text in ["Go to amazon.com", "Ask john.smith@example.com", "Read the README.md", "Built with Node.js",
                      "Open the .env file", "Use .NET", "Hello :)", "Thanks ;)", "Hi :-)", "Hello :D", "ok :p",
                      "Hmm .5 miles", "See e.g. this", "Go to www.example.com,then"] {
             #expect(typing(text) == text)

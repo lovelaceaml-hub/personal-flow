@@ -444,7 +444,7 @@ struct DictationParser {
         guard hasColon || (match.range.location == 0 && isNamed),
               let found = listParts(in: ns, from: NSMaxRange(match.range), dropsOr: name.contains("option")) else { return nil }
         let parts = found.parts
-        // Work can be told in full sentences: "Action items: Kiana will call the venue, Skye will …".
+        // Work can be told in full sentences: "Action items: Rosa will call the venue, Omar will …".
         if isWork || announced != nil {
             guard found.hasSemicolons || (parts.count >= 3 ? Self.areWholeItems(parts) : isWork && Self.areTwoWholeItems(parts)
                 || announced == 2 && !parts.contains(where: Self.startsWithClause)) else { return nil }
@@ -845,7 +845,7 @@ struct DictationParser {
 
     // MARK: What a list item is
 
-    /// "Call Sam" is an action, "Kiana will call" is a clause, and "red shirts" is neither.
+    /// "Call Sam" is an action, "Rosa will call" is a clause, and "red shirts" is neither.
     private enum Shape { case action, clause, noun }
 
     private static let modals: Set<String> = [
