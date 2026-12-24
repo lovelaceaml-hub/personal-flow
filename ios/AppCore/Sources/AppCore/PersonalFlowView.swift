@@ -19,7 +19,7 @@ public struct PersonalFlowView: View {
         // place shows one of its own, such as a meeting recording.
         ZStack {
             TabView(selection: Binding(get: { host.selectedTab }, set: { host.go(to: .tab($0)) })) {
-                Tab("Notetaker", systemImage: "person.2.wave.2", value: AppTab.notetaker) { NotetakerTab(host: host, records: host.records) }
+                Tab("Notetaker", systemImage: "person.2.wave.2", value: AppTab.notetaker) { NotetakerTab(host: host, notetaker: host.notetaker) }
                 Tab("Today", systemImage: "waveform", value: AppTab.today) { TodayTab(host: host, records: host.records) }
                 Tab("My Voice", systemImage: "character.book.closed", value: AppTab.myVoice) { LibraryTab(host: host) }
                 Tab("Scratchpad", systemImage: "note.text", value: AppTab.scratchpad) { ScratchpadTab(host: host, records: host.records) }
@@ -38,6 +38,7 @@ public struct PersonalFlowView: View {
             SideMenu(host: host)
         }
         .animation(.easeOut(duration: 0.25), value: host.sidePage)
+        .notetakerSheets(host.notetaker)
         .flowTint()
         .problemAlert(Binding(get: { host.records.problem }, set: { host.records.problem = $0 }))
         // A dictation saved as a note opens the note, which lives in another place.

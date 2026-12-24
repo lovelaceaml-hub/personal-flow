@@ -95,6 +95,10 @@ private struct RecordingBarInset: ViewModifier {
         let state = state
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
+                // A meeting and a dictation never record at once, but one can still be saved while the other runs.
+                if isShown { MeetingBar(notetaker: host.notetaker) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if state != .hidden {
                     RecordingBar(host: host, state: state)
                         .padding(.horizontal, 16) // In line with the cards.
