@@ -64,8 +64,14 @@ enum StyleGuard {
         source: String, candidate: String, freedom: StyleFreedom, structured: Bool = false,
         mayAddLists: Bool = true, vocabulary: [VocabEntry] = [], cuts: Bool = false, mayOrder: Bool = false
     ) -> StyleRefusal? {
-        let written = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        var written = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !written.isEmpty else { return .empty }
+        // What counts is what the speaker settled on, so what they took back is a word nobody said.
+        // "For Ann, sorry, for Joan" may not come back as "for Joan, sorry, Ann", nor as "for Ann and Joan".
+        let meant = SelfCorrection.resolve(source), kept = SelfCorrection.resolve(written)
+        if !meant.slips.isEmpty, let turned = kept.slips.first(where: { !meant.slips.contains($0) }) { return turned.refusal }
+        let source = meant.text
+        if !meant.slips.isEmpty { written = kept.text }
         let said = Speech(source), out = Speech(written)
 
         if TextPipeline.separatingAddresses(source).addresses != TextPipeline.separatingAddresses(written).addresses { return .link }
@@ -126,7 +132,7 @@ enum StyleGuard {
             let between = [day, "[0-9]", "(?-i:\\b[A-Z][a-z]{1,15})"].map {
                 "(?<=(?:\($0)))(?:\\s?(?:am|pm))?,?\\s+(?:no|actually|sorry|i mean|or rather)\\b,?\\s+(?=\(linking)(?:\($0)))"
             }
-            let always = #"\b(?:no,?\s+wait|wait,?\s+no|make\s+that|scratch\s+that|or\s+rather|actually,?\s+(?:no|make|wait))\b"#
+            let always = #"\b(?:no,?\s+wait|wait,?\s+no|scratch\s+that|or\s+rather|actually,?\s+(?:no|make|wait))\b"#
             return try! NSRegularExpression(pattern: "(?i)" + ([always] + between).joined(separator: "|"))
         }()
 
