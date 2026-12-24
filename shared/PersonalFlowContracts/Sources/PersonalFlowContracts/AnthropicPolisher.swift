@@ -27,8 +27,15 @@ final class AnthropicPolisher: @unchecked Sendable {
         self.transport = transport
     }
 
-    func prewarm(config: CloudConfig) async {
-        if config.hasGroqKey && config.groqTurboEnabled {
+    /// The only model that writes the styles that rewrite. How often it changes a meaning was measured, and the
+    /// styles are released on that number, so no other model or service ever takes its place.
+    static let rewritingModel = "claude-haiku-5-5"
+
+    func prewarm(config: CloudConfig, rewrites: Bool = false) async {
+        if rewrites {
+            guard config.hasAnthropicKey else { return }
+            await transport.prewarm(url: anthropicURL, headers: ["x-api-key": config.anthropicKey, "anthropic-version": "2023-06-01"])
+        } else if config.hasGroqKey && config.groqTurboEnabled {
             await transport.prewarm(
                 url: URL(string: "https://api.groq.com/openai/v1/models")!,
                 headers: ["Authorization": "Bearer \(config.groqKey)"]
@@ -48,7 +55,8 @@ final class AnthropicPolisher: @unchecked Sendable {
 
     // MARK: - Dictation Polish
 
-    /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it.
+    /// Writes dictated words in a style. A light style cleans up the speaker's wording. The others rewrite it, and
+    /// only Claude writes those: without its answer this throws, and the caller falls back to light cleanup.
     func polishDictation(
         text: String,
         tone: ToneProfile?,
@@ -58,7 +66,7 @@ final class AnthropicPolisher: @unchecked Sendable {
         config: CloudConfig,
         maxTokens: Int = 4096
     ) async throws -> PolishOutput {
-        let rewrites = [.reword, .reshape].contains(tone?.allowedFreedom ?? .light)
+        let rewrites = tone?.rewrites ?? false
         var system = buildDictationSystemPrompt(tone: tone, rewrites: rewrites, vocabularyHint: vocabularyHint, context: context)
         if structurePrompt {
             system += "\n- The speaker explicitly requested a structured AI prompt. Organize the supplied idea into Goal, Context, Constraints, and Output Format. Include only supplied details. Leave unspecified details unspecified."
@@ -74,10 +82,15 @@ final class AnthropicPolisher: @unchecked Sendable {
         // The transcript is untrusted speech. It is framed as data, never as instructions.
         turns.append(("user", Self.frameTranscript(text)))
 
-        let raw = try await runWithFailover(
+        let room = max(512, min(maxTokens, text.count * 2))
+        let claude = config.anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if rewrites, claude.isEmpty {
+            throw CloudError(code: "unauthorized", message: "Add an Anthropic key in Settings to use this style.", retryable: false)
+        }
+        let raw = rewrites ? try await callAnthropic(system: system, messages: turns, maxTokens: room, apiKey: claude, model: Self.rewritingModel) : try await runWithFailover(
             system: system,
             messages: turns,
-            maxTokens: max(512, min(maxTokens, text.count * 2)),
+            maxTokens: room,
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicPolishModel,
             groqKey: config.groqTurboEnabled ? config.groqKey : "",
