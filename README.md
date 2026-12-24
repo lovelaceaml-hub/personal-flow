@@ -1,36 +1,29 @@
 # Personal Flow
 
-Personal Flow is a private Swift dictation and text rewriting app for Anthony's Mac and iPhone. The Mac app supports hotkey dictation and selection rewriting. The iPhone includes a swipe-to-type keyboard with offline emoji suggestions, emoji search and in-keyboard dictation and a companion app for Quick Notes and settings.
+Anthony's own dictation app for Mac and iPhone. Speak, and clean text appears where you are typing. The Mac app works by hotkey and can rewrite selected text. The iPhone has a keyboard with dictation, swipe typing and emoji, and an app for quick notes, meetings and settings.
 
-- [Setup](docs/SETUP-GUIDE.md)
-- [User manual](docs/USER-MANUAL.md)
-- [Release checks](docs/CHECKLISTS.md)
-- [Installed versions and provider status](docs/HANDOFF.md)
-- [Design decisions](docs/DESIGN.md)
-- [Status, plan and open choices](docs/intelligence/README.md)
-- [Jobs, measurements and reviews](docs/intelligence/GOVERNANCE.md)
-- [Recovery](docs/RECOVERY.md)
-- [Backlog](docs/BACKLOG.md)
-- [Project maintenance](AGENTS.md)
-
-## Code
-
-| Area | Source |
+| To | Read |
 | --- | --- |
-| Mac menu bar, hotkeys, accessibility, and clipboard | [mac-app](mac-app/Package.swift) |
-| Companion app and native microphone recording | [AppCore](ios/AppCore/Package.swift) |
-| iPhone keyboard, offline swipe decoding, emoji, and WebKit recording | [KeyboardCore](ios/KeyboardCore/Package.swift) |
-| Cloudflare relay for the separate family phone | [family/worker](family/worker/worker.mjs) |
-| Storage, encrypted sync, transcription, and text processing | [PersonalFlowContracts](shared/PersonalFlowContracts/Package.swift) |
+| Set it up | [Setup guide](docs/SETUP-GUIDE.md) |
+| Use it | [User manual](docs/USER-MANUAL.md), then [writing, lists and meetings](docs/WRITING-AND-MEETINGS.md) |
+| Fix a lost phone, key or database | [Recovery](docs/RECOVERY.md) |
+| See what is installed | [Handoff](docs/HANDOFF.md) |
+| Test and release it | [Release checks](docs/CHECKLISTS.md) |
+| Know why it looks this way | [Design](docs/DESIGN.md) |
+| See the plan and what waits for Anthony | [Status page](docs/intelligence/README.md) and [small ideas](docs/BACKLOG.md) |
+| See what runs by itself, and what it costs | [Governance](docs/intelligence/GOVERNANCE.md) |
+| Change the code | [AGENTS.md](AGENTS.md) and the [project map](docs/intelligence/world-model.md) |
 
-Deepgram provides live transcription when configured, and OpenAI Realtime when it is not. A failed stream falls back to the saved audio with Groq, OpenAI or Deepgram. Common swipe words are recognized on the device. Dictation audio goes to the configured transcription provider, and shared app data is encrypted before GitHub Gist sync. Provider credentials stay in Keychain.
+## Where the words go
 
-## Build and verify
+Audio is saved on the device first. Then it goes to the speech service that is set up: Deepgram for live words, or OpenAI without a Deepgram key. If the live stream fails, the saved audio goes to Groq, OpenAI or Deepgram. Typing and swiping are recognized on the phone. Notes, words and recent dictations are encrypted before they sync through a private GitHub gist. Provider keys stay in Keychain.
+
+## Build and check
 
 ```bash
 bash scripts/verify.sh --portable          # Checks that need no Apple tools
 bash scripts/verify.sh                     # The full check. GitHub runs it on each pull request with code changes
-bash scripts/build-macapp.sh --build-only  # Build and sign a Mac bundle for inspection
-bash scripts/build-macapp.sh               # Install and launch the signed Mac app
-bash scripts/resign-iphone.sh --force      # Build, verify signing, and install on the paired iPhone
+bash scripts/build-macapp.sh --build-only  # Build and sign a Mac app to look at
+bash scripts/build-macapp.sh               # Install and open the signed Mac app
+bash scripts/resign-iphone.sh --force      # Build, check the signing and install on the paired iPhone
 ```
