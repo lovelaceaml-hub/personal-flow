@@ -4,7 +4,7 @@
 
 1. Open `/Applications/Personal Flow.app`.
 2. Allow **Microphone** and **Accessibility** when macOS asks.
-3. Open the window from the menu bar. Home lists what is still missing under **Needs attention**. If `Fn` / Globe opens the emoji picker, click **Fix** there.
+3. Click the menu bar icon. If a permission is missing, the menu says **Allow Microphone Access…** or **Allow Accessibility Access…**. Then open the window: under **Needs attention**, Home lists a missing speech key, and a `Fn` / Globe key that opens the emoji picker, with **Fix**.
 4. Add the keys (passwords) of your speech and writing services under **Settings → Providers**. The iPhone setup code needs an OpenAI key.
 5. For sync, open **Settings → Devices**, paste a GitHub token with the gist permission, and choose **Create Private Gist**. That is an unlisted, encrypted file in your own GitHub account. It uploads the first copy and switches sync on.
 
