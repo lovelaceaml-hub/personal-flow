@@ -1,6 +1,6 @@
 import Foundation
 
-/// How far a style may move from the words that were said. Each step has its own guard (`StyleGuard`).
+/// How far a style may move from the words that were said. A rewrite is checked by `StyleGuard`, and light cleanup by `TextPipeline.evaluatePolish`.
 public enum StyleFreedom: String, Codable, CaseIterable, Sendable {
     /// The recognizer's text. Nothing is sent for cleanup.
     case exact
@@ -13,7 +13,7 @@ public enum StyleFreedom: String, Codable, CaseIterable, Sendable {
     /// May add words that were never said. Only for selected or saved text, which is reviewed.
     case extend
 
-    /// A newer version may add a step. This one then treats the style as a rewrite, which is fully guarded.
+    /// A newer version may add a step. This one then treats the style as a rewrite.
     public init(from decoder: Decoder) throws {
         self = StyleFreedom(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .reword
     }
@@ -228,16 +228,16 @@ extension ToneProfile {
 
     // MARK: Which styles may rewrite
 
-    /// The styles that may rewrite a dictation, for each device. A style gets in when Claude wrote at least 40 rewrites
-    /// in it, from sentences the guard was not made for (`scripts/check-styles.sh`), with no changed meaning past
-    /// the guard and fewer than 15 in 100 refused. It also has to do something: of at least 20 dictations with 40 words or more
-    /// (10 requests to an AI tool for AI prompt), no more than 1 in 4 may come back nearly the same as light cleanup, and no more
-    /// than 1 in 4 nearly the same as Precise. Nearly the same is 90 in 100 words in the same order, and for Email, Notes and AI
-    /// prompt the same layout too. A refused one is light cleanup to the person, so it counts as that. Fewer than 25 in 100 spoken
-    /// sentences of those long dictations may be put back by the check, and a refused one counts with all of its sentences. How many
-    /// a style itself left word for word is printed beside it and has no limit: whether it does enough is what "nearly the same" says.
-    /// Precise must have written at least 10 of the long ones too, or there is nothing to compare with.
-    /// Short has at most 85 in 100 of the spoken words in half of its long ones. The Mac comes first.
+    /// The styles that may rewrite a dictation, for each device. The rule is from December 24, 2026, when the check was made much
+    /// looser, and it is measured on dictations that nobody who works on the styles has seen (`scripts/check-styles.sh`). A style
+    /// gets in with at least 40 rewrites by Claude, of which fewer than 5 in 100 were refused. People or models that read every
+    /// rewrite find a changed meaning in at most 3 in 100 over all styles and at most 2 in any one style, and none of those is a wrong
+    /// number, amount, day or name or a turned-around "not". It also has to do something: of at least 20 dictations with 40 words
+    /// or more (10 requests to an AI tool for AI prompt), no more than 1 in 4 may come back nearly the same as light cleanup, and no
+    /// more than 1 in 4 nearly the same as Precise. Nearly the same is 90 in 100 words in the same order, and for Email, Notes and
+    /// AI prompt the same layout too. A refused one counts as light cleanup. Precise must have written at least 10 of the long ones
+    /// too, or there is nothing to compare with. Short has at most 85 in 100 of the spoken words in half of its long ones. The Mac
+    /// comes first.
     static let releasedOnMac: Set<String> = []
     static let releasedOnPhone: Set<String> = []
 
@@ -292,7 +292,7 @@ extension ToneProfile {
     /// Nobody edited this built-in style.
     private var isAsShipped: Bool { isBuiltIn && updatedAt <= Self.builtInRevision }
 
-    /// How far this style may go. One without a setting is treated as a rewrite, which is fully guarded.
+    /// How far this style may go. One without a setting is treated as a rewrite.
     public var allowedFreedom: StyleFreedom {
         let wanted = freedom ?? Self.original(id: id)?.freedom ?? (isKept ? .light : .reword)
         let isRewrite = isForSelections != true && [.reword, .reshape].contains(wanted)
@@ -318,12 +318,6 @@ extension ToneProfile {
             return points
         }.map { "- " + $0 }.joined(separator: "\n")
     }
-
-    /// Told to drop lead-ins, so "hope you're having a good week" may go. Facts may not.
-    var cutsLeadIns: Bool { ["precise", Self.shortID, Self.promptID, "notes", "executive-tighten"].contains(id) }
-
-    /// Its whole job is to turn what was said into tasks, and the result is reviewed before it replaces anything.
-    var makesTasks: Bool { id == "action-bullets" }
 
     /// Whether its name should come with a line saying so.
     public var mayAddWords: Bool { allowedFreedom == .extend }

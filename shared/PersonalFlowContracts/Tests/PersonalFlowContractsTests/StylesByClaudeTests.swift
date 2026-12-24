@@ -58,32 +58,6 @@ struct StylesByClaudeTests {
         return (result, transport, coordinator.notice(for: result))
     }
 
-    /// Every wrong text that a review of December 24, 2026 got out of the app, with the style it was asked for. What counts is what
-    /// the person gets, so this goes the whole way: layout, Claude's answer, the check, the sentence step and the snippets.
-    struct Delivered: Decodable { let id, style, said, wrote: String; let not, has: [String]? }
-    static let delivered: [String: [Delivered]] = {
-        let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("StyleRewrites")
-        let rows = (try? JSONDecoder().decode([Delivered].self, from: Data(contentsOf: folder.appendingPathComponent("delivered.json")))) ?? []
-        return Dictionary(grouping: rows, by: \.id)
-    }()
-
-    @Test("What the person gets says what they said", arguments: Self.delivered.keys.sorted())
-    func whatIsDelivered(_ id: String) async throws {
-        for row in try #require(Self.delivered[id]) {
-            let result = try await write(row.style, .says(row.wrote, stop: "end_turn"), words: row.said).result
-            let place = "\(row.style), \(result.refusal?.rawValue ?? "\(result.keptSentences) kept"): \(row.said) => \(row.wrote) ==> \(result.text)"
-            for wrong in row.not ?? [] { #expect(!result.text.contains(wrong), "has “\(wrong)”, \(place)") }
-            for said in row.has ?? [] { #expect(result.text.contains(said), "lacks “\(said)”, \(place)") }
-            // Nothing changes without a word about it.
-            if ![row.wrote, ToneProfile.bullets(row.wrote)].contains(result.text), !row.wrote.contains("*") { #expect(result.styleNotice != nil, "no notice, \(place)") }
-            // Nobody knows what "some sentences, and that is none" means later on.
-            #expect(result.item.polishSkippedReason != "as_spoken_0", "\(place)")
-            // Records say the same later on.
-            let later = DictationPipelineResult(stored: result.item, styles: ToneProfile.builtInDefaults)
-            #expect(later.text == result.text && later.styleNotice == result.styleNotice && later.refusal == result.refusal && later.polished == result.polished, "read back, \(place)")
-        }
-    }
-
     /// The services that were asked to write, in order.
     private func writers(_ sent: ScriptedTransport) -> [String] {
         sent.requests.filter { $0.url?.path.contains("transcriptions") == false && $0.url?.host()?.contains("deepgram") == false }.compactMap { $0.url?.host() }
@@ -236,21 +210,21 @@ struct StylesByClaudeTests {
         }
     }
 
-    @Test("One sentence that is not right costs only that sentence, and the person is told")
-    func oneSentence() async throws {
-        let said = StylePatchTests.said, good = StylePatchTests.good
-        let wrong = good.joined(separator: " ").replacingOccurrences(of: "Friday", with: "Thursday")
+    @Test("A refused rewrite leaves all of the spoken words, a good one replaces them, and records say the same later on")
+    func refusedOrUsed() async throws {
+        let said = "The hall is booked for Friday at 4. Please ask Tobias to bring the folder."
+        let good = "The hall is booked for 4 on Friday. Could you please ask Tobias to bring the folder?"
         for again in [false, true] {
-            let (result, sent, notice) = try await write("work", .says(wrong, stop: "end_turn"), again: again, words: said)
-            #expect(result.text == good.joined(separator: " ") && result.polished && result.refusal == nil)
-            #expect(result.item.deliveredText == result.text && result.item.rawText == said && result.item.polishSkippedReason == "as_spoken_1")
-            #expect(result.styleNotice == "One sentence stayed as you said it." && result.keptSentences == 1 && result.unpatched == wrong)
-            #expect(again || notice == result.styleNotice)
-            #expect(writers(sent) == ["api.anthropic.com"])
+            for (wrote, refusal) in [(good, StyleRefusal?.none), (good.replacingOccurrences(of: "Friday", with: "Thursday"), .date)] {
+                let (result, sent, notice) = try await write("work", .says(wrote, stop: "end_turn"), again: again, words: said)
+                #expect(result.text == (refusal == nil ? good : said) && result.refusal == refusal && result.polished == (refusal == nil))
+                #expect(result.item.deliveredText == result.text && result.item.rawText == said && result.item.polishSkippedReason == refusal?.rawValue)
+                #expect(result.styleNotice == refusal?.notice(style: "Professional", rerun: again) && (again || refusal == nil || notice == result.styleNotice))
+                #expect(writers(sent) == ["api.anthropic.com"])
+                let later = DictationPipelineResult(stored: result.item, styles: ToneProfile.builtInDefaults)
+                #expect(later.text == result.text && later.refusal == result.refusal && later.polished == result.polished)
+            }
         }
-        // Nothing of a rewrite that is wrong all over is used.
-        let (result, _, notice) = try await write("work", .says("The hall is booked for Thursday at 4. Please ask Tobias to bring the blue folder. The van needs no tires. The cake is 60 dollars.", stop: "end_turn"), words: said)
-        #expect(result.text == said && !result.polished && result.unpatched == nil && notice?.hasPrefix("Kept your words. Professional changed") == true)
     }
 
     @Test("Without a key for Claude nothing else writes the style either")

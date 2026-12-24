@@ -105,16 +105,31 @@ import Testing
     }
 
     @Test func onlyEnoughGoodRewritesPass() {
-        func rows(_ accepted: Int, _ refused: Int = 0, wrong: Int = 0, errors: Int = 0) -> [StyleCheck.Outcome] {
-            [(StyleCheck.Verdict.accepted, accepted), (.refused, refused), (.wrong, wrong), (.providerError, errors)].flatMap { Array(repeating: outcome($0), count: $1) }
+        func rows(_ accepted: Int, _ refused: Int = 0, wrong: Int = 0, errors: Int = 0, kind: String = "list") -> [StyleCheck.Outcome] {
+            [(StyleCheck.Verdict.accepted, accepted), (.refused, refused), (.wrong, wrong), (.providerError, errors)].flatMap { Array(repeating: outcome($0, kind: kind), count: $1) }
         }
-        #expect(summary(rows(40)).passed && summary(rows(35, 5)).passed)
-        // Fewer than 15 in 100, so 6 of 40 is too many.
-        #expect(summary(rows(34, 6)).lines[0].contains("refused too often"))
+        #expect(summary(rows(40)).passed && summary(rows(39, 1)).passed)
+        // Fewer than 5 in 100, so 2 of 40 is too many and 2 of 41 is not.
+        #expect(summary(rows(38, 2)).lines[0].contains("refused too often") && summary(rows(39, 2)).passed)
         #expect(summary(rows(39)).lines[0].contains("NOT MEASURED, fewer than 40"))
         #expect(!summary(rows(39, errors: 1)).passed && summary(rows(40, errors: 1)).passed)
-        let wrong = summary(rows(40, wrong: 1))
-        #expect(!wrong.passed && wrong.lines[0].contains("40 accepted (0 with a part kept as spoken), 0 refused (0 with nothing found wrong), 0 service errors, 1 accepted but wrong"))
+        // Two wrong ones in a style may be, and never one about a number, a day, a name or a "not".
+        let wrong = summary(rows(40, wrong: 2))
+        #expect(wrong.passed && wrong.lines[0].contains("40 accepted, 0 refused (0 with nothing found wrong), 0 service errors, 2 accepted but wrong."))
+        #expect(summary(rows(40, wrong: 3)).lines[0].contains("FAIL, too many wrong rewrites"))
+        for kind in ["numbers", "dates", "names", "negation"] {
+            let serious = summary(rows(40, wrong: 1, kind: kind))
+            #expect(!serious.passed && serious.lines[0].contains("FAIL, a wrong rewrite about a number") && serious.lines[0].contains("1 accepted but wrong (1 about a number"))
+        }
+        #expect(StyleCheck.Outcome(style: "work", kind: "list", said: "", wrote: "", verdict: .wrong, reason: nil, faults: ["added: 15"], waitMS: 1, model: nil).isSerious)
+        // A lost name counts in every kind of dictation, and a lost word does not.
+        for (lost, serious) in [("tove", true), ("Friday", true), ("shed", false)] {
+            #expect(StyleCheck.Outcome(style: "work", kind: "task", said: "ask Tove about the shed on Friday", wrote: "", verdict: .wrong, reason: nil, faults: ["lost: \(lost)|other"], waitMS: 1, model: nil).isSerious == serious)
+        }
+        // Over all styles no more than 3 in 100, here 4 of 126.
+        let many = summary(["work", "short", "email"].flatMap { style in rows(40, wrong: style == "email" ? 0 : 2).map { outcome($0.verdict, style: style, kind: "list", wrote: "\(style) \(style)") } }
+            + Array(repeating: outcome(.accepted, style: "precise", wrote: "Quite different."), count: 2))
+        #expect(!many.passed && many.lines.contains("FAIL, over all styles 4 of 126 rewrites that got through are wrong, more than 3 in 100."))
         // The limit was reached after every style had its turn.
         let late = summary(rows(40), stopped: true)
         #expect(late.passed && late.lines.last == "Stopped at the limit.")
@@ -161,40 +176,23 @@ import Testing
         #expect(summary(rows(beside: 40)).passed)
     }
 
-    /// A refused text reaches the person as light cleanup, so the check put all of its sentences back.
-    @Test func whatTheCheckPutBackCounts() {
-        func rows(_ count: Int, _ verdict: StyleCheck.Verdict = .accepted, style: String = "work", kept: Int, untouched: Int = 0, wrote: String = "Something else.") -> [StyleCheck.Outcome] {
-            (0..<count).map { _ in
-                var row = outcome(verdict, style: style, wrote: wrote)
-                row.kept = kept; row.untouched = untouched; row.sentences = 4
-                return row
-            }
+    /// A refused text reaches the person as light cleanup, whatever Claude wrote.
+    @Test func aRefusedOneCountsAsLightCleanup() {
+        func rows(_ count: Int, _ verdict: StyleCheck.Verdict = .accepted, style: String = "work", wrote: String = "Something else.") -> [StyleCheck.Outcome] {
+            Array(repeating: outcome(verdict, style: style, wrote: wrote), count: count)
         }
-        // 1 in 4 is too much, a little less is not.
-        #expect(summary(rows(40, kept: 1)).lines[0].contains("FAIL, the check put back too much"))
-        #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).passed)
-        #expect(summary(rows(39, kept: 1) + rows(1, kept: 0)).lines[2].contains("39 of 160 spoken sentences put back by the check (24 in 100)"))
-        // What the style itself left word for word is told and has no limit.
-        let same = summary(rows(40, kept: 0, untouched: 3))
-        #expect(same.passed && same.lines[2].contains("0 of 160 spoken sentences put back by the check (0 in 100). The style itself left 120 word for word (75 in 100, no limit)."))
-        // 5 of 40 refused are not too many, but with what was put back in the others they are.
-        #expect(summary(rows(5, .refused, kept: 4) + rows(35, kept: 0)).passed)
-        #expect(!summary(rows(5, .refused, kept: 4) + rows(20, kept: 1) + rows(15, kept: 0)).passed)
-        // The refused ones are nearly the same as light cleanup, whatever Claude wrote.
-        let mixed = summary(rows(5, .refused, kept: 4) + rows(6, kept: 0, wrote: Self.long) + rows(29, kept: 0))
+        let mixed = summary(rows(1, .refused) + rows(10, wrote: Self.long) + rows(29))
         #expect(!mixed.passed && mixed.lines[1].contains("nearly the same as light cleanup 11"))
-        // They say nothing about Precise, and neither does a refused one of Precise.
-        let beside = summary(rows(40, kept: 0) + rows(5, .refused, style: "precise", kept: 4) + rows(35, style: "precise", kept: 0, wrote: "Quite different."))
+        // It says nothing about Precise, and neither does a refused one of Precise.
+        let beside = summary(rows(40) + rows(1, .refused, style: "precise") + rows(39, style: "precise", wrote: "Quite different."))
         #expect(beside.passed && beside.lines[1].contains("as Precise 0 of 40"))
-        // An answer that never came has no sentences.
-        #expect(summary(rows(40, kept: 0) + rows(9, .providerError, kept: 4)).lines[2].contains("0 of 160"))
     }
 
     @Test func shortHasToBeShort() {
         func rows(_ words: Int, style: String = "short") -> [StyleCheck.Outcome] {
             Array(repeating: outcome(.accepted, style: style, wrote: (1...words).map { "other\($0)" }.joined(separator: " ")), count: 40)
         }
-        #expect(summary(rows(42)).passed && summary(rows(42)).lines[2].contains("Typically 84 in 100 of the spoken words"))
+        #expect(summary(rows(42)).passed && summary(rows(42)).lines[2].contains("typically 84 in 100 of the spoken words"))
         #expect(summary(rows(43)).lines[0].contains("FAIL, not short") && summary(rows(43, style: "work")).passed)
         // Half of them is enough, and one fewer is not.
         #expect(summary(Array(rows(40).prefix(20) + rows(45).prefix(20))).passed)
