@@ -11,20 +11,21 @@ enum AppCheck: String {
     case hub = "--check-hub"
     case dictation = "--check-dictation"
     case styles = "--check-styles"
+    case cleanup = "--check-cleanup"
 
     enum Failure: String, Error {
         case storage, section, reopen, paste, configuration, audio, transcription, streaming, polish
     }
 
     func run() async throws {
-        if self == .styles { return try await checkStyles() }
+        if self == .styles || self == .cleanup { return try await checkWriting() }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let db = try FlowDatabase(rootDirectory: root)
         switch self {
         case .hub: try await checkHub(db)
         case .dictation: try await checkDictation(db)
-        case .styles: break
+        case .styles, .cleanup: break
         }
     }
 
@@ -186,10 +187,10 @@ enum AppCheck: String {
     }
 
     // Only this explicit mode sends made-up sentences to the user's writing service. It makes its own database.
-    private nonisolated func checkStyles() async throws {
+    private nonisolated func checkWriting() async throws {
         let paths = CommandLine.arguments.dropFirst(2).map { URL(fileURLWithPath: $0) }
         guard paths.count == 2 else { throw StyleCheck.Failure.arguments }
-        try await StyleCheck.run(cases: paths[0], report: paths[1], config: {
+        func savedKeys() throws -> CloudConfig {
             // One read. If macOS would ask for a password it fails here instead, and nothing tries again.
             SecKeychainSetUserInteractionAllowed(false)
             defer { SecKeychainSetUserInteractionAllowed(true) }
@@ -198,7 +199,9 @@ enum AppCheck: String {
             config.gistID = ""
             config.gistAESKeyBase64 = ""
             return config
-        })
+        }
+        if self == .cleanup { return try await CleanupCheck.run(cases: paths[0], report: paths[1], config: savedKeys) }
+        try await StyleCheck.run(cases: paths[0], report: paths[1], config: savedKeys)
     }
 
     private func syntheticAudio(_ wav: URL) throws -> Data {
