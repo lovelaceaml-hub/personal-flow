@@ -29,7 +29,7 @@ The 7-day profile has ended. The text is still on the phone.
 
 ## A damaged database
 
-**Do not open the app with an older database and the current recordings folder.** On opening, the app adds a new, empty dictation for each recording it does not find in the database, then syncs. That empty dictation counts as newer than the real text and replaces it on both devices (D-18).
+**Do not open Mac 2.13, iPhone 3.8 or anything older with an older database and the current recordings folder.** On opening, the app adds an empty dictation for each recording it does not find in the database, then syncs. In those versions the empty dictation counts as newer than the real text and replaces it on both devices (D-18). Later versions let the real text or its deletion win, as long as the other device or the sync file still has it. Move the recordings away in any case, and let the first sync finish before pressing **Retry**.
 
 1. Quit the app and make the safe copy above.
 2. Pick the newest good database copy. `~/.personal-flow/backups` holds the last two made before installs. The backup project keeps dated copies in Drive and has a rehearsal command that opens one without touching the live file.

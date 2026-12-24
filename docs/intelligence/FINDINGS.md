@@ -24,16 +24,16 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-15](#g-15) | Copilot merges main into pull requests by itself | Medium | Awaiting authorization | 2027-01-04 |
 | [G-16](#g-16) | The Codex review ran out, and releases were merged without one | Medium | Awaiting authorization | 2027-01-04 |
 | [G-20](#g-20) | Backups in Drive keep dictated text longer than the app does | Medium | Awaiting authorization | 2027-01-15 |
-| [G-21](#g-21) | Database copies made before each install have no owner and no limit | Medium | Implemented | 2026-12-30 |
+| [G-21](#g-21) | Database copies made before each install have no owner and no limit | Medium | Verified | 2026-12-30 |
 | [G-22](#g-22) | A deleted note, snippet or word keeps its text in a hidden marker | Medium | Awaiting authorization | 2027-01-15 |
 | [G-23](#g-23) | The setup code stays on screen until it is closed | Medium | Planned | 2027-01-10 |
 | [G-24](#g-24) | One provider's keep-nothing setting was never confirmed | Medium | Awaiting authorization | 2027-01-04 |
 | [G-25](#g-25) | Test recordings from August are still on the Mac | Medium | Awaiting authorization | 2027-01-15 |
-| [G-28](#g-28) | Documents did not match what is installed | Medium | Verified | 2027-01-10 |
+| [G-28](#g-28) | Documents did not match what is installed | Medium | Implemented | 2027-01-10 |
 | [G-29](#g-29) | A session that starts from GitHub could not find the rules | Medium | Implemented | 2027-01-04 |
 | [G-32](#g-32) | OpenAI's live transcription path stops working on February 26, 2027 | Medium | Awaiting authorization | 2027-01-15 |
 | [G-34](#g-34) | No recovery steps, and no restore was ever tried | Medium | In progress | 2027-01-23 |
-| [G-35](#g-35) | The app this one replaces is still installed | Medium | Awaiting authorization | 2027-01-10 |
+| [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
@@ -45,7 +45,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-38](#g-38) | Changes rarely stated what they should achieve, and accessibility is not checked | Low | Implemented | 2027-01-23 |
 | [G-39](#g-39) | Three rare ways a style setting can act differently on a second device | Low | Identified | 2027-01-23 |
 | [G-40](#g-40) | The clean-up helper cannot remove a build folder whose checkout is gone | Low | Implemented | 2027-01-15 |
-| [G-41](#g-41) | A recording that waits for Retry during the update to styles can lose its cleanup strength | Low | Identified | 2027-01-23 |
+| [G-41](#g-41) | A recording that waits for Retry during the update to styles can lose its cleanup strength | Low | Implemented | 2027-01-23 |
 | [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Identified | 2027-01-23 |
 | [G-43](#g-43) | Two differences from before styles are meant | Low | Closed | 2027-01-23 |
 | [G-44](#g-44) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
@@ -343,13 +343,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: ~/.personal-flow/backups and scripts/database-copies.sh
 - Evidence: On December 23 there were 8 copies and one folder from November 30. No script made or removed them, and an old copy still held text the app had removed
-- Severity Medium, priority 2. Status: **Implemented**
+- Severity Medium, priority 2. Status: **Verified**
 - Cause: Each session made one by hand
 - Action: The install script copies the library first, checks the copy, and keeps the last two, none older than 30 days. Older ones are erased, not moved to the Trash. A failed copy stops the install
 - Owner: Governance thread. Due: 2026-12-30. Blocked by: None
 - Expected: Deleted text does not live on in a forgotten copy. Measured: 2 copies left
-- Check: After the next Mac install the folder holds its new copy and one older one. Result: December 23 and 24, 2026: Anthony said yes to this rule, and the November 30 copy and the older copies were erased for good. The folder holds two copies and the Trash holds none. The script has five tests and made three copies in a row of the real library in a throwaway folder. No real install has used it yet. The age limit is applied at an install, not on a clock
-- Next: Read the folder after the next Mac install. Last review: 2026-12-24
+- Check: After the next Mac install the folder holds its new copy and one older one. Result: December 24, 2026: the real installs of Mac 2.12 and 2.13 each made a copy, and the folder holds those two and nothing older. The November 30 copy and the older ones were erased for good after Anthony said yes. The age limit is applied at an install, not on a clock
+- Next: None. Last review: 2026-12-24
 
 ## G-22
 
@@ -416,13 +416,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: docs/HANDOFF.md, register, manual and backlog
 - Evidence: Both installed versions, one decision, one risk and one list were out of date
-- Severity Medium, priority 2. Status: **Verified**
-- Cause: Installing came after the merge, with no step to record it
-- Action: Correct them, and update the installed table with each release
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: Installing came after the merge, with no step that asks for the record
+- Action: Correct the table, and let the install script ask for it each time
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
-- Expected: The first page someone opens is right. Measured: 8 corrections
-- Check: The table matches the app's version and the signing receipt. Result: December 23, 2026: the table was compared with the installed Mac app and the signing receipt after each release of the day. Now Mac 2.9 build 24 from 4236fd1 and iPhone 3.8 build 37 from c6ad21b
-- Next: None. Last review: 2026-12-23
+- Expected: The first page someone opens is right. Measured: 8 corrections on December 23. On December 24 the Mac line was four versions behind again
+- Check: The table matches the app's version and the signing receipt. Result: December 24, 2026: the table was compared with the installed app and the signing receipt. Mac 2.13 build 28 and iPhone 3.8 build 37
+- Next: After the next two Mac installs, see whether the table was right within the hour. Last review: 2026-12-24
 
 ## G-29
 
@@ -469,18 +469,18 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 ## G-35
 
-**The app this one replaces is still installed**
+**The app this one replaces may still be paid for**
 
-- Found: 2026-12-23. Where: Wispr Flow on the Mac
-- Evidence: Last used December 17. 1.4 GB. Whether it is still paid for is not known
+- Found: 2026-12-23. Where: Wispr Flow
+- Evidence: Moved to the Trash with its settings on December 24, 2026 at 8:38 AM. Nobody here can see who moved it. Whether it is still paid for is not known
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: Not established
-- Action: Cancel and remove it, or record why it stays
+- Action: Cancel the subscription if there is one
 - Owner: Anthony. Due: 2027-01-10. Blocked by: None
 - Expected: One less fee, and one less place that keeps dictated text. Measured: 1,457,620 KB
 - Check: This entry holds the answer. Result: Size and date only. Its files were not opened
-- Choice: Is Wispr Flow still paid for or needed? Cost: Its fee, if any (not known). Recommended: Cancel and remove it after a week without needing it
-- Next: Anthony checks for a subscription. Last review: 2026-12-23
+- Choice: Is a Wispr Flow subscription still being paid? Cost: Its fee, if any (not known). Recommended: Cancel it if there is one
+- Next: Anthony checks for a subscription. Last review: 2026-12-24
 
 ## G-45
 
@@ -644,13 +644,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 - Found: 2026-12-23. Where: FlowDatabase.swift, releaseWaitingRecordings
 - Evidence: Reproduced in the same review. With a tone picked by hand and an app on Verbatim, Retry sends the words for cleanup. With Light or Concise it leaves out that instruction
-- Severity Low, priority 3. Status: **Identified**
+- Severity Low, priority 3. Status: **Implemented**
 - Cause: Only the strength for all apps is read, and only Verbatim is carried over
 - Action: Read the strength of the recording’s app and store the style that combines both
-- Owner: Styles thread. Due: 2027-01-23. Blocked by: None
-- Expected: Retry writes such a recording as the last version would have. Measured: Happens once, for recordings that failed before the update and had a picked tone
-- Check: A test with an app’s own Verbatim, Light and Concise. Result: Not fixed
-- Next: The Mac took this one-time step with 2.9 on December 23. Only the iPhone is left, with 3.9, which the December 27 renewal installs if nobody does it before (G-12). Fix it before then, or accept it, because each recording is affected once. Last review: 2026-12-23
+- Owner: Coordinating session. Due: 2027-01-23. Blocked by: None
+- Expected: Retry writes such a recording as the last version would have. Measured: The Mac took this step with 2.9, before the fix. The iPhone takes it with 3.9, which has the fix
+- Check: A test with an app’s own Verbatim, Light and Concise. Result: December 24, 2026: a test with Verbatim, Light, Concise and no strength for the app, and with Concise for all apps, failed before the change and passes now. Only recordings on the device itself are changed, and a style deleted on the other device stays deleted. A second reader found both of these points. The tests use the Mac's settings, not a real iPhone
+- Next: None after iPhone 3.9 is installed. Last review: 2026-12-24
 
 ## G-42
 
