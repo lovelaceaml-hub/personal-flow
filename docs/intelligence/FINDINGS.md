@@ -449,10 +449,10 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Severity Medium, priority 2. Status: **In progress**
 - Cause: OpenAI retires the model
 - Action: Remove the path. Without a Deepgram key the saved recording is transcribed instead
-- Owner: Refactor thread. Due: 2027-01-15. Blocked by: Pull request 71, which changes the same code
+- Owner: Refactor thread. Due: 2027-01-15. Blocked by: None
 - Expected: 616 fewer lines and nothing to migrate. Measured: 0 uses since December 12
 - Check: A dictation without a Deepgram key still returns text. Result: OpenAI's page read December 23, 2026
-- Next: Remove the path in one pull request once 71 is merged. Last review: 2026-12-24
+- Next: Remove the path in one pull request. Pull request 71, which changed the same code, is merged. Last review: 2026-12-24
 
 ## G-34
 
