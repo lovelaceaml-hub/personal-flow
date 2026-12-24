@@ -38,7 +38,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 **Pick one.** On the keyboard, tap the style's name while you record. On the Mac, click it in the recording bar, or use **Style** in the menu. That choice is for one dictation and goes when you cancel it. **Always use** makes it the default. The Mac menu also sets the style for the next dictation only and for the app in front. The keyboard cannot see which app it is in, so it has one default.
 
-**Quick Notes on iPhone.** The line under **Quick Note** names the style. Pick another for the next note, or choose **Always use**.
+**Quick Notes on iPhone.** The wand beside the round button names the style. Pick another for the next note, or choose **Always use**.
 
 **Change the list.** **My Voice → Writing** on iPhone and **Library → Writing** on the Mac have every style on both devices. Open one to change its name, its line, how far it may go, its instructions and its example. Hold a style, or right-click it on the Mac, to move it or hide it from menus. Styles you add can be deleted, with **Undo** for 8 seconds. The ones that came with the app can be hidden or put back with **Restore Original**. If the same part was changed on another device while you were editing, you are asked which version to keep. On the Mac the same page sets the usual style and the style and formatting for one app.
 
@@ -48,7 +48,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 **From before styles.** Your chosen tone stays the default. If you never changed the cleanup strength, dictation works as it did. In apps such as Mail, Teams and Messages, Automatic is tuned to the app, as it was before. The Mac’s style menu says so and offers that app’s full style in one click. Personal works as before, and so do Work & Direct and Email on the iPhone. When the rewriting style that follows one of them is switched on, the first rewrite says so once and tells you that Automatic is the way back to light cleanup. Verbatim is now Exact words. Light and Concise are kept as styles of their own that send the same request as before. A style you pick by name now replaces Light, Concise and Verbatim instead of being combined with them, so pick Exact words when nothing should be sent for cleanup. If you go back to the last Mac version, it finds the cleanup strengths you had there. Transforms you wrote are styles for selected text. An app you had set to Smart Auto or Default is still not tuned until you choose again. The “structure prompt:” switch keeps its value, and you can also say the word “colon”. It is called Listen for “structure prompt:” and is in the keyboard’s settings and in the Mac’s Style menu.
 
-**A recording found after a crash.** When the keyboard and Quick Note use different styles, a keyboard recording without a record waits in Records for **Retry**, because it may be a note.
+**A recording found after a crash.** When the keyboard and Quick Note use different styles, a keyboard recording without a record waits for **Retry**, in Today on iPhone and in Records on the Mac, because it may be a note.
 
 **Deleted styles.** If a default or an app uses a style you delete on another device, Automatic takes its place and the next dictation says so once.
 

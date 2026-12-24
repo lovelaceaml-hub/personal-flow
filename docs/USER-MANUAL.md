@@ -31,7 +31,7 @@ The Mac window has five places.
 
 **A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention**, in Today on iPhone and on Home on the Mac.
 
-**Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
+**Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording, in Today on iPhone and under Dictations on the Mac, until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.
 
@@ -125,7 +125,7 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 **Full Access** (iPhone Settings → Personal Flow) is needed for dictation, **Rewrite in a style**, snippets and **Open App**. Typing, swiping, suggestions and emoji work without it.
 
-**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Edit message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Home and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
+**Find your way around.** The gear at the upper left opens **Keyboard settings**. Its first page has the style the keyboard normally uses, **Edit message** and four groups: **Typing**, **Swipe**, **Privacy** and **Layout**. **Open App** beside **Done** opens Today and sends no text. If iOS keeps the keyboard on screen, open Personal Flow from the Home Screen. **123**, **#+=** and **ABC** change the keys. The Return key says **Search** or **Send** where it does that. The wide blank key is the spacebar.
 
 **iPhone Duo, open on its side:** tap **•••** at the upper left for **Full**, **Split** or **Keyboard settings**. The keyboard remembers your choice. Split puts half the keys under each thumb, with G, V and a spacebar on both sides. The waveform is beside Return. Where this page says gear, use **••• → Keyboard settings** in that position.
 

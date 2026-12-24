@@ -446,6 +446,11 @@ public final class RecordsModel {
         #if os(iOS)
         typing = nil
         #endif
+        settle(id)
+    }
+
+    /// Saves what was typed in a note whose page is closed.
+    private func settle(_ id: FlowRecord.ID) {
         guard case .note(let note) = id, let draft = noteDrafts[note] else { return }
         if draft.isNew && draft.isBlank {
             noteDrafts[note] = nil
@@ -465,6 +470,7 @@ public final class RecordsModel {
         var left = Place(selection: arrived == nil ? selection : nil, asking: asking, query: query, found: found, showsAttention: showsAttention)
         var next = places.removeValue(forKey: place) ?? Place()
         let here = Place(teaching: teaching, instruction: instruction, outcome: outcome)
+        let replaced = arrived == nil ? nil : next.selection
         if arrived == nil {
             (left.teaching, left.instruction, left.outcome) = (here.teaching, here.instruction, here.outcome)
         } else {
@@ -479,22 +485,29 @@ public final class RecordsModel {
         places[filter] = left
 
         isEntering = true
-        defer { isEntering = false }
         filter = place
         found = next.found
         query = next.query
-        showsAttention = next.showsAttention
+        showsAttention = next.showsAttention && !attention.isEmpty
         selection = next.selection
         asking = next.asking
         (teaching, instruction, outcome) = (next.teaching, next.instruction, next.outcome)
+        isEntering = false
         refreshRows()
+        if let replaced, replaced != arrived { settle(replaced) }
+    }
+
+    /// Says how an action went, with its record, also when that waits in a place the person has left.
+    private func report(_ news: Outcome) {
+        let place = news.recordID.kind
+        if selection != news.recordID, places[place]?.selection == news.recordID { places[place]?.outcome = news } else { outcome = news }
     }
 
     /// The list of a place, also while the person is in another one, so it keeps its scroll position.
     public func rows(in place: RecordFilter) -> [FlowRecord] {
         guard place != filter else { return rows }
         let waiting = places[place]
-        return visibleRows(filter: place, found: waiting?.found, showsAttention: waiting?.showsAttention == true)
+        return visibleRows(filter: place, found: waiting?.found, showsAttention: waiting?.showsAttention == true && !attention.isEmpty)
     }
 
     public func query(in place: RecordFilter) -> String { place == filter ? query : places[place]?.query ?? "" }
@@ -588,6 +601,7 @@ public final class RecordsModel {
         noteDrafts[id] = nil
         conflictedNoteID = nil
         if selection == .note(id) { selection = .note(copy.id) }
+        if places[.notes]?.selection == .note(id) { places[.notes]?.selection = .note(copy.id) }
     }
 
     func discardDraft(_ id: String) {
@@ -653,7 +667,7 @@ public final class RecordsModel {
         textDrafts[item.id] = nil
         styledTexts[item.id] = nil
         selection = .note(note.id)
-        outcome = Outcome(recordID: .note(note.id), text: "Saved as a note.", isProblem: false)
+        report(Outcome(recordID: .note(note.id), text: "Saved as a note.", isProblem: false))
     }
 
     /// The words on the page are still what was heard or what a style made of it, so a style can start from
@@ -687,7 +701,7 @@ public final class RecordsModel {
             if isSpoken, let style {
                 let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
                 if let notice = result.styleNotice, result.refusal != nil {
-                    outcome = Outcome(recordID: id, text: notice, isProblem: true)
+                    report(Outcome(recordID: id, text: notice, isProblem: true))
                     return
                 }
                 written = result.text
@@ -698,7 +712,7 @@ public final class RecordsModel {
                     selection: source, instruction: instruction, style: style, source: item.source.isMac ? .macCommand : .iPhoneApp
                 )
                 guard result.verdict.ok else {
-                    outcome = Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true)
+                    report(Outcome(recordID: id, text: result.verdict.message ?? "Nothing changed.", isProblem: true))
                     return reload()
                 }
                 written = result.rewrittenText
@@ -706,15 +720,15 @@ public final class RecordsModel {
             }
             // Words typed while it worked are never replaced.
             guard text(of: item) == source else {
-                outcome = Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true)
+                report(Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true))
                 return
             }
             if isSpoken { styledTexts[item.id] = written == item.bestText ? nil : written }
             edit(item, written)
             showingOriginal.remove(id)
-            outcome = Outcome(recordID: id, text: isUnchanged ? "Nothing needed changing." : ["Rewritten.", aside, "Check it before you copy."].compactMap { $0 }.joined(separator: " "), isProblem: false)
+            report(Outcome(recordID: id, text: isUnchanged ? "Nothing needed changing." : ["Rewritten.", aside, "Check it before you copy."].compactMap { $0 }.joined(separator: " "), isProblem: false))
         } catch {
-            outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
+            report(Outcome(recordID: id, text: error.localizedDescription, isProblem: true))
         }
         reload()
     }
@@ -740,19 +754,19 @@ public final class RecordsModel {
         do {
             let result = try await coordinator.restyle(itemID: item.id, styleID: style.id)
             if let notice = result.styleNotice, result.refusal != nil {
-                outcome = Outcome(recordID: id, text: notice, isProblem: true)
+                report(Outcome(recordID: id, text: notice, isProblem: true))
                 return
             }
             // Typed, deleted or changed on another device while it worked.
             guard noteDrafts[note.id] == nil, pendingDelete?.recordID != id, database.listNotes().contains(where: { $0.id == note.id && $0.body == note.body }),
                   try coordinator.keep(result) else {
-                outcome = Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true)
+                report(Outcome(recordID: id, text: Self.typedMeanwhile, isProblem: true))
                 return
             }
             showingOriginal.remove(id)
-            outcome = Outcome(recordID: id, text: result.text == note.body ? "Nothing needed changing." : ["Rewritten and saved.", result.styleNotice, "Original keeps what you said."].compactMap { $0 }.joined(separator: " "), isProblem: false)
+            report(Outcome(recordID: id, text: result.text == note.body ? "Nothing needed changing." : ["Rewritten and saved.", result.styleNotice, "Original keeps what you said."].compactMap { $0 }.joined(separator: " "), isProblem: false))
         } catch {
-            outcome = Outcome(recordID: id, text: error.localizedDescription, isProblem: true)
+            report(Outcome(recordID: id, text: error.localizedDescription, isProblem: true))
         }
         reload()
     }
@@ -769,7 +783,7 @@ public final class RecordsModel {
         case .failed(let reason): reason
         }
         if let said, !isGone {
-            outcome = Outcome(recordID: .dictation(item.id), text: said, isProblem: true)
+            report(Outcome(recordID: .dictation(item.id), text: said, isProblem: true))
             if selection != .dictation(item.id) { problem = said }
         }
         reload()
@@ -788,7 +802,7 @@ public final class RecordsModel {
         do {
             try database.saveLibraryWord(teaching.correct, replacing: teaching.heard)
             self.teaching = nil
-            outcome = Outcome(recordID: .dictation(teaching.itemID), text: "Saved to your words.", isProblem: false)
+            report(Outcome(recordID: .dictation(teaching.itemID), text: "Saved to your words.", isProblem: false))
             onChange()
         } catch { problem = Self.storageProblem }
     }

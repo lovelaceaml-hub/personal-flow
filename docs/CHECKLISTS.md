@@ -65,7 +65,7 @@ By hand:
 1. **Dictate** a short quiet sentence and a longer passage. Each arrives once, silence inserts nothing, and the microphone is off after you close the panel.
 2. **Cancel** while starting, listening and processing. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
 3. **Interrupt it:** hide the keyboard, or take a call. The speech is in Today with **Retry** and nothing was inserted. Then dictate again.
-4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Home.
+4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Today.
 5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Compare the transcript around it.
 6. **Type and swipe** in one field. Fix a word from its suggestions, slide on the spacebar, change keyboards with the globe. Repeat common words with Full Access off.
 7. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.

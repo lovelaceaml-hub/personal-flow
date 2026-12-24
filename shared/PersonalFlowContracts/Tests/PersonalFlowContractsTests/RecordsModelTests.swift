@@ -480,6 +480,48 @@ struct RecordsModelTests {
             model.enter(.notes)
             model.enter(.dictations)
             #expect(model.showsAttention && model.rows.count == 2)
+            // They were dealt with while the person was elsewhere, so the whole list comes back.
+            model.enter(.notes)
+            for id in ["a", "b"] { try add(database, id, "Now it has words") }
+            model.reload()
+            #expect(model.rows(in: .dictations).count == 3)
+            model.enter(.dictations)
+            #expect(!model.showsAttention && model.rows.count == 3)
+        }
+    }
+
+    @Test func aLateResultWaitsWithItsRecord() async throws {
+        try await withModel { model, database, actions in
+            try add(database, "d", "", audio: "d.wav", state: .failedRetryable)
+            model.reload()
+            model.enter(.dictations)
+            model.open(.dictation("d"))
+            actions.failure = "The service did not answer."
+            actions.duringRetry = { model.enter(.notes) }
+            await model.retry(model.history[0])
+            #expect(model.outcome == nil)
+            model.enter(.dictations)
+            #expect(model.outcome?.recordID == .dictation("d") && model.outcome?.isProblem == true)
+        }
+    }
+
+    @Test func aCopyOfANoteChangedElsewhereIsOpenWhenThePersonReturns() async throws {
+        try await withModel { model, database, _ in
+            let note = QuickNote(id: "n", title: "Lamps", body: "Two")
+            try database.upsertNote(note)
+            model.reload()
+            model.enter(.notes)
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Three"
+            model.editNote(draft)
+            model.enter(.dictations)
+            try database.upsertNote(QuickNote(id: "n", title: "Lamps", body: "Four", updatedAt: Date().addingTimeInterval(60)))
+            model.saveEverything()
+            #expect(Set(database.listNotes().map(\.body)) == ["Three", "Four"])
+            model.enter(.notes)
+            guard case .note(let open)? = model.opened else { Issue.record("The copy is open"); return }
+            #expect(open.body == "Three")
         }
     }
 
