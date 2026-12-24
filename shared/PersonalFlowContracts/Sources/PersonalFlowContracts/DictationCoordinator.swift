@@ -192,6 +192,9 @@ public final class DictationCoordinator: Sendable {
         )
     }
 
+    /// How long somebody waits for selected text to be rewritten.
+    public static let commandTimeLimit: TimeInterval = 60
+
     /// How long somebody waits for a dictation before the recording is kept for Retry. A longer one takes longer to send.
     public static func timeLimit(durationMS: Int) -> TimeInterval { 40 + Double(durationMS) / 4000 }
 
@@ -284,7 +287,7 @@ public final class DictationCoordinator: Sendable {
         // Cleanup comes after this and needs a few seconds too.
         let deadline = ContinuousClock.now + .seconds(Self.timeLimit(durationMS: durationMS) - 10)
         // A service works on a long recording for longer before it says anything.
-        let silence = 8 + Double(durationMS) / 10_000
+        let silence = 10 + Double(durationMS) / 10_000
         guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline) }
         do {
             let live = try await streamer.finish()
@@ -722,6 +725,7 @@ public final class DictationCoordinator: Sendable {
     ) async throws -> CommandPipelineResult {
         defer { activeStreamer?.cancel() }
         try Task.checkCancellation()
+        let started = ContinuousClock.now
         let config = vault.loadConfig()
         let vocab = database.listVocabulary()
 
@@ -764,7 +768,8 @@ public final class DictationCoordinator: Sendable {
                 vocabularyHint: includeVocabularyHint
                     ? TextPipeline.relevantVocabularyHint(vocab, in: instruction + "\n" + selectionText)
                     : "",
-                config: config
+                config: config,
+                within: max(5, Self.commandTimeLimit - 2 - (.now - started) / .seconds(1))
             )
             try Task.checkCancellation()
         } catch {
@@ -926,7 +931,8 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// iOS closes a keyboard without notice, and a waiting sync with it. Call this when the keyboard opens.
-    public func syncUnsentDictations() {
+    @discardableResult
+    public func syncUnsentDictations() -> Task<Void, Never> {
         Task.detached(priority: .utility) { [weak self] in
             guard let self, database.hasDictation(since: lastSync) else { return }
             syncAfterDictation()
@@ -934,7 +940,9 @@ public final class DictationCoordinator: Sendable {
     }
 
     private var lastSync: Date {
-        database.getSetting("last_sync_at").flatMap { ISO8601DateFormatter().date(from: $0) } ?? .distantPast
+        let stored = database.getSetting("last_sync_at").flatMap { ISO8601DateFormatter().date(from: $0) } ?? .distantPast
+        // A time in the future was written before the clock was set back, and would hide every new dictation.
+        return stored > Date() ? .distantPast : stored
     }
 
     public func triggerBackgroundSync() {
@@ -953,13 +961,15 @@ public final class DictationCoordinator: Sendable {
             $0.attempted = Date()
             $0.running += 1
         }
-        Task.detached(priority: .utility) {
-            await gate.schedule {
+        Task.detached(priority: .utility) { [weak self] in
+            await gate.schedule { [weak self] in
                 do {
                     _ = try await syncClient.syncNow(database: db, config: config)
                     status.withLock { $0.error = nil }
                 } catch {
                     status.withLock { $0.error = error.localizedDescription }
+                    // What it was to send waits for another try.
+                    self?.syncUnsentDictations()
                 }
                 await MainActor.run { NotificationCenter.default.post(name: Self.syncDidFinish, object: nil) }
             }

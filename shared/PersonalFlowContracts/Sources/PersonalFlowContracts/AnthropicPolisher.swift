@@ -134,7 +134,8 @@ final class AnthropicPolisher: @unchecked Sendable {
         instruction: String,
         selection: String,
         vocabularyHint: String,
-        config: CloudConfig
+        config: CloudConfig,
+        within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         var system = TextPipeline.commandSystemPrompt
         if !vocabularyHint.isEmpty {
@@ -155,7 +156,8 @@ final class AnthropicPolisher: @unchecked Sendable {
             anthropicKey: config.anthropicKey,
             anthropicModel: config.anthropicCommandModel,
             openAIKey: config.openAIKey,
-            openAIModel: config.openAIFallbackCommandModel
+            openAIModel: config.openAIFallbackCommandModel,
+            within: seconds
         )
         let cleaned = TextPipeline.cleanCommandOutput(raw.text, fallback: selection)
         return PolishOutput(
@@ -243,9 +245,14 @@ final class AnthropicPolisher: @unchecked Sendable {
         within seconds: TimeInterval? = nil
     ) async throws -> PolishOutput {
         try Task.checkCancellation()
-        // The first service may be silent for half the time. An answer normally takes under a second. The one after it
-        // gets all that is left.
-        var silence = seconds.map { max(2.5, $0 / 2) } ?? Self.longestSilence
+        let deadline = seconds.map { ContinuousClock.now + .seconds($0) }
+        /// How long a service may be silent: two thirds of the time left with one more to ask, half with two. Writing a
+        /// long text is silent work, so the first one gets the larger part.
+        func silence(before others: String...) -> TimeInterval {
+            let count = others.count { !$0.isEmpty }
+            guard let deadline, count > 0 else { return Self.longestSilence }
+            return min(Self.longestSilence, max(0.5, (deadline - .now) / .seconds(1)) * 2 / Double(count + 2))
+        }
         let ant = anthropicKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let grq = groqKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let oai = openAIKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -266,7 +273,7 @@ final class AnthropicPolisher: @unchecked Sendable {
                     model: groqModel,
                     isFallback: false,
                     reasoningEffort: effort,
-                    silence: ant.isEmpty && oai.isEmpty ? Self.longestSilence : silence
+                    silence: silence(before: ant, oai)
                 )
             } catch {
                 try Task.checkCancellation()
@@ -282,7 +289,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                         apiKey: grq,
                         model: "openai/gpt-oss-20b",
                         isFallback: false,
-                        reasoningEffort: "low"
+                        reasoningEffort: "low",
+                        silence: silence(before: ant, oai)
                     ) {
                         return fallbackOut
                     }
@@ -291,7 +299,6 @@ final class AnthropicPolisher: @unchecked Sendable {
                 pauseGroq(after: error)
                 if ant.isEmpty && oai.isEmpty { throw error }
                 // Fall through to Anthropic / OpenAI on Groq error.
-                silence = Self.longestSilence
             }
         }
 
@@ -304,7 +311,7 @@ final class AnthropicPolisher: @unchecked Sendable {
                     maxTokens: maxTokens,
                     apiKey: ant,
                     model: resolvedModel,
-                    silence: oai.isEmpty ? Self.longestSilence : silence
+                    silence: silence(before: oai)
                 )
             } catch {
                 try Task.checkCancellation()
@@ -317,7 +324,8 @@ final class AnthropicPolisher: @unchecked Sendable {
                             messages: messages,
                             maxTokens: maxTokens,
                             apiKey: ant,
-                            model: "claude-haiku-4-5"
+                            model: "claude-haiku-4-5",
+                            silence: silence(before: oai)
                         )
                     } catch let retryError {
                         try Task.checkCancellation()
@@ -328,11 +336,9 @@ final class AnthropicPolisher: @unchecked Sendable {
                     }
                 } else if Self.isAboutAccount(error) {
                     tripAnthropicCircuitBreaker()
-                } else if (error as? CloudError)?.code == "network_unreachable" {
-                    tripAnthropicCircuitBreaker(seconds: 60)
                 }
                 if !oai.isEmpty {
-                    return try await callOpenAIWithFallback(
+                    let answer = try await callOpenAIWithFallback(
                         system: system,
                         messages: messages,
                         maxTokens: maxTokens,
@@ -340,6 +346,9 @@ final class AnthropicPolisher: @unchecked Sendable {
                         model: openAIModel,
                         isFallback: true
                     )
+                    // Only now is it known that somebody else can answer while Claude is passed over.
+                    if (error as? CloudError)?.code == "network_unreachable" { tripAnthropicCircuitBreaker(seconds: 60) }
+                    return answer
                 }
                 throw error
             }

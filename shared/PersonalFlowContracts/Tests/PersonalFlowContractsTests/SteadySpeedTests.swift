@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import os
 import Testing
 @testable import PersonalFlowContracts
 
@@ -86,9 +87,16 @@ struct SilentServiceTests {
                 connection.start(queue: queue)
                 read()
             }
-            listener.stateUpdateHandler = { if case .ready = $0 { ready.resume(returning: listener.port?.rawValue ?? 0) } }
+            listener.stateUpdateHandler = {
+                switch $0 {
+                case .ready: ready.resume(returning: listener.port?.rawValue ?? 0)
+                case .failed: ready.resume(returning: 0)
+                default: break
+                }
+            }
             listener.start(queue: queue)
         }
+        try #require(port != 0)
         let transport = ScriptedTransport { request in
             guard request.url?.host() == "api.groq.com" else { return Self.heard }
             var local = request
@@ -104,7 +112,70 @@ struct SilentServiceTests {
         #expect(hosts(transport) == ["api.groq.com", "api.openai.com"])
     }
 
-    @Test("Cleanup gives the first service half the time, and passes over a silent one for a while")
+    @Test("A slow service gets the rest of the time when the one behind it has a wrong key")
+    func slowIsAskedAgain() async throws {
+        let transport = ScriptedTransport { request in
+            if request.url?.host() == "api.deepgram.com" { return HTTPResponse(statusCode: 401, data: Data()) }
+            // Ready after 16 seconds.
+            guard request.timeoutInterval > 16 else { throw URLError(.timedOut) }
+            return Self.heard
+        }
+        try await withRecording { audio in
+            let config = CloudConfig(openAIKey: "o", deepgramKey: "d")
+            let transcriber = OpenAITranscriber(transport: transport)
+            let result = try await transcriber.transcribeWithConfig(audioURL: audio, config: config, silence: 10, deadline: .now + .seconds(30))
+            #expect(result.text == "Call Sam.")
+            // Without time for it, the failure is reported at once.
+            await #expect(throws: CloudError.self) {
+                try await OpenAITranscriber(transport: transport)
+                    .transcribeWithConfig(audioURL: audio, config: config, silence: 10, deadline: .now + .seconds(3))
+            }
+        }
+        #expect(hosts(transport) == ["api.openai.com", "api.deepgram.com", "api.openai.com", "api.openai.com", "api.deepgram.com"])
+    }
+
+    @Test("With three cleanup services a hanging Claude still leaves time for OpenAI")
+    func threeCleanups() async throws {
+        for groqHangs in [false, true] {
+            let transport = ScriptedTransport { request in
+                switch request.url?.host() {
+                case "api.openai.com": return HTTPResponse(statusCode: 200, data: Data(#"{"choices":[{"message":{"content":"Hi."},"finish_reason":"stop"}]}"#.utf8))
+                case "api.groq.com" where !groqHangs: return HTTPResponse(statusCode: 429, data: Data())
+                default:
+                    try await Task.sleep(for: .seconds(request.timeoutInterval))
+                    throw URLError(.timedOut)
+                }
+            }
+            let polisher = AnthropicPolisher(transport: transport)
+            let answer = try await BoundedSend.run(timeout: 3, timeoutMessage: "Too late") {
+                try await polisher.polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil,
+                                                   config: CloudConfig(openAIKey: "o", anthropicKey: "a", groqKey: "g"), within: 3)
+            }
+            #expect(answer.text == "Hi.")
+            #expect(hosts(transport) == ["api.groq.com", "api.anthropic.com", "api.openai.com"])
+        }
+    }
+
+    @Test("Claude is not passed over when nobody else can answer")
+    func noPauseWithoutAnother() async throws {
+        let offline = OSAllocatedUnfairLock(initialState: true)
+        let transport = ScriptedTransport { request in
+            guard request.url?.host() == "api.anthropic.com" else { return HTTPResponse(statusCode: 401, data: Data()) }
+            if offline.withLock({ $0 }) { throw URLError(.networkConnectionLost) }
+            return HTTPResponse(statusCode: 200, data: Data(#"{"content":[{"type":"text","text":"Hi."}]}"#.utf8))
+        }
+        let polisher = AnthropicPolisher(transport: transport)
+        func polish() async throws -> String {
+            try await polisher.polishDictation(text: "um hi", tone: nil, vocabularyHint: "", context: nil,
+                                               config: CloudConfig(openAIKey: "wrong", anthropicKey: "a"), within: 6).text
+        }
+        await #expect(throws: CloudError.self) { _ = try await polish() }
+        offline.withLock { $0 = false }
+        let text = try await polish()
+        #expect(text == "Hi.")
+    }
+
+    @Test("Cleanup gives the first service most of the time, and passes over a silent one for a while")
     func cleanup() async throws {
         let transport = ScriptedTransport { request in
             guard request.url?.host() == "api.openai.com" else { throw URLError(.timedOut) }
@@ -119,7 +190,7 @@ struct SilentServiceTests {
             #expect(text == "Hi.")
         }
         #expect(hosts(transport) == ["api.anthropic.com", "api.openai.com", "api.openai.com"])
-        #expect(transport.requests.first?.timeoutInterval == 3)
+        #expect((3.5...4).contains(try #require(transport.requests.first?.timeoutInterval)))
         #expect(transport.requests.last?.timeoutInterval == 35)
         // Alone it has all the time there is.
         _ = try? await AnthropicPolisher(transport: transport)
@@ -153,13 +224,13 @@ struct SharedSyncTests {
             try testWAV(seconds: 2).write(to: audio)
         }
 
-        func open(gap: TimeInterval = 300, online: Bool = true) -> DictationCoordinator {
+        func open(gap: TimeInterval = 300, online: @escaping @Sendable () -> Bool = { true }) -> DictationCoordinator {
             let config = CloudConfig(deepgramKey: "d", githubToken: "t", gistID: "g", gistAESKeyBase64: key)
             let transport = ScriptedTransport { [gist] request in
                 guard request.url?.host() == "api.github.com" else {
                     return HTTPResponse(statusCode: 200, data: Data(#"{"results":{"channels":[{"alternatives":[{"transcript":"Call Sam."}]}]}}"#.utf8))
                 }
-                guard online else { throw URLError(.notConnectedToInternet) }
+                guard online() else { throw URLError(.notConnectedToInternet) }
                 return try await gist.send(request)
             }
             return DictationCoordinator(database: database, vault: KeychainVault(readOnly: config), transport: transport,
@@ -254,8 +325,7 @@ struct SharedSyncTests {
         try await withPhone { phone in
             try phone.database.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -3600))])
             let opened = phone.open(gap: 0)
-            opened.syncUnsentDictations()
-            try await Task.sleep(for: .milliseconds(200))
+            await opened.syncUnsentDictations().value
             #expect(!opened.isSyncing)
             #expect(phone.gist.uploads == 0)
         }
@@ -264,13 +334,36 @@ struct SharedSyncTests {
     @Test("A sync that failed does not count as one, and its dictations go with the next")
     func failedSync() async throws {
         try await withPhone { phone in
-            let offline = phone.open(online: false)
+            let offline = phone.open(online: { false })
             try await phone.dictate("a", with: offline)
             try await settle(offline)
             #expect(offline.lastSyncError != nil)
             #expect(phone.database.getSetting("last_sync_at") == nil)
             let online = phone.open()
             online.syncUnsentDictations()
+            try await wait { try phone.synced == ["a"] }
+        }
+    }
+
+    @Test("A shared sync that fails is tried again by itself")
+    func triedAgain() async throws {
+        try await withPhone { phone in
+            let online = OSAllocatedUnfairLock(initialState: false)
+            let app = phone.open(gap: 0.3, online: { online.withLock { $0 } })
+            try await phone.dictate("a", with: app)
+            try await settle(app)
+            #expect(app.lastSyncError != nil)
+            online.withLock { $0 = true }
+            try await wait { try phone.synced == ["a"] }
+        }
+    }
+
+    @Test("A clock that was set back hides no dictation")
+    func clockSetBack() async throws {
+        try await withPhone { phone in
+            try phone.database.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: 86400))])
+            let app = phone.open()
+            try await phone.dictate("a", with: app)
             try await wait { try phone.synced == ["a"] }
         }
     }

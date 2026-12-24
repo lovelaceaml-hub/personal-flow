@@ -949,7 +949,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let streamer = commandStream?.requestID == requestID ? commandStream?.streamer : nil
         commandStream = nil
         commandDeadlineWork?.cancel()
-        commandDeadlineWork = schedule(at: now() + 60) { [weak self] in
+        commandDeadlineWork = schedule(at: now() + DictationCoordinator.commandTimeLimit) { [weak self] in
             guard let self, self.commandMachine.currentRequestID == requestID else { return }
             self.commandInFlight?.cancel()
             self.commandInFlight = nil
