@@ -29,6 +29,9 @@ private struct NotetakerSheets: ViewModifier {
             // An alert under a sheet would never be seen.
             .problemAlert(Binding(get: { notetaker.sheet == nil ? notetaker.problem : nil }, set: { notetaker.problem = $0 }))
             .asksToKeep(notetaker, isHere: notetaker.sheet == nil)
+            #if DEBUG
+            .task { await SampleNotetaker.show(in: notetaker) }
+            #endif
             // An answer does not outlive a record it came from.
             .onChange(of: notetaker.records.historyRevision) { forget() }
             .onChange(of: notetaker.records.meetings) { forget() }
@@ -39,25 +42,25 @@ private struct NotetakerSheets: ViewModifier {
 
 /// One search over meetings, dictations and notes, on this iPhone.
 struct SearchSheet: View {
-    let notetaker: NotetakerModel
-    @State private var text = ""
+    @Bindable var notetaker: NotetakerModel
     @State private var found = RecordMatches()
     @State private var searched = ""
     @FocusState private var typing: Bool
+    private var text: String { notetaker.searchText }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                    TextField("Search meetings, dictations and notes", text: $text)
+                    TextField("Search meetings, dictations and notes", text: $notetaker.searchText)
                         .focused($typing)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
                         .submitLabel(.search)
                         .frame(minHeight: 44)
                     if !text.isEmpty {
-                        Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
+                        Button("Clear search", systemImage: "xmark.circle.fill") { notetaker.searchText = "" }
                             .labelStyle(.iconOnly).foregroundStyle(.secondary).frame(width: 44, height: 44).padding(.trailing, -12)
                     }
                 }

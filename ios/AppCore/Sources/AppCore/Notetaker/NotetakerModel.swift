@@ -37,6 +37,8 @@ final class NotetakerModel {
     var hasConsent = false
     /// A very short recording was stopped, and the person has not said yet whether it stays.
     var asksToKeep = false
+    /// Closing the search keeps its words.
+    var searchText = ""
     var problem: String?
     private(set) var ending: Ending?
     private(set) var isStarting = false

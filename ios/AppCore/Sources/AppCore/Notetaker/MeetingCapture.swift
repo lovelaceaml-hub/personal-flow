@@ -221,5 +221,13 @@ final class MeetingCapture {
         try meeting.remove()
         unfinished = MeetingRecording.unfinished(in: root)
     }
+
+    #if DEBUG
+    /// Looks like a running meeting, for screenshots. The microphone stays off.
+    func pretend(title: String) throws {
+        current = try MeetingRecording(title: title, root: FileManager.default.temporaryDirectory)
+        (state, elapsed, level) = (.recording, 754, 0.7)
+    }
+    #endif
 }
 #endif
