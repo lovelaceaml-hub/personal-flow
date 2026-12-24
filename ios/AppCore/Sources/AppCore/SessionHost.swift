@@ -174,6 +174,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         go(to: .tab(AppTab(opened)))
     }
 
+    /// Opens a record found somewhere else, in the place where its kind lives.
+    func open(_ record: FlowRecord) {
+        go(to: .tab(AppTab(record.id)))
+        records.open(record.id)
+    }
+
     func showAttention() {
         go(to: .tab(.today))
         records.showAttention(in: .dictations)
