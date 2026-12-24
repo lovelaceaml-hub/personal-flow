@@ -1671,8 +1671,12 @@ public final class FlowDatabase: @unchecked Sendable {
         var pathsToDelete: [String] = []
         try transaction {
             try recoverInterruptedRowsLocked(now: now, grace: Self.orphanRecordingGrace)
-            // Only a transferred database carries this local manifest. Never turn
-            // these exemptions into synced pins or apply them to later captures.
+            // When the library moved from the old iPhone to the iPhone Duo, the moved records kept
+            // their old dates. The move listed them in a local table, pf_transfer_keep, so that this
+            // sweep does not delete them for their age. The steps that made the table are gone from
+            // this repository, and the table is still on the phone: keep this exemption. Only a
+            // transferred database has the table (CREATE TABLE pf_transfer_keep (id TEXT PRIMARY KEY)).
+            // Never turn these exemptions into synced pins or apply them to later captures.
             let hasTransfer = try queryIntLocked(
                 "SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = 'pf_transfer_keep'"
             ) > 0
