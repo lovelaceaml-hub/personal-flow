@@ -117,6 +117,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(nodes["iphone.place.Home"]["uses"], ["iphone.HomeIOSTab"])
         self.assertEqual(nodes["iphone.HomeIOSTab"]["label"], "Home tab")
         self.assertEqual(nodes["iphone.HomeIOSTab"]["styles"]["spacing"], [["8", 2], ["12", 1]])
+        self.assertEqual(nodes["iphone.HomeIOSTab"]["styles"]["fonts"], [["headline", 1]])
         self.assertEqual(nodes["iphone.StatTile"]["usedBy"], ["iphone.HomeIOSTab"])
         accent = nodes["shared.style.accent"]
         self.assertEqual((accent["light"], accent["dark"], accent["usedIn"]), ("#006d70", "#62d8d0", 1))
@@ -151,6 +152,10 @@ class RecordTests(unittest.TestCase):
         self.assertEqual((dates["signing"]["date"], dates["signing"]["readAt"]), ("2026-12-30", "2026-12-23T22:00:00Z"))
         self.assertIn("hand", dates)
         self.assertEqual(product["installed"][0]["version"], "3.6 build 35")
+
+    def test_a_lost_previous_record_stops_the_run_instead_of_losing_the_signing_date(self):
+        with self.assertRaises(SystemExit):
+            self.run_record("--previous", str(self.out / "nothing"))
 
     def test_a_dated_risk_becomes_a_deadline(self):
         dates = {d["id"]: d["date"] for d in self.run_record()["product"]["dates"]}
@@ -219,13 +224,23 @@ class PackTests(unittest.TestCase):
         self.assertEqual([(f["path"], f.get("ifVersion")) for f in files], [("record/b", 7), ("record/c", None), ("record/meta", 2)])
 
 
+def at(text):
+    return tool.moment(text)
+
+
 class ReportTests(unittest.TestCase):
     reg = {"through": "2026-12-23", "items": [entry("D-1", "defect", "fixed"), entry("D-2", "defect", "Identified"), entry("W-1", "initiative", "active")]}
-    waiting = [{"id": "D1", "kind": "D", "title": "a", "by": "2026-12-28"}, {"id": "D2", "kind": "D", "title": "b", "closed": {"at": "x"}}]
-    lines = [{"at": "2026-12-23T18:00:00Z", "kind": "done", "what": "Merged"}, {"at": "2026-12-20T18:00:00Z", "kind": "done", "what": "Old"}]
+    waiting = [{"id": "D1", "kind": "D", "title": "a", "by": "2026-12-28"}, {"id": "D2", "kind": "D", "title": "b", "closed": {"at": "2026-12-20", "how": "Withdrawn"}}]
+    lines = [{"at": "2026-12-23T18:00:00Z", "kind": "done", "what": "Merged", "who": "Claude"}, {"at": "2026-12-20T18:00:00Z", "kind": "done", "what": "Old", "who": "Claude"},
+             {"at": "2026-12-23T18:00:00Z", "kind": "changed", "what": "You asked for build request B1", "who": "Anthony"}]
+    end = "2026-12-24T00:35:00Z"  # 4:35 PM on December 23 in Las Vegas
 
-    def make(self, kind="daily", reg=None, previous=None, waiting=None, gh=GH):
-        return tool.report(kind, "2026-12-23", {"register": reg or self.reg, "github": gh}, waiting or self.waiting, self.lines, previous)
+    def make(self, kind="daily", day="2026-12-23", reg=None, previous=None, waiting=None, answers=None, holds=None, gh=GH, end=None, lines=None):
+        return tool.report(kind, day, {"register": reg or self.reg, "github": gh}, waiting or self.waiting, answers or {}, holds or {},
+                           self.lines if lines is None else lines, previous, at(end or self.end))
+
+    def yes(self, item, **more):
+        return {item["id"]: {"id": item["id"], "value": "yes", "by": "anthony", "at": "2026-12-23T18:00:00Z", "shown": tool.shown_of(item), **more}}
 
     def value(self, doc, label):
         return next(b["value"] for b in doc["breakdown"] if b["label"] == label)
@@ -235,22 +250,64 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(([d["what"] for d in day["done"]], [d["what"] for d in week["done"]]), (["Merged"], ["Old", "Merged"]))
         self.assertEqual((self.value(day, "Open defects"), self.value(day, "Defects fixed, not yet checked"), self.value(day, "Waiting on you")), (1, 1, 1))
 
+    def test_evenings_and_weekends_are_in_the_next_report(self):
+        friday = self.make(day="2026-12-18", end="2026-12-19T00:35:00Z", lines=[])
+        weekend = [{"at": "2026-12-19T04:00:00Z", "kind": "done", "what": "Friday night", "who": "Claude"}, {"at": "2026-12-20T18:00:00Z", "kind": "done", "what": "Sunday", "who": "Claude"}]
+        monday = self.make(day="2026-12-21", end="2026-12-22T00:35:00Z", previous=friday, lines=weekend)
+        self.assertEqual([d["what"] for d in monday["done"]], ["Friday night", "Sunday"])
+        row = next(r for r in monday["compare"]["rows"] if r["label"] == "Pull requests merged")
+        self.assertIn("different lengths", row["why"])
+
     def test_the_next_report_checks_the_last_plan(self):
-        first = self.make()
+        first = self.make(day="2026-12-22", end="2026-12-23T00:35:00Z")
         self.assertEqual([p["ref"] for p in first["plan"]], ["D1", "W-1"])
-        answered = [{**self.waiting[0], "answered": True}]
-        second = self.make(previous={**first, "day": "2026-12-22"}, waiting=answered)
-        self.assertEqual([(p["ref"], p["outcome"]) for p in second["lastPlan"]], [("D1", "done"), ("W-1", "open")])
+        outcome = lambda **more: [(p["ref"], p["outcome"], p["note"]) for p in self.make(previous=first, **more)["lastPlan"]]
+        self.assertEqual(outcome(answers=self.yes(self.waiting[0]))[0], ("D1", "done", "You answered it"))
+        self.assertEqual(outcome()[1], ("W-1", "open", "Still open in the record"))
+        withdrawn = [{**self.waiting[0], "closed": {"at": "2026-12-23", "how": "Withdrawn"}}]
+        self.assertEqual(outcome(waiting=withdrawn)[0], ("D1", "changed", "Withdrawn"), "closed is not the same as answered")
+        stopped = {**self.reg, "items": [entry("W-1", "initiative", "Closed", result="Not worth it")]}
+        self.assertEqual(outcome(reg=stopped)[1][1], "changed", "stopped is not the same as made")
+
+    def test_an_answer_to_older_words_does_not_count(self):
+        item = self.waiting[0]
+        old = self.yes({**item, "cost": "5 USD"})
+        self.assertEqual(self.value(self.make(answers=old), "Waiting on you"), 1)
+        self.assertEqual(self.value(self.make(answers=self.yes(item)), "Waiting on you"), 0)
+        self.assertEqual(self.value(self.make(answers=self.yes(item, by="claude")), "Waiting on you"), 1)
+        self.assertEqual(self.value(self.make(holds={"D1": {}}), "Waiting on you"), 0)
 
     def test_no_up_or_down_from_a_register_that_is_behind(self):
-        first = {**self.make(), "day": "2026-12-22"}
+        first = self.make(day="2026-12-22", end="2026-12-23T00:35:00Z")
         late = self.make(reg={**self.reg, "through": "2026-12-20", "items": []}, previous=first)
         row = next(r for r in late["compare"]["rows"] if r["label"] == "Open defects")
         self.assertIsNone(row["delta"])
         self.assertIn("behind", row["why"])
+        fresh = next(r for r in self.make(previous=first)["compare"]["rows"] if r["label"] == "Open defects")
+        self.assertEqual(fresh["delta"], 0)
 
     def test_github_not_read_is_not_zero(self):
         self.assertIsNone(self.value(self.make(gh=None), "Pull requests merged"))
+
+    def test_the_command_reads_the_folders_and_refuses_when_one_is_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, docs in (("record", {"register": self.reg, "github": GH}), ("have/waiting", {w["id"]: w for w in self.waiting}), ("have/answers", {}),
+                               ("have/holds", {}), ("have/activity", {"x": {"id": "x", "rows": self.lines}}), ("have/reports", {})):
+                (root / name).mkdir(parents=True)
+                for key, doc in docs.items():
+                    (root / name / f"{key}.json").write_text(json.dumps(doc))
+            command = ["report", str(root / "out"), "--record", str(root / "record"), "--have", str(root / "have"), "--kind", "daily", "--day", "2026-12-23"]
+            with contextlib.redirect_stdout(io.StringIO()):
+                tool.main(command)
+            self.assertTrue((root / "out/daily-2026-12-23.json").exists())
+            (root / "have/answers").rmdir()
+            with self.assertRaises(SystemExit):
+                tool.main(command)
+
+    def test_the_day_is_the_one_in_las_vegas(self):
+        self.assertEqual(tool.local_day("2026-12-24T00:35:00Z"), "2026-12-23")
+        self.assertEqual(tool.local_day("2027-01-01T07:59:00Z"), "2026-12-31")
 
     def test_made_is_never_called_verified_and_matches_the_app(self):
         self.assertEqual(tool.word({"status": "fixed"}), "Implemented")
@@ -260,6 +317,12 @@ class ReportTests(unittest.TestCase):
         for text in block.values():
             for old, new in re.findall(r'"?([\w-]+)"?: "([^"]+)"', text):
                 self.assertEqual(tool.OLD_WORDS[old], new, old)
+
+    def test_what_an_answer_covers_is_the_same_text_as_in_the_app(self):
+        item = {"title": 'A "quoted" title · é', "facts": "Line\nbreak", "cost": "99 USD", "tip": "abc"}
+        script = "const R=require(process.argv[1]);process.stdout.write(R.shownOf(JSON.parse(process.argv[2])))"
+        done = subprocess.run(["node", "-e", script, str(HERE.parent / "app/js/rules.js"), json.dumps(item)], capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout, tool.shown_of(item))
 
 
 if __name__ == "__main__":

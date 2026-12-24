@@ -21,8 +21,8 @@
   const pics = () => (PF.store.record.previews && PF.store.record.previews.items) || [];
   const nodeOf = (id) => map().nodes.find((n) => n.id === id);
   const named = (n) => n.label || n.name; // plain words; the name in the source is shown in the inspector
-  const drafts = () => (PF.store.mine.drafts.get("studio") || {}).edits || [];
-  const saveDrafts = (fn) => PF.edit("drafts", "studio", (d) => ({ id: "studio", edits: fn(((d && d.edits) || []).slice()) }));
+  const drafts = () => PF.drafts();
+  const saveDrafts = (fn) => PF.setDrafts(fn(drafts()));
   const src = (p) => (p.asset && /^[\w-]+$/.test(p.asset) ? "/_blob/" + p.asset : p.url && p.url.startsWith("/_blob/") ? p.url : "");
 
   const SIZES = [
@@ -103,7 +103,8 @@
     const inSize = all.filter((p) => p.size === s.size);
     let list = inSize.filter((p) => (s.theme === "any" || p.theme === s.theme) && (s.state === "any" || p.state === s.state));
     const pic = list.find((p) => p.id === s.pic) || list[0] || null;
-    const chip = (key, val, label, count, disabled) => h("button.chip", { type: "button", "aria-pressed": s[key] === val ? "true" : "false", onclick: () => set({ [key]: val, pic: null }), data: { none: count === 0 ? "1" : "" } }, label, count != null ? h("b", {}, count) : null);
+    s.shown = pic ? pic.id : null;
+    const chip = (key, val, label, count) => h("button.chip", { type: "button", "aria-pressed": s[key] === val ? "true" : "false", onclick: () => set({ [key]: val, pic: null }), data: { none: count === 0 ? "1" : "" } }, label, count != null ? h("b", {}, count) : null);
     const stage = pic
       ? h(
           "figure.stage",
@@ -176,7 +177,7 @@
   function addDraft(d) {
     const n = d.node ? nodeOf(d.node) : null;
     const edit = { id: PF.id(), at: new Date().toISOString(), from: "you", nodeName: n ? named(n) : "", app: n ? n.app : "", files: n && n.file ? [n.file] : [], ...d };
-    PF.toast("Added to your drafts. Nothing in the product changed.", saveDrafts((list) => [...list, edit]).undo);
+    PF.say(saveDrafts((list) => [...list, edit]), "Added to your drafts. Nothing in the product changed.");
     PF.used("action", "draft-" + d.what);
   }
   PF.addDraft = addDraft;
@@ -279,7 +280,8 @@
             h("button.btn", { type: "button", onclick: () => addDraft({ node: n.id, what: "hide", scope: "one", before: "Shown", after: "Hidden", text: `Hide the place ${n.name}` }) }, "Hide"),
             i !== 0 && h("button.btn", { type: "button", onclick: () => addDraft({ node: n.id, what: "home", scope: "one", before: `Home screen is ${sibs[0].name}`, after: `Home screen is ${n.name}`, text: `Make ${n.name} the home screen` }) }, "Make it the home screen"),
           ),
-          h("p.sub", {}, "Moving where things are in the app is yours to approve. It comes back to you before any release."),
+          sibs.length > 1 && h("div.ctl-row", {}, h("select", { id: "place-into", "aria-label": "Put it inside" }, sibs.filter((x) => x.id !== n.id).map((x) => h("option", { value: x.name }, "Inside " + x.name))), h("button.btn", { type: "button", onclick: () => { const into = document.getElementById("place-into").value; addDraft({ node: n.id, what: "group", scope: "one", before: "Its own place", after: "Inside " + into, text: `Put ${n.name} inside ${into}` }); } }, "Group")),
+          h("p.sub", {}, "Hidden or grouped it is only a draft: remove the draft to show it again. Moving where things are in the app is yours to approve. It comes back to you before any release."),
         ),
       );
     }
@@ -288,9 +290,9 @@
       const group = (key, label, unit) => {
         const vals = st[key] || [];
         if (!vals.length) return null;
-        const pick = h("select", { id: `st-${key}-from` }, vals.map(([v, c]) => h("option", { value: v }, `${v}${unit} (${c} here)`)));
-        const to = h("input", { id: `st-${key}-to`, type: key === "fonts" ? "text" : "number", placeholder: key === "fonts" ? "For example title3" : "New value", min: 0 });
-        const scope = h("select", { id: `st-${key}-scope` }, h("option", { value: "one" }, "Only in this view"), h("option", { value: "shared" }, "Everywhere this value is used"));
+        const pick = h("select", { id: `st-${key}-from`, "aria-label": `${label} now` }, vals.map(([v, c]) => h("option", { value: v }, `${v}${unit} (${c} here)`)));
+        const to = h("input", { id: `st-${key}-to`, type: unit ? "number" : "text", placeholder: "New value", min: 0, "aria-label": `New ${label.toLowerCase()}` });
+        const scope = h("select", { id: `st-${key}-scope`, "aria-label": `Where ${label.toLowerCase()} changes` }, h("option", { value: "one" }, "Only in this view"), h("option", { value: "shared" }, "Everywhere this value is used"));
         return h(
           "div.ctl",
           {},
@@ -298,22 +300,23 @@
           h("div.ctl-row", {}, pick, h("span", {}, "to"), to, scope, h("button.btn", { type: "button", onclick: () => { const after = String(to.value).trim(); if (!after || after === pick.value) return PF.toast("Give a different value first."); PF.forget(`st-${key}-to`); const shared = scope.value === "shared"; addDraft({ node: n.id, what: key, scope: scope.value, before: pick.value + unit, after: after + unit, text: `${label} ${pick.value}${unit} to ${after}${unit} ${shared ? "everywhere it is used" : "in " + named(n)}` }); } }, "Add")),
         );
       };
-      const any = ["spacing", "corners", "fonts"].some((k) => (st[k] || []).length);
+      const LOOK = [["spacing", "Spacing", " pt"], ["sizes", "Size", " pt"], ["corners", "Corners", " pt"], ["borders", "Borders", " pt"], ["shadows", "Shadows", " pt"], ["fonts", "Type", ""], ["align", "Alignment", ""], ["icons", "Icons", ""], ["buttons", "Button style", ""], ["motion", "Motion", ""]];
+      const any = LOOK.some(([k]) => (st[k] || []).length);
       out.push(
         h(
           "section.insp",
           {},
           h("h3", {}, "Look"),
-          any ? h("p.sub", {}, "Values found in this view's source. Pick one, give the new value, and say whether it is this view only or everywhere.") : h("p.sub", {}, "No fixed spacing, corner or type values were found in this view's source. It takes them from the system or from its parent."),
-          group("spacing", "Spacing", " pt"),
-          group("corners", "Corners", " pt"),
-          group("fonts", "Type", ""),
+          any ? h("p.sub", {}, "Values found in this view's source. Pick one, give the new value, and say whether it is this view only or everywhere.") : h("p.sub", {}, "No fixed values were found in this view's source. It takes them from the system or from its parent."),
+          LOOK.map(([k, label, unit]) => group(k, label, unit)),
+          any ? h("p.sub", {}, "Not found here: " + LOOK.filter(([k]) => !(st[k] || []).length).map(([, l]) => l.toLowerCase()).join(", ") + ". Ask for those in words below.") : null,
           (st.colors || []).length ? h("p.sub", {}, "Colours used here: " + st.colors.map(([c, k]) => `${c} (${k})`).join(", ") + ". Change a shared colour under Shared styles.") : null,
         ),
       );
     }
     // every kind: say it in words (behaviour, motion, navigation, actions, another way through a task, a new feature)
     const kind = h("select", { id: "say-kind" }, [["behaviour", "What it does"], ["layout", "Layout or position"], ["navigation", "Navigation"], ["motion", "Motion"], ["wording", "Wording"], ["flow", "Another way through a task"], ["feature", "A new feature"]].map(([v, t]) => h("option", { value: v }, t)));
+    const where = h("select", { id: "say-where" }, ["On every size", "On the phone", "On the closed Duo", "On the open Duo", "On the Mac", "On the keyboard"].map((x) => h("option", { value: x }, x)));
     const text = h("textarea", { id: "say-text", rows: 3, placeholder: "Say what should be different" });
     out.push(
       h(
@@ -321,8 +324,9 @@
         {},
         h("h3", {}, "Say it in words"),
         field("say-kind", "About", kind),
+        field("say-where", "Where", where),
         text,
-        h("button.btn", { type: "button", onclick: () => { const v = text.value.trim(); if (!v) return PF.toast("Write the change first."); PF.forget("say-text"); text.value = ""; addDraft({ node: n.id, what: kind.value, scope: "one", before: "As it is now", after: v, text: v }); } }, "Add to drafts"),
+        h("button.btn", { type: "button", onclick: () => { const v = text.value.trim(); if (!v) return PF.toast("Write the change first."); PF.forget("say-text"); text.value = ""; addDraft({ node: n.id, what: kind.value, scope: "one", before: "As it is now", after: v, text: where.value === "On every size" ? v : `${where.value}: ${v}` }); } }, "Add to drafts"),
       ),
     );
     return h("div", {}, out);
@@ -336,14 +340,12 @@
       if (!t) return PF.toast("Give the change a name first.");
       const edits = drafts();
       const files = [...new Set(edits.flatMap((e) => e.files || []))];
-      PF.forget("build-title");
-      const made = PF.addChange({ title: t, edits, affects: files, pics: [...new Set(edits.map((e) => e.pic).filter(Boolean))] });
-      made.then((ok) => {
-        if (!ok) return;
+      PF.addChange({ title: t, edits, affects: files, pics: [...new Set(edits.map((e) => e.pic).filter(Boolean))] }).then((made) => {
+        PF.forget("build-title");
         saveDrafts(() => []);
-        PF.toast(`${made.doc.id} is tracked. ${P.pickupWords()}`);
-        PF.openPanel({ item: made.doc.id });
-      });
+        PF.toast(`${made.id} is tracked. ${P.pickupWords()}`);
+        PF.openPanel({ item: made.id });
+      }, (err) => PF.toast(PF.failWords(err), null, "bad"));
     };
     return h(
       "section.insp.drafts",
@@ -351,7 +353,7 @@
       h("h3", {}, h("span.state-tag", { data: { state: "draft" } }, "Draft"), ` Your drafts (${list.length})`),
       list.length
         ? [
-            h("ul.plain", {}, list.map((d) => h("li", {}, h("div", {}, h("b", {}, d.nodeName ? d.nodeName + ": " : ""), d.text), h("div.sub", {}, `${d.before} → ${d.after} · ${d.scope === "shared" ? "shared style, everywhere" : "this part only"}${d.from === "assistant" ? " · proposed by Claude" : ""}`), h("button.link", { type: "button", onclick: () => PF.toast("Draft removed.", saveDrafts((l) => l.filter((x) => x.id !== d.id)).undo) }, "Remove")))),
+            h("ul.plain", {}, list.map((d) => h("li", {}, h("div", {}, h("b", {}, d.nodeName ? d.nodeName + ": " : ""), d.text), h("div.sub", {}, `${d.before} → ${d.after} · ${d.scope === "shared" ? "shared style, everywhere" : "this part only"}${d.from === "assistant" ? " · proposed by Claude" : ""}`), h("button.link", { type: "button", onclick: () => PF.say(saveDrafts((l) => l.filter((x) => x.id !== d.id)), "Draft removed.") }, "Remove")))),
             h("p.sub", {}, "Drafts change nothing in the product. Every one needs code, so sending them makes one build request."),
             field("build-title", "Name", title),
             h("div.answer", {}, h("button.btn.primary", { type: "button", onclick: send }, "Ask for this to be built"), h("button.btn", { type: "button", onclick: () => PF.go("versions") }, "Save as a version")),
@@ -380,7 +382,7 @@
       s.proposals = [];
       show();
       try {
-        s.proposals = await PF.ask.propose(text, n, drafts());
+        s.proposals = await PF.ask.propose(text, n, drafts(), { picture: pics().find((p) => p.id === s.shown), pin: s.pin });
         if (!s.proposals.length) s.askError = "Claude had no concrete change to propose. Ask in another way.";
       } catch (err) {
         s.askError = PF.ask.errorWords(err);
@@ -393,7 +395,7 @@
       "section.insp",
       {},
       h("h3", {}, PF.icon("spark", 15), " Assistant"),
-      h("p.sub", {}, "It knows what you selected, the real values in the source, what depends on it and your drafts. It proposes changes side by side with what you have now. It builds nothing."),
+      h("p.sub", {}, "It knows what you selected, which picture is up and the spot you pointed at, the real values in the source, what depends on it and your drafts. It proposes changes side by side with what you have now. It builds nothing."),
       q,
       h("button.btn", { type: "button", onclick: ask }, "Ask"),
       out,
@@ -420,6 +422,12 @@
   };
 
   // ------------------------------------------------------------------ a build request in the side panel
+  /** Where the pull request of a build ended when GitHub was last read. */
+  const headOf = (b) => {
+    const prs = (PF.store.record.github && PF.store.record.github.prs) || [];
+    const pr = b && b.pr && prs.find((p) => p.url === b.pr);
+    return pr ? pr.sha : null;
+  };
   PF.studio = {
     pick,
     changeBody(item) {
@@ -427,7 +435,7 @@
         b = item.build;
       const run = R.buildRunning(b, Date.now());
       const decision = PF.view().items.find((i) => i.source === "waiting" && i.raw.build === c.id && !i.raw.closed);
-      const release = decision ? R.mayRelease({ id: c.id, tip: b && b.tip }, decision.raw, Object.fromEntries(PF.store.mine.answers)) : { ok: false, why: "No decision asks for this release yet." };
+      const release = decision ? R.mayRelease({ id: c.id, tip: b && b.tip }, decision.raw, Object.fromEntries(PF.store.mine.answers), headOf(b)) : { ok: false, why: "No decision asks for this release yet." };
       const shots = ((b && b.pics) || []).map((id) => pics().find((p) => p.id === id)).filter(Boolean);
       return h(
         "div",
@@ -466,7 +474,7 @@
           decision ? h("p", {}, "Decision ", h("button.link", { type: "button", onclick: () => PF.openPanel({ item: decision.id }) }, decision.id), ": " + release.why) : h("p", {}, release.why + " It will appear in Waiting on you when the build is ready to try."),
           h("p.sub", {}, "This app never merges or releases. Your yes is saved, and a Claude thread on this Mac carries it out and reports in Activity."),
         ),
-        c.from !== "claude" && !c.cancelled && !R.isDone(item.status) ? h("button.btn.danger", { type: "button", onclick: () => PF.toast(`${c.id} cancelled. Its number stays used.`, PF.cancelChange(c.id).undo) }, "Cancel this request") : null,
+        c.from !== "claude" && !c.cancelled && !R.isDone(item.status) ? h("button.btn.danger", { type: "button", onclick: () => PF.say(PF.cancelChange(c.id), `${c.id} cancelled. Its number stays used.`) }, "Cancel this request") : null,
       );
     },
   };
@@ -490,7 +498,7 @@
       const where = h(
         "div.rows",
         {},
-        h("div.row.plain", {}, h("div.row-main", {}, tag("live"), h("span.row-title", {}, "On your devices")), h("div.row-facts", {}, (product.installed || []).map((d) => h("span.sub", {}, `${d.device}: ${d.version}`)), h("span.sub", {}, "as recorded " + PF.date(product.through, true)))),
+        h("div.row.plain", {}, h("div.row-main", {}, tag("live"), h("span.row-title", {}, "On your devices")), h("div.row-facts", {}, (product.installed || []).map((d) => h("span.sub", {}, `${d.device}: ${d.version}${d.readAt ? ", read " + PF.date(R.localDay(d.readAt), true) : ""}`)))),
         h("div.row.plain", {}, h("div.row-main", {}, tag("code"), h("span.row-title", {}, "Merged, in the repository")), h("div.row-facts", {}, gh.main ? [h("span.sub", {}, `main at ${gh.main.sha.slice(0, 7)}, ${PF.moment(gh.main.at)}`), h("span.sub", {}, gh.main.title)] : h("span.sub", {}, "Not read"), product.liveCommit && gh.main ? h("span.sub", {}, product.liveCommit === gh.main.sha ? "Same as what is installed" : "Newer than what is installed") : null)),
         h("div.row.plain", {}, h("div.row-main", {}, tag("preview"), h("span.row-title", {}, "Test builds that are not what is installed")), h("div.row-facts", {}, branches.length ? branches.map((b) => h("span.sub", {}, `${b}: ${PF.plural(previews.filter((p) => p.branch === b).length, "picture")}`)) : h("span.sub", {}, "No branch has pictures"), h("span.sub", {}, `${PF.plural(gh.prs.filter((p) => p.state === "open").length, "open pull request")}`))),
         h("div.row.plain", {}, h("div.row-main", {}, tag("draft"), h("span.row-title", {}, "Only in this app")), h("div.row-facts", {}, h("span.sub", {}, PF.plural(drafts().length, "unsent draft")), h("span.sub", {}, PF.plural(builds.length, "open build request")), h("span.sub", {}, PF.plural(PF.store.mine.versions.size, "saved version")))),
@@ -504,7 +512,7 @@
         const id = PF.id();
         PF.forget("ver-name");
         name.value = "";
-        PF.toast(`Version “${n}” saved.`, PF.put("versions", id, { id, name: n, at: new Date().toISOString(), edits: drafts() }).undo);
+        PF.say(PF.put("versions", id, { id, name: n, at: new Date().toISOString(), edits: drafts() }), `Version “${n}” saved.`);
       };
       const saved = [...PF.store.mine.versions.values()].sort((a, b) => b.at.localeCompare(a.at));
       const diff = (ver) => {
@@ -523,9 +531,9 @@
             "div.row-actions",
             {},
             h("button.btn", { type: "button", "aria-expanded": open && open.id === ver.id ? "true" : "false", onclick: () => set({ cmp: s.cmp === ver.id ? null : ver.id }) }, "Compare"),
-            h("button.btn", { type: "button", onclick: () => PF.toast(`Drafts now match “${ver.name}”.`, saveDrafts(() => ver.edits.slice()).undo) }, "Restore"),
-            h("button.btn", { type: "button", onclick: () => { const n = prompted(ver); if (n) PF.toast("Renamed.", PF.edit("versions", ver.id, (x) => x && { ...x, name: n }).undo); } }, "Rename"),
-            h("button.btn.danger", { type: "button", onclick: () => PF.toast("Version deleted.", PF.put("versions", ver.id, null).undo) }, "Delete"),
+            h("button.btn", { type: "button", onclick: () => PF.say(saveDrafts(() => ver.edits.slice()), `Drafts now match “${ver.name}”.`) }, "Restore"),
+            h("button.btn", { type: "button", onclick: () => { const n = prompted(ver); if (n) PF.say(PF.edit("versions", ver.id, (x) => x && { ...x, name: n }), "Renamed."); } }, "Rename"),
+            h("button.btn.danger", { type: "button", onclick: () => PF.say(PF.put("versions", ver.id, null), "Version deleted.") }, "Delete"),
           ),
           open && open.id === ver.id
             ? (() => {

@@ -9,8 +9,9 @@ const R = require(process.env.PF_RULES || "../app/js/rules.js");
 const TODAY = "2026-12-23";
 const wait = (id, o) => ({ id, kind: id[0], title: "Item " + id, since: "2026-12-20", severity: "Medium", ...o });
 const reg = (id, type, status, o) => ({ id, type, status, title: "Entry " + id, added: "2026-12-01", ...o });
-const said = (id, value, o) => ({ id, value, text: "", at: "2026-12-23T18:00:00Z", by: "anthony", ...o });
-const data = (o) => ({ register: [], waiting: [], answers: {}, changes: [], builds: {}, reminders: [], holds: {}, github: { prs: [], runs: [], through: TODAY }, dates: [], through: { register: TODAY, waiting: TODAY, github: TODAY, changes: TODAY, reminders: TODAY }, ...o });
+// an answer to the item as it stands; `on` gives the item when it is not a plain one
+const said = (id, value, o, on) => ({ id, value, text: "", at: "2026-12-23T18:00:00Z", by: "anthony", shown: R.shownOf(on || wait(id)), ...o });
+const data = (o) => ({ register: [], waiting: [], answers: {}, changes: [], builds: {}, reminders: [], holds: {}, github: { prs: [], runs: [], through: TODAY }, dates: [], through: { register: TODAY, dates: TODAY, waiting: TODAY, github: TODAY, changes: TODAY, reminders: TODAY }, ...o });
 const view = (o, quiet) => R.counts(data(o), TODAY, quiet || {});
 
 test("first five: due within 7 days by date, then the biggest; the rest follows and nothing is cut", () => {
@@ -50,7 +51,8 @@ test("an answered item leaves the waiting count and shows as answered", () => {
 test("release needs their yes, on the decision for this build, for exactly this build", () => {
   const b = { id: "B1", tip: "abc" },
     d = wait("D9", { build: "B1" });
-  const ok = (answers, build = b, dec = d) => R.mayRelease(build, dec, answers).ok;
+  const ok = (answers, build = b, dec = d, head) => R.mayRelease(build, dec, answers, head).ok;
+  const said = (id, value, o) => ({ id, value, text: "", at: "2026-12-23T18:00:00Z", by: "anthony", shown: R.shownOf(d), ...o });
   assert.equal(ok({}), false);
   assert.equal(ok({ D9: said("D9", "no", { forTip: "abc" }) }), false);
   assert.equal(ok({ D9: said("D9", "text", { text: "looks fine", forTip: "abc" }) }), false);
@@ -60,6 +62,34 @@ test("release needs their yes, on the decision for this build, for exactly this 
   assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }, { id: "B2", tip: "abc" }), false);
   assert.equal(R.mayRelease(b, null, {}).ok, false);
   assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }), true);
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }, b, d, "abc"), true);
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }, b, d, "def"), false, "someone pushed after the yes");
+  assert.equal(ok({ D9: said("D9", "yes", { forTip: "abc" }) }, b, { ...d, cost: "Now 500 USD" }), false, "the cost changed after the yes");
+});
+
+test("a yes covers only what was shown: a changed fact, cost or recommendation asks again", () => {
+  const item = wait("D1", { facts: "Two files", cost: "5 USD", recommend: "Yes" });
+  const answers = { D1: said("D1", "yes", {}, item) };
+  assert.equal(view({ waiting: [item], answers }).c.waiting.value, 0);
+  for (const change of [{ facts: "All files" }, { cost: "500 USD" }, { recommend: "No" }, { title: "Something else" }]) {
+    const v = view({ waiting: [{ ...item, ...change }], answers });
+    assert.equal(v.c.waiting.value, 1, JSON.stringify(change));
+    assert.equal(v.waiting.all[0].stale.value, "yes", "the old answer is still shown to them");
+  }
+  assert.equal(view({ waiting: [{ ...item, severity: "Low", by: "2026-12-30" }], answers }).c.waiting.value, 0, "its date or weight may move");
+});
+
+test("after an answer nothing reads as running, and a no or a step done asks for nothing", () => {
+  const status = (value, text) => view({ waiting: [wait("D1", { by: "2026-12-25" })], answers: { D1: said("D1", value, { text: text || "" }, wait("D1", { by: "2026-12-25" })) } });
+  assert.deepEqual(["yes", "text", "done", "no", "later"].map((v) => status(v, "words").items[0].status), ["Planned", "Planned", "Implemented", "Closed", "Closed"]);
+  assert.ok(!status("yes").watch.some((r) => r.kind === "deadline"), "an answered item is no longer a deadline for them");
+  assert.equal(R.today(data({}), status("yes").items, TODAY, {}).length, 0);
+});
+
+test("closed is closed, whatever the status field says", () => {
+  const v = view({ waiting: [wait("D1", { by: "2026-12-24", closed: { at: TODAY, how: "Done" } }), wait("D2", { status: "Awaiting authorization", closed: { at: TODAY, how: "Done" } }), wait("D3", { status: "Verified", closed: { at: TODAY, how: "Seen" } })] });
+  assert.deepEqual(v.items.map((i) => [i.status, i.open]), [["Closed", false], ["Closed", false], ["Verified", false]]);
+  assert.equal(v.watch.length, 0);
 });
 
 test("made is Implemented; Verified only when a check is recorded", () => {
@@ -83,21 +113,26 @@ test("the nine status words, in order", () => {
 
 test("a source that was not read counts as not counted, never as zero", () => {
   const v = view({ register: null, waiting: null, github: null });
-  for (const k of ["waiting", "workOpen", "defectsOpen", "prsOpen", "needsYou"]) assert.equal(v.c[k].value, null, k);
+  for (const k of ["waiting", "workOpen", "defectsOpen", "prsOpen", "needsYou", "watchBad", "watchSoon"]) assert.equal(v.c[k].value, null, k);
+  const one = (o) => view({ waiting: [wait("D1")], ...o }).c;
+  assert.equal(one({ answers: null }).waiting.value, null, "answers not read would bring answered items back");
+  assert.equal(one({ holds: null }).waiting.value, null);
+  assert.equal(one({ reminders: null }).needsYou.value, null);
+  assert.equal(one({ builds: null }).onWaiting.value, null);
+  assert.equal(one({ dates: null }).watchBad.value, null);
+});
+
+test("sleeping alerts are not in the count", () => {
+  const o = { register: [reg("D-1", "defect", "open"), reg("D-2", "defect", "open")] };
+  assert.equal(view(o).c.watchBad.value, 2);
+  assert.equal(view(o, { "defect-D-1": { until: "2027-01-10" } }).c.watchBad.value, 1);
 });
 
 test("every figure carries the day it runs through", () => {
-  const v = view({ through: { register: "2026-12-21", waiting: TODAY, github: "2026-12-22", changes: TODAY, reminders: TODAY } });
+  const v = view({ through: { register: "2026-12-21", dates: "2026-12-20", waiting: TODAY, github: "2026-12-22", changes: TODAY, reminders: TODAY } });
   for (const [k, f] of Object.entries(v.c)) assert.ok(f.through, k + " has no day");
   assert.equal(v.c.workOpen.through, "2026-12-21");
-});
-
-test("no up or down from figures that may be behind", () => {
-  const f = (value, through) => R.figure(value, through, "x");
-  assert.equal(R.compare(f(5, "2026-12-21"), f(3, "2026-12-22"), "2026-12-23").ok, false);
-  assert.equal(R.compare(f(5, "2026-12-22"), f(3, "2026-12-22"), "2026-12-22").ok, false);
-  assert.equal(R.compare(f(null, "2026-12-21"), f(3, "2026-12-22")).ok, false);
-  assert.deepEqual(R.compare(f(5, "2026-12-21"), f(3, "2026-12-23"), "2026-12-23"), { ok: true, delta: -2, dir: "down", through: "2026-12-23" });
+  assert.equal(v.c.watchBad.through, "2026-12-20", "a list of several sources runs only through the oldest");
 });
 
 test("numbers are never reused, not even after an item is closed or cancelled", () => {
@@ -173,6 +208,7 @@ test("a build Claude suggested is listed beside Anthony's own, and never takes t
 test("the count on the side bar is waiting plus builds to try plus reminders due", () => {
   const v = view({ waiting: [wait("D1")], changes: [{ id: "B1", title: "x", created: TODAY }], builds: { B1: { status: "Awaiting authorization" } }, reminders: [{ id: "T1", title: "a", due: TODAY }, { id: "T2", title: "b", due: "2027-01-01" }] });
   assert.equal(v.c.needsYou.value, 3);
+  assert.equal(v.c.onWaiting.value, 2);
 });
 
 test("a build and the decision about it count once", () => {
@@ -182,9 +218,17 @@ test("a build and the decision about it count once", () => {
   assert.deepEqual(R.today(data(o), v.items, TODAY, {}).map((r) => r.id), ["D18"]);
 });
 
+test("a reminder comes back on real days and months", () => {
+  assert.equal(R.nextDue("2026-01-31", "month", "2026-01-31"), "2026-02-28");
+  assert.equal(R.nextDue("2026-01-31", "month", "2026-03-05"), "2026-03-31");
+  assert.equal(R.nextDue("2026-12-31", "month", "2026-12-31"), "2027-01-31");
+  assert.equal(R.nextDue("2026-12-01", "week", "2026-12-23"), "2026-12-29");
+  assert.equal(R.nextDue("2026-12-30", "day", "2026-12-23"), "2026-12-31");
+});
+
 test("output per day: quiet days are zero, days are Las Vegas days", () => {
   const out = R.output({ through: TODAY, prs: [{ mergedAt: "2026-12-20T07:30:00Z", by: "Claude" }, { mergedAt: "2026-12-22T20:00:00Z", by: "Codex" }], runs: [{ wf: "Verify", createdAt: "2026-12-22T20:00:00Z", conclusion: "failure", minutes: 7 }, { wf: "Copilot", createdAt: "2026-12-22T20:00:00Z", conclusion: "success", minutes: 9 }] });
-  assert.deepEqual(out.days.map((d) => [d.day, d.merged, d.failed, d.minutes]), [["2026-12-19", 1, 0, 0], ["2026-12-20", 0, 0, 0], ["2026-12-21", 0, 0, 0], ["2026-12-22", 1, 1, 7]]);
+  assert.deepEqual(out.days.map((d) => [d.day, d.merged, d.failed, d.minutes]), [["2026-12-19", 1, 0, 0], ["2026-12-20", 0, 0, 0], ["2026-12-21", 0, 0, 0], ["2026-12-22", 1, 1, 7], ["2026-12-23", 0, 0, 0]]);
   assert.equal(out.merged.value, 2);
 });
 
@@ -196,10 +240,9 @@ const js = Object.fromEntries(fs.readdirSync(path.join(APP, "js")).map((f) => [f
 test("the app writes only their own collections and activity lines, never the record", () => {
   const mine = /const MINE = \[([^\]]+)\]/.exec(js["store.js"])[1].match(/"(\w+)"/g).map((x) => x.slice(1, -1));
   for (const name of ["record", "waiting", "builds", "reports", "activity"]) assert.ok(!mine.includes(name), name + " belongs to the runs");
-  assert.match(js["store.js"], /if \(!MINE\.includes\(coll\)\) throw/);
   for (const [f, text] of Object.entries(js)) if (f !== "store.js") assert.ok(!/\bdb\b|\.collection\(|use\("db"\)/.test(text), f + " must save through store.js");
   const direct = js["store.js"].match(/db\.doc\([^)]*\)\.(set|delete|update)/g);
-  assert.deepEqual([...new Set(direct)].sort(), ["db.doc(\"activity/\" + id).set", "db.doc(path).delete", "db.doc(path).set"].sort());
+  assert.deepEqual([...new Set(direct)].sort(), ["db.doc(\"activity/\" + id).set", "db.doc(`${coll}/${id}`).set", "db.doc(path).delete", "db.doc(path).set"].sort());
 });
 
 test("nothing in the app can merge, release, send or run a command", () => {

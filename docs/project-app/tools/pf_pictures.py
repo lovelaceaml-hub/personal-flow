@@ -24,9 +24,14 @@ import argparse
 import datetime as dt
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 SIZES = {"phone", "foldable", "tablet", "desktop", "tv", "keyboard"}
 WIDEST = {"phone": 780, "foldable": 1300, "tablet": 1300, "desktop": 1500, "tv": 1500, "keyboard": 1000}
+
+
+def las_vegas_day(at: str) -> str:
+    return dt.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
 
 
 def check(entry: dict) -> None:
@@ -70,7 +75,7 @@ def main() -> int:
         elif not args.assets:
             items.append(item)
     built = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    through = max((i["taken"] for i in items), default=built)[:10]
+    through = max((las_vegas_day(i["taken"]) for i in items), default=las_vegas_day(built))
     (out / "previews.json").write_text(json.dumps({"built": built, "through": through, "items": items}, ensure_ascii=False, indent=1) + "\n")
     print(f"{len(items)} of {len(entries)} pictures listed")
     return 0

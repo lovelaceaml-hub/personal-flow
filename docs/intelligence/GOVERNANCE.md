@@ -62,6 +62,7 @@ Las Vegas time. "Last good" is what was seen on December 23, 2026.
 | Dependabot, for GitHub Actions versions | GitHub | Monthly | Dec 9 | January | On |
 | Copilot Agent Merge | GitHub | What starts it is not known | Dec 23, 8 runs | Not known | On (G-15) |
 | Codex review | GitHub | On a pull request | Not established | Next pull request | On, stops when its allowance runs out (G-16) |
+| Desk app: morning figures, afternoon figures and report, improve and learn | Claude cloud | Weekdays 7:35 AM and 4:35 PM. Tuesday and Thursday 11:35 AM | Never | Not switched on | Off. The first two were refused by Claude's auto mode, the third is paused. Anthony decides (D17 in the app). [Texts](../project-app/RUNS.md) |
 | Weekly, monthly and quarterly review | Claude | See below | Never | Not scheduled | Text ready, no schedule yet (G-33) |
 
 Update this table in each review. When a job is added, switched off or moved, change its row in the same pull request and tell the workspace register.

@@ -20,8 +20,8 @@
   });
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const ready = loaded.then(() => wait(q.has("slow") ? 12000 : 30));
-  const snapDoc = (path) => ({ exists: path in docs, id: path.split("/").pop(), data: () => Object.freeze(structuredClone(docs[path])) });
-  const snapColl = (name) => ({ docs: Object.keys(docs).filter((p) => p.startsWith(name + "/") && p.split("/").length === 2).sort().map(snapDoc) });
+  const snapDoc = (path) => ({ metadata: { fromCache: false, hasPendingWrites: false }, exists: path in docs, id: path.split("/").pop(), data: () => Object.freeze(structuredClone(docs[path])) });
+  const snapColl = (name) => ({ metadata: { fromCache: false }, docs: Object.keys(docs).filter((p) => p.startsWith(name + "/") && p.split("/").length === 2).sort().map(snapDoc) });
   const tell = (path) => subs.forEach((s) => (s.path === path || (s.coll && path.startsWith(s.coll + "/"))) && s.fire());
   const save = async (path, value) => {
     await wait(120);
@@ -34,6 +34,7 @@
   const db = {
     doc: (path) => ({
       get: () => ready.then(() => snapDoc(path)),
+      acquire: async () => ({ acquired: true }), // one tab only here; tests/store.test.js tests two windows
       set: (v) => save(path, v),
       update: (v) => save(path, { ...(docs[path] || {}), ...v }),
       delete: () => save(path, null),
@@ -47,7 +48,12 @@
   // Ask Claude in the harness answers with a fixed line that says what it is, so the chat can be pressed.
   const sample = async (input, o) => { await wait(200); const text = "[Test harness: Claude is not connected here. The published app asks the real one.]"; o && o.onText && o.onText({ text }); return { text, truncated: false }; };
   sample.json = async () => ({ proposals: [] });
-  window.claude = { use: async (name) => (q.has("nodb") ? null : name === "db" ? db : name === "sample" ? sample : null) };
+  // ?hot=1 stands in for an update of the page: what the page hands over is given back to it after a reload
+  const HOT = "pf-dev-hot";
+  let hand = null;
+  const hot = { data: JSON.parse(sessionStorage.getItem(HOT) || "null"), snapshot: (fn) => (hand = fn), ready: (cb) => setTimeout(() => cb(hot.data || {}), 0) };
+  if (q.has("hot")) addEventListener("pagehide", () => hand && sessionStorage.setItem(HOT, JSON.stringify(hand())));
+  window.claude = { ...(q.has("hot") ? { hot } : {}), use: async (name) => (q.has("nodb") ? null : name === "db" ? db : name === "sample" ? sample : null) };
   let first = null;
   loaded.then(() => (first = structuredClone(docs)));
   window.__dev = {

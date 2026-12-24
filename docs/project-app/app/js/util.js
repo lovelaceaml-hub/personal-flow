@@ -133,6 +133,12 @@
   PF.through = (fig) => (fig && fig.through ? "through " + PF.date(fig.through, true) : "");
 
   // ------------------------------------------------------------------ toasts, with Undo
+  PF.undos = []; // what can be undone, newest last
+  PF.undoLast = function () {
+    const undo = PF.undos.pop();
+    if (!undo) return PF.toast("Nothing to undo.");
+    Promise.resolve(undo()).then((ok) => PF.toast(ok === false ? "That could not be undone." : "Undone.", null, ok === false ? "bad" : ""));
+  };
   let toastTimer;
   PF.toast = function (text, undo, kind) {
     const box = document.getElementById("toast");
@@ -140,13 +146,21 @@
     clearTimeout(toastTimer);
     PF.fill(box, 
       h("span", { text }),
-      undo && h("button.link", { type: "button", onclick: () => (undo(), PF.toast("Undone.")) }, "Undo"),
+      undo && h("button.link", { type: "button", onclick: PF.undoLast }, "Undo"),
       h("button.icon-btn", { type: "button", "aria-label": "Dismiss", onclick: () => (box.hidden = true) }, PF.icon("x", 14)),
     );
     box.dataset.kind = kind || "";
     box.hidden = false;
-    PF.lastUndo = undo || null;
+    if (undo) PF.undos = [...PF.undos, undo].slice(-30);
     toastTimer = setTimeout(() => (box.hidden = true), undo ? 9000 : 4500);
+  };
+
+  /** What was typed is saved: empty its field, unless more was typed since. */
+  PF.sent = function (id, text) {
+    const el = document.getElementById(id);
+    if (el && el.value.trim() !== text) return;
+    PF.forget(id);
+    if (el) el.value = "";
   };
 
   /** Copy text after a press. Says so plainly when the browser refuses. */

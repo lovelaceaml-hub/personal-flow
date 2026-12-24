@@ -114,20 +114,23 @@
     if (!ok("menu-bar")) return;
     const v = PF.view(),
       n = v.c.needsYou.value;
+    const words = n == null ? "The record is not loaded" : n ? `${n} need you` : "Nothing needs you";
     const open = (fn) => () => desk.window.show().then(fn, fn);
     const top = v.waiting.top.map((i) => ({ label: `${i.id}  ${i.title}`.slice(0, 70), click: open(() => PF.openPanel({ item: i.id })) }));
-    const soon = v.watch.filter((r) => r.kind === "deadline" && r.state !== "later" && !r.asleep).slice(0, 3);
+    const dates = v.watch.filter((r) => r.kind === "deadline" && r.state !== "later" && !r.asleep),
+      soon = dates.slice(0, 5);
     desk.tray
       .set({
         icon: icon(64, true),
         title: n == null ? "" : n ? String(n) : "",
-        toolTip: n == null ? "The record is not loaded" : n ? `${n} waiting on you` : "Nothing is waiting on you",
+        toolTip: words,
         menu: [
-          { label: n == null ? "The record is not loaded" : n ? `${n} waiting on you` : "Nothing is waiting on you", enabled: false },
+          { label: words, enabled: false },
           ...top,
           v.waiting.rest.length ? { label: `${v.waiting.rest.length} more`, click: open(() => PF.go("waiting")) } : null,
           { type: "separator" },
           ...soon.map((r) => ({ label: `${PF.date(r.date, true)}: ${r.what}`.slice(0, 70), click: open(() => PF.go("watch")) })),
+          dates.length > soon.length ? { label: `${dates.length - soon.length} more dates this week`, click: open(() => PF.go("watch")) } : null,
           soon.length ? { type: "separator" } : null,
           { label: "Open Today", click: open(() => PF.go("today")) },
           { label: "New reminder", click: open(() => PF.openReminderForm()) },
@@ -177,7 +180,7 @@
     for (const r of v.watch) if (r.firm && !r.asleep && r.daysLeft != null && r.daysLeft <= 3 && r.daysLeft >= 0) say(`d-${r.id}-${today}`, `${r.what}: ${R.dueWords(r.daysLeft)} (${PF.date(r.date)})`);
     for (const i of v.items) if (i.source === "reminder" && i.open && i.daysLeft === 0) say(`r-${i.id}-${today}`, "Reminder: " + i.title);
     const now = new Intl.DateTimeFormat("en-GB", { timeZone: PF.ZONE, hour: "2-digit", minute: "2-digit" }).format(new Date());
-    if (now >= PF.settings().morning && v.c.needsYou.value) say("m-" + today, `${v.c.needsYou.value} waiting on you. First: ${v.waiting.top[0] ? v.waiting.top[0].id + " " + v.waiting.top[0].title : "see Today"}`);
+    if (now >= PF.settings().morning && v.c.needsYou.value) say("m-" + today, `${v.c.needsYou.value} need you. First: ${v.waiting.top[0] ? v.waiting.top[0].id + " " + v.waiting.top[0].title : "see Today"}`);
     for (const k of Object.keys(t)) if (/-\d{4}-\d{2}-\d{2}$/.test(k) && k.slice(-10) < R.addDays(today, -14)) delete t[k];
     remember(t);
   }

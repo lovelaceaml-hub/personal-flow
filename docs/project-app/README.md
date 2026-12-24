@@ -29,9 +29,14 @@ Anthony's one private app for this project: where the work is seen, answered and
 | `builds` | What a building thread last said about a request, and requests Claude suggested | Claude runs and threads |
 | `reports` | Daily and weekly reports | Claude runs |
 | `activity` | Lines of the feed. Only ever added | Runs, threads and the app |
+| `locks` | Short leases that keep two windows from saving over each other. No content | The app |
 | `answers`, `notes`, `reminders`, `views`, `settings`, `quiet`, `holds`, `changes`, `versions`, `drafts`, `usage` | Anthony's own things | Only the app, from Anthony's own press or typing |
 
 The register in `docs/intelligence/register.jsonl` stays the record of the work. The app reads a copy and never writes to it. A run must never write, clear or rewrite one of Anthony's collections. An update of the page does not touch the database at all.
+
+Saves: the database has no transactions, so the last write wins. The app takes a short lease, reads what is stored now, lays the change over it and writes. Notes and drafts are one document each. A deleted reminder keeps its document, so its number is never used again. A save that fails is taken back, stays listed at the top of the screen, and can be tried again.
+
+An answer stores exactly what was on the screen (`shown`). It counts only while the item still says that. If the facts, the cost or the commit change, the app asks again and shows the old answer beside it.
 
 `app/js/rules.js` is the only place that counts, orders, or decides what a yes covers. Screens show what it returns. A number that is wrong is wrong in one place.
 
@@ -51,8 +56,8 @@ D, Q, R, S and B numbers are never reused. Take the next free one after reading 
 2. A run or thread writes `builds/B…` with `In progress`, its own name and the time. The app calls it running only while a named thread was heard from in the last 6 hours.
 3. The change is made on a branch and opened as a pull request. GitHub's check builds and tests it. Nothing installed changes.
 4. When the check passes, the thread writes `Awaiting authorization` with the commit in `tip`, and adds a D item with `build` and the same `tip`.
-5. Anthony says yes or no in the app. A yes is stored with the commit it was given for. If the branch changes afterwards, that yes no longer covers it.
-6. A thread on the Mac reads the yes, merges and releases by [the release checklist](../CHECKLISTS.md), looks at the real result, then writes `Implemented` or `Verified`, closes the D item and adds an Activity line.
+5. Anthony says yes or no in the app. A yes is stored with the commit it was given for. If the builder's note or the pull request, as last read, ends at another commit, the app says that the yes no longer covers it.
+6. A thread on the Mac reads the yes. **First it compares the commit in the answer (`forTip`) with where the pull request ends at that moment**, for example with `gh pr view NUMBER --json headRefOid`. If they differ, nothing is released: other tools can push into a branch by themselves (G-15). It writes the new commit into `builds` and asks again. If they are the same, it merges that exact commit with `gh pr merge NUMBER --merge --match-head-commit COMMIT` and releases by [the release checklist](../CHECKLISTS.md), looks at the real result, then writes `Implemented` or `Verified`, closes the D item and adds an Activity line.
 
 The app itself cannot merge, release, delete, send or buy anything. It asks for no file access and runs no commands.
 
@@ -72,7 +77,7 @@ It cannot run the app, change a setting in it, or show a change before it is bui
 2. Run the tests:
 
    ```bash
-   node --test docs/project-app/tests/rules.test.js
+   node --test docs/project-app/tests/rules.test.js docs/project-app/tests/store.test.js
    ```
 
    ```bash
@@ -96,4 +101,4 @@ Pictures: list them in a file outside the repository, prepare them with `tools/p
 
 ## Rules a test guards
 
-Each is broken on purpose by `tests/break-rules.mjs`, which fails if no test notices: only Anthony's own words are a yes, silence is pending, a yes covers only the exact build shown, no list is cut short, a close deadline cannot be put to sleep, a source that was not read is never zero, every figure says its day, no up or down from figures that are behind, numbers are never reused, made is not verified, nothing shows as running without a named thread, and the app writes only its own collections.
+Each is broken on purpose by `tests/break-rules.mjs`, which fails if no test notices: only Anthony's own words are a yes, silence is pending, a yes covers only the words and the exact build that were shown, two windows never take one number or save over each other, saved is said only when it is, no list is cut short, a close deadline cannot be put to sleep, a source that was not read is never zero, every figure says its day, no up or down from figures that are behind, numbers are never reused, made is not verified, nothing shows as running without a named thread, and the app writes only its own collections.

@@ -61,7 +61,7 @@
       "not-a-defect": "Closed",
     },
     assumption: { untested: "Identified", working: "Investigating", proved: "Closed", disproved: "Closed" },
-    risk: { watching: "Identified", happened: "In progress", gone: "Closed" },
+    risk: { watching: "Identified", happened: "Closed", gone: "Closed" },
     decision: { decided: "Closed", replaced: "Closed" },
     opportunity: { proposed: "Identified", accepted: "Planned", rejected: "Closed" },
     question: { open: "Identified", answered: "Closed" },
@@ -103,8 +103,17 @@
   R.askWord = (kind) => ASK[kind] || "";
 
   // ------------------------------------------------------------------ answers: only their own words count
-  /** What they said on a waiting item. Anything not written by the app from their own press or typing is no answer. */
-  R.answerOf = function (id, answers) {
+  /** Everything on a waiting item that an answer is given on. An answer stores this text, so a changed fact, cost,
+      recommendation or build asks again instead of riding on an old yes. */
+  R.shownOf = (w) => JSON.stringify([w.title, w.facts, w.cost, w.recommend, w.assume, w.where, w.build, w.tip].map((x) => x || ""));
+  /** What they said on a waiting item. Anything not written by the app from their own press or typing is no answer,
+      and neither is an answer to something other than what the item says now. */
+  R.answerOf = function (id, answers, item) {
+    const a = R.saidOn(id, answers);
+    return a && (!item || item.closed || a.shown === R.shownOf(item)) ? a : null;
+  };
+  /** The last thing they said on it, even when the item has changed since. Shown to them, never counted. */
+  R.saidOn = function (id, answers) {
     const a = answers && answers[id];
     if (!a || a.by !== "anthony" || !a.at) return null;
     if (!["yes", "no", "text", "done", "later"].includes(a.value)) return null;
@@ -112,19 +121,24 @@
     return a;
   };
   /** Pending until they answer. A recommendation, a note or silence never counts. */
-  R.isPending = (id, answers) => !R.answerOf(id, answers);
+  R.isPending = (id, answers, item) => !R.answerOf(id, answers, item);
+  /** The status word of a waiting item once they answered. A no needs nothing more. A step they did is made, not
+      checked. A yes or words still has to be carried out, and nothing says that anyone has begun. */
+  const AFTER = { yes: "Planned", text: "Planned", done: "Implemented", no: "Closed", later: "Closed" };
 
   /** May a build be released? Only on their own yes, given to the decision that names this build,
       and only for the exact work they were shown. If the work changed after the yes, the yes no longer covers it. */
-  R.mayRelease = function (build, decision, answers) {
+  R.mayRelease = function (build, decision, answers, head) {
     if (!build || !decision) return { ok: false, why: "No decision asks for this release yet." };
     if (decision.build !== build.id) return { ok: false, why: "The decision is about a different build." };
-    const a = R.answerOf(decision.id, answers);
-    if (!a) return { ok: false, why: "Waiting for your yes." };
+    const a = R.answerOf(decision.id, answers, decision);
+    if (!a) return { ok: false, why: R.saidOn(decision.id, answers) ? "What it asks changed after you answered. It needs a new answer." : "Waiting for your yes." };
     if (a.value !== "yes") return { ok: false, why: "You did not say yes." };
     if (!build.tip || a.forTip !== build.tip)
       return { ok: false, why: "The build changed after your yes. It needs a new yes." };
-    return { ok: true, why: "You said yes to this exact build." };
+    // `head` is where the pull request really ended when GitHub was last read, not what the builder wrote
+    if (head && head !== build.tip) return { ok: false, why: "The pull request has newer work than what you said yes to. It needs a new yes." };
+    return { ok: true, why: `You said yes to commit ${build.tip.slice(0, 7)}. Whoever releases it first checks that the pull request still ends there.` };
   };
 
   // ------------------------------------------------------------------ holds
@@ -167,7 +181,8 @@
       });
     }
     for (const w of data.waiting || []) {
-      const a = R.answerOf(w.id, answers);
+      const a = R.answerOf(w.id, answers, w);
+      const word = R.STATUS.includes(w.status) ? w.status : null;
       out.push({
         id: w.id,
         source: "waiting",
@@ -175,7 +190,8 @@
         ask: w.kind,
         kindWord: R.askWord(w.kind),
         title: w.title,
-        status: R.STATUS.includes(w.status) ? w.status : a ? "In progress" : "Awaiting authorization",
+        // closed is closed, whatever its status field still says
+        status: w.closed ? (word && !R.isOpen(word) ? word : "Closed") : a ? AFTER[a.value] : word || "Awaiting authorization",
         inWork: true,
         due: w.by || null,
         dueWord: "By",
@@ -184,6 +200,7 @@
         added: w.since || null,
         closed: (w.closed && w.closed.at) || null,
         answer: a,
+        stale: a ? null : R.saidOn(w.id, answers),
         raw: w,
       });
     }
@@ -200,13 +217,14 @@
         due: null,
         dueWord: "",
         weight: 2,
-        added: (c.created || "").slice(0, 10) || null,
-        closed: c.cancelled ? (c.cancelledAt || "").slice(0, 10) : (b && b.closed) || null,
+        added: R.localDay(c.created),
+        closed: c.cancelled ? R.localDay(c.cancelledAt) : (b && b.closed) || null,
         build: b,
         raw: c,
       });
     }
     for (const r of data.reminders || []) {
+      if (r.deleted) continue; // its number stays used
       out.push({
         id: r.id,
         source: "reminder",
@@ -218,8 +236,8 @@
         due: r.due || null,
         dueWord: "Due",
         weight: 1,
-        added: (r.created || "").slice(0, 10) || null,
-        closed: r.done ? (r.doneAt || "").slice(0, 10) : null,
+        added: R.localDay(r.created),
+        closed: r.done ? R.localDay(r.doneAt) : null,
         raw: r,
       });
     }
@@ -297,12 +315,12 @@
       if (it.due && it.source !== "reminder")
         rows.push({
           id: "due-" + it.id,
-          kind: it.source === "waiting" ? "deadline" : "review",
+          kind: it.source === "waiting" && !it.answer ? "deadline" : "review",
           what: it.title,
           date: it.due,
-          detail: it.source === "waiting" ? "Waiting on you: " + it.id : it.kindWord + " " + it.id,
+          detail: it.source !== "waiting" ? it.kindWord + " " + it.id : it.answer ? "Answered, not carried out yet: " + it.id : "Waiting on you: " + it.id,
           item: it.id,
-          firm: it.source === "waiting",
+          firm: it.source === "waiting" && !it.answer,
         });
       if (it.source === "reminder" && it.due)
         rows.push({ id: "due-" + it.id, kind: "deadline", what: it.title, date: it.due, detail: "Your " + it.kindWord.toLowerCase(), item: it.id, firm: true });
@@ -386,12 +404,18 @@
     const items = R.items(data, today);
     const live = items.filter((i) => !i.held);
     const src = data.through || {};
-    const has = (name) => data[name] != null;
+    // what a count needs before it can be true: an answer not read would bring answered items back as waiting
+    const needs = { waiting: ["waiting", "answers", "holds"], changes: ["changes", "builds"] };
+    const has = (name) => (needs[name] || [name]).every((n) => data[n] != null);
+    const sum = (...figs) => (figs.some((f) => f.value == null) ? null : figs.reduce((n, f) => n + f.value, 0));
+    const oldest = (...names) => (names.some((n) => !src[n]) ? null : names.map((n) => src[n]).sort()[0]);
     const fig = (name, fn) => (has(name) ? R.figure(fn(), src[name] || null, name) : R.figure(null, null, name));
     const of = (source) => live.filter((i) => i.source === source);
     const reg = () => of("register").filter((i) => i.inWork);
     const w = R.waiting(items, today);
     const watch = R.watch(data, items, today, quiet);
+    const seen = has("register") && has("dates") && has("waiting");
+    const watched = (fn) => (seen ? R.figure(watch.filter((r) => fn(r) && !r.asleep).length, oldest("register", "dates"), "watch") : R.figure(null, null, "watch"));
     const c = {
       waiting: fig("waiting", () => w.all.length),
       waitingDecide: fig("waiting", () => w.all.filter((i) => i.ask === "D").length),
@@ -415,30 +439,16 @@
       buildsToTry: fig("changes", () => of("change").filter((i) => i.toTry).length),
       remindersDue: fig("reminders", () => of("reminder").filter((i) => i.open && i.daysLeft != null && i.daysLeft <= 0).length),
       remindersOpen: fig("reminders", () => of("reminder").filter((i) => i.open).length),
-      watchBad: R.figure(watch.filter((r) => r.state === "bad").length, today, "watch"),
-      watchSoon: R.figure(watch.filter((r) => r.state === "soon").length, today, "watch"),
-      watchUnknown: R.figure(watch.filter((r) => r.state === "unknown").length, today, "watch"),
+      // alerts that sleep are not counted. A watch list missing a source is not a count
+      watchBad: watched((r) => r.state === "bad"),
+      watchSoon: watched((r) => r.state === "soon"),
       prsOpen: fig("github", () => data.github.prs.filter((p) => p.state === "open").length),
     };
-    // the one number the side bar and the menu bar carry: what needs them now
-    c.needsYou = R.figure(
-      c.waiting.value == null ? null : c.waiting.value + (c.buildsToTry.value || 0) + (c.remindersDue.value || 0),
-      c.waiting.through,
-      "waiting",
-    );
+    // what the Waiting on you screen holds: its badge and its "All" are this number
+    c.onWaiting = R.figure(sum(c.waiting, c.buildsToTry), c.waiting.through, "waiting");
+    // what needs them anywhere, reminders too: Today, the menu bar and the Dock carry this one
+    c.needsYou = R.figure(sum(c.waiting, c.buildsToTry, c.remindersDue), c.waiting.through, "waiting");
     return { c, items, waiting: w, watch };
-  };
-
-  /** Up or down between two figures. Refused when the figures run through different days and the newer
-      source has not been checked: a total is never called down from numbers that may only be behind. */
-  R.compare = function (before, now, latest) {
-    if (!before || !now || before.value == null || now.value == null) return { ok: false, why: "One of the two figures was not counted." };
-    if (latest && now.through && R.dayNum(now.through) < R.dayNum(latest))
-      return { ok: false, why: `These figures run through ${now.through}. A newer source runs through ${latest}, so no up or down is shown yet.` };
-    if (before.through && now.through && R.dayNum(before.through) >= R.dayNum(now.through))
-      return { ok: false, why: "Both figures run through the same day." };
-    const delta = now.value - before.value;
-    return { ok: true, delta, dir: delta > 0 ? "up" : delta < 0 ? "down" : "same", through: now.through };
   };
 
   // ------------------------------------------------------------------ numbers that never change
@@ -451,6 +461,20 @@
       if (m) max = Math.max(max, +m[1]);
     }
     return letter + (max + 1);
+  };
+
+  /** The day a repeating reminder comes back. A month is a real month: January 31 comes back on February 28. */
+  R.nextDue = function (due, repeat, today) {
+    const STEP = { day: 1, week: 7, "two weeks": 14 };
+    const [y, m, d] = [+due.slice(0, 4), +due.slice(5, 7), +due.slice(8, 10)];
+    let next = due;
+    for (let i = 1; next <= today || i === 1; i++) {
+      if (repeat === "month") {
+        const last = new Date(Date.UTC(y, m - 1 + i + 1, 0)).getUTCDate();
+        next = new Date(Date.UTC(y, m - 1 + i, Math.min(d, last))).toISOString().slice(0, 10);
+      } else next = R.addDays(due, (STEP[repeat] || 7) * i);
+    }
+    return next;
   };
 
   // ------------------------------------------------------------------ results
@@ -472,13 +496,12 @@
     }
     const who = new Map();
     for (const p of github.prs) if (p.mergedAt) who.set(p.by || "Not named", (who.get(p.by || "Not named") || 0) + 1);
-    const rows = [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
-    // fill the days between, so a quiet day shows as zero and the line does not skip it
+    // every day of the span the record covers, quiet ones as zero, up to the day it runs through
+    const known = [...days.keys()].sort();
+    const last = R.dayNum(github.through || known[known.length - 1]);
+    const first = github.from ? R.dayNum(github.from) : known.length ? R.dayNum(known[0]) : last;
     const filled = [];
-    for (let i = 0; i < rows.length; i++) {
-      filled.push(rows[i]);
-      if (i + 1 < rows.length) for (let n = R.dayNum(rows[i].day) + 1; n < R.dayNum(rows[i + 1].day); n++) filled.push(blank(R.isoOf(n)));
-    }
+    for (let n = first; n <= last; n++) filled.push(day(R.isoOf(n)));
     return {
       days: filled,
       merged: R.figure(filled.reduce((n, d) => n + d.merged, 0), github.through, "github"),

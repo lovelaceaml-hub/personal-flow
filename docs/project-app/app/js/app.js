@@ -50,22 +50,47 @@
       if (was && was[0] === d.querySelector("summary").textContent.replace(/\d+/g, "") && !d.classList.contains("pop")) d.open = was[1];
     });
   }
+  // Where the keyboard is, in words that survive a redraw: which part of the page, what control, and which of its likeness.
+  const REGIONS = ["main", "panel", "side", "tabbar"];
+  const CAN = "button, a[href], summary, input, select, textarea, [tabindex]";
+  const nameOf = (el) => el.id || `${el.tagName}|${el.getAttribute("aria-label") || el.textContent.trim().slice(0, 80)}`;
+  function focusKey(el) {
+    const region = el && REGIONS.find((r) => document.getElementById(r).contains(el) && el.id !== r);
+    if (!region) return null;
+    const row = el.closest("[data-id]");
+    const name = nameOf(el);
+    const alike = [...(row || document.getElementById(region)).querySelectorAll(CAN)].filter((x) => nameOf(x) === name);
+    return { region, row: row ? row.dataset.id : null, name, n: alike.indexOf(el) };
+  }
+  function putFocus(key) {
+    if (!key) return false;
+    const now = document.activeElement;
+    if (now && now !== document.body && document.contains(now) && nameOf(now) === key.name) return true;
+    const region = document.getElementById(key.region);
+    const root = key.row ? region.querySelector(`[data-id="${CSS.escape(key.row)}"]`) : region;
+    if (!root) return false;
+    const alike = [...root.querySelectorAll(CAN)].filter((x) => nameOf(x) === key.name);
+    const el = alike[key.n] || alike[0] || (key.row ? root.querySelector("[data-open]") : null);
+    if (el) el.focus({ preventScroll: true });
+    return !!el;
+  }
   let drawn = "";
   let dirty = false;
   function draw(force) {
     const main = document.getElementById("main"),
       panel = document.getElementById("panel");
+    const outer = focusKey(document.activeElement);
     drawSide();
     drawTabs();
     drawSaved();
+    if (outer && !main.contains(document.activeElement) && !panel.contains(document.activeElement)) putFocus(outer);
     // a field they are typing in is never rebuilt under them: the screen waits until they leave it
     if (!force && (busy(main) || busy(panel))) {
       dirty = true;
       return;
     }
     dirty = false;
-    // a forced redraw puts the cursor back in the field it was in (what was typed is refilled below)
-    const held = document.activeElement && document.activeElement.id && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) ? document.activeElement.id : null;
+    const held = focusKey(document.activeElement); // a redraw puts the keyboard back where it was
     const screen = PF.screens[PF.state.screen] || PF.screens.today;
     const top = main.scrollTop;
     const folds = drawn === PF.state.screen ? foldsOf(main) : null;
@@ -85,10 +110,7 @@
     main.scrollTop = top;
     drawPanel(force);
     refill();
-    if (held) {
-      const again = document.getElementById(held);
-      if (again && document.activeElement !== again) again.focus({ preventScroll: true });
-    }
+    putFocus(held);
   }
   PF.redraw = () => draw(true);
   addEventListener("focusout", () => dirty && setTimeout(() => !busy(document.body) && draw(), 0));
@@ -102,7 +124,7 @@
   function drawSide() {
     const side = document.getElementById("side");
     const c = PF.view().c;
-    const badge = { waiting: c.needsYou, watch: c.watchBad, reminders: c.remindersDue };
+    const badge = { waiting: c.onWaiting, watch: c.watchBad, reminders: c.remindersDue };
     const item = (id) => {
       const s = PF.screens[id];
       const n = badge[id] && badge[id].value;
@@ -125,7 +147,16 @@
       h("div.side-foot", {}, item("options"), h("div#saved.saved", { role: "status" })),
     );
   }
+  /** Changes that did not save: a strip that stays, at every width, until they are saved or let go. */
+  function drawFailed() {
+    const bar = document.getElementById("failed"),
+      n = PF.store.failed ? PF.store.failed.size : 0;
+    bar.hidden = !n;
+    if (!n) return;
+    PF.fill(bar, h("span", {}, `${PF.plural(n, "change")} did not save: ${[...PF.store.failed.values()][0].why}. What is on screen is what is stored.`), h("button.btn", { type: "button", onclick: () => PF.retryFailed() }, "Try again"), h("button.link", { type: "button", onclick: () => PF.letGoFailed() }, "Let go"));
+  }
   function drawSaved() {
+    drawFailed();
     const el = document.getElementById("saved");
     if (!el) return;
     const s = PF.store.saving,
@@ -147,7 +178,7 @@
     const bar = document.getElementById("tabbar");
     const c = PF.view().c;
     const tab = (id, label) =>
-      h("a", { href: "#" + id, "aria-current": PF.state.screen === id ? "page" : null }, PF.icon(PF.screens[id].icon, 20), h("span", {}, label || PF.screens[id].title), id === "waiting" && c.needsYou.value ? h("b.badge", { data: { you: "1" } }, c.needsYou.value) : null);
+      h("a", { href: "#" + id, "aria-current": PF.state.screen === id ? "page" : null }, PF.icon(PF.screens[id].icon, 20), h("span", {}, label || PF.screens[id].title), id === "waiting" && c.onWaiting.value ? h("b.badge", { data: { you: "1" }, "aria-label": `${c.onWaiting.value} need you` }, c.onWaiting.value) : null);
     const main4 = ["today", "waiting", "work", "watch"];
     PF.fill(bar, 
       ...main4.map((id) => tab(id, id === "waiting" ? "Waiting" : id === "work" ? "Work" : null)),
@@ -175,7 +206,7 @@
   let lastFocus = null,
     drawnItem = "";
   PF.openPanel = function (panel) {
-    if (!PF.state.panel) lastFocus = document.activeElement;
+    if (!PF.state.panel) lastFocus = focusKey(document.activeElement);
     PF.state.panel = panel;
     PF.used("action", "open-item");
     drawPanel(true);
@@ -185,7 +216,7 @@
   PF.closePanel = function () {
     PF.state.panel = null;
     drawPanel(true);
-    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+    if (!putFocus(lastFocus)) document.getElementById("main").focus({ preventScroll: true });
   };
   function drawPanel(force) {
     const el = document.getElementById("panel"),
@@ -201,6 +232,7 @@
       console.error(err);
       body = P.error("This item could not be shown.", String((err && err.message) || err));
     }
+    const inPanel = focusKey(document.activeElement);
     const top = el.scrollTop;
     const folds = drawnItem === p.item ? foldsOf(el) : null;
     drawnItem = p.item;
@@ -209,6 +241,7 @@
     el.scrollTop = top;
     if (p.focus) p.focus = null;
     refill();
+    if (inPanel && inPanel.region === "panel") putFocus(inPanel);
   }
 
   // ------------------------------------------------------------------ a small form: new or changed reminder
@@ -224,14 +257,17 @@
     const save = (e) => {
       e.preventDefault();
       const doc = { title: title.value.trim() || "Reminder", due: due.value || PF.today(), kind: kind.value, repeat: repeat.value || null, note: note.value.trim() || null, item: f.item || null };
-      for (const id of ["rem-title", "rem-due", "rem-note"]) delete typed[id];
-      if (editing) PF.toast("Reminder changed.", PF.changeReminder(r.id, doc).undo);
-      else {
-        const made = PF.addReminder(doc);
-        PF.toast(`${made.id} saved for ${PF.date(doc.due)}.`, () => PF.put("reminders", made.id, null));
-      }
-      PF.used("action", "reminder-save");
-      PF.closePanel();
+      const clear = () => ["rem-title", "rem-due", "rem-note"].forEach((id) => delete typed[id]);
+      const button = e.target.querySelector("button[type=submit]");
+      if (button.disabled) return;
+      button.disabled = true;
+      const finish = () => (clear(), PF.used("action", "reminder-save"), PF.closePanel());
+      if (editing) PF.say(PF.changeReminder(r.id, doc), "Reminder changed.").then((ok) => (ok ? finish() : (button.disabled = false)));
+      else
+        PF.addReminder(doc).then(
+          (made) => (finish(), PF.toast(`${made.id} saved for ${PF.date(doc.due)}.`, () => PF.dropReminder(made.id))),
+          (err) => ((button.disabled = false), PF.toast(PF.failWords(err), null, "bad")),
+        );
     };
     PF.openPanel({
       custom: () =>
@@ -254,7 +290,7 @@
 
   // ------------------------------------------------------------------ keyboard
   let gWait = 0;
-  const rowsNow = () => [...document.querySelectorAll("#main .row[tabindex]")];
+  const rowsNow = () => [...document.querySelectorAll("#main [data-open]")].filter((x) => x.getClientRects().length);
   addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
@@ -297,12 +333,8 @@
       e.preventDefault();
       PF.openReminderForm();
     } else if (k === "z") {
-      if (PF.lastUndo) {
-        const u = PF.lastUndo;
-        PF.lastUndo = null;
-        u();
-        PF.toast("Undone.");
-      } else PF.toast("Nothing to undo.");
+      e.preventDefault();
+      PF.undoLast();
     } else if (k === "a") {
       e.preventDefault();
       PF.ask.open({});
@@ -379,7 +411,12 @@
     });
     PF.openDesktop && PF.openDesktop();
     PF.ask.init();
-    setInterval(() => draw(), 60000); // the day turns, "in 3 days" changes
+    // the screen is drawn again when the day turns, and each minute only where "last heard" is on it
+    let day = PF.today();
+    setInterval(() => {
+      if (PF.today() !== day || PF.view().items.some((i) => i.kind === "build" && i.status === "In progress")) draw();
+      day = PF.today();
+    }, 60000);
   }
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(snapshot);

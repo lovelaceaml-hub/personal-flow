@@ -16,7 +16,7 @@
     title: "Results",
     group: "Results",
     icon: "chart",
-    sources: ["record/register", "record/github", "record/product"],
+    sources: ["record/register", "record/github", "record/product", "record/plan"],
     sub: "Output, trends, the scorecard against the project's objectives, and who did what.",
     draw() {
       const v = PF.view(),
@@ -29,14 +29,14 @@
         const o = v.byId.get(s.objective);
         return h(
           "tr",
-          { tabindex: "0", class: "row", role: "button", onclick: () => o && PF.openPanel({ item: s.objective }), onkeydown: (e) => e.key === "Enter" && o && PF.openPanel({ item: s.objective }) },
+          {},
           h("td", {}, P.id(s.objective)),
-          h("td.wide", {}, h("b", {}, o ? o.title : s.objective), h("div.sub", {}, "Measured by: " + (o ? o.raw.measure : ""))),
+          h("td.wide", {}, o ? P.opener(o.title, () => PF.openPanel({ item: s.objective })) : s.objective, h("div.sub", {}, "Measured by: " + (o ? o.raw.measure : ""))),
           h("td.wide", {}, s.now || "Not measured yet", s.note && h("div.sub", {}, s.note)),
           h("td", {}, kindPill(s.kind)),
         );
       });
-      const measures = items.filter((i) => i.kind === "metric").map((m) => h("tr", { tabindex: "0", class: "row", role: "button", onclick: () => PF.openPanel({ item: m.id }), onkeydown: (e) => e.key === "Enter" && PF.openPanel({ item: m.id }) }, h("td", {}, P.id(m.id)), h("td.wide", {}, m.title), h("td", {}, h("b", {}, m.raw.value)), h("td.wide.sub", {}, m.raw.evidence)));
+      const measures = items.filter((i) => i.kind === "metric").map((m) => h("tr", {}, h("td", {}, P.id(m.id)), h("td.wide", {}, P.opener(m.title, () => PF.openPanel({ item: m.id }))), h("td", {}, h("b", {}, m.raw.value)), h("td.wide.sub", {}, m.raw.evidence)));
       return h(
         "div",
         {},
@@ -47,6 +47,7 @@
           P.figure("defects checked afterwards", c.defectsChecked),
         ),
         P.section("Scorecard", "Each objective against what can be measured today", score.length ? tbl(["", "Objective", "Now", "Kind"], score) : P.empty("No scorecard yet.", "")),
+        targets(),
         P.section(
           "Output over time",
           "",
@@ -61,14 +62,19 @@
       );
     },
   };
+  /** The few targets the project really set, with their day. An objective without one is shown without one. */
+  function targets() {
+    const list = PF.store.record.plan.targets || [];
+    return P.section("Targets", "Set by the project, each with its day", list.length ? tbl(["What", "Target", "By", "Last measured", "Kind"], list.map((t) => h("tr", {}, h("td.wide", {}, t.what), h("td", {}, h("b", {}, t.target)), h("td", {}, t.by ? PF.date(t.by, true) : ""), h("td.wide", {}, t.now, t.through ? h("span.sub", {}, " · " + PF.date(t.through, true)) : null), h("td", {}, kindPill(t.kind))))) : P.empty("No target has been set.", ""));
+  }
   function projectMeasures() {
     const m = PF.store.record.measures;
     if (!m) return P.section("Project measurements", "", P.empty("The project's measurements were not read.", ""));
     return P.section("Project measurements", `Taken ${PF.date(m.through, true)}, read from ${m.from}`, tbl(["What", "Value", "Kind", "How"], m.rows.map((x) => h("tr", {}, h("td.wide", {}, x.what), h("td.wide", {}, h("b", {}, x.value)), h("td", {}, kindPill(x.kind)), h("td.wide.sub", {}, x.how)))));
   }
   function installed(product) {
-    const rows = (product.installed || []).map((d) => h("tr", {}, h("td.wide", {}, d.device), h("td", {}, d.version), h("td.wide.sub", {}, d.note || ""), h("td", {}, kindPill(d.kind || "Measured"))));
-    return P.section("What is live", "Installed versions as recorded " + PF.date(product.through, true), rows.length ? tbl(["Device", "Version", "Note", "Kind"], rows) : P.empty("Not recorded.", ""));
+    const rows = (product.installed || []).map((d) => h("tr", {}, h("td.wide", {}, d.device), h("td", {}, d.version), h("td", {}, d.readAt ? "Read " + PF.moment(d.readAt) : "From the handoff page"), h("td.wide.sub", {}, d.note || ""), h("td", {}, kindPill(d.kind || "Measured"))));
+    return P.section("What is live", "Installed versions, each with when it was read", rows.length ? tbl(["Device", "Version", "When read", "Note", "Kind"], rows) : P.empty("Not recorded.", ""));
   }
 
   // ------------------------------------------------------------------ Reports: daily and weekly, kept inside the app
@@ -98,6 +104,7 @@
           "article.report",
           {},
           h("h2", {}, (r.kind === "weekly" ? "Weekly report, week ending " : "Daily report, ") + PF.date(r.day)),
+          r.from && h("p.sub", {}, `Covers ${PF.moment(r.from)} to ${PF.moment(r.to)}: everything since the ${r.kind} report before it, evenings and weekends too.`),
           h("p.sub", {}, `Written ${PF.moment(r.built)}. ` + Object.entries(r.through || {}).map(([k, d]) => `${k === "github" ? "GitHub" : k[0].toUpperCase() + k.slice(1)} through ${PF.date(d, true)}`).join(" · ")),
           r.lead && h("p.lead", {}, r.lead),
           h("h3", {}, "What was done"),
@@ -125,20 +132,20 @@
     title: "Cost",
     group: "Results",
     icon: "coin",
-    sources: ["record/product", "record/github"],
+    sources: ["record/product", "record/github", "waiting", "answers", "holds", "builds"],
     sub: "What the project spends or could spend. Each line says whether it was measured.",
     draw() {
       const product = PF.store.record.product,
         gh = PF.store.record.github;
       const out = R.output(gh, PF.ZONE);
       const costs = product.costs || [];
-      const money = PF.view().items.filter((i) => i.source === "waiting" && i.open && i.raw.money);
+      const money = PF.view().items.filter((i) => i.source === "waiting" && i.open && !i.held && i.raw.money);
       return h(
         "div",
         {},
         P.section("Costs", "", costs.length ? tbl(["What", "Amount", "Kind", "Through", "Source"], costs.map((x) => h("tr", {}, h("td.wide", {}, x.what), h("td", {}, h("b", {}, x.value)), h("td", {}, kindPill(x.kind)), h("td", {}, x.through ? PF.date(x.through, true) : ""), h("td.wide.sub", {}, x.source || "")))) : P.empty("No costs recorded.", "")),
         P.section("Checks on GitHub", "Run time of the Verify check, from the start and end of each run", PF.chart({ title: "Verify run time", unit: "minutes per day, start to end, not billed minutes", rows: out.days, series: [{ key: "minutes", label: "Minutes" }] })),
-        money.length ? P.section("Decisions that cost money", "Nothing is bought without your yes", P.list(money.map((i) => P.row(i, { actions: P.answerButtons(i, false), noStatus: true })))) : null,
+        money.length ? P.section("Decisions that cost money", "Nothing is bought without your yes", P.list(money.map((i) => P.row(i, { actions: P.answerButtons(i, false), noStatus: true, facts: true })))) : null,
         h("p.foot-note", {}, "No saving is claimed anywhere on this screen. An estimate is marked as one."),
       );
     },
@@ -149,7 +156,7 @@
     title: "Plan and ideas",
     group: "Plan",
     icon: "map",
-    sources: ["record/register", "record/plan", "waiting"],
+    sources: ["record/register", "record/plan", "waiting", "answers", "holds", "builds"],
     sub: "What happens next, suggestions, and what was not checked and why.",
     draw() {
       const v = PF.view(),
@@ -164,7 +171,7 @@
         {},
         P.section("Next", plan.through ? "Plan written " + PF.date(plan.through, true) : "", (plan.next || []).length ? h("ol.plan", {}, plan.next.map((n) => h("li", {}, h("b", {}, n.when ? n.when + ": " : ""), n.what, " ", n.ref && v.byId.has(n.ref) ? h("button.link", { type: "button", onclick: () => PF.openPanel({ item: n.ref }) }, n.ref) : null, n.needs && h("div.sub", {}, "Depends on: " + n.needs)))) : P.empty("No next steps were written.", "")),
         P.section("Work in the register, in order", "", P.list(work.map((i) => P.row(i, { reason: i.raw.after ? "After " + i.raw.after.join(", ") : null })), "No open work.")),
-        P.section("Suggestions", "Improvements that are not problems yet. Say do it, or not now.", P.list(sugg.map((i) => P.row(i, { actions: P.answerButtons(i, false), noStatus: true })), "No suggestions are waiting.")),
+        P.section("Suggestions", "Improvements that are not problems yet. Say do it, or not now.", P.list(sugg.map((i) => P.row(i, { actions: P.answerButtons(i, false), noStatus: true, facts: true })), "No suggestions are waiting.")),
         P.section("Ideas in the register", "", P.list(ideas.map((i) => P.row(i, { reason: i.raw.size ? "Size " + i.raw.size : null })), "None.")),
         P.section("Open questions the work must answer", "", P.list(questions.map((i) => P.row(i, { reason: i.raw.answer_with ? "Answered by " + i.raw.answer_with : null })), "None.")),
         P.section("Not checked, and why", "", (plan.notChecked || []).length ? h("ul.plain.limits", {}, plan.notChecked.map((x) => h("li", {}, h("b", {}, x.what + ". "), x.why))) : P.empty("Nothing is listed as unchecked.", "")),

@@ -21,7 +21,7 @@
     title: "Today",
     group: "Today",
     icon: "sun",
-    sources: ["waiting", "record/register", "record/product"],
+    sources: ["record/register", "record/product", "reminders", "waiting", "answers", "holds", "builds"],
     sub: () => `${PF.weekday(PF.today())} ${PF.date(PF.today())}. What to work first, in order.`,
     draw() {
       const v = PF.view(),
@@ -36,9 +36,9 @@
         const w = t.watch;
         return h(
           "div.row",
-          { tabindex: "0", role: "button", onclick: () => PF.go("watch"), onkeydown: (e) => e.key === "Enter" && PF.go("watch"), data: { you: "1" } },
+          { onclick: (e) => !e.target.closest("button") && PF.go("watch"), data: { you: "1", id: t.id } },
           rank,
-          h("div.row-main", {}, h("span.row-title", {}, w.what)),
+          h("div.row-main", {}, P.opener(w.what, () => PF.go("watch"))),
           h("div.row-facts", {}, h("span.reason", {}, t.reason), h("span.sub", {}, w.detail), h("span.due", { data: { tone: w.state === "bad" ? "bad" : "soon" } }, PF.date(w.date, true))),
         );
       };
@@ -51,7 +51,7 @@
           P.figure("need you", c.needsYou, () => PF.go("waiting")),
           P.figure("of them due within 7 days", c.waitingSoon, () => PF.go("waiting")),
           P.figure("already bad on Watch", c.watchBad, () => PF.go("watch")),
-          P.figure("open work items", c.workOpen, () => PF.go("work")),
+          P.figure("open in the register", c.workOpen, () => ((PF.state.filters.work = { ...(PF.state.filters.work || {}), show: "open", kind: "register", q: "" }), PF.go("work"))),
         ),
         P.section("Work these first", "Dated things by date, then the biggest", P.list(first.map(row), "Nothing needs you right now.")),
         then.length ? P.section("Then", `${then.length} more, all shown`, P.list(then.map((t, i) => row(t, i + 5)))) : null,
@@ -68,7 +68,7 @@
     const rows = [
       ...builds.map((b) => {
         const run = R.buildRunning(b.build, Date.now());
-        return h("div.row", { tabindex: "0", role: "button", onclick: () => PF.openPanel({ item: b.id }) }, h("div.row-main", {}, P.id(b.id), h("span.row-title", {}, b.title)), h("div.row-facts", {}, h("span.sub", {}, run.running ? `Being built by ${b.build.sessionTitle || "a thread"}, last heard ${PF.moment(b.build.at)}` : run.why)));
+        return h("div.row", { data: { id: b.id } }, h("div.row-main", {}, P.id(b.id), P.opener(b.title, () => PF.openPanel({ item: b.id }))), h("div.row-facts", {}, h("span.sub", {}, run.running ? `Being built by ${b.build.sessionTitle || "a thread"}, last heard ${PF.moment(b.build.at)}` : run.why)));
       }),
       ...threads.map((t) => h("div.row.plain", {}, h("div.row-main", {}, h("span.row-title", {}, t.title)), h("div.row-facts", {}, h("span.sub", {}, `${t.state}, as of ${PF.moment(rec.threadsAt)}`), t.gives && h("span.sub", {}, "Hands back: " + t.gives)))),
     ];
@@ -80,7 +80,7 @@
     title: "Waiting on you",
     group: "Today",
     icon: "inbox",
-    sources: ["waiting"],
+    sources: ["waiting", "answers", "holds", "builds"],
     sub: "Everything that needs your yes, your answer, or a step only you can do. D decide, Q answer, R do, S suggestion.",
     draw() {
       const v = PF.view(),
@@ -94,7 +94,7 @@
       return h(
         "div",
         {},
-        h("div.chips", { role: "group", "aria-label": "Show" }, chip("all", "All", c.waiting), chip("D", "Decide", c.waitingDecide), chip("Q", "Answer", c.waitingAnswer), chip("R", "Do", c.waitingDo), chip("S", "Suggestions", c.suggestions)),
+        h("div.chips", { role: "group", "aria-label": "Show" }, chip("all", "All", c.onWaiting), chip("D", "Decide", c.waitingDecide), chip("Q", "Answer", c.waitingAnswer), chip("R", "Do", c.waitingDo), chip("S", "Suggestions", c.suggestions)),
         P.section("First five", "Due within 7 days by date, then the biggest", P.list(w.top.filter(keep).map(row), f === "all" ? "Nothing is waiting on you." : "None of this kind in the first five.")),
         w.rest.length ? P.section("The rest", `${w.rest.length} more, all shown`, P.list(w.rest.filter(keep).map(row), "None of this kind here.")) : null,
         builds.length ? P.section("Built, waiting for you to try", "", P.list(builds.map((i) => P.row(i)))) : null,
@@ -128,7 +128,7 @@
     title: "The work",
     group: "Work",
     icon: "list",
-    sources: ["record/register", "waiting", "changes", "reminders"],
+    sources: ["record/register", "changes", "reminders", "waiting", "answers", "holds", "builds"],
     sub: () => "Every tracked item: the register, what waits on you, build requests and your reminders.",
     draw() {
       const v = PF.view(),
@@ -161,10 +161,10 @@
       const body = rows.map((i) =>
         h(
           "tr",
-          { tabindex: "0", class: "row", role: "button", "aria-label": `${i.kindWord} ${i.id}: ${i.title}`, onclick: () => PF.openPanel({ item: i.id }), onkeydown: (e) => e.key === "Enter" && PF.openPanel({ item: i.id }), data: { you: i.source === "waiting" && !i.answer && i.open ? "1" : "" } },
+          { class: "row", onclick: (e) => !e.target.closest("button") && PF.openPanel({ item: i.id }), data: { id: i.id, you: i.source === "waiting" && !i.answer && i.open ? "1" : "" } },
           h("td", {}, P.id(i.id)),
           h("td.kind-col", {}, i.kindWord),
-          h("td.wide", {}, i.title),
+          h("td.wide", {}, P.opener(i.title, () => PF.openPanel({ item: i.id }))),
           h("td", {}, P.status(i)),
           h("td", {}, i.due ? h("span.due", { data: { tone: i.late ? "bad" : i.atRisk ? "soon" : "" } }, PF.date(i.due, true)) : ""),
           h("td", {}, R.weightWord(i.weight)),
@@ -215,12 +215,12 @@
       const id = PF.id();
       PF.forget("view-name");
       name.value = "";
-      PF.toast(`View “${n}” saved.`, PF.put("views", id, { id, name: n, screen: "work", filters: { q: f.q, show: f.show, kind: f.kind, sort: f.sort, dir: f.dir } }).undo);
+      PF.say(PF.put("views", id, { id, name: n, screen: "work", filters: { q: f.q, show: f.show, kind: f.kind, sort: f.sort, dir: f.dir } }), `View “${n}” saved.`);
     };
     const drop = () => {
       const id = pick.value;
       if (!id) return PF.toast("Pick a saved view first.");
-      PF.toast("View deleted.", PF.put("views", id, null).undo);
+      PF.say(PF.put("views", id, null), "View deleted.");
     };
     return h("div.views", {}, pick, h("details.pop", {}, h("summary.btn", {}, "Views"), h("div.pop-body", {}, name, h("button.btn", { type: "button", onclick: save }, "Save this view"), h("button.btn", { type: "button", onclick: drop }, "Delete picked view"))));
   }
@@ -238,7 +238,7 @@
       const mine = v.items.filter((i) => i.source === "reminder" && !i.held);
       const open = mine.filter((i) => i.open).sort((a, b) => (a.due || "9").localeCompare(b.due || "9"));
       const done = mine.filter((i) => !i.open);
-      const acts = (i) => [h("button.btn", { type: "button", onclick: () => PF.finishReminder(i.id) }, "Done"), h("button.btn", { type: "button", onclick: () => PF.toast("Moved to tomorrow.", PF.changeReminder(i.id, { due: R.addDays(PF.today(), 1) }).undo) }, "Tomorrow")];
+      const acts = (i) => [h("button.btn", { type: "button", onclick: () => PF.finishReminder(i.id) }, "Done"), h("button.btn", { type: "button", onclick: () => PF.say(PF.changeReminder(i.id, { due: R.addDays(PF.today(), 1) }), "Moved to tomorrow.") }, "Tomorrow")];
       const group = (title, list) => (list.length ? P.section(title, "", P.list(list.map((i) => P.row(i, { actions: acts(i), noStatus: true, reason: i.raw.repeat ? "Every " + i.raw.repeat : null })))) : null);
       if (!mine.length) return P.empty("You have no reminders yet.", "Add one here, or press Remind me on any item to follow it up.", h("button.btn.primary", { type: "button", onclick: () => PF.openReminderForm() }, "New reminder"));
       return h(
@@ -258,7 +258,7 @@
     title: "Watch",
     group: "Watch",
     icon: "eye",
-    sources: ["record/product", "record/register", "waiting"],
+    sources: ["record/product", "record/register", "record/github", "waiting", "answers", "holds", "builds"],
     sub: "Deadlines, problems and things going stale. Each has the day it turns bad.",
     draw() {
       const v = PF.view(),
@@ -270,7 +270,7 @@
       const chip = (id, label) => h("button.chip", { type: "button", "aria-pressed": f === id ? "true" : "false", onclick: () => ((PF.state.filters.watch = id), PF.redraw()) }, label, h("b", {}, v.watch.filter((r) => id === "all" || r.kind === id).length));
       const sleepMenu = (r) =>
         r.asleepUntil
-          ? h("button.btn", { type: "button", onclick: () => PF.toast("Awake again.", PF.wake(r.id).undo) }, "Wake")
+          ? h("button.btn", { type: "button", onclick: () => PF.say(PF.wake(r.id), "Awake again.") }, "Wake")
           : h(
               "details.pop",
               {},
@@ -278,15 +278,15 @@
               h(
                 "div.pop-body",
                 {},
-                [1, 3, 7, 30].map((n) => h("button.btn", { type: "button", onclick: () => PF.toast(`Asleep until ${PF.date(R.addDays(PF.today(), n))}.`, PF.sleep(r.id, R.addDays(PF.today(), n)).undo) }, n === 1 ? "Until tomorrow" : `For ${n} days`)),
+                [1, 3, 7, 30].map((n) => h("button.btn", { type: "button", onclick: () => PF.say(PF.sleep(r.id, R.addDays(PF.today(), n)), `Asleep until ${PF.date(R.addDays(PF.today(), n))}.`) }, n === 1 ? "Until tomorrow" : `For ${n} days`)),
                 r.firm && h("p.sub", {}, "A firm deadline shows again 3 days before it, asleep or not."),
               ),
             );
       const row = (r) =>
         h(
           "div.row",
-          { tabindex: "0", role: "button", data: { tone: r.state }, onclick: (e) => !e.target.closest("button,a,.pop") && (r.item ? PF.openPanel({ item: r.item }) : null), onkeydown: (e) => e.key === "Enter" && e.target === e.currentTarget && r.item && PF.openPanel({ item: r.item }) },
-          h("div.row-main", {}, h("span.kind", {}, KIND_WORD[r.kind]), h("span.row-title", {}, r.what)),
+          { class: r.item ? "" : "plain", data: { tone: r.state, id: r.id }, onclick: (e) => r.item && !e.target.closest("button,a,.pop") && PF.openPanel({ item: r.item }) },
+          h("div.row-main", {}, h("span.kind", {}, KIND_WORD[r.kind]), r.item ? P.opener(r.what, () => PF.openPanel({ item: r.item })) : h("span.row-title", {}, r.what)),
           h(
             "div.row-facts",
             {},

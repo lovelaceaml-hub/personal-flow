@@ -7,9 +7,9 @@ is committed, and nothing here reads dictated text, the app's database on the Ma
                                               [--signing-status FILE] [--mac-app APP] [--previous DIR]
   python3 docs/project-app/tools/pf_record.py unpack OUT LISTING [LISTING ...]
   python3 docs/project-app/tools/pf_record.py pack OUT NEW --have FOLDER [--collection record]
-  python3 docs/project-app/tools/pf_record.py activity OUT --github FILE [--have FILE]
-  python3 docs/project-app/tools/pf_record.py report OUT --record DIR --waiting FILE --kind daily|weekly --day YYYY-MM-DD
-                                              [--activity FILE] [--previous FILE]
+  python3 docs/project-app/tools/pf_record.py activity OUT --github FILE [--have FOLDER]
+  python3 docs/project-app/tools/pf_record.py report OUT --record FOLDER --have FOLDER --kind daily|weekly [--day YYYY-MM-DD]
+  python3 docs/project-app/tools/pf_record.py today
 
 `record` writes one JSON file per document of the collection `record`:
   register.json  every entry of docs/intelligence/register.jsonl at the ref, as written
@@ -25,10 +25,13 @@ docs/README of the app says how.
 the documents that really changed and the version each one replaces. Nothing to write gives an empty list.
 
 `activity` writes one document with the new lines of the Activity feed (pull requests opened and merged, failed
-checks on main). Each line has an id that is the same on every run. --have is a JSON list of the ids already in the
-feed, or the documents of the collection `activity` as a list, so a line is never added twice.
+checks on main). Each line has an id that is the same on every run. --have is the folder with the documents of
+the collection `activity`, so a line is never added twice.
 
-`report` writes the daily or weekly report from the record, and checks the plan of the report before it.
+`report` writes the daily or weekly report and checks the plan of the one before it. --have holds one folder for each
+collection: waiting, answers, holds, activity and reports. Each report covers everything since the last of its kind.
+
+`today` prints the day in Las Vegas and its weekday. A cloud computer's own clock is hours ahead: never use its day.
 
 Standard library only, so it runs in a cloud session and on the Mac alike.
 """
@@ -94,8 +97,8 @@ def register(repo: Path, ref: str, where: str = "main") -> dict:
     if text is None:
         raise SystemExit("docs/intelligence/register.jsonl is not at " + ref)
     items = [json.loads(line) for line in text.splitlines() if line.strip()]
-    when = git(repo, "log", "-1", "--format=%cI", ref).strip()
-    return {"through": local_day(when), "commit": git(repo, "rev-parse", ref).strip(), "built": stamp(), "from": where, "items": items}
+    # main is the newest there is, so what it says holds for the day it is read, also on a day without a commit
+    return {"through": local_day(stamp()), "changed": local_day(git(repo, "log", "-1", "--format=%cI", ref).strip()), "commit": git(repo, "rev-parse", ref).strip(), "built": stamp(), "from": where, "items": items}
 
 
 # --------------------------------------------------------------------------------------------- GitHub
@@ -125,31 +128,35 @@ def who(branch: str) -> str:
 
 def github(days: int = 30) -> dict:
     since = (now() - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    pulls = api(f"repos/{REPO}/pulls?state=all&per_page=100&sort=updated&direction=desc")
+    pulls = []
+    for page in range(1, 11):
+        got = api(f"repos/{REPO}/pulls?state=all&per_page=100&sort=updated&direction=desc&page={page}")
+        pulls += got
+        if len(got) < 100 or got[-1]["updated_at"] < since:
+            break
     prs = []
     for p in pulls:
         if p["state"] != "open" and (p.get("merged_at") or p["updated_at"]) < since:
             continue
         prs.append({"n": p["number"], "title": p["title"], "state": "open" if p["state"] == "open" else
                     ("merged" if p.get("merged_at") else "closed"), "draft": bool(p.get("draft")),
-                    "head": p["head"]["ref"], "by": who(p["head"]["ref"]), "createdAt": p["created_at"],
+                    "head": p["head"]["ref"], "sha": p["head"]["sha"], "by": who(p["head"]["ref"]), "createdAt": p["created_at"],
                     "updatedAt": p["updated_at"], "mergedAt": p.get("merged_at"), "url": p["html_url"]})
     runs = []
-    for page in (1, 2, 3):
-        got = api(f"repos/{REPO}/actions/runs?per_page=100&page={page}&created=%3E{since}").get("workflow_runs", [])
+    for page in range(1, 11):  # GitHub gives at most 1,000
+        got = api(f"repos/{REPO}/actions/workflows/verify.yml/runs?per_page=100&page={page}&created=%3E{since}").get("workflow_runs", [])
         for r in got:
             start, end = r.get("run_started_at") or r["created_at"], r["updated_at"]
             minutes = max(0, round((dt.datetime.fromisoformat(end.replace("Z", "+00:00")) -
                                     dt.datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds() / 60))
-            if r["name"] != "Verify":
-                continue  # only the project's own check is counted in the app
             runs.append({"id": r["id"], "wf": r["name"], "conclusion": r.get("conclusion"), "createdAt": r["created_at"],
                          "updatedAt": end, "branch": r.get("head_branch") or "", "sha": r["head_sha"][:7],
                          "minutes": minutes if r["status"] == "completed" else 0, "url": r["html_url"]})
         if len(got) < 100:
             break
     main = api(f"repos/{REPO}/commits/main")
-    return {"through": local_day(stamp()), "built": stamp(), "days": days, "prs": prs, "runs": runs,
+    first = (dt.datetime.now(VEGAS).date() - dt.timedelta(days=days - 1)).isoformat()
+    return {"through": local_day(stamp()), "from": first, "built": stamp(), "days": days, "prs": prs, "runs": runs,
             "main": {"sha": main["sha"], "at": main["commit"]["committer"]["date"],
                      "title": main["commit"]["message"].splitlines()[0]}}
 
@@ -312,6 +319,13 @@ VIEW = re.compile(r"^\s*(?:(?:public|private|fileprivate|internal)\s+)?struct\s+
 TOP = re.compile(r"^(?:(?:public|private|fileprivate|internal|final|@\w+(?:\([^)]*\))?)\s+)*(?:struct|class|enum|extension|actor|protocol)\s", re.M)
 PAGE = re.compile(r"(Tab|View|Page|Screen|Sheet|Panel|Window|Editor|Picker)$")
 SPACING = re.compile(r"(?:\.padding\((?:\.\w+,\s*)?|spacing:\s*)(\d+(?:\.\d+)?)\)?")
+SIZE = re.compile(r"(?:min|max|ideal)?(?:[wW]idth|[hH]eight):\s*(\d+(?:\.\d+)?)")
+BORDER = re.compile(r"lineWidth:\s*(\d+(?:\.\d+)?)")
+SHADOW = re.compile(r"\.shadow\([^)]*radius:\s*(\d+(?:\.\d+)?)")
+ALIGN = re.compile(r"alignment:\s*\.(\w+)")
+ICON = re.compile(r"systemImage:\s*\"([^\"]+)\"|Image\(systemName:\s*\"([^\"]+)\"\)")
+BUTTON = re.compile(r"\.buttonStyle\(\.(\w+)|\.(flowProminent)\(\)")
+MOTION = re.compile(r"\.(?:animation|transition)\(\.(\w+)|withAnimation\(\.(\w+)")
 CORNER = re.compile(r"cornerRadius[:(]\s*(\d+(?:\.\d+)?)")
 FONT = re.compile(r"\.font\(\.(\w+)")
 COLOR = re.compile(r"FlowTheme\.(\w+)|\.foregroundStyle\(\.(\w+)\)")
@@ -396,6 +410,11 @@ def studio(repo: Path, ref: str) -> dict:
                                   "lines": body.count("\n") + 1,
                                   "styles": {"spacing": tally(SPACING.findall(body)), "corners": tally(CORNER.findall(body)),
                                              "fonts": tally(FONT.findall(body)),
+                                             "sizes": tally(SIZE.findall(body)), "borders": tally(BORDER.findall(body)),
+                                             "shadows": tally(SHADOW.findall(body)), "align": tally(ALIGN.findall(body)),
+                                             "icons": tally(a or b for a, b in ICON.findall(body)),
+                                             "buttons": tally(a or b for a, b in BUTTON.findall(body)),
+                                             "motion": tally(a or b for a, b in MOTION.findall(body)),
                                              "colors": tally(a or b for a, b in COLOR.findall(body))}})
     # what uses what: a view that names another view in its body
     names = {n["name"]: n["id"] for n in nodes if n["kind"] in ("page", "component")}
@@ -488,7 +507,7 @@ def known_lines(have: list) -> set[str]:
             ids.add(x)
         else:
             doc = x.get("data", x)
-            ids |= {row["id"] for row in doc.get("rows", []) if row.get("id")}
+            ids |= {row["id"] for row in doc.get("rows", [doc]) if row.get("id")}
     return ids
 
 
@@ -524,66 +543,104 @@ def word(entry: dict) -> str | None:
     return "Verified" if found == "Implemented" and entry.get("verified") else found
 
 
-def report(kind: str, day: str, record: dict, waiting: list[dict], lines: list[dict], previous: dict | None) -> dict:
+def shown_of(w: dict) -> str:
+    """What an answer is given on. The same text as R.shownOf in app/js/rules.js; a test keeps the two alike."""
+    return json.dumps([str(w.get(k) or "") for k in ("title", "facts", "cost", "recommend", "assume", "where", "build", "tip")],
+                      ensure_ascii=False, separators=(",", ":"))
+
+
+def answered(w: dict, answers: dict) -> dict | None:
+    """Anthony's answer to what the item says now, or None. Silence, and an answer to older words, are None."""
+    a = answers.get(w["id"])
+    return a if a and a.get("by") == "anthony" and a.get("at") and a.get("shown") == shown_of(w) else None
+
+
+def moment(text: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def start_of(day: str) -> dt.datetime:
+    return dt.datetime.combine(dt.date.fromisoformat(day), dt.time(), VEGAS)
+
+
+FLOWS = ("Pull requests merged", "Checks run on GitHub", "Checks that failed")  # counted over the span of a report
+
+
+def report(kind: str, day: str, record: dict, waiting: list[dict], answers: dict, holds: dict, lines: list[dict],
+           previous: dict | None, at: dt.datetime | None = None) -> dict:
+    """One report. It covers everything since the last report of its kind, so evenings and weekends are in it too."""
+    at = at or now()
     reg, gh = record["register"], record.get("github")
-    first = day if kind == "daily" else (dt.date.fromisoformat(day) - dt.timedelta(days=6)).isoformat()
-    in_span = lambda at: at and first <= local_day(at) <= day
+    begin = moment(previous["to"]) if previous and previous.get("to") else \
+        start_of(day if kind == "daily" else (dt.date.fromisoformat(day) - dt.timedelta(days=6)).isoformat())
+    in_span = lambda when: bool(when) and begin < moment(when if len(when) > 10 else when + "T20:00:00Z") <= at
+    # done is what was made or put right. What Anthony answered or asked for is not something that was done
     done = [{"what": line["what"], "ref": line.get("ref", ""), "link": line.get("link", "")}
-            for line in sorted(lines, key=lambda x: x["at"]) if line.get("kind") in ("done", "corrected", "changed") and in_span(line["at"])]
-    open_wait = [w for w in waiting if not w.get("closed") and not w.get("answered")]
-    kinds = {k: sum(1 for w in open_wait if w["kind"] == k) for k in "DQRS"}
+            for line in sorted(lines, key=lambda x: x["at"]) if line.get("kind") in ("done", "corrected") and line.get("who") != "Anthony" and in_span(line["at"])]
+    on_list = [w for w in waiting if w["id"] not in holds]
+    open_wait = [w for w in on_list if not w.get("closed") and not answered(w, answers)]
     items = reg["items"]
     count = lambda fn: sum(1 for e in items if fn(e))
+    verify = [r for r in gh["runs"] if r["wf"] == "Verify" and in_span(r["createdAt"])] if gh else []
     figures = {
         "Pull requests merged": sum(1 for p in gh["prs"] if in_span(p.get("mergedAt"))) if gh else None,
-        "Checks run on GitHub": sum(1 for r in gh["runs"] if r["wf"] == "Verify" and in_span(r["createdAt"])) if gh else None,
-        "Checks that failed": sum(1 for r in gh["runs"] if r["wf"] == "Verify" and r["conclusion"] == "failure" and in_span(r["createdAt"])) if gh else None,
+        "Checks run on GitHub": len(verify) if gh else None,
+        "Checks that failed": sum(1 for r in verify if r["conclusion"] == "failure") if gh else None,
         "Open defects": count(lambda e: e["type"] == "defect" and word(e) in STATUS[:6]),
         "Defects fixed, not yet checked": count(lambda e: e["type"] == "defect" and word(e) == "Implemented"),
-        "Work items open": count(lambda e: e["type"] == "initiative" and word(e) in STATUS[:6]),
+        "Pieces of work open": count(lambda e: e["type"] == "initiative" and word(e) in STATUS[:6]),
         "Waiting on you": len(open_wait),
-        "Decisions waiting": kinds["D"],
+        "Decisions waiting": sum(1 for w in open_wait if w["kind"] == "D"),
     }
     through = {"register": reg["through"], **({"github": gh["through"]} if gh else {})}
+    hours = (at - begin).total_seconds() / 3600
     compare = {"with": previous["day"] if previous else None, "rows": []}
     if previous:
         before = {b["label"]: b["value"] for b in previous.get("breakdown", [])}
-        newer = max(through.values())
+        before_hours = (moment(previous["to"]) - moment(previous["from"])).total_seconds() / 3600 if previous.get("from") else None
+        newest = max(through.values())
         for label, value in figures.items():
-            was = before.get(label)
-            # a per-day count is compared day with day; a standing total needs both to run through the later day
-            behind = min(through.values()) < newer and label in ("Open defects", "Defects fixed, not yet checked", "Work items open")
+            was, why = before.get(label), None
+            source = "github" if label in FLOWS else "waiting" if "aiting" in label else "register"
             if was is None or value is None:
-                compare["rows"].append({"label": label, "before": was, "now": value, "delta": None, "why": "One of the two was not counted"})
-            elif behind:
-                compare["rows"].append({"label": label, "before": was, "now": value, "delta": None,
-                                        "why": f"The register runs through {reg['through']}, behind GitHub, so no up or down is shown"})
-            else:
-                compare["rows"].append({"label": label, "before": was, "now": value, "delta": value - was})
+                why = "One of the two was not counted"
+            elif through.get(source, newest) < newest:
+                why = f"The {source} runs through {through[source]}, behind the rest, so no up or down is shown"
+            elif label in FLOWS and (before_hours is None or max(hours, before_hours) > 1.5 * max(1, min(hours, before_hours))):
+                why = "The two reports cover different lengths of time"
+            compare["rows"].append({"label": label, "before": was, "now": value, "delta": None if why else value - was, **({"why": why} if why else {})})
     else:
-        compare["why"] = "This is the first report, so there is nothing to compare with yet."
-    # the plan: what is dated soonest, then the active work
-    plan = []
-    for w in sorted((w for w in open_wait if w.get("by")), key=lambda w: w["by"])[:3]:
-        plan.append({"what": f"Your answer on {w['id']} by {w['by']}: {w['title']}", "ref": w["id"]})
-    for e in items:
-        if e["type"] == "initiative" and word(e) == "In progress":
-            plan.append({"what": f"Carry on with {e['title']}", "ref": e["id"]})
-    last_plan = []
-    by_id = {e["id"]: e for e in items}
-    answered = {w["id"] for w in waiting if w.get("answered") or w.get("closed")}
+        compare["why"] = f"This is the first {kind} report, so there is nothing to compare with yet."
+    # the plan: every answer that has a day within the week, the biggest others, then the work under way
+    week = (dt.date.fromisoformat(day) + dt.timedelta(days=7)).isoformat()
+    soon = sorted((w for w in open_wait if w.get("by") and w["by"] <= week), key=lambda w: w["by"])
+    plan = [{"what": f"Your answer on {w['id']}, by {w['by']}: {w['title']}", "ref": w["id"]} for w in soon]
+    plan += [{"what": f"Carry on with: {e['title']}", "ref": e["id"]} for e in items if e["type"] == "initiative" and word(e) == "In progress"]
+    last_plan, by_id, waits = [], {e["id"]: e for e in items}, {w["id"]: w for w in waiting}
     for p in (previous or {}).get("plan", []):
-        ref = p.get("ref", "")
-        if ref in answered:
-            last_plan.append({**p, "outcome": "done", "note": "You answered it"})
-        elif ref in by_id and word(by_id[ref]) in STATUS[6:]:
-            last_plan.append({**p, "outcome": "done", "note": "The register shows it made"})
+        ref, outcome, note = p.get("ref", ""), "open", "Still open in the record"
+        if ref in waits:
+            w = waits[ref]
+            if w.get("closed"):
+                outcome, note = ("done" if ref in answers else "changed"), w["closed"].get("how", "Closed")
+            elif answered(w, answers):
+                outcome, note = "done", "You answered it"
+            elif ref in holds:
+                outcome, note = "changed", "You put it on hold"
+        elif ref in by_id:
+            state = word(by_id[ref])
+            if state in ("Implemented", "Verified"):
+                outcome, note = "done", "The register shows it made" + (" and checked" if state == "Verified" else ", not yet checked")
+            elif state == "Closed":
+                outcome, note = "changed", "The register closed it: " + (by_id[ref].get("result") or "no reason given")
         else:
-            last_plan.append({**p, "outcome": "open", "note": "Still open in the record"})
-    n_done = len(done)
-    lead = (f"{n_done} thing{'s' if n_done != 1 else ''} recorded as done. " if n_done else "Nothing was recorded as done. ") + \
+            outcome, note = "changed", "It is no longer in the record under this number"
+        last_plan.append({**p, "outcome": outcome, "note": note})
+    n = len(done)
+    lead = (f"{n} thing{'s' if n != 1 else ''} recorded as done. " if n else "Nothing was recorded as done. ") + \
            (f"{len(open_wait)} waiting on you." if open_wait else "Nothing is waiting on you.")
-    return {"id": f"{kind}-{day}", "kind": kind, "day": day, "built": stamp(), "through": through, "lead": lead,
+    return {"id": f"{kind}-{day}", "kind": kind, "day": day, "built": stamp(at.astimezone(dt.timezone.utc)), "through": through, "lead": lead,
+            "from": stamp(begin.astimezone(dt.timezone.utc)), "to": stamp(at.astimezone(dt.timezone.utc)),
             "done": done, "breakdown": [{"label": k, "value": v, "note": ""} for k, v in figures.items()],
             "compare": compare, "waiting": {"n": len(open_wait), "top": [{"id": w["id"], "title": w["title"]} for w in open_wait[:5]]},
             "plan": plan, "lastPlan": last_plan,
@@ -614,8 +671,8 @@ def documents(text: str) -> list[dict]:
             if line.startswith("{"):
                 try:
                     take(json.loads(line))
-                except ValueError:
-                    continue
+                except ValueError as error:
+                    raise SystemExit(f"a document in the listing could not be read, so nothing was unpacked: {error}")
     return found
 
 
@@ -651,6 +708,11 @@ def load(path: str | None):
     return json.loads(Path(path).read_text()) if path and Path(path).exists() else None
 
 
+def folder_of(folder) -> list[dict]:
+    """Every document in a folder that `unpack` wrote."""
+    return [load(str(p)) for p in sorted(Path(folder).glob("*.json")) if not p.name.startswith("_")] if folder else []
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -677,16 +739,15 @@ def main(argv=None) -> int:
     act.add_argument("out")
     act.add_argument("--github", required=True)
     act.add_argument("--have")
+    sub.add_parser("today")
     rep = sub.add_parser("report")
     rep.add_argument("out")
     rep.add_argument("--record", required=True)
-    rep.add_argument("--waiting", required=True)
+    rep.add_argument("--have", required=True)
     rep.add_argument("--kind", choices=("daily", "weekly"), required=True)
-    rep.add_argument("--day", required=True)
-    rep.add_argument("--activity")
-    rep.add_argument("--previous")
+    rep.add_argument("--day", default=local_day(stamp()))
     args = parser.parse_args(argv)
-    out = Path(args.out)
+    out = Path(getattr(args, "out", "."))
 
     if args.cmd == "record":
         repo = Path(args.repo)
@@ -698,9 +759,14 @@ def main(argv=None) -> int:
         reg = register(repo, records, where)
         gh = load(args.github) or github()
         previous = load(str(Path(args.previous) / "product.json")) if args.previous else None
+        if args.previous and previous is None:
+            raise SystemExit(f"{args.previous}/product.json could not be read. Without it the signing dates that only the Mac "
+                             "knows would disappear, so nothing was written. Read the collection `record` again")
         signing = load(args.signing_status)
         if signing:
             signing = {k: signing.get(k) for k in ("expires_at", "build", "version", "refreshed_at", "source_commit")}  # never the device id
+        if not signing and not any(d["id"] == "signing" for d in (previous or {}).get("dates", [])):
+            print("WARNING: no signing date is known. Say so in the report", file=sys.stderr)
         prod = product(repo, args.ref, reg, gh, signing, Path(args.mac_app) if args.mac_app else None, previous)
         write(out, "register.json", reg)
         write(out, "github.json", gh)
@@ -723,6 +789,8 @@ def main(argv=None) -> int:
               f"{len(gh['runs'])} runs through {gh['through']}; product {len(prod['dates'])} dates")
     elif args.cmd == "unpack":
         docs = [d for name in args.listing for d in documents(Path(name).read_text())]
+        if any(d.get("tooLarge") for d in docs):
+            raise SystemExit("a document was too large to be listed. Read it with db_get first")
         out.mkdir(parents=True, exist_ok=True)
         for d in docs:
             write(out, d["id"] + ".json", d["data"])
@@ -733,16 +801,25 @@ def main(argv=None) -> int:
         write(out, "files.json", listed)
         print(f"{len(listed)} to write: " + ", ".join(x["path"] for x in listed))
     elif args.cmd == "activity":
-        have = known_lines(load(args.have) or [])
+        have = known_lines(folder_of(args.have))
         lines = activity(load(args.github), have)
         if lines:
             name = "github-" + now().strftime("%Y%m%d-%H%M%S")
             write(out, name + ".json", {"id": name, "at": stamp(), "rows": lines})
         print(f"{len(lines)} new lines")
+    elif args.cmd == "today":
+        day = local_day(stamp())
+        print(day, dt.date.fromisoformat(day).strftime("%A"))
     else:
-        folder = Path(args.record)
-        record = {name: load(str(folder / f"{name}.json")) for name in ("register", "github")}
-        doc = report(args.kind, args.day, record, load(args.waiting) or [], load(args.activity) or [], load(args.previous))
+        record = {name: load(str(Path(args.record) / f"{name}.json")) for name in ("register", "github")}
+        have = Path(args.have)
+        for name in ("waiting", "answers", "holds", "activity", "reports"):
+            if not (have / name).is_dir():
+                raise SystemExit(f"{have / name} is missing. A report without it would be wrong, so none was written")
+        by_id = lambda name: {d.get("id"): d for d in folder_of(have / name)}
+        lines = [row for d in folder_of(have / "activity") for row in d.get("rows", [d])]
+        old = sorted((d for d in folder_of(have / "reports") if d["kind"] == args.kind and d["day"] < args.day), key=lambda d: d["day"])
+        doc = report(args.kind, args.day, record, folder_of(have / "waiting"), by_id("answers"), by_id("holds"), lines, old[-1] if old else None)
         write(out, doc["id"] + ".json", doc)
         print(doc["id"], doc["lead"])
     return 0

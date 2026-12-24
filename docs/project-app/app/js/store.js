@@ -127,7 +127,29 @@
   };
   PF.hasDb = () => !!db;
 
-  // ------------------------------------------------------------------ their edits: shown at once, saved in order, undoable
+  // ------------------------------------------------------------------ their edits: shown at once, saved safely, undoable
+  // The database has no transactions: the last write wins. So a save takes a short lease on its document, reads what
+  // is stored now, lays the change over that, and writes. Two windows or devices then add up instead of overwriting.
+  const TAB = PF.id();
+  const LEASE = 5000;
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const inTime = (p, what) => Promise.race([p, nap(15000).then(() => Promise.reject(new Error(what || "the database did not answer")))]);
+  async function lease(name) {
+    const ref = db.doc("locks/" + name.replace(/[^\w.-]/g, "-"));
+    if (!ref.acquire) return; // a view without leases still reads fresh before it writes
+    for (let i = 0; i < 12; i++) {
+      const got = await inTime(ref.acquire({ holder: TAB, ttlMs: LEASE }));
+      if (got.acquired) return;
+      await nap(400 + Math.random() * 300);
+    }
+    throw new Error("another window is saving the same thing");
+  }
+  async function readNow(path) {
+    const snap = await inTime(db.doc(path).get());
+    if (snap.metadata && snap.metadata.fromCache) throw new Error("the database could not be reached");
+    return snap.exists ? structuredClone(snap.data()) : null;
+  }
+
   function putBack(now, was, did) {
     if (was === did) return now;
     if (!now || !did) return was;
@@ -140,11 +162,23 @@
       }
     return Object.keys(o).length ? o : null;
   }
-  /** Change one of their things. change: what is there now -> what it should be, or null to delete it.
-      It shows at once. If the save fails, only this edit is taken back and they are told.
-      The promise it returns has undo(), which puts back only what this edit changed. */
-  PF.edit = function (coll, id, change) {
+
+  // Saves that failed. They stay on screen, with a way to try again, until they are saved or let go.
+  const failed = (PF.store.failed = new Map());
+  PF.retryFailed = () => {
+    const again = [...failed.values()];
+    failed.clear();
+    changed();
+    return Promise.all(again.map((f) => f.again()));
+  };
+  PF.letGoFailed = () => (failed.clear(), changed());
+
+  /** Change one of their things. change: what is stored now -> what it should be, or null to delete it.
+      It shows at once. If the save fails, only this edit is taken back, and it stays listed as not saved.
+      The promise it returns gives true or false and has undo(), which puts back only what this edit changed. */
+  PF.edit = function (coll, id, change, opts) {
     if (!MINE.includes(coll)) throw new Error("The app writes only to its own collections, not to " + coll);
+    const quiet = opts && opts.quiet; // counting use is not worth a message
     const path = `${coll}/${id}`,
       line = edits.get(path) || [],
       e = { change };
@@ -152,28 +186,28 @@
       let ok = true;
       try {
         if (!db) throw new Error("the database is not connected");
-        if (!heardMine.has(coll)) {
-          const snap = await db.doc(path).get();
-          if (!heardMine.has(coll)) {
-            if (snap.exists) kept[coll].set(id, structuredClone(snap.data()));
-            else kept[coll].delete(id);
-          }
+        if (!quiet) {
+          PF.store.saving = { state: "saving", error: "" };
+          changed();
         }
-        e.before = kept[coll].get(id);
+        await lease(coll + "-" + id);
+        e.before = (await readNow(path)) || undefined;
         e.sent = true;
         const value = (e.after = change(e.before));
-        PF.store.saving.state = "saving";
-        changed();
-        if (value) await db.doc(path).set(structuredClone(value));
-        else await db.doc(path).delete();
+        if (value) await inTime(db.doc(path).set(structuredClone(value)));
+        else if (e.before) await inTime(db.doc(path).delete());
         if (value) kept[coll].set(id, value);
         else kept[coll].delete(id);
-        PF.store.saving = { state: "saved", error: "", at: Date.now() };
+        failed.delete(path);
+        if (!quiet) PF.store.saving = { state: "saved", error: "", at: Date.now() };
       } catch (err) {
         ok = false;
         e.after = e.before; // nothing changed, so there is nothing to undo
-        PF.store.saving = { state: "error", error: "That did not save: " + ((err && err.message) || "no connection") + "." };
-        PF.toast("That did not save. Nothing was changed. Check the connection and try again.", null, "bad");
+        if (!quiet) {
+          const why = (err && err.message) || "no connection";
+          failed.set(path, { why, again: () => PF.edit(coll, id, change) });
+          PF.store.saving = { state: "error", error: "That did not save: " + why + "." };
+        }
       }
       line.splice(line.indexOf(e), 1);
       if (!line.length) edits.delete(path);
@@ -192,13 +226,37 @@
   PF.put = (coll, id, value) => PF.edit(coll, id, () => value);
   PF.pending = () => edits.size;
 
+  /** Make a new numbered thing (T for reminders, B for build requests). The number is taken under a lease from what
+      is stored at that moment in every collection that uses the letter, so two windows cannot take the same one, and
+      a deleted or cancelled one keeps its number. Rejects when it could not be saved: nothing is shown as made. */
+  async function numbered(letter, coll, others, build) {
+    await whenOpen;
+    if (!db) throw new Error("the database is not connected");
+    await lease("number-" + letter);
+    const ids = [];
+    for (const name of [coll, ...others]) {
+      const snap = await inTime(db.collection(name).get());
+      if (snap.metadata && snap.metadata.fromCache) throw new Error("the database could not be reached");
+      ids.push(...snap.docs.map((d) => d.id));
+    }
+    const id = R.nextNumber(letter, [...ids, ...kept[coll].keys()]);
+    const doc = build(id);
+    await inTime(db.doc(`${coll}/${id}`).set(structuredClone(doc)));
+    kept[coll].set(id, doc);
+    show(coll, id);
+    PF.store.saving = { state: "saved", error: "", at: Date.now() };
+    changed();
+    return doc;
+  }
+  PF.failWords = (err) => "That did not save: " + ((err && err.message) || "no connection") + ". What you typed is still here.";
+
   /** Add one line to Activity. Lines are only ever added. */
   PF.log = async function (kind, what, ref) {
     if (!db) return;
     const at = new Date().toISOString();
-    const id = at.replace(/[-:.TZ]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
+    const id = "app-" + at.replace(/[-:.TZ]/g, "").slice(0, 14) + "-" + Math.random().toString(36).slice(2, 6);
     try {
-      await db.doc("activity/" + id).set({ at, who: "Anthony", kind, what: String(what).slice(0, 300), ref: ref || "" });
+      await db.doc("activity/" + id).set({ id, at, who: "Anthony", kind, what: String(what).slice(0, 300), ref: ref || "" });
     } catch (e) {
       /* the answer itself is saved; only its line in the feed is missing */
     }
@@ -214,15 +272,16 @@
     return {
       register: reg ? reg.items : null,
       waiting: list("waiting"),
-      answers: asObj(mine.answers),
+      answers: heardMine.has("answers") ? asObj(mine.answers) : null,
       changes: heardMine.has("changes") ? [...mine.changes.values()] : null,
-      builds: lists.builds ? asObj(lists.builds) : {},
+      builds: lists.builds ? asObj(lists.builds) : null,
       reminders: heardMine.has("reminders") ? [...mine.reminders.values()] : null,
-      holds: asObj(mine.holds),
+      holds: heardMine.has("holds") ? asObj(mine.holds) : null,
       github: record.github || null,
       dates: product ? product.dates : null,
       through: {
         register: reg && reg.through,
+        dates: product && product.through,
         waiting: (record.meta && record.meta.waitingThrough) || PF.today(),
         github: record.github && record.github.through,
         changes: PF.today(),
@@ -245,16 +304,6 @@
   };
   PF.changeCount = 0;
 
-  /** The newest day any part of the record runs through, for "check against the later source". */
-  PF.latestThrough = function () {
-    let best = null;
-    for (const name of RECORD) {
-      const t = record[name] && record[name].through;
-      if (t && (!best || t > best)) best = t;
-    }
-    return best;
-  };
-
   // ------------------------------------------------------------------ settings
   const DEFAULTS = { theme: "auto", notify: true, morning: "08:30", dense: true, shortcut: true };
   PF.settings = () => ({ ...DEFAULTS, ...(mine.settings.get("main") || {}) });
@@ -262,78 +311,91 @@
 
   // ------------------------------------------------------------------ their words on an item
   const stamp = () => new Date().toISOString();
-  /** Save their answer to a waiting item. Only this function writes an answer, and only from their own press or typing. */
-  PF.answer = function (item, value, text, extra) {
-    const doc = { id: item.id, value, text: text || "", at: stamp(), by: "anthony", title: item.title, ...(extra || {}) };
+  /** Save their answer to a waiting item. Only this function writes an answer, and only from their own press or typing.
+      It keeps exactly what was on the screen, so the answer covers that and nothing changed later. */
+  PF.answer = function (item, value, text) {
+    const raw = item.raw;
+    const doc = { id: item.id, value, text: text || "", at: stamp(), by: "anthony", title: item.title, shown: R.shownOf(raw) };
+    if (raw.build) doc.forTip = raw.tip || "";
     const done = PF.put("answers", item.id, doc);
     const said = value === "text" ? `"${(text || "").slice(0, 120)}"` : value;
     done.then((ok) => ok && PF.log("received", `You answered ${item.id}: ${said}`, item.id));
+    return Object.assign(done, { undo: () => PF.unanswer(item.id) });
+  };
+  PF.unanswer = function (id) {
+    const done = PF.put("answers", id, null);
+    done.then((ok) => ok && PF.log("corrected", `You took back your answer to ${id}`, id));
     return done;
   };
-  PF.unanswer = (id) => PF.put("answers", id, null);
-  PF.addNote = (id, text) =>
-    PF.edit("notes", id, (n) => ({ id, notes: [{ at: stamp(), text }, ...((n && n.notes) || [])].slice(0, 200) }));
-  PF.dropNote = (id, at) =>
-    PF.edit("notes", id, (n) => {
-      const notes = ((n && n.notes) || []).filter((x) => x.at !== at);
-      return notes.length ? { id, notes } : null;
-    });
-  PF.notesOf = (id) => (mine.notes.get(id) || {}).notes || [];
+  // one document per note, so notes from two devices add up and none is ever pushed out
+  PF.addNote = (item, text) => {
+    const id = `${item}~${PF.id()}`;
+    return PF.put("notes", id, { id, item, at: stamp(), text });
+  };
+  PF.dropNote = (id) => PF.put("notes", id, null);
+  PF.notesOf = (item) => [...mine.notes.values()].filter((n) => n.item === item).sort((a, b) => b.at.localeCompare(a.at));
   PF.hold = (id, words) => PF.put("holds", id, { id, words, at: stamp() });
   PF.unhold = (id) => PF.put("holds", id, null);
   PF.sleep = (id, until) => PF.put("quiet", id, { id, until, at: stamp() });
   PF.wake = (id) => PF.put("quiet", id, null);
 
   // ---- reminders, follow-ups and trackers they set up themself
-  PF.addReminder = function (r) {
-    const id = R.nextNumber("T", [...kept.reminders.keys(), ...mine.reminders.keys()]);
-    const doc = { id, title: "Reminder", kind: "reminder", due: PF.today(), created: stamp(), ...r };
-    PF.put("reminders", id, doc);
-    return doc;
-  };
+  PF.addReminder = (r) => numbered("T", "reminders", [], (id) => ({ title: "Reminder", kind: "reminder", due: PF.today(), ...r, id, created: stamp() }));
   PF.changeReminder = (id, patch) => PF.edit("reminders", id, (r) => r && { ...r, ...patch });
-  const STEP = { day: 1, week: 7, "two weeks": 14, month: 30 };
+  /** A deleted reminder leaves every list. Its document stays, so its number is never used again. */
+  PF.dropReminder = (id) => PF.changeReminder(id, { deleted: true, deletedAt: stamp() });
   /** Finish a reminder. One that repeats moves to its next day instead. */
   PF.finishReminder = function (id) {
     const r = mine.reminders.get(id);
     if (!r) return;
-    if (r.repeat && STEP[r.repeat]) {
-      let due = r.due;
-      do due = R.addDays(due, STEP[r.repeat]);
-      while (due <= PF.today());
-      PF.toast(`Done. It comes back ${PF.date(due)}.`, PF.changeReminder(id, { due }).undo);
-      return;
+    if (r.repeat) {
+      const due = R.nextDue(r.due, r.repeat, PF.today());
+      return PF.say(PF.changeReminder(id, { due }), `Done. It comes back ${PF.date(due)}.`);
     }
-    PF.toast("Done.", PF.changeReminder(id, { done: true, doneAt: stamp() }).undo);
+    return PF.say(PF.changeReminder(id, { done: true, doneAt: stamp() }), "Done.");
   };
 
   // ---- build requests: a change they marked, with the before, the after and what it touches
-  PF.addChange = function (c) {
-    const id = R.nextNumber("B", [...kept.changes.keys(), ...mine.changes.keys(), ...(lists.builds ? lists.builds.keys() : [])]);
-    const doc = { id, created: stamp(), from: "studio", needs: "code", ...c };
-    const done = PF.put("changes", id, doc);
-    done.then((ok) => ok && PF.log("changed", `You asked for build request ${id}: ${doc.title}`, id));
-    return Object.assign(done, { doc });
+  PF.addChange = async function (c) {
+    const doc = await numbered("B", "changes", ["builds"], (id) => ({ from: "studio", needs: "code", ...c, id, created: stamp() }));
+    PF.log("changed", `You asked for build request ${doc.id}: ${doc.title}`, doc.id);
+    return doc;
   };
   PF.cancelChange = (id) => PF.edit("changes", id, (c) => c && { ...c, cancelled: true, cancelledAt: stamp() });
 
-  // ---- how they used the app, by day, for the twice-weekly improve run. Counts only.
-  const used = { day: "", screens: {}, actions: {} };
+  // ---- drafts: one document each, for the same reason as notes
+  PF.drafts = () => [...mine.drafts.values()].sort((a, b) => a.at.localeCompare(b.at));
+  PF.setDrafts = function (list) {
+    const want = new Map(list.map((d) => [d.id, d])),
+      was = PF.drafts();
+    const done = Promise.all([...was.filter((d) => !want.has(d.id)).map((d) => PF.put("drafts", d.id, null)), ...list.filter((d) => !was.some((w) => w.id === d.id)).map((d) => PF.put("drafts", d.id, d))]);
+    return Object.assign(done.then((r) => r.every(Boolean)), { undo: () => PF.setDrafts(was) });
+  };
+
+  /** Say that something is saved only once it is. While it is on its way nothing is claimed; if it fails, the strip
+      at the top says so and stays. */
+  PF.say = function (done, text) {
+    done.then((ok) => (ok ? PF.toast(text, done.undo) : PF.toast("That did not save. Nothing was changed.", null, "bad")));
+    return done;
+  };
+
+  // ---- how they used the app, by day and window, for the improve run. Counts only.
+  const used = { screens: {}, actions: {} };
   const sendUsage = PF.debounce(() => {
-    if (!db || !used.day) return;
-    const day = used.day,
+    if (!db) return;
+    const day = PF.today(),
       add = { screens: { ...used.screens }, actions: { ...used.actions } };
     used.screens = {};
     used.actions = {};
-    PF.edit("usage", day, (u) => {
-      const out = { day, screens: { ...((u && u.screens) || {}) }, actions: { ...((u && u.actions) || {}) } };
+    const id = `${day}~${TAB}`;
+    PF.edit("usage", id, (u) => {
+      const out = { id, day, screens: { ...((u && u.screens) || {}) }, actions: { ...((u && u.actions) || {}) } };
       for (const k in add.screens) out.screens[k] = (out.screens[k] || 0) + add.screens[k];
       for (const k in add.actions) out.actions[k] = (out.actions[k] || 0) + add.actions[k];
       return out;
-    });
+    }, { quiet: true });
   }, 20000);
   PF.used = function (kind, name) {
-    used.day = PF.today();
     const bag = kind === "screen" ? used.screens : used.actions;
     bag[name] = (bag[name] || 0) + 1;
     sendUsage();

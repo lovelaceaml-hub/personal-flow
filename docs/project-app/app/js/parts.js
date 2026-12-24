@@ -89,6 +89,9 @@
   P.list = (rows, emptyText) => (rows.length ? h("div.rows", {}, rows) : h("div.rows", {}, h("p.none", {}, emptyText || "Nothing here.")));
   P.link = (href, text) => (/^https:\/\//.test(href || "") ? h("a", { href, target: "_blank", rel: "noopener" }, text) : h("span", {}, text));
 
+  /** The title of a row, as the one button that opens it. J, K and Tab move between these. */
+  P.opener = (title, fn) => h("button.row-title", { type: "button", data: { open: "1" }, onclick: fn }, title);
+
   /** One row for any item: number, title, a line of facts. Opens the side panel. */
   P.row = function (item, opts) {
     const o = opts || {};
@@ -96,19 +99,10 @@
     return h(
       "div.row",
       {
-        tabindex: "0",
-        role: "button",
         data: { id: item.id, you: item.source === "waiting" && !item.answer && item.open ? "1" : "" },
-        "aria-label": `${item.kindWord} ${item.id}: ${item.title}`,
         onclick: (e) => !e.target.closest("button,a,input,textarea,select") && open(),
-        onkeydown: (e) => {
-          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
-            e.preventDefault();
-            open();
-          }
-        },
       },
-      h("div.row-main", {}, item.ask ? P.ask(item.ask) : null, P.id(item.id), h("span.row-title", {}, item.title)),
+      h("div.row-main", {}, item.ask ? P.ask(item.ask) : null, P.id(item.id), P.opener(item.title, open)),
       h(
         "div.row-facts",
         {},
@@ -131,6 +125,7 @@
     if (item.source !== "waiting" || item.answer) return null;
     const part = (label, text) => (text ? h("span", {}, h("b", {}, label + " "), text) : null);
     const parts = [all && w.facts ? h("p", {}, w.facts) : null, h("p", {}, part("Cost:", w.cost), " ", part("Recommended:", w.recommend), " ", part("Where:", w.where), " ", part(item.ask === "Q" ? "If you stay quiet:" : "", item.ask === "Q" ? w.assume : null))];
+    if (item.stale) parts.unshift(h("p.changed", {}, `This changed after you answered “${sayWords(item.stale)}” on ${PF.moment(item.stale.at)}. That answer no longer counts, so it asks again.`));
     return parts.some((p) => p && p.textContent.trim()) ? h("div.row-stakes", {}, parts) : null;
   };
 
@@ -142,21 +137,21 @@
         "div.answer-said",
         {},
         h("span", {}, "You said: ", h("b", {}, sayWords(item.answer)), h("span.sub", {}, " · " + PF.moment(item.answer.at))),
-        h("button.link", { type: "button", onclick: () => PF.toast("Answer taken back.", PF.unanswer(item.id).undo) }, "Take back"),
+        h("button.link", { type: "button", onclick: () => PF.say(PF.unanswer(item.id), "Answer taken back.") }, "Take back"),
       );
     }
-    const say = (value, text, extra) => {
-      const done = PF.answer(item, value, text, extra);
-      PF.toast(`${item.id}: saved. ${pickupWords()}`, done.undo);
+    const say = (value, text) => {
+      const done = PF.answer(item, value, text);
+      PF.say(done, `${item.id}: saved. ${pickupWords()}`);
       PF.used("action", "answer-" + item.ask);
     };
     const words = () => PF.openPanel({ item: item.id, focus: "words" });
     const kind = item.ask;
     const btn = (label, fn, cls) => h("button.btn" + (cls || ""), { type: "button", onclick: fn }, label);
-    if (kind === "D") return h("div.answer", {}, btn("Yes", () => say("yes", "", item.raw.build ? { forTip: item.raw.tip || "" } : null), ".primary"), btn("No", () => say("no")), wide && btn("Answer in words", words));
-    if (kind === "Q") return h("div.answer", {}, btn("Answer", words, ".primary"), item.raw.assume && btn("Use your assumption", () => say("text", "Go with your assumption: " + item.raw.assume)));
-    if (kind === "R") return h("div.answer", {}, btn("I did it", () => say("done"), ".primary"), wide && btn("Answer in words", words));
-    return h("div.answer", {}, btn("Do it", () => say("yes"), ".primary"), btn("Not now", () => say("later")), wide && btn("Answer in words", words));
+    if (kind === "D") return h("div.answer", {}, btn("Yes", () => say("yes"), ".you"), btn("No", () => say("no")), wide && btn("Answer in words", words));
+    if (kind === "Q") return h("div.answer", {}, btn("Answer", words, ".you"), item.raw.assume && btn("Use your assumption", () => say("text", "Go with your assumption: " + item.raw.assume)));
+    if (kind === "R") return h("div.answer", {}, btn("I did it", () => say("done"), ".you"), wide && btn("Answer in words", words));
+    return h("div.answer", {}, btn("Do it", () => say("yes"), ".you"), btn("Not now", () => say("later")), wide && btn("Answer in words", words));
   };
   const sayWords = (a) => ({ yes: "Yes", no: "No", done: "Done", later: "Not now" })[a.value] || a.text;
   P.sayWords = sayWords;
@@ -262,6 +257,7 @@
     kids.push(head);
     kids.push(h("p.next", {}, h("b", {}, "Next: "), P.nextStep(item)));
 
+    if (item.stale) kids.push(h("p.changed", {}, `This changed after you answered “${sayWords(item.stale)}” on ${PF.moment(item.stale.at)}. That answer no longer counts, so it asks again.`));
     if (item.source === "waiting") kids.push(waitingBody(item, opts));
     else if (item.source === "change") kids.push(PF.studio ? PF.studio.changeBody(item) : null);
     else if (item.source === "reminder") kids.push(reminderBody(item));
@@ -293,9 +289,7 @@
     const save = () => {
       const text = note.value.trim();
       if (!text) return PF.toast("Write the note first.");
-      PF.forget("note-" + id);
-      note.value = "";
-      PF.toast("Note saved.", PF.addNote(id, text).undo);
+      PF.say(PF.addNote(id, text), "Note saved.").then((ok) => ok && PF.sent("note-" + id, text));
     };
     note.addEventListener("keydown", (e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && save());
     kids.push(
@@ -307,7 +301,7 @@
           "ul.notes",
           {},
           PF.notesOf(id).map((n) =>
-            h("li", {}, h("p", {}, n.text), h("small", {}, PF.moment(n.at), " ", h("button.link", { type: "button", onclick: () => PF.toast("Note deleted.", PF.dropNote(id, n.at).undo) }, "Delete"))),
+            h("li", {}, h("p", {}, n.text), h("small", {}, PF.moment(n.at), " ", h("button.link", { type: "button", onclick: () => PF.say(PF.dropNote(n.id), "Note deleted.") }, "Delete"))),
           ),
         ),
         h("div.note-add", {}, note, h("button.btn", { type: "button", onclick: save }, "Save note")),
@@ -352,10 +346,9 @@
     const send = () => {
       const text = words.value.trim();
       if (!text) return PF.toast("Write your answer first.");
-      PF.forget("words-" + item.id);
       const done = PF.answer(item, "text", text);
-      words.value = "";
-      PF.toast(`${item.id}: saved. ${pickupWords()}`, done.undo);
+      done.then((ok) => ok && PF.sent("words-" + item.id, text));
+      PF.say(done, `${item.id}: saved. ${pickupWords()}`);
     };
     if (opts && opts.focus === "words") setTimeout(() => words.focus(), 60);
     return h(
@@ -401,8 +394,8 @@
         {},
         item.open && h("button.btn.primary", { type: "button", onclick: () => PF.finishReminder(r.id) }, "Done"),
         h("button.btn", { type: "button", onclick: () => PF.openReminderForm(r) }, "Change"),
-        item.open && h("button.btn", { type: "button", onclick: () => PF.toast("Moved to tomorrow.", PF.changeReminder(r.id, { due: R.addDays(PF.today(), 1) }).undo) }, "Tomorrow"),
-        h("button.btn.danger", { type: "button", onclick: () => (PF.closePanel(), PF.toast("Reminder deleted.", PF.put("reminders", r.id, null).undo)) }, "Delete"),
+        item.open && h("button.btn", { type: "button", onclick: () => PF.say(PF.changeReminder(r.id, { due: R.addDays(PF.today(), 1) }), "Moved to tomorrow.") }, "Tomorrow"),
+        h("button.btn.danger", { type: "button", onclick: () => (PF.closePanel(), PF.say(PF.dropReminder(r.id), "Reminder deleted.")) }, "Delete"),
       ),
     );
   }
@@ -415,7 +408,7 @@
         h("h3", {}, "On hold"),
         h("blockquote", {}, item.held.words),
         h("p.sub", {}, "Your words, " + PF.moment(item.held.at) + ". It is off every list and count until you take it off hold."),
-        h("button.btn", { type: "button", onclick: () => PF.toast("Off hold.", PF.unhold(item.id).undo) }, "Take off hold"),
+        h("button.btn", { type: "button", onclick: () => PF.say(PF.unhold(item.id), "Off hold.") }, "Take off hold"),
       );
     const words = h("input", { id: "hold-" + item.id, type: "text", placeholder: "Why, in your words", "aria-label": "Why this is on hold" });
     return h(
@@ -434,8 +427,7 @@
             onclick: () => {
               const text = words.value.trim();
               if (!text) return PF.toast("Say why first. Your words are what puts it on hold.");
-              PF.forget("hold-" + item.id);
-              PF.toast(item.id + " is on hold.", PF.hold(item.id, text).undo);
+              PF.say(PF.hold(item.id, text), item.id + " is on hold.").then((ok) => ok && PF.sent("hold-" + item.id, text));
             },
           },
           "Hold",
