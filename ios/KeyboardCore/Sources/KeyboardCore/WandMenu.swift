@@ -19,11 +19,12 @@ struct WandChoices: Equatable {
     var dictation = Dictation.everyTime
 
     /// The styles that stand in the menu itself when there are many, in the person's own order.
-    /// One that this phone does not offer yet appears by itself once it does.
-    private static let main: Set<String> = ["work", "personal", "email", ToneProfile.promptID, "technical"]
+    /// One that this phone does not offer yet appears by itself once it does. "writing-professional" is Professional
+    /// for written text until "work" is released.
+    private static let main: Set<String> = ["work", "writing-professional", "personal", "email", ToneProfile.promptID, "technical"]
 
     var rewriteRows: (shown: [ToneProfile], more: [ToneProfile]) {
-        guard rewrites.count > Self.main.count + 1 else { return (rewrites, []) }
+        guard rewrites.count > 6 else { return (rewrites, []) }
         return (rewrites.filter { Self.main.contains($0.id) }, rewrites.filter { !Self.main.contains($0.id) })
     }
 

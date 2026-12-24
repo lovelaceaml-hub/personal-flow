@@ -21,6 +21,9 @@ struct WandMenuTests {
         let today = WandChoices(changesText: true, rewrites: named(["technical", "personal", "casual", "work", "email", "fix-grammar", "prompt-engineer"])).rewriteRows
         #expect(today.shown.map(\.id) == ["technical", "personal", "work", "email"])
         #expect(today.more.map(\.id) == ["casual", "fix-grammar", "prompt-engineer"])
+        // Professional for written text, while the phone holds "work" back.
+        let standIn = WandChoices(rewrites: named(["writing-professional", "personal", "email", "casual", "technical", "fix-grammar", "notes"])).rewriteRows
+        #expect(standIn.shown.map(\.id) == ["writing-professional", "personal", "email", "technical"])
         // AI prompt joins them once the phone offers it.
         let later = WandChoices(rewrites: named(["work", "personal", "email", "casual", "notes", ToneProfile.promptID, "technical"])).rewriteRows
         #expect(later.shown.map(\.id) == ["work", "personal", "email", ToneProfile.promptID, "technical"])
