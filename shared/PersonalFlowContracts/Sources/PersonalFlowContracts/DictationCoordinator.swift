@@ -573,16 +573,23 @@ public final class DictationCoordinator: Sendable {
         let styled = try await write(item.rawText, in: style, context: context, profile: profile, config: vault.loadConfig(),
                                      isPasteWaiting: false)
         try Task.checkCancellation()
+        // Also what was refused, so the style check can show it. `keep` never saves a refusal.
+        styled.record(in: &item)
         if let refusal = styled.refusal {
             return DictationPipelineResult(item: item, text: item.deliveredText, rawText: item.rawText, polished: false,
                                            usedFallbackProvider: false, styleNotice: refusal.notice(style: style.name, rerun: true), refusal: refusal)
         }
-        styled.record(in: &item)
         item.deliveredText = styled.text
         item.wordCount = styled.text.split(whereSeparator: \.isWhitespace).count
         item.updatedAt = Date()
         return DictationPipelineResult(item: item, text: styled.text, rawText: item.rawText,
                                        polished: styled.polished, usedFallbackProvider: styled.usedFallbackProvider)
+    }
+
+    /// Asks the writing service whether a rewrite changed what was said. Only the style check uses this, to
+    /// measure whether it would be worth the wait.
+    public func secondOpinion(said: String, wrote: String) async throws -> Bool? {
+        try await polisher.changesMeaning(from: said, to: wrote, config: vault.loadConfig())
     }
 
     /// Saves what `restyle` wrote. Returns whether the note changed too: one edited by hand keeps the edits.

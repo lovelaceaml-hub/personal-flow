@@ -43,4 +43,15 @@ import Testing
         let refused = try rewrites().filter { $0.kind == nil && $0.style == style }.filter { try refusal($0) != nil }
         #expect(refused.count <= limit, "\(refused.count) refused")
     }
+
+    @Test("The pairs for the second opinion are ones this check gets right, wrong and faithful")
+    func pairs() throws {
+        struct Cases: Decodable { struct Pair: Decodable { let style, said, wrote: String; let wrong: String? }; let pairs: [Pair] }
+        var root = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { root.deleteLastPathComponent() }
+        let pairs = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: root.appendingPathComponent("scripts/style-cases.json"))).pairs
+        let refused = try pairs.map { try refusal(Rewrite(style: $0.style, said: $0.said, wrote: $0.wrote, kind: $0.wrong)) != nil }
+        #expect(zip(pairs, refused).allSatisfy { $0.wrong == nil || $1 })
+        print("Faithful pairs this check refuses: \(zip(pairs, refused).filter { $0.0.wrong == nil && $0.1 }.count) of \(pairs.count { $0.wrong == nil })")
+    }
 }
