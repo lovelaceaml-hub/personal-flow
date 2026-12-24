@@ -245,9 +245,9 @@ SCORE = {"O-1": ["M-1"], "O-2": [], "O-3": ["M-2", "M-3", "M-4"], "O-4": [], "O-
 def mac_commit(repo: Path, ref: str, version: str, row: dict | None, previous: dict | None) -> str | None:
     """The commit the installed Mac app was built from. The app does not hold it, and two commits can carry one version
     number, so the number never decides it. The Installed table in docs/HANDOFF.md says "Installed from `1a2b3c4`". That
-    counts only while the table names the version that is installed and the commit is on main with that version. Otherwise
-    the last known commit stays while the version stays, and after that it is not known."""
-    said = re.search(r"\bInstalled from ([0-9a-f]{7,40})\b", row["note"]) if row and row["version"] == version else None
+    counts only when that commit is on main and carries the version that is installed, so a table that is behind names
+    nothing. Otherwise the last known commit stays while the version stays, and after that it is not known."""
+    said = re.search(r"\bInstalled from ([0-9a-f]{7,40})\b", row["note"]) if row else None
     if said:
         done = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", said[1] + "^{commit}"], capture_output=True, text=True)
         commit, number = done.stdout.strip(), re.fullmatch(r"(\S+) build (\S+)", version)

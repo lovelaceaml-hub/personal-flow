@@ -62,7 +62,6 @@ const BREAKS = [
   ["An installed commit has to be in the new repository", "pf_record.py", "(gone & installed or gone == numbers)", "gone == numbers"],
   ["A commit number is never guessed", "pf_record.py", "        if len(hits) == 1:", "        if hits:"],
   ["The iPhone keeps its new number until the next install", "pf_record.py", "moved.get(source, source)", "source"],
-  ["The Mac's commit is never taken from an older line", "pf_record.py", 'if row and row["version"] == version else None', "if row else None"],
   ["The Mac's commit has to be on main", "pf_record.py", "if commit and number and merged(repo, commit, ref) else", "if commit and number else"],
   ["The Mac's commit has to carry the installed version", "pf_record.py", "if script and all(", "if script or all("],
   ["A new Mac version does not keep the old commit", "pf_record.py", "if version and was == version else None", "if version else None"],
