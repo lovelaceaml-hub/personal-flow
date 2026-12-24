@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     fixtures = home / 'Library/Application Support/Personal Flow Family Renewal'
     app = fixtures / 'Pending-28/Personal Flow.app'
     status = fixtures / 'iphone-signing-status.json'
-    expiry = (datetime.now(timezone.utc) + timedelta(days=5)).replace(microsecond=0)
+    expiry = (datetime.now(timezone.utc) + timedelta(days=6)).replace(microsecond=0)
     original = {'version':'3.1','build':'27','device_id':'family',
                 'expires_at':expiry.strftime('%Y-%m-%dT%H:%M:%SZ')}
     profile = {'ApplicationIdentifierPrefix':['TEST'], 'Entitlements':{},
@@ -128,7 +128,7 @@ else:Path(dest).write_text(out)
     assert receipt['build']=='28' and receipt['device_id']=='family' and not app.exists()
     assert receipt['expires_at']==original['expires_at']
     assert simulate().returncode==0 and json.loads(status.read_text())==receipt
-    soon = datetime.now(timezone.utc) + timedelta(days=2)
+    soon = datetime.now(timezone.utc) + timedelta(hours=120)
     status.write_text(json.dumps({**receipt, 'expires_at': soon.strftime('%Y-%m-%dT%H:%M:%SZ')}))
     retried = simulate()
     assert retried.returncode == 0, retried.stderr

@@ -33,7 +33,7 @@ def build_with_fresh_profiles(team, bundle, command):
     )
     moved = []
     backups = []
-    cutoff = datetime.now(timezone.utc) + timedelta(hours=72)
+    cutoff = datetime.now(timezone.utc) + timedelta(hours=126)
     try:
         for cache in cache_directories:
             profiles = list(expiring_profiles(cache, team, bundle, cutoff))

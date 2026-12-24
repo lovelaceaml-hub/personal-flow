@@ -61,7 +61,8 @@ PY
 then
   UPGRADE=1
 fi
-if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -ge 72 ]; then
+# Two checks a day and a 168 hour profile, so this renews about every other day.
+if [ "$MODE" = "--auto" ] && [ "$UPGRADE" = 0 ] && [ "$REMAINING_HOURS" != "unknown" ] && [ "$REMAINING_HOURS" -ge 126 ]; then
   echo "Provisioning has $REMAINING_HOURS hours remaining."
   exit 0
 fi
