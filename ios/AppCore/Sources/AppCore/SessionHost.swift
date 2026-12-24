@@ -155,6 +155,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             records.enter(kind)
             if fromTop { records.show(kind) }
         case .side(let page):
+            UIApplication.endTyping() // The place stays under the page, and would keep the keyboard.
             settingsPage = nil
             sidePage = page
         }
@@ -167,9 +168,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     func closeSidePage() { sidePage = nil }
 
-    /// Goes where an opened record lives.
+    /// Goes where an opened record lives. In My Voice nothing opens one, so there it only changed by itself.
     func follow(_ opened: FlowRecord.ID?) {
-        guard let opened, selectedTab != AppTab(opened) else { return }
+        guard let opened, selectedTab.records != nil, selectedTab != AppTab(opened) else { return }
         go(to: .tab(AppTab(opened)))
     }
 

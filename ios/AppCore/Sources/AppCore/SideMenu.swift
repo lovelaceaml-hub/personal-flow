@@ -77,7 +77,7 @@ struct SideMenu: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(width: 280)
         .background { Color(.secondarySystemGroupedBackground).ignoresSafeArea() }
-        .overlay(alignment: .trailing) { Divider().ignoresSafeArea() }
+        .overlay(alignment: .trailing) { Color(.separator).frame(width: 0.5).ignoresSafeArea() }
         .gesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.width < -40 { close() } })
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

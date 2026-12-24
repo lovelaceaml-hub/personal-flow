@@ -33,6 +33,7 @@ public struct PersonalFlowView: View {
                     }
                 }
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                .accessibilityAction(.escape) { host.closeSidePage() }
                 .accessibilityHidden(host.showsSideMenu)
             }
             SideMenu(host: host)
