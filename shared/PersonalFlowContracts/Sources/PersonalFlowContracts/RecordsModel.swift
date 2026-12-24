@@ -760,7 +760,7 @@ public final class RecordsModel {
     }
 
     public func delete(_ style: ToneProfile) {
-        guard ToneProfile.original(id: style.id) == nil else { return } // A built-in one can only be hidden.
+        guard ToneProfile.shipped(id: style.id) == nil else { return } // A built-in one can only be hidden.
         commitDelete()
         start(.style(style))
     }

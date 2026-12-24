@@ -187,9 +187,10 @@ enum AppCheck: String {
 
     // Only this explicit mode sends made-up sentences to the user's writing service. It makes its own database.
     private nonisolated func checkStyles() async throws {
-        let paths = CommandLine.arguments.dropFirst(2).map { URL(fileURLWithPath: $0) }
-        guard paths.count == 2 else { throw StyleCheck.Failure.arguments }
-        try await StyleCheck.run(cases: paths[0], report: paths[1], config: {
+        let given = Array(CommandLine.arguments.dropFirst(2))
+        guard [2, 3].contains(given.count) else { throw StyleCheck.Failure.arguments }
+        let stop = try StyleCheck.stop(given.count == 3 ? given[2] : nil)
+        try await StyleCheck.run(cases: URL(fileURLWithPath: given[0]), report: URL(fileURLWithPath: given[1]), stop: stop, config: {
             // One read. If macOS would ask for a password it fails here instead, and nothing tries again.
             SecKeychainSetUserInteractionAllowed(false)
             defer { SecKeychainSetUserInteractionAllowed(true) }

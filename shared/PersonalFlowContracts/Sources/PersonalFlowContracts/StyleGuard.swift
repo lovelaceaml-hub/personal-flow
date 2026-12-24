@@ -50,7 +50,9 @@ public enum StyleRefusal: String, CaseIterable, Sendable {
 /// longer or shorter than what was said, or is about something else or in another language. It does not read meaning, so a lost "not" or
 /// "maybe" gets through. Preventing those is up to the instruction to Claude.
 enum StyleGuard {
-    static func refusal(source: String, candidate: String, vocabulary: [VocabEntry] = []) -> StyleRefusal? {
+    /// `followsRequests` lets a wish for a length go, such as "keep it under 100 words", because it may have been followed.
+    /// `hasParts` is for an AI prompt, where the task, the background and the limits may each name the same thing.
+    static func refusal(source: String, candidate: String, vocabulary: [VocabEntry] = [], followsRequests: Bool = false, hasParts: Bool = false) -> StyleRefusal? {
         let source = plain(source), candidate = plain(candidate)
         guard candidate.contains(where: { $0.isLetter || $0.isNumber }) else { return .empty }
         let (links, said) = TextPipeline.separatingAddresses(source), (writtenLinks, written) = TextPipeline.separatingAddresses(candidate)
@@ -58,7 +60,8 @@ enum StyleGuard {
         func bare(_ links: Set<String>) -> Set<String> { Set(links.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ")]>.,")) }) }
         guard bare(links) == bare(writtenLinks) else { return .link }
 
-        let before = words(said), after = words(written), corrects = said.replacing(#/can(?:no|')t wait/#.ignoresCase(), with: "").contains(correction)
+        let before = words(said), after = words(written), unasked = withoutLengthWishes(said)
+        let corrects = corrects(unasked)
         let spoken = numbers(in: said, beside: written), kept = numbers(in: written, beside: said)
         /// "One" is mostly a word, and the end of "4:00" and "$84.00" says nothing.
         /// Digits may be grouped another way: "nineteen ninety" and "1990", "555 0142" and "5550142".
@@ -67,7 +70,7 @@ enum StyleGuard {
         }
         guard kept.allSatisfy({ holds($0, spoken, before) }) else { return .number }
         // What the speaker took back may go, as in "at 3, sorry, at 4", and so may "three things", which only announces them.
-        let needed = numbers(in: said.replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: ""), beside: written)
+        let needed = numbers(in: (followsRequests ? unasked : said).replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: ""), beside: written)
         guard corrects || needed.joined() == kept.joined() || needed.allSatisfy({ holds($0, kept, after) }) else { return .number }
 
         // A misheard "wensday" or a short "thurs" is the day that begins the same way.
@@ -76,24 +79,55 @@ enum StyleGuard {
 
         // "Ann" is in "Ann's", and "WhatsApp" in "whats app".
         let heard = before.joined(), shown = after.joined()
-        guard names(in: written).allSatisfy({ name in
+        // A title that was asked for may have capitals and words of its own.
+        let isTitled = followsRequests && said.contains(#/\b(?:title|heading|headline)\b/#.ignoresCase())
+        guard names(in: isTitled ? written.replacing(#/^[^\n]{1,80}\n/#, with: "") : written).allSatisfy({ name in
             // The library may spell a name better than the recognizer did.
             heard.contains(name) || vocabulary.contains { $0.correct.lowercased().contains(name) && TextPipeline.rawHasSoundAlike(of: $0, in: said) }
         }) else { return .name }
         guard corrects || names(in: said).allSatisfy(shown.contains) else { return .name }
 
-        if after.count > before.count * 3 / 2 + 15 { return .tooLong }
-        // The briefest good one of this length that was judged kept 4 in 10.
-        if before.count >= 20, after.count * 10 < before.count * 3 { return .dropped }
+        if after.count > before.count * (hasParts ? 5 : 3) / 2 + 15 { return .tooLong }
+        // The briefest good one of this length that was judged kept 4 in 10. "Make that one sentence" may leave less.
+        if before.count >= 20, after.count * 10 < before.count * (followsRequests && unasked != said ? 1 : 3) { return .dropped }
         // An answer or another language shares few of its longer words with what was said. "Delivered" and "delivery" begin alike.
         let known = Set(before.map { $0.prefix(4) }), long = after.filter { $0.count > 3 }
         // A few polite words say little: "Could you please send me the photographs as soon as possible?"
         return long.count >= 8 && long.count { known.contains($0.prefix(4)) } * 4 < long.count ? .meaning : nil
     }
 
+    /// Whether the speaker took something back, as in "at 3, sorry, at 4".
+    static func corrects(_ said: String) -> Bool {
+        said.replacing(#/can(?:no|')t wait/#.ignoresCase(), with: "").contains(correction) || replaces(said)
+    }
+
+    /// The words without a wish for a length: "make that shorter, two hundred words at most". "The essay had 200 words" is a fact.
+    private static func withoutLengthWishes(_ text: String) -> String {
+        var text = text
+        let wish = #/\b(?:make|keep|cut|put|turn) (?:this|that|it)\b([^.?!]{0,50}?(?:\. (?:(?:under|about|at most|no more than) (?:[\w,]+[ -]){1,4}|(?:[\w,]+[ -]){1,3}))?)\b(?:(?:word|sentence|bullet|line|paragraph|page|character)s?\b|percent shorter\b)/#
+        for match in text.matches(of: wish.ignoresCase()).reversed() {
+            // One length, right before its unit. "Make that 4, and bring 2 pages" is something else.
+            var parts = match.1.split(separator: #/[,.] /#).map(String.init)
+            let length = parts.popLast() ?? ""
+            guard parts.allSatisfy({ numbers(in: $0, beside: "").isEmpty }), numbers(in: length, beside: "").count < 2 || length.contains(/\b(?:or|to)\b/) else { continue }
+            text.removeSubrange(match.range)
+        }
+        return text
+    }
+
+    /// "Make that Wednesday" and "make it less, 8" put something in place of what was said. "Make that shorter" does not, and every
+    /// fact has to stay.
+    private static func replaces(_ said: String) -> Bool {
+        said.matches(of: #/\bmake (?:that|it) (\w+)((?:[ ,]+\w+){0,2})/#.ignoresCase()).contains { match in
+            let next = "a " + match.1 + match.2
+            return match.1.lowercased() == "the" || !names(in: "a " + match.1).isEmpty || !numbers(in: next, beside: "").isEmpty
+                || words(next).contains { isDay($0) || sameAs[$0] != nil && $0 != "half" }
+        }
+    }
+
     /// Around a pause, the two numbers have to be of one kind: "the 12th, uh, the 13th" or "at 3, um, at 4", and not "at 4, um, for 30 people".
     private static var correction: some RegexComponent {
-        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)|scratch that|rather|actually|hang on|hold on|correction)\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d/#.ignoresCase().wordBoundaryKind(.simple)
+        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|scratch that|rather|actually|hang on|hold on|correction)\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d/#.ignoresCase().wordBoundaryKind(.simple)
     }
 
     private static func plain(_ text: String) -> String {
@@ -110,6 +144,7 @@ enum StyleGuard {
     static func numbers(in text: String, beside other: String) -> [String] {
         var text = text
         func change(_ pattern: String, _ template: String) { text = text.replacingOccurrences(of: "(?i)" + pattern, with: template, options: .regularExpression) }
+        change(#"\b(?:thanks|one in) a million\b"#, "")
         change(#"\ban? (?=hundred|thousand|million)"#, "one ")
         change(#"(?<=\p{L}) k\b"#, " thousand")
         change("\\b(\(ones.joined(separator: "|"))|\\d+) grand\\b", "$1 thousand")

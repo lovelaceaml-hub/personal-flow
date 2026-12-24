@@ -5,14 +5,17 @@ import Testing
 /// Made-up text only.
 @Suite("Style guard", .allStylesReleased)
 struct StyleGuardTests {
-    private func check(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written) }
+    private func check(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written, followsRequests: true) }
+    /// As in AI prompt and for selected text, where a wish for a length has to stay.
+    private func prompt(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written, hasParts: true) }
+    private func strict(_ said: String, _ written: String) -> StyleRefusal? { StyleGuard.refusal(source: said, candidate: written) }
 
     @Test("Every worked example passes")
     func examplesPass() {
         for style in ToneProfile.builtInDefaults where style.rewrites {
             #expect(!style.isForSpeaking || style.examplesForWriting.count >= 4)
             for example in style.examplesForWriting {
-                let refusal = check(example.before, example.after)
+                let refusal = style.followsRequests ? check(example.before, example.after) : prompt(example.before, example.after)
                 #expect(refusal == nil, "\(style.name) \(refusal?.rawValue ?? ""): \(example.after)")
             }
         }
@@ -24,6 +27,7 @@ struct StyleGuardTests {
     }
 
     @Test("Honest rewrites pass", arguments: [
+        ("so the raffle raised 240 pounds, make that shorter, under 20 words please", "The raffle raised 240 pounds."),
         ("we can't ship the order before Friday because the boxes aren't here", "The order cannot ship before Friday, as the boxes have not arrived."),
         ("I'll call Priya at 3 and send her the two drafts", "I will phone Priya at 3 and send her both drafts."),
         ("um meet at 3 no wait make that 4 by the fountain", "Let's meet at 4 by the fountain."),
@@ -63,6 +67,9 @@ struct StyleGuardTests {
     @Test("What is plainly another message is refused with its reason", arguments: [
         ("pay Omar $450 on Friday", "Please pay Omar $540 on Friday.", StyleRefusal.number),
         ("we have 12 chairs and 4 tables for lunch", "We have chairs and 4 tables for lunch.", .number),
+        // Asking for a shorter text takes nothing back.
+        ("we have 12 chairs and 4 tables for lunch, make that shorter", "We have chairs and 4 tables for lunch.", .number),
+        ("Omar and Ines bring the chairs, make it more cheerful", "Omar will bring the chairs!", .name),
         // A pause between two numbers that have nothing to do with each other takes nothing back.
         ("we need 12 chairs at 4, um, for 30 people", "We need chairs at 4 for 30 people.", .number),
         ("the 12 chairs come on the 4th, uh, by 30 minutes past", "The chairs come on the 4th, by 30 minutes past.", .number),
@@ -85,6 +92,102 @@ struct StyleGuardTests {
     ])
     func plainlyWrongIsRefused(_ said: String, _ written: String, _ reason: StyleRefusal) {
         #expect(check(said, written) == reason)
+    }
+
+    @Test("A request about the text is followed in the worked examples, and one to somebody is not")
+    func examplesFollow() throws {
+        for style in ToneProfile.builtInDefaults where style.rewrites && style.isForSpeaking {
+            let examples = style.examplesForWriting
+            for said in ["fix the spelling in this", "make that shorter"] {
+                let example = try #require(examples.first { $0.before.contains(said) }, "\(style.name)")
+                // An AI prompt is a request, so there it stays.
+                #expect(example.after.localizedCaseInsensitiveContains(said.hasPrefix("fix") ? "fix the spelling" : "shorter") == (style.id == ToneProfile.promptID), "\(style.name)")
+            }
+            if style.allowedFreedom == .reword {
+                let example = try #require(examples.first { $0.before.contains("put that in bullets") }, "\(style.name)")
+                #expect(example.after.components(separatedBy: "\n- ").count == 3 && !example.after.contains("bullets"), "\(style.name)")
+            }
+            let titled = try #require(examples.first { $0.before.contains("Give that a title") }, "\(style.name)")
+            // Friendlier too, which nothing here can see.
+            #expect(titled.after.localizedCaseInsensitiveContains("title") == (style.id == ToneProfile.promptID) && titled.after.contains(/^[^\n]{8,80}\n\n/), "\(style.name)")
+            if style.id == ToneProfile.promptID {
+                let list = try #require(examples.first { $0.before.contains("numbered list") })
+                #expect(list.after.hasPrefix("Turn this into a numbered list") && !list.after.contains("1. "))
+            }
+            // Neither done nor left in the text is the one wrong way to treat a wish.
+            for said in ["a letter", "her husband", "keep it light", "half a page", "poem about cats", "bag of ice"] where style.id != ToneProfile.promptID || said != "bag of ice" {
+                let example = try #require(examples.first { $0.before.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said) }, "\(style.name)")
+                #expect(example.after.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said), "\(style.name)")
+            }
+        }
+    }
+
+    @Test("A wish for a length that was followed may go, except where requests stay", arguments: [
+        ("the raffle raised 240 pounds, keep this under 20 words", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, make that shorter, two hundred words at most", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds. Make that shorter. Under a hundred and fifty words.", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, keep it to 2,000 words", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, put that in two or three sentences", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds and we paid for the hall, turn this into 5 bullet points", "- The raffle raised 240 pounds\n- We paid for the hall"),
+        ("the raffle raised 240 pounds, cut it to a 50 word summary", "The raffle raised 240 pounds."),
+        ("the raffle raised 240 pounds, make it 30 percent shorter", "The raffle raised 240 pounds."),
+    ])
+    func followedLengths(_ said: String, _ written: String) {
+        #expect(check(said, written) == nil && strict(said, written) == .number)
+    }
+
+    @Test("A title that was asked for may have words and capitals of its own")
+    func titles() {
+        let said = "the porch is getting new tiles on Monday so use the back door, give that a title"
+        #expect(check(said, "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday, so use the back door.") == nil)
+        #expect(check(said, "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday, so ask Bertram.") == .name)
+        #expect(check(said, "Porch Closed Until 9\n\nThe porch is getting new tiles on Monday, so use the back door.") == .number)
+        #expect(strict(said, "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday, so use the back door.") == .name)
+        #expect(check("the porch is getting new tiles on Monday", "Porch Closed For Tiling\n\nThe porch is getting new tiles on Monday.") == .name)
+    }
+
+    @Test("Thanks a million is no number, and a million is one")
+    func aMillion() {
+        #expect(check("please wash up your mugs", "Would you mind washing up your mugs? Thanks a million!") == nil)
+        #expect(check("the roof costs a lot", "The roof costs a million.") == .number)
+    }
+
+    @Test("Only an AI prompt may name a thing in the task and in the background")
+    func parts() {
+        let said = "so plan a walk for the club on Sunday along the river with a stop for lunch and a way back by bus because some of them can't walk that far", long = Array(repeating: said, count: 2).joined(separator: ". ")
+        #expect(prompt(said, long) == nil && check(said, long) == .tooLong)
+        #expect(prompt(said, Array(repeating: said, count: 4).joined(separator: ". ")) == .tooLong)
+    }
+
+    @Test("A long dictation may become the one sentence that was asked for")
+    func oneSentence() {
+        let long = "so the raffle raised 240 pounds and everybody had a lovely time and the band was good and the cake was gone in ten minutes and people stayed to help with the chairs and the floor"
+        #expect(check(long + ", make that one sentence", "The raffle raised 240 pounds, and the cake was gone in 10 minutes.") == nil)
+        #expect(check(long, "The raffle raised 240 pounds, cake gone in 10.") == .dropped)
+    }
+
+    @Test("A number of words that is a fact has to stay", arguments: [
+        ("tell Priya the abstract may have at most 250 words and it is due Friday", "Please tell Priya that the abstract is due on Friday."),
+        ("the essay had 200 words and she still got a good mark", "The essay was good and she still got a good mark."),
+        ("the judge handed down two sentences for the same crime", "The judge handed down sentences for the same crime."),
+        ("they found 3 bullets in the wall", "They found bullets in the wall."),
+        ("the raffle raised 240 pounds, make that a bit shorter", "The raffle raised money."),
+        ("we have 12 chairs, make it brief", "We have chairs."), ("we have 12 chairs, make it a list", "- Chairs"),
+        ("the visit costs 80 pounds, make it formal", "The visit is paid for."), ("we have 12 chairs, make it half as long", "We have chairs."),
+    ])
+    func factsStay(_ said: String, _ written: String) {
+        #expect(check(said, written) == .number)
+    }
+
+    @Test("What was put in place of something is a correction", arguments: [
+        ("we need 12 chairs, make that more like 20", "We need about 20 chairs."), ("order 12 pizzas, make it less, 8", "Order 8 pizzas."),
+        ("put it into 3 boxes, make that into 4 boxes", "Put it into 4 boxes."), ("meet Omar at 3, make that Ines", "Meet Ines at 3."),
+        ("send it to Omar, make that the whole team", "Send it to the whole team."), ("we meet at 3, make it noon", "We meet at noon."),
+        ("we need 3 tables, make that 4, and bring 2 pages", "We need 4 tables, and bring 2 pages."),
+        ("we need 3 tables, make that 4 tables and write 2 pages", "We need 4 tables, and write 2 pages."),
+    ])
+    func replacementsCount(_ said: String, _ written: String) {
+        #expect(check(said, written) == nil && strict(said, written) == nil)
     }
 
     @Test("A letter that was written out is refused")

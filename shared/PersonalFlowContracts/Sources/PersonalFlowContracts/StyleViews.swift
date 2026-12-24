@@ -82,7 +82,7 @@ public struct StyleSections: View {
 
     private func rows(_ part: [ToneProfile]) -> some View {
         ForEach(part) { style in
-            let isOwn = ToneProfile.original(id: style.id) == nil
+            let isOwn = ToneProfile.shipped(id: style.id) == nil
             let hide = style.isShownInPickers ? "Hide from menus" : "Show in menus"
             // The menu belongs to the button. Around it, a long press only opens the style.
             Button { open(style) } label: { label(style) }
@@ -202,8 +202,8 @@ public struct StyleEditorView: View {
             Section {
                 Button("Save") { commit() }.disabled(!isComplete)
                 Button("Cancel", action: close)
-                if let original = ToneProfile.original(id: style.id) {
-                    Button("Restore Original") { restore(original) }
+                if let original = ToneProfile.shipped(id: style.id) {
+                    Button("Restore Original") { Self.restore(&draft, to: original) }
                 } else if saved != nil {
                     Button("Delete Style", role: .destructive) { confirmsDelete = true }
                 }
@@ -249,12 +249,13 @@ public struct StyleEditorView: View {
         #endif
     }
 
-    private func restore(_ original: ToneProfile) {
+    static func restore(_ draft: inout StyleDraft, to original: ToneProfile) {
         draft.edited.name = original.name
         draft.edited.instructions = original.instructions
-        draft.edited.summary = original.summary
-        draft.edited.exampleBefore = original.exampleBefore
-        draft.edited.exampleAfter = original.exampleAfter
+        // Empty, because nil means "keep what was there".
+        draft.edited.summary = original.summary ?? ""
+        draft.edited.exampleBefore = original.exampleBefore ?? ""
+        draft.edited.exampleAfter = original.exampleAfter ?? ""
         draft.edited.freedom = original.allowedFreedom
         draft.edited.isHidden = !original.isShownInPickers
         draft.edited.isForSelections = !original.isForSpeaking

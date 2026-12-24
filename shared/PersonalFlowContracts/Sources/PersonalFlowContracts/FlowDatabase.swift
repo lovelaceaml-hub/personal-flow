@@ -359,7 +359,7 @@ public final class FlowDatabase: @unchecked Sendable {
     private func seedDefaultsIfNeeded() throws {
         try transaction {
             // New wording reaches a built-in style that nobody edited. An edited one is always newer.
-            for tone in ToneProfile.builtInDefaults { try upsertTone(tone, onlyIfNewer: true) }
+            for tone in ToneProfile.seeds { try upsertTone(tone, onlyIfNewer: true) }
             for t in TransformSpec.builtInDefaults {
                 try runLocked(
                     "INSERT OR IGNORE INTO transform_specs (id, name, instruction, is_expanding, is_built_in, updated_at) VALUES (?, ?, ?, ?, 1, ?)",
@@ -1148,7 +1148,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 """
             )) ?? []
         }
-        return ToneProfile.inOrder(rows.map { r -> ToneProfile in
+        let styles = rows.map { r -> ToneProfile in
             let id = r[0] as? String ?? ""
             return ToneProfile(
                 id: id,
@@ -1164,8 +1164,9 @@ public final class FlowDatabase: @unchecked Sendable {
                 position: r[10] as? Double,
                 isHidden: (r[11] as? Int64).map { $0 != 0 },
                 isForSelections: (r[12] as? Int64).map { $0 != 0 }
-            ).filled(from: ToneProfile.original(id: id))
-        }.filter { !$0.isHeldBack })
+            ).filled(from: ToneProfile.shipped(id: id))
+        }
+        return ToneProfile.inOrder(styles.filter { !$0.isHeldBack(among: styles) })
     }
 
     func listStyleArrangements() -> [StyleArrangement] {
@@ -1224,8 +1225,9 @@ public final class FlowDatabase: @unchecked Sendable {
             // An older version stored this style without the newer fields. A copy that has them fills the gaps,
             // also when both were changed at the same time or this one is older.
             guard onlyIfNewer else { return }
-            // An old edit does not get the freedom of the style that ships now.
+            // An old edit does not get the freedom of the style that ships now, nor its line and example.
             let freedom = tone.isAsShipped && ToneProfile.rewriting.contains(tone.id) ? listTones(includeDeleted: true).first { $0.id == tone.id }?.freedom ?? tone.freedom : tone.freedom
+            let isSameKind = freedom == tone.freedom
             try runLocked(
                 """
                 UPDATE tone_profiles SET summary = COALESCE(summary, ?), freedom = COALESCE(freedom, ?),
@@ -1233,7 +1235,7 @@ public final class FlowDatabase: @unchecked Sendable {
                     for_selections = COALESCE(for_selections, ?)
                 WHERE id = ? AND (updated_at = ? OR freedom IS NULL)
                 """,
-                params: [tone.summary, freedom?.rawValue, tone.exampleBefore, tone.exampleAfter,
+                params: [isSameKind ? tone.summary : nil, freedom?.rawValue, isSameKind ? tone.exampleBefore : nil, isSameKind ? tone.exampleAfter : nil,
                          tone.isForSelections.map { $0 ? 1 : 0 }, tone.id,
                          tone.updatedAt.timeIntervalSince1970]
             )

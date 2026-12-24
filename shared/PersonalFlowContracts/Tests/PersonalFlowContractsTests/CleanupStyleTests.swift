@@ -799,7 +799,8 @@ struct CleanupStyleTests {
             let work = try #require(style("work", in: keyboard))
             #expect(work.name == "Business" && work.summary == "A line from elsewhere.")
             #expect(work.isHidden == true && work.instructions == opened.instructions)
-            #expect(app.listTones().map(\.id) == ids.reversed())
+            // The old Professional is back, because the new one is hidden.
+            #expect(app.listTones().map(\.id).filter { $0 != "writing-professional" } == ids.reversed())
 
             // Both changed the same part, so the person chooses.
             var clash = StyleDraft(opened)
@@ -1713,6 +1714,54 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("On the Mac, the old rewrite of selected text stays for whoever edited or hid the tone that became Professional", .stylesOnMac, arguments: ["edited", "hidden", "neither"])
+    func macKeepsOldProfessional(tone: String) async throws {
+        try await withLightBench("unused", replies: []) { bench in
+            try ToneProfile.$released.withValue([]) {
+                switch tone {
+                case "edited":
+                    var draft = StyleDraft(try #require(style("work", in: bench.db)))
+                    draft.edited.instructions = "The way I write."
+                    #expect(try bench.db.saveStyle(draft))
+                case "hidden": try bench.db.setStyleHidden("work", true)
+                default: break
+                }
+            }
+            let bench = try bench.reopened(), old = style("writing-professional", in: bench.db)
+            #expect((old != nil) == (tone != "neither"))
+            let work = try #require(style("work", in: bench.db))
+            #expect((work.summary == nil && work.exampleAfter == nil && work.allowedFreedom == .light) == (tone == "edited"))
+            #expect(bench.db.rewriteStyles().contains { $0.id == "writing-professional" } == (tone != "neither"))
+            #expect(old?.instructions == (tone == "neither" ? nil : WritingTransformPreset.professional.spec.instruction))
+            // It is not sent, because every device has its own.
+            #expect(!EncryptedGistSync().exportLocalSnapshot(from: bench.db).tones.contains { $0.id == "writing-professional" })
+        }
+    }
+
+    @Test("On the Mac, an edited old Professional can be hidden or put back, and not deleted. Put back, it leaves the list again", .stylesOnMac)
+    @MainActor func macDoesNotDeleteOldProfessional() async throws {
+        try await withBench("unused", replies: []) { bench in
+            // A new Mac has it too, for whoever hides the new one.
+            #expect(style("writing-professional", in: bench.db) == nil)
+            try bench.db.setStyleHidden("work", true)
+            var draft = StyleDraft(try #require(style("writing-professional", in: bench.db)))
+            (draft.edited.instructions, draft.edited.summary) = ("The way I write to clients.", "My line.")
+            #expect(try bench.db.saveStyle(draft))
+            try bench.db.setStyleHidden("work", false)
+            let edited = try #require(style("writing-professional", in: bench.db)), model = model(bench)
+            model.delete(edited)
+            model.commitDelete()
+            #expect(model.pendingDelete == nil && style("writing-professional", in: bench.db) == edited)
+
+            draft = StyleDraft(edited)
+            StyleEditorView.restore(&draft, to: try #require(ToneProfile.shipped(id: "writing-professional")))
+            #expect(try bench.db.saveStyle(draft))
+            #expect(bench.db.rewriteStyles().filter { $0.name == "Professional" }.map(\.id) == ["work"])
+            try bench.db.setStyleHidden("work", true)
+            #expect(style("writing-professional", in: bench.db)?.summary == "")
+        }
+    }
+
     @Test("On the Mac, a tone somebody edited before styles stays light cleanup in their own words", .stylesOnMac, arguments: ["work", "email"])
     func macKeepsEditedTones(id: String) async throws {
         try await withBench(fumbled, replies: [tidy]) { bench in
@@ -1723,6 +1772,9 @@ struct CleanupStyleTests {
             let result = try await bench.dictate(nil)
             #expect(try !askedForRewrite(bench) && sentRequest(bench).system.contains("The way I write."))
             #expect(result.text == tidy && bench.coordinator.notice(for: result) == nil)
+            // The line and the example of the rewrite are not true for it.
+            let kept = try #require(style(id, in: bench.db)), rewrite = try #require(ToneProfile.original(id: id))
+            #expect(rewrite.summary != nil && kept.summary == nil && kept.exampleBefore == nil && kept.exampleAfter == nil)
         }
     }
 
