@@ -344,7 +344,8 @@ public final class EncryptedGistSync: Sendable {
             iphoneProfileExpiresAt: expiresDate,
             vocabulary: db.listVocabulary(includeDeleted: true),
             snippets: db.listSnippets(includeDeleted: true),
-            tones: db.listTones(includeDeleted: true),
+            // Every version has its own built-in styles. Sending an untouched one would change an older version's text.
+            tones: db.listTones(includeDeleted: true).filter { !$0.isBuiltIn || $0.updatedAt > ToneProfile.builtInRevision },
             appToneMappings: db.listAppToneMappings(includeDeleted: true),
             transforms: db.listTransforms(includeDeleted: true),
             notes: db.listNotes(includeDeleted: true),

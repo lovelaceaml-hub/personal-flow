@@ -569,20 +569,49 @@ struct CleanupStyleTests {
         }
     }
 
-    @Test("A plan from a saved dictation replaces its text, and the words that were heard stay")
-    func planFromSavedText() async throws {
-        let plan = "Goal: get the 4 boxes to Omar.\n\nProposed steps\n1. Call Omar\n2. Load the 4 boxes"
+    @Test("A plan is offered for review. It never replaces a saved dictation by itself")
+    func planIsReviewed() async throws {
         let said = "We should get the 4 boxes to Omar somehow."
-        try await withBench(said, replies: [plan, "Goal: get the 5 boxes to Omar."]) { bench in
+        try await withBench(said, replies: ["Goal: get the 4 boxes to Omar.", "Goal: get the 5 boxes to Omar."]) { bench in
             let id = UUID().uuidString
             _ = try await bench.dictate("exact", id: id)
-            let first = try await bench.coordinator.restyle(itemID: id, styleID: "writing-plan")
-            let refused = try await bench.coordinator.restyle(itemID: id, styleID: "writing-plan")
-            // Its earlier guard counts every number, so a plan with step numbers may be refused. It says so either way.
-            #expect(first.styleNotice == nil ? first.text == plan : first.text == said)
-            #expect(refused.styleNotice != nil && refused.text == first.text)
-            #expect(bench.db.historyItem(id: id)?.rawText == said)
-            #expect(try await bench.coordinator.restyle(itemID: id, styleID: "exact").text == said)
+            await #expect(throws: CloudError.self) { try await bench.coordinator.restyle(itemID: id, styleID: "writing-plan") }
+            #expect(bench.db.historyItem(id: id)?.deliveredText == said)
+            let plan = ToneProfile.original(id: "writing-plan")
+            #expect(try await bench.coordinator.rewriteSelection(selection: said, style: plan).verdict.ok)
+            #expect(try await !bench.coordinator.rewriteSelection(selection: said, style: plan).verdict.ok)
+        }
+    }
+
+    @Test("The rewrites that became part of another style still have their facts checked", arguments: ["writing-professional", "writing-concise"])
+    func retiredRewritesAreChecked(id: String) async throws {
+        let said = "Pay Omar $450 on Friday"
+        let preset = try #require(WritingTransformPreset.allCases.first { $0.spec.id == id }).spec
+        try await withBench(said, replies: ["Please pay Omar $540 on Friday.", "Please pay Omar $450 on Friday."]) { bench in
+            #expect(try await !bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset).verdict.ok)
+            #expect(try await bench.coordinator.rewriteSelection(selection: said, instruction: preset.instruction, transform: preset).verdict.ok)
+        }
+    }
+
+    @Test("A note on the iPhone uses the default for notes")
+    func notesDefault() async throws {
+        try await withBench(fumbled, replies: [tidy]) { bench in
+            try bench.db.setDefaultStyle("exact", for: .notes)
+            let result = try await bench.coordinator.processRecording(
+                requestID: UUID().uuidString, audioURL: bench.audio, source: .iPhoneNote, durationMS: 2000, saveToNotes: true)
+            #expect(result.item.toneID == "exact" && bench.systemPrompts.isEmpty)
+        }
+    }
+
+    @Test("With no key for cleanup, a rewrite says that it did not happen. Automatic stays quiet")
+    func noKey() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            let vault = KeychainVault(readOnly: CloudConfig(openAIKey: "", anthropicKey: "", groqTurboEnabled: false))
+            _ = try await bench.dictate("exact", id: "saved")
+            let coordinator = DictationCoordinator(database: bench.db, vault: vault, transport: bench.transport)
+            let result = try await coordinator.restyle(itemID: "saved", styleID: "work")
+            #expect(result.styleNotice == "Nothing changed. Professional was not available.")
+            #expect(bench.db.historyItem(id: "saved")?.toneID == "exact")
         }
     }
 
@@ -675,6 +704,51 @@ struct CleanupStyleTests {
                 #expect(db.listTones(includeDeleted: true).filter { $0.name == "Pirate" }.count == 1)
             }
             #expect(a.listTones() == b.listTones())
+        }
+    }
+
+    @Test("A device that updates second gets the newer fields, though both copies carry the same time")
+    func updatesSecond() async throws {
+        try await withRoot { root in
+            let first = try FlowDatabase(rootDirectory: root.appendingPathComponent("a"))
+            let second = try FlowDatabase(rootDirectory: root.appendingPathComponent("b"))
+            try save(WritingProfile(strength: .concise), in: first)
+            try first.adoptOldWritingSettings(onPhone: false)
+            try first.upsertTone(ToneProfile(id: "mine", name: "Mine", instructions: "Plain words.", summary: "My line.",
+                                             freedom: .extend, isHidden: true, isForSelections: true))
+            let sent = EncryptedGistSync().exportLocalSnapshot(from: first)
+            // Stored while the second device still had the old version.
+            try second.importSnapshot(olderSnapshot(sent))
+            #expect(style("kept-auto-concise", in: second)?.allowedFreedom == .light)
+            try second.importSnapshot(sent)
+            #expect(style("mine", in: second) == style("mine", in: first))
+            #expect(style("kept-auto-concise", in: second) == style("kept-auto-concise", in: first))
+        }
+    }
+
+    @Test("An older version keeps its own built-in text: only styles somebody changed are sent")
+    func builtInsStayHome() async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            #expect(EncryptedGistSync().exportLocalSnapshot(from: db).tones.isEmpty)
+            var work = try #require(style("work", in: db))
+            work.instructions = "My own words."
+            work.updatedAt = Date()
+            try db.upsertTone(work)
+            #expect(EncryptedGistSync().exportLocalSnapshot(from: db).tones.map(\.id) == ["work"])
+        }
+    }
+
+    @Test("An app known only by its name keeps its kind when its strength is converted, and a second strength does not pile up")
+    func convertsKnownKind() async throws {
+        try await withRoot { root in
+            let db = try FlowDatabase(rootDirectory: root)
+            try save(WritingProfile(strength: .light), app: "com.example.superhuman", in: db)
+            try db.adoptOldWritingSettings(onPhone: false)
+            let mail = try #require(db.resolveTone(forBundleID: "com.example.superhuman", overrideToneID: nil))
+            #expect(mail.id == "kept-auto-light" && mail.tuning == "email" && mail.allowedFreedom == .light)
+            let again = ToneProfile.combining(try #require(style("kept-auto-light", in: db)), with: .concise)
+            #expect(again.id == "kept-auto-concise" && again.name == "Concise cleanup")
         }
     }
 }

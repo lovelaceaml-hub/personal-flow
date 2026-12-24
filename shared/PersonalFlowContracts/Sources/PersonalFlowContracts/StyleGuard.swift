@@ -64,15 +64,17 @@ enum StyleGuard {
 
         if TextPipeline.separatingAddresses(source).addresses != TextPipeline.separatingAddresses(written).addresses { return .link }
         if !TextPipeline.literalsIntact(source: source, candidate: written) { return .literal }
-        if !numbersKept(source, written) { return .number }
+        if !numbersKept(source, written) || !unitsKept(said, out) { return .number }
         if !datesKept(said, out) { return .date }
         if hasPlaceholder(written), !hasPlaceholder(source) { return .invented }
         if let refusal = checkNames(said, out, vocabulary: vocabulary, headingsAllowed: freedom == .reshape) { return refusal }
+        if let refusal = checkPartners(said, out) { return refusal }
         if !negationsKept(said, out) { return .negation }
         if !doubtKept(said, out) { return .doubt }
         if !promisesKept(said, out) { return .promise }
         if !questionsKept(said, out) { return .question }
         if !commandKept(said, out) { return .command }
+        if addsCourtesy(said, out) { return .invented }
         if let refusal = checkLayout(source, written, freedom: freedom, structured: structured, mayAddLists: mayAddLists) { return refusal }
         return checkAmount(said, out, freedom: freedom)
     }
@@ -113,7 +115,13 @@ enum StyleGuard {
 
         private static let word = try! NSRegularExpression(pattern: #"[\p{L}\p{N}]+(?:'[\p{L}]+)*"#)
         private static let correction = try! NSRegularExpression(
-            pattern: #"(?i)\b(?:no,?\s+wait|wait,?\s+no|make\s+that|scratch\s+that|never\s*mind|or\s+rather|(?:oh\s+)?sorry,?(?=\s+(?:at|on|to|for|i\s+mean|not|the|it|that)\b)|i\s+mean|actually,?\s+(?:no|make|wait))\b"#)
+            pattern: #"(?i)\b(?:no,?\s+wait|wait,?\s+no|make\s+that|scratch\s+that|never\s*mind|or\s+rather|(?:oh\s+)?sorry,?(?=\s+(?:at|on|to|for|i\s+mean|not|the|it|that)\b)|i\s+mean|actually,?\s+(?:no|make|wait))\b|"# + quick)
+        /// "Tuesday, no, Wednesday" and "3 actually 4". Only between two of a kind, because "no" and "actually" mean more elsewhere.
+        private static let quick: String = {
+            let day = "(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tomorrow|tonight"
+            return [day, "[0-9]"].map { "(?i)(?<=(?:\($0)))(?:,?\\s+(?:no|actually),?\\s+)(?=(?:on\\s+|at\\s+|to\\s+|for\\s+)?(?:\($0)))" }
+                .joined(separator: "|")
+        }()
 
         private static func opened(_ word: String) -> [String] {
             switch word {
@@ -147,7 +155,7 @@ enum StyleGuard {
             var gone: Set<Int> = []
             for cue in corrections {
                 guard let before = locations.last(where: { $0 < cue && cue - $0 < 70 }),
-                      locations.contains(where: { $0 >= cue && $0 - cue < 50 }) else { continue }
+                      locations.contains(where: { $0 >= cue && $0 - cue < 16 }) else { continue }
                 gone.insert(before)
             }
             return gone
@@ -190,8 +198,11 @@ enum StyleGuard {
     // MARK: - Facts
 
     private static func numbersKept(_ source: String, _ candidate: String) -> Bool {
+        // "3 in the afternoon" is compared with "3 PM", and needs no change when both sides say "afternoon".
+        let halves = #"(?i)\b(?:in the (?:morning|afternoon|evening)|at night)\b"#
+        let mixed = (source.range(of: halves, options: .regularExpression) == nil) != (candidate.range(of: halves, options: .regularExpression) == nil)
         func tidy(_ text: String) -> String {
-            var out = SpokenNumbers.normalize(TextPipeline.separatingAddresses(text).rest)
+            var out = SpokenNumbers.normalize(clockWords(TextPipeline.separatingAddresses(text).rest, halves: mixed))
                 .replacingOccurrences(of: #"\[\[PF_SNIP_\d+\]\]"#, with: " ", options: .regularExpression)
                 .replacingOccurrences(of: #"(?i)\b(\d+)(?:st|nd|rd|th)\b"#, with: "$1", options: .regularExpression)
             for (word, number) in ordinals {
@@ -225,11 +236,58 @@ enum StyleGuard {
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo".
         guard gone.isEmpty, alsoGone.isEmpty else { return true }
+        let saidValues = saidAll.map(\.value), writtenValues = writtenAll.map(\.value)
+        if saidValues.sorted() == writtenValues.sorted(), saidValues != writtenValues { return false }
         func once(_ values: [String]) -> Set<String> {
             Set(Dictionary(values.map { ($0, 1) }, uniquingKeysWith: +).filter { $0.value == 1 }.keys)
         }
         let shared = once(saidAll.map(\.value)).intersection(once(writtenAll.map(\.value)))
         return saidAll.map(\.value).filter(shared.contains) == writtenAll.map(\.value).filter(shared.contains)
+    }
+
+    /// "Half past three" is 3:30, and "2:30 in the afternoon" is 2:30pm.
+    private static func clockWords(_ text: String, halves: Bool) -> String {
+        guard text.range(of: #"(?i)\b(?:past|to|in the|at night)\b"#, options: .regularExpression) != nil else { return text }
+        var out = text
+        let hours = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+        for (index, word) in hours.enumerated() {
+            let hour = index + 1, name = "(?:\(word)|\(hour))\\b(?!:)"
+            for (said, time) in [("half past", "\(hour):30"), ("(?:a )?quarter past", "\(hour):15"), ("(?:a )?quarter to", "\(hour == 1 ? 12 : hour - 1):45")] {
+                out = out.replacingOccurrences(of: "(?i)\\b\(said) \(name)", with: time, options: .regularExpression)
+            }
+        }
+        guard halves else { return out }
+        for (part, half) in [("in the morning", "am"), ("in the (?:afternoon|evening)", "pm"), ("at night", "pm")] {
+            out = out.replacingOccurrences(of: #"(?i)\b(\d{1,2}(?::\d{2})?) "# + part + #"\b"#, with: "$1" + half, options: .regularExpression)
+        }
+        return out
+    }
+
+    private static let timeUnits: Set<String> = Set(["second", "minute", "hour", "day", "week", "month", "year", "decade"].map(root))
+    private static let scales: Set<String> = ["thousand", "million", "billion", "trillion", "dozen", "hundred"]
+
+    /// "3 weeks" is not "3 months", "$3 million" is not "$3", and "twice" is not "once".
+    private static func unitsKept(_ said: Speech, _ out: Speech) -> Bool {
+        let before = Set(said.texts), after = Set(out.texts)
+        let saidUnits = Set(said.texts.map(root)).intersection(timeUnits), writtenUnits = Set(out.texts.map(root)).intersection(timeUnits)
+        if !writtenUnits.isSubset(of: saidUnits), !saidUnits.isSubset(of: writtenUnits) { return false }
+
+        func has(_ pattern: String, _ text: String) -> Bool { text.range(of: "(?i)" + pattern, options: .regularExpression) != nil }
+        let saidScales = before.intersection(scales), writtenScales = after.intersection(scales)
+        let inDigits = #"[0-9]{3}|[0-9]\s?(?:k|m|mm|bn|b)\b"#
+        if !writtenScales.isSubset(of: saidScales), !has(inDigits, said.text) { return false }
+        if !saidScales.isSubset(of: writtenScales), !has(inDigits, out.text), !(saidScales == ["dozen"] && has(#"\b12\b|twelve"#, out.text)),
+           said.corrections.isEmpty { return false }
+
+        // A new word for an amount needs the amount to have been said another way.
+        // "Once" is also "when", so it counts only before "a day" and the like.
+        if has(#"\bonce (?:an?|per|each|every|daily|weekly|monthly)\b"#, out.text), !has(#"\b(?:one|1|once)\b"#, said.text) { return false }
+        if before.contains("twice"), !has(#"\b(?:two|2|twice|double|both|second|again)\b"#, out.text), said.corrections.isEmpty { return false }
+        for (word, same) in [("twice", #"\b(?:two|2|twice|double)\b"#),
+                             ("half", #"\b(?:half|halves)\b|30|50|\.5"#), ("quarter", #"\bquarters?\b|15|45|25"#)]
+        where after.contains(word) && !has(same, said.text) { return false }
+        // "The second floor" is not the first.
+        return !["first", "second"].contains { after.contains($0) && !before.contains($0) && !Set(["first", "second"]).subtracting([$0]).intersection(before).subtracting(after).isEmpty }
     }
 
     /// "First" and "second" are left out, because they usually order things instead of counting them.
@@ -279,10 +337,18 @@ enum StyleGuard {
     }
 
     private static func datesKept(_ said: Speech, _ out: Speech) -> Bool {
-        let before = dates(said), after = Set(dates(out).map(\.value))
+        func has(_ half: String, _ speech: Speech) -> Bool {
+            speech.text.range(of: #"(?i)[0-9]\s?"# + half + #"\.?m\b"#, options: .regularExpression) != nil
+        }
+        /// "In the afternoon" may become "PM", and the other way round.
+        func isWritten(_ value: String, in other: Speech) -> Bool {
+            value == "morning" && has("a", other) || ["afternoon", "evening"].contains(value) && has("p", other)
+        }
+        let before = dates(said), after = dates(out)
+        let saidDates = Set(before.map(\.value)), writtenDates = Set(after.map(\.value))
         let gone = said.takenBack(before.map(\.location))
-        return after.isSubset(of: Set(before.map(\.value)))
-            && before.allSatisfy { after.contains($0.value) || gone.contains($0.location) }
+        return after.allSatisfy { saidDates.contains($0.value) || isWritten($0.value, in: said) }
+            && before.allSatisfy { writtenDates.contains($0.value) || gone.contains($0.location) || isWritten($0.value, in: out) }
     }
 
     private static func hasPlaceholder(_ text: String) -> Bool {
@@ -308,11 +374,18 @@ enum StyleGuard {
             if word.startsSentence {
                 // Every sentence starts with a capital. "Sam will", "Sam said" and "Sam and" are people.
                 let next = index + 1 < words.count ? words[index + 1].text : ""
-                guard !notPeople.contains(word.text), !small.contains(word.text),
-                      ["will", "said", "says", "is", "was", "has", "wants", "needs", "called", "asked", "told", "thinks"].contains(next) else { return nil }
+                guard !notPeople.contains(word.text), !small.contains(word.text), !openers.contains(word.text), isDoing(next) else { return nil }
             }
             return (word.location, word.text)
         }
+    }
+
+    /// Whether a word is what somebody does or did, so the word before it is who.
+    private static func isDoing(_ word: String) -> Bool {
+        if ["will", "is", "was", "has", "can", "could", "would", "should", "might", "said", "told", "thinks", "paid", "sent", "got", "went", "came", "took",
+            "made", "left", "gave", "bought", "brought", "found", "saw", "met", "kept", "lost", "won", "ran", "wrote", "read", "knew", "did", "does"].contains(word) { return true }
+        if ["this", "his", "its", "us", "as", "these", "those", "less", "plus", "times", "yes", "always", "need", "indeed", "red"].contains(word) { return false }
+        return word.count > 3 && (word.hasSuffix("ed") || word.hasSuffix("s") && !word.hasSuffix("ss"))
     }
 
     private static func checkNames(_ said: Speech, _ out: Speech, vocabulary: [VocabEntry], headingsAllowed: Bool) -> StyleRefusal? {
@@ -339,14 +412,66 @@ enum StyleGuard {
             if word.startsSentence {
                 // "Sam, can you" opens with a name nobody said.
                 let end = (out.text as NSString).substring(from: word.location + (word.original as NSString).length)
-                guard end.hasPrefix(","), !openers.contains(word.text), !word.text.hasSuffix("ly") else { continue }
-                return .invented
+                let next = index + 1 < out.words.count ? out.words[index + 1].text : ""
+                if openers.contains(word.text) || word.text.hasSuffix("ly") { continue }
+                if end.hasPrefix(",") { return .invented }
+                // "Oscar paid the bill" when it was Omar. "Boxes arrived" and "Parking is free" are things.
+                let isThing = ["s", "ing", "tion", "ment", "one", "body"].contains { word.text.hasSuffix($0) } || notPeople.contains(word.text)
+                if !isThing, !people.isEmpty, isDoing(next) { return .name }
+                continue
             }
             // "ASAP" for "a s a p", or a name the library spells better than the recognizer did.
             if letters.contains(word.text) { continue }
             if vocabulary.contains(where: { $0.correct.lowercased().contains(word.text) && TextPipeline.rawHasSoundAlike(of: $0, in: said.text) }) { continue }
             if headingsAllowed, isInHeading(out, index) { continue }
             return .invented
+        }
+        return nil
+    }
+
+    /// Who gets what: "5 to Al and 9 to Bo", "Sam on Tuesday and Priya on Friday", "Sam will call Priya".
+    /// Everything can still be there and belong to somebody else.
+    private static func checkPartners(_ said: Speech, _ out: Speech) -> StyleRefusal? {
+        guard said.corrections.isEmpty else { return nil }
+        /// Where each value stands, when it stands there once on both sides.
+        func shared(_ before: [(location: Int, value: String)], _ after: [(location: Int, value: String)]) -> [(before: Int, after: Int)] {
+            func once(_ list: [(location: Int, value: String)]) -> [String: Int] {
+                Dictionary(grouping: list, by: \.value).filter { $0.value.count == 1 }.mapValues { $0[0].location }
+            }
+            let after = once(after)
+            return once(before).compactMap { value, location in after[value].map { (location, $0) } }
+        }
+        let known = Set(names(said).map(\.value))
+        func people(_ speech: Speech) -> [(location: Int, value: String)] {
+            speech.words.filter { known.contains($0.text) }.map { ($0.location, $0.text) }
+        }
+        func numbers(_ speech: Speech) -> [(location: Int, value: String)] {
+            TextPipeline.locatedTokens(in: speech.text) + SpokenNumbers.spelled(in: speech.text)
+        }
+        let who = shared(people(said), people(out))
+        let amounts = shared(numbers(said), numbers(out)), when = shared(dates(said), dates(out))
+        func areSwapped(_ a: [(before: Int, after: Int)], _ b: [(before: Int, after: Int)]) -> Bool {
+            for i in a.indices { for j in a.indices where j > i { for k in b.indices { for l in b.indices where l > k {
+                let before = (a[i].before < a[j].before) == (b[k].before < b[l].before)
+                let after = (a[i].after < a[j].after) == (b[k].after < b[l].after)
+                if before != after { return true }
+            } } } }
+            return false
+        }
+        if areSwapped(who, amounts) || areSwapped(when, amounts) { return .number }
+        if areSwapped(who, when) { return .date }
+
+        // The same deed between two people, the other way round. "Sam and Priya" may change places.
+        func between(_ a: Int, _ b: Int, _ speech: Speech) -> [String] {
+            speech.words.filter { $0.location > min(a, b) && $0.location < max(a, b) }.map(\.text)
+        }
+        for i in who.indices {
+            for j in who.indices where j != i && who[i].before < who[j].before && who[i].after > who[j].after {
+                let deed = between(who[i].before, who[j].before, said), written = between(who[i].after, who[j].after, out)
+                let roots = Set(deed.filter { !small.contains($0) }.map(root))
+                if deed.count < 6, !roots.isEmpty, roots == Set(written.filter { !small.contains($0) }.map(root)),
+                   !written.contains(where: ["by", "from"].contains) { return .name }
+            }
         }
         return nil
     }
@@ -371,7 +496,7 @@ enum StyleGuard {
     private static let refusals: Set<String> = Set("""
     unable unsure uncertain unavailable unnecessary unlikely unless avoid avoids refuse refuses refused decline declined fail fails failed lack lacks
     stop stopped prevent hold instead rather except skip skipped refrain exclude excluding omit cancel canceled cancelled impossible hardly barely
-    missing delay only just keep leave free zero remember impossible unaware unclear incomplete absent
+    missing delay free zero unaware unclear incomplete absent
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     /// Sayings that hold a "no" and mean something else.
@@ -383,8 +508,10 @@ enum StyleGuard {
         ("not bad", "good"), ("do not mind", "please"), ("not a problem", "sure"),
     ]
 
+    /// The words with sayings replaced, and a bar where a sentence starts.
     private static func plain(_ speech: Speech) -> [String] {
-        var text = " " + speech.texts.joined(separator: " ") + " "
+        let words = speech.words.enumerated().flatMap { $0.offset > 0 && $0.element.startsSentence ? ["|", $0.element.text] : [$0.element.text] }
+        var text = " " + words.joined(separator: " ") + " "
         for (saying, meaning) in sayings { text = text.replacingOccurrences(of: " \(saying) ", with: " \(meaning) ") }
         return text.split(separator: " ").map(String.init)
     }
@@ -394,20 +521,31 @@ enum StyleGuard {
         var roots: Set<String> = [], count = 0
         for index in words.indices where negatives.contains(words[index]) {
             count += 1
-            let after = words[(index + 1)...].prefix(6).filter { !small.contains($0) }.map(root)
+            let after = words[(index + 1)...].prefix(6).prefix { $0 != "|" }.filter { !small.contains($0) }.map(root)
             // "Do not tell Lena but do tell Theo": "tell" says nothing here, "Lena" does.
             if let about = after.prefix(2).first(where: { !isAffirmed($0, in: words) }) { roots.insert(about) }
         }
         return (roots, count)
     }
 
-    /// Whether `about` stands somewhere with no "not", "avoid" or similar shortly before it.
+    /// Whether `about` stands somewhere that no "not", "avoid" or similar reaches.
     private static func isAffirmed(_ about: String, in words: [String]) -> Bool {
         words.indices.contains { index in
-            root(words[index]) == about
-                && !words[max(0, index - 7)..<index].contains { negatives.contains($0) || refusals.contains($0) }
-                && !words[(index + 1)...].prefix(3).contains { negatives.contains($0) }
+            root(words[index]) == about && !isDenied(index, in: words)
+                && !words[(index + 1)...].prefix(3).prefix(while: { $0 != "|" }).contains { negatives.contains($0) }
         }
+    }
+
+    /// Looks back a few words, but not past the sentence, a "but", or a word said twice: in "do not ship
+    /// the blue ones, ship the red ones" the "not" ends where "ship" starts again.
+    private static func isDenied(_ index: Int, in words: [String]) -> Bool {
+        var seen: Set<String> = [root(words[index])]
+        for word in words[max(0, index - 7)..<index].reversed() {
+            if word == "|" || word == "but" { return false }
+            if negatives.contains(word) || refusals.contains(word) { return true }
+            if !small.contains(word), !seen.insert(root(word)).inserted { return false }
+        }
+        return false
     }
 
     private static func negationsKept(_ said: Speech, _ out: Speech) -> Bool {
@@ -431,39 +569,68 @@ enum StyleGuard {
 
     private static func doubtKept(_ said: Speech, _ out: Speech) -> Bool {
         let clear = ["maybe", "perhaps", "possibly", "probably", "might", "likely", "unsure", "not sure", "not certain", "uncertain"]
-        let mild = ["i think", "i guess", "i believe", "i suppose", "could", "should", "may", "seems", "seem", "appears", "expect", "estimate",
-                    "hopefully", "not know", "potentially", "unlikely", "tentatively", "roughly", "around", "about", "whether", "if"]
-        if said.containsAny(clear) { return out.containsAny(clear + mild) }
-        return !out.containsAny(["maybe", "perhaps", "possibly", "probably", "might"]) || said.containsAny(mild)
+        let opinion = ["i think", "i guess", "i believe", "i suppose", "we think", "we believe"]
+        let mild = ["could", "may", "seems", "seem", "appears", "suspect", "expect", "estimate", "hopefully", "not know", "potentially",
+                    "unlikely", "tentatively", "unclear", "whether", "my view", "my opinion", "my understanding"]
+        if said.containsAny(clear) { return out.containsAny(clear + opinion + mild) }
+        // "I think we should go" and "we should go" are the same opinion. "I think he paid" is not "he paid".
+        if said.containsAny(opinion) { return out.containsAny(clear + opinion + mild + ["should", "suggest", "recommend", "think", "believe"]) }
+        return !out.containsAny(["maybe", "perhaps", "possibly", "probably", "might"])
+            || said.containsAny(mild + ["should", "roughly", "around", "about", "if"])
+    }
+
+    /// Promises to do something. "We will probably need" and "I will be late" only say what is coming.
+    private static func hasPromise(_ speech: Speech) -> Bool {
+        let words = speech.texts
+        for start in [["i", "will"], ["we", "will"], ["i", "shall"], ["we", "shall"], ["i", "promise"], ["we", "promise"], ["i", "guarantee"], ["we", "guarantee"],
+                      ["i", "am", "going", "to"], ["we", "are", "going", "to"]] {
+            for index in words.indices where words[index...].starts(with: start) {
+                let next = words[(index + start.count)...].first ?? ""
+                if !["probably", "likely", "maybe", "need", "have", "be", "not", "never", "see", "know"].contains(next) { return true }
+            }
+        }
+        return false
     }
 
     private static func promisesKept(_ said: Speech, _ out: Speech) -> Bool {
-        let mine = ["i will", "we will", "i am going to", "we are going to", "i promise", "i shall", "we shall"]
-        if said.containsAny(mine) {
-            guard out.containsAny(["will", "going to", "shall", "promise", "plan to"])
-                || out.containsAny(["i am", "we are", "i", "me", "my", "we"]) else { return false }
+        if hasPromise(said) {
+            guard out.containsAny(["will", "going to", "shall", "promise", "plan to", "i am", "we are", "i", "me", "my", "we"]) else { return false }
+            // "I will bring the chairs" is not "you will bring the chairs".
+            let others = ["you will", "he will", "she will", "they will"].filter { !said.contains($0) }
+            if out.containsAny(others), !out.containsAny(["i", "me", "my", "we", "us", "our"]) { return false }
         }
-        // "Can you send it" may not turn into "I will send it".
-        if out.containsAny(mine + ["i guarantee", "we guarantee"]) {
-            return said.containsAny(["i", "we", "let me", "let us", "will", "going to"])
-        }
-        return true
+        // "Can you send it" and "I might send it" may not turn into "I will send it".
+        return !hasPromise(out) || hasPromise(said) || said.containsAny(["let me", "let us", "i am", "we are", "i plan", "we plan"])
     }
 
     private static let askingWords: Set<String> = ["who", "what", "when", "where", "why", "how", "is", "are", "do", "does", "did", "can", "could",
                                                    "would", "will", "should", "has", "have", "which", "whose"]
 
     private static func questionsKept(_ said: Speech, _ out: Speech) -> Bool {
-        let opening = said.texts.drop(while: fillers.contains).prefix(2)
-        // "Don't tell Lena" opens like a question and is not one.
-        let asked = said.text.contains("?") || opening.first.map(askingWords.contains) == true && opening.last != "not"
+        let opening = Array(said.texts.drop(while: fillers.contains).prefix(2))
+        let isRequest = opening.count == 2 && ["can", "could", "would", "will"].contains(opening[0]) && opening[1] == "you"
+        let asked = said.text.contains("?") || opensQuestion(opening)
         guard asked else {
             // A question nobody asked is usually the service asking for more detail.
             return !out.text.contains("?") || said.containsAny(["can you", "could you", "would you", "wondering", "ask", "should", "what", "when", "where", "why", "how", "who", "which", "whether", "if", "please", "will you", "do you", "are you", "is it", "is there"])
         }
+        // "Can you bring the chairs" is a request, and "please bring the chairs" is the same one.
+        if isRequest, out.contains("please") || share(of: content(said), in: content(out)) >= 0.6 { return true }
         return out.text.contains("?") || out.containsAny([
-            "please", "let me know", "could you", "can you", "would like", "wondering", "whether", "tell me", "explain", "find out", "ask", "confirm", "need to know",
+            "let me know", "please check", "please advise", "please say", "please share", "please give", "could you", "can you", "would like", "wondering", "whether", "tell me", "explain", "find out", "ask", "confirm", "need to know",
         ])
+    }
+
+    /// "When does it close" asks. "When you get home, call me", "do the dishes" and "have a good day" do not.
+    private static func opensQuestion(_ opening: [String]) -> Bool {
+        guard let first = opening.first, askingWords.contains(first), opening.last != "not" else { return false }
+        let second = opening.count > 1 ? opening[1] : ""
+        let people: Set<String> = ["i", "you", "we", "he", "she", "it", "they", "people", "any", "anyone", "these", "those"]
+        if ["do", "have"].contains(first) { return people.contains(second) }
+        if ["who", "what", "when", "where", "why", "how", "which", "whose"].contains(first) {
+            return !people.subtracting(["any", "people"]).union(["the", "my", "your", "our", "his", "her", "a", "an"]).contains(second)
+        }
+        return true
     }
 
     private static let fillers: Set<String> = ["um", "uh", "so", "ok", "okay", "hey", "hi", "well", "and", "like", "yeah", "oh", "please", "now", "alright", "right"]
@@ -485,11 +652,24 @@ enum StyleGuard {
         for lead in [["can", "you"], ["could", "you"], ["would", "you"], ["i", "want", "you", "to"], ["i", "need", "you", "to"], ["i", "want", "it", "to"]]
         where words.starts(with: lead) { words = words.dropFirst(lead.count) }
         while let first = words.first, fillers.contains(first) { words = words.dropFirst() }
-        guard let verb = words.first else { return true }
+        guard let verb = words.first, !words.starts(with: ["make", "sure"]) else { return true }
         let same = Set(orders.filter { $0.contains(verb) }.flatMap { $0 }.map(root))
         guard !same.isEmpty else { return true }
-        if out.texts.contains(where: { same.contains(root($0)) }) { return true }
+        // The verb has to be an order again: "write a note", "please write". Not "I can't make it" in the note itself.
+        let isOrdered = out.words.indices.contains { index in
+            same.contains(root(out.words[index].text)) && (index == 0 || out.words[index].startsSentence
+                || ["please", "to", "you", "and", "then", "just", "kindly", "also", "now", "or"].contains(out.words[index - 1].text))
+        }
+        if isOrdered { return true }
+        // These ask for text, and the text itself would hold most of the same words.
+        if ["write", "draft", "compose", "translate", "summarize", "summarise", "list", "rewrite", "rephrase", "generate"].contains(verb) { return false }
         return share(of: content(said), in: content(out)) >= 0.6
+    }
+
+    /// An apology or thanks that nobody said.
+    private static func addsCourtesy(_ said: Speech, _ out: Speech) -> Bool {
+        [["sorry", "apologize", "apologise", "apologies", "regret"], ["thank", "thanks", "grateful", "appreciate"], ["congratulations", "congrats"]]
+            .contains { group in out.containsAny(group) && !said.containsAny(group) }
     }
 
     private static func share(of wanted: [String], in words: [String]) -> Double {
@@ -528,8 +708,25 @@ enum StyleGuard {
         let spoken = content(said), written = content(out)
         // A service that dropped or swapped most of the subject did not rewrite this text.
         if Set(spoken).count >= 6, share(of: spoken, in: written) < (freedom == .reshape ? 0.45 : 0.25) { return .dropped }
+        if skipsPart(said, kept: Set(written)) { return .dropped }
         let new = Set(written).subtracting(spoken).count
-        if Double(new) > max(6, Double(Set(spoken).count) * (freedom == .reshape ? 0.7 : 0.9)) { return .invented }
+        if Double(new) > max(3, Double(Set(spoken).count) * (freedom == .reshape ? 0.7 : 0.9)) { return .invented }
         return nil
+    }
+
+    /// Whether a whole part of what was said left no trace: "the landlord is away" between two that stayed.
+    private static func skipsPart(_ said: Speech, kept: Set<String>) -> Bool {
+        guard said.corrections.isEmpty else { return false }
+        var text = said.text
+        for aside in ["at the end of the day", "to be honest", "as you know", "long story short", "by the way", "if that makes sense", "you know what i mean"] {
+            text = text.replacingOccurrences(of: aside, with: " ", options: .caseInsensitive)
+        }
+        let parts = text.replacingOccurrences(of: #"(?i)[,;.!?\n]+(?=\s|$)|\b(?:and|but|because|so)\b"#, with: "\u{1}", options: .regularExpression)
+            .split(separator: "\u{1}")
+        guard parts.count > 1 else { return false }
+        return parts.contains { part in
+            let words = Set(content(Speech(String(part))))
+            return words.count >= 2 && words.isDisjoint(with: kept)
+        }
     }
 }

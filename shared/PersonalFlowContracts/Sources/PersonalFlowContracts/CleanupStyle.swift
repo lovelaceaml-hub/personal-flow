@@ -185,7 +185,7 @@ extension ToneProfile {
     public static func original(id: String) -> ToneProfile? { builtInDefaults.first { $0.id == id } }
 
     /// How far this style may go. One without a setting is treated as a rewrite, which is fully guarded.
-    public var allowedFreedom: StyleFreedom { freedom ?? Self.original(id: id)?.freedom ?? .reword }
+    public var allowedFreedom: StyleFreedom { freedom ?? Self.original(id: id)?.freedom ?? (isKept ? .light : .reword) }
     public var isShownInPickers: Bool { !(isHidden ?? false) }
     /// Whether it can write a dictation. The others work on text that is already there.
     public var isForSpeaking: Bool { !(isForSelections ?? false) && allowedFreedom != .extend }
@@ -282,6 +282,8 @@ extension ToneProfile {
 
     /// The style that does what a tone and a cleanup strength did together. It sends the same request.
     static func combining(_ tone: ToneProfile, with strength: CleanupStrength) -> ToneProfile {
+        // Once is enough: "Concise cleanup" with another strength starts from the tone behind it.
+        let tone = tone.isKept ? original(id: tone.baseID) ?? tone : tone
         switch (strength, tone.id) {
         case (.legacy, _): return tone
         case (.verbatim, _): return original(id: exactID)!
@@ -295,7 +297,8 @@ extension ToneProfile {
                 id: "\(keptPrefix)\(tone.id)-\(strength.rawValue)",
                 name: plain ? "\(strength.displayName) cleanup" : "\(tone.name), \(strength.displayName.lowercased())",
                 instructions: instructions + levelLine + WritingProfile(strength: strength).prompt,
-                updatedAt: builtInRevision,
+                // Made from an edited tone, the later edit wins. Otherwise every device makes the same one.
+                updatedAt: isEdited ? tone.updatedAt : builtInRevision,
                 summary: strength == .light ? "Fixes punctuation and clear grammar slips only." : "Your own wording, without filler and repeats.",
                 freedom: .light
             )

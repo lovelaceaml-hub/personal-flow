@@ -74,6 +74,57 @@ struct StyleGuardTests {
         #expect(check(said, written) == reason)
     }
 
+    @Test("Everything said is still there, and means something else", arguments: [
+        ("Omar paid the bill", "Oscar paid the bill.", StyleRefusal.name),
+        ("Omar paid the bill", "The bill was paid.", .name),
+        ("Sam will call Priya about the van", "Priya will call Sam about the van.", .name),
+        ("call Sam on Tuesday and Priya on Friday", "Call Sam on Friday and Priya on Tuesday.", .date),
+        ("the scores were 5, 9, 5", "The scores were 9, 5, 5.", .number),
+        ("the grant is $3 million", "The grant is $3 billion.", .number),
+        ("the grant is $3 million", "The grant is $3.", .number),
+        ("the trip is in 3 weeks", "The trip is in 3 months.", .number),
+        ("a hundred people came", "A thousand people came.", .number),
+        ("the office is on the second floor", "The office is on the first floor.", .number),
+        ("water the plants twice a day", "Water the plants once a day.", .number),
+        ("meet at half past three", "Meet at a quarter past three.", .number),
+        ("I might call you about the car on Friday", "I will call you about the car on Friday.", .doubt),
+        ("I think Omar paid the invoice", "Omar paid the invoice.", .doubt),
+        ("I'll bring the chairs", "You will bring the chairs.", .promise),
+        ("don't call him and don't email him", "Do not call him. Email him.", .negation),
+        ("do not ship the blue boxes, ship the red ones", "Do not ship the red boxes, ship the blue ones.", .negation),
+        ("we are not ready, just wait", "We are all set, just wait.", .negation),
+        ("draft an email to Dana saying I can't make the 3 pm call on Friday", "Hi Dana, I can't make the 3 pm call on Friday.", .command),
+        ("write a short note to Omar about the party on Friday", "Hi Omar, just a short note about the party on Friday.", .command),
+        ("is the bank open on Sunday", "Please note that the bank is open on Sunday.", .question),
+        ("the report is late", "The report is late due to supplier delays. I apologize.", .invented),
+        ("the heater is broken, the landlord is away, the kids are cold and the plumber quit", "The heater is broken and the kids are cold.", .dropped),
+        ("we need 12 chairs I mean the party starts at 5", "We need chairs, as the party starts at 5.", .number),
+    ])
+    func movedMeaningIsRefused(_ said: String, _ written: String, _ reason: StyleRefusal) {
+        #expect(check(said, written) == reason)
+    }
+
+    @Test("Ordinary phrasing is not mistaken for a changed fact", arguments: [
+        ("when you get home call me", "Call me when you get home."),
+        ("make sure the door is locked", "Ensure that the door is locked."),
+        ("move it to Tuesday actually Wednesday", "Move it to Wednesday."),
+        ("move it to Tuesday, no, Wednesday", "Move it to Wednesday."),
+        ("meet at half past three", "Let's meet at 3:30."),
+        ("the call is at 2:30 in the afternoon", "The call is at 2:30 PM."),
+        ("when the boxes arrive call Sam", "Once the boxes arrive, call Sam."),
+        ("can you bring the chairs on Friday", "Please bring the chairs on Friday."),
+        ("Omar paid the bill", "The bill was paid by Omar."),
+        ("we need two hundred chairs", "We need 200 chairs."),
+    ])
+    func ordinaryPhrasingPasses(_ said: String, _ written: String) {
+        #expect(check(said, written) == nil)
+    }
+
+    @Test("A rewrite that opens with a correction is read without trouble")
+    func opensWithCorrection() {
+        #expect(check("write the list for Sam", "No wait, write the list for Sam.") == nil)
+    }
+
     @Test("A list keeps its items, and one nobody asked for is refused unless the style may reshape")
     func lists() {
         let said = "- Buy 2 cartons of milk\n- Call Sam about the van"

@@ -1009,6 +1009,20 @@ public final class FlowDatabase: @unchecked Sendable {
                          tone.isForSelections.map { $0 ? 1 : 0 },
                          onlyIfNewer ? 1 : 0, onlyIfNewer ? 1 : 0]
             )
+            // An older version stored this style without the newer fields. A copy that has them fills the gaps,
+            // also when both were changed at the same time or this one is older.
+            guard onlyIfNewer else { return }
+            try runLocked(
+                """
+                UPDATE tone_profiles SET summary = COALESCE(summary, ?), freedom = COALESCE(freedom, ?),
+                    example_before = COALESCE(example_before, ?), example_after = COALESCE(example_after, ?),
+                    position = COALESCE(position, ?), is_hidden = COALESCE(is_hidden, ?), for_selections = COALESCE(for_selections, ?)
+                WHERE id = ? AND (updated_at = ? OR freedom IS NULL)
+                """,
+                params: [tone.summary, tone.freedom?.rawValue, tone.exampleBefore, tone.exampleAfter, tone.position,
+                         tone.isHidden.map { $0 ? 1 : 0 }, tone.isForSelections.map { $0 ? 1 : 0 }, tone.id,
+                         tone.updatedAt.timeIntervalSince1970]
+            )
         }
     }
 
