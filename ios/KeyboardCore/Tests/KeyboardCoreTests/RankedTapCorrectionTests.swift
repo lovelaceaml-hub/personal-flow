@@ -130,6 +130,13 @@ struct CombinedTapCorrectionTests {
         }
     }
 
+    @Test func shortFirstWordThatMayBeANameStays() {
+        for source in ["Jhon", "Kye", "Heyy", "Hiit", "Sige"] {
+            #expect(TapCorrection.ranked(for: source, before: source, after: "", automaticInitial: true,
+                isKnownWord: { TypingLexicon.frequency($0) != nil })?.confident != true, "\(source)")
+        }
+    }
+
     @Test func protectsPersonalWordsAndAmbiguousContexts() {
         for word in ["still", "skill", "spill", "SSYILL", "sSyill", "hellox", "hell", "zzzzzz"] {
             #expect(rank(word)?.confident != true)
