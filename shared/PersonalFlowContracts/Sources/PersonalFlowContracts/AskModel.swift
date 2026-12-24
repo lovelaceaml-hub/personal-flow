@@ -106,7 +106,9 @@ public final class AskModel {
             case 1: ", with the question and answer before it,"
             default: ", with the \(earlier.count) questions and answers before it,"
             }
-            return "Your question\(before) and \(summary)"
+            // What the person typed during a meeting is a passage of its own.
+            let thoughts = passages.contains { $0.source.kind == .meeting && $0.source.passage == nil } ? ", your own thoughts included" : ""
+            return "Your question\(before) and \(summary)\(thoughts), with titles and dates,"
         }
 
         /// The records behind it, those of earlier answers included.
@@ -129,6 +131,8 @@ public final class AskModel {
     private static let sendable: Set<AskSource.Kind> = [.meeting]
     /// How many earlier answers a follow-up question takes along.
     private static let remembered = 3
+    /// How many matching passages are listed when there is no answer.
+    private static let listed = 10
 
     @ObservationIgnored private unowned let records: RecordsModel
     @ObservationIgnored private let store: AskStore
@@ -190,16 +194,22 @@ public final class AskModel {
     }
 
     /// The person's yes: the question and its passages go to the service.
-    public func confirm(config: CloudConfig) {
-        guard let request else { return }
+    public func confirm(_ request: Request, config: CloudConfig) {
+        take(request)
         work = Task { await ask(request, config: config) }
     }
 
     /// Lists what was found and sends nothing.
-    public func showMatches() {
-        guard let request else { return }
-        finish(AskTurn(question: request.question, sources: Self.sources(request.passages), outcome: .matches,
+    public func showMatches(_ request: Request) {
+        take(request)
+        finish(AskTurn(question: request.question, sources: Self.matches(request.passages), outcome: .matches,
                        read: Set(request.passages.map(\.source.id))))
+    }
+
+    /// The dialog may already have closed, and closing puts the question back into the field.
+    private func take(_ request: Request) {
+        (self.request, asking) = (nil, request.question)
+        if draft == request.question { draft = "" }
     }
 
     /// Stops, and puts the question back into the field.
@@ -212,6 +222,8 @@ public final class AskModel {
     func find(_ question: String, config: CloudConfig) async {
         asking = question
         problem = nil
+        await forgetMissing()
+        guard !Task.isCancelled else { return }
         let database = records.database, meetings = records.meetingRecords, hidden = records.pendingDelete?.recordID, kinds = kinds
         let asked = current.turns.map(\.question)
         let passages = await Task.detached {
@@ -223,7 +235,7 @@ public final class AskModel {
         guard !Task.isCancelled else { return }
         guard !passages.isEmpty else { return finish(AskTurn(question: question, outcome: .nothingFound)) }
         guard Self.canAsk(config) else {
-            return finish(AskTurn(question: question, sources: Self.sources(passages),
+            return finish(AskTurn(question: question, sources: Self.matches(passages),
                                   outcome: .notAsked("Add an Anthropic or OpenAI key in Settings to get an answer."), read: Set(passages.map(\.source.id))))
         }
         request = Request(question: question, passages: passages,
@@ -233,6 +245,13 @@ public final class AskModel {
     func ask(_ request: Request, config: CloudConfig) async {
         self.request = nil
         let question = request.question, passages = request.passages
+        // Something may have been deleted while the person read the question.
+        let present = await known()
+        guard !Task.isCancelled else { return }
+        guard request.read.isSubset(of: present) else {
+            finish(AskTurn(question: question, outcome: .removed))
+            return await forgetMissing()
+        }
         do {
             let reply = try await answerer(question, passages, request.earlier.map { ($0.question, $0.answer) }, config)
             let known = await known()
@@ -243,7 +262,7 @@ public final class AskModel {
                              outcome: .answered, read: request.read))
         } catch {
             guard !Task.isCancelled, !(error is CancellationError) else { return }
-            finish(AskTurn(question: question, sources: Self.sources(passages), outcome: .notAsked(Self.reason(error)), read: Set(passages.map(\.source.id))))
+            finish(AskTurn(question: question, sources: Self.matches(passages), outcome: .notAsked(Self.reason(error)), read: Set(passages.map(\.source.id))))
             // What was found may have been deleted while the service was asked.
             await forgetMissing()
         }
@@ -262,6 +281,16 @@ public final class AskModel {
             source.quote = String(passage.text.prefix(160))
             return source
         }
+    }
+
+    /// The passages that fit best, without the neighbors that only came along. Each opens where it was said.
+    private nonisolated static func matches(_ passages: [RecordPassage]) -> [AskSource] {
+        var seen = Set<String>()
+        return Array(passages.filter { $0.rank != nil }.sorted { $0.rank! < $1.rank! }.map { passage in
+            var source = passage.source
+            source.quote = String(passage.text.prefix(160))
+            return source
+        }.filter { seen.insert($0.place).inserted }.prefix(listed))
     }
 
     private func finish(_ turn: AskTurn) {

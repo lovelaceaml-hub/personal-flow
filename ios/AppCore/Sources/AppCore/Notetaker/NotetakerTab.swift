@@ -5,7 +5,6 @@ import UIKit
 
 /// Meetings: what comes up, and those of the past by day.
 struct NotetakerTab: View {
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     let host: SessionHost
     @Bindable var notetaker: NotetakerModel
@@ -32,8 +31,6 @@ struct NotetakerTab: View {
             notetaker.calendar.refresh()
             await records.reloadMeetings()
         }
-        // Access can change in Settings, and an event that ended leaves the list.
-        .onChange(of: scenePhase) { _, phase in if phase == .active { notetaker.calendar.refresh() } }
         .confirmationDialog("Delete this meeting?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible, presenting: deleting) { meeting in
             Button("Delete meeting", role: .destructive) {
@@ -110,8 +107,9 @@ struct NotetakerTab: View {
             Text("Coming up · \(day.name())")
             Spacer(minLength: 8)
             if calendar.hasMore {
-                Button(calendar.showsMore ? "Show less" : "Show more") { withAnimation { calendar.showsMore.toggle() } }
-                    .font(.subheadline)
+                Button { withAnimation { calendar.showsMore.toggle() } } label: {
+                    Text(calendar.showsMore ? "Show less" : "Show more").font(.subheadline).frame(minHeight: FlowTheme.target).contentShape(Rectangle())
+                }
                     .buttonStyle(.borderless)
             }
         }
@@ -229,7 +227,7 @@ private struct UnfinishedRow: View {
                 Text(FlowWords.moment(meeting.journal.record.startedAt)).font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Save", action: save).buttonStyle(.bordered).disabled(isBusy)
+            Button(action: save) { Text("Save").frame(minHeight: 30) }.buttonStyle(.bordered).disabled(isBusy)
             Menu {
                 Button("Discard recording", systemImage: "trash", role: .destructive, action: discard)
             } label: {

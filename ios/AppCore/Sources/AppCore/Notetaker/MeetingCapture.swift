@@ -189,19 +189,28 @@ final class MeetingCapture {
     /// Whether the microphone is this meeting's, or its words are being saved.
     func isBusy(_ id: UUID) -> Bool { current?.id == id || saving == id }
 
+    /// Reads what waits on disk again. While the phone is locked it cannot be read.
+    func refresh() { unfinished = MeetingRecording.unfinished(in: root) }
+
+    /// Ends the recording. Its audio is complete on disk, and the microphone is free.
+    func finish(_ meeting: MeetingRecording) {
+        guard meeting === current else { return }
+        stopPart()
+        announcing { state = .idle }
+        current = nil
+        explanation = nil
+    }
+
     /// Ends the recording and saves the meeting to the library. Returns how many parts could not be read.
     /// After a failure the complete recording waits in `unfinished` for another try.
     func save(_ meeting: MeetingRecording) async throws -> Int {
         let background = BackgroundTime("Save meeting") {} // Progress is on disk after every part.
         defer { background.end() }
-        if meeting === current { stopPart() }
+        finish(meeting)
         saving = meeting.id
-        announcing { state = .idle }
-        current = nil
-        explanation = nil
         defer {
             saving = nil
-            unfinished = MeetingRecording.unfinished(in: root)
+            refresh()
         }
         let unreadable = try await meeting.transcribe { try await coordinator.transcribeMeetingChunk(audioURL: $0) }
         try await archive.save(meeting.journal.record)
@@ -218,8 +227,8 @@ final class MeetingCapture {
             explanation = nil
             announcing { state = .idle }
         }
+        defer { refresh() }
         try meeting.remove()
-        unfinished = MeetingRecording.unfinished(in: root)
     }
 
     #if DEBUG

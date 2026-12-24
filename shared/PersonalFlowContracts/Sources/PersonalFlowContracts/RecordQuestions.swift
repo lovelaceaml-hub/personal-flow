@@ -14,6 +14,8 @@ public struct AskSource: Codable, Hashable, Sendable, Identifiable {
     public var quote = ""
 
     public var id: String { "\(kind.rawValue) \(record)" }
+    /// One meeting can be listed more than once, at different places.
+    var place: String { "\(id) \(passage?.uuidString ?? "")" }
 
     public var recordID: FlowRecord.ID? {
         switch kind {
@@ -36,6 +38,8 @@ public struct AskSource: Codable, Hashable, Sendable, Identifiable {
 struct RecordPassage: Equatable, Sendable {
     var source: AskSource
     var text: String
+    /// How well it fits, from 0 for the best. Nil for words that only came along with their neighbor.
+    var rank: Int?
 }
 
 /// What the person has on this device. Read once for each question.
@@ -176,11 +180,11 @@ enum RecordFinder {
         guard let best = ranked.first?.0 else { return [] }
         var chosen = Chosen(limit: limit)
         // Weak matches next to a strong one are only noise that would leave the device.
-        for (score, candidate) in ranked where score >= best * 0.4 {
+        for (rank, (score, candidate)) in ranked.enumerated() where score >= best * 0.4 {
             let parts = records[candidate.record]
-            guard chosen.add(candidate) else { break }
+            guard chosen.add(candidate, rank: rank) else { break }
             guard candidate.passage.source.kind == .meeting else { continue }
-            for part in parts where abs(part.index - candidate.index) == 1 { _ = chosen.add(part) }
+            for part in parts where abs(part.index - candidate.index) == 1 { _ = chosen.add(part, rank: nil) }
         }
         return chosen.passages
     }
@@ -189,9 +193,11 @@ enum RecordFinder {
     private static func broad(_ records: [[Candidate]], limit: Int) -> [RecordPassage] {
         var chosen = Chosen(limit: limit)
         var queues = records.map { parts in parts.filter(\.isPoint) + parts.filter { !$0.isPoint } }
+        var rank = 0
         while queues.contains(where: { !$0.isEmpty }) {
             for number in queues.indices where !queues[number].isEmpty {
-                guard chosen.add(queues[number].removeFirst()) else { return chosen.passages }
+                guard chosen.add(queues[number].removeFirst(), rank: rank) else { return chosen.passages }
+                rank += 1
             }
         }
         return chosen.passages
@@ -205,13 +211,17 @@ enum RecordFinder {
         init(limit: Int) { self.limit = limit }
 
         /// False when it does not fit any more.
-        mutating func add(_ candidate: Candidate) -> Bool {
+        mutating func add(_ candidate: Candidate, rank: Int?) -> Bool {
             let place = [candidate.record, candidate.index]
-            guard parts[place] == nil else { return true }
+            if let known = parts[place] {
+                if known.rank == nil { parts[place]?.rank = rank }
+                return true
+            }
             let length = candidate.passage.text.count + candidate.passage.source.title.count + 40
             guard size + length <= limit else { return false }
             size += length
             parts[place] = candidate.passage
+            parts[place]?.rank = rank
             return true
         }
 

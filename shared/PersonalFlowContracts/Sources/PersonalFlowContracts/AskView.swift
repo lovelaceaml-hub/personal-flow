@@ -30,9 +30,9 @@ public struct AskView: View {
         .confirmationDialog("Send this question?", isPresented: Binding(get: { model.request != nil }, set: { shown in
             // Tapping beside it. A button has already taken the request.
             if !shown, model.request != nil { model.stop() }
-        }), titleVisibility: .visible, presenting: model.request) { _ in
-            Button("Send and ask") { model.confirm(config: config) }
-            Button("Only show matches") { model.showMatches() }
+        }), titleVisibility: .visible, presenting: model.request) { request in
+            Button("Send and ask") { model.confirm(request, config: config) }
+            Button("Only show matches") { model.showMatches(request) }
             Button("Cancel", role: .cancel) { model.stop() }
         } message: { request in
             Text("\(request.contents) go to \(AskModel.service(config)). Nothing else is sent. It usually costs about 1 cent.")
@@ -96,7 +96,10 @@ public struct AskView: View {
                                 ProgressView().controlSize(.small)
                                 Text(model.request == nil ? "Looking through your records" : "Waiting for your yes").foregroundStyle(.secondary)
                                 Spacer(minLength: 8)
-                                if model.request == nil { Button("Stop") { model.stop() }.buttonStyle(.borderless).frame(minHeight: FlowTheme.target) }
+                                if model.request == nil {
+                                    Button { model.stop() } label: { Text("Stop").frame(minWidth: FlowTheme.target, minHeight: FlowTheme.target).contentShape(Rectangle()) }
+                                        .buttonStyle(.borderless)
+                                }
                             }
                         }
                         .id("asking")
@@ -133,10 +136,9 @@ public struct AskView: View {
             if turns.isEmpty, model.asking == nil {
                 WrapLayout {
                     ForEach(AskModel.ready, id: \.self) { question in
-                        Button(question) { ask(question) }
+                        Button { ask(question) } label: { Text(question).frame(minHeight: FlowTheme.target - 14) }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
-                            .frame(minHeight: FlowTheme.target)
                     }
                 }
             }
@@ -234,9 +236,9 @@ private struct AskTurnView: View {
             if let words { Text(words).foregroundStyle(isProblem ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary)) }
             if !turn.sources.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(turn.outcome == .answered ? "From your records. Check the answer against them." : "Matching records")
+                    Text(turn.outcome == .answered ? "From your records. Check the answer against them." : "Matching passages")
                         .font(.footnote).foregroundStyle(.secondary)
-                    ForEach(turn.sources) { source in
+                    ForEach(turn.sources, id: \.place) { source in
                         Button { open(source) } label: { row(source) }.buttonStyle(.plain)
                     }
                 }

@@ -15,14 +15,13 @@ struct RecordingSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            if notetaker.isRecording || capture.saving != nil { meeting } else { start }
+            if notetaker.isRecording || capture.saving != nil { meeting } else if notetaker.isPreparing { start }
         }
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         .background(Color(.systemBackground))
         .presentationDragIndicator(.visible)
-        .problemAlert($notetaker.problem)
         .asksToKeep(notetaker, isHere: true)
         .confirmationDialog("Discard this recording?", isPresented: $confirmsDiscard, titleVisibility: .visible) {
             Button("Discard recording", role: .destructive) { if let meeting = capture.current { notetaker.discard(meeting) } }
@@ -139,7 +138,7 @@ struct RecordingSheet: View {
                 .pill()
             } else if notetaker.isRecording {
                 RecordingControls(notetaker: notetaker).pill()
-            } else {
+            } else if notetaker.isPreparing {
                 Button { Task { await notetaker.start() } } label: {
                     Label("Start recording", systemImage: "mic.fill").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 36)
                 }
@@ -159,6 +158,8 @@ struct RecordingSheet: View {
 /// Level, time, pause and one stop button: the same in the sheet and in the bar.
 struct RecordingControls: View {
     @Bindable var notetaker: NotetakerModel
+    /// In the bar, for VoiceOver. Everyone else taps the bar.
+    var open: (() -> Void)?
     private var capture: MeetingCapture { notetaker.capture }
     private var isOn: Bool { capture.state == .recording }
 
@@ -174,6 +175,7 @@ struct RecordingControls: View {
             .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
+            .accessibilityActions { if let open { Button("Open meeting", action: open) } }
             Button { notetaker.pauseOrResume() } label: {
                 Image(systemName: isOn ? "pause.fill" : "play.fill").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
             }
@@ -212,7 +214,8 @@ extension View {
         ), titleVisibility: .visible) {
             Button("Keep") { notetaker.keep() }
             Button("Discard", role: .destructive) { if let meeting = notetaker.capture.current { notetaker.discard(meeting) } }
-            Button("Continue recording", role: .cancel) { notetaker.pauseOrResume() }
+            // Not the cancel button: closing the question leaves the meeting paused and the microphone off.
+            Button("Continue recording") { notetaker.pauseOrResume() }
         } message: { Text("It is only \(Int(notetaker.capture.elapsed)) seconds long.") }
     }
 
@@ -235,8 +238,8 @@ struct MeetingBar: View {
             content
                 .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 6)
                 .frame(minHeight: 56)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 28))
+                .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.separator, lineWidth: 0.5))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         }
@@ -244,27 +247,27 @@ struct MeetingBar: View {
 
     @ViewBuilder private var content: some View {
         if notetaker.isRecording {
-            RecordingControls(notetaker: notetaker)
+            RecordingControls(notetaker: notetaker) { notetaker.sheet = .recording }
                 .contentShape(Capsule())
                 .onTapGesture { notetaker.sheet = .recording }
-                .accessibilityAction(named: "Open meeting") { notetaker.sheet = .recording }
         } else if capture.saving != nil {
             HStack(spacing: 10) {
                 ProgressView()
                 Text("Saving the meeting").frame(maxWidth: .infinity, alignment: .leading)
             }
-        } else if case .saved(_, let unreadable) = notetaker.ending {
-            message(unreadable == 0 ? "Meeting saved" : "Meeting saved. \(unreadable == 1 ? "1 part" : "\(unreadable) parts") could not be read and stay on this iPhone.",
-                    action: "Open") { notetaker.openSaved() }
-        } else if case .failed(_, let reason) = notetaker.ending {
-            message("Not saved yet. The recording is kept. \(reason)", action: "Retry") { notetaker.retry() }
+        } else if let ending = notetaker.ending {
+            if case .failed = ending {
+                message(ending.words, action: "Retry") { notetaker.retry() }
+            } else {
+                message(ending.words, action: "Open") { notetaker.openSaved() }
+            }
         }
     }
 
     private func message(_ words: String, action: String, perform: @escaping () -> Void) -> some View {
         HStack(spacing: 4) {
-            Text(words).font(.subheadline).lineLimit(3).frame(maxWidth: .infinity, alignment: .leading)
-            Button(action, action: perform).buttonStyle(.bordered)
+            Text(words).font(.subheadline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: perform) { Text(action).frame(minHeight: 30) }.buttonStyle(.bordered)
             Button { notetaker.dismissEnding() } label: { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close message")

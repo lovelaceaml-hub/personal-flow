@@ -117,6 +117,8 @@ struct RecordAnswererTests {
 @MainActor
 @Suite("Ask AI conversations")
 struct AskModelTests {
+    @MainActor private final class Service { var mayBeAsked = true }
+
     private let key = CloudConfig(anthropicKey: "made-up")
 
     private func withModel(_ body: (RecordsModel, FlowDatabase, URL) async throws -> Void) async throws {
@@ -218,7 +220,7 @@ struct AskModelTests {
             model.stop()
             #expect(model.request == nil && model.asking == nil && model.draft == "paint", "The question is back in the field")
             await model.find("paint", config: key)
-            model.showMatches()
+            model.showMatches(try #require(model.request))
             #expect(model.current.turns.map(\.outcome) == [.matches] && model.current.turns[0].sources[0].quote == "The paint is green")
         }
     }
@@ -228,11 +230,58 @@ struct AskModelTests {
             try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "The paint is green"))
             let model = ask(records, root) { _, passages, _, _ in .init(text: "Green.", used: Array(passages.indices)) }
             await model.find("paint", config: key)
-            #expect(model.request?.contents == "Your question and 1 passage from 1 note")
+            #expect(model.request?.contents == "Your question and 1 passage from 1 note, with titles and dates,")
             model.stop()
             await send("paint", to: model, key)
             await model.find("Is the paint green?", config: key)
-            #expect(model.request?.contents == "Your question, with the question and answer before it, and 1 passage from 1 note")
+            #expect(model.request?.contents == "Your question, with the question and answer before it, and 1 passage from 1 note, with titles and dates,")
+        }
+    }
+
+    @Test func matchesOpenWhereTheWordsWereSaidAndThoughtsAreNamed() async throws {
+        try await withModel { records, _, root in
+            let texts = ["Hello all.", "Nothing yet.", "The roof leaks.", "Someone calls a roofer.", "Lunch."]
+            let meeting = MeetingRecord(title: "Shed", segments: texts.enumerated().map {
+                MeetingSegment(start: Double($0.offset) * 20, end: Double($0.offset + 1) * 20, text: $0.element)
+            }, thoughts: "Ask about a leak first")
+            try await records.archive.save(meeting)
+            await records.reloadMeetings()
+            let model = ask(records, root) { _, _, _, _ in throw CancellationError() }
+            await model.find("roof", config: key)
+            let request = try #require(model.request)
+            #expect(!request.contents.contains("thoughts") && request.summary == "3 passages from 1 meeting")
+            // The dialog closed before its button acted, which put the question back.
+            model.stop()
+            model.showMatches(request)
+            #expect(model.draft.isEmpty && model.asking == nil)
+            #expect(model.current.turns.last?.sources.map(\.passage) == [meeting.segments[2].id], "Not the words before it")
+            await model.find("leak", config: key)
+            #expect(model.request?.contents.contains("your own thoughts included") == true)
+        }
+    }
+
+    @Test func nothingFromADeletedMeetingIsSentAfterTheYesOrWithAFollowUp() async throws {
+        try await withModel { records, _, root in
+            let shed = MeetingRecord(title: "Shed", segments: [MeetingSegment(start: 0, end: 5, text: "Fix the roof.")])
+            let gate = MeetingRecord(title: "Gate", segments: [MeetingSegment(start: 0, end: 5, text: "Oil the hinges.")])
+            for record in [shed, gate] { try await records.archive.save(record) }
+            await records.reloadMeetings()
+            let service = Service()
+            let model = ask(records, root) { @MainActor _, passages, earlier, _ in
+                #expect(service.mayBeAsked, "The service was asked")
+                #expect(earlier.isEmpty)
+                return .init(text: "Yes.", used: Array(passages.indices))
+            }
+            await send("roof", to: model, key)
+            try await records.deleteMeeting(shed.id)
+            await send("hinges", to: model, key)
+            #expect(model.current.turns.map(\.outcome) == [.removed, .answered], "The follow-up took nothing along")
+            await model.find("hinges", config: key)
+            let request = try #require(model.request)
+            try await records.deleteMeeting(gate.id)
+            service.mayBeAsked = false
+            await model.ask(request, config: key)
+            #expect(model.current.turns.map(\.outcome) == [.removed, .removed, .removed])
         }
     }
 

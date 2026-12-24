@@ -271,6 +271,7 @@ public final class RecordsModel {
         historyRevision += 1
         refreshRows()
         refreshOpened()
+        forgetAnswers()
     }
 
     /// A recording that failed on another device has its audio there, so only that device can retry it.
@@ -302,6 +303,16 @@ public final class RecordsModel {
         meetingsLoaded = true
         refreshRows()
         refreshOpened()
+        forgetAnswers()
+    }
+
+    /// An answer of Ask AI does not outlive a record it came from, on either device and with its page closed.
+    private func forgetAnswers() {
+        Task { [weak self] in
+            guard let self else { return }
+            await assistant.forgetMissing()
+            withExtendedLifetime(self) {} // The assistant does not keep it alive.
+        }
     }
 
     /// Goes by the words typed and not by the last result, so a search still running starts over with the new items.

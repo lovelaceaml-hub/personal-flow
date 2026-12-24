@@ -23,6 +23,14 @@ final class NotetakerModel {
         case saved(UUID, unreadable: Int)
         /// The recording is complete and waits under Not saved yet.
         case failed(UUID, String)
+
+        var words: String {
+            switch self {
+            case .saved(_, unreadable: 0): "Meeting saved"
+            case .saved(_, let parts): "Meeting saved. \(parts == 1 ? "1 part" : "\(parts) parts") could not be read and stay on this iPhone."
+            case .failed(_, let reason): "Not saved yet. The recording is kept. \(reason)"
+            }
+        }
     }
 
     unowned let host: SessionHost
@@ -42,6 +50,8 @@ final class NotetakerModel {
     var problem: String?
     private(set) var ending: Ending?
     private(set) var isStarting = false
+    /// The page before a recording is open. It must not come back when a meeting ends.
+    private(set) var isPreparing = false
     @ObservationIgnored private var writing: Task<Void, Never>?
     @ObservationIgnored private var ownsMicrophone = false
 
@@ -72,6 +82,7 @@ final class NotetakerModel {
         case .idle: break
         }
         (self.title, thoughts, page, hasConsent, ending) = (title, "", .thoughts, false, nil)
+        isPreparing = true
         sheet = .recording
     }
 
@@ -83,6 +94,7 @@ final class NotetakerModel {
         defer { isStarting = false }
         do {
             try await capture.start(title: named)
+            isPreparing = false
             write()
         } catch {
             releaseMicrophone()
@@ -110,46 +122,66 @@ final class NotetakerModel {
     func save(_ meeting: MeetingRecording) {
         guard capture.saving == nil else { return }
         if meeting === capture.current { write() }
-        let wasOpen = sheet == .recording
         ending = nil
+        capture.finish(meeting)
+        releaseMicrophone()
         Task {
-            // Saving stops the recording first, whether or not the transcript then works.
-            defer { if meeting.id != capture.current?.id { releaseMicrophone() } }
             do {
                 let unreadable = try await capture.save(meeting)
                 await records.reloadMeetings()
-                ending = .saved(meeting.id, unreadable: unreadable)
-                // The person waited for it. Otherwise the bar offers it.
-                if wasOpen, sheet == .recording, unreadable == 0 { openSaved() }
-            } catch {
-                ending = .failed(meeting.id, error.localizedDescription)
-                if sheet == .recording { sheet = nil }
-            }
+                end(.saved(meeting.id, unreadable: unreadable))
+            } catch { end(.failed(meeting.id, error.localizedDescription)) }
         }
+    }
+
+    /// The person who waited on the page sees the meeting. Otherwise the bar says how it ended and offers what is next.
+    private func end(_ result: Ending) {
+        ending = result
+        guard sheet == .recording else { return }
+        if case .saved(let id, unreadable: 0) = result, isListed(id) { openSaved() } else { sheet = nil }
     }
 
     func discard(_ meeting: MeetingRecording) {
         let wasRecording = meeting === capture.current
+        defer {
+            if wasRecording {
+                writing?.cancel()
+                writing = nil
+                releaseMicrophone()
+                if sheet == .recording { sheet = nil }
+            }
+        }
         do {
             try capture.discard(meeting)
             if case .failed(meeting.id, _) = ending { ending = nil }
-            guard wasRecording else { return }
-            writing?.cancel()
-            releaseMicrophone()
-            if sheet == .recording { sheet = nil }
         } catch { problem = error.localizedDescription }
     }
 
     func retry() {
-        guard case .failed(let id, _) = ending, let meeting = capture.unfinished.first(where: { $0.id == id }) else { return ending = nil }
+        guard case .failed(let id, _) = ending else { return }
+        capture.refresh()
+        guard let meeting = capture.unfinished.first(where: { $0.id == id }) else {
+            ending = nil
+            return problem = "This recording no longer waits. Look for it under your meetings."
+        }
         save(meeting)
     }
 
+    private func isListed(_ id: UUID) -> Bool { records.meetings.contains { $0.id == id } }
+
     func openSaved() {
         guard case .saved(let id, _) = ending else { return }
+        guard let meeting = records.meetings.first(where: { $0.id == id }) else {
+            // It was saved while the phone was locked, when the list could not be read.
+            Task {
+                await records.reloadMeetings()
+                if isListed(id) { openSaved() } else { problem = "The meeting is saved but can’t be opened yet. Try again in a moment." }
+            }
+            return
+        }
         ending = nil
         sheet = nil
-        if let meeting = records.meetings.first(where: { $0.id == id }) { host.open(.meeting(meeting)) }
+        host.open(.meeting(meeting))
     }
 
     func dismissEnding() { ending = nil }
@@ -167,10 +199,9 @@ final class NotetakerModel {
         return typed.isEmpty ? "Meeting" : typed
     }
 
-    /// Typed words go to disk after a short pause, beside the recording.
+    /// Typed words go to disk at least every second, beside the recording.
     private func writeSoon() {
-        guard isRecording else { return }
-        writing?.cancel()
+        guard isRecording, writing == nil else { return }
         writing = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             self?.write()
@@ -179,8 +210,18 @@ final class NotetakerModel {
 
     func write() {
         writing?.cancel()
+        writing = nil
         guard let meeting = capture.current else { return }
         do { try meeting.write(title: named, thoughts: thoughts) } catch { problem = "Your thoughts could not be saved. Check available storage." }
+    }
+
+    // MARK: Coming and going
+
+    /// What was saved while the phone was locked could not be read then. Access to the calendar can change in Settings.
+    func becameActive() {
+        calendar.refresh()
+        capture.refresh()
+        Task { await records.reloadMeetings() }
     }
 
     // MARK: Opening

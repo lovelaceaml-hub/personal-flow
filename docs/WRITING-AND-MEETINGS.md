@@ -113,7 +113,7 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 
 **Ask AI** answers a question from your meetings. It is beside Search on iPhone and in **Records → Meetings** on the Mac.
 
-- **What is sent:** the device first picks the passages that fit your question. Before anything leaves, it says how many passages from how many meetings would go, and to which service. After **Send and ask**, these passages, their titles and dates, your question and up to three earlier answers of the same conversation go to Claude (`claude-sonnet-5-5`), or to OpenAI (`gpt-6.1-terra`) if Claude does not answer. At most 24,000 characters of passages go with one question. **Only show matches** sends nothing.
+- **What is sent:** the device first picks the passages that fit your question. Before anything leaves, it says how many passages from how many meetings would go, and to which service. After **Send and ask**, these passages with their titles and dates, among them **My thoughts** when they fit, your question and up to three earlier answers of the same conversation go to Claude (`claude-sonnet-5-5`), or to OpenAI (`gpt-6.1-terra`) if Claude does not answer. At most 24,000 characters of passages go with one question. **Only show matches** sends nothing.
 - **What comes back:** an answer with the meetings it used. Tap one to open it at that place. If nothing in your meetings answers the question, it says so. Check important answers in the transcript.
 - **What stays:** conversations are kept on this device only. When you delete a meeting, the answers that used it are removed too.
 - **Without a network or a key** you still get the matching passages.
@@ -122,7 +122,7 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 
 ### Calendar and reminders
 
-**On iPhone,** tap **Connect calendar** in Notetaker, and iOS asks for access. iOS only offers full access for reading events, but Personal Flow never changes one. It shows the next 14 days, without all-day events. Events stay on the iPhone and are not saved. Without access you can still record. To end it, open Settings → Privacy & Security → Calendars on the iPhone.
+**On iPhone,** tap **Connect calendar** in Notetaker, and iOS asks for access. iOS only offers full access for reading events, but Personal Flow never changes one. It shows the next 14 days, without all-day events. Events stay on the iPhone and are not saved. When you record one, its title becomes the title of the meeting. Without access you can still record. To end it, open Settings → Privacy & Security → Calendars on the iPhone.
 
 **On the Mac,** in **Settings → Privacy and startup** on the Mac, choose **Calendar, reminders and sharing meetings with AI apps** and enable Calendar or Reminders separately. macOS asks for full read access because EventKit requires it for these reads. Personal Flow shows the first eight events of the next seven days and the first eight open reminders, from accounts already set up in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
 

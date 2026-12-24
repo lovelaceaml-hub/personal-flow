@@ -8,6 +8,7 @@ extension View {
 }
 
 private struct NotetakerSheets: ViewModifier {
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var notetaker: NotetakerModel
 
     func body(content: Content) -> some View {
@@ -25,6 +26,7 @@ private struct NotetakerSheets: ViewModifier {
                     }
                 }
                 .flowTint()
+                .problemAlert($notetaker.problem)
             }
             // An alert under a sheet would never be seen.
             .problemAlert(Binding(get: { notetaker.sheet == nil ? notetaker.problem : nil }, set: { notetaker.problem = $0 }))
@@ -32,12 +34,15 @@ private struct NotetakerSheets: ViewModifier {
             #if DEBUG
             .task { await SampleNotetaker.show(in: notetaker) }
             #endif
-            // An answer does not outlive a record it came from.
-            .onChange(of: notetaker.records.historyRevision) { forget() }
-            .onChange(of: notetaker.records.meetings) { forget() }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { notetaker.becameActive() } else { notetaker.write() } }
+            // The bar changes without a tap, so VoiceOver is told.
+            .onChange(of: notetaker.ending) { _, ending in announce(ending?.words) }
+            .onChange(of: notetaker.capture.explanation) { _, words in announce(words) }
     }
 
-    private func forget() { Task { await notetaker.records.assistant.forgetMissing() } }
+    private func announce(_ words: String?) {
+        if let words { AccessibilityNotification.Announcement(words).post() }
+    }
 }
 
 /// One search over meetings, dictations and notes, on this iPhone.
