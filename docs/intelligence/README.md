@@ -16,16 +16,13 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | G-15 | Keep Copilot Agent Merge or switch it off? | 0 USD so far. Each push it makes starts a new check | Switch it off. Sessions already merge main |
 | G-16 | Keep the Codex review bot, add credits, or switch it off? | Credits cost extra (price not checked). The replacement review uses the Claude plan | Keep it on without buying credits, and use a Claude review when it is out |
 | G-20 | Keep these backups for 14 days, or accept about 8 weeks and say so in the manual? | No money. A shorter limit means fewer versions to go back to | 14 daily copies and no weekly ones |
-| G-21 | Keep only the last two copies, on the Mac, for at most 30 days? | No money. Removed copies cannot be brought back | Yes |
 | G-22 | Should deleting a note, snippet or word erase its text everywhere? | No money. A deleted note could no longer be recovered | Yes |
 | G-24 | Is zero data retention on in the Groq console? | 0 USD | Turn it on |
 | G-25 | Delete the August recordings, or keep 8 of them for the on-device speech test? | No money. Deleted recordings cannot be brought back | Keep 8 until the P-3 test, then delete all |
 | G-32 | Remove OpenAI live transcription instead of moving it to the new model? | 0 USD. Moving it would cost about 2.8 times more a minute | Remove it |
 | G-35 | Is Wispr Flow still paid for or needed? | Its fee, if any (not known) | Cancel and remove it after a week without needing it |
-| G-11 | Remove the old build cache, the merged Codex worktree and the unused simulators? | No money. Caches and simulators can be made again | Yes to the cache (0.8 GiB), the old Xcode build folders and the merged worktree. Keep PF-Duo-Split while Duo work continues |
 | G-14 | Does the family phone still use home mode, or can the relay be switched off? | No money. It can be switched on again | Switch it off |
 | G-30 | Which copy of the directive stays? | No money | The projects-index copy, with a short link here |
-| G-37 | Delete the 18 merged branches and turn on automatic deletion? | No money. GitHub can restore a branch from its pull request | Yes |
 
 ## Systems, privacy, cost and jobs
 
@@ -136,6 +133,7 @@ flowchart LR
 - **L-9** Put a list row's menu on its button. Attach the menu to the button itself, and try the long press in a running app.
 - **L-10** A passing test run is not a review. For a change that touches saved data, have readers who did not write it look for defects, have others try to disprove each finding, and repeat after the fixes.
 - **L-7** A rewrite needs a guard for each amount of freedom. Compare what each clause says, and refuse when it cannot be told. Give a new style a stated freedom, add wrong and faithful rewrites to Tests/StyleRewrites, and score the guard on sentences its author has not seen. When reviewers still beat it after two rounds (13 of 120 wrong ones passed, 52 of 120 good ones were refused), stop adding word rules, ship it switched off and measure what the real service writes.
+- **L-12** A checker that passes on invented mistakes is not proven. Measure a checker on what the real service writes before trusting it, and count the real mistakes it missed.
 
 ## Made, not yet verified
 

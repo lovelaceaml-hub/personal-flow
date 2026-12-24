@@ -32,7 +32,7 @@ The 7-day profile has ended. The text is still on the phone.
 **Do not open the app with an older database and the current recordings folder.** On opening, the app adds a new, empty History item for each recording it does not find in the database, then syncs. That empty item counts as newer than the real text and replaces it on both devices (D-18).
 
 1. Quit the app and make the safe copy above.
-2. Pick the newest good database copy. `~/.personal-flow/backups` holds the ones made before installs. The backup project keeps dated copies in Drive and has a rehearsal command that opens one without touching the live file.
+2. Pick the newest good database copy. `~/.personal-flow/backups` holds the last two made before installs. The backup project keeps dated copies in Drive and has a rehearsal command that opens one without touching the live file.
 3. Check it with `sqlite3 COPY 'pragma integrity_check'` and compare row counts.
 4. Move every recording out of `~/.personal-flow/recordings` into the safe copy. Do not leave any behind.
 5. Put the database copy in place of `personal-flow.db`, and move any `-wal` and `-shm` files away. An old `-wal` file would damage it.

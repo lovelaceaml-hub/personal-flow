@@ -20,7 +20,7 @@ Project instructions for Personal Flow, including linked Git worktrees.
 - `family/worker`: Cloudflare worker that relays speech and polishing for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH`.
 - `docs/project-app`: Source of Personal Flow Desk, Anthony's private app for this project. Code and docs only. Its data lives in its own private database. Read its [README](docs/project-app/README.md) before changing it.
 - `docs/intelligence`: Status page, governance, findings, project map, register and research behind the plan.
-- `scripts`: Build, signing, and verification scripts (`verify.sh`, `ci_scope.py`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`, `clean-worktree.sh`, `project_intelligence.py`).
+- `scripts`: Build, signing, and verification scripts (`verify.sh`, `ci_scope.py`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`, `previous-apps.sh`, `database-copies.sh`, `clean-worktree.sh`, `project_intelligence.py`).
 
 ## Operating method
 

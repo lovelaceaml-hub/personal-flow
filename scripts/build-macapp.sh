@@ -12,6 +12,8 @@ MCP_EXECUTABLE="PersonalFlowMCP"
 source "$ROOT/scripts/swift-scratch.sh"
 # shellcheck source=scripts/previous-apps.sh
 source "$ROOT/scripts/previous-apps.sh"
+# shellcheck source=scripts/database-copies.sh
+source "$ROOT/scripts/database-copies.sh"
 case "${1:---install}" in
   --install|--build-only) MODE="${1:---install}" ;;
   *) echo "Usage: $0 [--install | --build-only]" >&2; exit 2 ;;
@@ -108,6 +110,14 @@ if [ "$MODE" = "--build-only" ]; then
   codesign --verify --deep --strict "$STAGED/$APP_NAME.app"
   echo "Signed build: $STAGED/$APP_NAME.app"
   exit 0
+fi
+
+# Before anything is replaced, so a failed copy leaves the running app as it is.
+NEW_VERSION="$(plutil -extract CFBundleShortVersionString raw "$STAGE/Contents/Info.plist")"
+NEW_BUILD="$(plutil -extract CFBundleVersion raw "$STAGE/Contents/Info.plist")"
+if ! pf_copy_database "$NEW_VERSION-build-$NEW_BUILD"; then
+  echo "The library could not be copied. Nothing was installed." >&2
+  exit 1
 fi
 
 DEST="/Applications/$APP_NAME.app"

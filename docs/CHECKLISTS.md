@@ -94,7 +94,7 @@ For the hardware and host app checks, use disposable text.
 Personal Flow runs as two private, signed native installations. Simulator previews are screenshots in GitHub Actions. There is no hosted preview channel to promote.
 
 1. Match the release source to the successful run. Use the same signing identities, bundle IDs, and entitlements. The Mac script keeps four replaced versions in `~/.personal-flow/previous-apps`.
-2. Copy the database before installing on the Mac: `mkdir -p ~/.personal-flow/backups && sqlite3 ~/.personal-flow/personal-flow.db ".backup '$HOME/.personal-flow/backups/before-VERSION.db'"`. Check it with `pragma integrity_check`.
+2. The Mac install copies the library to `~/.personal-flow/backups` first and checks the copy. If that fails, nothing is installed. It keeps the last two copies, none older than 30 days. After the launch, compare the row counts with the new copy.
 3. Stage the Mac app with `--build-only`, which prints where the signed app is. Run its window check (`--check-hub`) from there, and confirm capture and processing are idle before installing. Verify launch, event taps and the database quick check. Verify iPhone installation, launch and the signing renewal status separately. Then update the table in [HANDOFF.md](HANDOFF.md#installed).
 4. Compare the new keyboard screenshots with the previous set. Retire only superseded `keyboard-previews` artifacts. Keep release packages, test logs and recovery bundles separate.
 5. With VoiceOver on and the largest text size, open each screen that changed on both devices. Every control has a name and nothing is cut off. Record the result with the release.
