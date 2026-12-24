@@ -410,6 +410,63 @@ struct OrphanRecordingTests {
         #expect(db.listHistory(limit: 100).filter { $0.errorCode == "interrupted" }.count == 1)
     }
 
+    @Test("After an older database copy is put back, a recording found again never replaces its text or its deletion")
+    func foundRecordingLosesToTheRealItem() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-orphan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let restored = try FlowDatabase(rootDirectory: root.appendingPathComponent("mac"))
+        let phone = try FlowDatabase(rootDirectory: root.appendingPathComponent("phone"))
+        let sync = EncryptedGistSync()
+        let real = HistoryItem(id: "real", source: .macDictation, state: .delivered, rawText: "Bring the blue boxes.", deliveredText: "Bring the blue boxes.",
+                               createdAt: Date().addingTimeInterval(-7200), updatedAt: Date().addingTimeInterval(-7190))
+        try phone.upsertHistory(real)
+        try phone.upsertHistory(HistoryItem(id: "gone", source: .macDictation, state: .delivered, rawText: "Old words."))
+        try phone.softDeleteHistory(id: "gone")
+        // Copying a recording back can also make the file look newer than the dictation.
+        for id in ["real", "gone", "unknown"] {
+            let file = restored.recordingsDirectory.appendingPathComponent("\(id).wav")
+            try Self.wav(seconds: 2, finished: true).write(to: file)
+            try Self.age(file, by: 3600)
+        }
+        #expect(restored.adoptOrphanRecordings(olderThan: Date()) == 3)
+
+        let merged = EncryptedGistSync.merge(local: sync.exportLocalSnapshot(from: restored), remote: sync.exportLocalSnapshot(from: phone))
+        for db in [restored, phone] {
+            try db.importSnapshot(merged)
+            #expect(db.historyItem(id: "real")?.deliveredText == "Bring the blue boxes.")
+            #expect(!db.listHistory().contains { $0.id == "gone" })
+            #expect(db.historyItem(id: "unknown")?.state == .failedRetryable)
+        }
+        #expect(restored.historyItem(id: "real")?.audioRelPath == "real.wav")
+        // Its date is the dictation's again, not the file's, so nothing is left to send.
+        #expect(EncryptedGistSync.merge(local: sync.exportLocalSnapshot(from: restored), remote: merged).contentEquals(merged))
+    }
+
+    @Test("An attempt that waits, runs or fails never replaces text or a deletion from the other device, however new it is")
+    func attemptsNeverReplaceText() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-orphan-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let sync = EncryptedGistSync(), long = Date().addingTimeInterval(-7200)
+        for attempt in [FlowRequestState.transcribing, .failedRetryable, .cancelled] {
+            let restored = try FlowDatabase(rootDirectory: root.appendingPathComponent("mac-\(attempt.rawValue)"))
+            let phone = try FlowDatabase(rootDirectory: root.appendingPathComponent("phone-\(attempt.rawValue)"))
+            try phone.upsertHistory(HistoryItem(id: "real", source: .macDictation, state: .delivered, deliveredText: "Bring the blue boxes.", createdAt: long, updatedAt: long))
+            try phone.upsertHistory(HistoryItem(id: "gone", source: .macDictation, state: .delivered, updatedAt: long, deletedAt: long))
+            // One that failed on both sides is still decided by time.
+            try phone.upsertHistory(HistoryItem(id: "both", source: .macDictation, state: .failedRetryable, errorCode: "old", updatedAt: long))
+            for id in ["real", "gone", "both"] { try restored.upsertHistory(HistoryItem(id: id, source: .macDictation, state: attempt, audioRelPath: "\(id).wav", errorCode: "new")) }
+            let (a, b) = (sync.exportLocalSnapshot(from: restored), sync.exportLocalSnapshot(from: phone))
+            for merged in [EncryptedGistSync.merge(local: a, remote: b), EncryptedGistSync.merge(local: b, remote: a)] {
+                for db in [restored, phone] {
+                    try db.importSnapshot(merged)
+                    #expect(db.historyItem(id: "real")?.deliveredText == "Bring the blue boxes.")
+                    #expect(db.historyItem(id: "gone")?.deletedAt != nil)
+                    #expect(db.historyItem(id: "both")?.errorCode == "new")
+                }
+            }
+        }
+    }
+
     @Test("Unusable orphans are kept for a week, then removed")
     func unusableOrphansKeptForAWeek() throws {
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-orphan-\(UUID().uuidString)")

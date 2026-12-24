@@ -46,6 +46,33 @@ struct DeletionSyncTests {
                        try FlowDatabase(rootDirectory: root.appendingPathComponent("b")))
     }
 
+    @Test("A recording found without its record is not sent again by itself before the first sync that works")
+    func foundRecordingWaitsForSync() async throws {
+        try await withTwoDatabases { restored, other in
+            try other.upsertHistory(HistoryItem(id: "real", source: .macDictation, state: .delivered, deliveredText: "Bring the blue boxes."))
+            let gist = try FakeGist(EncryptedGistSync().exportLocalSnapshot(from: other), key: key)
+            for id in ["real", "unknown"] {
+                try testWAV(seconds: 2, finished: false).write(to: restored.recordingsDirectory.appendingPathComponent("\(id).wav"))
+            }
+            try restored.recoverInterruptedRecordings(grace: 0)
+            try restored.upsertHistory(HistoryItem(id: "offline", source: .iPhoneKeyboard, state: .failedRetryable, audioRelPath: "o.wav", errorCode: "network_unreachable"))
+            func coordinator(_ config: CloudConfig) -> DictationCoordinator {
+                DictationCoordinator(database: restored, vault: KeychainVault(readOnly: config), transport: gist)
+            }
+            // Without sync there is nobody to wait for.
+            #expect(Set(coordinator(CloudConfig()).automaticRetryItems().map(\.id)) == ["real", "unknown", "offline"])
+            // A sync from before the restore does not count.
+            try restored.setSettings(["last_sync_at": ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: -60))])
+            let syncing = coordinator(config)
+            #expect(syncing.automaticRetryItems().map(\.id) == ["offline"])
+            syncing.triggerBackgroundSync()
+            while syncing.isSyncing { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(syncing.lastSyncError == nil)
+            #expect(syncing.automaticRetryItems().map(\.id) == ["unknown"])
+            #expect(restored.historyItem(id: "real")?.deliveredText == "Bring the blue boxes.")
+        }
+    }
+
     /// Row 0 is the oldest.
     private func rows(_ count: Int) -> [HistoryItem] {
         let start = Date(timeIntervalSinceNow: -5 * 86400)

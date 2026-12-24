@@ -1117,6 +1117,50 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("A tone picked for a waiting recording keeps the strength of its app, or of all apps")
+    func waitingRecordingsKeepTheirStrength() async throws {
+        for (everywhere, kept) in [(CleanupStrength.legacy, "personal"), (.concise, "kept-personal-concise")] {
+            try await withBench(fumbled, replies: []) { bench in
+                var before = Date()
+                let bench = try asBeforeStyles(bench) { db in
+                    try db.setWritingProfile(WritingProfile(strength: everywhere))
+                    for strength in [CleanupStrength.verbatim, .light, .concise, .legacy] {
+                        try db.setWritingProfile(WritingProfile(strength: strength), forBundleID: "com.example.\(strength.rawValue)")
+                    }
+                    before = Date()
+                    for app in ["Verbatim", "light", "concise", "legacy", "other"] {
+                        try db.upsertHistory(HistoryItem(id: app, source: .macDictation, state: .failedRetryable, rawText: "", audioRelPath: "x.wav",
+                                                         appBundleID: "com.example.\(app)", toneID: "personal", updatedAt: before))
+                    }
+                }
+                let tones = Dictionary(uniqueKeysWithValues: bench.db.listHistory().map { ($0.id, $0.toneID) })
+                #expect(tones == ["Verbatim": "exact", "light": "kept-personal-light", "concise": "kept-personal-concise", "legacy": "personal", "other": kept])
+                // A changed one is newer, so the other device takes it over.
+                #expect(bench.db.listHistory().allSatisfy { ($0.toneID == "personal") == ($0.updatedAt.timeIntervalSince(before) < 0.0005) })
+                // Every one of these is a style that Retry can find.
+                #expect(Set(tones.values.compactMap(\.self)).isSubset(of: Set(bench.db.listTones().map(\.id))))
+            }
+        }
+    }
+
+    @Test("Only recordings on this device are changed, and a style deleted on the other one does not come back")
+    func waitingRecordingsLeaveTheRest() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            let old = try asBeforeStyles(bench, reopening: false) { db in
+                try db.setWritingProfile(WritingProfile(strength: .light))
+                try db.upsertHistory(HistoryItem(id: "elsewhere", source: .macDictation, state: .failedRetryable, toneID: "technical"))
+                try db.upsertHistory(HistoryItem(id: "here", source: .macDictation, state: .failedRetryable, audioRelPath: "x.wav", toneID: "casual"))
+            }
+            var raw: OpaquePointer?
+            #expect(sqlite3_open(old.db.databaseURL.path, &raw) == SQLITE_OK)
+            #expect(sqlite3_exec(raw, "INSERT INTO tone_profiles VALUES ('kept-casual-light', 'Casual, light', '', 0, 1766500000, 1766500000)", nil, nil, nil) == SQLITE_OK)
+            sqlite3_close(raw)
+            let bench = try old.reopened()
+            #expect(bench.db.historyItem(id: "elsewhere")?.toneID == "technical" && bench.db.historyItem(id: "here")?.toneID == "casual")
+            #expect(!bench.db.listTones(includeDeleted: true).contains { $0.id == "kept-technical-light" || $0.id == "kept-casual-light" && $0.deletedAt == nil })
+        }
+    }
+
     @Test("A keyboard recording found after a crash uses the keyboard's style")
     func recoveredRecordingUsesItsDefault() async throws {
         try await withBench(fumbled, replies: []) { bench in

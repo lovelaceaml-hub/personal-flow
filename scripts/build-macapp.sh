@@ -160,6 +160,7 @@ open "$DEST" || restore_previous
 sleep 2
 pgrep -x "$APP_NAME" > /dev/null || restore_previous
 echo "Launched $DEST"
+echo "Now update the installed table in docs/HANDOFF.md (G-28)."
 if [ -d "$SWAP/previous.app" ]; then
   # The new app is already running, so a failed copy only leaves the old one where it is.
   if pf_keep_previous "$SWAP/previous.app"; then

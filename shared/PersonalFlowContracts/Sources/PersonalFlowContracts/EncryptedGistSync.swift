@@ -240,10 +240,12 @@ public final class EncryptedGistSync: Sendable {
             appToneMappings: mergeByID(local.appToneMappings, remote.appToneMappings, id: \.bundleID, updatedAt: \.updatedAt),
             transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt),
             notes: mergeByID(local.notes, remote.notes, id: \.id, updatedAt: \.updatedAt),
-            recentHistory: cappedHistory(
-                mergeByID(local.recentHistory, remote.recentHistory, id: \.id, updatedAt: \.updatedAt)
-            )
+            recentHistory: cappedHistory(mergeHistory(local.recentHistory, remote.recentHistory))
         )
+    }
+
+    private static func mergeHistory(_ a: [HistoryItem], _ b: [HistoryItem]) -> [HistoryItem] {
+        Array(Dictionary(a.map { ($0.id, $0) } + b.map { ($0.id, $0) }, uniquingKeysWith: { mine, other in other.replaces(mine) ? other : mine }).values)
     }
 
     /// The newest live rows, and every deletion marker. A marker holds no words, and dropping one
@@ -366,5 +368,14 @@ public final class EncryptedGistSync: Sendable {
             notes: db.listNotes(includeDeleted: true),
             recentHistory: db.listHistory(limit: Self.liveHistoryLimit).filter { !leaving.contains($0.id) } + db.listDeletedHistory()
         ).withoutLocalAudio()
+    }
+}
+
+extension HistoryItem {
+    /// Whether this copy of the same dictation counts more than the other. The newer one does, but an attempt that is
+    /// waiting, running or failed never replaces text or a deletion.
+    func replaces(_ other: HistoryItem) -> Bool {
+        func isSettled(_ item: HistoryItem) -> Bool { item.deletedAt != nil || FlowRequestState.finished.contains(item.state) }
+        return isSettled(self) == isSettled(other) ? updatedAt > other.updatedAt : isSettled(self)
     }
 }

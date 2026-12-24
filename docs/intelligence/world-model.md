@@ -11,7 +11,7 @@ flowchart LR
   Note["Quick Note"] --> Audio
   Audio["Audio saved on the device"] --> Live["Live transcription<br/>Deepgram, else OpenAI"]
   Audio --> File["Saved audio<br/>Groq, OpenAI, Deepgram"]
-  Live --> Clean["Snippets, words, cleanup<br/>Groq, Claude, OpenAI"]
+  Live --> Clean["Snippets, words, cleanup style<br/>Groq, Claude, OpenAI"]
   File --> Clean
   Clean --> Guard["Meaning checks"]
   Guard --> Land["Paste or insert"]
@@ -29,6 +29,7 @@ flowchart LR
 | iPhone app | `ios/AppCore` | Move a control because of learning |
 | Mac app and Hub | `mac-app` | Paste into a secure field |
 | Family phone | `family/worker` and the `codex/family-signing-refresh` branch | Join the owner's vault |
+| Personal Flow Desk, the private app for this project | `docs/project-app` | Hold dictated text, or record an answer Anthony did not give |
 | Building, signing, renewal | `scripts` | Put an older app on the phone |
 | Checks before a merge | `verify.yml` and `ci_scope.py` | Skip the Mac check for a file it does not know |
 

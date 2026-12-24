@@ -405,20 +405,22 @@ public final class FlowDatabase: @unchecked Sendable {
     }
 
     /// Every recording used to keep the tone it was going to get, chosen or not. One that still waits for Retry
-    /// forgets a tone that came from its app or a default, so it is written like a new one. A tone picked for it stays.
+    /// forgets a tone that came from its app or a default, so it is written like a new one. A tone picked for it stays,
+    /// with the cleanup strength its app had.
     private func releaseWaitingRecordings() throws {
         let rows = try queryRowsLocked("""
             SELECT id, tone_id, lower(COALESCE(app_bundle_id, '')), source FROM history_items
-            WHERE tone_id IS NOT NULL AND deleted_at IS NULL AND state NOT IN ('delivered', 'saved_to_notes', 'insertion_uncertain')
+            WHERE tone_id IS NOT NULL AND audio_rel_path IS NOT NULL AND deleted_at IS NULL AND state NOT IN (\(Self.finishedStates))
             """)
         let apps = Dictionary(listAppToneMappings().map { ($0.bundleID.lowercased(), $0.toneID) }, uniquingKeysWith: { first, _ in first })
-        let strength = resolveWritingProfile(forBundleID: nil).strength
         for row in rows {
             guard let id = row[0] as? String, let tone = row[1] as? String, let app = row[2] as? String else { continue }
             let source = (row[3] as? String).flatMap(AudioSourceKind.init(rawValue:))
             let given = [ToneProfile.automaticID, apps[app], Self.kind(ofApp: app), source.map { defaultStyleID(for: $0.stylePlace) }]
-            let kept = given.contains(tone) ? nil : strength == .verbatim ? ToneProfile.exactID : tone
-            if kept != tone { try runLocked("UPDATE history_items SET tone_id = ? WHERE id = ?", params: [kept, id]) }
+            let strength = resolveWritingProfile(forBundleID: app).strength
+            let kept = given.contains(tone) ? nil : strength == .legacy ? tone : try combinedStyle(tone, strength)
+            // Newer than the other device's copy, or both would send theirs in every sync.
+            if kept != tone { try runLocked("UPDATE history_items SET tone_id = ?, updated_at = updated_at + 0.001 WHERE id = ?", params: [kept, id]) }
         }
     }
 
@@ -583,6 +585,7 @@ public final class FlowDatabase: @unchecked Sendable {
         lock.withLock { Set(((try? queryRowsLocked("SELECT id FROM pending_deletes")) ?? []).compactMap { $0.first as? String }) }
     }
 
+    /// `onlyIfNewer` is for rows from another device, and decides like `HistoryItem.replaces`.
     private func upsertHistoryLocked(_ item: HistoryItem, preservingDeletion: Bool, onlyIfNewer: Bool = false) throws {
         try runLocked(
             """
@@ -614,11 +617,16 @@ public final class FlowDatabase: @unchecked Sendable {
                 polish_ms = excluded.polish_ms,
                 word_count = excluded.word_count,
                 pinned = excluded.pinned,
+                created_at = CASE WHEN ? THEN excluded.created_at ELSE history_items.created_at END,
                 updated_at = excluded.updated_at,
                 deleted_at = excluded.deleted_at
             WHERE (? = 0 OR (history_items.deleted_at IS NULL
                    AND (history_items.state NOT IN (\(Self.finishedStates)) OR excluded.state IN (\(Self.finishedStates)))))
-              AND (? = 0 OR excluded.updated_at > history_items.updated_at)
+              AND (? = 0 OR CASE
+                    WHEN (excluded.deleted_at IS NOT NULL OR excluded.state IN (\(Self.finishedStates)))
+                      <> (history_items.deleted_at IS NOT NULL OR history_items.state IN (\(Self.finishedStates)))
+                    THEN excluded.deleted_at IS NOT NULL OR excluded.state IN (\(Self.finishedStates))
+                    ELSE excluded.updated_at > history_items.updated_at END)
             """,
             params: [
                 item.id, item.source.rawValue, item.state.rawValue,
@@ -629,7 +637,7 @@ public final class FlowDatabase: @unchecked Sendable {
                 item.durationMS, item.asrMS, item.polishMS, item.wordCount,
                 item.pinned ? 1 : 0, item.createdAt.timeIntervalSince1970,
                 item.updatedAt.timeIntervalSince1970, item.deletedAt?.timeIntervalSince1970,
-                preservingDeletion ? 1 : 0, onlyIfNewer ? 1 : 0
+                onlyIfNewer ? 1 : 0, preservingDeletion ? 1 : 0, onlyIfNewer ? 1 : 0
             ]
         )
         if preservingDeletion, sqlite3_changes(db) == 0 { throw CancellationError() }
@@ -777,6 +785,8 @@ public final class FlowDatabase: @unchecked Sendable {
         }
     }
 
+    /// When a recording found without its record was last changed: before everything else.
+    static let foundRecordingTime = Date(timeIntervalSince1970: 0)
     static let interruptedMessage = "This dictation was interrupted before it finished. Retry to transcribe the saved audio."
 
     /// Rows and audio files left behind by a capture that never finished become retryable.
@@ -1238,19 +1248,12 @@ public final class FlowDatabase: @unchecked Sendable {
         func isNew(_ key: String) -> Bool { profiles[key].map { $0.strength != converted[key] } ?? false }
         guard profiles.contains(where: { $1.strength != .legacy && isNew($0) }) else { return }
 
-        /// The id of the style that does what this tone and strength did together.
-        func combined(_ toneID: String, _ strength: CleanupStrength) throws -> String {
-            guard let tone = listTones().first(where: { $0.id == toneID }) ?? ToneProfile.original(id: ToneProfile.automaticID) else { return toneID }
-            let style = ToneProfile.combining(tone, with: strength)
-            if !style.isBuiltIn { try upsertTone(style, onlyIfNewer: true) }
-            return style.id
-        }
         let everywhere = profiles[global]?.strength ?? .legacy
         if everywhere != .legacy, isNew(global) {
             for place in onPhone ? [StylePlace.keyboard, .notes] : [.mac] {
-                try saveSetting(combined(defaultStyleID(for: place), everywhere), as: place.rawValue)
+                try saveSetting(combinedStyle(defaultStyleID(for: place), everywhere), as: place.rawValue)
             }
-            if !onPhone { try saveSetting(combined(ToneProfile.automaticID, everywhere), as: Self.shippedAppsStyle) }
+            if !onPhone { try saveSetting(combinedStyle(ToneProfile.automaticID, everywhere), as: Self.shippedAppsStyle) }
         }
         // App defaults belong to the Mac. They sync, so a phone never rewrites them.
         if !onPhone {
@@ -1263,10 +1266,10 @@ public final class FlowDatabase: @unchecked Sendable {
                 if mapping.isShipped {
                     // Nobody chose this entry. Only a strength of its own makes it a choice, tuned to the app as before.
                     guard let strength, strength != everywhere else { continue }
-                    mapping.toneID = try combined(ToneProfile.automaticID, strength)
+                    mapping.toneID = try combinedStyle(ToneProfile.automaticID, strength)
                     mapping.updatedAt = Date()
                 } else {
-                    let style = try combined(mapping.toneID, strength ?? everywhere)
+                    let style = try combinedStyle(mapping.toneID, strength ?? everywhere)
                     guard style != mapping.toneID else { continue }
                     mapping.toneID = style
                     // Newer than the other device's copy, and still a choice from before styles.
@@ -1283,11 +1286,20 @@ public final class FlowDatabase: @unchecked Sendable {
                 // Such an app had the tone its name suggests, or none. With none, the time of that choice keeps it so.
                 app.updatedAt = app.deletedAt == nil || Self.kind(byName: bundle) != nil ? Date() : app.updatedAt + 0.001
                 app.deletedAt = nil
-                app.toneID = try combined(ToneProfile.automaticID, strength)
+                app.toneID = try combinedStyle(ToneProfile.automaticID, strength)
                 try upsertAppToneMapping(app)
             }
         }
         try rememberConverted(profiles.mapValues(\.strength))
+    }
+
+    /// The id of the style that does what this tone and strength did together.
+    private func combinedStyle(_ toneID: String, _ strength: CleanupStrength) throws -> String {
+        guard let tone = listTones().first(where: { $0.id == toneID }) ?? ToneProfile.original(id: ToneProfile.automaticID) else { return toneID }
+        let style = ToneProfile.combining(tone, with: strength)
+        if !style.isBuiltIn { try upsertTone(style, onlyIfNewer: true) }
+        // Deleted on the other device, it stays deleted, and the tone counts alone.
+        return listTones(includeDeleted: true).contains { $0.id == style.id && $0.deletedAt != nil } ? toneID : style.id
     }
 
     private static let strengthsConverted = "style_strengths_converted"
@@ -1764,7 +1776,8 @@ public final class FlowDatabase: @unchecked Sendable {
                 errorMessage: Self.interruptedMessage,
                 durationMS: info.durationMS,
                 createdAt: orphan.modified,
-                updatedAt: Date()
+                // After a restore the other device may know this dictation. Its text or its deletion wins.
+                updatedAt: Self.foundRecordingTime
             )
             // A row with this id may exist without pointing at the file (for example after
             // retention cleared its audio): never overwrite it.
