@@ -31,7 +31,9 @@ permissions:
 concurrency:
   # Keep manual release/compatibility requests separate from PR revisions.
   group: verify-${{ github.ref }}-${{ github.event_name }}-${{ inputs.release && 'release' || 'check' }}-${{ inputs.compatibility && 'compatibility' || 'current' }}-${{ inputs.duo && 'duo' || 'standard' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only a new push cancels. Marking a draft ready waits a few seconds for its quick checks instead,
+  # because a cancelled run on the same commit looks like a failure beside the real result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
 
 jobs:
   # Mac minutes cost about ten times as much as Linux minutes, so everything that needs no Apple tools
@@ -78,15 +80,15 @@ jobs:
           echo "Mac check needed: $mac" >> "$GITHUB_STEP_SUMMARY"
 
   verify:
-    # The macOS 26 run has its own name, so passing it never stands in for the normal check.
-    name: Verify Personal Flow${{ inputs.compatibility && ' (macOS 26)' || '' }}
+    # Job names are plain text: GitHub shows a formula as it is written when the job is skipped.
+    name: Verify Personal Flow
     needs: quick
-    if: needs.quick.outputs.mac == 'true'
-    runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
+    if: needs.quick.outputs.mac == 'true' && !inputs.compatibility
+    runs-on: xcode-27
     timeout-minutes: 40
-    env:
+    env: &mac-env
       PF_SWIFT_JOBS: 2
-    steps:
+    steps: &mac-steps
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,3 +143,13 @@ jobs:
             ${{ runner.temp }}/PersonalFlowMCP
           if-no-files-found: error
           retention-days: 1
+
+  verify-macos-26:
+    # Its own name, so passing it never stands in for the normal check.
+    name: Verify Personal Flow (macOS 26)
+    needs: quick
+    if: needs.quick.outputs.mac == 'true' && inputs.compatibility
+    runs-on: macos-26
+    timeout-minutes: 40
+    env: *mac-env
+    steps: *mac-steps
