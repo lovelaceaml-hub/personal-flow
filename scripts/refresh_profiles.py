@@ -1,7 +1,8 @@
 """Run a signing build with this app's expiring Xcode profiles moved aside.
 
 Xcode reuses a cached profile until it expires, so a rebuild alone never extends a
-7-day profile. Usage: refresh_profiles.py TEAM BUNDLE COMMAND...
+7-day profile. Usage: refresh_profiles.py HOURS TEAM BUNDLE COMMAND...
+Profiles with fewer than HOURS left are moved aside.
 """
 import plistlib
 import shutil
@@ -33,8 +34,8 @@ def expiring_profiles(directory, team, bundle, cutoff):
             yield path
 
 
-def build(team, bundle, command):
-    cutoff = datetime.now(timezone.utc) + timedelta(hours=72)
+def build(hours, team, bundle, command):
+    cutoff = datetime.now(timezone.utc) + timedelta(hours=hours)
     moved, backups = [], []
     prefix = f".pf-profiles-{bundle}-"
     try:
@@ -85,7 +86,7 @@ def restore(moved, backups):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
-        sys.exit("Usage: refresh_profiles.py TEAM BUNDLE COMMAND...")
+    if len(sys.argv) < 5:
+        sys.exit("Usage: refresh_profiles.py HOURS TEAM BUNDLE COMMAND...")
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    sys.exit(build(sys.argv[1], sys.argv[2], sys.argv[3:]))
+    sys.exit(build(int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4:]))

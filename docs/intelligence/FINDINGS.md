@@ -120,7 +120,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
 - Expected: The phone app never stops opening. Measured: Profile ends December 30, 2026 at 12:00 AM. Read again after iPhone 3.8 was installed: the install did not move it
 - Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: Not checked. No scheduled run has needed to renew since the fix
-- Next: Read the job's log and receipt after about 10:15 AM on December 27, the first scheduled run inside the last 72 hours. It installs whatever main then holds, now iPhone 3.9 build 38, so it also moves the phone off 3.8 unless 3.9 was installed and checked by hand before. The new iPhone screens must be seen before that run. If it failed, run bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-23
+- Next: Read the job's log and receipt after 11:30 PM on December 24, the first scheduled run inside the new window of 126 hours. It installs what main then holds. If it failed, the next check tries again. By hand: bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-24
 
 ## G-13
 
@@ -134,7 +134,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Owner: Codex family thread, with Anthony. Due: 2026-12-26. Blocked by: The family phone must be near the Mac
 - Expected: The family phone keeps working and gets the lost-recording fixes. Measured: 1 of 3 Mac jobs has no log
 - Check: The receipt shows an expiry after December 28, and the branch is merged or has a written reason. Result: Read December 23, 2026
-- Next: Read the receipt after 8:25 PM on December 25, the first run inside the last 72 hours. Last review: 2026-12-23
+- Next: Read the receipt after 11:35 PM on December 24. Anthony asked for a renewal every other day, so its window is 126 hours too. Last review: 2026-12-24
 
 ## G-18
 
