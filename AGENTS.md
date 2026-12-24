@@ -1,6 +1,11 @@
 # AGENTS.md
 
-Shared defaults: `~/.claude/INSTRUCTIONS.md`
+Shared defaults: `~/.claude/INSTRUCTIONS.md` on the Mac. A session without that file reads the two texts it points to:
+
+- [Cloud-first operations](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/CLOUD-FIRST-OPERATIONS.md): where work runs, storage, privacy, cost and cleaning up.
+- [Personal intelligence](https://github.com/lovelaceaml-hub/projects-index/blob/main/docs/PERSONAL-INTELLIGENCE.md): how to think, check and report.
+
+How this project follows them, what runs by itself and how reviews run: [GOVERNANCE.md](docs/intelligence/GOVERNANCE.md). If you cannot open the two texts, say so.
 
 Project instructions for Personal Flow, including linked Git worktrees.
 
@@ -13,24 +18,24 @@ Project instructions for Personal Flow, including linked Git worktrees.
   - `PersonalFlowKeyboard` (`KeyboardCore`): Full QWERTY keyboard extension. It records in the keyboard through `WebMicRecorder`, a hidden WKWebView's `getUserMedia` with an AudioWorklet (device-verified 2026-11-30, merged in PR #7), with no app switch. Also offline swipe typing, an on-demand emoji picker, spacebar cursor trackpad, accelerating backspace, `UITextChecker` suggestions, `Tone` picker, 4-line live captions, and 6-second `Undo` / `Use Raw` chip.
   - `PersonalFlowWidgets`: Dynamic Island Live Activity (`pushType: nil`) and the Control Center / Lock Screen control that records a Quick Note.
 - `family/worker`: Cloudflare worker that relays speech and polishing for the separate family phone. `test-worker.mjs` needs `miniflare` on `NODE_PATH`.
-- `docs/intelligence`: Status page, project map, register and research behind the plan.
-- `scripts`: Build, signing, and verification scripts (`verify.sh`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`).
+- `docs/intelligence`: Status page, governance, findings, project map, register and research behind the plan.
+- `scripts`: Build, signing, and verification scripts (`verify.sh`, `ci_scope.py`, `build-macapp.sh`, `resign-iphone.sh`, `swift-scratch.sh`, `clean-worktree.sh`, `project_intelligence.py`).
 
 ## Operating method
 
 Anthony's full directive of December 23, 2026 is in [DIRECTIVE.md](docs/intelligence/DIRECTIVE.md). Read it before planning or reviewing. In daily work it means:
 
-1. **Start from what is known.** Read [the status page](docs/intelligence/README.md) and [the project map](docs/intelligence/world-model.md), and run `python3 scripts/project_intelligence.py due`.
+1. **Start from what is known.** Read [the status page](docs/intelligence/README.md) and [the project map](docs/intelligence/world-model.md), and run `python3 scripts/project_intelligence.py due`. Then follow [before and after each task](docs/intelligence/GOVERNANCE.md#before-and-after-each-task).
 2. **Pick by value.** Protect speech first, then correct text, then speed, then polish. Look for causes, problems nobody has named, and work that can be removed.
 3. **Say what you expect before a significant change,** how you will measure it, and what would prove you wrong. Compare at least two approaches when the choice is hard to undo.
 4. **Challenge it.** Someone who did not write the change reviews anything that touches recordings, delivery, storage, sync, signing or navigation. Verify a finding in the code before acting on it.
 5. **Check the result against the expectation** in the running app or from recorded numbers. Finished work is not evidence that it helped.
-6. **Record it in the same pull request.** Add or close entries in `docs/intelligence/register.jsonl`, then run `python3 scripts/project_intelligence.py render`. Note failures and why. One fact per entry, with evidence. Never put dictated text, keys or personal details there.
+6. **Record it in the same pull request.** Add or update entries in `docs/intelligence/register.jsonl`, then run `python3 scripts/project_intelligence.py render`. Note failures and why. One fact per entry, with evidence. **Implemented** means made. **Verified** means someone saw the real result, and the entry says how. Never put dictated text, keys or personal details there.
 7. **Improve the method too.** When a step here costs more than it returns, change it and say why.
 
 The coordinating session owns the plan, reviews, merges and releases. Give each independent part its own visible thread with a goal, limits, files it may touch, and what done means. Use extra agents only when a second view or parallel work pays for itself.
 
-Go ahead alone when work is authorized, reversible and understood. Ask Anthony about spending, deleting data, privacy, messages to others, and moving where things are in the app. Nothing here runs by itself between sessions except the scheduled renewal job, so never say it does.
+Go ahead alone when work is authorized, reversible and understood. Ask Anthony about spending, deleting data, privacy, messages to others, and moving where things are in the app. What runs between sessions is listed in [GOVERNANCE.md](docs/intelligence/GOVERNANCE.md#what-runs-by-itself). Never claim anything else does.
 
 ## Maintenance
 
@@ -38,7 +43,11 @@ Go ahead alone when work is authorized, reversible and understood. Ask Anthony a
 - When replacing a feature, remove the retired implementation in the same change. Search source, tests, package and project manifests, resources, scripts, and docs. Keep tests for surviving behavior and retain readers or migrations needed for existing user data.
 - Default Swift declarations to internal. Use private for implementation details and public for interfaces another target calls or Apple frameworks discover.
 - Review stable Xcode releases and the providers' model and deprecation notices monthly. Apply each upgrade in its own change and verify existing behavior with the repo's tests. Dependabot checks GitHub Actions monthly.
-- Run `bash scripts/verify.sh` before merging. GitHub's **Verify Personal Flow** check runs the same command on pull requests to `main`. The verifier builds the iOS app with both extensions, reports bundle sizes, and runs the four Swift suites. Check changed lines and add focused regression tests for reproduced bugs. Use `bash scripts/build-macapp.sh --build-only` to verify signing before replacing the installed Mac app.
+- **The pull request check is the full run.** GitHub's **Verify Personal Flow** runs `bash scripts/verify.sh`: the iOS app with both extensions, bundle sizes, the four Swift suites and the script tests. Merge code only when it says **success** on the final commit. **Skipped** is not a pass: a draft skips it, and GitHub shows no warning. A change to documents or the register alone needs only **Quick checks**.
+- **On the Mac, run only the focused tests a change needs,** with `nice -n 19` and `PF_SWIFT_JOBS=3`. Run the full verifier there only when GitHub cannot, and say so in the pull request. `bash scripts/verify.sh --portable` needs no Apple tools and runs anywhere.
+- **Push rarely.** Each push to a ready pull request starts about 7 Mac minutes. Keep it a draft until the last push. Never start a manual run for a commit that already passed.
+- **Every pull request gets a second reader.** If the Codex review is out of allowance, have a Claude review read the diff before the merge and say so in the pull request.
+- Check changed lines and add focused regression tests for reproduced bugs. Use made-up names, addresses and text in tests, comments and examples. Use `bash scripts/build-macapp.sh --build-only` to verify signing before replacing the installed Mac app. After a merge, remove the worktree with `bash scripts/clean-worktree.sh PATH`.
 
 ### Keyboard resources
 

@@ -1,13 +1,12 @@
 # Backlog
 
-Ideas that are not built. Nothing here is scheduled.
+Small ideas that are not built. Nothing here is scheduled. Planned work, defects and decisions are in the [status page](intelligence/README.md).
 
 ## Dictation
 
 - Say when a live stream drops that the recording is still safe, during the recording rather than after it.
 - Offer a speech language separate from the keyboard layout.
 - Turn spoken code terms into camelCase or file paths.
-- Move the OpenAI Realtime default before February 26, 2027. See [provider maintenance](HANDOFF.md#provider-maintenance).
 
 ## Keyboard
 

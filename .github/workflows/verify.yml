@@ -3,6 +3,8 @@ name: Verify
 on:
   pull_request:
     branches: [main]
+    # A draft gets the quick checks only. Marking it ready starts the Mac check.
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       compatibility:
@@ -14,12 +16,17 @@ on:
         type: boolean
         default: false
       release:
-        description: Check simulator capture and build unsigned Mac and iPhone releases
+        description: Check simulator capture, build the Mac release and compile the iPhone release
+        type: boolean
+        default: false
+      repeat:
+        description: Run the Mac check again on a commit that already passed it
         type: boolean
         default: false
 
 permissions:
   contents: read
+  checks: read
 
 concurrency:
   # Keep manual release/compatibility requests separate from PR revisions.
@@ -27,12 +34,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: Verify Personal Flow
-    runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 40
-    env:
-      PF_SWIFT_JOBS: 2
+  # Mac minutes cost about ten times as much as Linux minutes, so everything that needs no Apple tools
+  # runs here first, and the Mac starts only when a change could affect it.
+  quick:
+    name: Quick checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mac: ${{ steps.scope.outputs.mac }}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -42,6 +51,46 @@ jobs:
       - name: Check changed lines
         if: github.event_name == 'pull_request'
         run: git diff --check HEAD^1 HEAD
+      - name: Run the checks that need no Apple tools
+        run: bash scripts/verify.sh --portable
+      - name: Decide whether the Mac check is needed
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          ALWAYS: ${{ inputs.release || inputs.compatibility || inputs.duo || inputs.repeat }}
+        run: |
+          set -o pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            if [[ "$DRAFT" == true ]]; then
+              mac=false
+            else
+              mac="$(git diff --name-only --no-renames HEAD^1 HEAD | python3 scripts/ci_scope.py files)"
+            fi
+          elif [[ "$ALWAYS" == true ]]; then
+            mac=true
+          else
+            mac="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --method GET \
+              -f check_name='Verify Personal Flow' -f filter=all \
+              --jq '.check_runs[] | "\(.status) \(.conclusion)"' | python3 scripts/ci_scope.py runs)" || mac=true
+          fi
+          echo "mac=$mac" >> "$GITHUB_OUTPUT"
+          echo "Mac check needed: $mac" >> "$GITHUB_STEP_SUMMARY"
+
+  verify:
+    # The macOS 26 run has its own name, so passing it never stands in for the normal check.
+    name: Verify Personal Flow${{ inputs.compatibility && ' (macOS 26)' || '' }}
+    needs: quick
+    if: needs.quick.outputs.mac == 'true'
+    runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
+    timeout-minutes: 40
+    env:
+      PF_SWIFT_JOBS: 2
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify with Xcode
         run: |
           if [[ "${{ inputs.compatibility }}" != true ]]; then
@@ -58,6 +107,8 @@ jobs:
             device="$(xcrun simctl create PersonalFlowTest "com.apple.CoreSimulator.SimDeviceType.$model")"
             args=(--simulator "$device")
             export PF_KEYBOARD_PREVIEW_DIR="$RUNNER_TEMP/keyboard-previews"
+            # The pull request check already compiled Debug for the device.
+            export PF_IOS_CONFIGURATION=Release
           fi
           bash scripts/verify.sh "${args[@]}"
       - name: Keep simulator keyboard previews
@@ -88,44 +139,5 @@ jobs:
           path: |
             ${{ runner.temp }}/PersonalFlowMenuBar
             ${{ runner.temp }}/PersonalFlowMCP
-          if-no-files-found: error
-          retention-days: 1
-
-  iphone-package:
-    name: Package unsigned iPhone build
-    # Do not allocate a second expensive macOS runner for a failed verification.
-    needs: verify
-    if: github.event_name == 'workflow_dispatch' && inputs.release
-    runs-on: ${{ inputs.compatibility && 'macos-26' || 'xcode-27' }}
-    timeout-minutes: 25
-    env:
-      PF_SWIFT_JOBS: 2
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Select Xcode
-        if: inputs.compatibility == false
-        run: echo "DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer" >> "$GITHUB_ENV"
-      - name: Build unsigned iPhone release
-        run: |
-          source scripts/swift-scratch.sh
-          build="$(pf_scratch ios-device)"
-          xcodebuild -quiet -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow \
-            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$build" \
-            -jobs "$PF_SWIFT_JOBS" CODE_SIGNING_ALLOWED=NO build
-          cd "$build/Build/Products/Release-iphoneos"
-          test -d "Personal Flow.app/PlugIns/PersonalFlowKeyboard.appex"
-          test -d "Personal Flow.app/PlugIns/PersonalFlowWidgets.appex"
-          test -z "$(find 'Personal Flow.app' -name '*.mobileprovision')"
-          tar -cf "$RUNNER_TEMP/PersonalFlow-iOS.tar" 'Personal Flow.app'
-          cd "$RUNNER_TEMP"
-          shasum -a 256 PersonalFlow-iOS.tar
-      - name: Keep unsigned iPhone release for local signing
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: personal-flow-ios-${{ github.sha }}
-          path: ${{ runner.temp }}/PersonalFlow-iOS.tar
           if-no-files-found: error
           retention-days: 1

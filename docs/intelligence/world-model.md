@@ -30,6 +30,7 @@ flowchart LR
 | Mac app and Hub | `mac-app` | Paste into a secure field |
 | Family phone | `family/worker` and the `codex/family-*` branches | Join the owner's vault |
 | Building, signing, renewal | `scripts` | Put an older app on the phone |
+| Checks before a merge | `verify.yml` and `ci_scope.py` | Skip the Mac check for a file it does not know |
 
 ## What it depends on
 

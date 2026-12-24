@@ -10,12 +10,15 @@ EXECUTABLE="PersonalFlowMenuBar"
 MCP_EXECUTABLE="PersonalFlowMCP"
 # shellcheck source=scripts/swift-scratch.sh
 source "$ROOT/scripts/swift-scratch.sh"
+# shellcheck source=scripts/previous-apps.sh
+source "$ROOT/scripts/previous-apps.sh"
 case "${1:---install}" in
   --install|--build-only) MODE="${1:---install}" ;;
   *) echo "Usage: $0 [--install | --build-only]" >&2; exit 2 ;;
 esac
 SCRATCH="$(pf_scratch mac-release)"
 STAGE_DIR="$(mktemp -d -t pf-mac-stage)"
+trap 'rm -rf "$STAGE_DIR"' EXIT
 STAGE="$STAGE_DIR/$APP_NAME.app"
 
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
@@ -65,8 +68,8 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.6</string>
-  <key>CFBundleVersion</key><string>19</string>
+  <key>CFBundleShortVersionString</key><string>2.7</string>
+  <key>CFBundleVersion</key><string>20</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Personal Flow uses the microphone to transcribe dictations, voice edits, notes and meetings you start.</string>
@@ -96,7 +99,13 @@ codesign -d --entitlements - --xml "$STAGE" 2>/dev/null | plutil -p - 2>/dev/nul
 
 codesign --verify --deep --strict "$STAGE"
 if [ "$MODE" = "--build-only" ]; then
-  echo "Signed build: $STAGE"
+  # Beside this checkout's build files, so the next build replaces it and clean-worktree.sh removes it.
+  STAGED="$PF_SCRATCH_ROOT/staged"
+  rm -rf "$STAGED"
+  mkdir -p "$STAGED"
+  mv "$STAGE" "$STAGED/"
+  codesign --verify --deep --strict "$STAGED/$APP_NAME.app"
+  echo "Signed build: $STAGED/$APP_NAME.app"
   exit 0
 fi
 
@@ -141,6 +150,12 @@ sleep 2
 pgrep -x "$APP_NAME" > /dev/null || restore_previous
 echo "Launched $DEST"
 if [ -d "$SWAP/previous.app" ]; then
-  mv "$SWAP/previous.app" "$STAGE_DIR/previous.app"
+  # The new app is already running, so a failed copy only leaves the old one where it is.
+  if pf_keep_previous "$SWAP/previous.app"; then
+    rm -rf "$SWAP/previous.app"
+  else
+    echo "The replaced app could not be kept. It is still at $SWAP/previous.app" >&2
+    exit 0
+  fi
 fi
 rmdir "$SWAP"
