@@ -342,14 +342,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Database copies made before each install have no owner and no limit**
 
 - Found: 2026-12-23. Where: ~/.personal-flow/backups and scripts/database-copies.sh
-- Evidence: On December 23 there were 8 copies and one folder from November 30. No script made or removed them
+- Evidence: On December 23 there were 8 copies and one folder from November 30. No script made or removed them, and an old copy still held text the app had removed
 - Severity Medium, priority 2. Status: **Implemented**
 - Cause: Each session made one by hand
-- Action: The install script copies the library first, checks the copy, and keeps the last two, none older than 30 days. A failed copy stops the install
+- Action: The install script copies the library first, checks the copy, and keeps the last two, none older than 30 days. Older ones are erased, not moved to the Trash. A failed copy stops the install
 - Owner: Governance thread. Due: 2026-12-30. Blocked by: None
-- Expected: Deleted text does not live on in a forgotten copy. Measured: 2 copies and the folder from November 30
-- Check: After the next Mac install the folder holds its new copy and one older one. Result: Five tests, and three copies in a row of the real library in a throwaway folder. No real install has used it yet. The age limit is applied at an install, not on a clock
-- Next: Read the folder after the next Mac install. The script leaves the November 30 folder alone. It still holds old dictations, so it must be erased for good and not only moved to the Trash. It passes 30 days on December 30, and erasing it waits for Anthony's yes to that folder. The six older copies are in the Trash and still exist until it is emptied. Last review: 2026-12-23
+- Expected: Deleted text does not live on in a forgotten copy. Measured: 2 copies left
+- Check: After the next Mac install the folder holds its new copy and one older one. Result: December 23, 2026: Anthony said yes, and the November 30 copy and the older copies were erased for good at about 11:40 PM. The folder holds two copies and the Trash holds none. The script has five tests and made three copies in a row of the real library in a throwaway folder. No real install has used it yet. The age limit is applied at an install, not on a clock
+- Next: Read the folder after the next Mac install. Last review: 2026-12-23
 
 ## G-22
 

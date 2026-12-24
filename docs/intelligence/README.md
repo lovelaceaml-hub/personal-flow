@@ -136,6 +136,7 @@ flowchart LR
 - **L-11** A check looks better on the sentences it was fixed for. Before believing a better number, try the change on examples nobody looked at, and report both. Once they are used for a fix, they count as seen too.
 - **L-12** A checker that passes on invented mistakes is not proven. Measure a checker on what the real service writes before trusting it, and count the real mistakes it missed.
 - **L-13** Deleting a branch can close someone else's pull request. Before deleting a branch, check that no open pull request uses it as its source or its base.
+- **L-14** A database copy that looks empty may still hold its text. Before calling a copied database empty, also open it without its side files. To remove a private file, erase it, because the Trash keeps it.
 
 ## Made, not yet verified
 
