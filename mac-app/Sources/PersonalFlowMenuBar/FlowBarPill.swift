@@ -19,12 +19,16 @@ final class FlowPillModel {
     var styles: [ToneProfile] = []
     var styleID = ToneProfile.automaticID
     var defaultStyleID = ToneProfile.automaticID
+    /// Set while Automatic is tuned to an app: the app, and the style that would go further there.
+    struct Tuned { let app, style: String }
+    var tuned: Tuned?
     var liveTranscript: String = ""
 
     var onStop: (() -> Void)?
     var onCancel: (() -> Void)?
     var onToastAction: (() -> Void)?
     var onPickStyle: ((String) -> Void)?
+    var onUseSuited: (() -> Void)?
     var onMakeDefault: (() -> Void)?
     var onRewrite: ((ToneProfile) -> Void)?
 
@@ -66,13 +70,14 @@ struct FlowPillView: View {
                             Text(handsFree ? "Flow Locked" : "Listening")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.white)
-                            if !appLabel.isEmpty {
+                            // "Automatic for Mail" already names the app.
+                            if !appLabel.isEmpty, model.tuned == nil {
                                 Text("· \(appLabel)")
                                     .font(.system(size: 11, weight: .medium))
                                     .foregroundStyle(.white.opacity(0.65))
                                     .lineLimit(1)
                             }
-                            styleMenu(toneName)
+                            styleMenu(model.tuned.map { "\(toneName) for \($0.app)" } ?? toneName)
                         }
                         Text(micName)
                             .font(.system(size: 10, weight: .regular))
@@ -209,6 +214,11 @@ struct FlowPillView: View {
     /// The style of this dictation, always by name. A click opens the others.
     private func styleMenu(_ name: String) -> some View {
         Menu {
+            if let tuned = model.tuned {
+                Section("Automatic is tuned for \(tuned.app)") {
+                    Button("Always use \(tuned.style) in \(tuned.app)") { model.onUseSuited?() }
+                }
+            }
             StyleMenuItems(styles: model.styles, selected: model.styleID, pick: { model.onPickStyle?($0) },
                            makeDefault: model.styleID == model.defaultStyleID ? nil : { model.onMakeDefault?() })
         } label: {
@@ -314,6 +324,10 @@ final class FlowBarPill {
         get { model.onPickStyle }
         set { model.onPickStyle = newValue }
     }
+    var onUseSuited: (() -> Void)? {
+        get { model.onUseSuited }
+        set { model.onUseSuited = newValue }
+    }
     var onMakeDefault: (() -> Void)? {
         get { model.onMakeDefault }
         set { model.onMakeDefault = newValue }
@@ -323,8 +337,12 @@ final class FlowBarPill {
         set { model.onRewrite = newValue }
     }
 
-    func setStyles(_ styles: [ToneProfile], selected: String = ToneProfile.automaticID, defaultID: String = ToneProfile.automaticID) {
+    func setStyles(
+        _ styles: [ToneProfile], selected: String = ToneProfile.automaticID, tuned: FlowPillModel.Tuned? = nil,
+        defaultID: String = ToneProfile.automaticID
+    ) {
         model.styles = styles
+        model.tuned = tuned
         model.styleID = selected
         model.defaultStyleID = defaultID
     }

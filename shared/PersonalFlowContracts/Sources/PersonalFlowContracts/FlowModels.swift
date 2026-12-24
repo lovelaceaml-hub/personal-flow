@@ -256,6 +256,13 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
     public var isHidden: Bool?
     /// For text that is already written. Never offered while speaking.
     public var isForSelections: Bool?
+    /// The kind of app Automatic is tuned for right now, as the id of the style that suits it. Never stored.
+    public internal(set) var tuning: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, instructions, isBuiltIn, updatedAt, deletedAt
+        case summary, freedom, exampleBefore, exampleAfter, position, isHidden, isForSelections
+    }
 
     public init(
         id: String = UUID().uuidString.lowercased(),
@@ -309,6 +316,9 @@ public struct AppToneMapping: Codable, Sendable, Identifiable, Equatable {
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
     }
+
+    /// Whether this entry came with the app and nobody chose it. Such an app uses Automatic.
+    public var isShipped: Bool { Self.builtInDefaults.contains(self) }
 
     public static let builtInDefaults: [AppToneMapping] = [
         AppToneMapping(bundleID: "com.apple.MobileSMS", appName: "Messages", toneID: "casual", updatedAt: Date(timeIntervalSince1970: 1)),

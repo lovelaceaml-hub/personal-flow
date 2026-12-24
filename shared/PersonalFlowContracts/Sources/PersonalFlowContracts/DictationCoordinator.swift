@@ -402,7 +402,8 @@ public final class DictationCoordinator: Sendable {
             rawText: asrResult.text,
             polished: styled.polished,
             usedFallbackProvider: styled.usedFallbackProvider,
-            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? database.takeStyleNews(),
+            styleNotice: styled.refusal?.notice(style: styled.style?.name ?? "Cleanup") ?? database.takeStyleNews()
+                ?? (styled.polished ? styled.style.flatMap { database.takeRewriteNews(for: $0) } : nil),
             refusal: styled.refusal
         )
     }
@@ -756,7 +757,7 @@ public final class DictationCoordinator: Sendable {
             source: item.source,
             durationMS: item.durationMS,
             context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
-            toneOverrideID: database.retryStyleID(for: item),
+            toneOverrideID: item.toneID,
             saveToNotes: item.source == .macNote || item.source == .iPhoneNote
         )
     }

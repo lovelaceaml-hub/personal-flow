@@ -359,8 +359,46 @@ public final class FlowDatabase: @unchecked Sendable {
                     params: [mapping.bundleID, mapping.appName, mapping.toneID, mapping.updatedAt.timeIntervalSince1970]
                 )
             }
+            let isFirstTime = getSetting(Self.stylesStarted) == nil
+            if isFirstTime { try keepEditedTonesForTheirApps() }
             try adoptOldWritingSettings()
+            if isFirstTime {
+                try rememberOldChoices()
+                try saveSetting("1", as: Self.stylesStarted)
+            }
         }
+    }
+
+    private static let stylesStarted = "styles_started"
+    private static let rewritesNews = "style_rewrites_news"
+
+    /// A tone somebody edited before styles was used in the apps that shipped with it, so it is their choice there.
+    private func keepEditedTonesForTheirApps() throws {
+        guard !Self.isPhone else { return }
+        let tones = listTones()
+        for var app in listAppToneMappings() where app.isShipped {
+            guard let tone = tones.first(where: { $0.id == app.toneID }),
+                  tone.instructions != ToneProfile.original(id: tone.id)?.instructions else { continue }
+            app.updatedAt = Date()
+            try upsertAppToneMapping(app)
+        }
+    }
+
+    /// Styles chosen before the update that only cleaned up then and rewrite now. Each says so once.
+    private func rememberOldChoices() throws {
+        let rewriting = Set(listTones().filter { [.reword, .reshape].contains($0.allowedFreedom) }.map(\.id))
+        let chosen = StylePlace.allCases.map(defaultStyleID(for:)) + listAppToneMappings().filter { !$0.isShipped }.map(\.toneID)
+        let news = Set(chosen).intersection(rewriting)
+        if !news.isEmpty { try saveSetting(news.sorted().joined(separator: ","), as: Self.rewritesNews) }
+    }
+
+    /// What the first rewrite under an old choice should mention, once for each style.
+    func takeRewriteNews(for style: ToneProfile) -> String? {
+        var waiting = (getSetting(Self.rewritesNews) ?? "").split(separator: ",").map(String.init)
+        guard let index = waiting.firstIndex(of: style.id) else { return nil }
+        waiting.remove(at: index)
+        try? setSettings([Self.rewritesNews: waiting.joined(separator: ",")])
+        return "\(style.name) now rewrites. For light cleanup, choose Automatic."
     }
 
     // MARK: - Settings (Atomic Multi-Key)
@@ -1010,8 +1048,10 @@ public final class FlowDatabase: @unchecked Sendable {
             let own = Dictionary(uniqueKeysWithValues: profiles.filter { $0.key.hasPrefix(prefix + "app.") }
                 .map { (String($0.key.dropFirst((prefix + "app.").count)), $0.value.strength) })
             for var mapping in mappings {
-                let style = try combined(mapping.toneID, own[mapping.bundleID.lowercased()] ?? everywhere)
-                guard style != mapping.toneID else { continue }
+                // Nobody chose a shipped entry, so its app gets Automatic with the strength, tuned as before.
+                let tone = mapping.isShipped ? ToneProfile.automaticID : mapping.toneID
+                let style = try combined(tone, own[mapping.bundleID.lowercased()] ?? everywhere)
+                guard style != tone else { continue }
                 mapping.toneID = style
                 mapping.updatedAt = Date()
                 try upsertAppToneMapping(mapping)

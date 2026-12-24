@@ -149,6 +149,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.setDefaultStyle(self.captureStyle.id)
         }
+        pill.onUseSuited = { [weak self] in
+            guard let self, let kind = self.captureStyle.tuning else { return }
+            self.pickedStyleID = nil
+            self.useStyle(kind, inApp: self.captureContext.bundleID, named: self.captureContext.appName)
+            self.refreshCaptureStyle()
+        }
 
         hubModel.onBindingsChanged = { [weak self] newBindings in
             self?.hotkeys.updateBindings(newBindings)
@@ -690,7 +696,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let streamer = liveStream?.requestID == requestID ? liveStream?.streamer : nil
         liveStream = nil
         // Sending a failed recording again keeps the style it was made with.
-        let style = pickedStyleID ?? database.retryStyleID(for: database.historyItem(id: Self.key(requestID)))
+        let style = pickedStyleID ?? database.historyItem(id: Self.key(requestID))?.toneID
         pickedStyleID = nil
 
         // Long recordings take longer to send. Past this he gets the choice back instead of a
@@ -1119,9 +1125,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func refreshCaptureStyle() {
         captureStyle = database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: pickedStyleID) ?? captureStyle
+        let suited = captureStyle.tuning.flatMap { kind in database.listTones().first { $0.id == kind } }
         pill.setStyles(database.pickerStyles(current: captureStyle.id), selected: captureStyle.id,
+                       tuned: suited.map { .init(app: captureContext.appName, style: $0.name) },
                        defaultID: database.resolveTone(forBundleID: captureContext.bundleID, overrideToneID: nil)?.id ?? captureStyle.id)
         if case .recording(_, let mode, _) = machine.state { updateRecordingPill(isHandsFree: mode == .handsFree) }
+    }
+
+    /// Gives one app a style of its own.
+    private func useStyle(_ id: String, inApp bundleID: String, named name: String) {
+        do {
+            try database.upsertAppToneMapping(AppToneMapping(bundleID: bundleID, appName: name, toneID: id))
+            hubModel.appMappings = database.listAppToneMappings()
+            coordinator.triggerBackgroundSync()
+        } catch { pill.showNotice("The style could not be saved.") }
     }
 
     /// In an app that has a style of its own, that style changes. Everywhere else it is the Mac's default.
@@ -1387,11 +1404,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Next Dictation Only", submenu(next, none: ("Use the Usual Style", .next(nil))) { .next($0) }))
         if let app, let bundleID = app.bundleIdentifier, bundleID != Bundle.main.bundleIdentifier, let name = app.localizedName {
             let own = mapping ?? AppToneMapping(bundleID: bundleID, appName: name, toneID: defaultID)
-            menu.addItem(item("In \(name)", submenu(mapping?.toneID, none: ("Use the Default", .appDefault(own))) { id in
+            func choice(_ id: String) -> StyleChoice {
                 var changed = own
                 changed.toneID = id
                 return .app(changed)
-            }))
+            }
+            let current = mapping.map { $0.isShipped ? ToneProfile.automaticID : $0.toneID }
+            let inApp = submenu(current, none: ("Use the Default", .appDefault(own)), choice: choice)
+            // Automatic does not do what the suited style does, so say that it is tuned and offer the style.
+            if let kind = database.resolveTone(forBundleID: bundleID, overrideToneID: nil)?.tuning,
+               let suited = database.listTones().first(where: { $0.id == kind }) {
+                let offer = NSMenuItem(title: "Always Use \(suited.name) in \(name)", action: #selector(chooseStyle(_:)), keyEquivalent: "")
+                offer.target = self
+                offer.representedObject = choice(kind)
+                offer.toolTip = suited.summary
+                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic is tuned for \(name)"), at: 0)
+                inApp.insertItem(offer, at: 1)
+                inApp.insertItem(.separator(), at: 2)
+            }
+            menu.addItem(item("In \(name)", inApp))
         }
         menu.addItem(.separator())
         let listen = NSMenuItem(title: "Listen for “Structure Prompt:”", action: #selector(toggleStructurePrompt), keyEquivalent: "")

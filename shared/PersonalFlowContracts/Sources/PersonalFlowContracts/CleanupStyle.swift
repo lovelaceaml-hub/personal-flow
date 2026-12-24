@@ -237,8 +237,9 @@ extension ToneProfile {
     /// Made from a tone and a cleanup strength (`combining`).
     var isKept: Bool { id.hasPrefix(Self.keptPrefix) }
 
-    /// The tone behind a kept style, or the style itself.
+    /// The tone behind a kept or tuned style, or the style itself.
     var baseID: String {
+        if let tuning { return tuning }
         guard isKept else { return id }
         let rest = id.dropFirst(Self.keptPrefix.count)
         return String(rest[..<(rest.lastIndex(of: "-") ?? rest.endIndex)])
@@ -248,7 +249,7 @@ extension ToneProfile {
     var nameForWriting: String {
         guard let earlier = Self.earlier[baseID] else { return name }
         let isUnnamed = name == Self.original(id: id)?.name && (id == Self.automaticID || instructions == earlier.instructions)
-        return isKept || isUnnamed ? earlier.name : name
+        return isKept || tuning != nil || isUnnamed ? earlier.name : name
     }
 
     /// The instructions, and the cleanup level of a kept style, which goes last in the request.
@@ -266,12 +267,16 @@ extension ToneProfile {
         return Self.original(id: id)?.instructions != instructions
     }
 
-    /// The style as it worked before it could rewrite, for apps whose style nobody chose. An edited one stays as it is.
-    var asBefore: ToneProfile {
-        guard let earlier = Self.earlier[id], instructions == Self.original(id: id)?.instructions else { return self }
+    /// Automatic, with or without a saved cleanup strength.
+    var isAutomatic: Bool { id == Self.automaticID || (isKept && baseID == Self.automaticID) }
+
+    /// Automatic for a kind of app. It asks for the light cleanup that kind of app got before styles.
+    func tuned(for kind: String?) -> ToneProfile {
+        guard isAutomatic, let kind, let earlier = Self.earlier[kind] else { return self }
         var copy = self
-        copy.instructions = earlier.instructions
+        copy.instructions = earlier.instructions + instructionsForWriting.level
         copy.freedom = .light
+        copy.tuning = kind
         return copy
     }
 
@@ -347,37 +352,27 @@ extension FlowDatabase {
     }
 
     /// The style for a dictation: the one picked for it, then the app's own, then this Mac's default.
-    /// Automatic also recognizes a few kinds of app by name.
+    /// Automatic is tuned to the kind of app, in the way each app worked before styles.
     public func resolveTone(forBundleID bundleID: String?, overrideToneID: String?) -> ToneProfile? {
         let styles = listTones().filter(\.isForSpeaking)
         func style(_ id: String?) -> ToneProfile? { id.flatMap { id in styles.first { $0.id == id } } }
-        if let picked = style(overrideToneID) { return picked }
         let bundle = (bundleID ?? "").lowercased()
-        if !bundle.isEmpty, let app = listAppToneMappings().first(where: { $0.bundleID.lowercased() == bundle }),
-           let its = style(app.toneID) {
-            // The app list that shipped is nobody's choice, so it goes on cleaning up without rewriting.
-            return AppToneMapping.builtInDefaults.contains(app) ? its.asBefore : its
-        }
-        func isLike(_ names: String...) -> Bool { names.contains { bundle.contains($0) } }
-        let kind: String? = if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { "technical" }
-            else if isLike("mail", "superhuman", "outlook") { "email" }
-            else if isLike("mobilesms", "whatsapp", "messages") { "casual" }
-            else { nil }
-        if let chosen = style(getSetting(StylePlace.mac.rawValue)), chosen.id != ToneProfile.automaticID {
-            // Automatic with a saved cleanup strength still suits the app, as it did before styles.
-            if let kind, chosen.isKept, chosen.baseID == ToneProfile.automaticID,
-               let suited = style(chosen.id.replacingOccurrences(of: "-\(ToneProfile.automaticID)-", with: "-\(kind)-")) { return suited }
-            return chosen
-        }
-        if let kind { return style(kind)?.asBefore }
-        return style(ToneProfile.automaticID)
+        let app = bundle.isEmpty ? nil : listAppToneMappings().first { $0.bundleID.lowercased() == bundle }
+        let chosen = style(overrideToneID)
+            ?? app.flatMap { style($0.isShipped ? ToneProfile.automaticID : $0.toneID) }
+            ?? style(getSetting(StylePlace.mac.rawValue))
+            ?? style(ToneProfile.automaticID)
+        return chosen?.tuned(for: Self.kind(ofApp: bundle))
     }
 
-    /// The style to ask for when a dictation is sent again, or nil when it was the app's or the default one,
-    /// so that is looked up again the same way.
-    public func retryStyleID(for item: HistoryItem?) -> String? {
-        guard let item, item.toneID != resolveTone(forBundleID: item.appBundleID, overrideToneID: nil)?.id else { return nil }
-        return item.toneID
+    /// The style that suits an app: from the list that shipped, or by its name.
+    private static func kind(ofApp bundle: String) -> String? {
+        if let listed = AppToneMapping.builtInDefaults.first(where: { $0.bundleID.lowercased() == bundle }) { return listed.toneID }
+        func isLike(_ names: String...) -> Bool { names.contains { bundle.contains($0) } }
+        if isLike("cursor", "vscode", "terminal", "iterm", "xcode", "antigravity") { return "technical" }
+        if isLike("mail", "superhuman", "outlook") { return "email" }
+        if isLike("mobilesms", "whatsapp", "messages") { return "casual" }
+        return nil
     }
 
     /// Whether saying "structure prompt:" first writes that dictation as an AI prompt.

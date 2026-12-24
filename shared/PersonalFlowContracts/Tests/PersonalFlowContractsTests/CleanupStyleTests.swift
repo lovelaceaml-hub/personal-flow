@@ -59,9 +59,15 @@ struct CleanupStyleTests {
             #expect(db.resolveTone(forBundleID: "com.example.notes", overrideToneID: nil)?.id == "auto")
             try db.setDefaultStyle("precise", for: .mac)
             #expect(db.resolveTone(forBundleID: "com.example.notes", overrideToneID: nil)?.id == "precise")
-            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "email")
-            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: "auto")?.id == "auto")
-            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: "deleted")?.id == "email")
+            // Mail came with a style, which nobody chose. It is Automatic, tuned, until somebody does.
+            for picked in [nil, "auto", "deleted"] {
+                let mail = db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: picked)
+                #expect(mail?.name == "Automatic" && mail?.tuning == "email")
+            }
+            try db.upsertAppToneMapping(AppToneMapping(bundleID: "com.apple.mail", appName: "Mail", toneID: "email"))
+            let chosen = db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)
+            #expect(chosen?.name == "Email" && chosen?.tuning == nil && chosen?.allowedFreedom == .reword)
+            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: "auto")?.tuning == "email")
         }
     }
 
@@ -81,7 +87,7 @@ struct CleanupStyleTests {
             db = try FlowDatabase(rootDirectory: root)
             #expect(db.resolveTone(forBundleID: "com.example.other", overrideToneID: nil)?.id == "exact")
             #expect(db.resolveTone(forBundleID: "com.apple.MobileSMS", overrideToneID: nil)?.id == "exact")
-            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "email")
+            #expect(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)?.id == "auto")
             #expect(db.resolveTone(forBundleID: "com.example.chat", overrideToneID: nil)?.id == "kept-auto-concise")
             let profile = db.resolveWritingProfile(forBundleID: nil)
             #expect(profile == WritingProfile(strength: .legacy, smartFormatting: false))
@@ -100,7 +106,7 @@ struct CleanupStyleTests {
             try save(WritingProfile(strength: .light), app: "com.example.editor", in: db)
             db = try FlowDatabase(rootDirectory: root)
             let mail = try #require(db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil))
-            #expect(mail.id == "kept-email-concise" && mail.name == "Email, concise")
+            #expect(mail.id == "kept-auto-concise" && mail.name == "Concise cleanup" && mail.tuning == "email")
             #expect(mail.instructions.contains("polished email prose") && mail.instructions.contains("tighten"))
             let editor = try #require(db.resolveTone(forBundleID: "com.example.editor", overrideToneID: nil))
             #expect(editor.name == "Light cleanup" && editor.allowedFreedom == .light)
@@ -385,11 +391,8 @@ struct CleanupStyleTests {
         try await withBench(fumbled, replies: [tidy]) { bench in
             var bench = bench
             if migrated {
-                // Saved by the last version: the default strength, its own text for the tone, and smart lists off.
-                try bench.db.setWritingProfile(WritingProfile(smartFormatting: false))
-                try bench.db.upsertTone(ToneProfile(id: "auto", name: "Smart Auto", instructions: auto, isBuiltIn: true,
-                                                    updatedAt: Date(timeIntervalSince1970: 1)))
-                bench = try bench.reopened()
+                // Saved by the last version: the default strength, its own text for the tones, and smart lists off.
+                bench = try asBeforeStyles(bench) { try $0.setWritingProfile(WritingProfile(smartFormatting: false)) }
             }
             #expect(bench.db.resolveWritingProfile(forBundleID: nil) == WritingProfile(smartFormatting: !migrated))
             let context = FieldContext(appName: "Example", bundleID: "com.example.editor", surroundingText: "The boxes are blue.")
@@ -408,9 +411,11 @@ struct CleanupStyleTests {
         ("com.microsoft.teams2", "Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
         ("com.apple.MobileSMS", "Casual", "Keep it relaxed and natural for quick texting; light punctuation."),
         ("com.apple.Terminal", "Technical", "Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim."),
-    ])
-    func shippedAppsAreUnchanged(bundle: String, name: String, instructions: String) async throws {
+    ], [false, true])
+    func shippedAppsAreUnchanged(app: (bundle: String, name: String, instructions: String), migrated: Bool) async throws {
+        let (bundle, name, instructions) = app
         try await withBench(fumbled, replies: [tidy, tidy]) { bench in
+            let bench = migrated ? try asBeforeStyles(bench) : bench
             let context = FieldContext(appName: "Example", bundleID: bundle, surroundingText: "The boxes are blue.")
             let id = UUID().uuidString
             _ = try await bench.dictate(nil, context: context, id: id)
@@ -418,11 +423,80 @@ struct CleanupStyleTests {
             let before = earlierRequest(name: name, instructions: instructions, level: nil, context: context, said: fumbled)
             #expect(sent.system == before.system)
             #expect(sent.turns == before.turns)
-            // Sending it again looks the style up the same way, instead of asking for the rewrite by name.
-            #expect(bench.db.retryStyleID(for: bench.db.historyItem(id: id)) == nil)
+            // The label is true, and sending it again asks for the same thing.
+            let item = bench.db.historyItem(id: id)
+            #expect(item?.toneID == "auto")
+            #expect(bench.db.resolveTone(forBundleID: bundle, overrideToneID: item?.toneID) == bench.db.resolveTone(forBundleID: bundle, overrideToneID: nil))
             // Choosing the style for the app is what turns the rewrite on.
             try bench.db.upsertAppToneMapping(AppToneMapping(bundleID: bundle, appName: "Example", toneID: "email"))
             #expect(bench.db.resolveTone(forBundleID: bundle, overrideToneID: nil)?.allowedFreedom == .reword)
+        }
+    }
+
+    /// The files an update finds: the earlier table with its earlier text, and no sign that styles ever ran.
+    private func asBeforeStyles(_ bench: Bench, _ change: (FlowDatabase) throws -> Void = { _ in }) throws -> Bench {
+        try change(bench.db)
+        var raw: OpaquePointer?
+        #expect(sqlite3_open(bench.db.databaseURL.path, &raw) == SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        let sql = """
+        CREATE TABLE edited AS SELECT id, name, instructions, updated_at FROM tone_profiles WHERE updated_at > 1000000000;
+        DROP TABLE tone_profiles;
+        CREATE TABLE tone_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL,
+          is_built_in INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL, deleted_at REAL);
+        INSERT INTO tone_profiles VALUES
+          ('auto','Smart Auto','\(auto)',1,1,NULL),
+          ('personal','Personal','Keep a natural, warm, conversational tone with clean punctuation.',1,1,NULL),
+          ('work','Work & Direct','Write clearly, concisely, and professionally without unnecessary fluff.',1,1,NULL),
+          ('email','Email','Format as polished email prose with clear paragraph breaks.',1,1,NULL),
+          ('technical','Technical','Preserve technical terms, identifiers, camelCase/snake_case symbols, CLI flags, and file paths verbatim.',1,1,NULL),
+          ('casual','Casual','Keep it relaxed and natural for quick texting; light punctuation.',1,1,NULL);
+        INSERT OR REPLACE INTO tone_profiles SELECT id, name, instructions, 1, updated_at, NULL FROM edited;
+        DROP TABLE edited;
+        DELETE FROM kv_settings WHERE key = 'styles_started';
+        """
+        #expect(sqlite3_exec(raw, sql, nil, nil, nil) == SQLITE_OK)
+        return try bench.reopened()
+    }
+
+    @Test("A style chosen before the update rewrites now, and says so once with the way back", arguments: [("personal", "Friendly"), ("work", "Professional"), ("email", "Email")])
+    func oldChoiceSaysItRewrites(id: String, name: String) async throws {
+        let rewrite = "Tell Omar that the boxes come at 4 on Friday."
+        try await withBench(fumbled, replies: ["Tell Lena the boxes come at 4 on Friday.", rewrite, rewrite, rewrite]) { bench in
+            let bench = try asBeforeStyles(bench) { try $0.setDefaultStyle(id, for: .keyboard) }
+            #expect(bench.db.resolveTone(forBundleID: nil, overrideToneID: bench.db.defaultStyleID(for: .keyboard))?.name == name)
+            // A refused rewrite says that instead, and the news waits for the first real one.
+            #expect(try await bench.dictate(id).styleNotice?.hasPrefix("Kept your words") == true)
+            let first = try await bench.dictate(id)
+            #expect(first.text == rewrite && first.refusal == nil)
+            #expect(first.styleNotice == "\(name) now rewrites. For light cleanup, choose Automatic.")
+            #expect(try await bench.dictate(id).styleNotice == nil)
+            // Not again after the next launch either.
+            #expect(try await bench.reopened().dictate(id).styleNotice == nil)
+        }
+    }
+
+    @Test("A style chosen after the update has nothing to announce")
+    func newChoiceIsQuiet() async throws {
+        let rewrite = "Tell Omar that the boxes come at 4 on Friday."
+        try await withBench(fumbled, replies: [rewrite, rewrite]) { bench in
+            try bench.db.setDefaultStyle("work", for: .keyboard)
+            #expect(try await bench.dictate("work").styleNotice == nil)
+            // The app list that shipped is no choice, so an update announces nothing for it.
+            let updated = try asBeforeStyles(bench) { try $0.setDefaultStyle("auto", for: .keyboard) }
+            #expect(try await updated.dictate("email").styleNotice == nil)
+        }
+    }
+
+    @Test("A tone somebody edited before the update stays the choice for its apps")
+    func editedToneStaysInItsApps() async throws {
+        try await withBench(fumbled, replies: []) { bench in
+            let bench = try asBeforeStyles(bench) {
+                try $0.upsertTone(ToneProfile(id: "email", name: "Email", instructions: "Write to my editor.", isBuiltIn: true))
+            }
+            let mail = bench.db.resolveTone(forBundleID: "com.apple.mail", overrideToneID: nil)
+            #expect(mail?.id == "email" && mail?.instructions == "Write to my editor.")
+            #expect(bench.db.resolveTone(forBundleID: "com.apple.MobileSMS", overrideToneID: nil)?.tuning == "casual")
         }
     }
 
