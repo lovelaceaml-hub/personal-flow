@@ -192,8 +192,9 @@ final class MeetingCapture {
     /// Reads what waits on disk again. While the phone is locked it cannot be read.
     func refresh() { unfinished = MeetingRecording.unfinished(in: root) }
 
-    /// Ends the recording. Its audio is complete on disk, and the microphone is free.
+    /// Ends the recording, if it still runs. Its audio is complete on disk, the microphone is free, and `save` comes next.
     func finish(_ meeting: MeetingRecording) {
+        saving = meeting.id
         guard meeting === current else { return }
         stopPart()
         announcing { state = .idle }
@@ -207,7 +208,6 @@ final class MeetingCapture {
         let background = BackgroundTime("Save meeting") {} // Progress is on disk after every part.
         defer { background.end() }
         finish(meeting)
-        saving = meeting.id
         defer {
             saving = nil
             refresh()
