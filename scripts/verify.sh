@@ -4,6 +4,14 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+
+# This Mac runs one heavy build at a time, across every project and assistant. A second one waits.
+# Checks that need no Apple tools skip the lock, and so does a system without lockf.
+if [ "${1:-}" != "--portable" ] && [ "${MAC_BUILD_LOCKED:-}" != "1" ] && command -v lockf >/dev/null; then
+  lockf -k -s -t 0 "$HOME/.mac-build.lock" true || echo "Another build is running on this Mac. Waiting for it."
+  MAC_BUILD_LOCKED=1 exec lockf -k "$HOME/.mac-build.lock" /bin/bash "$ROOT/scripts/verify.sh" "$@"
+fi
+
 # shellcheck source=scripts/swift-scratch.sh
 source "$ROOT/scripts/swift-scratch.sh"
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pf-verify.XXXXXX")" || exit 1
