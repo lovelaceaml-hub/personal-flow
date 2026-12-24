@@ -1,7 +1,7 @@
-import PersonalFlowContracts
+@testable import PersonalFlowContracts
 import Testing
 
-/// Runs tests with these styles released. Without it, tests see what people get today.
+/// Runs tests with these styles released. Without it, tests see what this device offers today.
 struct StylesReleased: SuiteTrait, TestTrait, TestScoping {
     let ids: Set<String>
     var isRecursive: Bool { true }
@@ -12,6 +12,8 @@ struct StylesReleased: SuiteTrait, TestTrait, TestScoping {
 
 extension Trait where Self == StylesReleased {
     static var allStylesReleased: Self { Self(ids: ToneProfile.rewriting) }
-    /// The list as it ships.
-    static var stylesAsShipped: Self { Self(ids: ToneProfile.released) }
+    /// The iPhone today, and the Mac before 2.14.
+    static var noStylesReleased: Self { Self(ids: []) }
+    /// The Mac's list as it ships.
+    static var stylesOnMac: Self { Self(ids: ToneProfile.releasedOnMac) }
 }

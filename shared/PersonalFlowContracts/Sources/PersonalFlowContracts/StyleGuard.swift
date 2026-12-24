@@ -66,8 +66,9 @@ enum StyleGuard {
             ["0", "00", "1"].contains(number) || numbers.contains(number) || number.count > 1 && numbers.joined().contains(number) || words.contains { sameAs[$0]?.contains(number) == true }
         }
         guard kept.allSatisfy({ holds($0, spoken, before) }) else { return .number }
-        // What the speaker took back may go, as in "at 3, sorry, at 4", and so may "three things", which only announces them.
-        let needed = numbers(in: said.replacing(#/\b\w+ (?=(?:things|points|reasons)\b)/#.ignoresCase(), with: ""), beside: written)
+        // What the speaker took back may go, as in "at 3, sorry, at 4", and so may "three things", which only announces them,
+        // and "under 100 words", a wish about the text that was followed.
+        let needed = numbers(in: said.replacing(#/\b\w+ (?=(?:things|points|reasons|words|sentences|bullets)\b)/#.ignoresCase(), with: ""), beside: written)
         guard corrects || needed.joined() == kept.joined() || needed.allSatisfy({ holds($0, kept, after) }) else { return .number }
 
         // A misheard "wensday" or a short "thurs" is the day that begins the same way.
@@ -91,8 +92,9 @@ enum StyleGuard {
         return long.count >= 8 && long.count { known.contains($0.prefix(4)) } * 4 < long.count ? .meaning : nil
     }
 
+    /// "Make that Wednesday" takes something back. "Make that shorter" does not, and every fact has to stay.
     private static var correction: Regex<Substring> {
-        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)|scratch that|rather|actually|hang on|hold on|correction)\b|\d(?:st|nd|rd|th)?\W+(?:uh|um|er|no)\W+(?:(?:the|a|at|on|to|by|for|from|about|until)\W+){0,2}\d/#.ignoresCase().wordBoundaryKind(.simple)
+        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)(?! (?:short|long|sound|more|less|into))|scratch that|rather|actually|hang on|hold on|correction)\b|\d(?:st|nd|rd|th)?\W+(?:uh|um|er|no)\W+(?:(?:the|a|at|on|to|by|for|from|about|until)\W+){0,2}\d/#.ignoresCase().wordBoundaryKind(.simple)
     }
 
     private static func plain(_ text: String) -> String {

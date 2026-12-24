@@ -24,6 +24,7 @@ struct StyleGuardTests {
     }
 
     @Test("Honest rewrites pass", arguments: [
+        ("so the raffle raised 240 pounds, make that shorter, under 20 words please", "The raffle raised 240 pounds."),
         ("we can't ship the order before Friday because the boxes aren't here", "The order cannot ship before Friday, as the boxes have not arrived."),
         ("I'll call Priya at 3 and send her the two drafts", "I will phone Priya at 3 and send her both drafts."),
         ("um meet at 3 no wait make that 4 by the fountain", "Let's meet at 4 by the fountain."),
@@ -63,6 +64,9 @@ struct StyleGuardTests {
     @Test("What is plainly another message is refused with its reason", arguments: [
         ("pay Omar $450 on Friday", "Please pay Omar $540 on Friday.", StyleRefusal.number),
         ("we have 12 chairs and 4 tables for lunch", "We have chairs and 4 tables for lunch.", .number),
+        // Asking for a shorter text takes nothing back.
+        ("we have 12 chairs and 4 tables for lunch, make that shorter", "We have chairs and 4 tables for lunch.", .number),
+        ("Omar and Ines bring the chairs, make it more cheerful", "Omar will bring the chairs!", .name),
         ("the invoice is ready to send", "The invoice, number 7, is ready to send.", .number),
         ("the shop shuts at half past five", "The shop shuts at 6:30.", .number),
         ("take 15 mg with food", "Take 50 mg with food.", .number),
@@ -82,6 +86,22 @@ struct StyleGuardTests {
     ])
     func plainlyWrongIsRefused(_ said: String, _ written: String, _ reason: StyleRefusal) {
         #expect(check(said, written) == reason)
+    }
+
+    @Test("A request about the text is followed in the worked examples, and one to somebody is not")
+    func examplesFollow() throws {
+        for style in ToneProfile.builtInDefaults where style.rewrites && style.isForSpeaking {
+            let examples = style.examplesForWriting
+            for said in ["fix the spelling in this", "make that shorter"] {
+                let example = try #require(examples.first { $0.before.contains(said) }, "\(style.name)")
+                // An AI prompt is a request, so there it stays.
+                #expect(example.after.localizedCaseInsensitiveContains(said.hasPrefix("fix") ? "fix the spelling" : "shorter") == (style.id == ToneProfile.promptID), "\(style.name)")
+            }
+            for said in ["write to the manager", "poem about cats", "tell Ines"] {
+                let example = try #require(examples.first { $0.before.contains(said) || said.contains("poem") && $0.before.contains("poem") }, "\(style.name)")
+                #expect(example.after.localizedCaseInsensitiveContains(said.contains("poem") ? "poem" : said), "\(style.name)")
+            }
+        }
     }
 
     @Test("A letter that was written out is refused")
