@@ -24,7 +24,7 @@ struct WandChoices: Equatable {
     private static let main: Set<String> = ["work", "writing-professional", "personal", "email", ToneProfile.promptID, "technical"]
 
     var rewriteRows: (shown: [ToneProfile], more: [ToneProfile]) {
-        guard rewrites.count > 6 else { return (rewrites, []) }
+        guard rewrites.count > 6, rewrites.contains(where: { Self.main.contains($0.id) }) else { return (rewrites, []) }
         return (rewrites.filter { Self.main.contains($0.id) }, rewrites.filter { !Self.main.contains($0.id) })
     }
 

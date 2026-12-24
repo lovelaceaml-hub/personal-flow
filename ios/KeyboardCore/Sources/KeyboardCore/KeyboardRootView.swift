@@ -812,7 +812,7 @@ public struct KeyboardRootView: View {
         guard prepareSource() else { return }
         guard sourceIsCurrent() else { editor.invalidate(); return }
         let terms = preferences.privateTyping ? [] : dictation.protectedWords
-        editor.run(action, protected: terms, level: preferences.correctionLevel, mayEnd: !isSingleLineField,
+        editor.run(action, protected: terms, level: preferences.correctionLevel, mayEnd: (target as? UIInputViewController)?.textDocumentProxy.isForSentences != false,
                    isCurrent: sourceIsCurrent, apply: applyRewrite)
     }
 
@@ -2192,6 +2192,8 @@ public struct KeyboardRootView: View {
         let formattedRaw = TypingBehavior.smartInsertionText(rawText, before: before, after: after, isSingleLine: isSingleLineField)
         target.insertText(formatted)
         let inserted = document.afterInserting(formatted, revision: target.documentRevision)
+        // An Undo for earlier words would hide the one for this dictation.
+        editor.dismissUndo()
         pending.dictation = KeyboardEditReceipt(inserted)
         lastDictation = (formatted, inserted)
         dictation.markInserted(text: formatted, rawText: formattedRaw, styleNotice: styleNotice)

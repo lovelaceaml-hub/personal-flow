@@ -19,13 +19,17 @@ struct LocalCleanupTests {
         #expect(LocalCleanup.clean(text, endsText: true) == "Hello team, the hall opens at 9 on Friday.")
         #expect(LocalCleanup.clean(text + " ", endsText: true) == "Hello team, the hall opens at 9 on Friday. ")
         #expect(LocalCleanup.clean("Is it open? The keys are in the hall", endsText: true) == "Is it open? The keys are in the hall.")
-        #expect(LocalCleanup.clean("The keys are here.\n\nThe hall opens at nine", endsText: true) == "The keys are here.\n\nThe hall opens at nine.")
+        #expect(LocalCleanup.clean("The keys are here.\n\nThe hall opens at nine on Friday", endsText: true) == "The keys are here.\n\nThe hall opens at nine on Friday.")
     }
 
     @Test("No period where it may be wrong", arguments: [
         "See you there", "What time does the hall open", "Hello Sam, can you bring the keys", "We need chairs. Do you have some left",
         "The hall opens at nine, doesn't it", "Shopping for the party on Friday:\n- Two bags of apples and pears", "1. Call the hall about the keys",
         "Thank you for all of the help\nSam and the whole team", "The page is at https://example.com/a", "The hall opens at nine on Friday 🙂",
+        "Hello Sam, what time does the hall open", "Sam, is the hall open on Friday", "Good morning, are the keys still in the hall",
+        "Any idea about the hall on Friday", "Hello Sam does the hall open on Friday",
+        "The wifi password is blue42chairs", "The code for the door is 4821", "The page is at trenitalia.it",
+        "Thank you for the help.\n\nSam and the whole team", "Please bring the chairs to the",
         "The hall opens at nine on Friday!", "Morgen bringen wir die blauen Hefte und die Schlüssel mit",
     ])
     func noPeriod(_ text: String) { #expect(LocalCleanup.clean(text, endsText: true) == text) }
@@ -50,7 +54,7 @@ struct LocalCleanupTests {
         "Ho visto i ragazzi e i loro amici davanti alla scuola", "Kupiłem chleb i mleko, a potem wróciłem do domu",
         "Nous arrivons demain matin avec les enfants ! Est-ce que la salle est ouverte ?",
         "The hall opens at nine on Friday morning and the blue chairs are\nalready standing there for all of the people who come in early on\nthat day.",
-        "Without it it will not start", "I told you you could come along", "Take one vitamin A a day", "I would say... well, it depends",
+        "Without it it will not start", "This is the hall we went to to get chairs", "I told you you could come along", "Take one vitamin A a day", "I would say... well, it depends",
         "The chairs are already standing in the hall on the left,\nand the tables are there too",
         "i. Chairs for the hall\nii. Tables for the garden",
     ])

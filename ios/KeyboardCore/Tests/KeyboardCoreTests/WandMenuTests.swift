@@ -28,6 +28,8 @@ struct WandMenuTests {
         let later = WandChoices(rewrites: named(["work", "personal", "email", "casual", "notes", ToneProfile.promptID, "technical"])).rewriteRows
         #expect(later.shown.map(\.id) == ["work", "personal", "email", ToneProfile.promptID, "technical"])
         #expect(WandChoices(rewrites: named(["casual", "mine"])).rewriteRows.shown.count == 2)
+        // With all of them hidden, the others do not stand behind an empty list.
+        #expect(WandChoices(rewrites: named(["a", "b", "c", "d", "e", "f", "g"])).rewriteRows.shown.count == 7)
     }
 
     /// The menu is only built again when one of these changed, so it may not miss one.

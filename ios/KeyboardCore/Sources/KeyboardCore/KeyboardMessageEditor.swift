@@ -87,7 +87,7 @@ final class KeyboardMessageEditor {
     }
 
     /// Clean up and Format, on this phone. Short text changes at once, longer text is shown first.
-    /// `mayEnd` is false in a field for a few words, such as a search.
+    /// `mayEnd` is false in a field for a few words, such as a search or a title.
     func run(_ action: QuickTextEdit, protected: Set<String>, level: CorrectionLevel, mayEnd: Bool,
              isCurrent: @escaping @MainActor () -> Bool,
              apply: @escaping @MainActor () -> Void) {

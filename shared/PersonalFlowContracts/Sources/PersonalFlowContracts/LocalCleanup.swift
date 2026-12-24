@@ -72,8 +72,8 @@ public enum LocalCleanup {
         // Avoid decimal points, domains and abbreviations. "it" and "i" are left out: they end addresses and initials.
         text = replace(text, #"(?i)(?<=\p{L})\.(?=(?:please|the|we|you|this|that|thank|let|can|what)\b)"#, ". ")
         // Only words that are hardly ever right twice. "What it is is", "log in in time", "without it it stops",
-        // "I told you you could" and "vitamin A a day" are.
-        if !isForeign { text = replace(text, #"(?i)\b(the|an|to|and|of|for|we|i)(?:[ \t]+\1\b(?!['’-]))+"#, "$1") }
+        // "the hall we went to to eat", "I told you you could" and "vitamin A a day" are.
+        if !isForeign { text = replace(text, #"(?i)\b(the|an|and|of|for|we|i)(?:[ \t]+\1\b(?!['’-]))+"#, "$1") }
         // "i" is a word of its own in other languages, and part of names, numbering and "i.e."
         if isEnglish { text = replace(text, #"(?m)(?!^i[.)])(?<![\w.'’/-])i(?![\w/)-]|\.\w)"#, "I") }
         let ns = text as NSString
@@ -118,24 +118,41 @@ public enum LocalCleanup {
         return line.count > 40 && line.last.map { !".!?:".contains($0) } == true && character(start)?.isLowercase == true
     }
 
-    /// A period after the last sentence. Left out where one may be wrong: after a question, a few words, a list,
-    /// a signature, a link or an emoji.
+    /// A period after the last sentence. A missing one is a small thing and a wrong one is not, so it is left out after
+    /// what may be a question, a few words, a list, a signature, a code, an address, an emoji or an unfinished sentence.
     private static func ended(_ text: String) -> String {
         let end = text.lastIndex { !$0.isWhitespace }.map(text.index(after:)) ?? text.startIndex
         let whole = text[..<end]
         guard whole.last?.isLetter == true || whole.last?.isNumber == true else { return text }
         let lines = whole.split(separator: "\n", omittingEmptySubsequences: false)
-        guard let line = lines.last, line.split(separator: " ").count >= 4,
-              lines.count < 2 || lines[lines.count - 2].allSatisfy(\.isWhitespace),
+        guard let line = lines.last, lines.count < 2 || lines[lines.count - 2].allSatisfy(\.isWhitespace),
               line.range(of: #"^\s*(?:[-•*]|(?:\d{1,3}|\p{L}|[ivxIVX]+)[.)])\s"#, options: .regularExpression) == nil else { return text }
         let start = line.range(of: #"[.!?]\s+(?=[^.!?]*$)"#, options: .regularExpression)?.upperBound ?? line.startIndex
-        guard line[start...].range(of: question, options: [.regularExpression, .caseInsensitive]) == nil else { return text }
+        let words = line.split(separator: " ")
+        // After an earlier paragraph a short line may be a signature.
+        guard words.count >= (lines.count < 2 ? 4 : 6), let last = words.last, !isCodeOrOpen(last),
+              line[start...].range(of: question, options: [.regularExpression, .caseInsensitive]) == nil else { return text }
         return String(whole) + "." + String(text[end...])
     }
 
+    /// A password, a code or an address that somebody may copy, or a word that a sentence hardly ends with.
+    private static func isCodeOrOpen(_ word: Substring) -> Bool {
+        let digits = word.count(where: \.isNumber)
+        return digits >= 4 || (digits > 0 && word.contains(where: \.isLetter)) || word.contains { ".@#/\\_".contains($0) }
+            || open.contains(word.lowercased())
+    }
+
+    private static let open: Set<String> = [
+        "a", "an", "the", "and", "or", "but", "so", "because", "if", "than", "that", "to", "of", "for", "with", "from", "by", "at", "in",
+        "on", "my", "your", "our", "their", "his", "is", "are", "was", "were", "very",
+    ]
+
+    /// Finds more than questions, on purpose.
     private static let question = {
-        let asking = "can|could|would|will|do|does|did|is|are|am|was|were|has|have|had|should|shall|may|might"
-        return #"^\W*(?:(?:and|but|so|or|ok|okay|hey|hi|hello|well|also|please)\b\W*)*(?:who|whose|what|when|where|why|which|how|"# + asking
-            + #"|\w+n['’]t)\b|\b(?:"# + asking + #"|\w+n['’]t)\s+(?:you|we|i|they|he|she|it)\b"#
+        let asking = #"(?:can|could|would|will|do|does|did|is|are|am|was|were|has|have|had|should|shall|may|might|\w+n['’]t)"#
+        return #"\b(?:who|whose|whom|what|when|where|why|which|how|any\w*)\b"#
+            + #"|(?:^|[,:;])\W*(?:(?:and|but|so|or|ok|okay|hey|hi|hello|well|also|please)\b\W*)*"# + asking + #"\b"#
+            + #"|\b"# + asking + #"\s+(?:you|we|i|they|he|she|it|there)\b"#
+            + #"|\b(?:can|could|would|will|should|do|does|did)\s+(?:the|this|that|these|those|my|your|our)\b"#
     }()
 }
