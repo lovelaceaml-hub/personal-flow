@@ -4,7 +4,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 ## Dictation and writing
 
-- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **Library → Writing** on either device, or with the gear on the keyboard.
+- A **style** decides how your words are written, and how far they may change. See [Styles](#styles). Choose styles and other writing choices under **My Voice → Writing** on iPhone and **Library → Writing** on the Mac, or with the gear on the keyboard.
 - **Rewrite Selection** in the Mac menu writes selected text in a style. Compare the result before you apply it, and keep the same text selected. Its shortcut starts switched off. Turn it on under **Library → Writing → Rewrite Selection → Shortcut**. If another app uses that shortcut, choose a different one or use the menu.
 - **Rewrite in a style** on the keyboard works on selected text or the last dictation, while the cursor is still there. It needs a writing service. Private typing and password fields switch it off.
 
@@ -26,7 +26,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 - **Nothing changes until you choose one.** Automatic stays the default and still only cleans up, also in Mail, Outlook and Teams. If you had already chosen Work & Direct or Email yourself, it rewrites from now on. The first time, one line says so and names Automatic as the way back. A Work & Direct or Email whose instructions you had changed before 2.14 stays light cleanup in your own words. Changes to Professional, Email and AI prompt stay on this Mac, and changes to Work & Direct and Email on the iPhone stay there, for as long as only one of the two rewrites.
 - **A request about the text itself may be followed.** Say “make that shorter” or “turn it into minutes”, and you may get the shorter text or the minutes instead of a text that asks for them. It may also stay in the text as a request, or be left out, so read the result.
 - **A request to somebody stays a request.** “Tell him” or “write her a letter” is written down and not carried out.
-- **Your own words stay in Records.** Open the dictation and choose **Original**.
+- **Your own words stay with the dictation,** in Today on iPhone and in Records on the Mac. Open the dictation and choose **Original**.
 - **If you say “structure prompt:”** and that switch is on, the dictation is written in the AI prompt style.
 - **Selected text.** The new Professional takes the place of the old rewrite with that name. If you had edited the old one, it stays in the list as you left it.
 
@@ -40,7 +40,7 @@ The details behind the [manual](USER-MANUAL.md): styles, spoken lists, snippets,
 
 **Quick Notes on iPhone.** The line under **Quick Note** names the style. Pick another for the next note, or choose **Always use**.
 
-**Change the list.** **Library → Writing** has every style on both devices. Open one to change its name, its line, how far it may go, its instructions and its example. Hold a style, or right-click it on the Mac, to move it or hide it from menus. Styles you add can be deleted, with **Undo** for 8 seconds. The ones that came with the app can be hidden or put back with **Restore Original**. If the same part was changed on another device while you were editing, you are asked which version to keep. On the Mac the same page sets the usual style and the style and formatting for one app.
+**Change the list.** **My Voice → Writing** on iPhone and **Library → Writing** on the Mac have every style on both devices. Open one to change its name, its line, how far it may go, its instructions and its example. Hold a style, or right-click it on the Mac, to move it or hide it from menus. Styles you add can be deleted, with **Undo** for 8 seconds. The ones that came with the app can be hidden or put back with **Restore Original**. If the same part was changed on another device while you were editing, you are asked which version to keep. On the Mac the same page sets the usual style and the style and formatting for one app.
 
 **Write a saved one again.** Open a dictation or voice note and use **Rewrite**. A style always starts from what you said, not from the last result. On a dictation the result is an edit you can copy, reset or save as a note. A voice note is saved in the new style, and **Original** keeps your spoken words. A title you typed stays. Once you edit the words of a voice note by hand, it can no longer be rewritten, so your edits are safe. A dictation you edited is rewritten from your edited words.
 
@@ -100,10 +100,10 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 
 ## Meetings
 
-1. Open **Records → Meetings** on either device, then choose **+** and **Record Meeting**. Keep notes for personal memos. On Mac, optionally enable the calendar connection and opt into notices. Opening an upcoming event does not start recording.
+1. On iPhone open **Notetaker** and tap the round button. On the Mac open **Records → Meetings**, then choose **+** and **Record Meeting**. Keep notes for personal memos. On Mac, optionally enable the calendar connection and opt into notices. Opening an upcoming event does not start recording.
 2. Obtain everyone's agreement before recording. Name the meeting and check the source. iPhone captures its microphone. On Mac, optional system audio can include other audio playing on the computer. Use headphones and close unrelated audio sources. Source labels distinguish microphone and system inputs, not identified individuals.
 3. Start, pause and stop explicitly. Transcription uses the configured provider and may incur usage fees. If system audio stops on the Mac, the microphone keeps recording. If a recording is cut off, choose **Record Meeting** again to recover and save it, or to discard it. Keep the app and its storage intact. Successful transcription removes the working audio. The transcript is the retained meeting record.
-4. Search in **Records**, or choose **Ask about meetings** under Meetings for matching passages and time references. Review decisions and actions against the transcript. Optional AI requests require a separate action and may send transcript excerpts to a configured provider. Incomplete evidence or provider failure can return local results instead.
+4. Search in **Notetaker** on iPhone or **Records** on the Mac, or choose **Ask about meetings** there for matching passages and time references. Review decisions and actions against the transcript. Optional AI requests require a separate action and may send transcript excerpts to a configured provider. Incomplete evidence or provider failure can return local results instead.
 5. Meeting archives are local and separate from the synchronized personal library. There is no automatic upload to a team account. [Connections](#connections) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
 
 ## Connections

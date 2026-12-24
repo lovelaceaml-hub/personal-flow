@@ -6,21 +6,30 @@ You speak, and Personal Flow writes. This page covers the Mac app and the iPhone
 
 **On the iPhone:** switch to the Personal Flow keyboard with the globe, tap the waveform at the upper right, speak, tap **Done**.
 
-**If a dictation goes wrong,** your speech is in **Records** with **Retry**.
+**If a dictation goes wrong,** your speech is saved with **Retry**, in **Today** on iPhone and in **Records** on the Mac.
 
 ## Where things are
 
-The Mac window and the iPhone app have the same five places.
+The iPhone app has four places in the bar.
+
+- **Notetaker:** recorded meetings, **Ask about meetings** and the button that records one.
+- **Today:** what needs your attention and every dictation, newest first. The words of this week open Insights. The round button records a Quick Note, and the wand beside it picks the style.
+- **My Voice:** Words, Snippets and Writing, where the styles are.
+- **Scratchpad:** your notes. **+** writes one and the round button speaks one.
+
+**Insights** and **Settings** are behind the three lines at the top left. Each place has its own search and keeps what was open in it.
+
+The Mac window has five places.
 
 - **Home:** Quick Note, anything that needs your attention, and the five newest records.
-- **Records:** every note, dictation and meeting in one list. Show **All**, **Notes**, **Dictations** or **Meetings**, above the list on iPhone and in the sidebar on the Mac. One search covers title and text, with the words in any order.
+- **Records:** every note, dictation and meeting in one list. Show **All**, **Notes**, **Dictations** or **Meetings** in the sidebar. One search covers title and text, with the words in any order.
 - **Library:** Words, Snippets and Writing, where the styles are.
 - **Insights:** words, time saved and how dictation is going, for 7 or 30 days.
 - **Settings.**
 
 **Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Rewrite**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
-**A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention** on Home.
+**A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention**, in Today on iPhone and on Home on the Mac.
 
 **Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording under Dictations until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
@@ -28,7 +37,7 @@ The Mac window and the iPhone app have the same five places.
 
 **iPhone Duo, open:** the list is on one side and the open record on the other. Half open like a laptop, the record stands on top and the list lies below. While the keyboard covers the lower half, the page you type in, or the search, stands on top with the recording bar. Folding and turning the phone keep the open record, your text, the search and your place in the list.
 
-Links, widgets and shortcuts made for the old Notes, History and Meetings pages open Records on the matching kind.
+Links, widgets and shortcuts made for the old pages still work. On iPhone, Notes opens Scratchpad, Home, Records and History open Today, and Meetings opens Notetaker. On the Mac they open Records on the matching kind.
 
 ## Mac Controls
 
@@ -66,7 +75,7 @@ Choose other keys under **Settings → Dictation → Keys**.
 
 ## Notes
 
-- **Write one:** **Records → + → New Note**, on either device. Edits save by themselves shortly after you stop typing, when you open another record and when you leave the app.
+- **Write one:** **Scratchpad → +** on iPhone, **Records → + → New Note** on the Mac. Edits save by themselves shortly after you stop typing, when you open another record and when you leave the app.
 - **Pin:** the button is below the text. Under **Notes**, pinned notes stay on top, newest first. The pin syncs with the note.
 - **Changed on another device while you were editing?** **Save as Copy** keeps your version separately, **Discard My Edits** returns to the saved one, and **Keep Editing** goes back. If you leave without choosing, your version is saved as a copy.
 - **A voice note** keeps what was heard. **Original** shows it, and **Play** plays the recording while it is kept.
@@ -79,13 +88,13 @@ The result says whether you were too quiet or too loud or sound was missing, and
 
 ## iPhone Controls
 
-**Quick Note:** tap it on Home, or use the Control Center or Lock Screen control. The line under it names the style and lets you pick another for this note until you tap **Done**, or always use it. A bar above the tabs shows the recording while you look through the app. Tap **Done** to save or **×** to cancel. A note ends by itself after 20 minutes. A call or Siri ends it too and keeps what you said.
+**Quick Note:** tap the round button in Today or Scratchpad, or use the Control Center or Lock Screen control. The wand beside it lets you pick another style for this note until you tap **Done**, or always use it. A bar above the tabs shows the recording while you look through the app. Tap **Done** to save or **×** to cancel. A note ends by itself after 20 minutes. A call or Siri ends it too and keeps what you said.
 
-A cancelled note of 3 seconds or more stays in Records with **Retry**, and its recording stays 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what, with **Retry** or **Settings** when that helps.
+A cancelled note of 3 seconds or more stays in Today with **Retry**, and its recording stays 14 days. Nothing is transcribed unless you tap **Retry**. Shorter ones are deleted. If something goes wrong, the bar says what, with **Retry** or **Settings** when that helps.
 
-**Record a meeting:** **Records → + → Record Meeting**. Ask everyone first. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
+**Record a meeting:** the round button in **Notetaker**. Ask everyone first. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings** has live transcription, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Home warns when fewer than 48 hours are left.
+**Settings**, behind the three lines, has live transcription, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
 
 ### Typing and swipe practice
 
@@ -164,7 +173,7 @@ All of this is under **Gear → Privacy**, stays on the phone and can be cleared
 
 #### Your own words
 
-Add a word under **Library → Words** in the app: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
+Add a word under **My Voice → Words** in the iPhone app or **Library → Words** on the Mac: the spelling you want and, only if it is often misheard, the wrong form too. From the keyboard, type it, open **Gear → Privacy → Personal dictionary** before adding a space, and choose the word.
 
 With Full Access it goes into your one library, which follows you to your other devices. Without it, the keyboard keeps up to 128 words itself and hands them over the next time it has Full Access. Rules for misheard words are managed in the app. [When a saved word is suggested](design/word-library.md).
 
@@ -183,7 +192,7 @@ With Full Access it goes into your one library, which follows you to your other 
 - **What syncs:** words, snippets, styles, app choices, notes and your latest 200 dictations. They are encrypted on the device with AES-256-GCM and kept in an unlisted gist in your own GitHub account. Recordings and meetings are never synced.
 - **When dictations sync:** the first after a quiet spell goes out at once. The next ones share one sync about five minutes later, and one that fails is tried again by itself. An edit or a deletion goes out at once, and leaving the iPhone app sends what is waiting. If iOS closes the keyboard first, or you quit the Mac app, the dictation stays on that device and goes out the next time you use the keyboard or the app there.
 - **What is sent:** dictation sends audio to your speech service, and text to your writing service when it needs cleanup or a rewrite. To help with spelling, some of the text around the cursor goes along, on the Mac with the name of the app and window. On the Mac, **Settings → Privacy and startup** switches off the text and the window name. The name of the app is still sent. Deepgram is told not to use it for training (`mip_opt_out=true`), and OpenAI is told not to store cleanup text (`store: false`). What Groq keeps is set in the Groq console.
-- **If the app or keyboard is stopped while you speak,** the recording is saved. It is in Records when you next open the app, on iPhone up to 15 minutes after the recording stopped. The iPhone app usually transcribes it by itself then. Otherwise tap **Retry**. When the Mac goes to sleep, the dictation ends normally and is transcribed. Recordings too short or damaged to use are kept for a week.
+- **If the app or keyboard is stopped while you speak,** the recording is saved. It is in Records, or in Today on iPhone, when you next open the app, there up to 15 minutes after the recording stopped. The iPhone app usually transcribes it by itself then. Otherwise tap **Retry**. When the Mac goes to sleep, the dictation ends normally and is transcribed. Recordings too short or damaged to use are kept for a week.
 - **If a retry fails** because a service rejects your key, check it under **Settings → Providers**. The Mac's alert offers **Retry** only when trying again can help.
 - **If sync says the library is missing or incomplete,** check the setup and the network. The app stops before it uploads anything.
 
