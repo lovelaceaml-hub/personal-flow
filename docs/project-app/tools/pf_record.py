@@ -290,7 +290,7 @@ def governance_page(repo: Path, ref: str) -> tuple[list[dict], list[dict], str |
         if len(cells) < 6:
             continue
         name, where, when, last, nxt, state = (clean(c) for c in cells[:6])
-        jobs.append({"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48], "name": name.split(",")[0], "what": name,
+        jobs.append({"id": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:48], "name": re.split(r",\s*[\"`]", cells[0])[0], "what": name,
                      "where": where, "when": when, "lastGood": last, "next": nxt, "state": state,
                      "on": state.lower().startswith("on"), "ok": not re.search(r"error|fail", state, re.I),
                      "source": "docs/intelligence/GOVERNANCE.md"})
