@@ -37,7 +37,7 @@ flowchart LR
 
 | Dependency | If it fails | Protection today |
 | --- | --- | --- |
-| Apple free signing, 7 days | App and keyboard stop opening | Two renewal tries a day in the last 72 hours |
+| Apple free signing, 7 days | App and keyboard stop opening | Renewed about every other day, with two tries a day |
 | Deepgram, OpenAI, Groq, Anthropic | Slower or uncleaned text | Backup order, Retry in Records |
 | GitHub Gist | Devices drift apart | Each device keeps its own copy |
 | The Mac being awake | The phone's app is not renewed | None beyond a Mac notice |
