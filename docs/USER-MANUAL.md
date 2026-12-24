@@ -191,8 +191,7 @@ With Full Access it goes into your one library, which follows you to your other 
 
 | Step | Order |
 | --- | --- |
-| Live words while you speak | Deepgram Nova-3. OpenAI Realtime (`gpt-4o-transcribe`) without a Deepgram key. Deepgram’s words are final |
-| The saved recording: after live words from OpenAI | OpenAI once more, for the final text |
+| Live words while you speak | Deepgram Nova-3, and its words are final. Without a Deepgram key there are no live words: the text comes after you stop |
 | The saved recording: without live words, for **Retry** and for meetings | Groq with **Use Groq first when its key is saved** on, then OpenAI, then Deepgram |
 | Light cleanup | Groq (`qwen/qwen3.8-27b`) with the same switch on, then Claude (`claude-haiku-5-5`), then OpenAI (`gpt-6-luna`) |
 | Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |
