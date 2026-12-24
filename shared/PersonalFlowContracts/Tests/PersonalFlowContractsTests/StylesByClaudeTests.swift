@@ -71,6 +71,9 @@ struct StylesByClaudeTests {
         let (_, sent, _) = try await write(style, .answers, config: config)
         #expect(writers(sent) == ["api.anthropic.com"])
         #expect(sent.bodies(host: "api.anthropic.com").first?["model"] as? String == "claude-haiku-5-5")
+        // Claude once wrote "The speaker will tell her that himself" where the person had said "I".
+        let request = try JSONSerialization.data(withJSONObject: try #require(sent.bodies(host: "api.anthropic.com").first))
+        #expect(!String(decoding: request, as: UTF8.self).localizedCaseInsensitiveContains("speaker"))
     }
 
     @Test("Light cleanup asks Groq first, as before")

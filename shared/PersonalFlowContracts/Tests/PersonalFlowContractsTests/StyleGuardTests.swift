@@ -52,6 +52,8 @@ struct StyleGuardTests {
         ("the door code is 4 0 1 7", "The door code is 4017."),
         ("look at https://example.com/a before lunch", "Please review the page (https://example.com/a) before lunch."),
         ("I want 30 questions, actually no, make it 20", "Make it 20 questions, since 30 is too many."),
+        ("I've booked it for the 12th, uh, the 13th, it's a Saturday", "It's booked for the 13th, a Saturday."),
+        ("we meet at 3, um, at 4 by the gate", "We meet at 4 by the gate."),
         ("can we do the third of May", "Can we do May 3?"),
     ])
     func honestRewritesPass(_ said: String, _ written: String) {
@@ -127,6 +129,11 @@ struct StyleGuardTests {
     func longTexts() {
         let said = String(repeating: "We need to order 12 chairs by Friday but Sam isn't sure about the price. Can you ask Priya if she could call the shop at half past 3? ", count: 40)
         #expect(check(said, said) == nil && check(said, said + "And 13.") == .number)
+        // One endless number took over 15 seconds.
+        let digits = String(repeating: "7", count: 5_000)
+        var refusal: StyleRefusal?
+        let took = ContinuousClock().measure { refusal = check("the code is " + digits, "The code is " + digits + ".") }
+        #expect(refusal == nil && took < .seconds(3))
         for run in ["um ", "no wait ", "sorry, ", "ten to "] { _ = check(String(repeating: run, count: 2_000), "We need 12 chairs.") }
     }
 

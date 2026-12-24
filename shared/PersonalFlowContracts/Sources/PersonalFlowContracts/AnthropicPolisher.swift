@@ -574,7 +574,7 @@ final class AnthropicPolisher: @unchecked Sendable {
             }
         }
         if !vocabularyHint.isEmpty {
-            system += "\n- The speaker's own names and terms, spelled correctly: \(vocabularyHint). Keep them exactly as written, and when a misheard word or phrase sounds like one of them, use that spelling."
+            system += "\n- \(rewrites ? "Names and terms" : "The speaker's own names and terms"), spelled correctly: \(vocabularyHint). Keep them exactly as written, and when a misheard word or phrase sounds like one of them, use that spelling."
         }
         if let context {
             var ctxLines: [String] = []

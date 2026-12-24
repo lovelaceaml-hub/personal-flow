@@ -92,7 +92,7 @@ enum StyleGuard {
     }
 
     private static var correction: Regex<Substring> {
-        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)|scratch that|rather|actually|hang on|hold on|correction)\b|\d\W+(?:uh|um|er|no)\W+\d/#.ignoresCase().wordBoundaryKind(.simple)
+        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)|scratch that|rather|actually|hang on|hold on|correction)\b|\d(?:st|nd|rd|th)?\W+(?:uh|um|er|no)\W+(?:(?:the|a|at|on|to|by|for|from|about|until)\W+){0,2}\d/#.ignoresCase().wordBoundaryKind(.simple)
     }
 
     private static func plain(_ text: String) -> String {
@@ -116,7 +116,7 @@ enum StyleGuard {
         for (words, number) in ordinals { change("\\b\(words)\\b", number) }
         if text.contains(/\b(?:past|to|half)\b/.ignoresCase()) { text = clock(text, beside: other) }
         // "3 thousand" and "3k" are 3,000, and 16:30 is 4:30.
-        for match in text.matches(of: #/(\d[\d,]*(?:\.\d+)?) ?(k|thousand|million)\b/#.ignoresCase()).reversed() {
+        for match in text.matches(of: #/\b(\d[\d,]{0,11}(?:\.\d{1,6})?) ?(k|thousand|million)\b/#.ignoresCase()).reversed() {
             guard let value = Double(match.1.replacing(",", with: "")), value < 1e6 else { continue }
             text.replaceSubrange(match.range, with: String(Int(value * (match.2.lowercased() == "million" ? 1e6 : 1000))))
         }
