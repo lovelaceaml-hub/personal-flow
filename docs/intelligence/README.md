@@ -37,25 +37,25 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | --- | --- | --- | --- | --- |
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-7 | Same five places on Mac and iPhone, two panes on the open Duo | In progress | Built, checked on each screen and released | The coordinating session reviews, merges and releases the claude/app-records pull request. Then try folding, sync and a real recording on the devices |
-| W-10 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Build and check the iPhone app and Mac window screens, then run scripts/check-styles.sh with the installed app |
+| W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, each with its own guard, and a measured pass rate for every style | Build and check the iPhone app and Mac window screens, then run scripts/check-styles.sh with the installed app |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed, which provider was slow, and whether the second OpenAI pass helped, each with a count | Start after W-7 is released |
 | W-5 | Faster and steadier providers | Planned | A stalled first provider still gives text inside the time limit, and ten dictations cause at most one sync | Start after the ledger can show how often a provider stalls |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-9 | Pull requests test the real iPhone screens | Planned | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Weigh the longer check against the coverage. Mac minutes are free while the repository is public (C-6) |
-| W-11 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both with scripts/check-styles.sh after W-10 is measured |
+| W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both with scripts/check-styles.sh after W-11 is measured |
 
 ```mermaid
 flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W7["W-7 Same five places on Mac and iPhone, two panes on the open Duo"]
-  W10["W-10 Cleanup styles that rewrite for a purpose"]
+  W11["W-11 Cleanup styles that rewrite for a purpose"]
   W4["W-4 Measurement ledger"]
   W5["W-5 Faster and steadier providers"]
   W8["W-8 Analyst and strategist inside the app"]
   W9["W-9 Pull requests test the real iPhone screens"]
-  W11["W-11 Measure one added safety instruction in Automatic"]
+  W12["W-12 Measure one added safety instruction in Automatic"]
   W4 --> W8
-  W10 --> W11
+  W11 --> W12
 ```
 
 ## Objectives
@@ -141,6 +141,7 @@ The change is in. Nobody has yet seen the real result it was for.
 - **W-2** Safe iPhone renewal. Merged in pull request 29 on December 23, 2026. 20 script tests cover it, and the 3.4 install was its first real run. Notices for real account and locked phone failures are still unseen. Next: Read the December 27 scheduled renewal in the log and receipt.
 - **W-3** Stop losing recordings and deletions. Merged in pull request 31 and installed as Mac 2.5 build 18 and iPhone 3.5 build 34 on December 23, 2026. Each fix has a test. The first Mac sync added 16 iPhone rows and lost, changed or revived none. Not yet seen on a device: a real call during a meeting, the notification, overlapping notes, and Esc in the running Mac app. Next: Try a real call during a meeting, overlapping notes and Esc on the devices.
 - **W-6** Recording bar on every page, one color, plain errors. Step 1 of the approved layout. One bar shows recording, transcribing, problems and Retry on every tab and page. Checked in the simulator on iPhone 17e in light, dark and the largest text, and on the Duo closed, open both ways, and folded with a draft open. Not checked with a real microphone or on the real iPhone. Installed as Mac 2.6 build 19 and iPhone 3.6 build 35 on December 23, 2026 from commit 6b10b91. Next: Record once with the real microphone on the iPhone and look at the bar.
+- **W-10** One private app where Anthony runs and shapes this project. The app is made and holds real data. Pull request 37 went through its loop up to Anthony's yes. The scheduled runs are off, so figures change only when a session refreshes them. It has not been tried as an installed Mac app. Next: Anthony decides on the scheduled runs (D17) and the first release through the loop (D18).
 - **D-1** A renewal can install an older or unfinished app. Older builds are refused in every mode, and scheduled runs need a clean main checkout. Next: The December 27 scheduled run must refuse nothing it should install.
 - **D-2** Renewal failures name the wrong cause or say nothing. Each kind of failure has its own notice. The wording that recognises Apple's errors has not met a real one yet. Next: Compare the wording with the next real failure.
 - **D-3** Esc deletes a long hands-free recording on the Mac. From 3 seconds on, Esc keeps the recording in History with Retry. CancelAndErrorTests and StabilityTests. Next: Press Esc during a long dictation in the running Mac app.
