@@ -56,11 +56,18 @@ struct AskStore: Sendable {
 
     private func file(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString).appendingPathExtension("json") }
 
-    func load() -> [AskConversation] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        return files.filter { $0.pathExtension == "json" }
-            .compactMap { try? JSONDecoder().decode(AskConversation.self, from: Data(contentsOf: $0)) }
-            .sorted { $0.date > $1.date }
+    /// Every conversation that is not known yet. While the phone is locked the files cannot be opened, and then
+    /// it is not complete. A damaged file stays on disk and does not count.
+    func load(except known: Set<UUID>) -> (found: [AskConversation], isComplete: Bool) {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return ([], true) }
+        guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return ([], false) }
+        var found: [AskConversation] = [], isComplete = true
+        for url in files where url.pathExtension == "json" {
+            if let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent), known.contains(id) { continue }
+            guard let data = try? Data(contentsOf: url) else { isComplete = false; continue }
+            if let conversation = try? JSONDecoder().decode(AskConversation.self, from: data) { found.append(conversation) }
+        }
+        return (found, isComplete)
     }
 
     func save(_ conversation: AskConversation) throws {
@@ -145,6 +152,7 @@ public final class AskModel {
     @ObservationIgnored private let answerer: Answerer
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var hasReadAll = false
 
     convenience init(records: RecordsModel) {
         self.init(records: records, directory: records.archive.directory, defaults: .standard) {
@@ -157,8 +165,16 @@ public final class AskModel {
         self.answerer = answerer
         self.defaults = defaults
         store = AskStore(directory: directory)
-        conversations = store.load()
         readsAll = defaults?.bool(forKey: Self.readsAllKey) ?? false
+        load()
+    }
+
+    /// Adds what could not be read before. What is here already is newer than its file.
+    private func load() {
+        guard !hasReadAll else { return }
+        let (found, isComplete) = store.load(except: Set(conversations.map(\.id)))
+        hasReadAll = isComplete
+        if !found.isEmpty { conversations = (conversations + found).sorted { $0.date > $1.date } }
     }
 
     public static func canAsk(_ config: CloudConfig) -> Bool { config.hasAnthropicKey || config.hasASRKey }
@@ -322,8 +338,10 @@ public final class AskModel {
         }.value
     }
 
-    /// Nothing quoted from a record outlives it, whether it was deleted or its days are over.
+    /// Nothing quoted from a record outlives it, whether it was deleted or its days are over. It runs when Ask AI
+    /// opens and when the app comes back, and first reads the conversations a locked phone kept back.
     public func forgetMissing() async {
+        load()
         guard records.meetingsLoaded, records.meetingsProblem == nil, conversations.contains(where: { $0.turns.contains { !$0.read.isEmpty } }) else { return }
         let known = await known()
         for index in conversations.indices {

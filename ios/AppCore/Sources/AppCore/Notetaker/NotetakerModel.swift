@@ -8,11 +8,6 @@ import PersonalFlowContracts
 @MainActor
 @Observable
 final class NotetakerModel {
-    enum Sheet: String, Identifiable {
-        case recording, search, ask
-        var id: String { rawValue }
-    }
-
     enum Page: String, CaseIterable, Identifiable {
         case thoughts = "My thoughts", transcript = "Transcript", summary = "Summary"
         var id: String { rawValue }
@@ -38,7 +33,11 @@ final class NotetakerModel {
     let calendar: CalendarModel
     var records: RecordsModel { host.records }
 
-    var sheet: Sheet?
+    private var pages = NotetakerPages()
+    var sheet: NotetakerPages.Sheet? {
+        get { pages.open }
+        set { pages.open = newValue }
+    }
     var page = Page.thoughts
     var title = "" { didSet { if title != oldValue { writeSoon() } } }
     var thoughts = "" { didSet { if thoughts != oldValue { writeSoon() } } }
@@ -81,9 +80,11 @@ final class NotetakerModel {
         case .processing: return problem = "Your last note is still being transcribed. Try again in a moment."
         case .idle: break
         }
-        (self.title, thoughts, page, hasConsent, ending) = (title, "", .thoughts, false, nil)
+        // A title typed before a note or dictation came in between is still there.
+        let kept = title.isEmpty && pages.isSetAside ? self.title : title
+        (self.title, thoughts, page, hasConsent, ending) = (kept, "", .thoughts, false, nil)
         isPreparing = true
-        sheet = .recording
+        pages.showRecording()
     }
 
     func start() async {
@@ -95,6 +96,7 @@ final class NotetakerModel {
         do {
             try await capture.start(title: named)
             isPreparing = false
+            pages.meetingStarted()
             write()
         } catch {
             releaseMicrophone()
@@ -217,11 +219,27 @@ final class NotetakerModel {
 
     // MARK: Coming and going
 
+    /// A note or dictation needs the screen, for its timer and Done.
+    func makeRoom() { pages.makeRoom(isPreparing: isPreparing) }
+
+    /// It is over. The page to start a meeting comes back with its title.
+    func comeBack() { if isPreparing { pages.comeBack() } }
+
+    func meetingStopped() { pages.meetingStopped() }
+
     /// What was saved while the phone was locked could not be read then. Access to the calendar can change in Settings.
     func becameActive() {
         calendar.refresh()
         capture.refresh()
         Task { await records.reloadMeetings() }
+    }
+
+    // MARK: Search
+
+    func retry(_ item: HistoryItem) async {
+        await records.retry(item)
+        // The alert for this is under the search and would never be seen.
+        if sheet != nil, let said = records.problem { (records.problem, problem) = (nil, said) }
     }
 
     // MARK: Opening

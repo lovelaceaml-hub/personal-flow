@@ -85,6 +85,43 @@ struct NotetakerTests {
         #expect(MeetingPolicy.asksToKeep(seconds: 5) && !MeetingPolicy.asksToKeep(seconds: 20))
     }
 
+    @Test func aPageMakesRoomForANoteAndOnlyTheOneBeforeAMeetingComesBack() {
+        for sheet in [NotetakerPages.Sheet.search, .ask] {
+            var pages = NotetakerPages(open: sheet)
+            pages.makeRoom(isPreparing: true)
+            #expect(pages.open == nil)
+            pages.comeBack()
+            #expect(pages.open == nil)
+        }
+        var running = NotetakerPages(open: .recording)
+        running.makeRoom(isPreparing: false)
+        running.comeBack()
+        #expect(running.open == nil, "A running meeting goes on in its bar")
+        var pages = NotetakerPages(open: .recording)
+        pages.makeRoom(isPreparing: true)
+        #expect(pages.open == nil && pages.isSetAside)
+        pages.open = .search
+        pages.comeBack()
+        #expect(pages.open == .search && pages.isSetAside, "What was opened since stays")
+        pages.open = nil
+        pages.comeBack()
+        #expect(pages.open == .recording && !pages.isSetAside)
+        pages.open = nil
+        pages.comeBack()
+        #expect(pages.open == nil, "Closed by hand it stays closed")
+    }
+
+    @Test func aMeetingThatStopsIsShownInsteadOfTheSearch() {
+        for (before, after) in [(NotetakerPages.Sheet.search, NotetakerPages.Sheet.recording), (.ask, .recording), (.recording, .recording)] {
+            var pages = NotetakerPages(open: before)
+            pages.meetingStopped()
+            #expect(pages.open == after)
+        }
+        var none = NotetakerPages()
+        none.meetingStopped()
+        #expect(none.open == nil, "The bar says it")
+    }
+
     @Test func thoughtsAndTitleSurviveACrash() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-notetaker-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

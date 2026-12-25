@@ -161,6 +161,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     func go(to place: AppPlace) {
         showsSideMenu = false
+        notetaker.sheet = nil // It would lie over the place.
         switch place {
         case .tab(let tab, let fromTop):
             sidePage = nil
@@ -307,6 +308,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     /// `note` gets the words when they are ready. Without one they become a note of their own.
     func startQuickNote(into note: String? = nil) async {
+        notetaker.makeRoom() // Also for the reason why no note can start.
         if let reason = NoteActivity.refusal(meeting: meetingCaptureActive, microphoneCheck: checkingMicrophone) {
             messages.showProblem(reason)
             UINotificationFeedbackGenerator().notificationOccurred(.error)

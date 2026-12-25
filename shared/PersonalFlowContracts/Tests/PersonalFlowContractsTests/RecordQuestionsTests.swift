@@ -217,6 +217,32 @@ struct AskModelTests {
         }
     }
 
+    @Test func whatALockedPhoneKeptBackComesLaterAndForgetsDeletedRecords() async throws {
+        try await withModel { records, database, root in
+            try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "The paint is green"))
+            try database.upsertNote(QuickNote(id: "m", title: "Fence", body: "The boards are loose"))
+            let first = ask(records, root) { _, passages, _, _ in .init(text: "Green.", used: Array(passages.indices)) }
+            await send("paint", to: first, key)
+            let file = root.appendingPathComponent("Questions/\(first.current.id.uuidString).json").path
+            func setReadable(_ readable: Bool) throws {
+                try FileManager.default.setAttributes([.posixPermissions: readable ? 0o600 : 0], ofItemAtPath: file)
+            }
+            try setReadable(false)
+            let locked = ask(records, root) { _, passages, _, _ in .init(text: "Loose.", used: Array(passages.indices)) }
+            #expect(locked.conversations.isEmpty)
+            await send("boards", to: locked, key)
+            try delete("n", from: records)
+            await locked.forgetMissing()
+            #expect(locked.conversations.map(\.id) == [locked.current.id])
+            try setReadable(true)
+            await locked.forgetMissing()
+            #expect(locked.conversations.map(\.id) == [locked.current.id, first.current.id], "Newest first, none twice")
+            #expect(locked.conversations.map { $0.turns[0].outcome } == [.answered, .removed])
+            let saved = ask(records, root) { _, _, _, _ in throw CancellationError() }
+            #expect(saved.conversations == locked.conversations, "The saved copy forgot it too")
+        }
+    }
+
     @Test func nothingLeavesBeforeAYesAndMatchesCanStayHere() async throws {
         try await withModel { records, database, root in
             try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "The paint is green"))

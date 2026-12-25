@@ -34,8 +34,15 @@ private struct NotetakerSheets: ViewModifier {
             #if DEBUG
             .task { await SampleNotetaker.show(in: notetaker) }
             #endif
-            // A sheet would hide that the microphone is on, and how to go back.
-            .onChange(of: notetaker.host.isDictating) { _, dictating in if dictating { notetaker.sheet = nil } }
+            // A sheet would hide that the microphone is on, and how to stop it. A meeting is no activity of the host.
+            .onChange(of: notetaker.host.activity) { _, activity in
+                switch activity {
+                case .recording: notetaker.makeRoom()
+                case .idle: notetaker.comeBack()
+                case .processing: break
+                }
+            }
+            .onChange(of: notetaker.capture.state) { _, state in if state == .interrupted { notetaker.meetingStopped() } }
             .onChange(of: scenePhase) { _, phase in if phase == .active { notetaker.becameActive() } else { notetaker.write() } }
             // The bar changes without a tap, so VoiceOver is told.
             .onChange(of: notetaker.ending) { _, ending in announce(ending?.words) }
@@ -54,6 +61,12 @@ struct SearchSheet: View {
     @State private var searched = ""
     @FocusState private var typing: Bool
     private var text: String { notetaker.searchText }
+
+    private struct Look: Equatable {
+        let text: String
+        /// Moves on when a dictation changed, for example after Retry.
+        let revision: Int
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -87,7 +100,7 @@ struct SearchSheet: View {
         .background(Color(.systemBackground))
         .presentationDragIndicator(.visible)
         .onAppear { typing = true }
-        .task(id: text) {
+        .task(id: Look(text: text, revision: notetaker.records.historyRevision)) {
             do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             let matches = await notetaker.records.find(text)
             guard !Task.isCancelled else { return }
@@ -108,12 +121,17 @@ struct SearchSheet: View {
             }
         } else {
             List(found.rows) { record in
-                RecordRow(record, showsCopy: false, open: { open(record) }, copy: { _ in }, retry: { _ in })
+                RecordRow(record, showsCopy: false, isRetrying: isRetrying(record), open: { open(record) }, copy: { _ in },
+                          retry: { item in Task { await notetaker.retry(item) } })
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.immediately)
         }
+    }
+
+    private func isRetrying(_ record: FlowRecord) -> Bool {
+        if case .dictation(let item) = record { notetaker.records.retryingIDs.contains(item.id) } else { false }
     }
 
     private func open(_ record: FlowRecord) {
