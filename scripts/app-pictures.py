@@ -109,13 +109,14 @@ def opened_library(device: str) -> Path:
     simctl("launch", "--terminate-running-process", device, APP, seconds=90)
     until = time.monotonic() + 60
     while True:
-        time.sleep(3)  # Also gives the app the time to finish the tables.
+        time.sleep(1)
         try:
             root = library(device)
             break
         except FileNotFoundError:
             if time.monotonic() > until:
                 raise
+    time.sleep(3)  # The tables are made right after the file.
     subprocess.run(["xcrun", "simctl", "terminate", device, APP], capture_output=True, timeout=40)
     return root
 
