@@ -38,7 +38,8 @@ TYPES = {
     "initiative": (NINE, {"why", "serves", "done_when", "size"}),
     "defect": (NINE, {"confidence", "evidence"}),
     "governance": (NINE, GOVERNANCE),
-    "assumption": ({"untested", "working", "proved", "disproved"}, {"confidence", "evidence", "if_wrong", "test", "review_by"}),
+    # "gone": what the assumption was about no longer exists, so it can never be tested.
+    "assumption": ({"untested", "working", "proved", "disproved", "gone"}, {"confidence", "evidence", "if_wrong", "test", "review_by"}),
     "risk": ({"watching", "happened", "gone"}, {"impact", "evidence", "response", "review_by"}),
     "decision": ({"decided", "replaced"}, {"why", "revisit_if"}),
     "opportunity": ({"proposed", "accepted", "rejected"}, {"evidence", "size"}),
