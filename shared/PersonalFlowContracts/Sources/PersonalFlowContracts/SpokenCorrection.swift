@@ -134,12 +134,13 @@ enum SpokenCorrection {
 
     /// Whether a number inside `reach` may go without another one in its place. What it counted must be gone too, because in "Bring 12 chairs
     /// on Friday, no wait, on Saturday" the chairs are still there. A time or date right before the phrase may go: "at 7, no wait, on Friday".
-    static func mayGo(_ location: Int, in reach: Reach, of text: String, by candidate: String) -> Bool {
-        let ns = text as NSString, from = max(0, location - 40), said = words(text), written = words(candidate)
+    static func mayGo(_ location: Int, in reach: Reach, of text: String, words both: () -> (said: [String], written: [String])) -> Bool {
         guard reach.isSure, NSLocationInRange(location, reach.range), location < reach.cue.location else { return false }
+        let ns = text as NSString, from = max(0, location - 40)
         let rest = ns.substring(with: NSRange(location: location, length: reach.cue.location - location)), clause = rest.prefix { !",;.!?\n".contains($0) }
         if let counted = words(String(clause)).first(where: { !isNumber($0) }), saysSomething(counted), !isDay(counted), !places.contains(counted) {
-            return written.count { $0 == counted } < said.count { $0 == counted }
+            let both = both()
+            return both.written.count { $0 == counted } < both.said.count { $0 == counted }
         }
         guard words(rest).allSatisfy({ isNumber($0) || ["am", "pm", "a", "p", "m", "o'clock", "to", "no"].contains($0) }),
               let before = words(ns.substring(with: NSRange(location: from, length: location - from))).last else { return false }
@@ -150,7 +151,7 @@ enum SpokenCorrection {
     private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
     private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
-    private static func words(_ text: String) -> [String] {
+    static func words(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "’", with: "'").split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init)
     }
 
