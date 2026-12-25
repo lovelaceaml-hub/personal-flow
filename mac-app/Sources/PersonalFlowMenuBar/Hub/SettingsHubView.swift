@@ -44,7 +44,7 @@ private struct DictationSettings: View {
                     get: { model.bindings.dictate },
                     set: { var b = model.bindings; b.dictate = $0; model.saveBindings(b) }
                 )) {
-                    keyChoices([.fnGlobe, .rightCommand, .rightOption, .rightControl, .mouseButton(3)],
+                    keyChoices(dictationKeys,
                                current: model.bindings.dictate, taken: model.bindings.commandAndPaste)
                 }
                 Picker("Voice edit and paste last key", selection: Binding(
@@ -58,6 +58,7 @@ private struct DictationSettings: View {
                     Text("Both actions use the same key. Choose a different key for one of them.")
                         .font(.caption).foregroundStyle(FlowTheme.attention)
                 }
+                ClickTriggerRows(model: model)
             }
             Section("Speech") {
                 Toggle("Live transcription", isOn: Binding(
@@ -97,6 +98,13 @@ private struct DictationSettings: View {
             }
             .frame(width: 420)
         }
+    }
+
+    /// Mouse buttons have their own row. One chosen here in an older version stays until it is changed.
+    private var dictationKeys: [TriggerBinding] {
+        let keys: [TriggerBinding] = [.fnGlobe, .rightCommand, .rightOption, .rightControl]
+        if case .mouseButton = model.bindings.dictate { return keys + [model.bindings.dictate] }
+        return keys
     }
 
     /// Leaves out the key the other action already uses.
