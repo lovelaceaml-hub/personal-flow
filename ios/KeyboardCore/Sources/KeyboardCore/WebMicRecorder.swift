@@ -55,6 +55,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var pageLoad: WKNavigation?
     private var pageLoading = false
     private var failedLoads = 0
+    /// How often the page was loaded. More than once means that a load failed or iOS ended the page's process.
+    private(set) var pageLoads = 0
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private var readyTimeout: Task<Void, Never>?
     private var startContinuation: CheckedContinuation<Void, Error>?
@@ -152,6 +154,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private func loadPage() {
         pageReady = false
         pageLoading = true
+        pageLoads += 1
         pageLoad = webView?.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
     }
 
@@ -160,10 +163,21 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                                        failedLoads: failedLoads) { loadPage() }
     }
 
+    #if DEBUG
+    /// TEST ONLY: waits for the page before the first start. A simulator that has just started can need longer for its
+    /// first page than the 6 seconds a person is made to wait. Never cuts a load short, and begins a new one only after one failed.
+    public func waitForPage(seconds: Int) async -> (isReady: Bool, loads: Int) {
+        for _ in 0..<(seconds * 20) where !pageReady {
+            reloadPage(after: .startRequested)
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return (pageReady, pageLoads)
+    }
+    #endif
+
     // MARK: Recording
 
-    public func start(to url: URL, within limit: Duration = .seconds(5),
-                      onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
+    public func start(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
         guard let webView else { throw RecorderError.notAttached }
         // A new start supersedes any earlier session that is still running or starting.
         if isRecording || fileHandle != nil || startContinuation != nil { cancel() }
@@ -225,7 +239,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 startContinuation = cont
                 startTimeout?.cancel()
                 startTimeout = Task { @MainActor [weak self] in
-                    do { try await Task.sleep(for: limit) } catch { return }
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
                     self?.settleStart(RecorderError.startTimedOut, gen: gen)
                 }
                 let hz = syntheticToneHz.map { String($0) } ?? "null"
@@ -534,7 +548,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             closeFile()
             resumeStop(flushed: false)
         }
-        resumeReadyWaiters()
+        // A start waiting for the page keeps waiting while it loads again, for its 6 seconds.
         loadPage()
     }
 

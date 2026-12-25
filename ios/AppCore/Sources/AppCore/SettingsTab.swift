@@ -21,7 +21,7 @@ struct SettingsTab: View {
             let open = arrangement == .single ? nil : host.settingsPage ?? .keyboard
             List {
                 Section {
-                    ContinuousSwitch(database: host.database, problem: $problem)
+                    ContinuousSwitch(host: host, problem: $problem)
                     SettingsSwitch(title: "Live transcription", line: liveStatus, isOn: liveTranscription)
                     if host.config.realtimeStreamingEnabled, host.config.hasDeepgramKey {
                         SettingsSwitch(title: "Leave out distant voices", line: "Such as a video in the room", isOn: nearVoiceOnly)
@@ -30,7 +30,7 @@ struct SettingsTab: View {
                 } header: {
                     Text("Dictation")
                 } footer: {
-                    Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open the keyboard again to stop it sooner. Between dictations the microphone is off.")
+                    Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open a keyboard or Personal Flow to stop it sooner. Between dictations the microphone is off.")
                 }
                 HiddenSoundSection(host: host)
                 Section {
@@ -207,18 +207,16 @@ private struct SettingsSwitch: View {
 
 /// Whether a recording goes on when its keyboard hides. The keyboard reads it at the start of each dictation.
 private struct ContinuousSwitch: View {
-    let database: FlowDatabase
+    let host: SessionHost
     @Binding var problem: String?
     @State private var changes = 0
 
     var body: some View {
         let _ = changes // The saved value is the only one, so a change draws the row again.
         SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps.", isOn: Binding(
-            get: { database.getSettingBool(ContinuousDictation.enabledSetting, default: false) },
+            get: { host.database.getSettingBool(ContinuousDictation.enabledSetting, default: false) },
             set: { enabled in
-                do { try database.setSettings([ContinuousDictation.enabledSetting: enabled ? "true" : "false"]) } catch {
-                    problem = "Continuous dictation could not be changed. Try again."
-                }
+                problem = host.setContinuousDictation(enabled)
                 changes += 1
             }
         ))

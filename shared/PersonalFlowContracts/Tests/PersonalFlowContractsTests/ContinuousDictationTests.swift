@@ -189,6 +189,56 @@ struct ContinuousDictationTests {
         }
     }
 
+    @Test("Stop in the app ends a keyboard's recording: it is saved, nothing is typed, and the app may send it")
+    func stoppedInTheApp() async throws {
+        try await withSides { app, keyboard in
+            #expect(app.coordinator.stopContinuousDictation(in: app.store) == nil)
+            let id = UUID().uuidString.lowercased()
+            #expect(keyboard.store.register(id, styleID: nil))
+            try testWAV(seconds: 4).write(to: keyboard.coordinator.continuousRecording(id))
+            #expect(app.store.current?.isAway == false) // Its keyboard is on screen and has its own way to stop it.
+            keyboard.store.leave(id)
+            #expect(app.store.current?.isAway == true)
+
+            let stopped = try #require(app.coordinator.stopContinuousDictation(in: app.store))
+            #expect(stopped.id == id && stopped.isOurs)
+            #expect(try keyboard.store.report(id, level: 0, seconds: 4) == .finishing)
+            #expect(try keyboard.coordinator.keepContinuousDictation(id))
+            keyboard.store.end(id, nil, saved: true, seconds: 4)
+            #expect(app.store.current?.isAway == false)
+            #expect(app.coordinator.stopContinuousDictation(in: app.store) == nil)
+            // Another one was just finished in a keyboard, which is about to send it itself.
+            let other = UUID().uuidString.lowercased()
+            try testWAV(seconds: 4).write(to: keyboard.coordinator.continuousRecording(other))
+            #expect(try keyboard.coordinator.keepContinuousDictation(other))
+            #expect(app.coordinator.automaticRetryItems(only: id).map(\.id) == [id])
+            #expect(app.coordinator.automaticRetryItems().map(\.id) == [other]) // Looking for one did not use up a try of the other.
+            // The next keyboard offers it and types nothing by itself.
+            #expect(keyboard.store.takeNews(now: Date(timeIntervalSinceNow: 10))?.isSaved == true)
+        }
+    }
+
+    @Test("Stop just after the check mark leaves the recording to that keyboard")
+    func stoppedAfterFinish() throws {
+        try withTwoSides { app, keyboard in
+            let id = try start(app, keyboard)
+            #expect(keyboard.store.finish(id))
+            let stopped = try #require(app.coordinator.stopContinuousDictation(in: app.store))
+            #expect(stopped.id == id && !stopped.isOurs)
+        }
+    }
+
+    @Test("Only a switch that somebody turned off ends a recording")
+    func switchedOff() throws {
+        try withTwoSides { app, keyboard in
+            #expect(!ContinuousDictation.isSwitchedOff(in: keyboard.database))
+            for (value, isOff) in [("true", false), ("false", true), ("true", false)] {
+                try app.database.setSettings([ContinuousDictation.enabledSetting: value])
+                #expect(ContinuousDictation.isSwitchedOff(in: keyboard.database) == isOff)
+            }
+        }
+    }
+
     @Test("A call just after Finish still gives the words to who asked")
     func callAfterFinish() async throws {
         try await withSides { app, keyboard in

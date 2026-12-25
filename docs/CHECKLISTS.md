@@ -92,7 +92,7 @@ In the keyboard. After steps 2 to 4 open Personal Flow and write down the newest
 4. **Lock:** count to 20, and lock the phone from 5 to 15. Unlock, open the keyboard and note the same.
 5. **How long:** in Notes start, go to the Home Screen and keep counting. The orange dot goes away before 4 minutes have passed. Note when. The next keyboard offers **Retry**, with everything up to that moment, and types nothing by itself.
 6. **Right place:** finish in Safari: the text is in Safari and not in Notes. Then finish and tap another field at once: the words wait for **Insert**.
-7. **Mic in use:** start a recording in Voice Memos, then dictate in Notes. After 3 to 6 seconds the keyboard offers **Open App**. After a tap Personal Flow opens and listens, or says why it cannot.
+7. **Mic in use:** start a recording in Voice Memos, then dictate in Notes. After 3 to 8 seconds the keyboard offers **Open App**. After a tap Personal Flow opens and listens, or says why it cannot.
 
 With **Dictate**. Add it to Control Center, the Lock Screen and the Action Button first:
 
@@ -113,6 +113,7 @@ With both ways:
 19. **Style:** pick another style while talking, change apps and finish there. That style is used.
 20. **Not started by you:** open `personalflow://dictate` from Safari. Personal Flow opens and the orange dot stays off.
 21. **Off:** switch it off. Hiding the keyboard stops the recording as before, and **Dictate** says that it is off.
+22. **Stop in the app:** start in Notes, go to the Home Screen and open Personal Flow. A bar says **Keyboard is listening**. **Stop** turns the orange dot off and the words are in Today. Do it again and switch **Continuous dictation** off instead: the same happens within 2 seconds.
 
 ### After a change to typing or swiping
 

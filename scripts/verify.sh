@@ -235,7 +235,8 @@ verify_simulator() {
   data="$(perl -e 'alarm 15; exec @ARGV' xcrun simctl get_app_container "$SIMULATOR" com.anthony.personalflow data)" || return
   report="$data/Documents/webmic-selftest.json"
 
-  local deadline=$((SECONDS + 160))
+  # About 110 seconds of checks, and up to 60 for the first page on a simulator that has just started.
+  local deadline=$((SECONDS + 240))
   while [ ! "$report" -nt "$LOG_DIR/sim-start" ] && [ "$SECONDS" -lt "$deadline" ]; do sleep 1; done
   [ "$report" -nt "$LOG_DIR/sim-start" ] || return 1
   if [ -n "${PF_KEYBOARD_PREVIEW_DIR:-}" ]; then
@@ -279,7 +280,7 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "continuousOffByDefault", "continuousStarts", "continuousSurvivesAppChange", "continuousTypedOnce",
          "continuousWaitsAfterMove", "continuousCallIsSaved", "continuousCancel",
          "inPlaceStarts", "inPlaceOutlivesKeyboard", "inPlaceNextKeyboard", "inPlaceNumbers", "inPlaceFinishes",
-         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceNoSound")
+         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceSwitchOff", "inPlaceNoSound")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and all(report.get(key) is True for key in ("emojiOpens", "emojiSearchLocal", "emojiInsert", "emojiDelete", "emojiReturn"))

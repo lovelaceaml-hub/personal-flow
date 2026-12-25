@@ -84,7 +84,16 @@ public enum WebMicSelfTest {
         // 1. 20 s tone: coverage, ordering, WAV, frequency, peak, finish latency.
         let recorder = WebMicRecorder()
         recorder.syntheticToneHz = 440
+        let attached = Date()
         recorder.attach(to: view)
+        // With the page ready, `start` has nothing to wait for. The time is reported, so a slow page is still seen.
+        let page = await recorder.waitForPage(seconds: 60)
+        out["pageLoadMS"] = Int(Date().timeIntervalSince(attached) * 1000)
+        out["pageLoads"] = page.loads
+        guard page.isReady else {
+            out["startError"] = "The microphone page did not load within 60 seconds."
+            return
+        }
         let url = docs.appendingPathComponent("selftest.wav")
         let arrivals = ArrivalLog()
         do {
