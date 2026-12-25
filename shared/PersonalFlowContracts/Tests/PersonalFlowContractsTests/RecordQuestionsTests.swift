@@ -165,6 +165,13 @@ struct AskModelTests {
         }
     }
 
+    @Test func aListInAnAnswerIsAList() {
+        #expect(AnswerLine.lines(of: "Two things are open:\n- Order the shed.\n\n  • Call - or write - the painter.\n-5 degrees is too cold.") == [
+            AnswerLine(text: "Two things are open:", isPoint: false), AnswerLine(text: "Order the shed.", isPoint: true),
+            AnswerLine(text: "Call - or write - the painter.", isPoint: true), AnswerLine(text: "-5 degrees is too cold.", isPoint: false)
+        ])
+    }
+
     @Test func nothingIsSentWithoutAMatchOrAKey() async throws {
         try await withModel { records, database, root in
             try database.upsertNote(QuickNote(id: "n", title: "Porch", body: "The paint is green"))

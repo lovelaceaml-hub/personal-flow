@@ -29,10 +29,12 @@ final class SampleCalendar: CalendarSource {
     }
 }
 
-/// Opens one page of Notetaker for a screenshot: `-pfNotetaker place`, `meeting`, `start`, `recording`,
+/// Opens one page of Notetaker for a screenshot: `-pfNotetaker place`, `end` (the list scrolled down), `meeting`, `start`, `recording`,
 /// `transcript`, `bar`, `keep`, `search` or `ask`. Meetings and conversations are files put there before.
 @MainActor
 enum SampleNotetaker {
+    static var showsEnd: Bool { UserDefaults.standard.string(forKey: "pfNotetaker") == "end" }
+
     static func show(in notetaker: NotetakerModel) async {
         guard let page = UserDefaults.standard.string(forKey: "pfNotetaker") else { return }
         let records = notetaker.records
@@ -43,7 +45,7 @@ enum SampleNotetaker {
         case "start": notetaker.prepare(title: "Garden committee")
         case "recording", "transcript", "bar", "keep":
             notetaker.title = "Garden committee"
-            try? notetaker.capture.pretend(title: notetaker.title)
+            try? notetaker.capture.pretend(title: notetaker.title, seconds: page == "keep" ? 2 : 754)
             notetaker.thoughts = "South side is better.\nAsk about the water line before we dig."
             if page == "transcript" { notetaker.page = .transcript }
             if page != "bar" { notetaker.sheet = .recording }
