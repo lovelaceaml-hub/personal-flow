@@ -114,11 +114,13 @@ enum TapCorrection {
         // word replaces it.
         let mayBeName = title && kind == .unknown && source.count < 5 && !apostrophe
             && (TypingLexicon.frequency(best.text) ?? 0) < 6
-        return Weighed(readings: readings.map(\.text), lead: best.score - decoder.literal(source, taps, after: previous),
+        // Three words or more in one, with a rare word among them, are more often a handle or a tag.
+        let handle = best.words.count > 2 && best.words.contains { (TypingLexicon.frequency($0) ?? 0) < 4.5 }
+        return Weighed(readings: readings.map(\.text), lead: best.score - decoder.literal(source, taps, after: previous, known: kind == .accepted),
                        kind: kind,
                        onlyApostrophe: apostrophe, chosenCapital: chosen,
                        mayReplace: (!chosen || (apostrophe && (starts || best.text.hasPrefix("I'")))) && !stretched(source, best.text)
-                           && !mayBeName)
+                           && !mayBeName && !handle)
     }
 
     /// The word before the one being typed, or nil at the start of a sentence or after other punctuation.

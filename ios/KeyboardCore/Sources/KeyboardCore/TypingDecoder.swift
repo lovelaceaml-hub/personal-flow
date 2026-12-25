@@ -172,10 +172,11 @@ struct TypingDecoder: Sendable {
     enum Kind: Sendable { case listed, accepted, name, unknown }
 
     /// The score of "exactly what was typed", on the same scale as the readings.
-    func literal(_ word: String, _ taps: [TouchModel.Tap], after previous: String?) -> Float {
+    /// `known`: the checker accepts the word, though no list has it.
+    func literal(_ word: String, _ taps: [TouchModel.Tap], after previous: String?, known: Bool = false) -> Float {
         let landed = taps.reduce(Float(0)) { $0 + TouchModel.likelihoods($1)[Int($1.key)] }
         if let id = tree.id(word) { return landed + tree.likelihood(id, after: previous.flatMap { tree.id($0) } ?? -1) }
-        return landed + Self.unseen + Spelling.shared.likelihood(taps.map(\.key))
+        return landed + Self.unseen + Spelling.shared.likelihood(taps.map(\.key), known: known)
     }
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
@@ -192,14 +193,14 @@ struct TypingDecoder: Sendable {
         case (.conservative, .unknown): 2.5
         case (.conservative, .name): 6
         case (.conservative, _): nil
-        case (.balanced, .unknown): 0.5
+        case (.balanced, .unknown): 0
         case (.balanced, .name): 3
-        case (.balanced, .accepted): 4
-        case (.balanced, .listed): 8
+        case (.balanced, .accepted): 3
+        case (.balanced, .listed): 5
         case (.aggressive, .unknown): -0.3
         case (.aggressive, .name): 2
-        case (.aggressive, .accepted): 3
-        case (.aggressive, .listed): 6
+        case (.aggressive, .accepted): 2
+        case (.aggressive, .listed): 3.5
         }
     }
 }
@@ -233,10 +234,10 @@ final class Spelling: Sendable {
 
     /// Softened, or a rare name would lose. Past eight letters it counts in full: few unknown words are that long,
     /// and words without their spaces are.
-    func likelihood(_ letters: [UInt8]) -> Float {
+    func likelihood(_ letters: [UInt8], known: Bool = false) -> Float {
         var result: Float = 0, count = 0
         Self.windows(letters) {
-            result += triples[$0] * (count < 8 ? 0.65 : 1)
+            result += triples[$0] * (known || count < 8 ? 0.65 : 1)
             count += 1
         }
         return result
