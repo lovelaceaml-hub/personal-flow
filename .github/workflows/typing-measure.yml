@@ -43,10 +43,13 @@ jobs:
           run() { python3 scripts/typing-simulation.py run --simulator "$U" --set tune "$@"; }
           D=origin/claude/typing-decoder
           echo "== the list decides too, normal"; run --revision "$D~2" --speed normal --misses 400 | tee out/tune-before.txt | head -36
+          # Without the learned shift of the key borders, since the engine weighs the exact touch point itself.
+          sed -i.kept 's/taps.letter(at: point, in: grid) ?? grid.letter(at: point)/grid.letter(at: point)/' scripts/typing-simulation.swift
+          ! cmp -s scripts/typing-simulation.swift scripts/typing-simulation.swift.kept
+          echo "== no learned shift"; run --revision $D --misses 700 | tee out/tune-noshift.txt | grep -v " | "
+          mv scripts/typing-simulation.swift.kept scripts/typing-simulation.swift
           for l in balanced conservative aggressive; do echo "== $l"; run --revision $D --level $l --misses 700 | tee out/tune-$l.txt | grep -v " | "; done
           echo "== first 80, normal"; run --revision $D --speed normal --limit 80 | tee out/tune-first80.txt
-          git fetch -q --depth 1 origin main:refs/remotes/origin/main
-          echo "== today, main"; run --revision origin/main | tee out/today-balanced.txt
           xcrun simctl shutdown "$U"
       - name: The package's tests
         if: always()
