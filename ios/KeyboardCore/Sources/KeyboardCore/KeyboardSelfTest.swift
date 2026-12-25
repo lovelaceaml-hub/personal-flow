@@ -1018,6 +1018,27 @@ public enum KeyboardSelfTest {
         target.rewrite("")
         await typeSlowly("ovbiously ", every: 90)
         checks["sentAndTypedOn"] = await waitFor { target.field.text == "obviously " }
+        // Most apps report an edit a moment later. A swipe right after a word that changes must still be typed.
+        var swipesKept = true
+        for (typed, wanted) in [("So i", "So I hello"), ("So reducndancy", "So redundancy hello")] {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(60)
+            await typeSlowly(typed, every: 90)
+            try? await Task.sleep(for: .milliseconds(250))
+            let swiped = replaySwipe("hello", in: host.view)
+            if !swiped || !(await waitFor { target.field.text == wanted }) {
+                fputs("Swipe after a word: wanted [\(wanted)] got [\(target.field.text ?? "")]\n", stderr)
+                swipesKept = false
+            }
+            target.showsEditsAfter = nil
+        }
+        checks["swipeAfterCorrection"] = swipesKept
+        // A letter deleted before the app showed it leaves its text uncertain, so nothing may be replaced.
+        let unseen = await leftAfter("iff\u{8} ", delay: 300)
+        checks["lateHostUnseenDelete"] = unseen == "if "
+        // A lone i becomes a capital in a late app too.
+        let loneI = await leftAfter("So i go ", delay: 180)
+        checks["lateHostLoneI"] = loneI == "So I go "
         await freshField()
         target.showsEditsAfter = .milliseconds(180)
         await typeSlowly("ovbiously ", every: 90)

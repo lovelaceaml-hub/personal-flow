@@ -893,12 +893,13 @@ public struct KeyboardRootView: View {
 
     /// The only way the keyboard replaces text. Nothing is deleted unless exactly that text is
     /// in front of the cursor now. Returns the field as it will read once the host catches up.
+    /// Without `old` it only adds text, which is safe while the host is behind.
     private func replaceSuffix(_ old: String, with new: String) -> KeyboardEditReceipt? {
         guard let target, let current = currentDocument, !current.hasSelection,
-              expectedDocument(at: current).sameInsertionPoint(as: current) else { return nil }
-        let before = target.textBeforeCursor ?? ""
+              old.isEmpty || !lateHost.isBehind(at: current, edits: target.editCount) else { return nil }
+        var shown = expectedDocument(at: current), start = target.editCount
+        let before = shown.sameInsertionPoint(as: current) ? target.textBeforeCursor ?? "" : shown.before
         guard before.hasSuffix(old) else { return nil }
-        var shown = current, start = target.editCount
         func moved(to text: String) {
             let next = KeyboardDocument(id: current.id, revision: target.documentRevision, before: text,
                                         after: current.after, hasSelection: false)
@@ -1459,11 +1460,11 @@ public struct KeyboardRootView: View {
         pending.late = nil
         var choices: [(choice: TypedCorrection, before: String)] = []
         let edit = late.edit(before: before) { token, text, boundary in
-            guard TypingBehavior.suggestionWord(before: text, after: current.after) == token.literal,
-                  preferences.privateTyping || dictation.quickText(in: text + boundary) == nil else { return nil }
+            guard preferences.privateTyping || dictation.quickText(in: text + boundary) == nil else { return nil }
             let place = KeyboardDocument(id: current.id, revision: current.revision, before: text,
                                          after: current.after, hasSelection: false)
-            if let choice = correction(of: token, before: text, at: place, boundary: boundary) {
+            if TypingBehavior.suggestionWord(before: text, after: current.after) == token.literal,
+               let choice = correction(of: token, before: text, at: place, boundary: boundary) {
                 choices.append((choice, text))
                 return String(text.dropLast(choice.edit.typed.count)) + choice.edit.replacement
             }
@@ -1841,6 +1842,8 @@ public struct KeyboardRootView: View {
                                                before: String(text.dropLast()), after: prior.after, hasSelection: false)
                 lateHost.moved(from: prior, to: shorter, start: start, edits: target.editCount)
                 pending.late?.deletedLast(from: prior, to: shorter)
+            } else if let prior, let live, !prior.sameInsertionPoint(as: live) {
+                lateHost.deletedUnseen()
             }
             if let token, let prior, let current = currentDocument {
                 typedToken = token.removingLast(at: prior, result: expectedDocument(at: current))
@@ -1986,11 +1989,11 @@ public struct KeyboardRootView: View {
         }
         clearUndo()
         acceptPending()
-        forgetTap()
         let afterSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.sameInsertionPoint(as: current) == true
         let insertion = TypingBehavior.suggestionInsertion(word, after: current.after)
         let text = afterSwipe ? " " + insertion : insertion
         guard let receipt = replaceSuffix(suggestions.originalWord, with: text) else { return }
+        forgetTap()
         pending.clearSpacing()
         pending.suggestedSpace = text.last == " " ? receipt : nil
         if !suggestions.originalWord.isEmpty || word.contains(" ") {
@@ -2158,7 +2161,8 @@ public struct KeyboardRootView: View {
             }
             return
         }
-        decodeSwipe(points, grid: grid, at: current, awaitingHost: false)
+        // The word goes after everything typed, also what the host does not show yet.
+        decodeSwipe(points, grid: grid, at: expectedDocument(at: current), awaitingHost: false)
     }
 
     private func decodeSwipe(_ points: [CGPoint], grid: SwipeGeometry, at current: KeyboardDocument,
@@ -2210,6 +2214,7 @@ public struct KeyboardRootView: View {
                                                       candidates: rawCandidates, inserted: first, passive: preferences.learnAccepted)
             }
             let contextual = preferences.predictWords && preferences.correctPreviousSwipe && target.allowsSpellingCorrections
+                && currentDocument?.sameInsertionPoint(as: current) == true
             if contextual, candidates.first?.word == ranked.first?.word, shift.state != .locked {
                 result.allowContextReview(candidates)
             }

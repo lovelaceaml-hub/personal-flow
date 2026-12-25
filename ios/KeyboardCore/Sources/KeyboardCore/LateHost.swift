@@ -16,6 +16,7 @@ struct LateHost {
     private var latest: KeyboardDocument?
     private var edits = 0
     private var lostTrackAt = -TimeInterval.infinity
+    private var unsureUntil = -TimeInterval.infinity
 
     /// Our own edit took the field from one text to the next. `start` and `edits` count the keyboard's edits before and after it.
     mutating func moved(from old: KeyboardDocument, to new: KeyboardDocument, start: Int, edits: Int,
@@ -46,6 +47,17 @@ struct LateHost {
         guard edits == self.edits, let latest, !latest.sameInsertionPoint(as: live),
               past.contains(where: { $0.until >= now && $0.document.sameInsertionPoint(as: live) }) else { return live }
         return latest
+    }
+
+    /// A letter was deleted that the app did not show yet, so for a while its text may be older than it seems.
+    mutating func deletedUnseen(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        unsureUntil = now + Self.patience
+    }
+
+    /// Whether the app may still show a text from before one of our edits. Nothing may be deleted then.
+    func isBehind(at live: KeyboardDocument, edits: Int,
+                  now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        now < unsureUntil || !expected(at: live, edits: edits, now: now).sameInsertionPoint(as: live)
     }
 
     /// Whether this is the text after every edit the keyboard made.

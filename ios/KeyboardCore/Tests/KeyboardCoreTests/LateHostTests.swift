@@ -76,6 +76,16 @@ struct LateHostTests {
         #expect(quick.expected(at: field("ab"), edits: 3, now: 10.25).before == "abc")
     }
 
+    @Test("Nothing is deleted while the app is behind, or after a letter was deleted that it did not show")
+    func behind() {
+        var host = typing("abc").host
+        #expect(host.isBehind(at: field("ab"), edits: 3, now: 10.3))
+        #expect(!host.isBehind(at: field("abc"), edits: 3, now: 10.3))
+        host.deletedUnseen(now: 10.3)
+        #expect(host.isBehind(at: field("abc"), edits: 4, now: 11.2))
+        #expect(!host.isBehind(at: field("abc"), edits: 4, now: 11.4))
+    }
+
     @Test("After an edit that was not followed, nothing is expected and no word may wait")
     func otherEdits() {
         var host = typing("abc").host
