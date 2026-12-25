@@ -104,14 +104,29 @@ def library(device: str) -> Path:
     return max(found, key=lambda folder: (folder / "personal-flow.db").stat().st_mtime)
 
 
+def opened_library(device: str) -> Path:
+    """The app makes its library when it opens as usual. On a new simulator only the self-test has run."""
+    simctl("launch", "--terminate-running-process", device, APP, seconds=90)
+    until = time.monotonic() + 60
+    while True:
+        time.sleep(3)  # Also gives the app the time to finish the tables.
+        try:
+            root = library(device)
+            break
+        except FileNotFoundError:
+            if time.monotonic() > until:
+                raise
+    subprocess.run(["xcrun", "simctl", "terminate", device, APP], capture_output=True, timeout=40)
+    return root
+
+
 def main() -> int:
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
         return 2
     device, folder = sys.argv[1], Path(sys.argv[2])
     folder.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["xcrun", "simctl", "terminate", device, APP], capture_output=True, timeout=40)  # It may not be running.
-    add_records(library(device))
+    add_records(opened_library(device))
     until = time.monotonic() + 240
     taken = 0
     for page, look in PICTURES:
