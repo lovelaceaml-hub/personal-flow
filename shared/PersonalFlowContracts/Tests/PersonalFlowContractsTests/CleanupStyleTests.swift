@@ -403,6 +403,20 @@ struct CleanupStyleTests {
         }
     }
 
+    @Test("A spoken edit may be as short or long as asked, and says when it changed a fact")
+    func spokenEditOfAnyLength() async throws {
+        let text = "The hall is booked for Saturday and Rosa brings the big pot, so we still need 12 chairs, two tables and somebody who opens the gate for the van."
+        let short = "Hall booked, chairs missing.", wrong = text.replacingOccurrences(of: "12", with: "20")
+        try await withBench(text, replies: [short, wrong, short]) { bench in
+            let summary = try await bench.coordinator.rewriteSelection(selection: text, instruction: "summarize this in a few words")
+            #expect(summary.verdict.ok && summary.rewrittenText == short && summary.notice == nil)
+            let formal = try await bench.coordinator.rewriteSelection(selection: text, instruction: "make this more formal")
+            #expect(formal.verdict.ok && formal.notice == "The edit changed a number. Check it.")
+            let own = ToneProfile(name: "One line", instructions: "Summarize it in one line.")
+            #expect(try await bench.coordinator.rewriteSelection(selection: text, style: own).verdict.ok)
+        }
+    }
+
     // MARK: Nothing changes for someone who changed nothing
 
     /// The request the last version sent, written out here so a change to the code cannot change it too.

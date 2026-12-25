@@ -43,8 +43,11 @@ public struct CommandPipelineResult: Sendable, Equatable {
     public let rewrittenText: String
     public let verdict: GuardVerdict
     public let unchanged: Bool
+    /// What to look at after a spoken edit, in one short sentence.
+    public let notice: String?
 
-    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool) {
+    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool, notice: String? = nil) {
+        self.notice = notice
         self.item = item
         self.rewrittenText = rewrittenText
         self.verdict = verdict
@@ -643,14 +646,21 @@ public final class DictationCoordinator: Sendable {
     private static func verdict(
         on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry], isShownFirst: Bool
     ) -> GuardVerdict {
+        // Somebody's own words decide how long the result is: "summarize this in one sentence", "translate it".
         let mayGrow = style.map {
-            $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
-        } ?? false
+            $0.hasOwnInstructions || $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
+        } ?? true
         let verdict = TextPipeline.evaluateRewrite(selection: selection, instruction: instruction, output: answer.text,
                                                    truncated: answer.isTruncated, guard: mayGrow ? .expanding : .rewrite)
         guard verdict.ok, let style else { return verdict }
-        // The rewrites from before styles keep the check they had.
-        if WritingTransformPreset.allCases.contains(where: { $0.spec.id == style.id }),
+        // The rewrites from before styles keep the check they had where nobody sees the result first.
+        let isPreset = WritingTransformPreset.allCases.contains { $0.spec.id == style.id }
+        if isPreset, isShownFirst {
+            guard let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, vocabulary: vocab),
+                  [.number, .name, .date, .link].contains(refusal) else { return verdict }
+            return GuardVerdict(ok: false, reason: refusal.rawValue)
+        }
+        if isPreset,
            !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text)
             || !TextPipeline.protectedValuesIntact(source: selection, candidate: answer.text) {
             return GuardVerdict(ok: false, reason: "writing_literal")
@@ -667,6 +677,16 @@ public final class DictationCoordinator: Sendable {
             }
         }
         return verdict
+    }
+
+    /// What a spoken edit did to a number, a name, a day or a link that the instruction did not speak of. The text is replaced at
+    /// once, so the person is told. "Change 3 to 4" is a normal request, and a summary leaves things out.
+    static func sideEffect(selection: String, instruction: String, output: String, vocab: [VocabEntry]) -> String? {
+        let said = selection + "\n" + instruction
+        let isShorter = output.split(whereSeparator: \.isWhitespace).count * 10 < selection.split(whereSeparator: \.isWhitespace).count * 7
+        let refusal = StyleGuard.refusal(source: said, candidate: output + "\n" + (isShorter ? said : instruction), vocabulary: vocab)
+        guard let refusal, [.number, .name, .date, .link].contains(refusal) else { return nil }
+        return "The edit \(refusal.happened). Check it."
     }
 
     /// Shared selection rewrite entry point. A rejected result always carries the original text. `isShownFirst` says that the
@@ -774,7 +794,8 @@ public final class DictationCoordinator: Sendable {
 
         if verdict.ok { syncAfterDictation() }
         return CommandPipelineResult(item: item, rewrittenText: verdict.ok ? polishOut.text : selectionText,
-                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true)
+                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true,
+                                     notice: style == nil && verdict.ok ? Self.sideEffect(selection: selectionText, instruction: instruction, output: polishOut.text, vocab: vocab) : nil)
     }
 
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the

@@ -65,6 +65,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var captureStyle = ToneProfile.builtInDefaults[0]
     private var cachedMicRouteName = "Default Microphone"
     private var commandBundleID: String?
+    /// What to look at in the last voice edit, once it is in place.
+    private var commandNotice: String?
     private var commandStartTime: Date?
     private var capturedCommandSelection: String?
 
@@ -858,9 +860,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             capturedCommandSelection = nil
             if case .copyOnly(let refusal) = outcome {
                 pill.showToast(SelectionCapturePolicy.message(for: refusal), isError: true, duration: 5)
+            } else if let commandNotice {
+                pill.showToast(commandNotice, isError: true, duration: 5)
             } else {
                 pill.hide()
             }
+            commandNotice = nil
 
         case .presentError(let error):
             stopPillMeter()
@@ -980,6 +985,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard !Task.isCancelled else { return }
                 defer { self.hubModel.reloadHistory() }
                 if res.verdict.ok {
+                    self.commandNotice = res.unchanged ? nil : res.notice
                     let resp = CommandResponse(
                         requestID: requestID,
                         rewrittenText: res.rewrittenText,
