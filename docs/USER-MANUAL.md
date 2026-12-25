@@ -163,8 +163,9 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 ### Keyboard features
 
-**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes, **Cancel** discards. The keyboard finishes by itself after just under four minutes.
+**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes. The keyboard finishes by itself after just under four minutes.
 
+- **Cancel** inserts nothing. A recording of 3 seconds or more stays in Records for 14 days, and nothing sends it unless you tap **Retry**, there or in the bar above the keys. A shorter one is deleted.
 - If the cursor moved or the microphone was briefly muted, read the text under **Review dictation** and tap **Insert**.
 - Silence inserts nothing. If you hide the keyboard or a call comes in, your speech is kept, the app transcribes it when you open it, and nothing is inserted. If a dictation fails, the top bar says why and offers **Retry** when the audio was saved.
 - For 6 seconds after insertion, **Undo** takes the text back and **Use Raw** swaps in the words as you said them.
@@ -254,7 +255,7 @@ With Full Access it goes into your one library, which follows you to your other 
 | Styles that reword a dictation | Claude (`claude-haiku-5-5`) only |
 | Changing selected text | Claude (`claude-sonnet-5-5`), then OpenAI (`gpt-6.1-terra`) |
 
-In the Automatic, Text message and Technical styles, text that needs no cleanup is not sent for it.
+In the Automatic, Text message and Technical styles, a reply of up to 5 words that needs nothing, such as “Sounds good to me.”, is not sent for cleanup and arrives at once. Everything longer is sent, on the Mac and the iPhone alike.
 
 A service that goes silent does not hold up the others: the next one is asked, and for a few minutes the silent one comes last.
 
