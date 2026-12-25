@@ -41,6 +41,8 @@ public enum ControlEvent: Sendable {
     case approve(requestID: UUID, at: Timestamp)
     /// Typing, a click elsewhere or another app in front. Whoever goes on working did not say yes.
     case distracted
+    /// A key for dictation or a voice edit went down. What is about to be said matters more than a command.
+    case speechStarts
     case finished(requestID: UUID)
     case cancel
 }
@@ -98,6 +100,8 @@ public struct ControlStateMachine: Sendable {
         case endsListening
         /// It does not answer the question. The yes is Return or the button in the pill.
         case dismisses
+        /// Something is being carried out. It is over in a moment, and Esc stops it.
+        case mustWait
     }
 
     /// What a press of a trigger means while a command is under way.
@@ -109,8 +113,11 @@ public struct ControlStateMachine: Sendable {
         guard isBusy else { return .free }
         lastPressAt = now
         isPressed = true
-        if case .listening = state { return .endsListening }
-        return .dismisses
+        return switch state {
+        case .listening: .endsListening
+        case .running: .mustWait
+        case .idle, .understanding, .asking: .dismisses
+        }
     }
 
     public mutating func released() { isPressed = false }
@@ -186,6 +193,11 @@ public struct ControlStateMachine: Sendable {
             guard case .asking(let id, _) = state else { return [] }
             state = .idle
             return [.drop(requestID: id), .hidePill]
+
+        case .speechStarts:
+            // What is being carried out cannot be taken back halfway. That is over in a moment.
+            if case .running = state { return [] }
+            return handle(.cancel)
 
         case .finished(let id):
             if state == .running(requestID: id) { state = .idle }

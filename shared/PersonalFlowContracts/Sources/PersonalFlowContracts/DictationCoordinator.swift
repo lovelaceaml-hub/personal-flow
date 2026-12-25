@@ -276,7 +276,8 @@ public final class DictationCoordinator: Sendable {
 
     /// The live words, or the saved recording when the live service failed or heard nothing in audio
     /// that does hold sound. A Mac recording with no sound in it is not sent (`refuseSilence`), unless
-    /// the person asked again. `isInstruction` is the spoken instruction for changing selected text.
+    /// the person asked again. `isInstruction` is speech that is not kept: how to change selected text,
+    /// or a command for the Mac.
     private func transcribe(
         streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig,
         source: AudioSourceKind, askedAgain: Bool = false, isInstruction: Bool = false

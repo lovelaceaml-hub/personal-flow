@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import PersonalFlowCore
+@testable import PersonalFlowMenuBar
 
 private let id = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
 
@@ -94,6 +95,18 @@ struct VoiceCommandPolicyTests {
         #expect(VoiceCommandPolicy.refusal(of: .open(app: "Notes"), inFront: "com.apple.systempreferences", secureInput: false) == nil)
     }
 
+    @Test("back and forward go only where the keys do not move text")
+    func backAndForward() {
+        for command in [VoiceCommand.back, .forward] {
+            for app in ["com.apple.Safari", "com.google.Chrome", "org.mozilla.firefox", "com.apple.finder"] {
+                #expect(VoiceCommandPolicy.refusal(of: command, inFront: app, secureInput: false) == nil, "\(app)")
+            }
+            for app in ["com.apple.Notes", "com.apple.mail", "com.apple.TextEdit", "com.microsoft.VSCode", "com.example.editor"] {
+                #expect(VoiceCommandPolicy.refusal(of: command, inFront: app, secureInput: false)?.contains("browsers") == true, "\(app)")
+            }
+        }
+    }
+
     @Test("names match apart from capitals, accents and marks, and never nearly")
     func names() {
         #expect(VoiceCommandPolicy.comparable("Save As…") == VoiceCommandPolicy.comparable("save as"))
@@ -135,6 +148,34 @@ struct ControlStateMachineTests {
             #expect(machine.handle(ending).first == .drop(requestID: id))
             #expect(!machine.isBusy)
         }
+    }
+
+    @Test("a dictation or a voice edit goes first while a command listens, is understood or asks")
+    func speechGoesFirst() {
+        for steps in 0...2 {
+            var machine = listening()
+            if steps > 0 { _ = machine.handle(.stop(at: 1)) }
+            if steps > 1 { _ = machine.handle(.heard(requestID: id, "Quit", bundleID: "com.example.editor")) }
+            #expect(machine.handle(.speechStarts) == [.drop(requestID: id), .hidePill], "the microphone is free again")
+            #expect(FlowGate.dictationRefusal(meeting: false, microphoneCheck: false, commandBusy: machine.isBusy) == nil)
+            // Nothing of the command comes back later.
+            #expect(machine.handle(.heard(requestID: id, "Scroll down", bundleID: "com.example.editor")).isEmpty)
+            #expect(machine.handle(.approve(requestID: id, at: 20)).isEmpty)
+        }
+    }
+
+    @Test("a command that is being carried out is finished first, and the dictation is told so")
+    func runningGoesFirst() {
+        var machine = listening()
+        _ = machine.handle(.stop(at: 1))
+        let effects = machine.handle(.heard(requestID: id, "Scroll down", bundleID: "com.example.editor"))
+        #expect(effects.contains(.hidePill), "its pill is gone, so the refusal can be seen")
+        #expect(machine.handle(.speechStarts).isEmpty && machine.isBusy)
+        #expect(machine.press(at: 5) == .mustWait, "nor does the click trigger end it")
+        #expect(FlowGate.dictationRefusal(meeting: false, microphoneCheck: false, commandBusy: machine.isBusy) == FlowGate.dictationBusyMessage)
+        _ = machine.handle(.finished(requestID: id))
+        #expect(!machine.isBusy)
+        #expect(machine.handle(.speechStarts).isEmpty, "with nothing under way there is nothing to end")
     }
 
     @Test("typing, clicking elsewhere or another app takes the question away")
@@ -232,5 +273,32 @@ struct ControlStateMachineTests {
         #expect(machine.handle(.heard(requestID: id, "Make me a sandwich", bundleID: "com.example.editor"))
             == [.drop(requestID: id), .tell("No command: “Make me a sandwich”")])
         #expect(!machine.isBusy)
+    }
+    @Test("the wand is put away by every press that starts something, and by no release")
+    func pressesCloseTheWand() {
+        let closing: Set<HotkeyManager.Action> = [
+            .dictateDown, .dictateChord, .clickDown, .controlDown, .cancel, .pasteLast, .commandDown
+        ]
+        for action in HotkeyManager.Action.allCases { #expect(action.closesWand == closing.contains(action), "\(action)") }
+    }
+
+    @Test("the wand stays closed while a command listens, is understood, asks or runs")
+    func wandWaits() {
+        func opens(_ machine: ControlStateMachine) -> [TransformCommandPolicy.Opening] {
+            [true, false].map {
+                TransformCommandPolicy.opening(byTap: $0, isBusy: machine.isBusy, secureInput: false, isPasswordApp: false, selected: "Draft")
+            }
+        }
+        for words in ["Quit", "Scroll down"] {
+            var machine = listening()
+            #expect(opens(machine) == [.stayQuiet, .stayQuiet])
+            _ = machine.handle(.stop(at: 1))
+            #expect(opens(machine) == [.stayQuiet, .stayQuiet])
+            // The first one asks, the second one runs.
+            _ = machine.handle(.heard(requestID: id, words, bundleID: "com.example.editor"))
+            #expect(opens(machine) == [.stayQuiet, .stayQuiet])
+            _ = machine.handle(.cancel)
+            #expect(opens(machine) == [.open, .open])
+        }
     }
 }

@@ -108,6 +108,10 @@ final class MacControl {
             }
             let field = AXFocus.current()
             if let field, ControlTree.isPassword(field) { throw Failure(message: "Not in a password field.") }
+            // In a text on a web page the same keys move the paragraph.
+            if command == .back || command == .forward, Self.isTextField(field) {
+                throw Failure(message: "Click outside the text first.")
+            }
             // Elsewhere the letters would be shortcuts of the app, and some of those delete.
             if case .type = command, !Self.isTextField(field) {
                 throw Failure(message: "Click into a text field first.")
