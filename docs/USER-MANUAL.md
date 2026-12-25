@@ -41,7 +41,7 @@ Links, widgets and shortcuts made for the old Notes, History and Meetings pages 
 | Paste the last dictation again | Double-tap **Right Option**. This also works after you reopen the app |
 | Go back to the words as you said them (Backtrack) | Double-tap **Right Option** within four seconds after the paste. What you said replaces the pasted text |
 
-Choose other keys under **Settings → Dictation → Keys**.
+Choose other keys under **Settings → Dictation → Keys**. A mouse button or shortcut can dictate as well: see [Dictate with a click](#dictate-with-a-click).
 
 - **After `Esc`:** a dictation of 3 seconds or more, or one that was already being transcribed, stays in Records with **Retry** for 14 days. Shorter ones are deleted.
 - **Backtrack** works after dictating and after pasting the last dictation. If the text already is what you said, or you are in another app or field, the double-tap pastes the last dictation again. If the app cannot confirm its last paste, it copies your original words: press **⌘V**.
@@ -50,6 +50,35 @@ Choose other keys under **Settings → Dictation → Keys**.
 - **In another app, if nothing appears:** click into a text field and double-tap **Right Option**, or copy the text from **Records**.
 - **You switched to another app:** if more than 5 seconds have passed since you stopped speaking, the text goes to the clipboard and not into that app. The same happens in a password field.
 - **Learn a word:** correct a word right after it was pasted, and the app may ask **Learn “…” → “…”?** for 6 seconds. Click **Learn** to have it spelled that way from then on.
+
+### Dictate with a click
+
+**Settings → Dictation → Keys → Click to dictate** is off until you choose the middle button, another extra mouse button or a shortcut. The dictation key keeps working next to it.
+
+| To do this | With the button or shortcut |
+| --- | --- |
+| Dictate | Click once and speak. It records from the press on |
+| Finish and paste | Click again |
+| Talk only while you hold it | Hold it, and release to paste |
+| Cancel | `Esc`, or a double click. A double click does nothing else yet |
+| Make an ordinary middle click | Hold the left **Option** key and click |
+
+While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS uses, and what another app holds for itself alone, is refused with the reason. Shortcuts in the menus of other apps are not checked: this one then wins.
+
+**Test** in the same place shows what arrives, such as “Middle button, click” or “⌃⌥⌘D, held 0.8 s”. Nothing is recorded meanwhile, and it only shows the triggers you assigned.
+
+**MX Master 4, middle button.** It needs no mapping in Logi Options+:
+
+1. In Logi Options+, choose the mouse, then **Buttons**, and click the middle button. It should say **Middle button**.
+2. Look at the same button for each app that has settings of its own there. Options+ comes with some for browsers and Office, and these apply instead while that app is in front.
+3. In Personal Flow, set **Click to dictate** to **Middle button** and press **Test**.
+
+**MX Mechanical, dictation key**, or any other button you want to map:
+
+1. In Logi Options+, choose the keyboard, then **Keys**, and click the dictation key. If it cannot be selected, Options+ does not let you change it. Then use another key that it marks as changeable.
+2. Choose **Keyboard shortcut** and press ⌃⌥⌘D.
+3. In Personal Flow, open **Click to dictate → Other Button or Shortcut…** and press the key on the keyboard. The field takes what really arrives. If it says that apps use **D**, Options+ sent only the last key. Then choose a different shortcut there.
+4. Press **Test** and hold the key for a second. **Held** means that holding to talk works with it. If it always says **click**, Options+ sends a short press: click to start and click to stop still work.
 
 **Quick Note:** choose it in the menu bar or on Home. It records hands-free at once. Click the green checkmark to save the note, or press `Esc` to cancel. **Retry** in the alert keeps it a note. **Retry** in Records stores the text there and pastes nothing.
 
