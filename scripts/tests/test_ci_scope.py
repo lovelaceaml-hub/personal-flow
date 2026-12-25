@@ -20,6 +20,24 @@ class ScopeTests(unittest.TestCase):
                      "ios/KeyboardCore/Sources/KeyboardCore/Resources/wordfreq-NOTICE.md", "new-folder/file"):
             self.assertTrue(scope.needs_mac_for_files(["docs/HANDOFF.md", path]), path)
 
+    def test_reminds_when_something_is_removed_and_no_document_changed(self):
+        removed = ["D\tshared/A/Sources/A/Old.swift", "D\tshared/A/Tests/OldTests.swift", "M\tmac-app/Sources/main.swift"]
+        note = scope.records_reminder(removed)
+        self.assertIn("removes 2 files", note)
+        self.assertTrue(note.startswith("Reminder, not a failure"))
+        self.assertIn("removes 1 file,", scope.records_reminder(removed[:1]))
+        self.assertIn("changes the checks", scope.records_reminder(["M\t.github/workflows/verify.yml"]))
+        self.assertIn("removes 1 file and changes the checks",
+                      scope.records_reminder(["D\tscripts/old.sh", "M\t.github/workflows/verify.yml"]))
+
+    def test_no_reminder_when_a_document_changed_or_nothing_was_removed(self):
+        self.assertEqual(scope.records_reminder(["D\tscripts/old.sh", "M\tdocs/intelligence/register.jsonl"]), "")
+        self.assertEqual(scope.records_reminder(["D\tscripts/old.sh", "M\tdocs/USER-MANUAL.md"]), "")
+        self.assertEqual(scope.records_reminder(["M\tshared/A/Sources/A/Kept.swift", "A\tshared/A/Sources/A/New.swift"]), "")
+        self.assertEqual(scope.records_reminder([]), "")
+        # A removed document is a change to the documents.
+        self.assertEqual(scope.records_reminder(["D\tdocs/OLD.md"]), "")
+
     def test_no_list_means_run(self):
         self.assertTrue(scope.needs_mac_for_files([]))
         self.assertTrue(scope.needs_simulator_for_files([]))
