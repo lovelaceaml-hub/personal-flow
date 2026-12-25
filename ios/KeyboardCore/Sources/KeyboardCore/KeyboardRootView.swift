@@ -909,6 +909,7 @@ public struct KeyboardRootView: View {
             target.insertText(new)
             moved(to: before.dropLast(old.count) + new)
         }
+        noteShownText()
         return KeyboardEditReceipt(shown)
     }
 
@@ -1428,7 +1429,7 @@ public struct KeyboardRootView: View {
         keyClick()
         let punctuation = ".!?,;:".contains(ch)
         if punctuation && expandQuickText(boundary: ch) { return }
-        if let shown = currentDocument { lateHost.saw(shown) }
+        noteShownText()
         if punctuation && correctTappedWord(boundary: ch) != nil { return }
         let live = currentDocument
         let before = live.map { expectedDocument(at: $0) }
@@ -1468,6 +1469,7 @@ public struct KeyboardRootView: View {
                 after: before.after, hasSelection: false))
             lateHost.moved(from: capitalized?.document ?? before, to: receipt.document,
                            start: capitalized == nil ? start : insertionStart, edits: target.editCount)
+            noteShownText()
             if punctuation, preferences.smartPunctuation { pending.punctuation = receipt }
         }
         if let wordDocument, let target {
@@ -1567,6 +1569,7 @@ public struct KeyboardRootView: View {
         guard let before else { return nil }
         let after = before.afterInserting(text, revision: target.documentRevision)
         lateHost.moved(from: before, to: after, start: start, edits: target.editCount)
+        noteShownText()
         return after
     }
 
@@ -1603,7 +1606,7 @@ public struct KeyboardRootView: View {
         }
         if expandQuickText(boundary: " ") { return }
         if expandTypedSnippet() { return }
-        if let shown = currentDocument { lateHost.saw(shown) }
+        noteShownText()
         let literal = ((preferences.automaticCorrection && preferences.sentenceCorrections) || learningWords) && target.allowsSpellingCorrections
             && target.allowsSwipeTyping ? typedToken : nil
         var proposedSplit: String?
@@ -1761,6 +1764,7 @@ public struct KeyboardRootView: View {
                 let shorter = KeyboardDocument(id: prior.id, revision: target.documentRevision,
                                                before: String(text.dropLast()), after: prior.after, hasSelection: false)
                 lateHost.moved(from: prior, to: shorter, start: start, edits: target.editCount)
+                noteShownText()
             } else if let prior, let live, !prior.samePlace(as: live) {
                 lateHost.deletedUnseen()
             }
@@ -1996,6 +2000,12 @@ public struct KeyboardRootView: View {
 
     private func expectedDocument(at live: KeyboardDocument) -> KeyboardDocument {
         lateHost.expected(at: live, edits: target?.editCount ?? 0)
+    }
+
+    /// An app that already shows our edit has caught up. When it empties the field right after, as with a sent
+    /// message, that is a real change, also when its report of the edit is not handled yet.
+    private func noteShownText() {
+        if let shown = currentDocument { lateHost.saw(shown) }
     }
 
     private var swipeStartDocument: KeyboardDocument? {

@@ -537,6 +537,8 @@ public enum KeyboardSelfTest {
         input.testAction = .undoReplacement
         checks["quickTextUndo"] = await waitFor { target.field.text == "BrB " }
 
+        // Older text can come back for a moment after an edit, and a person needs longer than that to go on.
+        try? await Task.sleep(for: .milliseconds(150))
         clearField()
         input.testAction = .typeQuickText
         _ = await waitFor { target.field.text == "BrB" }

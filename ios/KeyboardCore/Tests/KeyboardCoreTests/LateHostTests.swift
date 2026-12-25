@@ -110,4 +110,22 @@ struct LateHostTests {
         host.moved(from: field("abc"), to: field("abcd"), start: 4, edits: 5, now: 10.3)
         #expect(host.expected(at: field("a"), edits: 5, now: 10.3).before == "a")
     }
+
+    @Test("A field that is emptied after a repair is empty, once the app has shown the repair")
+    func emptiedAfterRepair() {
+        // The wrong word is deleted letter by letter, so the field passes through empty text.
+        func afterRepair(seen: Bool) -> KeyboardDocument {
+            var host = LateHost(), edits = 0
+            let steps = ["", "t", "te", "teh", "te", "t", "", "the "]
+            for (old, new) in zip(steps, steps.dropFirst()) {
+                host.moved(from: field(old), to: field(new), start: edits, edits: edits + 1, now: 10)
+                edits += 1
+            }
+            if seen { host.saw(field("the "), now: 10) }
+            host.saw(field(""), now: 10.16)
+            return host.expected(at: field(""), edits: edits, now: 10.16)
+        }
+        #expect(afterRepair(seen: true).before == "")
+        #expect(afterRepair(seen: false).before == "the ")
+    }
 }
