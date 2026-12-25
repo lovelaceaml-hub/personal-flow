@@ -266,10 +266,53 @@ struct StabilityTests {
         let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 500, data: Data()) }
         try await withCoordinator(CloudConfig(), transport: transport) { coordinator, db, audio in
             _ = try coordinator.saveForRetry(requestID: "f", audioURL: audio, source: .iPhoneKeyboard, code: "interrupted", message: "")
-            #expect(coordinator.automaticRetryItems().map(\.id) == ["f"])
+            _ = try coordinator.saveForRetry(requestID: "s", audioURL: audio, source: .iPhoneKeyboard, code: "interrupted", message: "")
+            #expect(Set(coordinator.automaticRetryItems().map(\.id)) == ["f", "s"])
             #expect(coordinator.cancelRecording(requestID: "f", audioURL: audio, seconds: 3, source: .iPhoneKeyboard) == .kept)
+            #expect(coordinator.cancelRecording(requestID: "s", audioURL: audio, seconds: 2, source: .iPhoneKeyboard) == .dropped)
+            for id in ["f", "s"] {
+                let item = try #require(db.historyItem(id: id))
+                #expect(item.state == .cancelled && item.canRetry && !item.needsRetry)
+            }
+            // Late enough for the next try of anything that is still waiting for one.
+            #expect(coordinator.automaticRetryItems(now: Date(timeIntervalSinceNow: 3600)).isEmpty)
+        }
+    }
+
+    @Test("Cancel wins over a failure that arrives a moment later, and Retry still works")
+    func cancelBeforeFailure() async throws {
+        let answers = Answers()
+        let transport = ScriptedTransport { _ in
+            while !answers.mayFail { try await Task.sleep(for: .milliseconds(5)) }
+            return answers.works ? HTTPResponse(statusCode: 200, data: Self.deepgramReply) : HTTPResponse(statusCode: 500, data: Data())
+        }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, audio in
+            let work = Task {
+                try await coordinator.processRecording(requestID: "late", audioURL: audio, source: .iPhoneKeyboard, durationMS: 3000)
+            }
+            while transport.requests.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(coordinator.cancelRecording(requestID: "late", audioURL: audio, seconds: 3, source: .iPhoneKeyboard) == .kept)
+            answers.mayFail = true
+            await #expect(throws: CancellationError.self) { try await work.value }
+            let item = try #require(db.historyItem(id: "late"))
+            #expect(item.state == .cancelled && item.canRetry && !item.needsRetry)
             #expect(coordinator.automaticRetryItems().isEmpty)
-            #expect(db.historyItem(id: "f")?.canRetry == true)
+
+            answers.works = true
+            #expect(try await coordinator.retryFailedItem(id: "late").item.state == .delivered)
+        }
+    }
+
+    private final class Answers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var state = (mayFail: false, works: false)
+        var mayFail: Bool {
+            get { lock.withLock { state.mayFail } }
+            set { lock.withLock { state.mayFail = newValue } }
+        }
+        var works: Bool {
+            get { lock.withLock { state.works } }
+            set { lock.withLock { state.works = newValue } }
         }
     }
 

@@ -172,15 +172,9 @@ public final class DictationCoordinator: Sendable {
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
-        if var item = database.historyItem(id: requestID) {
-            // This attempt had already failed, or was a Retry that had not begun. The app would send it again by itself.
-            if item.state == .failedRetryable {
-                item.state = reason.state
-                item.errorCode = reason.code
-                item.errorMessage = reason.message
-                item.updatedAt = Date()
-                try database.savePipelineHistory(item)
-            }
+        if database.historyItem(id: requestID) != nil {
+            // It had just failed, or was a Retry that had not begun. The app would send it again by itself.
+            try database.markStopped(id: requestID, reason, afterFailure: true)
             return true
         }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
@@ -207,7 +201,11 @@ public final class DictationCoordinator: Sendable {
         } catch {
             return .unsaved
         }
-        if database.historyItem(id: requestID) == nil { try? FileManager.default.removeItem(at: audioURL) }
+        if database.historyItem(id: requestID) == nil {
+            try? FileManager.default.removeItem(at: audioURL)
+        } else {
+            try? database.markStopped(id: requestID, .cancelled(onMac: source.isMac), afterFailure: true)
+        }
         return .dropped
     }
 
@@ -322,13 +320,17 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = reason.message
         } else {
             item.state = .cancelled
+            item.errorCode = nil
+            item.errorMessage = nil
         }
         item.updatedAt = Date()
         try? database.savePipelineHistory(item)
     }
 
     private func stopIfCancelled(_ item: inout HistoryItem) throws {
-        guard Task.isCancelled else { return }
+        let id = item.id
+        // The reason is there a moment before the task is cancelled.
+        guard Task.isCancelled || stopReasons.withLock({ $0[id] != nil }) else { return }
         markCancelled(&item)
         throw CancellationError()
     }
@@ -413,6 +415,8 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
             try? database.savePipelineHistory(item)
+            // Cancelled as it failed. A failure would be sent again without asking.
+            try stopIfCancelled(&item)
             throw cloudErr
         }
 
@@ -457,6 +461,7 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = "storage_failed"
             item.errorMessage = error.localizedDescription
             try? database.savePipelineHistory(item)
+            try stopIfCancelled(&item)
             throw error
         }
 
@@ -842,6 +847,7 @@ public final class DictationCoordinator: Sendable {
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
     /// words the first one stored.
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
+        stopReasons.withLock { _ = $0.removeValue(forKey: id) } // An earlier Cancel does not stop this new attempt.
         let stored = database.historyItem(id: id)
         if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
             return DictationPipelineResult(stored: stored, styles: database.listTones())

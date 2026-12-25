@@ -621,7 +621,7 @@ public enum KeyboardSelfTest {
         input.cancelKeepingRecording()
         let offered: String? = if case .failed(let failure) = input.phase { failure.retryID } else { nil }
         let kept = db.listHistory().filter { $0.state == .cancelled && $0.canRetry && !$0.needsRetry }
-        checks["cancelKeepsRecording"] = offered != nil && kept.map(\.id) == [offered] && target.field.text == beforeHide
+        checks["cancelKeepsRecording"] = kept.count == 1 && kept.first?.id == offered && target.field.text == beforeHide
         input.clearFailure()
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()

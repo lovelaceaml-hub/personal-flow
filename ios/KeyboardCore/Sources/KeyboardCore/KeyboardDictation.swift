@@ -583,11 +583,13 @@ public final class KeyboardDictation {
 
     /// Cancel, tapped by the person. A longer recording stays in Records with Retry, and nothing sends it unasked.
     func cancelKeepingRecording() {
-        guard let reqID = activeRequestID, let coordinator, let database else { return cancelDictation() }
-        let wasRetry = isRetry
+        // It may fail just as Cancel is tapped. Then that one is meant.
+        let failedID: String? = if case .failed(let failure) = phase { failure.retryID } else { nil }
+        guard let reqID = activeRequestID ?? failedID, let coordinator, let database else { return cancelDictation() }
+        let wasRetry = isRetry || activeRequestID == nil
         // Closes the file if it is still open. A start that never got to record deletes it here.
         let summary = wasRetry ? nil : recorder.finishNow()
-        // A Retry was kept before, so its length does not matter.
+        // A Retry or a failure was kept before, so its length does not matter.
         let seconds = wasRetry ? DictationCoordinator.keepOnCancel
             : summary?.seconds ?? (phase == .processing ? recordedSeconds : 0)
         let outcome = coordinator.cancelRecording(
