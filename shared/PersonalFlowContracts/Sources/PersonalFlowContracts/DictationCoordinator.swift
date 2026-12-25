@@ -139,57 +139,8 @@ public final class DictationCoordinator: Sendable {
             return streamer
         }
 
-        guard config.hasASRKey else { return nil }
-        let streamer = OpenAIRealtimeStreamer(
-            apiKey: config.openAIKey,
-            model: config.openAIASRModel,
-            contextHint: contextText,
-            onPartialTranscript: onPartialTranscript
-        )
-        Task { await streamer.start() }
-        return streamer
-    }
-
-    /// OpenAI's live stream transcribes each pause-to-pause piece on its own, so words at the
-    /// cuts and quiet words the voice detector skips go missing (device history, 2026-11-30).
-    /// After a live OpenAI stream, the whole recording is transcribed once more in one piece and
-    /// that text is used, unless it fails, takes too long, or comes back shorter than the live
-    /// text (a sign it lost something itself). No prompt is sent: a prompted transcriber can
-    /// write the prompt back as speech. Deepgram streams keep one session and are used as is.
-    private func fullRecordingPass(
-        live: TranscriptionResult,
-        audioURL: URL,
-        durationMS: Int,
-        config: CloudConfig,
-        timeout: TimeInterval = 12
-    ) async -> TranscriptionResult {
-        guard config.hasASRKey, durationMS >= 1500 else { return live }
-        let started = Date()
-        let transcriber = self.transcriber
-        let model = config.openAIFileASRModel
-        let key = config.openAIKey
-        do {
-            let full = try await BoundedSend.run(timeout: timeout, timeoutMessage: "full-recording pass timed out") {
-                let uploadURL = await self.compressIfLarge(url: audioURL)
-                defer { if uploadURL != audioURL { try? FileManager.default.removeItem(at: uploadURL) } }
-                return try await transcriber.transcribe(audioURL: uploadURL, apiKey: key, model: model)
-            }
-            return Self.preferFullPass(live: live, full: full, extraMS: Int(Date().timeIntervalSince(started) * 1000))
-        } catch {
-            return live
-        }
-    }
-
-    /// The full pass wins unless it has fewer words than the live text.
-    static func preferFullPass(live: TranscriptionResult, full: TranscriptionResult, extraMS: Int) -> TranscriptionResult {
-        func words(_ s: String) -> Int { s.split(whereSeparator: { $0.isWhitespace }).count }
-        let fullText = full.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !fullText.isEmpty, words(fullText) >= words(live.text) else { return live }
-        return TranscriptionResult(
-            text: fullText,
-            model: full.model + "+fullpass",
-            durationMS: live.durationMS + extraMS
-        )
+        // Without a Deepgram key there are no live words. The saved recording is transcribed after Done.
+        return nil
     }
 
     /// How long somebody waits for selected text to be rewritten.
@@ -280,26 +231,53 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// The live words, or the saved recording when the live service failed or heard nothing in audio
-    /// that does hold sound.
+    /// that does hold sound. A Mac recording with no sound in it is not sent (`refuseSilence`), unless
+    /// the person asked again. `isInstruction` is the spoken instruction for changing selected text.
     private func transcribe(
-        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig
+        streamer: (any RealtimeTranscriptionStreamer)?, audioURL: URL, durationMS: Int, config: CloudConfig,
+        source: AudioSourceKind, askedAgain: Bool = false, isInstruction: Bool = false
     ) async throws -> TranscriptionResult {
         // Cleanup comes after this and needs a few seconds too.
         let deadline = ContinuousClock.now + .seconds(Self.timeLimit(durationMS: durationMS) - 10)
         // A service works on a long recording for longer before it says anything.
         let silence = 10 + Double(durationMS) / 10_000
-        guard let streamer else { return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline) }
+        guard let streamer else {
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
+            return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
+        }
         do {
             let live = try await streamer.finish()
             try Task.checkCancellation()
-            guard streamer is OpenAIRealtimeStreamer else { return live }
-            return await fullRecordingPass(live: live, audioURL: audioURL, durationMS: durationMS, config: config)
+            return live
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             if (error as? CloudError)?.code == "no_speech", !RecordedSound.mayHoldSpeech(audioURL) { throw error }
+            // A stream that failed gave no verdict, even if it showed words before it broke.
+            if !askedAgain { try Self.refuseSilence(audioURL, from: source, isInstruction: isInstruction) }
             return try await transcribeSavedAudio(audioURL, config: config, silence: silence, deadline: deadline)
         }
+    }
+
+    /// The code of a Mac recording that was too quiet to send. iPhone notes use the same code.
+    static let quietRecordingCode = "audio_quiet"
+
+    /// A transcriber given silence invents words, and the Mac would paste them. The keyboard and the
+    /// iPhone check a recording for sound before it gets here. The Mac does not, so a Mac recording
+    /// with no sound in it is not sent when no live service has given a verdict on it.
+    ///
+    /// A dictation held back this way may be a soft voice, so it is kept like any recording that was
+    /// not transcribed: listed in Records, never removed for its age, and sent when the person asks
+    /// again. A spoken instruction is not kept by its caller, so it ends as "no speech". A recording
+    /// that cannot be read is sent as before.
+    private static func refuseSilence(_ audioURL: URL, from source: AudioSourceKind, isInstruction: Bool) throws {
+        guard source.isMac, let peak = RecordedSound.peak(audioURL), peak < RecordedSound.quietPeak else { return }
+        if isInstruction {
+            throw CloudError(code: "no_speech", message: "No speech was heard in this recording.", retryable: false)
+        }
+        throw CloudError(code: quietRecordingCode,
+                         message: "This recording is very quiet. It is saved. Choose Retry to transcribe it anyway.",
+                         retryable: true)
     }
 
     private func markCancelled(_ item: inout HistoryItem) {
@@ -331,8 +309,28 @@ public final class DictationCoordinator: Sendable {
         saveToNotes: Bool = false,
         activeStreamer: (any RealtimeTranscriptionStreamer)? = nil
     ) async throws -> DictationPipelineResult {
+        try await processRecording(
+            requestID: requestID, audioURL: audioURL, source: source, durationMS: durationMS, context: context,
+            toneOverrideID: toneOverrideID, saveToNotes: saveToNotes, activeStreamer: activeStreamer, askedAgain: false)
+    }
+
+    /// `askedAgain` is a Retry from Records: the person wants this recording transcribed even if it looks
+    /// silent. A recording that was held back once is also sent the next time, whichever Retry asked.
+    private func processRecording(
+        requestID: String,
+        audioURL: URL,
+        source: AudioSourceKind,
+        durationMS: Int,
+        context: FieldContext?,
+        toneOverrideID: String?,
+        saveToNotes: Bool,
+        activeStreamer: (any RealtimeTranscriptionStreamer)?,
+        askedAgain: Bool
+    ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
         try Task.checkCancellation()
+        // Read before this attempt replaces what the last one stored.
+        let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
         let config = vault.loadConfig()
         let relPath = try persistAudioToDatabaseFolder(requestID: requestID, sourceURL: audioURL)
         let persistedURL = database.recordingsDirectory.appendingPathComponent(relPath)
@@ -367,7 +365,8 @@ public final class DictationCoordinator: Sendable {
 
         let asrResult: TranscriptionResult
         do {
-            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS, config: config)
+            asrResult = try await transcribe(streamer: activeStreamer, audioURL: persistedURL, durationMS: durationMS,
+                                             config: config, source: source, askedAgain: askedAgain)
         } catch is CancellationError {
             markCancelled(&item)
             throw CancellationError()
@@ -747,7 +746,8 @@ public final class DictationCoordinator: Sendable {
             } else if let typed = typedInstruction?.trimmingCharacters(in: .whitespacesAndNewlines), !typed.isEmpty {
                 instruction = typed
             } else if let audioURL {
-                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config)
+                let asr = try await transcribe(streamer: activeStreamer, audioURL: audioURL, durationMS: 0, config: config,
+                                               source: source, isInstruction: true)
                 // "Add a question mark" is the instruction, not a mark to type.
                 instruction = TextPipeline.applyVocabulary(asr.text, entries: vocab)
                 item.asrModel = asr.model
@@ -824,7 +824,9 @@ public final class DictationCoordinator: Sendable {
             durationMS: item.durationMS,
             context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
             toneOverrideID: item.toneID,
-            saveToNotes: item.source == .macNote || item.source == .iPhoneNote
+            saveToNotes: item.source == .macNote || item.source == .iPhoneNote,
+            activeStreamer: nil,
+            askedAgain: true
         )
     }
 

@@ -156,6 +156,7 @@ public struct RecordMenu: View {
         switch record {
         case .note(let note):
             Button(note.pinned ? "Unpin" : "Pin", systemImage: note.pinned ? "pin.slash" : "pin") { model.togglePin(note) }
+            if !note.body.isEmpty { wand }
         case .dictation(let item):
             if item.canRetry { Button("Retry", systemImage: "arrow.clockwise") { Task { await model.retry(item) } } }
             if item.audioRelPath != nil {
@@ -169,12 +170,7 @@ public struct RecordMenu: View {
                 }
             }
             if !item.bestText.isEmpty {
-                Menu("Rewrite", systemImage: "wand.and.sparkles") {
-                    RewriteItems(styles: model.rewriteStyles(for: item)) { style in
-                        model.open(record.id)
-                        Task { await model.rewrite(item, with: style) }
-                    }
-                }
+                wand
                 Button("Teach word", systemImage: "character.book.closed") { model.startTeaching(item) }
                 Button("Save as note", systemImage: "note.text.badge.plus") { model.saveAsNote(item) }
             }
@@ -182,6 +178,10 @@ public struct RecordMenu: View {
             EmptyView()
         }
         Button("Delete", systemImage: "trash", role: .destructive) { delete(record) }
+    }
+
+    private var wand: some View {
+        Menu("Clean up or rewrite", systemImage: "wand.and.stars") { WandItems(model: model, record: record) }
     }
 }
 

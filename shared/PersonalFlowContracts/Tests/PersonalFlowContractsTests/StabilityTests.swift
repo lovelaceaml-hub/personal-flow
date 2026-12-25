@@ -39,7 +39,9 @@ final class ScriptedTransport: CloudHTTPTransport, @unchecked Sendable {
     }
 }
 
-func testWAV(seconds: Double, finished: Bool = true, level: UInt8 = 1) -> Data {
+/// A made-up recording at one steady level. The default is loud enough to hold speech. Level 1 is below
+/// what a voice reaches, for tests about silence.
+func testWAV(seconds: Double, finished: Bool = true, level: UInt8 = 8) -> Data {
     let bytes = Int(seconds * 32_000)
     func u32(_ v: Int) -> Data { withUnsafeBytes(of: UInt32(v).littleEndian) { Data($0) } }
     func u16(_ v: Int) -> Data { withUnsafeBytes(of: UInt16(v).littleEndian) { Data($0) } }
@@ -341,6 +343,7 @@ struct StabilityTests {
     func secondOpinionOnSilence() async throws {
         let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
         try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, audio in
+            try testWAV(seconds: 2, level: 1).write(to: audio)
             await #expect(throws: CloudError.self) {
                 try await coordinator.processRecording(requestID: "quiet", audioURL: audio, source: .macDictation,
                                                        durationMS: 2000, activeStreamer: EndedStream("no_speech"))
@@ -348,7 +351,7 @@ struct StabilityTests {
             #expect(transport.requests.isEmpty)
             #expect(db.historyItem(id: "quiet")?.state == .cancelled)
 
-            try testWAV(seconds: 2, level: 8).write(to: audio)
+            try testWAV(seconds: 2).write(to: audio)
             let heard = try await coordinator.processRecording(requestID: "loud", audioURL: audio, source: .macDictation,
                                                                durationMS: 2000, activeStreamer: EndedStream("no_speech"))
             #expect(heard.text == "Call Sam.")

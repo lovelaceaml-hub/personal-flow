@@ -82,19 +82,15 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         super.init()
         records.actions = self
         records.enter(.dictations)
+        records.cleaner = { text, protected in
+            await Task.detached(priority: .userInitiated) { KeyboardCleanup.clean(text, protected: protected) }.value
+        }
         records.canFinishDelete = { [weak self] in self?.activity ?? .idle == .idle }
         records.onChange = { [weak self] in
             self?.reloadLibrary()
             self?.coordinator.triggerBackgroundSync()
         }
 
-        if let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
-            do {
-                if try OwnerQuickText.consumeIfRequested(in: db, directory: cache) {
-                    messages.showNotice("Quick Text is ready in My Voice.")
-                }
-            } catch { messages.showProblem("Check the Quick Text shortcut for conflicts in My Voice.") }
-        }
         coordinator.sweepIfDue()
         reloadAll()
         retentionWork = coordinator.sweepDaily { [weak self] in self?.activity == .idle }
