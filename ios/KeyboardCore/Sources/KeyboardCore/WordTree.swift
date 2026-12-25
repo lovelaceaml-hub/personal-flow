@@ -9,6 +9,7 @@ struct WordTree: Sendable {
     private(set) var letter: [UInt8] = []
     /// The words that end at node n are `firstWord[n]..<firstWord[n + 1]`. "Cant" and "can't" share a node.
     private(set) var firstWord: [Int32] = []
+    /// As a person writes them, with the capitals of a name.
     private(set) var words: [String] = []
     /// Natural log of how often a word is written.
     private(set) var common: [Float] = []
@@ -18,19 +19,37 @@ struct WordTree: Sendable {
     private var follows: [Int32: (total: Float, seen: Float)] = [:]
     private var ids: [String: Int32] = [:]
 
-    static let shared = WordTree(words: TypingLexicon.bundledWords + TypingLexicon.everydayWords,
+    static let shared = WordTree(words: TypingLexicon.bundledWords + moreWords + TypingLexicon.everydayWords,
                                  pairs: SwipeContext.counts)
+
+    /// Less common words that the iPhone's checker accepts, and the capital form of the names in the swipe list.
+    private static let moreWords: [(String, Double)] = {
+        guard let url = Bundle.module.url(forResource: "english-words", withExtension: "tsv"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return text.split(separator: "\n").compactMap { line in
+            let parts = line.split(separator: "\t")
+            return parts.count == 2 ? Double(parts[1]).map { (String(parts[0]), $0) } : nil
+        }
+    }()
 
     /// `words` with their Zipf frequency, `pairs` as "first second" with a count.
     init(words list: [(String, Double)], pairs counts: [String: UInt16]) {
         var zipf: [String: Double] = ["i": 7.4, "a": 7.4]
+        var written = ["i": "I", "i'm": "I'm", "i'll": "I'll", "i've": "I've", "i'd": "I'd"]
         for (word, frequency) in list {
             let key = TypingLexicon.normalized(word)
             zipf[key] = max(zipf[key] ?? 0, frequency)
+            if word != key { written[key] = word }
         }
-        // "Day's" would only compete with "days". The contractions in 's stay.
-        for word in zipf.keys where word.hasSuffix("'s") && !Self.contractions.contains(word) {
-            if zipf[String(word.dropLast(2)) + "s"] != nil { zipf[word] = nil }
+        for word in zipf.keys where word.contains("'") {
+            let plain = word.replacingOccurrences(of: "'", with: "")
+            guard zipf[plain] != nil else { continue }
+            if word.hasSuffix("'s"), !Self.contractions.contains(word) {
+                // "Day's" would only compete with "days". The contractions in 's stay.
+                zipf[word] = nil
+            } else if !Self.alsoWords.contains(plain) {
+                zipf[plain] = nil
+            }
         }
         let entries = zipf.compactMap { word, frequency -> (letters: [UInt8], word: String, common: Float)? in
             guard let letters = Self.letters(word) else { return nil }
@@ -46,7 +65,7 @@ struct WordTree: Sendable {
             firstWord.append(Int32(words.count))
             while let first = range.first, entries[first].letters.count == depth {
                 ids[entries[first].word] = Int32(words.count)
-                words.append(entries[first].word)
+                words.append(written[entries[first].word] ?? entries[first].word)
                 common.append(entries[first].common)
                 range = range.dropFirst()
             }
@@ -77,6 +96,11 @@ struct WordTree: Sendable {
 
     static let contractions: Set<String> = [
         "it's", "that's", "what's", "let's", "he's", "she's", "there's", "here's", "who's", "where's", "how's"
+    ]
+
+    /// Words that are right without the apostrophe too. Any other plain form, such as "dont", is a slip.
+    private static let alsoWords: Set<String> = [
+        "well", "were", "ill", "id", "lets", "wont", "shed", "hell", "shell", "wed", "cant", "its", "whos"
     ]
 
     /// The keys that type a word, without its apostrophes. Nil when a letter is not on the keyboard's first plane.

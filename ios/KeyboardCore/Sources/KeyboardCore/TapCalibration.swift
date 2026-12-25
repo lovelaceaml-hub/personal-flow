@@ -151,7 +151,8 @@ struct TapCalibration: Codable, Equatable, Sendable {
         guard hit.insetBy(dx: -grid.pitch.width * 0.08, dy: -grid.pitch.height * 0.08).contains(point) else { return nil }
         let x = Double((point.x - face.midX) / grid.pitch.width)
         let y = Double((point.y - face.midY) / grid.pitch.height)
-        guard x.isFinite, y.isFinite, hypot(x, y) <= 0.72 else { return nil }
+        // The outer keys also take touches in the room beside them.
+        guard x.isFinite, y.isFinite, hypot(x, y) <= 1.2 else { return nil }
         var result = Evidence(layout: layout ?? Self.layout(grid), letter: letter, x: x, y: y)
         guard abs(x) >= 0.31 || abs(y) >= 0.31 else { return result }
         let baseline = x*x + y*y

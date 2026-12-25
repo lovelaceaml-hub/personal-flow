@@ -37,6 +37,12 @@ enum TouchModel {
         }
     }
 
+    /// Log likelihood of a tap that aims at Space, whose key is about four letters wide below the letters.
+    static func space(_ tap: Tap) -> Float {
+        let dy = (tap.y - 3) / spread.y, side = max(0, abs(tap.x - 4.5) - 2) / spread.x
+        return Float(-log(4 * (2 * .pi).squareRoot() * spread.y) - (dy * dy + side * side) / 2)
+    }
+
     /// Log likelihood of a tap for each of the 26 letters.
     static func likelihoods(_ tap: Tap) -> [Float] {
         places.map { place in

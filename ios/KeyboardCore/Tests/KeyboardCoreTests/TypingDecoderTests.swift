@@ -11,7 +11,7 @@ struct TypingDecoderTests {
     /// The best reading and how far it is ahead of what was typed.
     private func lead(_ typed: String, after previous: String? = nil) -> Float {
         let taps = TouchModel.taps(WordTree.letters(typed)!, evidence: [])
-        return (decoder.readings(taps, after: previous).first?.score ?? -.infinity) - decoder.literal(taps, after: previous)
+        return (decoder.readings(taps, after: previous).first?.score ?? -.infinity) - decoder.literal(typed, taps, after: previous)
     }
 
     @Test func oneSearchCoversEveryKindOfSlip() {
@@ -41,7 +41,7 @@ struct TypingDecoderTests {
         func score(_ taps: [(String, Double)]) -> Float {
             let evidence = taps.map { TapCalibration.Evidence(layout: .portrait, letter: $0.0, x: $0.1, y: 0) }
             let made = TouchModel.taps(WordTree.letters("snd")!, evidence: evidence)
-            return decoder.readings(made, after: nil, limit: 20).first { $0.text == "and" }!.score - decoder.literal(made, after: nil)
+            return decoder.readings(made, after: nil, limit: 20).first { $0.text == "and" }!.score - decoder.literal("snd", made, after: nil)
         }
         #expect(score(unsure) > score(clear) + 2)
     }

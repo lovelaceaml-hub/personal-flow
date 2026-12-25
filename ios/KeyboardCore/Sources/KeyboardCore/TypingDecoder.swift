@@ -43,7 +43,7 @@ struct TypingDecoder: Sendable {
         let start = previous.flatMap { tree.id($0) } ?? -1
         var history: [(word: Int32, before: Int32)] = [(start, -1)]
         var states = [State(node: 0, past: 0, score: 0)], next: [State] = [], place: [UInt64: Int] = [:]
-        let lands = taps.map(TouchModel.likelihoods)
+        let lands = taps.map(TouchModel.likelihoods), spaces = taps.map(TouchModel.space)
 
         func add(_ state: State) {
             if let i = place[state.key] {
@@ -60,8 +60,16 @@ struct TypingDecoder: Sendable {
             for state in states where state.owed == 255 && state.node != 0 {
                 for word in tree.firstWord[Int(state.node)]..<tree.firstWord[Int(state.node) + 1] {
                     history.append((word, state.past))
-                    states.append(State(node: 0, past: Int32(history.count - 1), score: state.score + Slip.space
-                        + tree.likelihood(word, after: history[Int(state.past)].word)))
+                    let ended = State(node: 0, past: Int32(history.count - 1),
+                                      score: state.score + tree.likelihood(word, after: history[Int(state.past)].word))
+                    states.append(ended)
+                    states[states.count - 1].score += Slip.space
+                    // Or this tap was the Space and landed on a letter.
+                    if n + 1 < lands.count {
+                        var spaced = ended
+                        spaced.score += spaces[n]
+                        add(spaced)
+                    }
                 }
             }
             for state in states {
@@ -116,18 +124,23 @@ struct TypingDecoder: Sendable {
             .prefix(limit).map { Reading(words: $0.key.map { tree.words[Int($0)] }, score: $0.value) }
     }
 
-    /// How the spelling checker sees the word that was typed.
+    /// How the typed word is known: in the list, to the checker, to the checker with a capital, or not at all.
     enum Kind: Sendable { case listed, accepted, name, unknown }
 
     /// The score of "exactly what was typed", on the same scale as the readings.
-    func literal(_ taps: [TouchModel.Tap], after previous: String?) -> Float {
+    func literal(_ word: String, _ taps: [TouchModel.Tap], after previous: String?) -> Float {
         let landed = taps.reduce(Float(0)) { $0 + TouchModel.likelihoods($1)[Int($1.key)] }
-        let word = String(decoding: taps.map { $0.key + 97 }, as: UTF8.self)
         if let id = tree.id(word) { return landed + tree.likelihood(id, after: previous.flatMap { tree.id($0) } ?? -1) }
         return landed + Self.unseen + 0.65 * Spelling.shared.likelihood(taps.map(\.key))
     }
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
+
+    /// The same for a reading that only adds an apostrophe. "Were" is a word, so "we're" must be the better reading.
+    static func apostropheMargin(_ kind: Kind, _ level: CorrectionLevel) -> Float {
+        let extra: Float = level == .conservative ? 2 : 0
+        return (kind == .listed ? 0 : -2) + extra
+    }
 
     /// How far the best reading must be ahead of what was typed. A word that the checker knows needs far more.
     static func margin(_ kind: Kind, _ level: CorrectionLevel) -> Float? {
