@@ -23,12 +23,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KEYBOARD = "ios/KeyboardCore/Sources/KeyboardCore"
 DRIVER = "scripts/typing-simulation.swift"
-SOURCES = """TypingBehavior SmartPunctuation TypingLexicon TapCorrection JoinedWords CorrectionLevel SwipeContext SwipeDecoder
+SOURCES = """TypingBehavior SmartPunctuation TypingLexicon TapCorrection CorrectionLevel SwipeContext SwipeDecoder
 SwipeLearning KeyboardPredictions PhrasePredictions LearnedVocabulary KeyboardLayout KeyboardArrangement KeyboardGrid
 SwipeCalibration TapCalibration SentenceCorrection LiteralContext KeyboardDocument KeyboardEdits PendingEdits SwipeResult
 CorrectionPreferences""".split()
-# Only in revisions that have the decoder.
-LATER = [f"{KEYBOARD}/{name}" for name in ("WordTree.swift", "TouchModel.swift", "TypingDecoder.swift", "Resources/english-words.tsv")]
+# The engine before the decoder has the first file, and the decoder has the others.
+SOME = [f"{KEYBOARD}/{name}" for name in ("JoinedWords.swift", "WordTree.swift", "TouchModel.swift", "TypingDecoder.swift", "Resources/english-words.tsv")]
 
 # Spread is the standard deviation of a tap, in key widths across and row heights down. The other numbers are
 # chances: a skipped or extra letter per letter, a swapped pair per word, a missed space per space.
@@ -291,7 +291,7 @@ def build(folder, revision, simulator):
         (folder / f"{name}.swift").write_bytes(source(f"{KEYBOARD}/{name}.swift").replace(b"import PersonalFlowContracts\n", b""))
     for name in ("english-context.tsv", "english-swipe-lexicon.tsv"):
         (folder / name).write_bytes(source(f"{KEYBOARD}/Resources/{name}"))
-    present = sp.check_output(["git", "ls-tree", "-r", "--name-only", revision or "HEAD", "--", *LATER], cwd=ROOT, text=True)
+    present = sp.check_output(["git", "ls-tree", "-r", "--name-only", revision or "HEAD", "--", *SOME], cwd=ROOT, text=True)
     for path in present.splitlines():
         (folder / Path(path).name).write_bytes(source(path))
     (folder / "SmartFormatting.swift").write_bytes(
@@ -302,7 +302,7 @@ def build(folder, revision, simulator):
     if simulator:
         sdk = sp.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
         target = ["-target", "arm64-apple-ios26.0-simulator", "-sdk", sdk]
-    if present:
+    if "TypingDecoder" in present:
         target += ["-D", "DECODER"]
     sp.run(["swiftc", "-O", "-whole-module-optimization", "-swift-version", "6", *target,
             *sorted(folder.glob("*.swift")), "-o", folder / "simulation"], cwd=folder, check=True)

@@ -14,34 +14,51 @@ extension Bundle { static var module: Bundle { .main } }
 @MainActor final class Checker {
   let enabled: Bool
   init(enabled: Bool) { self.enabled = enabled }
-  private var cache: [String: (known: Bool, guesses: [String])] = [:]
+  private var known: [String: Bool] = [:], guessed: [String: [String]] = [:], completed: [String: [String]] = [:]
 
   #if canImport(UIKit)
   private let checker = UITextChecker()
-  private func look(_ word: String) -> (Bool, [String]) {
-    let all = NSRange(location: 0, length: word.utf16.count)
-    let known = checker.rangeOfMisspelledWord(in: word, range: all, startingAt: 0, wrap: false, language: "en_US").location == NSNotFound
-    return (known, known ? [] : checker.guesses(forWordRange: all, in: word, language: "en_US") ?? [])
+  private func range(_ word: String) -> NSRange { NSRange(location: 0, length: word.utf16.count) }
+  private func isKnown(_ word: String) -> Bool {
+    checker.rangeOfMisspelledWord(in: word, range: range(word), startingAt: 0, wrap: false, language: "en_US").location == NSNotFound
+  }
+  private func findGuesses(_ word: String) -> [String] {
+    checker.guesses(forWordRange: range(word), in: word, language: "en_US") ?? []
+  }
+  private func findCompletions(_ word: String) -> [String] {
+    checker.completions(forPartialWordRange: range(word), in: word, language: "en_US") ?? []
   }
   #else
-  private func look(_ word: String) -> (Bool, [String]) {
-    let checker = NSSpellChecker.shared
-    let known = checker.checkSpelling(of: word, startingAt: 0, language: "en_US", wrap: false,
-                                      inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
-    return (known, known ? [] : checker.guesses(forWordRange: NSRange(location: 0, length: word.utf16.count), in: word,
-                                                language: "en_US", inSpellDocumentWithTag: 0) ?? [])
+  private var checker: NSSpellChecker { .shared }
+  private func range(_ word: String) -> NSRange { NSRange(location: 0, length: word.utf16.count) }
+  private func isKnown(_ word: String) -> Bool {
+    checker.checkSpelling(of: word, startingAt: 0, language: "en_US", wrap: false, inSpellDocumentWithTag: 0,
+                          wordCount: nil).location == NSNotFound
+  }
+  private func findGuesses(_ word: String) -> [String] {
+    checker.guesses(forWordRange: range(word), in: word, language: "en_US", inSpellDocumentWithTag: 0) ?? []
+  }
+  private func findCompletions(_ word: String) -> [String] {
+    checker.completions(forPartialWordRange: range(word), in: word, language: "en_US", inSpellDocumentWithTag: 0) ?? []
   }
   #endif
 
-  private func entry(_ word: String) -> (known: Bool, guesses: [String]) {
-    guard enabled else { return (false, []) }
-    if let hit = cache[word] { return hit }
-    let result = look(word)
-    cache[word] = result
+  /// The keyboard asks the system again for each new word, so its answers are kept for the current word only.
+  private var current = ""
+  func begin(_ word: String) {
+    if word != current { (current, known, guessed, completed) = (word, [:], [:], [:]) }
+  }
+  private func kept<T>(_ word: String, _ store: inout [String: T], _ find: (String) -> T) -> T {
+    if let hit = store[word] { return hit }
+    let result = find(word)
+    store[word] = result
     return result
   }
-  func knows(_ word: String) -> Bool { TypingLexicon.frequency(word) != nil || entry(word).known }
-  func guesses(_ word: String) -> [String] { entry(word).guesses }
+  func knows(_ word: String) -> Bool {
+    TypingLexicon.frequency(word) != nil || (enabled && kept(word, &known, isKnown))
+  }
+  func guesses(_ word: String) -> [String] { enabled ? kept(word, &guessed, findGuesses) : [] }
+  func completions(_ word: String) -> [String] { enabled ? kept(word, &completed, findCompletions) : [] }
 }
 
 /// The decisions KeyboardRootView makes for a letter and for Space, in its order.
@@ -72,11 +89,18 @@ extension Bundle { static var module: Bundle { .main } }
 
   private func rankedNow(_ word: String) -> TapCorrection.Ranking? {
     let context = String(text.suffix(112)), evidence = token?.evidence ?? []
+    let sentence = SentenceCorrection.ranked(for: word, before: context, after: "", personalWords: [])
+    #if DECODER
+    return sentence ?? TapCorrection.ranked(for: word, before: context, after: "", level: level,
+                                            automaticInitial: token?.automaticInitial == true, evidence: evidence,
+                                            isKnownWord: checker.knows)
+    #else
     guard word.count >= TapCorrection.minimumLength(for: word) else { return nil }
-    return SentenceCorrection.ranked(for: word, before: context, after: "", personalWords: [])
+    return sentence
       ?? TapCorrection.ranked(for: word, before: context, after: "", candidates: checker.guesses(word), level: level,
                               automaticInitial: token?.automaticInitial == true, evidence: evidence,
                               isKnownWord: checker.knows)
+    #endif
   }
 
   /// Space uses the answer of the last key, as TypingSpelling does when nothing changed since.
@@ -106,15 +130,23 @@ extension Bundle { static var module: Bundle { .main } }
       bar = KeyboardPredictions.nextWords(before: context, capitalized: false, locked: false, phrases: true)
       return
     }
+    checker.begin(word)
     var automatic: String?
+    let repairs = {
+      let result = self.ranking(word)
+      if let result, result.confident { automatic = result.words.first }
+      return result?.words ?? []
+    }
+    #if DECODER
     bar = KeyboardPredictions.suggestionWords(
       for: word, before: context, capitalized: word.first?.isUppercase == true, index: nil, corrections: [], protected: [],
-      correctionsForPrefix: {
-        let result = self.ranking(word)
-        if let result, result.confident { automatic = result.words.first }
-        return result?.words ?? []
-      },
-      guesses: { self.checker.guesses(word) }, completions: { [] }, phrases: true)
+      correctionsForPrefix: repairs, completions: { self.checker.completions(word) }, phrases: true)
+    #else
+    bar = KeyboardPredictions.suggestionWords(
+      for: word, before: context, capitalized: word.first?.isUppercase == true, index: nil, corrections: [], protected: [],
+      correctionsForPrefix: repairs, guesses: { self.checker.guesses(word) },
+      completions: { self.checker.completions(word) }, phrases: true)
+    #endif
     if let automatic { bar = KeyboardPredictions.keepingLiteral(word, correction: automatic, in: bar) }
   }
 
@@ -179,7 +211,10 @@ extension Bundle { static var module: Bundle { .main } }
   }
 }
 
-TypingLexicon.prepare(); SwipeContext.prepare(); JoinedWords.prepare(); PhrasePredictions.prepare()
+TypingLexicon.prepare(); SwipeContext.prepare(); PhrasePredictions.prepare()
+#if !DECODER
+JoinedWords.prepare()
+#endif
 let arguments = CommandLine.arguments
 guard arguments.count == 4, let level = CorrectionLevel(rawValue: arguments[2]) else {
   fatalError("usage: simulation TAPS LEVEL checker|none")
