@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the keyboard self-test on the engine's branch, three times, and prints the checks that fail.
+# Runs the keyboard self-test on the engine's branch, five times, and prints the checks that fail.
 # $1 = a checkout of claude/late-host with its history, $2 = output folder. Every text in it is made up.
 set -u; HERE=$(cd "$(dirname "$0")" && pwd); cd "$1"; OUT=$2; mkdir -p "$OUT"; ID=com.anthony.personalflow
 U=$(xcrun simctl create PF-Follow com.apple.CoreSimulator.SimDeviceType.iPhone-17); trap 'xcrun simctl shutdown "$U"; xcrun simctl delete "$U"' EXIT
@@ -9,7 +9,7 @@ for v in "engine origin/claude/typing-decoder"; do
   xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration Debug -sdk iphonesimulator -destination "id=$U" \
     -derivedDataPath "$HERE/follow-build" CODE_SIGNING_ALLOWED=NO SWIFT_COMPILATION_MODE=wholemodule build > "$OUT/$1-build.log" 2>&1 ||
     { echo "$1: no build"; grep error: "$OUT/$1-build.log" | head -5; continue; }
-  for n in 1 2 3; do
+  for n in 1 2 3 4 5; do
     xcrun simctl uninstall "$U" $ID; xcrun simctl install "$U" "$HERE/follow-build/Build/Products/Debug-iphonesimulator/Personal Flow.app"
     xcrun simctl launch --terminate-running-process --stderr="$OUT/$1-$n.trace" "$U" $ID -pfWebMicSelfTest > /dev/null
     R="$(xcrun simctl get_app_container "$U" $ID data)/Documents/webmic-selftest.json"
