@@ -29,7 +29,7 @@ The Mac window has five places.
 
 **Open a record** to read or change it. Its page has **Copy**, **Play**, **Original**, **Retry**, **Bring back**, **Teach word**, **Save as note**, **Pin** and **Delete**, whichever apply. The wand beside **Copy** cleans up the words or writes them in a [style](WRITING-AND-MEETINGS.md#styles). On iPhone, swipe a row right to copy or left to delete, and hold it for the rest. On the Mac, right-click it.
 
-**A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention**, in Today on iPhone and on Home on the Mac.
+**A row says something only when a recording is unfinished or needs a look,** such as **In progress**, **Cancelled**, **No words heard** or **Not transcribed** with **Retry**. Recordings that wait for you are also under **Needs attention**, in Today on iPhone and on Home on the Mac. On a low screen, such as a closed iPhone Duo, two or more become one row that opens with a tap.
 
 **Delete** works at once and shows **Undo** for 8 seconds, for records and for words, snippets and styles of your own. On iPhone, leaving the app ends that time. From the moment you delete it, a recording is not sent anywhere. If one was being transcribed, **Undo** brings it back with its words. Deleting a voice note keeps its recording, in Today on iPhone and under Dictations on the Mac, until you delete that too. A meeting asks first, because its transcript is only on this device. So does **Delete** on the page where you edit a snippet or style.
 
@@ -158,7 +158,7 @@ A cancelled note of 3 seconds or more stays in Today with **Retry**, and its rec
 
 **Record a meeting:** the round button in **Notetaker**, or tap an event under **Coming up**. Ask everyone first. Write your own thoughts while it records, and pull the page down to use the rest of the app. [More on meetings](WRITING-AND-MEETINGS.md#meetings).
 
-**Settings**, behind the three lines, has [continuous dictation](#keyboard-features), live transcription, [distant voices](#where-things-are), smart formatting, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
+**Settings**, behind the three lines, has [continuous dictation](#keyboard-features), live transcription, [distant voices](#where-things-are), smart formatting, touch and sound, the keyboard, the microphone, sync, **Set up from Mac** and the provider keys. It also says until when the app works. The Mac [renews it](SETUP-GUIDE.md#3-automated-7-day-renewal). Today warns when fewer than 48 hours are left.
 
 ### Typing and swipe practice
 
@@ -264,7 +264,9 @@ With Full Access it goes into your one library, which follows you to your other 
 - **Move the cursor:** hold the spacebar a moment, then slide.
 - **Full stop:** double-tap Space after a word.
 - **Backspace:** hold it to delete letters, then whole words after about a second and a half.
-- **One hand:** **Three lines → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard haptics** is there too and starts off.
+- **One hand:** **Three lines → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard feedback** is there too.
+- **Keyboard feedback:** a light tap for each key. It starts off and needs Full Access. The switch in the keyboard and the one in **Settings → Touch and sound** are the same.
+- **Interaction sounds:** a short sound when a dictation or Quick Note starts and stops, off until you switch it on in **Settings → Touch and sound**. The microphone opens a quarter of a second later, right after the sound, so start speaking then. The ring switch silences it.
 
 ## Cross-Device Sync & Privacy
 

@@ -33,8 +33,6 @@ final class SampleCalendar: CalendarSource {
 /// `transcript`, `bar`, `keep`, `search` or `ask`. Meetings and conversations are files put there before.
 @MainActor
 enum SampleNotetaker {
-    static var showsEnd: Bool { UserDefaults.standard.string(forKey: "pfNotetaker") == "end" }
-
     static func show(in notetaker: NotetakerModel) async {
         guard let page = UserDefaults.standard.string(forKey: "pfNotetaker") else { return }
         let records = notetaker.records
@@ -56,6 +54,7 @@ enum SampleNotetaker {
             notetaker.sheet = .ask
         default: break
         }
+        await SamplePage.isUp(at: page == "end" ? .end : .top)
     }
 }
 #endif

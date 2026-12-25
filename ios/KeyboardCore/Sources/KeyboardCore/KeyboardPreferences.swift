@@ -18,7 +18,6 @@ struct KeyboardPreferences: DynamicProperty {
     @AppStorage("correctPreviousSwipe") var correctPreviousSwipe = true
     @AppStorage("automaticCorrection") var automaticCorrection = true
     @AppStorage("correctionUndoEnabled") var correctionUndoEnabled = true
-    @AppStorage("keyboardHaptics") var keyboardHaptics = false
     @AppStorage("phraseSuggestions") var phraseSuggestions = true
     @AppStorage("correctionLevel") var correctionLevel: CorrectionLevel = .balanced
     @AppStorage("smartPunctuation") var smartPunctuation = true

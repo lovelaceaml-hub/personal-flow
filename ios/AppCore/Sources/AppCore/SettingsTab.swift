@@ -33,6 +33,12 @@ struct SettingsTab: View {
                     Text("With Continuous dictation the microphone stays on after you leave the keyboard, and iPhone shows its orange dot. It stops by itself after just under 4 minutes. Open a keyboard or Personal Flow to stop it sooner. Between dictations the microphone is off.")
                 }
                 HiddenSoundSection(host: host)
+                Section("Touch and sound") {
+                    SavedSwitch(title: "Keyboard feedback", line: "A light tap for each key", problem: $problem,
+                                read: { host.database.hasKeyboardFeedback }, save: host.database.setKeyboardFeedback)
+                    SavedSwitch(title: "Interaction sounds", line: "A short sound when dictation starts and stops", problem: $problem,
+                                read: { host.database.hasInteractionSounds }, save: host.setInteractionSounds)
+                }
                 Section {
                     row("Keyboard", host.appGroup.isUsable ? "Turn it on and try it" : "Not connected", page: .keyboard, open: open,
                         needsAttention: !host.appGroup.isUsable)
@@ -213,13 +219,32 @@ private struct ContinuousSwitch: View {
 
     var body: some View {
         let _ = changes // The saved value is the only one, so a change draws the row again.
-        SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps.", isOn: Binding(
+        SettingsSwitch(title: "Continuous dictation", line: "Keep talking while you change pages or apps", isOn: Binding(
             get: { host.database.getSettingBool(ContinuousDictation.enabledSetting, default: false) },
             set: { enabled in
                 problem = host.setContinuousDictation(enabled)
                 changes += 1
             }
         ))
+    }
+}
+
+/// A switch for a value that the keyboard uses too.
+private struct SavedSwitch: View {
+    @Environment(\.scenePhase) private var scenePhase // Read again after a visit to the keyboard.
+    let title: String
+    let line: String
+    @Binding var problem: String?
+    let read: () -> Bool
+    let save: (Bool) throws -> Void
+    @State private var changes = 0
+
+    var body: some View {
+        let _ = (changes, scenePhase) // The saved value is the only one, so a change draws the row again.
+        SettingsSwitch(title: title, line: line, isOn: Binding(get: read, set: { isOn in
+            do { try save(isOn) } catch { problem = "\(title) could not be changed. Try again." }
+            changes += 1
+        }))
     }
 }
 
