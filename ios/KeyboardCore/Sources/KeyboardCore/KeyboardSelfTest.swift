@@ -1006,7 +1006,8 @@ public enum KeyboardSelfTest {
             await typeSlowly("So reducndancy", every: 90)
             let shown = await shows("So reducndancy")
             input.testAction = .typeSpace
-            if !shown || !(await waitFor { target.field.text == "So redundancy " }) {
+            let fixed = await waitFor { target.field.text == "So redundancy " }
+            if !shown || !fixed {
                 fputs("Late app \(delay): got [\(target.field.text ?? "")]\n", stderr)
                 lateKept = false
             }
@@ -1028,13 +1029,14 @@ public enum KeyboardSelfTest {
         checks["sentAndTypedOn"] = await waitFor { target.field.text == "obviously " }
         // Most apps report an edit a moment later. A swipe right after a word that changes must still be typed.
         var swipesKept = true
-        for (typed, wanted) in [("So i", "So I hello"), ("So reducndancy", "So redundancy hello")] {
+        for (start, wanted) in [("So i", "So I hello"), ("So reducndancy", "So redundancy hello")] {
             await freshField()
             target.showsEditsAfter = .milliseconds(60)
-            await typeSlowly(typed, every: 90)
+            await typeSlowly(start, every: 90)
             try? await Task.sleep(for: .milliseconds(250))
             let swiped = replaySwipe("hello", in: host.view)
-            if !swiped || !(await waitFor { target.field.text == wanted }) {
+            let typed = await waitFor { target.field.text == wanted }
+            if !swiped || !typed {
                 fputs("Swipe after a word: wanted [\(wanted)] got [\(target.field.text ?? "")]\n", stderr)
                 swipesKept = false
             }
