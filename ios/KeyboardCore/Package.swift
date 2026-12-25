@@ -23,7 +23,7 @@ let package = Package(
             // Config/Keyboard.xcconfig, which Xcode propagates to every package target the
             // extension links.
             resources: [.copy("Resources/english-context.tsv"),
-                        .copy("Resources/english-swipe-lexicon.tsv"), .copy("Resources/wordfreq-NOTICE.md"),
+                        .copy("Resources/english-swipe-lexicon.tsv"), .copy("Resources/english-words.tsv"), .copy("Resources/english-pairs.tsv"), .copy("Resources/wordfreq-NOTICE.md"),
                         .copy("Resources/emoji.tsv"), .copy("Resources/Unicode-LICENSE.txt")]
         ),
         .testTarget(name: "KeyboardCoreTests", dependencies: ["KeyboardCore"])

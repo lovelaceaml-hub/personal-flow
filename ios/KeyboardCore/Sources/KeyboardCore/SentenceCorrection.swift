@@ -10,6 +10,27 @@ enum SentenceCorrection {
 
     private static let boundaries: Set<String> = [" ", ".", "!", "?", "\n"]
 
+    /// A real word that is also a contraction without its apostrophe, and the next words that settle it.
+    /// "Its" cannot own an article or an adverb, so those pairs hold anywhere. The other pairs need the start
+    /// of a sentence, or for "ill" and "id" the start of a clause.
+    private static let contractions: [String: (word: String, anywhere: Set<String>, atStart: Set<String>)] = [
+        "its": ("it's", ["a", "an", "the", "not", "so", "too", "just", "been"],
+                ["ok", "okay", "like", "my", "really", "almost", "always", "raining", "snowing", "happening"]),
+        "ill": ("I'll", [], ["be", "have", "call", "send", "see", "get", "go", "do", "let", "text", "take", "bring", "make",
+                             "pick", "try", "meet", "ask", "tell", "check", "come", "give", "find", "wait", "grab", "pay",
+                             "need", "just", "probably", "never", "also", "still", "always"]),
+        "id": ("I'd", [], ["like", "love", "rather", "prefer", "say", "be", "have", "never", "just", "probably"]),
+        "lets": ("let's", [], ["go", "get", "do", "see", "meet", "make", "try", "just", "not", "talk", "eat", "start",
+                               "take", "keep", "have", "be", "find", "say", "wait", "leave"]),
+        "well": ("we'll", [], ["be", "need"])
+    ]
+    /// "Were" starts a sentence only as a question, and then one of these or a name follows it.
+    private static let subjects: Set<String> = objects.union([
+        "you", "they", "we", "there", "he", "she", "i", "his", "its", "any", "all", "some", "both", "either", "many", "most",
+        "people", "things", "kids", "no", "two", "three"
+    ])
+    private static let joiners: Set<String> = ["and", "but", "so", "then"]
+
     private static func key(_ s: String) -> String { TypingLexicon.normalized(s) }
 
     private static func safe(_ before: String, _ after: String?) -> Bool {
@@ -89,6 +110,7 @@ enum SentenceCorrection {
         }
         let prior = key(String(prefix.split(whereSeparator: \.isWhitespace).last ?? ""))
         let clause = sentenceStart || clauseStarts.contains(prior)
+        let startsClause = sentenceStart || (["ill", "id"].contains(firstKey) && (clause || joiners.contains(prior)))
         let terminated = boundary != " " && (after?.first.map { $0.isWhitespace } ?? true)
         let second = keys[1]
         var replacement: String?
@@ -107,6 +129,8 @@ enum SentenceCorrection {
             } else if clause, firstKey == "its", second == "a",
                       ["good", "great", "new", "little", "big", "long", "short", "shame", "problem", "test"].contains(third) {
                 replacement = "it's"
+            } else if firstKey == "its", second == "going", third == "to" {
+                replacement = "it's"
             } else if clause, firstKey == "their", second == "are",
                       ["many", "several", "some", "no", "two", "three", "more", "too"].contains(third) {
                 replacement = "there"
@@ -115,17 +139,17 @@ enum SentenceCorrection {
             } else if clause, firstKey == "your", second == "so", ["right", "wrong", "welcome", "late", "ready"].contains(third) {
                 replacement = "you're"
             }
+        } else if let form = contractions[firstKey], form.anywhere.contains(second) || (startsClause && form.atStart.contains(second)) {
+            replacement = form.word
+        } else if firstKey == "were", sentenceStart, !subjects.contains(second) {
+            replacement = "we're"
         } else if clause {
             if firstKey == "your", terminated, ["welcome", "right", "wrong", "late", "early", "ready", "sure"].contains(second) {
                 replacement = "you're"
-            } else if firstKey == "its", ["raining", "snowing", "happening"].contains(second) {
-                replacement = "it's"
             } else if firstKey == "their", ["is", "was"].contains(second), terminated {
                 replacement = "there"
             } else if firstKey == "their", second == "are", terminated {
                 replacement = "there"
-            } else if firstKey == "its", second == "been" {
-                replacement = "it's"
             } else if firstKey == "it's", second == "own" {
                 replacement = "its"
             } else if firstKey == "you're", second == "own" {

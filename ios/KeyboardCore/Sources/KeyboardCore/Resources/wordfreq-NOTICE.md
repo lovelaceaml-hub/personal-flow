@@ -1,6 +1,8 @@
-# Personal Flow swipe lexicon
+# Personal Flow word lists
 
-english-swipe-lexicon.tsv adapts wordfreq 3.1.1 data by Robyn Speer under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). It retains English ranked ASCII word spellings with at least two letters, optional internal apostrophes, and their Zipf scores from the first 14,000 entries. The adapted TSV is licensed under CC BY-SA 4.0. The everyday words listed in TypingLexicon.swift were written by hand and are not part of that data. Upstream notice follows.
+english-swipe-lexicon.tsv adapts wordfreq 3.1.1 data by Robyn Speer under CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). It retains English ranked ASCII word spellings with at least two letters, optional internal apostrophes, and their Zipf scores from the first 14,000 entries. The adapted TSV is licensed under CC BY-SA 4.0. english-words.tsv adapts the same data under the same license. It holds words from the first 60,000 entries that the iPhone's spelling checker accepts and the swipe lexicon lacks, with a Zipf score worked out from their rank, and the capital form of names in the swipe lexicon. scripts/keyboard-words.py builds it. The everyday words listed in TypingLexicon.swift were written by hand and are not part of that data. The upstream notice of wordfreq follows below.
+
+english-pairs.tsv adapts "Word N-gram Language Models for Conversational-Style Text" by Keith Vertanen, https://doi.org/10.5281/zenodo.24260892, under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). It keeps 50,000 of its word pairs, rounded, and one value for each first word that was worked out from them. scripts/keyboard-pairs.py builds it.
 
 wordfreq
 Copyright 2022 Robyn Speer

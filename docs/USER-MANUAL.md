@@ -226,7 +226,7 @@ All of these are under **Three lines → Typing**.
 
 - **Predictive text** and **Phrase suggestions:** type `Thank ` to be offered **you**, or `as soon ` for **as possible**. A new line ends a phrase suggestion.
 - **Emoji suggestions:** type `I love` and tap ❤️ to get `I ❤️`. The next word gets its space by itself.
-- **Automatic typo correction** checks a word at Space, punctuation, Return or the start of a swipe. It fixes slips and missing spaces, such as “ssyill” → “still” and “onmyway” → “on my way”. Your own spelling appears first in the bar: tap it to keep it. Names and unknown words are left alone, and uncertain corrections wait in the bar. Your dictionary and snippets come first. Where an app switches spelling correction off for a field, nothing is corrected there, and swiping still works.
+- **Automatic typo correction** checks a word at Space, punctuation, Return or the start of a swipe. It fixes wrong, missed, extra and swapped letters and missing spaces, also in short words and in the middle of a text: “ssyill” → “still”, “onmyway” → “on my way”. Your own spelling appears first in the bar: tap it to keep it. Names and unknown words are left alone, and uncertain corrections wait in the bar. Your dictionary and snippets come first. Where an app switches spelling correction off for a field, nothing is corrected there, and swiping still works.
 - **Correction level** starts at **Balanced**. **Conservative** leaves more to you, **Aggressive** corrects more.
 - **Correct words in context** needs automatic correction. “Your going to” becomes “You’re going to”, and “Your welcome gift” stays.
 - **Correction Undo:** Backspace right after a correction brings your word back without the space. The curved arrow, shown for six seconds, brings back the space too. If a swipe was corrected, it keeps the newer word. With this switch off, neither is offered.
@@ -243,12 +243,13 @@ All of this is under **Three lines → Privacy**, stays on the phone and can be 
 | --- | --- |
 | **Private typing** | Pauses learning, saved words, snippets, rewriting in a style and recent emoji. A small shield stands on the three lines. Dictation still uses your provider, and some of the text around the cursor still goes with it |
 | **Learn frequent words and phrases** | Starts off. Suggests words and short phrases you typed at least three times. **Review learned words** forgets one or all |
-| **Personalize taps** | Moves the edges of the letter keys to suit your taps. The keys stay where they are |
 | **Learn from Undo** | After you undo the same correction twice, it stops for good. Choosing the suggestion brings it back |
 | **Adaptive swipe calibration** | Adjusts to where your swipes really go. A correction by hand counts four times. **Learn from accepted swipes** also counts words you left as they were |
 | **Learn swipe corrections** | Starts off. A word you chose instead of another moves ahead next time, and after two such choices also in suggestions. Up to 64 pairs. **Review corrections** forgets one or all |
 
-**Reset typing adjustments** clears tap and Undo learning. **Reset calibration** clears swipe calibration. Upright, sideways and Split have their own values, and a reset clears all of them. Your words and snippets stay.
+**Personalize taps** is gone since iPhone 3.16. The keyboard weighs where each tap landed by itself, without learning. The update deletes the tap positions it had stored, and they cannot be brought back.
+
+**Reset typing adjustments** clears what the keyboard learned from Undo. **Reset calibration** clears swipe calibration. Upright, sideways and Split have their own values, and a reset clears all of them. Your words and snippets stay.
 
 #### Your own words
 

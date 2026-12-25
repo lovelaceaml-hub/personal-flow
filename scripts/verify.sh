@@ -171,7 +171,7 @@ if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
      [ -d "$device_app/PlugIns/PersonalFlowKeyboard.appex" ] &&
      [ -d "$device_app/PlugIns/PersonalFlowWidgets.appex" ]; then
     ok "iOS app and both embedded extensions linked ($device_configuration)"
-    for resource in english-swipe-lexicon.tsv english-context.tsv wordfreq-NOTICE.md emoji.tsv Unicode-LICENSE.txt; do
+    for resource in english-swipe-lexicon.tsv english-words.tsv english-pairs.tsv english-context.tsv wordfreq-NOTICE.md emoji.tsv Unicode-LICENSE.txt; do
       packaged="$(find "$device_app/PlugIns/PersonalFlowKeyboard.appex" -type f -name "$resource" -print -quit)"
       if [ -n "$packaged" ] && cmp -s "ios/KeyboardCore/Sources/KeyboardCore/Resources/$resource" "$packaged"; then
         ok "keyboard resource: $resource"
@@ -265,11 +265,13 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "mixedRepairs", "backspaceReversal", "noReapply", "smartPunctuation",
          "numberedReturn", "returnAfterCorrection", "emptyMarkerExit", "checklistReturn", "phraseCompletion", "phraseUndo", "vocabularyLearning",
          "contextualCorrection", "contextualUndo", "contextualAmbiguity", "contextualPasteSafe",
-         "repeatedUndo", "acceptedAgain", "tapLearning", "tapFieldChangeSafe", "hostEchoes", "hiddenRecordingSaved", "cancelKeepsRecording",
+         "repeatedUndo", "acceptedAgain", "tapFieldChangeSafe", "hostEchoes", "hiddenRecordingSaved", "cancelKeepsRecording",
          "practicePreviews", "boundaryOffered", "boundaryAuto", "boundaryBackspace",
          "wordFormCorrection", "wordFormUndo", "wordFormSafety",
          "combinedCorrection", "combinedBackspace", "initialCorrection",
-         "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "fieldOptOut", "undoCursorSafe",
+         "everydayRepairs", "splitUndo", "compoundSafety", "editedToken", "typedCallbacks", "lateHostCorrection", "lateHostTooEarly",
+         "swipeAfterCorrection", "selectionThenCorrection", "ignoredReturn", "returnAndTypedOn", "lateHostReturn", "lateHostUnseenDelete", "lateHostTwoSpaces", "lateHostShortWords", "olderTextAgain", "olderTextWords",
+         "sentAndTypedOn", "lateHostRefusal", "fieldOptOut", "undoCursorSafe",
          "typedSnippet", "snippetLiteralUndo", "pastedSnippetUntouched", "snippetFieldChangeSafe",
          "privateSnippetBlocked", "secureSnippetBlocked", "snippetUndoFieldSafe",
          "quickTextSpace", "quickTextUndo", "quickTextPunctuation", "quickTextPasteBlocked", "quickTextFieldBlocked",

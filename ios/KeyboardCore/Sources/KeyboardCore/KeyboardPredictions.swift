@@ -220,7 +220,7 @@ enum KeyboardPredictions {
                                 index: VocabularyIndex?, corrections: [SwipeLearning.Record],
                                 protected: Set<String>? = nil,
                                 correctionsForPrefix: () -> [String] = { [] },
-                                guesses: () -> [String], completions: () -> [String],
+                                completions: () -> [String],
                                 learned: [String] = [], phrases: Bool = false) -> [String] {
         let local = matching(prefix, before: before, capitalized: capitalized,
                              index: index, corrections: corrections)
@@ -274,11 +274,8 @@ enum KeyboardPredictions {
         preferred += remaining.prefix(2 - preferred.count)
         preferred += contextual.prefix(min(1, 2 - preferred.count))
         if preferred.count >= 2 { return preferred }
-        var result = Array((preferred + allowedSystemWords(guesses())).prefix(2))
-        // The remaining contextual alternatives are still available when the
-        // system has no useful guess. Avoid querying completions in that case
-        // until these inexpensive candidates have been considered.
-        result += contextual.dropFirst().prefix(2 - result.count)
+        // Ask the system for completions only when the words found here leave a place free.
+        var result = preferred + contextual.dropFirst().prefix(2 - preferred.count)
         guard result.count < 2 else { return result }
         let lower = key(prefix)
         result += allowedSystemWords(completions().filter { key($0).hasPrefix(lower) }).prefix(2 - result.count)

@@ -25,7 +25,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 [RECORD.md](RECORD.md) holds what is not listed here:
 
-- Made, not yet verified: 51, each still waiting for someone to see the real result
+- Made, not yet verified: 54, each still waiting for someone to see the real result
 - Lessons: 21
 - Opportunities: 23
 - Verified or closed: 1

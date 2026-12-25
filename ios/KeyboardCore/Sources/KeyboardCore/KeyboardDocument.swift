@@ -73,31 +73,19 @@ struct TypedContext {
 /// A word produced only by taps in this field. Host revisions can change
 /// independently of the text and selection. Never use an earlier projection
 /// to authorize deletion. Only an exact live suffix and caret can do that.
+/// `LateHost` says which text to expect while the app has not shown the latest letters.
 struct TypedToken {
     let literal: String
     let document: KeyboardDocument
     let preceding: [String]
     let previousSplit: String?
-    let evidence: [TapCalibration.Evidence]
+    let evidence: [TouchEvidence]
     let automaticInitial: Bool
-    private let prior: KeyboardDocument?
-    private let older: KeyboardDocument?
-    private let recordedAt: TimeInterval
-
-    func isCurrentOrPending(_ live: KeyboardDocument,
-                            now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        if document.sameInsertionPoint(as: live) { return true }
-        // A callback can expose one of the last two pre-insertion states.
-        return now >= recordedAt && now - recordedAt <= 0.12 &&
-            live.revision >= document.revision && live.revision - document.revision <= 2 &&
-            (prior?.sameInsertionPoint(as: live) == true || older?.sameInsertionPoint(as: live) == true)
-    }
 
     static func recording(_ character: String, before: KeyboardDocument,
                           revision: Int, previous: TypedToken?,
-                          context: TypedContext? = nil, evidence: TapCalibration.Evidence? = nil,
-                          automaticShift: Bool = false,
-                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TypedToken? {
+                          context: TypedContext? = nil, evidence: TouchEvidence? = nil,
+                          automaticShift: Bool = false) -> TypedToken? {
         guard character.count == 1, let key = character.first, !before.hasSelection else { return nil }
         let apostrophe = key == "'" || key == "’"
         guard key.isLetter || key.isNumber || apostrophe else { return nil }
@@ -106,26 +94,15 @@ struct TypedToken {
         let preceding: [String]
         var previousSplit: String?
         var automaticInitial = automaticShift && key.isUppercase
-        var pendingPrior = before
-        var pendingOlder: KeyboardDocument?
-        var pendingSince = now
-        var samples = [TapCalibration.Evidence]()
-        if let previous, previous.isCurrentOrPending(before, now: now), previous.literal.count < 80 {
-            // Keep at most two outstanding insertions. A lagging proxy must
-            // never renew the deadline for the first unresolved tap.
-            if !previous.document.sameInsertionPoint(as: before) {
-                guard previous.prior?.sameInsertionPoint(as: before) == true else { return nil }
-                pendingPrior = previous.document
-                pendingOlder = previous.prior
-                pendingSince = previous.recordedAt
-            }
+        var samples = [TouchEvidence]()
+        if let previous, previous.document.sameInsertionPoint(as: before), previous.literal.count < 80 {
             automaticInitial = previous.automaticInitial
             start = previous.document
             literal = previous.literal + character
             preceding = previous.preceding
             previousSplit = previous.previousSplit
             samples = previous.evidence
-        } else if !apostrophe, before.before.last.map({ $0.isWhitespace || "([{\"“".contains($0) }) ?? true {
+        } else if !apostrophe, Self.wordMayStart(after: before.before) {
             start = before
             literal = character
             if let context, context.document.sameInsertionPoint(as: before) {
@@ -140,8 +117,19 @@ struct TypedToken {
         }
         return TypedToken(literal: literal, document: start.afterInserting(character, revision: revision),
                           preceding: preceding, previousSplit: previousSplit,
-                          evidence: samples, automaticInitial: automaticInitial,
-                          prior: pendingPrior, older: pendingOlder, recordedAt: pendingSince)
+                          evidence: samples, automaticInitial: automaticInitial)
+    }
+
+    /// Where Apple's keyboard also corrects the next word. Not after a comma, a hyphen, a slash, a colon, one period,
+    /// a digit or # @ *, which are common in codes, addresses and tags. "...args" is code too.
+    static func wordMayStart(after text: String) -> Bool {
+        guard let last = text.last else { return true }
+        return last.isWhitespace || "([{\"“—–…".contains(last) || afterDots(text)
+            || last.unicodeScalars.contains { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }
+    }
+
+    static func afterDots(_ text: String) -> Bool {
+        text.hasSuffix("...") && text.dropLast(3).last?.isLetter == true
     }
 
     func removingLast(at current: KeyboardDocument, result: KeyboardDocument) -> TypedToken? {
@@ -149,11 +137,12 @@ struct TypedToken {
               current.id == result.id, !result.hasSelection, current.after == result.after,
               result.before.hasSuffix(current.before.dropLast()),
               result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
+        // The letters that stay keep their touch points. Without one for each letter none can be matched to its tap.
+        let aligned = evidence.count == literal.filter(\.isLetter).count
+        let kept = literal.last?.isLetter == true ? evidence.dropLast() : evidence[...]
         return TypedToken(literal: String(literal.dropLast()), document: result,
                           preceding: preceding, previousSplit: nil,
-                          evidence: [], automaticInitial: automaticInitial,
-                          prior: nil, older: nil,
-                          recordedAt: ProcessInfo.processInfo.systemUptime)
+                          evidence: aligned ? Array(kept) : [], automaticInitial: automaticInitial)
     }
 
     func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {

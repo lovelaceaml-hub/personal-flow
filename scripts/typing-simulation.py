@@ -24,10 +24,10 @@ KEYBOARD = "ios/KeyboardCore/Sources/KeyboardCore"
 DRIVER = "scripts/typing-simulation.swift"
 SOURCES = """TypingBehavior SmartPunctuation TypingLexicon TapCorrection CorrectionLevel SwipeContext SwipeDecoder
 SwipeLearning KeyboardPredictions PhrasePredictions LearnedVocabulary KeyboardLayout KeyboardArrangement KeyboardGrid
-SwipeCalibration TapCalibration SentenceCorrection LiteralContext KeyboardDocument KeyboardEdits PendingEdits SwipeResult
+SwipeCalibration SentenceCorrection LiteralContext KeyboardDocument KeyboardEdits PendingEdits SwipeResult
 CorrectionPreferences""".split()
-# The engine before the decoder has the first file, and the decoder has the others.
-SOME = [f"{KEYBOARD}/{name}" for name in ("JoinedWords.swift", "WordTree.swift", "TouchModel.swift", "TypingDecoder.swift", "Resources/english-words.tsv")]
+# The engine before the decoder has the first two files, and the decoder has the others.
+SOME = [f"{KEYBOARD}/{name}" for name in ("JoinedWords.swift", "TapCalibration.swift", "TouchEvidence.swift", "WordTree.swift", "TouchModel.swift", "TypingDecoder.swift", "Resources/english-words.tsv", "Resources/english-pairs.tsv")]
 
 # Spread is the standard deviation of a tap, in key widths across and row heights down. The other numbers are
 # chances: a skipped or extra letter per letter, a swapped pair per word, a missed space per space.

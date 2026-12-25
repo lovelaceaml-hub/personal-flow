@@ -240,8 +240,7 @@ public enum KeyboardSelfTest {
         return data
     }
 
-    /// These counts compare first-party spelling guesses with the actual
-    /// ranking pipeline. UITextChecker is not Apple's full keyboard.
+    /// How many of these made-up slips the keyboard offers, and how many it corrects.
     public static func spellingReference() -> [String: Int] {
         let probes = [("ssyill", "still"), ("wrold", "world"), ("recieving", "receiving"),
                       ("keyboardswork", "keyboards work"), ("leaveearly", "leave early"),
@@ -249,10 +248,8 @@ public enum KeyboardSelfTest {
                       ("talkaftrlunch", "talk after lunch"), ("thankyuo", "thank you")]
         let spelling = TypingSpelling()
         let id = UUID()
-        var apple = 0, ranked = 0, committed = 0
+        var ranked = 0, committed = 0
         for (word, intended) in probes {
-            let system = spelling.spellingGuesses(word)
-            if system.prefix(3).contains(intended) { apple += 1 }
             let doc = KeyboardDocument(id: id, revision: 1, before: word, after: "", hasSelection: false)
             let result = spelling.ranking(for: word, before: word, document: doc,
                                           automaticInitial: false, evidence: [],
@@ -260,8 +257,7 @@ public enum KeyboardSelfTest {
             if result?.words.prefix(3).contains(intended) == true { ranked += 1 }
             if result?.confident == true && result?.words.first == intended { committed += 1 }
         }
-        return ["fixtures": probes.count, "uiTextCheckerTopThree": apple,
-                "personalFlowTopThree": ranked, "personalFlowConfident": committed]
+        return ["fixtures": probes.count, "personalFlowTopThree": ranked, "personalFlowConfident": committed]
     }
 
     /// What the last run measured: times in whole microseconds, and how many keys the typed paragraph
@@ -281,8 +277,8 @@ public enum KeyboardSelfTest {
                                                transport: offline)
         let defaults = UserDefaults.standard
         let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
-                    "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
-                    "personalizeTaps", "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
+                    "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, "learnFromUndo",
+                    "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
                     "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords", KeyboardArrangement.splitKey]
         let saved = keys.map { defaults.object(forKey: $0) }
         keys.forEach { defaults.removeObject(forKey: $0) }
@@ -1007,6 +1003,185 @@ public enum KeyboardSelfTest {
         input.testAction = .typeSpace
         checks["typedCallbacks"] = await waitFor { target.field.text == "can you " }
 
+        // A busy app shows each letter late. The word is followed until then, and only what the app shows may be replaced.
+        func typeSlowly(_ text: String, every pause: Int) async {
+            for letter in text {
+                input.testAction = .typeExample(String(letter))
+                try? await Task.sleep(for: .milliseconds(pause))
+            }
+        }
+        /// What is left after typing in an app that is this late.
+        func leftAfter(_ text: String, delay: Int) async -> String {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(delay)
+            await typeSlowly(text, every: 90)
+            try? await Task.sleep(for: .milliseconds(900))
+            target.showsEditsAfter = nil
+            hostChanged()
+            return target.field.text
+        }
+        /// Waits until the app shows exactly this, without losing the moment.
+        func shows(_ text: String) async -> Bool {
+            for _ in 0..<400 {
+                if target.textBeforeCursor == text { return true }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return false
+        }
+        /// Some cases last a few hundredths of a second. `nil` means a slow machine missed it, which proves nothing.
+        func reaching(_ what: String, _ check: @MainActor () async -> Bool?) async -> Bool {
+            for _ in 0..<5 {
+                if let result = await check() { return result }
+                hostChanged()
+            }
+            fputs("Not reached: \(what)\n", stderr)
+            return false
+        }
+        // However late the letters were, Space corrects the word once the app shows it.
+        var lateKept = true
+        for delay in [60, 120, 180, 300] {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(delay)
+            await typeSlowly("So reducndancy", every: 90)
+            let shown = await shows("So reducndancy")
+            input.testAction = .typeSpace
+            let fixed = await waitFor { target.field.text == "So redundancy " }
+            if !shown || !fixed {
+                fputs("Late app \(delay): got [\(target.field.text ?? "")]\n", stderr)
+                lateKept = false
+            }
+            target.showsEditsAfter = nil
+            hostChanged()
+        }
+        checks["lateHostCorrection"] = lateKept
+        // Space before the app shows the word leaves it as typed.
+        let early = await leftAfter("So reducndancy ovbiously ", delay: 400)
+        checks["lateHostTooEarly"] = early == "So reducndancy ovbiously " && target.blindDeletions == 0
+        // Short words that start with i are not a lone I, however late the app is.
+        let shortWords = await leftAfter("So if it is in ", delay: 150)
+        checks["lateHostShortWords"] = shortWords == "So if it is in "
+        // An app that is not late clears its field at once, as after Send. The next word is still corrected.
+        await freshField()
+        await typeSlowly("Ok", every: 90)
+        target.rewrite("")
+        await typeSlowly("ovbiously ", every: 90)
+        checks["sentAndTypedOn"] = await waitFor { target.field.text == "obviously " }
+        // Most apps report an edit a moment later. A swipe right after a word that changes must still be typed.
+        var swipesKept = true
+        for (start, wanted) in [("So i", "So I hello"), ("So reducndancy", "So redundancy hello")] {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(60)
+            await typeSlowly(start, every: 90)
+            try? await Task.sleep(for: .milliseconds(250))
+            let swiped = replaySwipe("hello", in: host.view)
+            let typed = await waitFor { target.field.text == wanted }
+            if !swiped || !typed {
+                fputs("Swipe after a word: wanted [\(wanted)] got [\(target.field.text ?? "")]\n", stderr)
+                swipesKept = false
+            }
+            target.showsEditsAfter = nil
+        }
+        checks["swipeAfterCorrection"] = swipesKept
+        // A deleted selection says nothing about how late the app is. The next word is corrected at once.
+        await freshField()
+        await typeSlowly("So this", every: 90)
+        target.select(last: 4)
+        try? await Task.sleep(for: .milliseconds(150))
+        await typeSlowly("\u{8}ovbiously ", every: 30)
+        checks["selectionThenCorrection"] = await waitFor { target.field.text == "So obviously " }
+        // A field that ignores Return still ends in the word, so a swipe needs its space and no capital.
+        await freshField()
+        await typeSlowly("So", every: 90)
+        target.limit = 2
+        await typeSlowly("\n", every: 200)
+        target.limit = .max
+        _ = replaySwipe("world", in: host.view)
+        checks["ignoredReturn"] = await waitFor { target.field.text == "So world" }
+        // A message of one corrected word is sent with Return. The first word of the next one is corrected too.
+        await freshField()
+        await typeSlowly("ovbiously\n", every: 60)
+        target.rewrite("")
+        await typeSlowly("reducndancy ", every: 60)
+        checks["returnAndTypedOn"] = await waitFor { target.field.text?.lowercased() == "redundancy " }
+        // Return in a late app. The i it still shows is not the last letter, so nothing may be replaced.
+        checks["lateHostReturn"] = await reaching("Space while the app shows the text before Return") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(300)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("So if\n", every: 100)
+            guard await shows("So i") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(20))
+            guard target.textBeforeCursor == "So i" else { return nil }
+            try? await Task.sleep(for: .milliseconds(600))
+            return target.field.text == "So if\n "
+        }
+        // A letter deleted before the app showed it leaves its text uncertain, so nothing may be replaced.
+        checks["lateHostUnseenDelete"] = await reaching("Space after an unseen delete") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(500)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("ifs\u{8}", every: 120)
+            guard await shows("i") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(20))
+            guard target.textBeforeCursor == "i" else { return nil }
+            try? await Task.sleep(for: .milliseconds(900))
+            return target.field.text == "if "
+        }
+        // A second Space is typed even when the text is too uncertain to make it a period.
+        checks["lateHostTwoSpaces"] = await reaching("a second Space after an unseen delete") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(300)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("So hit\u{8}", every: 100)
+            guard await shows("So hit"), await shows("So hi") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(20))
+            guard target.textBeforeCursor == "So hi", await shows("So hi ") else { return nil }
+            input.testAction = .typeExample(" ")
+            try? await Task.sleep(for: .milliseconds(500))
+            return ["So hi  ", "So hi. "].contains(target.field.text)
+        }
+        hostChanged()
+        // Reports can cross: the app shows the f, then the text before it again. The i is not a lone I.
+        checks["olderTextAgain"] = await reaching("Space while the app shows older text again") {
+            await freshField()
+            target.showsOlderTextAfter = .milliseconds(120)
+            defer { target.showsOlderTextAfter = nil }
+            await typeSlowly("So if", every: 90)
+            guard await shows("So i") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(300))
+            guard target.field.text == "So if " else { return false }
+            return target.typedOverOlderText ? true : nil
+        }
+        // A word may stay as typed in such an app, but no letter may be lost.
+        let blindBefore = target.blindDeletions
+        var lettersKept = true
+        for pause in [60, 90, 150] {
+            await freshField()
+            target.showsOlderTextAfter = .milliseconds(100)
+            await typeSlowly("So if reducndancy ", every: pause)
+            try? await Task.sleep(for: .milliseconds(400))
+            if !["So if reducndancy ", "So if redundancy "].contains(target.field.text) {
+                fputs("Older text again, every \(pause): got [\(target.field.text ?? "")]\n", stderr)
+                lettersKept = false
+            }
+            target.showsOlderTextAfter = nil
+        }
+        checks["olderTextWords"] = lettersKept && target.blindDeletions == blindBefore
+        hostChanged()
+        // An app that refuses letters never shows them, so nothing before them may be deleted.
+        await freshField()
+        target.showsEditsAfter = .milliseconds(60)
+        target.limit = 9
+        await typeSlowly("So reducndancy ovbiously ", every: 90)
+        try? await Task.sleep(for: .milliseconds(1300))
+        checks["lateHostRefusal"] = target.field.text == "So reducn"
+        target.limit = .max
+        target.showsEditsAfter = nil
+
         await freshField()
         input.testAction = .typeExample("Your going to ")
         checks["contextualCorrection"] = await waitFor { target.field.text == "You're going to " }
@@ -1042,13 +1217,6 @@ public enum KeyboardSelfTest {
         let resumed = await waitFor { target.field.text == "that " }
         checks["acceptedAgain"] = accepted && resumed
 
-        await freshField()
-        for letter in "hello" {
-            _ = replaySwipe(String(letter), in: host.view, offset: CGPoint(x: 0.16, y: 0))
-        }
-        input.testAction = .typeSpace
-        let typed = await waitFor { target.field.text?.lowercased() == "hello " }
-        checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
         await freshField()
         _ = replaySwipe("g", in: host.view, beforeLift: { target.documentID = UUID() })
         let heldTapDiscarded = target.field.text.isEmpty
@@ -1226,6 +1394,7 @@ public enum KeyboardSelfTest {
         let field = UITextView()
         var documentID: UUID? = UUID()
         var documentRevision = 0
+        private(set) var editCount = 0
         let needsGlobeKey = false
         var allowsSwipeTyping: Bool { KeyboardField.allowsSwipe(field) }
         var allowsSpellingCorrections: Bool { field.autocorrectionType != .no }
@@ -1237,16 +1406,68 @@ public enum KeyboardSelfTest {
             hasSelection ? (field.text as NSString).substring(with: field.selectedRange) : nil
         }
         var laggingBefore: String?
-        var textBeforeCursor: String? {
-            laggingBefore ?? (field.text as NSString).substring(to: field.selectedRange.location)
+        /// A busy app shows each edit only this long after it. Until then it shows older text.
+        var showsEditsAfter: Duration? {
+            didSet {
+                shown = showsEditsAfter == nil ? nil : (field.text, "")
+                reports += 1
+            }
         }
-        var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
+        /// Reports cross in this app: each edit shows at once, and this long after it the text from before it again
+        /// for a moment.
+        var showsOlderTextAfter: Duration? {
+            didSet {
+                shown = nil
+                reports += 1
+            }
+        }
+        /// Whether the app showed older text when the last text was typed.
+        private(set) var typedOverOlderText = false
+        private var textBeforeEdit = (before: "", after: "")
+        /// Reports from before the last change of these settings are dropped.
+        private var reports = 0
+        private var shown: (before: String, after: String)?
+        var textBeforeCursor: String? {
+            laggingBefore ?? shown?.before ?? (field.text as NSString).substring(to: field.selectedRange.location)
+        }
+        var textAfterCursor: String? {
+            shown?.after ?? (field.text as NSString).substring(from: NSMaxRange(field.selectedRange))
+        }
 
         /// Like a real host, report every edit on a later run loop: the text, then the selection.
         var onHostChange: (() -> Void)?
         var echoes = 2
+        private var text: (before: String, after: String) {
+            let all = field.text as NSString
+            return (all.substring(to: field.selectedRange.location), all.substring(from: NSMaxRange(field.selectedRange)))
+        }
         private func edited() {
             documentRevision += 1
+            if let showsOlderTextAfter {
+                shown = nil
+                let mine = reports, older = textBeforeEdit
+                Task { [weak self] in
+                    for text in [older, nil] {
+                        try? await Task.sleep(for: text == nil ? .milliseconds(60) : showsOlderTextAfter)
+                        guard let self, self.reports == mine else { return }
+                        self.shown = text
+                        self.documentRevision += 1
+                        self.onHostChange?()
+                    }
+                }
+                return
+            }
+            if let showsEditsAfter {
+                let mine = reports, text = text
+                Task { [weak self] in
+                    try? await Task.sleep(for: showsEditsAfter)
+                    guard let self, self.reports == mine else { return }
+                    self.shown = text
+                    self.documentRevision += 1
+                    self.onHostChange?()
+                }
+                return
+            }
             Task { [weak self] in
                 for _ in 0..<(self?.echoes ?? 0) {
                     self?.documentRevision += 1
@@ -1257,16 +1478,42 @@ public enum KeyboardSelfTest {
         }
 
         private(set) var lastInsert = ""
+        /// An app may refuse more text than this.
+        var limit = Int.max
         func insertText(_ text: String) {
             lastInsert = text
-            field.insertText(text)
+            textBeforeEdit = self.text
+            typedOverOlderText = shown.map { $0.before != textBeforeEdit.before } ?? false
+            editCount += 1
+            isDeleting = false
+            if field.text.count + text.count <= limit { field.insertText(text) }
             edited()
         }
+        /// Deletions that began while the keyboard still saw older text. There must never be one.
+        private(set) var blindDeletions = 0
+        private var isDeleting = false
         func deleteBackward() {
+            if !isDeleting, let shown, shown.before != (field.text as NSString).substring(to: field.selectedRange.location) {
+                blindDeletions += 1
+            }
+            isDeleting = true
+            editCount += 1
+            textBeforeEdit = text
             field.deleteBackward()
             edited()
         }
+        /// The app changes the text itself, and reports that as late as everything else.
+        func rewrite(_ text: String) {
+            field.text = text
+            edited()
+        }
+        /// The person selects the last letters.
+        func select(last count: Int) {
+            field.selectedRange = NSRange(location: field.text.utf16.count - count, length: count)
+            edited()
+        }
         func moveCursor(by offset: Int) {
+            editCount += 1
             field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
             edited()
         }

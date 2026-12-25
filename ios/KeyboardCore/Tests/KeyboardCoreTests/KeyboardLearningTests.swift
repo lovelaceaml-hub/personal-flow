@@ -28,22 +28,28 @@ struct KeyboardLearningTests {
         #expect(defaults.object(forKey: LearnedVocabulary.storageKey) == nil)
     }
 
-    @Test func tapAndUndoResetCancelsPendingWrites() throws {
+    @Test func undoResetForgetsEveryPair() throws {
         let name = "keyboard.synthetic." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let state = KeyboardLearning(defaults: defaults)
         let pair = TapCorrection.Decision(typed: "teh", replacement: "the")
         for _ in 0..<2 {
-            state.observeTaps([.init(layout: .portrait, letter: "e", x: 0.1, y: 0)])
             state.reject(pair, remember: true)
         }
-        #expect(!state.taps.isEmpty)
         #expect(state.corrections.suppresses(typed: "teh", replacement: "the"))
         state.clearAdjustments()
         state.flush()
-        #expect(TapCalibration.loadLocal(defaults: defaults).isEmpty)
         #expect(CorrectionPreferences.loadLocal(defaults: defaults).isEmpty)
+    }
+
+    @Test func learnedTapPositionsAreDeleted() throws {
+        let name = "keyboard.synthetic." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        KeyboardLearning.retired.forEach { defaults.set(Data([1]), forKey: $0) }
+        _ = KeyboardLearning(defaults: defaults)
+        #expect(KeyboardLearning.retired.allSatisfy { defaults.object(forKey: $0) == nil })
     }
 
     @Test func oneUndoStopsACorrectionWithoutSavingIt() throws {

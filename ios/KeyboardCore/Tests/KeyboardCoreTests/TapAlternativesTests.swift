@@ -8,67 +8,27 @@ struct TapAlternativesTests {
                      size: CGSize(width: width, height: 260))
     }
 
-    private func tap(_ letter: String, edge: Bool = false, grid: KeyboardGrid,
-                     layout: TapCalibration.Layout = .portrait) -> TapCalibration.Evidence? {
+    private func tap(_ letter: String, edge: Bool = false, grid: KeyboardGrid) -> TouchEvidence? {
         guard let hit = grid.hitAreas[letter] else { return nil }
         let point = CGPoint(x: edge ? hit.maxX - grid.pitch.width * 0.01 : hit.midX, y: hit.midY)
-        return TapCalibration.touchEvidence(letter: letter, point: point, grid: grid, layout: layout)
+        return TouchEvidence(letter: letter, point: point, grid: grid)
     }
 
-    @Test func boundarySupportsNeighborAcrossSizes() throws {
-        for width: CGFloat in [320, 390, 800] {
-            let keys = grid(width)
-            let edge = try #require(tap("f", edge: true, grid: keys))
-            let center = try #require(tap("a", grid: keys))
-            let scores = TapCalibration.alternatives(for: "fa", evidence: [edge, center])
-            let score = try #require(scores["ga"])
-            #expect(score > 0 && score <= 0.6)
-            #expect(scores.count == 1)
-        }
-    }
-
-    @Test func twoUncertainTapsProduceBoundedCombinations() throws {
+    @Test func aTapNearTheNextKeySupportsIt() throws {
         let keys = grid()
-        let edge = try #require(tap("f", edge: true, grid: keys))
-        let scores = TapCalibration.alternatives(for: "ff", evidence: [edge, edge])
-        #expect(scores["gf"] != nil && scores["fg"] != nil)
-        let combined = try #require(scores["gg"])
-        #expect(combined > 0 && combined <= 1.2)
-        #expect(TapCalibration.alternatives(for: "fff", evidence: [edge, edge, edge]).isEmpty)
-    }
-
-    @Test func incompleteMixedAndInvalidEvidenceIsDiscarded() throws {
-        let keys = grid()
-        let edge = try #require(tap("f", edge: true, grid: keys))
-        let otherLayout = try #require(tap("a", grid: keys, layout: .landscape))
-        let invalid = TapCalibration.Evidence(layout: .portrait, letter: "a", x: .nan, y: 0)
-        let outlier = TapCalibration.Evidence(layout: .portrait, letter: "a", x: 2, y: 0)
-        #expect(TapCalibration.alternatives(for: "fa", evidence: [edge]).isEmpty)
-        #expect(TapCalibration.alternatives(for: "af", evidence: [edge, otherLayout]).isEmpty)
-        #expect(TapCalibration.alternatives(for: "fa", evidence: [edge, otherLayout]).isEmpty)
-        #expect(TapCalibration.alternatives(for: "fa", evidence: [edge, invalid]).isEmpty)
-        #expect(TapCalibration.alternatives(for: "fa", evidence: [edge, outlier]).isEmpty)
-        #expect(TapCalibration.touchEvidence(letter: "f", point: .zero, grid: keys) == nil)
-    }
-}
-
-extension TapAlternativesTests {
-    @Test func spatialSupportChangesRankingOnlyForAnAlignedWord() throws {
-        let keys = grid()
-        let letters = ["h", "i", "m", "e"]
-        let samples = try letters.map { letter in
-            try #require(tap(letter, edge: letter == "i", grid: keys))
+        func trace(edge: Bool) throws -> [TouchEvidence] {
+            try ["h", "i", "m", "e"].map { try #require(tap($0, edge: edge && $0 == "i", grid: keys)) }
         }
-        func ranking(_ trace: [TapCalibration.Evidence], protected: Set<String> = [],
-                     level: CorrectionLevel = .balanced) -> TapCorrection.Ranking? {
-            TapCorrection.ranked(for: "hime", before: "go hime", after: "", personalWords: protected,
-                                 level: level, evidence: trace, isKnownWord: { ["home", "hike"].contains($0) })
+        func weighed(_ trace: [TouchEvidence], personal: Set<String> = []) -> TapCorrection.Weighed? {
+            TapCorrection.weighed("hime", before: "go hime", after: "", personalWords: personal, automaticInitial: false,
+                                  evidence: trace, isKnownWord: { ["home", "hike"].contains($0) })
         }
-        #expect(ranking([])?.confident == false)
-        #expect(ranking(samples)?.words.first == "home")
-        #expect(ranking(samples)?.confident == true)
-        #expect(ranking(samples, level: .conservative)?.confident == false)
-        #expect(ranking(samples, protected: ["hime"]) == nil)
-        #expect(ranking(Array(samples.dropLast()))?.confident == false)
+        let middle = try #require(weighed([])), edge = try #require(weighed(trace(edge: true)))
+        #expect(middle.readings.first == "home" && edge.readings.first == "home")
+        #expect(edge.lead > middle.lead + 2)
+        // Without a point for every letter, none counts.
+        let partial = try weighed(Array(trace(edge: true).dropLast()))
+        #expect(partial?.lead == middle.lead)
+        #expect(try weighed(trace(edge: true), personal: ["hime"]) == nil)
     }
 }

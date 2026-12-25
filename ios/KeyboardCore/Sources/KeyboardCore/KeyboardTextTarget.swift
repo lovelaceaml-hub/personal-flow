@@ -12,6 +12,8 @@ public protocol KeyboardTextTarget: AnyObject {
     var textAfterCursor: String? { get }
     var documentID: UUID? { get }
     var documentRevision: Int { get }
+    /// How many edits and cursor moves the keyboard itself has made. The app's own changes do not count.
+    var editCount: Int { get }
     var hasSelection: Bool { get }
     var selectedText: String? { get }
     var allowsSwipeTyping: Bool { get }

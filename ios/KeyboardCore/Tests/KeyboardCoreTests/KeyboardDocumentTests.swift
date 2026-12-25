@@ -27,15 +27,10 @@ struct KeyboardDocumentTests {
         #expect(TypedToken.recording(" ", before: snapshot(before: "Br"), revision: 3, previous: second) == nil)
     }
 
-    @Test func callbacksCanLagButNeverAuthorizeAPrematureReplacement() throws {
+    @Test func anOldReportNeverAuthorizesAReplacement() throws {
         let start = snapshot(before: "")
-        let token = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
-        let lag = snapshot(revision: 4, before: "")
-        #expect(token.isCurrentOrPending(lag, now: 1.05))
-        #expect(!token.matches(lag, beforeCursor: ""))
-        #expect(!token.isCurrentOrPending(lag, now: 1.2))
-        #expect(!token.isCurrentOrPending(snapshot(revision: 5, before: ""), now: 1.05))
-        #expect(!token.isCurrentOrPending(snapshot(id: UUID(), revision: 2, before: ""), now: 1.05))
+        let token = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil))
+        #expect(!token.matches(snapshot(revision: 4, before: ""), beforeCursor: ""))
         let complete = snapshot(revision: 5, before: "a")
         #expect(token.matches(complete, beforeCursor: "a"))
         let next = try #require(TypedToken.recording("b", before: complete, revision: 6, previous: token))
@@ -45,24 +40,18 @@ struct KeyboardDocumentTests {
         #expect(next.removingLast(at: end, result: snapshot(id: UUID(), before: "a")) == nil)
     }
 
-    @Test func twoPendingTapsKeepTheOriginalDeadlineAndRequireLiveTextForEdits() throws {
-        let start = snapshot(before: "")
-        let first = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
-        let second = try #require(TypedToken.recording("b", before: snapshot(revision: 2, before: ""), revision: 3, previous: first, now: 1.08))
-        let lag = snapshot(revision: 3, before: "")
-        let intermediate = snapshot(revision: 3, before: "a")
-        #expect(second.isCurrentOrPending(lag, now: 1.11))
-        #expect(second.isCurrentOrPending(intermediate, now: 1.11))
-        #expect(!second.matches(lag, beforeCursor: ""))
-        #expect(!second.matches(intermediate, beforeCursor: "a"))
-        #expect(second.matches(snapshot(revision: 4, before: "ab"), beforeCursor: "ab"))
-        #expect(!second.isCurrentOrPending(lag, now: 1.13))
-        #expect(!second.isCurrentOrPending(snapshot(revision: 6, before: ""), now: 1.11))
-        #expect(!second.isCurrentOrPending(snapshot(id: UUID(), revision: 3, before: ""), now: 1.11))
-        #expect(!second.isCurrentOrPending(snapshot(revision: 3, before: "", selected: true), now: 1.11))
-        #expect(TypedToken.recording("c", before: lag, revision: 4, previous: second, now: 1.11) == nil)
-        let third = try #require(TypedToken.recording("c", before: intermediate, revision: 4, previous: second, now: 1.11))
-        #expect(!third.isCurrentOrPending(intermediate, now: 1.13))
+    @Test func backspaceKeepsTheTouchPointsOfTheLettersThatStay() throws {
+        func touch(_ letter: String) -> TouchEvidence { .init(letter: letter, x: 0.2, y: 0.1) }
+        let first = try #require(TypedToken.recording("a", before: snapshot(before: ""), revision: 2, previous: nil,
+                                                      evidence: touch("a")))
+        let second = try #require(TypedToken.recording("b", before: snapshot(revision: 3, before: "a"), revision: 4,
+                                                       previous: first, evidence: touch("b")))
+        let shorter = second.removingLast(at: snapshot(revision: 5, before: "ab"), result: snapshot(revision: 6, before: "a"))
+        #expect(shorter?.evidence == [touch("a")])
+        // A letter without a touch point leaves none that can be matched.
+        let unknown = try #require(TypedToken.recording("b", before: snapshot(revision: 3, before: "a"), revision: 4, previous: first))
+        #expect(unknown.removingLast(at: snapshot(revision: 5, before: "ab"),
+                                     result: snapshot(revision: 6, before: "a"))?.evidence.isEmpty == true)
     }
 
     @Test func initialShiftBelongsToTheTappedWord() throws {

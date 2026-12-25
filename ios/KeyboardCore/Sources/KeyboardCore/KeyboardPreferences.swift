@@ -4,7 +4,6 @@ import SwiftUI
 /// Shared defaults for the live keyboard and its settings, with stable migration keys.
 struct KeyboardPreferences: DynamicProperty {
     @AppStorage("learnFromUndo") var learnFromUndo = true
-    @AppStorage("personalizeTaps") var personalizeTaps = true
     @AppStorage("sentenceCorrections") var sentenceCorrections = true
     @AppStorage("suggestEmoji") var suggestEmoji = true
     @AppStorage("emojiTone") var emojiTone = 0

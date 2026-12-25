@@ -119,6 +119,7 @@ With both ways:
 
 ### After a change to typing or swiping
 
+- **Slips:** in Messages, Mail and a web page, type quickly with a slip in every third word. Then put the cursor between two words, type a word with a slip and press Space. Most slips are repaired. Names stay. One Backspace gives a changed word back.
 - **Fast thumbs:** type quickly with two thumbs, and press Space, Shift and Delete while a letter is held. No letter is missing or out of order. A thumb that slides a little inside a letter types it once. In a long swipe the first letters still count.
 - **Swipes in a row:** swipe “Hello world good morning” twice without Space. On the last word lift about one and a half keys left of G. All eight words are there. Repeat in the app where typing failed, and with **Auto-insert swipes** off, where each word waits for a tap.
 - **Rounded and off-center swipes:** try `left` and `hello`. Choosing another word changes only the last one.

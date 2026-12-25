@@ -32,20 +32,23 @@ def source(path):
     return sp.check_output(["git", "show", f"{revision}:{path}"], cwd=root)
 
 files = [
-    "TypingBehavior", "SmartPunctuation", "TypingLexicon", "TapCorrection", "JoinedWords",
+    "TypingBehavior", "SmartPunctuation", "TypingLexicon", "TapCorrection",
     "CorrectionLevel", "SwipeContext", "SwipeDecoder", "SwipeLearning", "KeyboardPredictions",
     "PhrasePredictions", "LearnedVocabulary",
 ]
 with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
     work = Path(folder)
-    optional = ["KeyboardLayout", "KeyboardArrangement", "KeyboardGrid", "SwipeCalibration", "TapCalibration",
-                "SentenceCorrection", "LiteralContext"]
+    optional = ["KeyboardLayout", "KeyboardArrangement", "KeyboardGrid", "SwipeCalibration", "TapCalibration", "TouchEvidence",
+                "SentenceCorrection", "LiteralContext", "JoinedWords", "TypingDecoder", "TouchModel", "WordTree"]
     for name in files + [name for name in optional if exists(keyboard / (name + ".swift"))]:
         data = source(keyboard / (name + ".swift"))
         # Compile only the pure engines together. SmartFormatting is normally in the shared module.
         (work / (name + ".swift")).write_bytes(data.replace(b"import PersonalFlowContracts\n", b""))
     for name in ("english-context.tsv", "english-swipe-lexicon.tsv"):
         (work / name).write_bytes(source(keyboard / "Resources" / name))
+    for name in ("english-words.tsv", "english-pairs.tsv"):
+        if exists(keyboard / "Resources" / name):
+            (work / name).write_bytes(source(keyboard / "Resources" / name))
     (work / "SmartFormatting.swift").write_bytes(source(shared / "SmartFormatting.swift"))
     (work / "main.swift").write_bytes((root / "scripts/typing-benchmark.swift").read_bytes())
     predictions = (work / "KeyboardPredictions.swift").read_text()
@@ -54,6 +57,8 @@ with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
         flags.append("-DINDEX_ONLY")
     if (work / "SentenceCorrection.swift").exists():
         flags.append("-DSENTENCE")
+    if (work / "TypingDecoder.swift").exists():
+        flags.append("-DDECODER")
     (work / "typing-fixtures.tsv").write_bytes((root / "bench/typing-fixtures.tsv").read_bytes())
     sp.run(["swiftc", "-O", "-whole-module-optimization", "-swift-version", "6",
             *flags, *sorted(work.glob("*.swift")), "-o", work / "benchmark"], cwd=work, check=True)

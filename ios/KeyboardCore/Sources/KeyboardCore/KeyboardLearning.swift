@@ -6,38 +6,29 @@ import Observation
 @MainActor @Observable
 final class KeyboardLearning {
     private(set) var vocabulary: LearnedVocabulary
-    private(set) var taps: TapCalibration
     private(set) var corrections: CorrectionPreferences
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var pendingWrite: Task<Void, Never>?
     @ObservationIgnored private var hasSavedWords: Bool
     @ObservationIgnored private var dirtyWords = false
-    @ObservationIgnored private var dirtyTaps = false
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let saved = LearnedVocabulary.loadLocal(defaults: defaults)
         hasSavedWords = !saved.isEmpty
         vocabulary = saved
-        taps = TapCalibration.loadLocal(defaults: defaults)
         corrections = CorrectionPreferences.loadLocal(defaults: defaults)
+        Self.retired.forEach(defaults.removeObject(forKey:))
     }
+
+    /// Learned tap positions and their switch. The correction weighs each tap itself, so they are deleted.
+    static let retired = ["tapCalibration.v1", "personalizeTaps"]
 
     func observe(_ words: [String]) {
         guard vocabulary.observe(words) else { return }
         dirtyWords = true
         if !hasSavedWords { flush() }
         else { schedule() }
-    }
-
-    func observeTaps(_ evidence: [TapCalibration.Evidence]) {
-        var updated = taps
-        for sample in evidence { updated.observe(sample, intended: sample.letter) }
-        guard updated != taps else { return }
-        let first = taps.isEmpty
-        taps = updated
-        dirtyTaps = true
-        if first { flush() } else { schedule() }
     }
 
     private func schedule() {
@@ -51,12 +42,10 @@ final class KeyboardLearning {
     func flush() {
         pendingWrite?.cancel()
         pendingWrite = nil
-        if dirtyTaps { taps.saveLocal(defaults: defaults) }
         if dirtyWords {
             vocabulary.saveLocal(defaults: defaults)
             hasSavedWords = !vocabulary.entries.isEmpty
         }
-        dirtyTaps = false
         dirtyWords = false
     }
 
@@ -78,11 +67,8 @@ final class KeyboardLearning {
     }
 
     func clearAdjustments() {
-        taps.clear()
         corrections.clear()
-        dirtyTaps = true
         corrections.saveLocal(defaults: defaults)
-        flush()
     }
 
     /// One rejection is enough until the keyboard closes. `remember` also

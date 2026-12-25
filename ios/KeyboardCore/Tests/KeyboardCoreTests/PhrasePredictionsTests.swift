@@ -17,7 +17,7 @@ struct PhrasePredictionsTests {
         #expect(PhrasePredictions.completions(prefix: "GR", before: "have a GR", learned: []).first == "GREAT DAY")
         let suggestions = KeyboardPredictions.suggestionWords(
             for: "gr", before: "have a gr", capitalized: false, index: nil, corrections: [],
-            guesses: { [] }, completions: { [] }, phrases: true)
+            completions: { [] }, phrases: true)
         #expect(suggestions.contains("great day"))
         #expect(suggestions.count <= 2)
     }
@@ -37,12 +37,12 @@ struct PhrasePredictionsTests {
     @Test func specificDictionaryMatchRetainsSlotAndOneLetterStaysOrdinary() {
         let suggestions = KeyboardPredictions.suggestionWords(
             for: "al", before: "al", capitalized: false, index: .init(["Ally"]), corrections: [],
-            guesses: { [] }, completions: { [] }, learned: ["also go"], phrases: true)
+            completions: { [] }, learned: ["also go"], phrases: true)
         #expect(suggestions.contains("Ally"))
         #expect(suggestions.contains("also go"))
         #expect(KeyboardPredictions.suggestionWords(
             for: "a", before: "a", capitalized: false, index: .init(["Alderwick"]), corrections: [],
-            guesses: { [] }, completions: { [] }, learned: ["another day"], phrases: true) == ["and", "are"])
+            completions: { [] }, learned: ["another day"], phrases: true) == ["and", "are"])
     }
 
     @Test func stopsAtLineAndSentenceBoundariesAndDeduplicates() {

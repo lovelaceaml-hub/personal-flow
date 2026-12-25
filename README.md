@@ -12,6 +12,7 @@ Anthony's own dictation app for Mac and iPhone. Speak, and clean text appears wh
 | Know why it looks this way | [Design](docs/DESIGN.md) |
 | See the plan and what waits for Anthony | [Status page](docs/intelligence/README.md) and [small ideas](docs/BACKLOG.md) |
 | See what runs by itself, and what it costs | [Governance](docs/intelligence/GOVERNANCE.md) |
+| Know how the keyboard corrects typing | [Typing correction](docs/TYPING.md) |
 | Change the code | [AGENTS.md](AGENTS.md) and the [project map](docs/intelligence/world-model.md) |
 
 ## Where the words go

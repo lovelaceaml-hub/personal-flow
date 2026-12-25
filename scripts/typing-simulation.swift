@@ -55,7 +55,12 @@ extension Bundle { static var module: Bundle { .main } }
     return result
   }
   func knows(_ word: String) -> Bool {
-    TypingLexicon.frequency(word) != nil || (enabled && kept(word, &known, isKnown))
+    #if DECODER
+    // Only the checker decides what is a word, as in the keyboard. Without it, the list has to.
+    return enabled ? kept(word, &known, isKnown) : TypingLexicon.frequency(word) != nil
+    #else
+    return TypingLexicon.frequency(word) != nil || (enabled && kept(word, &known, isKnown))
+    #endif
   }
   func guesses(_ word: String) -> [String] { enabled ? kept(word, &guessed, findGuesses) : [] }
   func completions(_ word: String) -> [String] { enabled ? kept(word, &completed, findCompletions) : [] }
@@ -66,7 +71,9 @@ extension Bundle { static var module: Bundle { .main } }
   let checker: Checker, level: CorrectionLevel, id = UUID()
   let grid = KeyboardGrid(layout: .layout(for: .letters, hasGlobeKey: false),
                           size: CGSize(width: 393, height: KeyboardGrid.preferredHeight(width: 393)))
+  #if !DECODER
   var taps = TapCalibration()
+  #endif
   var text = "", token: TypedToken?, context: TypedContext?, revision = 0
   var spaceIsLast = false, bar: [String] = []
 
@@ -85,7 +92,13 @@ extension Bundle { static var module: Bundle { .main } }
   }
 
   /// The letter a finger types, or nil for Space.
-  func letter(at point: CGPoint) -> String? { taps.letter(at: point, in: grid) ?? grid.letter(at: point) }
+  func letter(at point: CGPoint) -> String? {
+    #if DECODER
+    grid.letter(at: point)
+    #else
+    taps.letter(at: point, in: grid) ?? grid.letter(at: point)
+    #endif
+  }
 
   private func rankedNow(_ word: String) -> TapCorrection.Ranking? {
     let context = String(text.suffix(112)), evidence = token?.evidence ?? []
@@ -141,7 +154,11 @@ extension Bundle { static var module: Bundle { .main } }
   func tapLetter(_ letter: String, at point: CGPoint, capital: Bool) {
     let shifted = TypingBehavior.shouldCapitalizeNext(before: text, mode: .sentences)
     let output = shifted || capital ? letter.uppercased() : letter
+    #if DECODER
+    let evidence = TouchEvidence(letter: letter, point: point, grid: grid)
+    #else
     let evidence = TapCalibration.touchEvidence(letter: letter, point: point, grid: grid)
+    #endif
     let before = document
     revision += 1
     text += output
@@ -175,9 +192,11 @@ extension Bundle { static var module: Bundle { .main } }
          ranking.words[0].contains(" "), ranking.words[0].replacingOccurrences(of: " ", with: "") == word {
         split = ranking.words[0]
       }
+      #if !DECODER
       if TypingLexicon.frequency(word) != nil {
         for sample in literal.evidence { taps.observe(sample, intended: sample.letter) }
       }
+      #endif
     }
     if let i = TypingBehavior.lowercaseI(before: text, boundary: " ") {
       text = text.dropLast(i.count) + "I" + i.dropFirst()
@@ -222,7 +241,9 @@ var keyTimes: [Double] = [], spaceTimes: [Double] = [], person = ""
 for line in try String(contentsOfFile: arguments[1], encoding: .utf8).split(separator: "\n") {
   // id, person, text already in the field, then key:x:y for each tap
   let fields = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+  #if !DECODER
   if fields[1] != person { person = fields[1]; session.taps = TapCalibration() }
+  #endif
   session.start(fields[2])
   var typed = "", bars: [String] = []
   for tap in fields[3].split(separator: " ") {
