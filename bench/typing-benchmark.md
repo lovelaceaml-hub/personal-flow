@@ -65,17 +65,19 @@ python3 scripts/typing-simulation.py score results.jsonl
 
 ### Before the decoder
 
-The first 80 sentences, normal speed, December 24, 2026. This keyboard is release 2.16 at Balanced with the iPhone's checker. Apple's keyboard typed the same taps in the iPhone 17 simulator, iOS 27, without having learned anything. A small test app sent the taps. It is not in this repository. This keyboard starts without saved words, and learns within each made-up person where their taps land, as it does on a phone.
+The first 80 sentences of each set, normal speed, December 25, 2026. This keyboard is commit `79af84ba` at Balanced with the iPhone's checker. It starts without saved words, and learns within each made-up person where their taps land, as it does on a phone. Apple's keyboard typed the same taps in the iPhone 17 simulator, iOS 27, without having learned anything. A small test app sent the taps. It is not in this repository.
 
 | Held-out messages | This keyboard | Apple's |
 |---|---|---|
-| Mistyped words made right | 80 of 205 (39.0%) | 179 of 205 (87.3%) |
-| Under five letters | 21 of 73 | 63 of 72 |
+| Mistyped words made right | 82 of 205 (40.0%) | 179 of 205 (87.3%) |
+| Under five letters | 22 of 72 | 63 of 72 |
 | Missed spaces | 2 of 14 | 12 of 14 |
 | One plain slip in a message | 45 of 80 | 74 of 80 |
 | Missing apostrophes put back | 14 of 17 | 17 of 17 |
-| Good words broken | 0 of 522 | 0 of 522 |
-| Names, slang, codes and other languages changed | 0 of 80 | 30 of 80 |
+| Good words broken | 2 of 522 | 0 of 522 |
+| Names, slang, codes and other languages changed | 0 of 69 | 18 of 69 |
+
+On the tuning messages it is 110 of 247 (44.5%) against 234 of 247 (94.7%).
 
 A simulated finger is not a person. These numbers show which engine repairs more, not how a phone feels.
 
