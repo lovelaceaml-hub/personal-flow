@@ -16,6 +16,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     var enableInputClicksWhenVisible: Bool { true }
 
     private var dictation: KeyboardDictation?
+    private var keyboard: KeyboardHost?
     /// Tells the keyboard view when iPhone Duo opens, folds or turns.
     private let posture = KeyboardPosture()
     private(set) var documentRevision = 0
@@ -49,10 +50,9 @@ final class KeyboardViewController: UIInputViewController, KeyboardTextTarget, U
     }
 
     private func installKeyboardHost(for dictation: KeyboardDictation) {
-        let root = UIHostingController(
-            rootView: KeyboardRootView(dictation: dictation, target: self, posture: posture)
-        )
-        root.view.backgroundColor = .clear
+        let keyboard = KeyboardHost(KeyboardRootView(dictation: dictation, target: self, posture: posture))
+        self.keyboard = keyboard
+        let root = keyboard.controller
         addChild(root)
         view.addSubview(root.view)
         root.view.translatesAutoresizingMaskIntoConstraints = false

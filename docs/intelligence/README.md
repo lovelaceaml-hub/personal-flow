@@ -104,6 +104,7 @@ flowchart LR
 | D-53 | A changed "not" gets through when the same word was said twice behind a comma | In progress | verified |  | After the update, say "I can't, Omar can." and "No, we have no milk." into the installed app on the Mac and the iPhone, and look at what is pasted |
 | D-54 | A "not", a day or a name that moves to another person gets through | Identified | verified |  | Count in the real answers of the comparison from December 25, 2026 how often a service moves a "not" from one person to another at all. That number decides whether a rule is needed |
 | D-55 | A second "no" right behind the first, and one of two equal numbers, can be lost | Identified | verified |  | Refuse a repair that leaves two units behind one number, then count what it costs to keep a "no" that is said twice |
+| D-56 | Each text field leaves an old keyboard in memory | In progress | confirmed |  | The view is emptied when its keyboard goes, and the self-test fails when something stays. It is done when that is released |
 
 ## Risks and assumptions
 

@@ -278,9 +278,10 @@ flags = ("routeSettings", "routeSetup", "routeHome", "keyboardAppScheme", "appLa
          "delayedSwipeContext", "refreshedSwipe", "emojiSwipeSpace", "settingsSwipeSpace",
          "swipe", "autoInsert", "undo", "reviewAfterMove", "manualInsert", "accessRevoked", "twoResults", "quickNoteAudio",
          "continuousOffByDefault", "continuousStarts", "continuousSurvivesAppChange", "continuousTypedOnce",
-         "continuousWaitsAfterMove", "continuousCallIsSaved", "continuousCancel",
+         "continuousWaitsAfterMove", "continuousCallIsSaved", "continuousCancel", "continuousOutlivesKeyboard",
          "inPlaceStarts", "inPlaceOutlivesKeyboard", "inPlaceNextKeyboard", "inPlaceNumbers", "inPlaceFinishes",
-         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceSwitchOff", "inPlaceNoSound")
+         "inPlaceCancel", "inPlaceCancelKeeps", "inPlaceControl", "inPlaceSwitchOff", "inPlaceNoSound",
+         "leavesNothing")
 passed = (
     all(report.get(flag) is True for flag in flags)
     and all(report.get(key) is True for key in ("emojiOpens", "emojiSearchLocal", "emojiInsert", "emojiDelete", "emojiReturn"))

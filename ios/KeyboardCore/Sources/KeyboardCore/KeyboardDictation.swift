@@ -528,16 +528,16 @@ public final class KeyboardDictation {
         isMicrophoneReady = false
         phase = .processing
         processingTask?.cancel()
-        processingTask = Task { @MainActor [weak self] in
+        // Strong: iOS may let this keyboard go now, and only it can turn the recording into words.
+        processingTask = Task { @MainActor in
             guard let taken = await Self.collect(id, from: continuous, coordinator) else {
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled else { return }
                 self.continuousID = nil
                 self.keyboardRecords = true
                 self.endProcessing(reqID: id, phase: .failed(continuous.takeNews().map(Self.failure)
                     ?? DictationFailure(.microphone, "The recording did not answer. Look in Today.")))
                 return
             }
-            guard let self else { return }
             self.continuousID = nil
             self.keyboardRecords = true
             self.recordedSeconds = taken.seconds
@@ -743,8 +743,8 @@ public final class KeyboardDictation {
 
         let style = styleID
         processingTask?.cancel()
-        processingTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+        // Strong, as in `finishContinuous`.
+        processingTask = Task { @MainActor in
             let summary = await self.recorder.finish()
             self.sounds.afterStop()
             guard !Task.isCancelled else {
@@ -798,8 +798,8 @@ public final class KeyboardDictation {
         place = DictationPlace(target?.document)
         phase = .processing
         processingTask?.cancel()
-        processingTask = Task { @MainActor [weak self] in
-            await self?.deliver(reqID: reqID, complete: true) { try await coordinator.retryFailedItem(id: reqID) }
+        processingTask = Task { @MainActor in
+            await self.deliver(reqID: reqID, complete: true) { try await coordinator.retryFailedItem(id: reqID) }
         }
         startWatchdog(reqID: reqID)
     }
