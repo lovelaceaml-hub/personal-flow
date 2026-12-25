@@ -12,8 +12,23 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   H: spikes/typing-measure
 jobs:
+  follow:
+    if: contains(github.event.head_commit.message, '[follow]')
+    runs-on: xcode-27
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: The self-test on each version of the slow-app repair
+        run: |
+          git worktree add -q --detach ../late origin/claude/late-host
+          bash "$H"/follow.sh "$PWD/../late" "$PWD/follow-out"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: follow, path: follow-out, retention-days: 5}
   decoder:
-    if: "!contains(github.event.head_commit.message, '[ours only]')"
+    needs: follow
+    if: "always() && !contains(github.event.head_commit.message, '[ours only]')"
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -55,6 +70,8 @@ jobs:
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           git fetch -q --depth 1 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
           git worktree add -q ../keyboard origin/claude/typing-decoder
+          # Count what the app shows the keyboard right before and after each edit, and at each report.
+          python3 -I "$H"/shows-patch.py ../keyboard/ios/Keyboard/KeyboardViewController.swift
           bash "$H"/run-ours.sh ours-out "$PWD/../keyboard"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

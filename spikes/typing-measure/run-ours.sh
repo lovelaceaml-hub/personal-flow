@@ -44,3 +44,22 @@ print("measured time between letters: median", statistics.median(gaps), "ms")
 P
   python3 "$ROOT/scripts/typing-simulation.py" score "$OUT/ours-$ms.jsonl" --speed normal --limit 50 | grep -A8 "One plain"
 done
+xcrun simctl spawn "$U" log show --last 90m --style compact --predicate 'eventMessage CONTAINS "PFSHOW"' > "$OUT/shows.txt" 2>/dev/null
+python3 -I - "$OUT/shows.txt" <<'P'
+import collections, re, sys
+rows = [(m[1], *map(int, m.group(2, 3, 4)), float(m[5])) for m in re.finditer(r"PFSHOW (\w+) (\d+) (\d+) (\d+) ([\d.]+)", open(sys.argv[1]).read())]
+at_once, delays, back, top, waiting = collections.Counter(), [], 0, 0, []
+for kind, size, was, now, when in rows:
+    if kind == "insert":
+        at_once["shown at once" if now == was + size else "older text" if now == was else "other"] += 1
+        top = was + size
+        waiting.append((top, when))
+    else:
+        delays += [when - t for goal, t in waiting if goal <= now]
+        waiting = [(goal, t) for goal, t in waiting if goal > now]
+        back += now < top and top - now < 4
+print("right after an insertion:", dict(at_once), "| reports that show older text:", back, "of", sum(r[0] == "report" for r in rows))
+if delays:
+    delays.sort()
+    print(f"until a report shows it: median {delays[len(delays) // 2] * 1000:.0f} ms, 95% {delays[int(len(delays) * .95)] * 1000:.0f} ms, longest {delays[-1] * 1000:.0f} ms")
+P
