@@ -22,7 +22,8 @@ final class HiddenCapture {
     /// Takes over a recording its keyboard has registered. False when that is no longer the live one.
     static func adopt(_ recorder: WebMicRecorder, id: String, coordinator: DictationCoordinator) -> Bool {
         let store = ContinuousDictationStore(database: coordinator.database)
-        guard live == nil, (try? store.report(id, level: 0, seconds: recorder.capturedSeconds)) == .recording else { return false }
+        guard live == nil, !ContinuousDictation.isSwitchedOff(in: coordinator.database),
+              (try? store.report(id, level: 0, seconds: recorder.capturedSeconds)) == .recording else { return false }
         store.leave(id)
         let capture = HiddenCapture(recorder, id: id, coordinator: coordinator, store: store)
         live = capture
@@ -40,10 +41,14 @@ final class HiddenCapture {
     }
 
     private func follow() async {
+        var rounds = 0
         while true {
             // A file that is busy or cannot be written must not keep the microphone on.
             var phase: ContinuousDictation.Phase? = .recording
             do { phase = try store.report(id, level: recorder.inputLevel, seconds: recorder.capturedSeconds) } catch {}
+            // Whoever switches it off takes the microphone to be off. The app asks for the end too, but its word can get lost.
+            if rounds % 10 == 0, phase == .recording, ContinuousDictation.isSwitchedOff(in: coordinator.database) { phase = .finishing }
+            rounds += 1
             switch WebMicDecisions.hiddenStep(phase: phase, seconds: recorder.secondsInUse, silent: recorder.secondsSinceAudio,
                                               soundless: recorder.secondsSinceSound, interrupted: recorder.cannotGoOn) {
             case .goOn: break

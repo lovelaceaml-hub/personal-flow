@@ -622,7 +622,7 @@ public final class KeyboardDictation {
             }
 
             do {
-                try await self.recorder.start(to: audioURL, within: .seconds(goesOn ? WebMicDecisions.soundWait : 5)) { pcmChunk in
+                try await self.recorder.start(to: audioURL) { pcmChunk in
                     streamer?.enqueuePCM16_16kHz(pcmChunk)
                 }
                 guard self.activeRequestID == reqID else {

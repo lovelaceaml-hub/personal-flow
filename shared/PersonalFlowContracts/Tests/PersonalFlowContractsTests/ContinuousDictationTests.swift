@@ -189,6 +189,40 @@ struct ContinuousDictationTests {
         }
     }
 
+    @Test("Stop in the app ends a keyboard's recording: it is saved, nothing is typed, and the app may send it")
+    func stoppedInTheApp() async throws {
+        try await withSides { app, keyboard in
+            #expect(!app.coordinator.stopContinuousDictation(in: app.store))
+            let id = UUID().uuidString.lowercased()
+            #expect(keyboard.store.register(id, styleID: nil))
+            try testWAV(seconds: 4).write(to: keyboard.coordinator.continuousRecording(id))
+            #expect(app.store.current?.isAway == false) // Its keyboard is on screen and has its own way to stop it.
+            keyboard.store.leave(id)
+            #expect(app.store.current?.isAway == true)
+
+            #expect(app.coordinator.stopContinuousDictation(in: app.store))
+            #expect(try keyboard.store.report(id, level: 0, seconds: 4) == .finishing)
+            #expect(try keyboard.coordinator.keepContinuousDictation(id))
+            keyboard.store.end(id, nil, saved: true, seconds: 4)
+            #expect(app.store.current?.isAway == false)
+            #expect(!app.coordinator.stopContinuousDictation(in: app.store))
+            #expect(app.coordinator.automaticRetryItems().map(\.id) == [id])
+            // The next keyboard offers it and types nothing by itself.
+            #expect(keyboard.store.takeNews(now: Date(timeIntervalSinceNow: 10))?.isSaved == true)
+        }
+    }
+
+    @Test("Only a switch that somebody turned off ends a recording")
+    func switchedOff() throws {
+        try withTwoSides { app, keyboard in
+            #expect(!ContinuousDictation.isSwitchedOff(in: keyboard.database))
+            for (value, isOff) in [("true", false), ("false", true), ("true", false)] {
+                try app.database.setSettings([ContinuousDictation.enabledSetting: value])
+                #expect(ContinuousDictation.isSwitchedOff(in: keyboard.database) == isOff)
+            }
+        }
+    }
+
     @Test("A call just after Finish still gives the words to who asked")
     func callAfterFinish() async throws {
         try await withSides { app, keyboard in

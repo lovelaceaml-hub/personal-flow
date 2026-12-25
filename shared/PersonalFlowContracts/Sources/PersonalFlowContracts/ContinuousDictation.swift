@@ -7,6 +7,8 @@ import Foundation
 /// Only the recorder closes the audio. Only a keyboard types the words, and only after Finish was tapped in it.
 public struct ContinuousDictation: Codable, Equatable, Sendable {
     public static let enabledSetting = "keyboard.continuous_dictation"
+    /// Somebody switched it off. A setting that cannot be read right now does not end a recording.
+    public static func isSwitchedOff(in database: FlowDatabase) -> Bool { database.getSetting(enabledSetting) == "false" }
     /// The longest dictation the app records. Nobody may be watching, so it always ends by itself. Transcribing this much
     /// also still fits the keyboard's two minute limit (`DictationCoordinator.timeLimit`).
     public static let maxSeconds: Double = 300
@@ -91,6 +93,9 @@ public struct ContinuousDictation: Codable, Equatable, Sendable {
 
     /// Somebody has the microphone, or is just closing it.
     public var isLive: Bool { phase == .recording || phase == .finishing || phase == .cancelling }
+
+    /// A keyboard's recording that no keyboard shows, so the app shows it.
+    public var isAway: Bool { isLive && away != nil }
 
     func isAbandoned(at now: Date) -> Bool { isLive && now.timeIntervalSince(seenAt) > Self.silenceLimit }
 }
@@ -365,6 +370,14 @@ extension DictationCoordinator {
     /// Cancelled by the person, by the rule for every dictation on the iPhone.
     public func dropContinuousDictation(_ id: String, seconds: Double, styleID: String?) {
         _ = cancelRecording(requestID: id, audioURL: continuousRecording(id), seconds: seconds, source: .iPhoneKeyboard, styleID: styleID)
+    }
+
+    /// Asks a keyboard that records to stop. It is saved in Today and nothing is typed. False when none was recording.
+    public func stopContinuousDictation(in store: ContinuousDictationStore) -> Bool {
+        rescueContinuousDictation(in: store)
+        guard let running = store.current, running.isLive else { return false }
+        _ = store.finish(running.id)
+        return true
     }
 
     /// Saves a recording whose recorder was closed or stopped by iOS. `appStarted` is for the app itself: it records

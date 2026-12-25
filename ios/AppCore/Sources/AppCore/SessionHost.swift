@@ -21,6 +21,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// A keyboard's dictation is being recorded while the person uses other apps.
     var isDictating: Bool { noteActivity.isDictation }
     private(set) var recordedSeconds: Double = 0
+    /// How long a keyboard has been recording that no keyboard shows. The recording bar shows it with Stop.
+    private(set) var keyboardSeconds: Double?
+    /// Set after Stop, until that recording is saved.
+    @ObservationIgnored private var stoppingKeyboard = false
     /// What the recording bar says.
     private(set) var messages = RecordingMessages()
 
@@ -519,14 +523,50 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// The Dictate control in Control Center, on the Lock Screen or on the Action Button. The app stays in the
     /// background. The first press starts a dictation, the next one stops and saves it.
     private func pressDictateControl() async throws {
-        if isDictating { return finishRecording(.asked) }
-        coordinator.rescueContinuousDictation(in: continuous)
-        if let running = continuous.current, running.isLive { // A keyboard records.
-            _ = continuous.finish(running.id)
-            return
-        }
+        if stopContinuousDictation() { return }
         guard try continuous.request() != nil, let request = continuous.takeRequest() else { return }
         try await record(request, inFront: false)
+    }
+
+    /// Stops the one that is running, in the app or in a keyboard, and saves it in Today. False when there was none.
+    @discardableResult
+    func stopContinuousDictation() -> Bool {
+        if isDictating {
+            finishRecording(.asked)
+            return true
+        }
+        guard coordinator.stopContinuousDictation(in: continuous) else { return false }
+        stoppingKeyboard = true
+        return true
+    }
+
+    /// Returns the reason when it was not saved. Switching it off also ends a dictation that is running.
+    func setContinuousDictation(_ enabled: Bool) -> String? {
+        do { try database.setSettings([ContinuousDictation.enabledSetting: enabled ? "true" : "false"]) } catch {
+            return "Continuous dictation could not be changed. Try again."
+        }
+        if !enabled { stopContinuousDictation() }
+        return nil
+    }
+
+    /// Looks for a keyboard's recording while the app is on screen, because the orange dot alone cannot be tapped.
+    func followKeyboard() async {
+        defer { keyboardSeconds = nil }
+        var followed: String?
+        while !Task.isCancelled {
+            if !isDictating { coordinator.rescueContinuousDictation(in: continuous) }
+            let live = continuous.current.flatMap { $0.isLive && $0.byKeyboard ? $0 : nil }
+            let seconds = live.flatMap { $0.isAway ? $0.seconds.rounded(.down) : nil }
+            if seconds != keyboardSeconds { keyboardSeconds = seconds }
+            if let followed, live?.id != followed {
+                reloadHistory()
+                // After Stop no keyboard turns it into words, so the app does.
+                if stoppingKeyboard { Task { await retryOfflinePending() } }
+                stoppingKeyboard = false
+            }
+            followed = live?.id
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+        }
     }
 
     private func record(_ request: ContinuousDictation, inFront: Bool) async throws {

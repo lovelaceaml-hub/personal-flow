@@ -162,8 +162,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
 
     // MARK: Recording
 
-    public func start(to url: URL, within limit: Duration = .seconds(5),
-                      onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
+    public func start(to url: URL, onPCM16Chunk: (@Sendable (Data) -> Void)?) async throws {
         guard let webView else { throw RecorderError.notAttached }
         // A new start supersedes any earlier session that is still running or starting.
         if isRecording || fileHandle != nil || startContinuation != nil { cancel() }
@@ -225,7 +224,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
                 startContinuation = cont
                 startTimeout?.cancel()
                 startTimeout = Task { @MainActor [weak self] in
-                    do { try await Task.sleep(for: limit) } catch { return }
+                    do { try await Task.sleep(for: .seconds(5)) } catch { return }
                     self?.settleStart(RecorderError.startTimedOut, gen: gen)
                 }
                 let hz = syntheticToneHz.map { String($0) } ?? "null"

@@ -155,6 +155,23 @@ public enum KeyboardSelfTest {
             } && asked && app.current == nil
             input.clearFailure()
         }
+        // Switched off while no keyboard shows it: the microphone goes off, and nothing is typed.
+        await showAgain()
+        input.startDictation()
+        checks["inPlaceSwitchOff"] = false
+        if await waitFor({ input.isMicrophoneReady || !input.phase.isBusy }), input.isMicrophoneReady, let own = app.current?.id {
+            try? await Task.sleep(for: .milliseconds(1_000))
+            let typed = target.field.text
+            input.keyboardDidHide()
+            let wentOn = HiddenCapture.live != nil
+            try? database.setSettings([ContinuousDictation.enabledSetting: "false"])
+            let stopped = await waitFor { HiddenCapture.live == nil }
+            checks["inPlaceSwitchOff"] = wentOn && stopped && app.current?.phase == .ended && target.field.text == typed
+                && database.historyItem(id: own)?.canRetry == true
+            try? database.setSettings([ContinuousDictation.enabledSetting: "true"])
+            input.refreshFromHost()
+            input.clearFailure()
+        }
         // Only zeros from the microphone: the app is offered.
         input.testTone(0)
         input.startDictation()

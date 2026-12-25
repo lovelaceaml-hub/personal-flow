@@ -46,6 +46,7 @@ public struct PersonalFlowView: View {
         .problemAlert(Binding(get: { host.records.problem }, set: { host.records.problem = $0 }))
         // A dictation saved as a note opens the note, which lives in another place.
         .onChange(of: host.records.selection) { _, opened in host.follow(opened) }
+        .task(id: scenePhase == .background) { if scenePhase != .background { await host.followKeyboard() } }
         // SessionHost already loaded the initial state. Refresh on later returns to the app.
         .onChange(of: scenePhase) { _, phase in
             switch phase {
