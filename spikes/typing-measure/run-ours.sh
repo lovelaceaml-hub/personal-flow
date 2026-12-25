@@ -55,6 +55,7 @@ for pid in dict.fromkeys(r[0] for r in rows):
     mine = [r for r in rows if r[0] == pid]
     print("process", pid, "memory after each message:", {n: [r for r in mine if r[1] == n][-1][2] for n in sorted({r[1] for r in mine})}, mine[0][3])
 P
+xcrun simctl spawn "$U" log show --last 90m --style compact --predicate 'eventMessage CONTAINS "PFOPEN"' > "$OUT/opens.txt" 2>/dev/null
 xcrun simctl spawn "$U" log show --last 90m --style compact --predicate 'eventMessage CONTAINS "PFSHOW"' > "$OUT/shows.txt" 2>/dev/null
 python3 -I - "$OUT/shows.txt" <<'P'
 import collections, re, sys

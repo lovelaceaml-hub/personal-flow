@@ -12,43 +12,46 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
   H: spikes/typing-measure
 jobs:
-  memory:
-    if: contains(github.event.head_commit.message, '[memory]')
+  mic:
+    if: contains(github.event.head_commit.message, '[mic]')
     runs-on: xcode-27
-    timeout-minutes: 70
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: {v: [main, engine]}
+    env: {V: "${{ matrix.v }}"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - name: Memory of the keyboard, main and the engine
+      - name: The self-test ten times, with the reason of a microphone failure
         run: |
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          git fetch -q --depth 1 origin main:refs/remotes/origin/main claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
-          git worktree add -q ../main origin/main; git worktree add -q ../engine origin/claude/typing-decoder
-          for v in main engine; do
-            python3 -I "$H"/shows-patch.py ../$v/ios/Keyboard/KeyboardViewController.swift
-            echo "== $v"; LIMIT=14 bash "$H"/run-ours.sh memory-out/$v "$PWD/../$v"; rm -rf "$H"/ours
-          done
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: memory, path: memory-out, retention-days: 5}
-  follow:
-    needs: memory
-    if: always() && contains(github.event.head_commit.message, '[follow]')
+          if [ "$V" = main ]; then R=main; else R=claude/typing-decoder; fi
+          git fetch -q --depth 1 origin "$R:refs/remotes/origin/$R"; git worktree add -q ../kb "origin/$R"; git -C ../kb log --oneline -1
+          bash "$H"/mic.sh ../kb mic-out
+  memory:
+    if: contains(github.event.head_commit.message, '[memory]')
     runs-on: xcode-27
-    timeout-minutes: 80
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: {v: [main, engine]}
+    env: {V: "${{ matrix.v }}"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, fetch-depth: 0}
-      - name: The self-test on each version of the slow-app repair
+        with: {persist-credentials: false}
+      - name: Memory over 14 fields and the first key
         run: |
-          git worktree add -q --detach ../late origin/claude/typing-decoder
-          bash "$H"/follow.sh "$PWD/../late" "$PWD/follow-out"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          if [ "$V" = main ]; then R=main; else R=claude/typing-decoder; fi
+          git fetch -q --depth 1 origin "$R:refs/remotes/origin/$R"; git worktree add -q ../kb "origin/$R"; git -C ../kb log --oneline -1
+          python3 -I "$H"/open-patch.py ../kb
+          LIMIT=14 bash "$H"/run-ours.sh memory-out "$PWD/../kb"
+          python3 -I "$H"/open-score.py memory-out/opens.txt
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: follow, path: follow-out, retention-days: 5}
+        with: {name: "memory-${{ matrix.v }}", path: memory-out, retention-days: 3}
   decoder:
-    needs: follow
-    if: "always() && contains(github.event.head_commit.message, '[decoder]')"
+    if: "contains(github.event.head_commit.message, '[decoder]')"
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -62,13 +65,8 @@ jobs:
           git fetch -q --depth 1 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
           run() { python3 scripts/typing-simulation.py run --simulator "$U" --set tune "$@"; }
           D=origin/claude/typing-decoder
-          echo "== with the learned shift"; run --revision $D --misses 700 | tee out/tune-shift.txt | grep -v " | "
-          # Without the learned shift of the key borders, since the engine weighs the exact touch point itself.
-          sed -i.kept 's/taps.letter(at: point, in: grid) ?? grid.letter(at: point)/grid.letter(at: point)/' scripts/typing-simulation.swift
-          ! cmp -s scripts/typing-simulation.swift scripts/typing-simulation.swift.kept
           for l in balanced conservative aggressive; do echo "== $l, no shift"; run --revision $D --level $l --misses 700 | tee out/tune-$l.txt | grep -v " | "; done
           echo "== first 80, normal, no shift"; run --revision $D --speed normal --limit 80 | tee out/tune-first80.txt
-          mv scripts/typing-simulation.swift.kept scripts/typing-simulation.swift
           xcrun simctl shutdown "$U"
       - name: The package's tests
         if: always()
@@ -79,22 +77,19 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: decoder, path: out, retention-days: 5}
-  ours:
-    needs: decoder
-    if: always() && contains(github.event.head_commit.message, '[ours]')
+  heldout:
+    if: contains(github.event.head_commit.message, '[heldout]')
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - name: Type on this keyboard
+      - name: The held-out messages, once
         run: |
-          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          git fetch -q --depth 1 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
-          git worktree add -q ../keyboard origin/claude/typing-decoder
-          # Count what the app shows the keyboard right before and after each edit, and at each report.
-          python3 -I "$H"/shows-patch.py ../keyboard/ios/Keyboard/KeyboardViewController.swift
-          bash "$H"/run-ours.sh ours-out "$PWD/../keyboard"
-      - if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: ours, path: ours-out, retention-days: 5}
+          mkdir -p out; U=$(xcrun simctl create PF-Engine com.apple.CoreSimulator.SimDeviceType.iPhone-17)
+          xcrun simctl boot "$U"; xcrun simctl bootstatus "$U"
+          git fetch -q --depth 1 origin claude/typing-decoder; git checkout -q FETCH_HEAD; git log --oneline -1
+          run() { echo "== $*"; python3 scripts/typing-simulation.py run --simulator "$U" --set heldout "$@"; }
+          run --speed normal --limit 80; run
+          for l in conservative aggressive; do run --level $l; done
+          for r in 0.005 0.06; do run --speed normal --missed-spaces $r; done
