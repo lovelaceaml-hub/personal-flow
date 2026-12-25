@@ -36,5 +36,11 @@ for ms in 300 150 90; do
   grep -E "error:" "$OUT/test-$ms.log" | head -3
   [ -s "$OUT/ours-$ms.jsonl" ] || { echo "nothing typed"; exit 1; }
   grep -qv '"text":""' "$OUT/ours-$ms.jsonl" || { echo "every text is empty: the taps missed the keyboard"; exit 1; }
+  grep -o "warm after.*" "$OUT/test-$ms.log" | head -1
+  python3 -I - "$OUT/ours-$ms.jsonl" <<'P'
+import json, statistics, sys
+gaps = [b[0] - a[0] for l in open(sys.argv[1]) for a, b in zip(json.loads(l)["log"], json.loads(l)["log"][1:])]
+print("measured time between letters: median", statistics.median(gaps), "ms")
+P
   python3 "$ROOT/scripts/typing-simulation.py" score "$OUT/ours-$ms.jsonl" --speed normal --limit 50 | grep -A8 "One plain"
 done

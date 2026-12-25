@@ -68,22 +68,25 @@
 - (CGPoint)mid:(NSString *)k in:(NSDictionary *)m {
     XCTAssertNotNil(m[k], @"no key %@", k); CGRect r = [m[k] CGRectValue]; return CGPointMake(CGRectGetMidX(r), CGRectGetMidY(r));
 }
-// One event per tap, each at its own time: a record with many taps ignores the time between them.
+// One event per tap, each sent at its own time: a record with many taps ignores the time between them. A tap is
+// confirmed about 0.3 s after it is sent, so at a higher speed the next ones go out before that. The app's own log
+// shows how fast the letters really came.
 - (void)play:(NSArray<NSValue *> *)pts {
     CFAbsoluteTime begin = CFAbsoluteTimeGetCurrent(); NSUInteger n = 0;
+    dispatch_group_t open = dispatch_group_create(); __block NSError *failed; NSObject *lock = [NSObject new];
+    void (^turn)(double) = ^(double s) { [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:s]]; usleep(500); };
     for (NSValue *v in pts) {
-        double left = begin + self.interval * n++ - CFAbsoluteTimeGetCurrent();
-        if (left > 0) usleep(left * 1e6);
+        double at = begin + self.interval * n++;
+        while (CFAbsoluteTimeGetCurrent() < at) turn(0.001);
         XCSynthesizedEventRecord *r = [[NSClassFromString(@"XCSynthesizedEventRecord") alloc] initWithName:@"tap" interfaceOrientation:1];
         XCPointerEventPath *p = [[NSClassFromString(@"XCPointerEventPath") alloc] initForTouchAtPoint:v.CGPointValue offset:0];
         [p liftUpAtOffset:self.contact]; [r addPointerEventPath:p];
-        dispatch_semaphore_t done = dispatch_semaphore_create(0); __block NSError *err;
-        [[NSClassFromString(@"XCTRunnerDaemonSession") sharedSession] synthesizeEvent:r completion:^(BOOL ok, NSError *e) { err = e; dispatch_semaphore_signal(done); }];
-        CFAbsoluteTime give = CFAbsoluteTimeGetCurrent() + 30; BOOL ended = NO;
-        while (!(ended = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_MSEC)) == 0) && CFAbsoluteTimeGetCurrent() < give)
-            [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.001]];
-        XCTAssertTrue(ended, @"a tap was never confirmed"); XCTAssertNil(err, @"%@", err);
+        dispatch_group_enter(open);
+        [[NSClassFromString(@"XCTRunnerDaemonSession") sharedSession] synthesizeEvent:r completion:^(BOOL ok, NSError *e) { @synchronized (lock) { if (e) failed = e; } dispatch_group_leave(open); }];
     }
+    CFAbsoluteTime give = CFAbsoluteTimeGetCurrent() + 30; BOOL ended = NO;
+    while (!(ended = dispatch_group_wait(open, DISPATCH_TIME_NOW) == 0) && CFAbsoluteTimeGetCurrent() < give) turn(0.001);
+    XCTAssertTrue(ended, @"a tap was never confirmed"); XCTAssertNil(failed, @"%@", failed);
 }
 // How many letters of the first word arrived, or -1 when the trial does not start with a plain word and a space.
 - (int)missing:(NSArray *)taps log:(NSArray *)log {
@@ -149,15 +152,18 @@
     [[NSJSONSerialization dataWithJSONObject:@{@"screen": @[@(sc.size.width), @(sc.size.height)], @"pitchX": @(self.pitchX), @"pitchY": @(self.pitchY), @"letters": raw, @"numbers": raw2} options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil] writeToFile:[outPath stringByAppendingString:@".keys.json"] atomically:YES];
 
     // The first words after a start load the language model and are slow. Throw them away.
-    for (int i = 0; i < 2; i++) {
+    // A machine that has just started also drops taps: go on until three starts in a row arrive whole.
+    int whole = 0, starts = 0;
+    for (; starts < (ours ? 60 : 2) && whole < 3; starts++) {
         [self send:@"reset"]; usleep(1500000);
         for (NSString *w in @[@"this", @"is", @"a", @"start"]) {
             NSMutableArray *a = [NSMutableArray array];
             for (NSUInteger c = 0; c < w.length; c++) [a addObject:[NSValue valueWithCGPoint:[self mid:[w substringWithRange:NSMakeRange(c, 1)] in:self.letters]]];
             [a addObject:[NSValue valueWithCGPoint:[self mid:@"space" in:self.letters]]]; [self play:a];
         }
-        [self settle:1];
+        whole = [[self settle:1][@"text"] caseInsensitiveCompare:@"this is a start "] == NSOrderedSame ? whole + 1 : 0;
     }
+    NSLog(@"warm after %d starts, whole %d", starts, whole);
     for (NSDictionary *tr in trials) for (int attempt = 1; attempt <= 3; attempt++) @autoreleasepool {
         [self send:@"reset"]; usleep(900000 * attempt);
         self.interval = tr[@"interval_ms"] ? [tr[@"interval_ms"] doubleValue] / 1000 : interval0;
@@ -190,6 +196,10 @@
         FLUSH;
         NSDictionary *a = [self settle:quiet];
         int lost = [self missing:tr[@"taps"] log:a[@"log"]];
+        if (ours && [app.buttons[@"Full-width keyboard"].firstMatch exists]) { // it changed its own layout: show how
+            [self shot:[NSString stringWithFormat:@"narrow-%@-%d-%d", tr[@"id"], (int)(interval0 * 1000), attempt]];
+            [app.buttons[@"Full-width keyboard"].firstMatch tap]; sleep(1);
+        }
         if (lost > 0 && attempt < 3) continue;
         // last state after each space, before the next letter: shows later changes to earlier words
         NSMutableArray *after = [NSMutableArray array]; NSArray *log = a[@"log"];
