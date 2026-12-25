@@ -28,7 +28,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Made, not yet verified: 51, each still waiting for someone to see the real result
 - Lessons: 21
 - Opportunities: 23
-- Verified or closed: 1
+- Verified or closed: 2
 
 ## Systems, privacy, cost and jobs
 
@@ -100,7 +100,7 @@ flowchart LR
 | D-31 | The family service counts every compressed recording as ten minutes | Identified | reported |  | Count the real length from the answer, with a test |
 | D-39 | The installed Mac app does not say which commit it was built from | Identified | confirmed |  | Let the Mac build write its commit and whether there were uncommitted changes into the app, and let the handoff page read it from there. No code yet |
 | D-51 | A repaired cleanup can still drop two small words or tear off a half sentence | Planned | confirmed |  | Skip words only when the cleaned text had none of them there, and drop the limit of three words at a torn edge |
-| D-54 | A "not", a day or a name that moves to another person gets through | Identified | verified |  | Count in the real answers of the comparison from December 25, 2026 how often a service moves a "not" from one person to another at all. That number decides whether a rule is needed |
+| D-54 | A "not", a day or a name that moves to another person gets through | Identified | verified |  | Not counted yet: the comparison (E-1) ended before anybody read its 51 real answers. Count there how often a service moves a "not" from one person to another at all. That number decides whether a rule is needed |
 | D-55 | A second "no" right behind the first, and one of two equal numbers, can be lost | In progress | verified |  | Released with Mac 2.20 and iPhone 3.15: 24 of 252 made-up cleanups had two units, and none of those has now. A change on its own branch, not merged, puts the number back with the words that cleanup left out behind it. In 18,695 made-up cleanups 2,163 repairs differ from release 2.20, and all but one are the same text with more of the spoken words; 107 are no longer refused and 3 more are. They are hard cases, so the counts do not say how often this happens. Two wider versions were dropped, because independent readers found that they lost or mixed up words in front of a number. Lists with several amounts are refused as often as in 2.20. Before a rule for the rest, count in the real answers of the comparison from December 25, 2026 how often a service does any of this |
 
 ## Risks and assumptions
