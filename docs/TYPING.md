@@ -1,0 +1,43 @@
+# How typing correction works
+
+One search decides what a tapped word was meant to be. The suggestion bar, Space, punctuation and Return all use its answer. Everything runs on the phone, and nothing typed is stored or logged.
+
+## The search
+- **Input:** where each tap landed, and the word before.
+- **Slips it knows:** a wrong key, a missed letter, an extra letter, two letters swapped, a missed space and a Space that landed on a letter. They can occur together, in words of any length.
+- **Words it can reach:** about 45,000, held as a tree of letters (`WordTree`).
+- **How it weighs a reading:** the chance that the finger aimed at those keys (`TouchModel`), how common the word is, how often it follows the word before, and a cost for each slip (`TypingDecoder`).
+- **What was typed is a reading too.** A correction must beat it by a margin.
+
+## When it replaces a word
+Apple's spelling checker decides what is a word, and the list only says how common it is. The more certain it is that the typed letters are a word, the larger the margin. A word nobody knows is replaced easily, a listed word hardly ever.
+
+| Level | Unknown word | Known only with a capital | Listed word |
+|---|---|---|---|
+| Conservative | needs a clear lead | needs a large lead | never |
+| Balanced | the best reading wins | needs a clear lead | needs a large lead |
+| Aggressive | also when it is close | needs a lead | needs a clear lead |
+
+A missing apostrophe has its own, smaller margin. "Were" is a word, so "we're" must still be the better reading.
+
+These are never replaced: saved names and learned words, short forms of chat, codes, addresses, words with capitals inside, and fields that switch correction off. A saved name is not put in without asking either. After a word left as typed, the bar offers its likely repairs.
+
+`TapCorrection` holds these rules. `SentenceCorrection` holds the few that need the words around, such as "their" and "there".
+
+## What Apple keeps for itself
+A keyboard from the App Store gets the spelling checker, and contact names and text shortcuts through `UILexicon`. It does not get Apple's correction, language model or learned words. It cannot underline a word or draw next to the cursor, so the pending correction and the original word are in the bar.
+
+## What it replaced
+The search replaced four separate ones: neighbor keys and two-letter slips in `TypingLexicon`, joined words in `JoinedWords`, second guesses from touch points in `TapCalibration`, and the ranking of the checker's guesses.
+
+## Word lists
+| File | Source | Licence |
+|---|---|---|
+| `english-swipe-lexicon.tsv` | wordfreq 3.1.1 | CC BY-SA 4.0 |
+| `english-words.tsv` | wordfreq 3.1.1, only words the iPhone's checker accepts, built by `scripts/keyboard-words.py` | CC BY-SA 4.0 |
+| `english-context.tsv` | Tatoeba sentences under CC0, export of December 12, 2026, built by `scripts/keyboard-context.py` | CC0 |
+
+The credits are in [the notice](../ios/KeyboardCore/Sources/KeyboardCore/Resources/wordfreq-NOTICE.md).
+
+## Measuring it
+[The typing benchmark](../bench/typing-benchmark.md) says how, and holds the numbers.
