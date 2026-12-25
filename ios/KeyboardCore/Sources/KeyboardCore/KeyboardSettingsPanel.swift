@@ -304,8 +304,11 @@ struct KeyboardSettingsPanel: View {
                     Text("Used when iPhone is closed or upright.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 10)
                 }
-                Divider()
-                settingsToggle("Keyboard haptics", isOn: preferences.$keyboardHaptics)
+                // iOS gives a keyboard without Full Access no taps, and the choice is saved beside the app's.
+                if dictation.hasWritingSettings {
+                    Divider()
+                    settingsToggle("Keyboard feedback", isOn: Binding(get: { dictation.hasKeyboardFeedback }, set: dictation.setKeyboardFeedback))
+                }
             }
         }
     }

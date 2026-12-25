@@ -401,6 +401,7 @@ public final class KeyboardDictation {
                 coordinator = DictationCoordinator(database: db, vault: credentials)
             }
         }
+        loadFeedback()
         let swipeEnabled = UserDefaults.standard.object(forKey: "swipeTypingEnabled") as? Bool ?? true
         refreshSwipeWords(enabled: swipeEnabled)
         // The companion app can rotate or remove keys while iOS keeps this extension alive.
@@ -540,6 +541,7 @@ public final class KeyboardDictation {
             self.continuousID = nil
             self.keyboardRecords = true
             self.recordedSeconds = taken.seconds
+            self.sounds.afterStop()
             await self.deliver(reqID: id, complete: taken.isComplete) {
                 try await coordinator.processRecording(
                     requestID: id, audioURL: coordinator.continuousRecording(id), source: .iPhoneKeyboard,
@@ -602,6 +604,7 @@ public final class KeyboardDictation {
         phase = .recording
 
         captureTask = Task { @MainActor [weak self] in
+            await self?.sounds.beforeStart()
             guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
 
             // The stream carries complete preview snapshots. Keep the newest pending
@@ -743,6 +746,7 @@ public final class KeyboardDictation {
         processingTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let summary = await self.recorder.finish()
+            self.sounds.afterStop()
             guard !Task.isCancelled else {
                 streamer?.cancel()
                 if let summary { try? FileManager.default.removeItem(at: summary.url) }
@@ -968,6 +972,21 @@ public final class KeyboardDictation {
     func typedSnippet(in text: String) -> TypedSnippetMatch? {
         guard !privateTypingEnabled, let database else { return nil }
         return SnippetExpansion.typedMatch(in: text, snippets: database.listSnippets(), enabled: typedSnippetsEnabled)
+    }
+
+    /// A light tap for each key. Read when the keyboard opens, because the app has the same switch.
+    private(set) var hasKeyboardFeedback = false
+    @ObservationIgnored private let sounds = InteractionSounds()
+
+    func setKeyboardFeedback(_ isOn: Bool) {
+        try? database?.setKeyboardFeedback(isOn)
+        hasKeyboardFeedback = database?.hasKeyboardFeedback == true
+    }
+
+    private func loadFeedback() {
+        sounds.load(from: database)
+        database?.takeOverKeyboardFeedback(from: .standard)
+        hasKeyboardFeedback = database?.hasKeyboardFeedback == true
     }
 
     private func loadStyles() {

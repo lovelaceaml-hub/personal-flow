@@ -8,6 +8,10 @@ struct TodayTab: View {
     @Environment(\.openURL) private var openURL
     let host: SessionHost
     let records: RecordsModel
+    /// A closed Duo is this low, and so is an open one on its side.
+    private static let lowScreen: CGFloat = 700
+    @State private var isLow = false
+    @State private var showsAll = false
 
     private var attention: [HomeAttention] {
         HomeAttention.items(.init(
@@ -22,7 +26,7 @@ struct TodayTab: View {
     }
 
     var body: some View {
-        RecordsPlace(host: host, records: records, kind: .dictations, title: "Today") { _ in
+        RecordsPlace(host: host, records: records, kind: .dictations, title: "Today") { arrangement in
             if records.showsAttention {
                 HStack {
                     Text("Needs attention").font(.subheadline.weight(.semibold))
@@ -31,11 +35,7 @@ struct TodayTab: View {
                 }
             } else if records.query(in: .dictations).isEmpty {
                 digest
-                if !attention.isEmpty {
-                    Section("Needs attention") {
-                        ForEach(attention) { AttentionRow(item: $0, isBusy: isBusy($0), act: act) }
-                    }
-                }
+                attentionSection(isLow: isLow || arrangement.isLow)
             }
         } bottom: {
             QuickNoteButton(host: host)
@@ -43,7 +43,28 @@ struct TodayTab: View {
             ContentUnavailableView("Nothing dictated yet", systemImage: "waveform",
                                    description: Text("Tap the waveform on the Personal Flow keyboard, or the microphone here."))
         }
+        .background {
+            // The whole screen, so typing in the search changes nothing.
+            Color.clear.ignoresSafeArea().onGeometryChange(for: Bool.self) { $0.size.height < Self.lowScreen } action: { isLow = $0 }
+        }
         .task(id: records.historyRevision) { await host.insights.load() }
+    }
+
+    /// Each with its button. On a low screen more than one becomes a single row that opens, to leave room for the dictations.
+    @ViewBuilder private func attentionSection(isLow: Bool) -> some View {
+        let items = attention
+        let rows = ForEach(items) { AttentionRow(item: $0, isBusy: isBusy($0), act: act) }
+        if isLow, items.count > 1 {
+            Section {
+                DisclosureGroup(isExpanded: $showsAll) { rows } label: {
+                    AttentionLabel(text: "\(items.count) things need attention").frame(minHeight: 28)
+                }
+            }
+        } else if isLow, !items.isEmpty {
+            Section { rows }
+        } else if !items.isEmpty {
+            Section("Needs attention") { rows }
+        }
     }
 
     /// One small line of numbers.
@@ -116,12 +137,24 @@ struct NoteStyleMenu: View {
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 44, height: 44)
                 .background(Color(.secondarySystemGroupedBackground), in: Circle())
-                .overlay { Circle().strokeBorder(.separator) }
+                .overlay { Circle().strokeBorder(Color(.separator), lineWidth: 0.5) }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.tint)
         .accessibilityLabel("Quick Note style, \(host.noteStyle.name)")
+    }
+}
+
+private struct AttentionLabel: View {
+    let text: String
+
+    var body: some View {
+        Label {
+            Text(text).font(.subheadline)
+        } icon: {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(FlowTheme.attention)
+        }
     }
 }
 
@@ -135,12 +168,7 @@ private struct AttentionRow: View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         layout {
-            Label {
-                Text(item.text).font(.subheadline)
-            } icon: {
-                Image(systemName: "exclamationmark.circle").foregroundStyle(FlowTheme.attention)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            AttentionLabel(text: item.text).frame(maxWidth: .infinity, alignment: .leading)
             if let button = item.button, let fix = item.fix {
                 Button { act(fix) } label: {
                     if isBusy { ProgressView().controlSize(.small) } else { Text(button).frame(minHeight: 28) }
