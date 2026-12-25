@@ -62,7 +62,7 @@ public struct NoteDraft: Equatable, Sendable {
     public var isNew = false
 
     var isChanged: Bool { isNew || edited != original }
-    var isBlank: Bool { (edited.title + edited.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    public var isBlank: Bool { (edited.title + edited.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// A new note is saved once it has words. One that exists can be emptied.
     var isWaitingForWords: Bool { isNew && isBlank }
 }

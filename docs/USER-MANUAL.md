@@ -15,7 +15,7 @@ The iPhone app has four places in the bar.
 - **Notetaker:** what is coming up in your calendar, your meetings by day and the round button that records one. **Search** and **Ask AI** are at the top right.
 - **Today:** what needs your attention and every dictation by day, newest first. Tap a dictation to copy it. The arrow opens it. The words of this week open Insights. The round button records a Quick Note, and the wand beside it picks the style.
 - **My Voice:** Dictionary, Snippets and Styles, each with its count.
-- **Scratchpad:** your notes by day. **+** writes one and the round button speaks one. On the page of a note, the round button adds what you say to that note, also after **Retry**. While a note is open on the unfolded Duo, that is the only round button. If the note is gone by then, your words become a new note.
+- **Scratchpad:** your notes by day. **+** writes one and the round button speaks one. On the page of a note, the round button adds what you say to that note, also after **Retry**. It makes room while you type. While a note is open on the unfolded Duo, that is the only round button. If the note is gone by then, your words become a new note.
 
 **Insights** and **Settings** are behind the three lines at the top left. Each place has its own search and keeps what was open in it.
 

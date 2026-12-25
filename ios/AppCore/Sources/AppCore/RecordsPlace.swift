@@ -35,7 +35,10 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
                     // A record names itself on its page.
                     .navigationTitle(page == .ask ? "Meetings" : "")
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if case .record(.note(let note)) = page, host.activity != .recording {
+                        // Beside the keyboard it would cover the buttons of the note, and the keyboard dictates too.
+                        // A note that says nothing yet keeps it, because + opens one with the keyboard up.
+                        if case .record(.note(let note)) = page, host.activity != .recording,
+                           records.typing == nil || records.draft(of: note).isBlank {
                             RoundRecordButton(label: "Dictate into this note") { Task { await host.startQuickNote(into: note.id) } }
                                 .padding(.vertical, 8)
                         }
