@@ -9,10 +9,8 @@ import Foundation
 struct LateHost {
     /// How long an app may still show the text from before an edit.
     static let patience: TimeInterval = 1
-    /// How long it may show older text again after it has shown newer text.
-    static let reordering = KeyboardEditReceipt.settling
 
-    private var past: [(document: KeyboardDocument, leftAt: TimeInterval, until: TimeInterval)] = []
+    private var past: [(document: KeyboardDocument, until: TimeInterval)] = []
     private var latest: KeyboardDocument?
     private var edits = 0
     private var unsureUntil = -TimeInterval.infinity
@@ -23,20 +21,19 @@ struct LateHost {
         // After Return there is no latest text, and the older ones still count.
         if start != self.edits || latest.map({ $0.sameInsertionPoint(as: old) }) == false { past = [] }
         past.removeAll { $0.until < now }
-        past.append((old, now, now + Self.patience))
+        past.append((old, now + Self.patience))
         latest = new
         self.edits = edits
     }
 
-    /// Reports arrive in order, so what the app showed before this text is over.
+    /// Reports arrive in order, so what the app showed before this text is over. After Backspace and the same letter
+    /// again, the newest text is also an older one. Then the app may still be behind.
     mutating func saw(_ live: KeyboardDocument, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        let end: Int
-        if latest?.sameInsertionPoint(as: live) == true {
-            end = past.count
-        } else if let index = past.firstIndex(where: { $0.until >= now && $0.document.sameInsertionPoint(as: live) }) {
-            end = index
-        } else { return }
-        for index in 0..<end { past[index].until = min(past[index].until, past[index].leftAt + Self.reordering) }
+        if let index = past.firstIndex(where: { $0.until >= now && $0.document.sameInsertionPoint(as: live) }) {
+            past.removeFirst(index)
+        } else if latest?.sameInsertionPoint(as: live) == true {
+            past = []
+        }
     }
 
     /// The field once the app has caught up, when it shows one of our own earlier texts. Otherwise what it shows.
@@ -54,7 +51,7 @@ struct LateHost {
     /// Return was typed. The field can be empty, unchanged or another one now, so nothing is expected.
     /// The texts before it still count as old.
     mutating func returned(edits: Int, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        if let latest { past.append((latest, now, now + Self.patience)) }
+        if let latest { past.append((latest, now + Self.patience)) }
         latest = nil
         self.edits = edits
     }

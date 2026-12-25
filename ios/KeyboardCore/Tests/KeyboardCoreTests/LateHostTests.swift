@@ -70,10 +70,16 @@ struct LateHostTests {
         #expect(host.expected(at: field("a"), edits: 3, now: 10.4).before == "abc")
         host.saw(field("abc"), now: 10.5)
         for text in ["", "a", "ab"] { #expect(host.expected(at: field(text), edits: 3, now: 10.5).before == text) }
-        // Two reports can still cross right after a letter.
-        var quick = typing("abc").host
-        quick.saw(field("abc"), now: 10.2)
-        #expect(quick.expected(at: field("ab"), edits: 3, now: 10.25).before == "abc")
+    }
+
+    @Test("After Backspace and the same letter again, the app may still show the text from before both")
+    func sameLetterAgain() {
+        var host = LateHost()
+        host.moved(from: field("So if"), to: field("So i"), start: 0, edits: 1, now: 10)
+        host.moved(from: field("So i"), to: field("So if"), start: 1, edits: 2, now: 10.15)
+        host.saw(field("So if"), now: 10.15)
+        host.saw(field("So i"), now: 10.3)
+        #expect(host.isBehind(at: field("So i"), edits: 2, now: 10.35))
     }
 
     @Test("Nothing is deleted while the app is behind, or after a letter was deleted that it did not show")
@@ -122,8 +128,8 @@ struct LateHostTests {
                 edits += 1
             }
             if seen { host.saw(field("the "), now: 10) }
-            host.saw(field(""), now: 10.16)
-            return host.expected(at: field(""), edits: edits, now: 10.16)
+            host.saw(field(""), now: 10.04)
+            return host.expected(at: field(""), edits: edits, now: 10.04)
         }
         #expect(afterRepair(seen: true).before == "")
         #expect(afterRepair(seen: false).before == "the ")
