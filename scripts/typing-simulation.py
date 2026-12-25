@@ -8,6 +8,7 @@
 How the finger is simulated, what the counts mean and where the numbers come from is in bench/typing-benchmark.md.
 """
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -138,7 +139,14 @@ def slip(random, words, common):
 
 
 def trials(which, speeds, limit=None):
-    """Every trial with its answer. The same seed gives the same taps for every keyboard and revision."""
+    """Every trial with its answer. The same seed gives the same taps for every keyboard and revision.
+    The end of each name comes from its taps, so a result of other taps is never counted."""
+    for trial in made_up(which, speeds, limit):
+        taps = json.dumps([trial["before"], trial["taps"]])
+        yield trial | dict(id=f"{trial['id']}-{hashlib.sha256(taps.encode()).hexdigest()[:8]}")
+
+
+def made_up(which, speeds, limit):
     texts = list(sentences(ROOT / f"bench/typing-messages-{which}.txt"))[:limit]
     # Accents are typed by holding a key, so these words are typed without them.
     keep = [unaccented(line).split("\t") for line in (ROOT / f"bench/typing-keep-{which}.tsv").read_text().splitlines()]
@@ -173,7 +181,8 @@ def unaccented(text):
 
 
 def plain(text):
-    return re.sub(r"[^a-z' ]", "", text.lower().replace("’", "'"))
+    """The words alone: without capitals, accents and punctuation. A digit stays, so "home5" is not "home"."""
+    return re.sub(r"[^a-z0-9' ]", "", re.sub(r"\s", " ", unaccented(text).lower().replace("’", "'")))
 
 
 def right_words(wanted, text):
@@ -237,7 +246,7 @@ def count(items, results):
             name = "shifted words" if shifted else "kept words"
             c[name] += 1
             # A capital, a curly apostrophe or a restored accent is not a change of the word.
-            last = unaccented(result["text"]).replace("’", "'").lower().split()[-1:]
+            last = plain(result["text"]).split()[-1:]
             if last != [trial["token"].lower()]:
                 c[name + " changed"] += 1
                 c["changed " + trial["kind"]] += 1
@@ -283,11 +292,17 @@ def count(items, results):
 
 def show(totals, times=()):
     share = lambda part, whole: f"{part} of {whole} ({100 * part / whole:.1f}%)" if whole else "none"
+
+    def missing(c):
+        if c["not typed"]:
+            print("  messages without a result   ", c["not typed"])
+
     for speed, c in totals.items():
         if speed == "plain slips":
             print("\nOne plain slip in a message")
             for name in ("all", "short", "long", "neighbor", "swapped", "left out", "doubled"):
                 print(f"  {name:<28}", share(c["slips fixed " + name], c["slips " + name]))
+            missing(c)
             continue
         print(f"\n{speed}: {c['words']} words")
         print("  wrong words, no correction  ", share(c["wrong before"], c["words"]))
@@ -303,8 +318,7 @@ def show(totals, times=()):
         print("  names, slang, codes changed ", share(c["kept words changed"], c["kept words"]))
         if c["shifted words"]:
             print("    typed with Shift          ", share(c["shifted words changed"], c["shifted words"]))
-        if c["not typed"]:
-            print("  messages without a result   ", c["not typed"])
+        missing(c)
     for kind, name, *values in times:
         if kind == "LOAD":
             empty, loaded, highest = map(float, values)
@@ -394,6 +408,8 @@ def main():
     else:
         # Another keyboard reports only its text.
         results = {row["id"]: dict(text=row["text"]) for row in map(json.loads, Path(args.file).read_text().splitlines())}
+        if others := results.keys() - {t["id"] for t in items}:
+            sys.exit(f"{len(others)} results belong to other taps. Use the same --set, --speed, --limit and --missed-spaces.")
     totals, misses = count(items, results)
     if args.json:
         print(json.dumps(dict(counts=totals, times=times), indent=1, sort_keys=True))
