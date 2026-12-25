@@ -21,14 +21,13 @@ struct ContinuousDictationPage: View {
             case .stacked(let top, let gap):
                 VStack(spacing: gap) {
                     words.frame(height: top)
-                    buttons(HStackLayout(spacing: 12)).frame(maxHeight: .infinity)
+                    buttons(sideBySide).frame(maxHeight: .infinity)
                 }
                 .frame(maxWidth: .infinity)
             default:
                 VStack(spacing: 0) {
                     words.frame(maxHeight: .infinity)
-                    // Beside each other, very large words would break into three lines.
-                    buttons(typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12)))
+                    buttons(sideBySide)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -38,7 +37,15 @@ struct ContinuousDictationPage: View {
         .accessibilityAddTraits(.isModal)
     }
 
+    /// Very large words can need more than their side has. Then they scroll.
     private var words: some View {
+        ViewThatFits(in: .vertical) {
+            wordsAlone
+            ScrollView { wordsAlone }
+        }
+    }
+
+    private var wordsAlone: some View {
         VStack(spacing: 24) {
             Image(systemName: "waveform")
                 .font(.system(size: 44, weight: .medium))
@@ -57,6 +64,11 @@ struct ContinuousDictationPage: View {
         }
         .padding(24)
         .frame(maxWidth: 480)
+    }
+
+    /// Beside each other, very large words would break into three lines.
+    private var sideBySide: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
     }
 
     private func buttons(_ layout: some Layout) -> some View {

@@ -266,7 +266,7 @@ With Full Access it goes into your one library, which follows you to your other 
 - **Backspace:** hold it to delete letters, then whole words after about a second and a half.
 - **One hand:** **Three lines → Layout** moves the keys **Left** or **Right**, and the arrows beside them change it back. **Keyboard feedback** is there too.
 - **Keyboard feedback:** a light tap for each key. It starts off and needs Full Access. The switch in the keyboard and the one in **Settings → Touch and sound** are the same.
-- **Interaction sounds:** a short sound when a dictation or Quick Note starts and stops, off until you switch it on in **Settings → Touch and sound**. The microphone opens a quarter of a second later, right after the sound, so start speaking then. The ring switch silences it.
+- **Interaction sounds:** a short sound when a dictation or Quick Note starts, and another when you stop it and it is kept. They are off until you switch them on in **Settings → Touch and sound**. The start sound comes before the microphone opens, so wait for **Listening** in the keyboard, or for the running time in the app, before you speak. The ring switch silences them.
 
 ## Cross-Device Sync & Privacy
 
