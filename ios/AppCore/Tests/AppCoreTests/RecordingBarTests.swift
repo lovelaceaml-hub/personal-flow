@@ -68,6 +68,16 @@ struct RecordingBarTests {
         #expect(messages == RecordingMessages())
     }
 
+    @Test func whyARecordingEndedStaysBesideWhatWasLeftOut() throws {
+        var messages = RecordingMessages()
+        let reason = try #require(RecordingPolicy.EndReason.interrupted.notice)
+        messages.showNotice(reason, recordingID: "note")
+        messages.showNotice("12 distant words left out.", after: reason, recordingID: "note")
+        #expect(messages.notice?.text == reason + "\n12 distant words left out.")
+        messages.showNotice("12 distant words left out.", after: RecordingPolicy.EndReason.asked.notice, recordingID: "note")
+        #expect(messages.notice?.text == "12 distant words left out.")
+    }
+
     @Test func timerCountsMinutes() {
         #expect(RecordingBarState.timer(0) == "0:00")
         #expect(RecordingBarState.timer(74.9) == "1:14")

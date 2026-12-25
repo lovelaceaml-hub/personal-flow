@@ -80,7 +80,7 @@ final class NotetakerModel {
         case .processing: return problem = "Your last note is still being transcribed. Try again in a moment."
         case .idle: break
         }
-        // A title typed before a note or dictation came in between is still there.
+        // A title typed before a note, a dictation or another place came in between is still there.
         let kept = title.isEmpty && pages.isSetAside ? self.title : title
         (self.title, thoughts, page, hasConsent, ending) = (kept, "", .thoughts, false, nil)
         isPreparing = true
@@ -221,6 +221,9 @@ final class NotetakerModel {
 
     /// A note or dictation needs the screen, for its timer and Done.
     func makeRoom() { pages.makeRoom(isPreparing: isPreparing) }
+
+    /// Another place is shown, for example from a link or a widget.
+    func leave() { pages.leave(isPreparing: isPreparing) }
 
     /// It is over. The page to start a meeting comes back with its title.
     func comeBack() { if isPreparing { pages.comeBack() } }

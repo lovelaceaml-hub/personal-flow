@@ -44,7 +44,10 @@ struct RecordingMessages: Equatable {
     private(set) var notice: Message?
 
     mutating func showProblem(_ text: String, recordingID: String? = nil) { problem = Message(text: text, recordingID: recordingID) }
-    mutating func showNotice(_ text: String, recordingID: String? = nil) { notice = Message(text: text, recordingID: recordingID) }
+    /// `reason` is why the recording ended by itself. There is one place for a notice, so without it here the second would hide it.
+    mutating func showNotice(_ text: String, after reason: String? = nil, recordingID: String? = nil) {
+        notice = Message(text: [reason, text].compactMap(\.self).joined(separator: "\n"), recordingID: recordingID)
+    }
 
     /// The result of a Retry. It replaces only what the bar says about that recording.
     mutating func retried(_ id: String, stillFailing reason: String?) {
