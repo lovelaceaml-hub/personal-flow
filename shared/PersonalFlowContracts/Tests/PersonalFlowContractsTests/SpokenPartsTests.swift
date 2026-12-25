@@ -162,23 +162,24 @@ import Testing
     /// Before, one number cost the whole cleanup, on the Mac and on the iPhone.
     @Test(arguments: [AudioSourceKind.macDictation, .iPhoneKeyboard])
     func aDictationKeepsItsCleanup(source: AudioSourceKind) async throws {
-        try await withRoot { root in
-            let db = try FlowDatabase(rootDirectory: root)
-            let audio = root.appendingPathComponent("capture.wav")
-            try testWAV(seconds: 2).write(to: audio)
-            let said = "so um the roof is going to be twelve four hundred and I told him, I told him we can't do that before May"
-            let transport = ScriptedTransport { request in
-                let isWriting = request.url?.path().hasSuffix("/chat/completions") == true
-                let answer: [String: Any] = isWriting
-                    ? ["choices": [["message": ["content": "The roof is going to be 12,400. I told him we can't do that before May."], "finish_reason": "stop"]]]
-                    : ["text": said]
-                return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
-            }
-            let vault = KeychainVault(readOnly: CloudConfig(groqKey: "g"))
-            let result = try await DictationCoordinator(database: db, vault: vault, transport: transport)
-                .processRecording(audioURL: audio, source: source, durationMS: 2000)
-            #expect(result.text == "The roof is going to be twelve four hundred. I told him we can't do that before May.")
-            #expect(result.polished && result.item.polishSkippedReason == nil && result.item.deliveredText == result.text)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-parts-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let db = try FlowDatabase(rootDirectory: root)
+        let audio = root.appendingPathComponent("capture.wav")
+        try testWAV(seconds: 2).write(to: audio)
+        let said = "so um the roof is going to be twelve four hundred and I told him, I told him we can't do that before May"
+        let transport = ScriptedTransport { request in
+            let isWriting = request.url?.path().hasSuffix("/chat/completions") == true
+            let answer: [String: Any] = isWriting
+                ? ["choices": [["message": ["content": "The roof is going to be 12,400. I told him we can't do that before May."], "finish_reason": "stop"]]]
+                : ["text": said]
+            return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
         }
+        let vault = KeychainVault(readOnly: CloudConfig(groqKey: "g"))
+        let result = try await DictationCoordinator(database: db, vault: vault, transport: transport)
+            .processRecording(audioURL: audio, source: source, durationMS: 2000)
+        #expect(result.text == "The roof is going to be twelve four hundred. I told him we can't do that before May.")
+        #expect(result.polished && result.item.polishSkippedReason == nil && result.item.deliveredText == result.text)
     }
 }
