@@ -15,14 +15,14 @@ public struct PersonalLibraryView: View {
     @State private var query = ""
     @State private var favorites = false
     @State private var importing = false
-    /// Here, so that text pasted for an import is still there when a dictation closed the sheet.
+    /// Here, so that text pasted for an import is still there when a recording closed the sheet.
     @State private var importText = ""
     @State private var typedEnabled = false
     @State private var message: String?
 
     /// `edit` opens a snippet in the caller's own page. `selected` marks the one open beside the list. With
     /// `search` the caller shows the search field, above the list like the others. `closesSheets` is true while
-    /// a dictation runs, because a sheet would hide that the microphone is on.
+    /// the app records, because a sheet would hide that the microphone is on.
     public init(database: FlowDatabase, entries: [SnippetEntry], selected: String? = nil, search: Binding<String>? = nil,
                 closesSheets: Bool = false,
                 save: @escaping (SnippetDraft, Bool) -> RecordsModel.SnippetResult, willImport: @escaping () -> Void = {},

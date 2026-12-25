@@ -80,7 +80,7 @@ struct SettingsTab: View {
             if page != .keyboard, page != nil { keyboardPractice = "" }
         }
         // A sheet would hide that the microphone is on, and how to go back.
-        .onChange(of: host.isDictating) { _, dictating in if dictating { scanning = false } }
+        .onChange(of: host.activity) { _, activity in if activity == .recording { scanning = false } }
         .sheet(isPresented: $scanning) {
             QRScannerView(
                 onScanned: { code in
