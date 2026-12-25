@@ -279,7 +279,7 @@ struct StabilityTests {
         }
     }
 
-    @Test("Cancel wins over a failure that arrives a moment later, and Retry still works")
+    @Test("Cancel wins over a failure that arrives a moment later, and Retry still works", .timeLimit(.minutes(1)))
     func cancelBeforeFailure() async throws {
         let answers = Answers()
         let transport = ScriptedTransport { _ in
@@ -300,6 +300,16 @@ struct StabilityTests {
 
             answers.works = true
             #expect(try await coordinator.retryFailedItem(id: "late").item.state == .delivered)
+        }
+    }
+
+    @Test("What stopped one attempt does not stop the next one")
+    func oldReasonIsForgotten() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, _, audio in
+            coordinator.interrupt(requestID: "again") // Its attempt had just ended, or had not begun.
+            let result = try await coordinator.processRecording(requestID: "again", audioURL: audio, source: .macDictation, durationMS: 2000)
+            #expect(result.item.state == .delivered)
         }
     }
 

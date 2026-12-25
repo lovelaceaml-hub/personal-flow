@@ -364,6 +364,10 @@ public final class DictationCoordinator: Sendable {
         askedAgain: Bool
     ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
+        // What stopped an earlier attempt does not stop this one. While that attempt is still ending, it needs its reason.
+        if !active.withLock({ $0.contains(requestID) }) {
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
+        }
         try Task.checkCancellation()
         // Read before this attempt replaces what the last one stored.
         let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
@@ -847,7 +851,6 @@ public final class DictationCoordinator: Sendable {
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
     /// words the first one stored.
     public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
-        stopReasons.withLock { _ = $0.removeValue(forKey: id) } // An earlier Cancel does not stop this new attempt.
         let stored = database.historyItem(id: id)
         if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
             return DictationPipelineResult(stored: stored, styles: database.listTones())
