@@ -8,39 +8,39 @@ struct TapCorrectionTests {
     private func isKnown(_ word: String) -> Bool { known.contains(word) }
 
     private func decide(_ typed: String, before: String? = nil, after: String? = nil,
-                        candidates: [String], personal: Set<String> = []) -> TapCorrection.Decision? {
+                        personal: Set<String> = []) -> TapCorrection.Decision? {
         TapCorrection.decision(for: typed, before: before ?? typed, after: after,
-                               candidates: candidates, personalWords: personal, isKnownWord: isKnown)
+                               personalWords: personal, isKnownWord: isKnown)
     }
 
     @Test func certainCommonTyposWinEvenWhenSourceIsInVocabulary() {
-        #expect(decide("teh", candidates: ["the"]) == .init(typed: "teh", replacement: "the"))
-        #expect(decide("dont", candidates: ["don't"]) == .init(typed: "dont", replacement: "don't"))
-        #expect(decide("don’t", candidates: ["don't"]) == nil)
+        #expect(decide("teh") == .init(typed: "teh", replacement: "the"))
+        #expect(decide("dont") == .init(typed: "dont", replacement: "don't"))
+        #expect(decide("don’t") == nil)
         #expect(TapCorrection.decision(for: "teh", before: "teh", after: nil,
                                        personalWords: [], isKnownWord: isKnown)
             == .init(typed: "teh", replacement: "the"))
         #expect(TapCorrection.ranked(for: "Teh", before: "Teh", after: nil, automaticInitial: true,
                                      isKnownWord: isKnown)?.words.first == "The")
-        #expect(decide("Teh", before: "Well Teh", candidates: ["the"]) == nil)
+        #expect(decide("Teh", before: "Well Teh") == nil)
     }
 
     @Test func acceptsOnlyUnambiguousKnownNearbyOrRepeatedKeyTypos() {
-        #expect(decide("wrold", candidates: ["world"])?.replacement == "world")
-        #expect(decide("helllo", candidates: ["hello"])?.replacement == "hello")
-        #expect(decide("gppd", candidates: ["good"])?.replacement == "good")
-        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, candidates: ["home", "hike"], isKnownWord: { ["home", "hike"].contains($0) }) == nil)
+        #expect(decide("wrold")?.replacement == "world")
+        #expect(decide("helllo")?.replacement == "hello")
+        #expect(decide("gppd")?.replacement == "good")
+        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, isKnownWord: { ["home", "hike"].contains($0) }) == nil)
         #expect(TapCorrection.decision(for: "wrold", before: "wrold", after: nil, isKnownWord: { $0 == "wrold" }) == nil)
-        #expect(decide("something", candidates: ["morning"]) == nil)
+        #expect(decide("something") == nil)
     }
 
     @Test func onlyTheEditedKeyMayJustifyARepeatCorrection() {
-        #expect(decide("hellox", candidates: ["hello"]) == nil)
-        #expect(decide("hell", candidates: ["hello"]) == nil)
+        #expect(decide("hellox") == nil)
+        #expect(decide("hell") == nil)
         // "Help" and "hello" are equally close, so both are offered.
         let either = TapCorrection.ranked(for: "helo", before: "helo", after: nil, isKnownWord: isKnown)?.words.prefix(2)
         #expect(Set(either ?? []) == ["help", "hello"])
-        #expect(decide("helloo", candidates: ["hello"])?.replacement == "hello")
+        #expect(decide("helloo")?.replacement == "hello")
     }
 
     @Test func phraseSuggestionsStopAtLineBoundaries() {
@@ -50,17 +50,17 @@ struct TapCorrectionTests {
     }
 
     @Test func protectsPersonalWordsNamesURLsEmailsAndNumbers() {
-        #expect(decide("wrold", candidates: ["world"], personal: ["wrold"]) == nil)
-        #expect(decide("Wrold", candidates: ["world"]) == nil)
-        #expect(decide("Wrold", before: "Hi. Wrold", candidates: ["world"]) == nil)
-        #expect(decide("Wrold", before: "Hello Wrold", candidates: ["world"]) == nil)
-        #expect(decide("Teh", before: "Teh", candidates: ["the"], personal: ["teh"]) == nil)
-        #expect(decide("WROLD", candidates: ["world"]) == nil)
-        #expect(decide("teh", before: "https://teh", candidates: ["the"]) == nil)
-        #expect(decide("teh", before: "me@teh", candidates: ["the"]) == nil)
-        #expect(decide("1234", candidates: ["12345"]) == nil)
-        #expect(decide("teh", before: "teh", after: ".com", candidates: ["the"]) == nil)
-        #expect(decide("teh", before: "the", candidates: ["the"]) == nil)
+        #expect(decide("wrold", personal: ["wrold"]) == nil)
+        #expect(decide("Wrold") == nil)
+        #expect(decide("Wrold", before: "Hi. Wrold") == nil)
+        #expect(decide("Wrold", before: "Hello Wrold") == nil)
+        #expect(decide("Teh", before: "Teh", personal: ["teh"]) == nil)
+        #expect(decide("WROLD") == nil)
+        #expect(decide("teh", before: "https://teh") == nil)
+        #expect(decide("teh", before: "me@teh") == nil)
+        #expect(decide("1234") == nil)
+        #expect(decide("teh", before: "teh", after: ".com") == nil)
+        #expect(decide("teh", before: "the") == nil)
     }
 
     @Test func onlyAllowsBoundaryContextAndPhraseExpansionWhenEnabled() {

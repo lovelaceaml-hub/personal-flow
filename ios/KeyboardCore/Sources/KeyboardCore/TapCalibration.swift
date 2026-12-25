@@ -13,15 +13,6 @@ struct TapCalibration: Codable, Equatable, Sendable {
         let letter: String
         let x: Double
         let y: Double
-        fileprivate var neighbor: String? = nil
-        fileprivate var support: Double = 0
-
-        init(layout: Layout, letter: String, x: Double, y: Double) {
-            self.layout = layout
-            self.letter = letter
-            self.x = x
-            self.y = y
-        }
     }
 
     private struct Sample: Codable, Equatable, Sendable {
@@ -140,7 +131,7 @@ struct TapCalibration: Codable, Equatable, Sendable {
         return width > 600 ? .landscape : .portrait
     }
 
-    /// Capture only normalized offsets and a single unambiguous neighboring key.
+    /// Capture only where the tap landed, measured from the middle of its key.
     /// This evidence lives with the current word and is never saved as calibration.
     static func touchEvidence(letter: String, point: CGPoint, grid: KeyboardGrid, layout: Layout? = nil) -> Evidence? {
         guard index(letter) != nil, let cell = grid.cell(for: letter, near: point), grid.letter(at: point) != nil,
@@ -153,60 +144,7 @@ struct TapCalibration: Codable, Equatable, Sendable {
         let y = Double((point.y - face.midY) / grid.pitch.height)
         // The outer keys also take touches in the room beside them.
         guard x.isFinite, y.isFinite, hypot(x, y) <= 1.2 else { return nil }
-        var result = Evidence(layout: layout ?? Self.layout(grid), letter: letter, x: x, y: y)
-        guard abs(x) >= 0.31 || abs(y) >= 0.31 else { return result }
-        let baseline = x*x + y*y
-        let nearby = grid.letterCells.compactMap { cell -> (String, Double)? in
-            guard let key = cell.letter, key != letter, index(key) != nil else { return nil }
-            let frame = cell.face
-            let offsetX = Double((frame.midX - face.midX) / grid.pitch.width)
-            let offsetY = Double((frame.midY - face.midY) / grid.pitch.height)
-            guard hypot(offsetX, offsetY) <= 1.18 else { return nil }
-            let dx = x - offsetX
-            let dy = y - offsetY
-            return (key, dx*dx + dy*dy)
-        }.sorted { $0.1 < $1.1 }
-        guard let best = nearby.first,
-              nearby.count < 2 || nearby[1].1 - best.1 >= 0.14 else { return result }
-        let difference = best.1 - baseline
-        // Reject taps strongly favoring a different key and taps far from a boundary.
-        guard difference >= -0.16, difference < 0.24 else { return result }
-        result.neighbor = best.0
-        result.support = 0.6 * (1 - max(0, difference) / 0.24)
-        return result
-    }
-
-    /// Return substitutions supported by a complete, aligned sequence of taps.
-    /// More than two uncertain taps makes the word too ambiguous to score.
-    static func alternatives(for typed: String, evidence: [Evidence]) -> [String: Double] {
-        guard evidence.contains(where: { $0.neighbor != nil }) else { return [:] }
-        let letters = Array(typed.lowercased()).map(String.init)
-        guard !letters.isEmpty, letters.count <= 64, letters.count == evidence.count,
-              let layout = evidence.first?.layout else { return [:] }
-        var uncertain: [(Int, String, Double)] = []
-        for (i, item) in evidence.enumerated() {
-            guard item.layout == layout, item.letter == letters[i], index(item.letter) != nil,
-                  item.x.isFinite, item.y.isFinite, hypot(item.x, item.y) <= 0.72 else { return [:] }
-            if let neighbor = item.neighbor {
-                guard index(neighbor) != nil, neighbor != item.letter,
-                      item.support.isFinite, item.support > 0, item.support <= 0.6 else { return [:] }
-                uncertain.append((i, neighbor, item.support))
-            }
-        }
-        guard uncertain.count <= 2 else { return [:] }
-        var variants: [String: Double] = [:]
-        for (position, neighbor, support) in uncertain {
-            let prior = variants
-            var single = letters
-            single[position] = neighbor
-            variants[single.joined()] = support
-            for (word, score) in prior {
-                var combined = Array(word)
-                combined[position] = Character(neighbor)
-                variants[String(combined)] = min(1.2, score + support)
-            }
-        }
-        return variants
+        return Evidence(layout: layout ?? Self.layout(grid), letter: letter, x: x, y: y)
     }
 
     static let storageKey = "tapCalibration.v1"

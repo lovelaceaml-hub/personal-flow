@@ -32,17 +32,14 @@ enum TapCorrection {
         congrats prob probs def obvi tho thru fam bestie bruh bro sis yikes ugh hmm hmmm haha hahaha hehe aww yay
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
-    /// A word of any length can be repaired. How likely a repair is decides, never the number of letters.
-    static func minimumLength(for word: String) -> Int { 1 }
-
     /// Boundary-time correction and explicit suggestions share the same ranking.
     static func decision(
         for typed: String, before: String?, after: String?,
-        candidates: [String] = [], personalWords: Set<String> = [],
+        personalWords: Set<String> = [],
         level: CorrectionLevel = .balanced, isKnownWord: (String) -> Bool
     ) -> Decision? {
         guard let result = ranked(for: typed, before: before, after: after,
-                                  candidates: candidates, personalWords: personalWords, level: level,
+                                  personalWords: personalWords, level: level,
                                   isKnownWord: isKnownWord), result.confident else { return nil }
         return Decision(typed: typed, replacement: result.words[0])
     }
@@ -51,7 +48,7 @@ enum TapCorrection {
     /// the automatic boundary decision.
     static func ranked(
         for typed: String, before: String?, after: String?,
-        candidates: @autoclosure () -> [String] = [], personalWords: Set<String> = [],
+        personalWords: Set<String> = [],
         level: CorrectionLevel = .balanced, automaticInitial: Bool = false,
         evidence: [TapCalibration.Evidence] = [], isKnownWord: (String) -> Bool
     ) -> Ranking? {
@@ -192,23 +189,5 @@ enum TapCorrection {
             return replacement.prefix(1).uppercased() + replacement.dropFirst()
         }
         return replacement
-    }
-
-    // Cache coordinates once. Edit scoring can compare many candidate letters.
-    private static let keyPositions: [Character: (Double, Double)] = {
-        var positions: [Character: (Double, Double)] = [:]
-        for (row, letters) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].enumerated() {
-            let offset = [0.0, 0.5, 1.5][row]
-            for (column, letter) in letters.enumerated() {
-                positions[letter] = (Double(column) + offset, Double(row))
-            }
-        }
-        return positions
-    }()
-
-    static func areKeyboardNeighbors(_ lhs: Character, _ rhs: Character) -> Bool {
-        guard let a = keyPositions[lhs], let b = keyPositions[rhs] else { return false }
-        let dx = a.0 - b.0, dy = a.1 - b.1
-        return dx * dx + dy * dy <= 1.44 && (dx != 0 || dy != 0)
     }
 }

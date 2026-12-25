@@ -7,13 +7,11 @@ import UIKit
 final class TypingSpelling {
     private let checker = UITextChecker()
     private var currentWord: String?
-    private var guesses: [String]?
     private var completions: [String]?
     private var assessment: (document: KeyboardDocument, context: String, automaticInitial: Bool, evidence: [TapCalibration.Evidence], level: CorrectionLevel, protected: Set<String>, result: TapCorrection.Ranking?)?
 
     func reset() {
         currentWord = nil
-        guesses = nil
         completions = nil
         assessment = nil
     }
@@ -32,15 +30,6 @@ final class TypingSpelling {
                                               wrap: false, language: "en_US").location == NSNotFound
     }
 
-    func spellingGuesses(_ word: String) -> [String] {
-        begin(word)
-        if let guesses { return guesses }
-        let range = NSRange(location: 0, length: word.utf16.count)
-        let words = checker.guesses(forWordRange: range, in: word, language: "en_US") ?? []
-        guesses = words
-        return words
-    }
-
     func systemCompletions(_ word: String) -> [String] {
         begin(word)
         if let completions { return completions }
@@ -54,22 +43,20 @@ final class TypingSpelling {
                  automaticInitial: Bool, evidence: [TapCalibration.Evidence],
                  privateTyping: Bool, protected: Set<String>, level: CorrectionLevel) -> TapCorrection.Ranking? {
         begin(word)
-        guard word.count >= TapCorrection.minimumLength(for: word), !document.hasSelection else { return nil }
+        guard !word.isEmpty, !document.hasSelection else { return nil }
         let context = String(before.suffix(112))
         let personal: Set<String> = privateTyping ? [] : protected
-        let samples = privateTyping ? [] : evidence
         if let assessment, assessment.document.sameInsertionPoint(as: document),
            assessment.context == context, assessment.automaticInitial == automaticInitial,
-           assessment.evidence == samples, assessment.level == level, assessment.protected == personal {
+           assessment.evidence == evidence, assessment.level == level, assessment.protected == personal {
             return assessment.result
         }
         let result = SentenceCorrection.ranked(for: word, before: context, after: document.after,
                                                 personalWords: personal)
             ?? TapCorrection.ranked(for: word, before: context, after: document.after,
-                                    candidates: spellingGuesses(word),
                                     personalWords: personal, level: level, automaticInitial: automaticInitial,
-                                    evidence: samples, isKnownWord: known)
-        assessment = (document, context, automaticInitial, samples, level, personal, result)
+                                    evidence: evidence, isKnownWord: known)
+        assessment = (document, context, automaticInitial, evidence, level, personal, result)
         return result
     }
 }

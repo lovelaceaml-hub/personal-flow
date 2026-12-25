@@ -83,10 +83,6 @@ struct KeyboardPredictionsTests {
             KeyboardPredictions.suggestionWords(
                 for: prefix, before: before, capitalized: capitalized,
                 index: .init(["Aventrelia", "Yovane", "a@example.invalid"]), corrections: [],
-                guesses: {
-                    Issue.record("A single letter must not query the spelling checker")
-                    return ["Aventrelia"]
-                },
                 completions: {
                     Issue.record("A single letter must not query system completions")
                     return ["Aventrelia", "a@example.invalid"]
@@ -104,7 +100,6 @@ struct KeyboardPredictionsTests {
             KeyboardPredictions.suggestionWords(
                 for: prefix, before: prefix, capitalized: false,
                 index: .init(["Avenor", "Aventrelia"]), corrections: [],
-                guesses: { ["avenor", "aventrelia", "av@example.invalid"] },
                 completions: { ["Avenor", "Aventrelia", "Av", "Avenlorin"] }
             )
         }
@@ -120,7 +115,7 @@ struct KeyboardPredictionsTests {
         let suggestions = KeyboardPredictions.suggestionWords(
             for: "Zeno", before: "Zeno", capitalized: true,
             index: .init(vocabulary), corrections: [],
-            guesses: { ["zenov", "zone"] },
+            correctionsForPrefix: { ["zenov", "zone"] },
             completions: { ["Zone"] }
         )
         #expect(suggestions == ["Zenov", "zone"])
@@ -128,11 +123,11 @@ struct KeyboardPredictionsTests {
                                              index: .init(["zEnoral"])) == ["zEnoral"])
     }
 
-    @Test func systemGuessesAndCompletionsStillFillAvailableSlots() {
+    @Test func repairsAndCompletionsFillAvailableSlots() {
         let suggestions = KeyboardPredictions.suggestionWords(
             for: "sen", before: "I will sen", capitalized: false,
             index: nil, corrections: [],
-            guesses: { ["sen", "send", "SEND"] },
+            correctionsForPrefix: { ["sen", "send", "SEND"] },
             completions: { ["Send", "sent"] }
         )
         #expect(suggestions == ["send", "sent"])

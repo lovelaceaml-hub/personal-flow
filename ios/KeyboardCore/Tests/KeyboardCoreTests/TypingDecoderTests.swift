@@ -55,4 +55,40 @@ struct TypingDecoderTests {
         _ = best("teh")
         #expect(best(long) == first)
     }
+
+    /// What Space would do, and what the bar would offer.
+    private func rank(_ word: String, before: String = "", after: String = "",
+                      level: CorrectionLevel = .balanced) -> TapCorrection.Ranking? {
+        TapCorrection.ranked(for: word, before: before + word, after: after, level: level,
+                             isKnownWord: { TypingLexicon.frequency($0) != nil })
+    }
+
+    @Test func missingSpacesArePutBack() {
+        for (typed, meant) in [
+            ("thankyou", "thank you"), ("howareyou", "how are you"), ("goodmorning", "good morning"), ("inthe", "in the"),
+            ("canyou", "can you"), ("onmyway", "on my way"), ("letmeknow", "let me know"), ("alot", "a lot"),
+            ("ithink", "I think"), ("iwant", "I want"), ("imgoing", "I'm going"), ("thisis", "this is"), ("alittle", "a little"),
+            ("havea", "have a"), ("rightnow", "right now"), ("calltomorrow", "call tomorrow"), ("atnoon", "at noon"),
+            ("sendthefile", "send the file"), ("yourhelp", "your help"), ("talkafterlunch", "talk after lunch")
+        ] {
+            let result = rank(typed, before: "Hello ")
+            #expect(result?.words.first == meant && result?.confident == true, "\(typed)")
+        }
+        // Another slip besides the missing space.
+        for (typed, meant) in [("keybordswork", "keyboards work"), ("onthewayy", "on the way"), ("calltomorow", "call tomorrow")] {
+            #expect(rank(typed)?.words.contains(meant) == true, "\(typed)")
+        }
+    }
+
+    @Test func wordsMadeOfTwoWordsStay() {
+        for word in ["today", "someone", "already", "into", "everyday", "therapist", "cannot", "whatever", "notebook", "waterfall",
+                     "housework", "birthplace", "motherboard", "newsstand", "watchtower", "clubhouse", "timetable"] {
+            for level in CorrectionLevel.allCases { #expect(rank(word, before: "the ", level: level)?.confident != true, "\(word)") }
+        }
+    }
+
+    @Test func aHandleOfThreeWordsStays() {
+        #expect(rank("tacotuesdayking", before: "his handle is ")?.confident != true)
+        #expect(rank("thankyouverymuch")?.confident == true)
+    }
 }

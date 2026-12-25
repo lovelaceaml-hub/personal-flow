@@ -1225,7 +1225,6 @@ public struct KeyboardRootView: View {
         Task.detached(priority: .userInitiated) {
             TypingLexicon.prepare()
             SwipeContext.prepare()
-            JoinedWords.prepare()
             PhrasePredictions.prepare()
             _ = SwipeDecoder.english
         }
@@ -1354,7 +1353,7 @@ public struct KeyboardRootView: View {
         let protected = protection(for: word)
         let ranking = preferences.automaticCorrection ? spelling.ranking(
             for: word, before: before, document: current, automaticInitial: token.automaticInitial,
-            evidence: personalizingTaps ? token.evidence : [], privateTyping: preferences.privateTyping,
+            evidence: token.evidence, privateTyping: preferences.privateTyping,
             protected: protected, level: preferences.correctionLevel
         ) : nil
         var choice = preferences.automaticCorrection ? TypedCorrection(
@@ -1449,7 +1448,7 @@ public struct KeyboardRootView: View {
         if let wordDocument, let target {
             typedToken = TypedToken.recording(literal, before: wordDocument, revision: target.documentRevision,
                                               previous: prior, context: typedContext,
-                                              evidence: personalizingTaps ? evidence : nil,
+                                              evidence: evidence,
                                               automaticShift: shift.isAutomatic && shift.state == .oneShot)
         } else {
             typedToken = nil
@@ -1829,7 +1828,7 @@ public struct KeyboardRootView: View {
                 }
                 let ranking = spelling.ranking(for: word, before: before, document: document,
                                         automaticInitial: token?.automaticInitial == true,
-                                        evidence: personalizingTaps ? (token?.evidence ?? []) : [],
+                                        evidence: token?.evidence ?? [],
                                         privateTyping: preferences.privateTyping, protected: protected, level: preferences.correctionLevel)
                 if token != nil, preferences.automaticCorrection, let ranking, ranking.confident, let first = ranking.words.first,
                    !rejectedCorrections.suppresses(typed: word, replacement: first) {
@@ -1837,7 +1836,6 @@ public struct KeyboardRootView: View {
                 }
                 return ranking?.words ?? []
             },
-            guesses: { target.allowsSpellingCorrections ? spelling.spellingGuesses(word) : [] },
             completions: { spelling.systemCompletions(word) },
             learned: learningWords ? adaptation.vocabulary.suggestions(before: predictionContext, prefix: word,
                                                          phrases: preferences.phraseSuggestions) : [],

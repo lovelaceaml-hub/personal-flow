@@ -198,8 +198,7 @@ public enum KeyboardSelfTest {
         return data
     }
 
-    /// These counts compare first-party spelling guesses with the actual
-    /// ranking pipeline. UITextChecker is not Apple's full keyboard.
+    /// How many of these made-up slips the keyboard offers, and how many it corrects.
     public static func spellingReference() -> [String: Int] {
         let probes = [("ssyill", "still"), ("wrold", "world"), ("recieving", "receiving"),
                       ("keyboardswork", "keyboards work"), ("leaveearly", "leave early"),
@@ -207,10 +206,8 @@ public enum KeyboardSelfTest {
                       ("talkaftrlunch", "talk after lunch"), ("thankyuo", "thank you")]
         let spelling = TypingSpelling()
         let id = UUID()
-        var apple = 0, ranked = 0, committed = 0
+        var ranked = 0, committed = 0
         for (word, intended) in probes {
-            let system = spelling.spellingGuesses(word)
-            if system.prefix(3).contains(intended) { apple += 1 }
             let doc = KeyboardDocument(id: id, revision: 1, before: word, after: "", hasSelection: false)
             let result = spelling.ranking(for: word, before: word, document: doc,
                                           automaticInitial: false, evidence: [],
@@ -218,8 +215,7 @@ public enum KeyboardSelfTest {
             if result?.words.prefix(3).contains(intended) == true { ranked += 1 }
             if result?.confident == true && result?.words.first == intended { committed += 1 }
         }
-        return ["fixtures": probes.count, "uiTextCheckerTopThree": apple,
-                "personalFlowTopThree": ranked, "personalFlowConfident": committed]
+        return ["fixtures": probes.count, "personalFlowTopThree": ranked, "personalFlowConfident": committed]
     }
 
     /// What the last run measured: times in whole microseconds, and how many keys the typed paragraph

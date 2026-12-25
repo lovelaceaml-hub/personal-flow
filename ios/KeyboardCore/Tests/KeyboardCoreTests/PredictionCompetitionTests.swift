@@ -6,7 +6,7 @@ struct PredictionCompetitionTests {
         let words = KeyboardPredictions.suggestionWords(
             for: "mo", before: "good mo", capitalized: false, index: nil,
             corrections: [], correctionsForPrefix: { ["more"] },
-            guesses: { ["month"] }, completions: { [] })
+            completions: { [] })
         #expect(words.contains("more"))
         #expect(words.contains("morning"))
     }

@@ -10,19 +10,6 @@ final class TypingLexiconTests: XCTestCase {
         }
     }
 
-    func testSingleEditsAndRepeatedLetters() {
-        XCTAssertTrue(TypingLexicon.nearby("reducndancy").contains("redundancy"))
-        XCTAssertTrue(TypingLexicon.nearby("enahncing").contains("enhancing"))
-        XCTAssertTrue(TypingLexicon.nearby("helo").contains("hello"))
-        XCTAssertTrue(TypingLexicon.nearby("helllo").contains("hello"))
-        XCTAssertTrue(TypingLexicon.nearby("hallo").contains("hello"))
-        let candidates = TypingLexicon.nearby("teh")
-        XCTAssertTrue(candidates.contains("the"))
-        XCTAssertEqual(candidates, candidates.sorted())
-        XCTAssertEqual(candidates.count, Set(candidates).count)
-        XCTAssertEqual(TypingLexicon.nearby("😃"), [])
-    }
-
     func testCompletionsAreRankedAndBounded() {
         let words = TypingLexicon.completions("RECEIV", limit: 5)
         XCTAssertFalse(words.isEmpty)

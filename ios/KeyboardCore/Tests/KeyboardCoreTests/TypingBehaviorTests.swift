@@ -99,11 +99,11 @@ struct DoubleSpaceTests {
 
 @Suite("Suggestion work")
 struct SuggestionWorkTests {
-    @Test func skipCompletionsWhenGuessesFillBothPositions() {
+    @Test func skipCompletionsWhenRepairsFillBothPositions() {
         var reads = 0
         let result = KeyboardPredictions.suggestionWords(
             for: "sen", before: "sen", capitalized: false, index: nil, corrections: [],
-            guesses: { ["sen", "send", "send", "sent"] }) {
+            correctionsForPrefix: { ["sen", "send", "send", "sent"] }) {
             reads += 1
             return ["sense"]
         }
@@ -115,7 +115,7 @@ struct SuggestionWorkTests {
         var reads = 0
         let result = KeyboardPredictions.suggestionWords(
             for: "sen", before: "sen", capitalized: false, index: nil, corrections: [],
-            guesses: { ["send", "sen"] }) {
+            correctionsForPrefix: { ["send", "sen"] }) {
             reads += 1
             return ["send", "sen", "sense", "sent"]
         }
