@@ -23,7 +23,6 @@ Small ideas that are not built. Nothing here is scheduled. Planned work, defects
 ## iPhone app
 
 - The choice **Use Groq first**. It is only on the Mac and does not reach the iPhone.
-- Move **Discard recording** away from **Stop and save** in the meeting recorder.
 - Show the five bars instead of the word “Flow” in the small Live Activity.
 
 ## Mac

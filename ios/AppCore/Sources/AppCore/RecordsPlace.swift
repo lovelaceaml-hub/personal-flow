@@ -9,8 +9,6 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
     @Bindable var records: RecordsModel
     let kind: RecordFilter
     let title: String
-    /// Meetings ask first. Everything else goes at once and can come back.
-    var delete: ((FlowRecord) -> Void)?
     /// What + does, and what it is called.
     var add: (name: String, action: () -> Void)?
     /// Above the records, in the same list.
@@ -95,7 +93,7 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
     private func row(_ record: FlowRecord, showsDay: Bool, showsPin: Bool = false, _ insets: EdgeInsets, _ arrangement: PaneArrangement) -> some View {
         DayRow(record: record, showsDay: showsDay, showsPin: showsPin, isRetrying: isRetrying(record), open: { open(record.id) }, copy: host.copyText,
                retry: { item in Task { await records.retry(item) } }) {
-            RecordMenu(model: records, record: record, delete: remove)
+            RecordMenu(model: records, record: record, delete: records.delete)
         }
         .listRowInsets(insets)
         .selectedRow(records.selection == record.id && arrangement != .single)
@@ -105,8 +103,7 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
             }
         }
         .swipeActions(edge: .trailing) {
-            // One that asks first must not slide away as if it were gone.
-            Button("Delete", systemImage: "trash", role: delete == nil ? .destructive : nil) { remove(record) }
+            Button("Delete", systemImage: "trash", role: .destructive) { records.delete(record) }
                 .tint(FlowTheme.deleteSwipe)
         }
     }
@@ -126,10 +123,6 @@ struct RecordsPlace<Top: View, Bottom: View, Empty: View>: View {
 
     private func isRetrying(_ record: FlowRecord) -> Bool {
         if case .dictation(let item) = record { records.retryingIDs.contains(item.id) } else { false }
-    }
-
-    private func remove(_ record: FlowRecord) {
-        if let delete { delete(record) } else { records.delete(record) }
     }
 }
 #endif

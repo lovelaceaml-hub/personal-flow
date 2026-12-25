@@ -101,17 +101,31 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 
 ## Meetings
 
-1. On iPhone open **Notetaker** and tap the round button. On the Mac open **Records → Meetings**, then choose **+** and **Record Meeting**. Keep notes for personal memos. On Mac, optionally enable the calendar connection and opt into notices. Opening an upcoming event does not start recording.
+1. On iPhone open **Notetaker** and tap the round button, or an event under **Coming up** to use its title. On the Mac open **Records → Meetings**, then choose **+** and **Record Meeting**. Opening an event never starts a recording.
 2. Obtain everyone's agreement before recording. Name the meeting and check the source. iPhone captures its microphone. On Mac, optional system audio can include other audio playing on the computer. Use headphones and close unrelated audio sources. Source labels distinguish microphone and system inputs, not identified individuals.
-3. Start, pause and stop explicitly. Transcription uses the configured provider and may incur usage fees. If system audio stops on the Mac, the microphone keeps recording. If a recording is cut off, choose **Record Meeting** again to recover and save it, or to discard it. Keep the app and its storage intact. Successful transcription removes the working audio. The transcript is the retained meeting record.
-4. Search in **Notetaker** on iPhone or **Records** on the Mac, or choose **Ask about meetings** there for matching passages and time references. Review decisions and actions against the transcript. Optional AI requests require a separate action and may send transcript excerpts to a configured provider. Incomplete evidence or provider failure can return local results instead.
-5. Meeting archives are local and separate from the synchronized personal library. There is no automatic upload to a team account. [Connections](#connections) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
+3. Start, pause and stop explicitly. On iPhone you can write **My thoughts** meanwhile, and pull the page down to use the rest of the app: a bar keeps the time and **Stop**. If you stop within 20 seconds, the iPhone asks whether to keep the recording.
+4. Nothing is sent while you record. After you stop, the audio goes to your transcription service, which may charge for it. When the transcript is saved, the audio on the device is removed and the transcript is the record. If that fails or a recording is cut off, the complete audio stays: on iPhone under **Not saved yet** in Notetaker, on the Mac under **Record Meeting**. If system audio stops on the Mac, the microphone keeps recording.
+5. Review decisions and actions against the transcript.
+6. Meetings stay on the device that recorded them and are not synced. Their transcript is sent only when you ask for an AI summary or use Ask AI. [Connections](#connections) covers read-only local access to explicitly shared transcript copies. Revoking a share cannot remove copies a client already received.
+
+### Search and Ask AI
+
+**Search**, at the top right of Notetaker, looks through meetings, dictations and notes together. It works on the iPhone, without a network. On the Mac use the search in **Records**.
+
+**Ask AI** answers a question from your meetings. It is beside Search on iPhone and in **Records → Meetings** on the Mac. To let it read dictations and notes as well, start a new conversation and turn on **Also read dictations and notes**. The switch is off until you turn it on, and each device has its own.
+
+- **What is sent:** the device first picks the passages that fit your question. Before anything leaves, it says how many passages from how many meetings, dictations and notes would go, and to which service. After **Send and ask**, these passages with their titles and dates, among them **My thoughts** when they fit, your question and up to three earlier answers of the same conversation go to Claude (`claude-sonnet-5-5`), or to OpenAI (`gpt-6.1-terra`) if Claude does not answer. At most 24,000 characters of passages go with one question. **Only show matches** sends nothing. While the switch is off, nothing from dictations or notes is sent, and neither are earlier answers that used them.
+- **What comes back:** an answer with the records it used. Tap one to open it, a meeting at the place where it was said. If nothing it reads answers the question, it says so. Check important answers in the record.
+- **What stays:** conversations are kept on this device only. When you delete a record, the answers that used it are removed too.
+- **Without a network or a key** you still get the matching passages.
 
 ## Connections
 
 ### Calendar and reminders
 
-In **Settings → Privacy and startup** on the Mac, choose **Calendar, reminders and sharing meetings with AI apps** and enable Calendar or Reminders separately. macOS asks for full read access because EventKit requires it for these reads. Personal Flow shows the first eight events of the next seven days and the first eight open reminders, from accounts already set up in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
+**On iPhone,** tap **Connect calendar** in Notetaker, and iOS asks for access. iOS only offers full access for reading events, but Personal Flow never changes one. It shows the next 14 days, without all-day events. Events stay on the iPhone and are not saved. When you record one, its title becomes the title of the meeting. Without access you can still record. To end it, open Settings → Privacy & Security → Calendars on the iPhone.
+
+**On the Mac,** in **Settings → Privacy and startup** on the Mac, choose **Calendar, reminders and sharing meetings with AI apps** and enable Calendar or Reminders separately. macOS asks for full read access because EventKit requires it for these reads. Personal Flow shows the first eight events of the next seven days and the first eight open reminders, from accounts already set up in macOS. Configure iCloud, Google or Outlook in macOS Internet Accounts if needed. Personal Flow does not connect to providers or modify calendar items.
 
 Disconnect stops reads and clears the displayed items. To remove the operating system permission, open System Settings > Privacy & Security > Calendars or Reminders and disable Personal Flow. Refresh rereads only enabled sources.
 

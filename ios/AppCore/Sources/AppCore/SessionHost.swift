@@ -42,6 +42,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// A page of the side menu, over the place it was opened from. `personalflow://settings` (the keyboard's gear key) sets it.
     private(set) var sidePage: SidePage?
     var showsSideMenu = false
+    /// Meetings: it lives as long as the app, so a recording outlives the page it was started on.
+    @ObservationIgnored private(set) lazy var notetaker = NotetakerModel(host: self)
     /// The open page in Settings.
     var settingsPage: SettingsPage?
 
@@ -84,9 +86,6 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         records.enter(.dictations)
         records.cleaner = { text, protected in
             await Task.detached(priority: .userInitiated) { KeyboardCleanup.clean(text, protected: protected) }.value
-        }
-        records.beforeMeetingDelete = { id in
-            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
         }
         records.canFinishDelete = { [weak self] in self?.activity ?? .idle == .idle }
         records.onChange = { [weak self] in
