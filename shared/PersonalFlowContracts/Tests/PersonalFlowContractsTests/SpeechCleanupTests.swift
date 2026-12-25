@@ -234,18 +234,19 @@ struct SpeechCleanupTests {
     /// Before, the "No." cost the whole cleanup, on the Mac and on the iPhone.
     @Test(arguments: [AudioSourceKind.macDictation, .iPhoneKeyboard])
     func correctionIsPastedClean(source: AudioSourceKind) async throws {
-        try await withRoot { root in
-            let audio = root.appendingPathComponent("capture.wav")
-            try testWAV(seconds: 2, level: 8).write(to: audio)
-            let transport = ScriptedTransport { request in
-                let isWriting = request.url?.path().hasSuffix("/chat/completions") == true
-                let answer: [String: Any] = isWriting
-                    ? ["choices": [["message": ["content": Self.bakeryClean], "finish_reason": "stop"]]] : ["text": Self.bakery]
-                return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
-            }
-            let coordinator = DictationCoordinator(database: try FlowDatabase(rootDirectory: root), vault: KeychainVault(readOnly: CloudConfig(groqKey: "g")), transport: transport)
-            let result = try await coordinator.processRecording(audioURL: audio, source: source, durationMS: 2000)
-            #expect(result.text == Self.bakeryClean && result.item.polishSkippedReason == nil && !result.item.semanticGuardTriggered)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-speech-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let audio = root.appendingPathComponent("capture.wav")
+        try testWAV(seconds: 2, level: 8).write(to: audio)
+        let transport = ScriptedTransport { request in
+            let isWriting = request.url?.path().hasSuffix("/chat/completions") == true
+            let answer: [String: Any] = isWriting
+                ? ["choices": [["message": ["content": Self.bakeryClean], "finish_reason": "stop"]]] : ["text": Self.bakery]
+            return HTTPResponse(statusCode: 200, data: try JSONSerialization.data(withJSONObject: answer))
         }
+        let coordinator = DictationCoordinator(database: try FlowDatabase(rootDirectory: root), vault: KeychainVault(readOnly: CloudConfig(groqKey: "g")), transport: transport)
+        let result = try await coordinator.processRecording(audioURL: audio, source: source, durationMS: 2000)
+        #expect(result.text == Self.bakeryClean && result.item.polishSkippedReason == nil && !result.item.semanticGuardTriggered)
     }
 }
