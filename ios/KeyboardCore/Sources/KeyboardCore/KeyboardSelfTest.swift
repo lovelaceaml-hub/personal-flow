@@ -1034,8 +1034,18 @@ public enum KeyboardSelfTest {
         }
         checks["swipeAfterCorrection"] = swipesKept
         // A letter deleted before the app showed it leaves its text uncertain, so nothing may be replaced.
-        let unseen = await leftAfter("iff\u{8} ", delay: 300)
+        let unseen = await leftAfter("ifs\u{8} ", delay: 320)
         checks["lateHostUnseenDelete"] = unseen == "if "
+        // A second Space is typed even when the text is too uncertain to make it a period.
+        await freshField()
+        target.showsEditsAfter = .milliseconds(180)
+        await typeSlowly("So hit\u{8} ", every: 90)
+        try? await Task.sleep(for: .milliseconds(200))
+        input.testAction = .typeSpace
+        try? await Task.sleep(for: .milliseconds(400))
+        target.showsEditsAfter = nil
+        hostChanged()
+        checks["lateHostTwoSpaces"] = ["So hi  ", "So hi. "].contains(target.field.text)
         // A lone i becomes a capital in a late app too.
         let loneI = await leftAfter("So i go ", delay: 180)
         checks["lateHostLoneI"] = loneI == "So I go "

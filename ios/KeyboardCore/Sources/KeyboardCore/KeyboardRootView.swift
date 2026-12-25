@@ -1611,7 +1611,7 @@ public struct KeyboardRootView: View {
               let before = target.textBeforeCursor else { insertReturn(afterCorrection: corrected); return }
         let line = String(before.reversed().prefix { !$0.isNewline }.reversed())
         if marker?.isCurrent(at: doc) == true, SmartFormatting.emptyListMarker(line) {
-            _ = replaceSuffix(line, with: "")
+            if replaceSuffix(line, with: "") == nil { insertReturn(afterCorrection: corrected) }
             return
         }
         guard let next = SmartFormatting.nextListPrefix(for: line) else {
@@ -1695,8 +1695,8 @@ public struct KeyboardRootView: View {
         let document = currentDocument
         if preferences.doubleSpacePeriod, target.autocapitalization == .sentences,
            let space = pending.space, let document, space.receipt.isCurrent(at: document),
-           TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - space.at) {
-            _ = replaceSuffix(" ", with: ". ")
+           TypingBehavior.completesSentence(before: document.before, secondsSincePreviousSpace: now - space.at),
+           replaceSuffix(" ", with: ". ") != nil {
             pending.space = nil
         } else {
             let before = document.map { expectedDocument(at: $0) }
@@ -1987,6 +1987,8 @@ public struct KeyboardRootView: View {
             self.suggestions = nil
             return
         }
+        // Made for older text than the person typed. The bar follows as soon as the host does.
+        guard !lateHost.isBehind(at: current, edits: target.editCount) else { return }
         clearUndo()
         acceptPending()
         let afterSwipe = swipeResult?.expectsSpace == true && swipeResult?.document.sameInsertionPoint(as: current) == true
