@@ -41,6 +41,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-9 | Pull requests test the real iPhone screens | In progress | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Done on December 24, 2026 in pull request 75: the simulator check runs on changes to ios or shared, and to the check's own files. Still open: a suite with too few tests must fail |
 | W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, with one small check of every rewrite, and a measured pass rate for every style | Mac 2.15 build 30 is installed with Professional, Email and AI prompt switched on (docs/HANDOFF.md). Next, change the instructions: a request about the text is followed, a request to somebody is only written down, facts around a request stay, and Precise, Friendly and Short do more. New words for the three released styles go out only after they were measured again, on new dictations from an independent writer. The dictations of the fifth and sixth measurements are known now and cannot release a style. When one of the other four passes, ask Anthony again. If the changed meanings stay over the limit, the second reader comes back (P-7) and no word rules are added. The iPhone comes later, once its screens have been seen |
+| W-21 | Keyboard feedback and interaction sounds as switches in the iPhone app | In progress | On Anthony's iPhone the switch in the app and the one in the keyboard always agree, each key gives a tap, and a sound is heard at the start and at the end of a dictation | After the next install Anthony switches both on, types a sentence and dictates one with the ring switch on. Whether iOS plays the sound from a keyboard is not known yet |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed and which provider was slow, each with a count | W-7 is released, so this can start |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
@@ -51,6 +52,7 @@ flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W9["W-9 Pull requests test the real iPhone screens"]
   W11["W-11 Cleanup styles that rewrite for a purpose"]
+  W21["W-21 Keyboard feedback and interaction sounds as switches in the iPhone app"]
   W4["W-4 Measurement ledger"]
   W8["W-8 Analyst and strategist inside the app"]
   W12["W-12 Measure one added safety instruction in Automatic"]

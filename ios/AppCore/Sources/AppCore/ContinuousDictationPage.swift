@@ -5,6 +5,7 @@ import SwiftUI
 /// Shown while the app records a dictation for the keyboards, after the keyboard could not or because the
 /// Dictate control started it. iOS has no way for an app to go back by itself, so this says how.
 struct ContinuousDictationPage: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let host: SessionHost
 
     var body: some View {
@@ -25,7 +26,9 @@ struct ContinuousDictationPage: View {
                     .multilineTextAlignment(.center)
             }
             Spacer(minLength: 0)
-            HStack(spacing: 12) {
+            // Beside each other, very large words would break into three lines.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 Button { host.cancelQuickNote() } label: { Text("Cancel").frame(maxWidth: .infinity, minHeight: 30) }
                     .buttonStyle(.bordered)
                 Button { host.finishQuickNote() } label: {

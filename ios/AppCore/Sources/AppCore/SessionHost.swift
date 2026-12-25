@@ -17,6 +17,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var appGroup: AppGroup.Probe
     private(set) var microphone: AVAudioApplication.recordPermission
     private var noteActivity = NoteActivity()
+    private let sounds = InteractionSounds()
     var activity: NoteActivity.State { noteActivity.state }
     /// A keyboard's dictation is being recorded while the person uses other apps.
     var isDictating: Bool { noteActivity.isDictation }
@@ -92,6 +93,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         self.appGroup = AppGroup.probe()
         self.microphone = DictationRecorder.microphoneStatus()
         super.init()
+        sounds.load(from: db)
         records.actions = self
         records.enter(.dictations)
         records.cleaner = { text, protected in
@@ -329,6 +331,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             messages.showProblem(Self.microphoneOff)
             return
         }
+        await sounds.beforeStart()
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else { return }
         stopPlayback()
         beginRecording(into: note)
@@ -399,6 +402,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         defer { pickedStyleID = nil }
         let streamer = endCapture()
         let captured = recorder.finish()
+        sounds.afterStop()
         let audioURL = recordingURL(requestID)
 
         let kept: Bool
@@ -552,6 +556,11 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         return nil
     }
 
+    func setInteractionSounds(_ isOn: Bool) throws {
+        try database.setInteractionSounds(isOn)
+        sounds.load(from: database)
+    }
+
     /// Looks for a keyboard's recording while the app is on screen, because the orange dot alone cannot be tapped.
     func followKeyboard() async {
         defer { keyboardSeconds = nil }
@@ -592,6 +601,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         if microphone != .granted, inFront { await requestMicrophone() }
         guard microphone == .granted else { throw refuse(Self.microphoneOff) }
         if inFront, await !isInFront() { throw refuse("The microphone could not start. Try again.") }
+        await sounds.beforeStart()
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else {
             throw refuse("The microphone could not start. Try again.")
         }
@@ -660,7 +670,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
         reloadHistory()
-        guard !askedByKeyboard else { return } // That keyboard transcribes it and types the words.
+        guard !askedByKeyboard else { return } // That keyboard plays the sound, transcribes it and types the words.
+        sounds.afterStop()
         if saved, let ending = reason.ending(askedByKeyboard: false) {
             messages.showNotice(ending.message(saved: true), recordingID: id)
         }
@@ -694,6 +705,14 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         _ = done.wait(timeout: .now() + 1)
     }
+
+    #if DEBUG
+    /// The page of Continuous dictation for a screenshot, without a microphone.
+    func pretendDictation(seconds: Double) {
+        recordedSeconds = seconds
+        noteActivity.startRecording("sample", isDictation: true)
+    }
+    #endif
 
     // MARK: - Sync & Keychain Actions
 

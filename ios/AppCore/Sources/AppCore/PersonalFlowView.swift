@@ -42,6 +42,9 @@ public struct PersonalFlowView: View {
         // Over every place, the side menu and its pages.
         .overlay { if host.isDictating { ContinuousDictationPage(host: host) } }
         .notetakerSheets(host.notetaker)
+        #if DEBUG
+        .task { SamplePage.show(in: host) }
+        #endif
         .flowTint()
         .problemAlert(Binding(get: { host.records.problem }, set: { host.records.problem = $0 }))
         // A dictation saved as a note opens the note, which lives in another place.

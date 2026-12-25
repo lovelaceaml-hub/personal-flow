@@ -66,6 +66,9 @@ enum PaneArrangement: Equatable, Sendable {
         }
     }
 
+    /// The list has only the lower half of the screen.
+    var isLow: Bool { if case .stacked = self { true } else { false } }
+
     /// The recording bar goes with the list, and with the open item while the list is covered.
     var barIsWithItem: Bool { if case .standing(_, false) = self { true } else { false } }
     private var hidesList: Bool { barIsWithItem }

@@ -80,11 +80,11 @@ public struct KeyboardRootView: View {
                                         caption: dictation.continuousWarning ?? dictation.partialTranscript,
                                         afterStop: dictation.showsWordsAfterRecording),
                     cancel: {
-                        if preferences.keyboardHaptics { impactLight.impactOccurred() }
+                        if dictation.hasKeyboardFeedback { impactLight.impactOccurred() }
                         dictation.cancelKeepingRecording()
                     },
                     confirm: {
-                        if preferences.keyboardHaptics { impactLight.impactOccurred() }
+                        if dictation.hasKeyboardFeedback { impactLight.impactOccurred() }
                         dictation.stopDictation(context: fieldContext)
                     },
                     wand: WandMenu(
@@ -674,7 +674,7 @@ public struct KeyboardRootView: View {
             letterTouches.flushPendingTaps()
             swipeResult = nil
 
-            if preferences.keyboardHaptics { impactLight.impactOccurred() }
+            if dictation.hasKeyboardFeedback { impactLight.impactOccurred() }
             dictation.startDictation(context: fieldContext)
         } label: {
             let bars = HStack(spacing: 2.5) {
@@ -1218,7 +1218,7 @@ public struct KeyboardRootView: View {
 
     private func keyClick() {
         target?.playClick()
-        if preferences.keyboardHaptics { impactLight.impactOccurred(intensity: 0.45) }
+        if dictation.hasKeyboardFeedback { impactLight.impactOccurred(intensity: 0.45) }
     }
 
     private func prepareTyping() {
@@ -1650,11 +1650,11 @@ public struct KeyboardRootView: View {
             clearUndo()
             forgetTap()
             pending.clearSpacing()
-            if preferences.keyboardHaptics { selectionFeedback.prepare() }
+            if dictation.hasKeyboardFeedback { selectionFeedback.prepare() }
         }
         guard characters != 0 else { return }
         target?.moveCursor(by: characters)
-        if preferences.keyboardHaptics { selectionFeedback.selectionChanged() }
+        if dictation.hasKeyboardFeedback { selectionFeedback.selectionChanged() }
     }
 
     /// The next letter landed before the thumb left the space bar. Type the space first.

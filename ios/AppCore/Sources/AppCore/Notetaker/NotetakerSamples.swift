@@ -37,6 +37,7 @@ enum SampleNotetaker {
 
     static func show(in notetaker: NotetakerModel) async {
         guard let page = UserDefaults.standard.string(forKey: "pfNotetaker") else { return }
+        defer { SamplePage.isUp() }
         let records = notetaker.records
         await records.reloadMeetings()
         notetaker.host.go(to: .tab(.notetaker))
