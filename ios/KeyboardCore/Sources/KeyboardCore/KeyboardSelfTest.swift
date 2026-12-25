@@ -996,6 +996,23 @@ public enum KeyboardSelfTest {
             hostChanged()
             return target.field.text
         }
+        /// Waits until the app shows exactly this, without losing the moment.
+        func shows(_ text: String) async -> Bool {
+            for _ in 0..<400 {
+                if target.textBeforeCursor == text { return true }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return false
+        }
+        /// Some cases last a few hundredths of a second. `nil` means a slow machine missed it, which proves nothing.
+        func reaching(_ what: String, _ check: @MainActor () async -> Bool?) async -> Bool {
+            for _ in 0..<5 {
+                if let result = await check() { return result }
+                hostChanged()
+            }
+            fputs("Not reached: \(what)\n", stderr)
+            return false
+        }
         // Backspace and Return while the word waits must not make a late correction land on other text.
         var lateKeysKept = true
         for (key, wanted) in [("\u{8}", "So reducndancy"), ("\n", "So reducndancy \n")] {
@@ -1033,19 +1050,71 @@ public enum KeyboardSelfTest {
             target.showsEditsAfter = nil
         }
         checks["swipeAfterCorrection"] = swipesKept
-        // A letter deleted before the app showed it leaves its text uncertain, so nothing may be replaced.
-        let unseen = await leftAfter("ifs\u{8} ", delay: 320)
-        checks["lateHostUnseenDelete"] = unseen == "if "
-        // A second Space is typed even when the text is too uncertain to make it a period.
+        // A swipe that starts before a late word is corrected. The word waits for the finger, and the swipe is typed.
+        checks["lateHostHeldSwipe"] = await reaching("a swipe before the correction") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(180)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("So reducndancy", every: 90)
+            input.testAction = .typeSpace
+            guard await shows("So reducndancy "), let lift = holdSwipe("hello", in: host.view),
+                  target.field.text == "So reducndancy " else { return nil }
+            try? await Task.sleep(for: .milliseconds(300))
+            let waited = target.field.text == "So reducndancy "
+            lift()
+            let typed = await waitFor { target.field.text == "So redundancy hello" }
+            if !typed || !waited { fputs("Swipe before the correction: waited \(waited) got [\(target.field.text ?? "")]\n", stderr) }
+            return waited && typed
+        }
+        // A deleted selection says nothing about how late the app is. The next word is corrected at once.
         await freshField()
-        target.showsEditsAfter = .milliseconds(180)
-        await typeSlowly("So hit\u{8} ", every: 90)
-        try? await Task.sleep(for: .milliseconds(200))
-        input.testAction = .typeSpace
-        try? await Task.sleep(for: .milliseconds(400))
-        target.showsEditsAfter = nil
+        await typeSlowly("So this", every: 90)
+        target.select(last: 4)
+        try? await Task.sleep(for: .milliseconds(150))
+        await typeSlowly("\u{8}reducndancy ", every: 30)
+        checks["selectionThenCorrection"] = await waitFor { target.field.text == "So redundancy " }
+        // A field that ignores Return still ends in the word, so a swipe needs its space and no capital.
+        await freshField()
+        await typeSlowly("So", every: 90)
+        target.limit = 2
+        await typeSlowly("\n", every: 60)
+        target.limit = .max
+        _ = replaySwipe("world", in: host.view)
+        checks["ignoredReturn"] = await waitFor { target.field.text == "So world" }
+        // A message of one corrected word is sent with Return. The first word of the next one is corrected too.
+        await freshField()
+        await typeSlowly("ovbiously\n", every: 60)
+        target.rewrite("")
+        await typeSlowly("reducndancy ", every: 60)
+        checks["returnAndTypedOn"] = await waitFor { target.field.text?.lowercased() == "redundancy " }
+        // A letter deleted before the app showed it leaves its text uncertain, so nothing may be replaced.
+        checks["lateHostUnseenDelete"] = await reaching("Space after an unseen delete") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(500)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("ifs\u{8}", every: 120)
+            guard await shows("i") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(20))
+            guard target.textBeforeCursor == "i" else { return nil }
+            try? await Task.sleep(for: .milliseconds(900))
+            return target.field.text == "if "
+        }
+        // A second Space is typed even when the text is too uncertain to make it a period.
+        checks["lateHostTwoSpaces"] = await reaching("a second Space after an unseen delete") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(300)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("So hit\u{8}", every: 100)
+            guard await shows("So hi") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(20))
+            guard target.textBeforeCursor == "So hi", await shows("So hi ") else { return nil }
+            input.testAction = .typeExample(" ")
+            try? await Task.sleep(for: .milliseconds(500))
+            return ["So hi  ", "So hi. "].contains(target.field.text)
+        }
         hostChanged()
-        checks["lateHostTwoSpaces"] = ["So hi  ", "So hi. "].contains(target.field.text)
         // A lone i becomes a capital in a late app too.
         let loneI = await leftAfter("So i go ", delay: 180)
         checks["lateHostLoneI"] = loneI == "So I go "
@@ -1257,17 +1326,30 @@ public enum KeyboardSelfTest {
         return checks
     }
 
+    private static func findSurface(_ view: UIView) -> SwipeTouchSurface.TouchView? {
+        if let touch = view as? SwipeTouchSurface.TouchView { return touch }
+        for child in view.subviews {
+            if let found = findSurface(child) { return found }
+        }
+        return nil
+    }
+
+    /// Draws a word and keeps the finger down. Call the result to lift it.
+    private static func holdSwipe(_ word: String, in host: UIView) -> (() -> Void)? {
+        guard let surface = findSurface(host), let grid = surface.surface?.grid else { return nil }
+        let points = word.compactMap { grid.letters[String($0)] }.map { CGPoint(x: $0.midX, y: $0.midY) }
+        guard let start = points.first, let end = points.last else { return nil }
+        let finger = UITouch()
+        surface.begin(finger, at: start)
+        for point in points.dropFirst() { surface.move(finger, to: point) }
+        guard surface.isWaiting else { return nil }
+        return { surface.end(finger, at: end) }
+    }
+
     /// Replay through the mounted UIKit surface and its production callbacks.
     /// Hit testing checks that SwiftUI actually routes the letter keys to this view.
     private static func replaySwipe(_ word: String, in host: UIView, offset: CGPoint = .zero,
                                     liftOffset: CGPoint = .zero, beforeLift: () -> Void = {}) -> Bool {
-        func findSurface(_ view: UIView) -> SwipeTouchSurface.TouchView? {
-            if let touch = view as? SwipeTouchSurface.TouchView { return touch }
-            for child in view.subviews {
-                if let found = findSurface(child) { return found }
-            }
-            return nil
-        }
         guard let surface = findSurface(host), let grid = surface.surface?.grid else { return false }
         let centers = grid.letters.mapValues { CGPoint(x: $0.midX, y: $0.midY) }
         let routed = centers.count == 26 && centers.values.allSatisfy { point in
@@ -1409,6 +1491,11 @@ public enum KeyboardSelfTest {
         /// The person taps somewhere else in the text. The keyboard only hears of it from the app.
         func tapElsewhere(by offset: Int) {
             field.selectedRange = NSRange(location: field.selectedRange.location + offset, length: 0)
+            edited()
+        }
+        /// The person selects the last letters.
+        func select(last count: Int) {
+            field.selectedRange = NSRange(location: field.text.utf16.count - count, length: count)
             edited()
         }
         func moveCursor(by offset: Int) {

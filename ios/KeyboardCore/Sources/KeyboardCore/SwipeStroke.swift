@@ -75,6 +75,8 @@ struct TouchSequence<ID: Hashable> {
     /// A finger drawing a word owns the keyboard. Another finger resting on it types nothing.
     var isGliding: Bool { touches.contains { $0.stroke.startedGliding } }
     var isEmpty: Bool { touches.isEmpty }
+    /// A finger is down whose letter or swipe is not typed yet.
+    var isWaiting: Bool { touches.contains { !$0.committed } }
     /// Letters under a finger, including ones already typed, for the pressed highlight.
     var held: [SwipeStroke] { touches.filter { !$0.stroke.startedGliding }.map(\.stroke) }
 

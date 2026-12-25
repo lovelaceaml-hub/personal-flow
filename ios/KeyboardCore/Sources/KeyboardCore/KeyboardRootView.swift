@@ -1456,6 +1456,8 @@ public struct KeyboardRootView: View {
         guard lateHost.isLatest(waiting.document, edits: target.editCount) else { pending.late = nil; return }
         guard target.canInsert, target.allowsSpellingCorrections, target.allowsSwipeTyping,
               let current = currentDocument, pending.late?.isSettled(at: current) == true, let late = pending.late,
+              // A swipe goes where it began, so the text may not change under the finger. The word waits for it.
+              !letterTouches.isWaiting,
               let before = target.textBeforeCursor else { return }
         pending.late = nil
         var choices: [(choice: TypedCorrection, before: String)] = []
@@ -1619,24 +1621,25 @@ public struct KeyboardRootView: View {
             return
         }
         let insertion = "\n" + next
-        insertFollowed(insertion)
+        insertReturn(insertion)
         let receipt = KeyboardEditReceipt(doc.afterInserting(insertion, revision: target.documentRevision))
         pending.listMarker = receipt
         offerUndo(CorrectionUndo(receipt: receipt, remove: next, restore: "", backspaceRestore: ""))
         plane = .letters
     }
 
-    /// Apps submit, move on or dismiss only when Return arrives by itself.
-    private func insertReturn(afterCorrection corrected: Bool) {
+    /// Apps submit, move on or dismiss only when Return arrives by itself. The field can be empty, unchanged or
+    /// another one after it, so nothing typed before it says what to expect.
+    private func insertReturn(_ text: String = "\n", afterCorrection corrected: Bool = false) {
         guard let target else { return }
-        insertFollowed("\n")
+        target.insertText(text)
+        lateHost = LateHost()
         if corrected {
             pending.correction = pending.correction?.followed(by: "\n", revision: target.documentRevision)
         }
     }
 
     /// Types text and keeps following the field. Returns the field as it will read once the app catches up.
-    @discardableResult
     private func insertFollowed(_ text: String) -> KeyboardDocument? {
         guard let target else { return nil }
         let before = currentDocument.map { expectedDocument(at: $0) }, start = target.editCount
@@ -1842,7 +1845,7 @@ public struct KeyboardRootView: View {
                                                before: String(text.dropLast()), after: prior.after, hasSelection: false)
                 lateHost.moved(from: prior, to: shorter, start: start, edits: target.editCount)
                 pending.late?.deletedLast(from: prior, to: shorter)
-            } else if let prior, let live, !prior.sameInsertionPoint(as: live) {
+            } else if let prior, let live, !prior.samePlace(as: live) {
                 lateHost.deletedUnseen()
             }
             if let token, let prior, let current = currentDocument {
@@ -2163,8 +2166,9 @@ public struct KeyboardRootView: View {
             }
             return
         }
+        correctLateWords()
         // The word goes after everything typed, also what the host does not show yet.
-        decodeSwipe(points, grid: grid, at: expectedDocument(at: current), awaitingHost: false)
+        decodeSwipe(points, grid: grid, at: expectedDocument(at: currentDocument ?? current), awaitingHost: false)
     }
 
     private func decodeSwipe(_ points: [CGPoint], grid: SwipeGeometry, at current: KeyboardDocument,
@@ -2216,11 +2220,10 @@ public struct KeyboardRootView: View {
                                                       candidates: rawCandidates, inserted: first, passive: preferences.learnAccepted)
             }
             let contextual = preferences.predictWords && preferences.correctPreviousSwipe && target.allowsSpellingCorrections
-                && currentDocument?.sameInsertionPoint(as: current) == true
             if contextual, candidates.first?.word == ranked.first?.word, shift.state != .locked {
                 result.allowContextReview(candidates)
             }
-            if contextual, candidates.first?.usedRecovery == false,
+            if contextual, currentDocument?.sameInsertionPoint(as: current) == true, candidates.first?.usedRecovery == false,
                let change = result.contextualEdit(at: current, beforeCursor: target.textBeforeCursor,
                                                   protected: preferences.privateTyping ? [] : dictation.protectedWords) {
                 guard applySwipe(change.edit, to: &result) else { return }
