@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// A part of a sentence with its place in the stream, in seconds. An unfinished one is replaced by the next.
 struct HeardPiece: Equatable, Sendable {
@@ -26,12 +27,17 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         /// How often the connection is asked whether it still lives. A dead one can look open for minutes.
         var pingSeconds: TimeInterval = 10
         var answerSeconds: TimeInterval = 10
+        /// Returns when Low Data Mode is on. iOS may leave a connection open that was there before.
+        var lowDataMode: @Sendable () async -> Void = {
+            for await path in NWPathMonitor() where path.isConstrained { return }
+        }
     }
 
     private var connection: (any RealtimeWebSocketConnection)?
     private var receiveTask: Task<Void, Never>?
     private var ingestTask: Task<Void, Never>?
-    private var pingTask: Task<Void, Never>?
+    /// They end the stream of a meeting when its connection is dead or not wanted any more.
+    private var watchers: [Task<Void, Never>] = []
     private let chunkContinuation: AsyncStream<Data>.Continuation
     private let chunkStream: AsyncStream<Data>
     nonisolated let intake: SoundIntake
@@ -152,7 +158,10 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
             await self?.ingestLoop(conn: conn)
         }
         if let meeting {
-            pingTask = Task { [weak self] in
+            watchers = [Task { [weak self] in
+                await meeting.lowDataMode()
+                if !Task.isCancelled { await self?.giveUp("Low Data Mode is on.") }
+            }, Task { [weak self] in
                 while !Task.isCancelled {
                     do {
                         try await Task.sleep(for: .seconds(meeting.pingSeconds))
@@ -162,7 +171,7 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
                         return
                     }
                 }
-            }
+            }]
         }
     }
 
@@ -421,8 +430,8 @@ actor DeepgramRealtimeStreamer: RealtimeTranscriptionStreamer {
         receiveTask = nil
         ingestTask?.cancel()
         ingestTask = nil
-        pingTask?.cancel()
-        pingTask = nil
+        watchers.forEach { $0.cancel() }
+        watchers = []
         connection?.close()
         connection = nil
     }
