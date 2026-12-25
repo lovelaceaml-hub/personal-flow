@@ -161,7 +161,13 @@ public struct KeyboardRootView: View {
                 fieldID = id
             }
             reconcileEdits(at: snapshot)
-            correctLateWords()
+            if pending.late != nil {
+                correctLateWords()
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(LateWords.settling + 0.01))
+                    correctLateWords()
+                }
+            }
             guard canUseSwipeResults, !showingEmoji, !showingSettings, !isTrackpadActive else { return }
             if var result = swipeResult, let snapshot {
                 // SwiftUI may deliver a host refresh from the prior gesture
@@ -1440,8 +1446,8 @@ public struct KeyboardRootView: View {
 
     /// The app now shows exactly what was typed, so the words it was late with can be corrected.
     private func correctLateWords() {
-        guard let late = pending.late, let target, target.canInsert, target.allowsSpellingCorrections,
-              target.allowsSwipeTyping, let current = currentDocument, late.document.sameInsertionPoint(as: current),
+        guard let target, target.canInsert, target.allowsSpellingCorrections, target.allowsSwipeTyping,
+              let current = currentDocument, pending.late?.isSettled(at: current) == true, let late = pending.late,
               let before = target.textBeforeCursor else { return }
         pending.late = nil
         var choices: [(choice: TypedCorrection, before: String)] = []

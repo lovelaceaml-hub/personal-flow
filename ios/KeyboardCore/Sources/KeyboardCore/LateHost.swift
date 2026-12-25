@@ -48,11 +48,25 @@ struct LateWords {
     private var words: [Word] = []
     /// Everything typed from the first of these words on.
     private var text = ""
-    private(set) var document: KeyboardDocument
+    private(set) var document: KeyboardDocument {
+        didSet { shownSince = nil }
+    }
+    private var shownSince: TimeInterval?
+
+    /// An app that changes a word itself does so right after it gets it, and reports that a moment later.
+    static let settling: TimeInterval = 0.05
 
     init(at document: KeyboardDocument) { self.document = document }
 
     var isEmpty: Bool { words.isEmpty }
+
+    /// True once the app has shown exactly this text for a moment, with nothing else after it.
+    mutating func isSettled(at live: KeyboardDocument, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        guard document.sameInsertionPoint(as: live) else { shownSince = nil; return false }
+        let since = shownSince ?? now
+        shownSince = since
+        return now - since >= Self.settling
+    }
 
     /// The word is complete. Its boundary is about to be typed.
     mutating func finish(_ token: TypedToken, boundary: String) {

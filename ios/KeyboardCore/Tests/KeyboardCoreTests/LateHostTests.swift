@@ -120,4 +120,35 @@ struct LateHostTests {
         let longer = TypedToken.recording("b", before: field("the ov"), revision: 1, previous: next)
         #expect(longer?.literal == "ovb" && longer?.preceding.isEmpty == true)
     }
+
+    @Test("A moved cursor, another field or a word the app changed ends the wait")
+    func endedByTheApp() throws {
+        for live in [field("teh", after: " n"), field("teh n", id: UUID()), field("the n"), field("@teh n"), field("Teh n"),
+                     field("teh n", selected: true)] {
+            var edits = PendingEdits()
+            edits.late = try late([("teh", " n")])
+            edits.reconcile(at: live)
+            #expect(edits.late == nil, "\(live.before)|\(live.after)")
+        }
+        var edits = PendingEdits()
+        edits.late = try late([("teh", " n")])
+        edits.reconcile(at: field("teh n"))
+        #expect(edits.late?.isEmpty == false)
+    }
+
+    @Test("The text has to stay in view for a moment, and any other text starts that again")
+    func settling() throws {
+        var words = try late([("teh", " ")])
+        let steps: [(KeyboardDocument, TimeInterval, Bool)] = [
+            (field("te"), 10, false), (field("teh "), 10.1, false), (field("teh "), 10.12, false),
+            (field("Teh "), 10.13, false), (field("teh "), 10.16, false), (field("teh "), 10.22, true)
+        ]
+        for (live, now, expected) in steps {
+            let settled = words.isSettled(at: live, now: now)
+            #expect(settled == expected, "\(live.before) at \(now)")
+        }
+        words.typed("n", from: field("teh "), to: field("teh n"))
+        let afterLetter = words.isSettled(at: field("teh n"), now: 10.23)
+        #expect(!afterLetter)
+    }
 }

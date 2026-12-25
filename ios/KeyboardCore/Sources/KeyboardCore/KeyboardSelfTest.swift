@@ -983,7 +983,7 @@ public enum KeyboardSelfTest {
             target.showsEditsAfter = nil
             hostChanged()
         }
-        checks["lateHostCorrection"] = lateKept
+        checks["lateHostCorrection"] = lateKept && target.blindDeletions == 0
         await freshField()
         target.showsEditsAfter = .milliseconds(180)
         await typeSlowly("ovbiously ", every: 90)
@@ -1001,6 +1001,32 @@ public enum KeyboardSelfTest {
         try? await Task.sleep(for: .milliseconds(700))
         checks["lateHostMoved"] = target.field.text == "So reducndancy "
         target.showsEditsAfter = nil
+        // Another field takes over while the word waits, with the same text in it.
+        await freshField()
+        target.showsEditsAfter = .milliseconds(320)
+        await typeSlowly("So reducndancy ", every: 20)
+        target.documentID = UUID()
+        try? await Task.sleep(for: .milliseconds(700))
+        checks["lateHostField"] = target.field.text == "So reducndancy "
+        target.showsEditsAfter = nil
+        // The app changes the word itself: its own correction, a mention, a capital.
+        var leftToApp = true
+        for (changed, pause) in [("So redundant ", 200), ("So @reducndancy ", 200), ("So Reducndancy ", 200),
+                                 ("So redundant ", 600), ("So @reducndancy ", 600), ("So Reducndancy ", 600)] {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(320)
+            await typeSlowly("So reducndancy ", every: 20)
+            target.rewrite(changed)
+            try? await Task.sleep(for: .milliseconds(pause))
+            input.testAction = .typeExample("n")
+            try? await Task.sleep(for: .milliseconds(700))
+            if target.field.text != changed + "n" {
+                fputs("App changed the word: wanted [\(changed)n] got [\(target.field.text ?? "")]\n", stderr)
+                leftToApp = false
+            }
+            target.showsEditsAfter = nil
+        }
+        checks["lateHostRewritten"] = leftToApp && target.blindDeletions == 0
         // An app that refuses letters never shows them, so nothing before them may be deleted.
         await freshField()
         target.showsEditsAfter = .milliseconds(60)
@@ -1244,17 +1270,19 @@ public enum KeyboardSelfTest {
         /// A busy app shows each edit only this long after it. Until then it shows older text.
         var showsEditsAfter: Duration? {
             didSet {
-                shown = showsEditsAfter == nil ? nil : field.text
+                shown = showsEditsAfter == nil ? nil : (field.text, "")
                 reports += 1
             }
         }
         /// Reports from before the last change of this setting are dropped.
         private var reports = 0
-        private var shown: String?
+        private var shown: (before: String, after: String)?
         var textBeforeCursor: String? {
-            laggingBefore ?? shown ?? (field.text as NSString).substring(to: field.selectedRange.location)
+            laggingBefore ?? shown?.before ?? (field.text as NSString).substring(to: field.selectedRange.location)
         }
-        var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
+        var textAfterCursor: String? {
+            shown?.after ?? (field.text as NSString).substring(from: NSMaxRange(field.selectedRange))
+        }
 
         /// Like a real host, report every edit on a later run loop: the text, then the selection.
         var onHostChange: (() -> Void)?
@@ -1262,7 +1290,8 @@ public enum KeyboardSelfTest {
         private func edited() {
             documentRevision += 1
             if let showsEditsAfter {
-                let text = (field.text as NSString).substring(to: field.selectedRange.location)
+                let all = field.text as NSString
+                let text = (all.substring(to: field.selectedRange.location), all.substring(from: NSMaxRange(field.selectedRange)))
                 let mine = reports
                 Task { [weak self] in
                     try? await Task.sleep(for: showsEditsAfter)
@@ -1287,11 +1316,24 @@ public enum KeyboardSelfTest {
         var limit = Int.max
         func insertText(_ text: String) {
             lastInsert = text
+            isDeleting = false
             if field.text.count + text.count <= limit { field.insertText(text) }
             edited()
         }
+        /// Deletions that began while the keyboard still saw older text. There must never be one.
+        private(set) var blindDeletions = 0
+        private var isDeleting = false
         func deleteBackward() {
+            if !isDeleting, let shown, shown.before != (field.text as NSString).substring(to: field.selectedRange.location) {
+                blindDeletions += 1
+            }
+            isDeleting = true
             field.deleteBackward()
+            edited()
+        }
+        /// The app changes the text itself, and reports that as late as everything else.
+        func rewrite(_ text: String) {
+            field.text = text
             edited()
         }
         func moveCursor(by offset: Int) {
