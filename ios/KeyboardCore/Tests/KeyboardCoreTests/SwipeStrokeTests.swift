@@ -192,9 +192,7 @@ struct SwipeStrokeTests {
         let grid = grid(390)
         var touches = TouchSequence<Int>()
         _ = try begin("d", 1, in: grid, &touches)
-        #expect(touches.isWaiting)
         #expect(touches.takePending().map(\.letter) == ["d"])
-        #expect(!touches.isWaiting)
         #expect(touches.takePending().isEmpty)
         #expect(try lift(1, &touches).isEmpty)
 
@@ -212,7 +210,6 @@ struct SwipeStrokeTests {
         touches.move(1, to: CGPoint(x: end.midX, y: end.midY))
         #expect(touches.isGliding)
         #expect(touches.takePending().isEmpty)
-        #expect(touches.isWaiting)
         #expect(touches.held.isEmpty)
         #expect(try begin("a", 2, in: grid, &touches).isEmpty)
         #expect(touches[2] == nil)

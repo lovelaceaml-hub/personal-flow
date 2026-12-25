@@ -51,8 +51,6 @@ struct PendingEdits {
     /// Quick Text or a snippet that replaced its trigger.
     var replacement: Replacement?
     var dictation: KeyboardEditReceipt?
-    /// Words the app had not shown yet when they were finished.
-    var late: LateWords?
 
     mutating func reconcile(at live: KeyboardDocument?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let live else { self = Self(); return }
@@ -66,7 +64,6 @@ struct PendingEdits {
         if ended(correction?.receipt) { correction = nil }
         if ended(replacement?.receipt) { replacement = nil }
         if ended(dictation) { dictation = nil }
-        if late?.document.sameInsertionPoint(as: live) == false { late = nil }
     }
 
     /// Spacing and punctuation that only the very next key may adjust.

@@ -130,12 +130,6 @@ struct TypedToken {
                           evidence: [], automaticInitial: automaticInitial)
     }
 
-    /// The same letters after the text in front of them changed.
-    func moved(to document: KeyboardDocument) -> TypedToken {
-        TypedToken(literal: literal, document: document, preceding: [], previousSplit: nil,
-                   evidence: evidence, automaticInitial: automaticInitial)
-    }
-
     func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {
         document.sameInsertionPoint(as: current) && beforeCursor?.hasSuffix(literal) == true
     }

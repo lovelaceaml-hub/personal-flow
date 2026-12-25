@@ -20,8 +20,6 @@ struct SwipeTouchSurface: UIViewRepresentable {
     final class Link {
         fileprivate weak var view: TouchView?
         func flushPendingTaps() { view?.flushPendingTaps() }
-        /// Whether a finger is down whose letter or swipe is not typed yet.
-        var isWaiting: Bool { view?.isWaiting == true }
     }
 
     func makeUIView(context: Context) -> TouchView {
@@ -88,28 +86,19 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         override func touchesBegan(_ newTouches: Set<UITouch>, with event: UIEvent?) {
-            for touch in newTouches.sorted(by: { $0.timestamp < $1.timestamp }) { begin(touch, at: touch.location(in: self)) }
+            for touch in newTouches.sorted(by: { $0.timestamp < $1.timestamp }) {
+                guard !touches.isGliding else { continue }
+                touches.takePendingForNewTouch().forEach(typeLetter)
+                guard let stroke = beginStroke(at: touch.location(in: self)) else { continue }
+                touches.begin(touch, stroke)
+            }
             highlightTouches()
-        }
-
-        func begin(_ touch: UITouch, at point: CGPoint) {
-            guard !touches.isGliding else { return }
-            touches.takePendingForNewTouch().forEach(typeLetter)
-            guard let stroke = beginStroke(at: point) else { return }
-            touches.begin(touch, stroke)
-        }
-
-        func move(_ touch: UITouch, to point: CGPoint) { touches.move(touch, to: point) }
-
-        func end(_ touch: UITouch, at point: CGPoint) {
-            guard let stroke = touches.end(touch, at: point) else { return }
-            finishStroke(stroke, at: point)
         }
 
         override func touchesMoved(_ movedTouches: Set<UITouch>, with event: UIEvent?) {
             for touch in movedTouches {
                 for sample in event?.coalescedTouches(for: touch) ?? [touch] {
-                    move(touch, to: sample.location(in: self))
+                    touches.move(touch, to: sample.location(in: self))
                 }
                 if let tracking = touches[touch], tracking.startedGliding {
                     if pressed.path != nil { highlightTouches() }
@@ -119,11 +108,13 @@ struct SwipeTouchSurface: UIViewRepresentable {
         }
 
         override func touchesEnded(_ endedTouches: Set<UITouch>, with event: UIEvent?) {
-            for touch in endedTouches.sorted(by: { $0.timestamp < $1.timestamp }) { end(touch, at: touch.location(in: self)) }
+            for touch in endedTouches.sorted(by: { $0.timestamp < $1.timestamp }) {
+                let point = touch.location(in: self)
+                guard let tracking = touches.end(touch, at: point) else { continue }
+                finishStroke(tracking, at: point)
+            }
             highlightTouches()
         }
-
-        var isWaiting: Bool { touches.isWaiting }
 
         /// Another key went down, or this surface is about to go away. Type held letters first.
         func flushPendingTaps() {
