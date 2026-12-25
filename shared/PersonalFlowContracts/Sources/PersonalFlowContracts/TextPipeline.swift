@@ -72,7 +72,8 @@ public enum TextPipeline {
     Rules:
     - Fix punctuation and capitalization.
     - Remove filler words (um, uh, like, you know), stutters, and repeated words.
-    - Resolve self-corrections. When the speaker changes their mind — "no wait", "sorry", "I mean", "make that" — keep ONLY the final choice and delete the wrong one along with the correcting phrase itself. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday".
+    - Resolve self-corrections. When the speaker changes their mind — "no wait", "sorry", "I mean", "make that", "scratch that" — keep ONLY the final choice and delete the wrong one along with the correcting phrase itself. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday".
+    - A mark that was said by its name ("comma", "period", "question mark", "new line") becomes that mark. The same word in its ordinary meaning stays: "she missed her period", "a huge question mark".
     - Lines that already start with "- ", "- [ ] " or "1. " are finished layout. Keep every one of those lines, in the same order, with the same marker and indent. Clean only the words after the marker.
     - Keep every line break and blank line, and any placeholder tokens like [[PF_SNIP_0]], exactly as written. Do not add headings, bold text or other symbols unless the style below asks for them.
     - If the speaker clearly counted out a list ("one ... two ... three", or "first ... second ..."), format it as a numbered list, one item per line. If in doubt, keep sentences: "we need milk, eggs and bread", a story told with "first" and "then", and amounts such as "two boxes" all stay prose.
@@ -303,11 +304,11 @@ public enum TextPipeline {
     /// layout that cleanup must keep. With `smart` off only cues said on purpose apply.
     static func formattedPass(
         _ text: String, vocab: [VocabEntry], smart: Bool, isEmail: Bool = false,
-        destination: FormattingDestination = .plain
+        destination: FormattingDestination = .plain, isForService: Bool = false
     ) -> (text: String, structured: Bool) {
         let formatted = SmartFormatting.format(
             applyVocabulary(withPlainTimes(text), entries: vocab),
-            options: .init(infersStructure: smart, isEmail: smart && isEmail, destination: destination)
+            options: .init(infersStructure: smart, isEmail: smart && isEmail, destination: destination, isForService: isForService)
         )
         return (formatted, FormattedDocument(layout: formatted).hasLayout)
     }
@@ -530,6 +531,8 @@ public enum TextPipeline {
     private static let spokenOnly: [NSRegularExpression] = [
         #"\b(?:um+|uh+|erm*|hmm+|you know|i mean|sort of|kind of|basically|okay so)\b|\blike,|^(?:so|well),"#,
         #"\b([\p{L}'’]+(?:\s+[\p{L}'’]+){0,3})[\s,.…–—-]+\1\b"#,
+        // A mark said by its name, or the same word meant as a word.
+        #"\b(?:period|comma|(?:semi)?colon|question mark|exclamation (?:point|mark)|full stop|new line)\b"#,
         #"[,.;!?…–—-]\s*(?:no|sorry|wait)\b|(?<!^)\b(?:actually|or rather|never\s?mind|i meant)\b"#,
         SpokenCorrection.pattern,
     ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
@@ -639,12 +642,16 @@ public enum TextPipeline {
             pattern: #"^\s*(here(?:'s| is)(?: the)?[^:\n]{0,40}:|cleaned(?: up)? text:|output:|sure[,!.][^\n]{0,40}:)\s*"#,
             options: [.caseInsensitive]
         )
-        // "Here's my address: ..." can be the speaker's own opening.
-        let opening = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isSpoken = metaRegex?.firstMatch(in: opening, range: NSRange(location: 0, length: (opening as NSString).length)) != nil
-            || (opening.lowercased().hasPrefix("here") && text.lowercased().hasPrefix("here"))
+        // "Here's my address: ..." can be the speaker's own opening, also after an "okay, so" that cleanup took away.
+        func words(_ text: String) -> String {
+            " " + text.lowercased().replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "here's", with: "here is")
+                .split { !($0.isLetter || $0.isNumber || $0 == "'") }.joined(separator: " ") + " "
+        }
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        let opening = metaRegex?.firstMatch(in: text, range: range).map { words((text as NSString).substring(with: $0.range)) }
+        let isSpoken = opening.map(words(spoken).contains) ?? true
+            || (words(spoken).hasPrefix(" here ") && text.lowercased().hasPrefix("here"))
         if let metaRegex, !isSpoken {
-            let range = NSRange(location: 0, length: (text as NSString).length)
             text = metaRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
 

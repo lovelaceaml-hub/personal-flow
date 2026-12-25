@@ -215,6 +215,12 @@ struct SpeechCleanupTests {
         "Click each checkbox to continue",
         "Add another bullet point about cost",
         "First, thank you. I'll be back in a second, okay?",
+        "She missed her period.", "We were closed during that period.", "Sales fell in this period.", "The house is from the Victorian period.",
+        "She missed her period", "The house is from the Victorian period",
+        "I know it is late, but never mind that.", "It is raining. Never mind that. Let's go.",
+        "There is still a huge question mark.", "That was an odd exclamation point.", "It came to a sudden full stop.",
+        "The doctor checked his colon yesterday.", "The doctor checked her colon yesterday.", "My uncle has colon problems.",
+        "You need a second comma here.", "They launched a brand new line yesterday.", "Mira showed her new line today.",
     ])
     func proseSurvives(_ text: String) {
         #expect(TextPipeline.formattedPass(text, vocab: [], smart: true).text == text)
@@ -226,11 +232,36 @@ struct SpeechCleanupTests {
         ("Are you coming question mark I hope so", "Are you coming? I hope so"),
         ("That is great exclamation point", "That is great!"),
         ("Send it tomorrow period", "Send it tomorrow."),
+        ("Send it tomorrow period.", "Send it tomorrow."),
+        ("Bring the lamp period new line Call Sam", "Bring the lamp.\nCall Sam"),
+        ("Do you have a car question mark", "Do you have a car?"),
+        ("Are you at the office question mark.", "Are you at the office?"),
         ("I told her comma then we left", "I told her, then we left"),
         ("Bring eggs comma milk and bread", "Bring eggs, milk and bread"),
     ])
     func commandsWork(_ said: String, _ expected: String) {
         #expect(TextPipeline.formattedPass(said, vocab: [], smart: true).text == expected)
+    }
+
+    @Test("Only the meaning says how far \"scratch that\" reaches, so the service gets it", arguments: [
+        ("Order two lamps for the office, scratch that, three.", "Order two lamps for the office, scratch that, three."),
+        ("Tell Dana the meeting is at four. Scratch that. Five.", "Tell Dana the meeting is at four. Scratch that. Five."),
+        ("Pay $3.50 to Sam, scratch that, pay him four dollars", "Pay $3.50 to Sam, scratch that, pay him four dollars"),
+        ("Bullet point buy milk. Bullet point buy eggs, scratch that, buy bread.", "- Buy milk\n- Buy bread"),
+        ("First, buy milk. Second, buy eggs. Scratch that. Second, buy bread.", "1. Buy milk\n2. Buy bread"),
+        ("Shopping list: apples, pears, scratch that, plums and milk.", "Shopping list:\n- Apples\n- Plums\n- Milk"),
+        ("Call Sam. Buy eggs. Scratch that.", "Call Sam."),
+    ])
+    func scratchForTheService(_ said: String, _ expected: String) {
+        let given = TextPipeline.formattedPass(said, vocab: [], smart: true, isForService: true)
+        #expect(given.text.trimmingCharacters(in: .whitespaces) == expected)
+        #expect(TextPipeline.shouldSkipPolish("Lamps, scratch that, chairs.", tone: nil) == nil)
+    }
+
+    @Test func scratchedAmountsPass() {
+        #expect(accepts("Order two lamps for the office, scratch that, three.", "Order three lamps for the office."))
+        #expect(accepts("Tell Dana the meeting is at four. Scratch that. Five.", "Tell Dana the meeting is at five."))
+        #expect(accepts("There is still a huge question mark.", "There is still a huge question mark."))
     }
 
     @Test("Spoken punctuation alone does not turn polish off")
@@ -244,6 +275,11 @@ struct SpeechCleanupTests {
         #expect(TextPipeline.cleanedDictation("Here's my address: 12 Main St", spoken: "here's my address 12 main st")
                 == "Here's my address: 12 Main St")
         #expect(TextPipeline.cleanedDictation("Here is the cleaned text: Call Bob.", spoken: "um call bob") == "Call Bob.")
+        #expect(TextPipeline.cleanedDictation("Here's the plan: we meet at six.", spoken: "So here's the plan, we meet at six.")
+                == "Here's the plan: we meet at six.")
+        #expect(TextPipeline.cleanedDictation("Here is my address: 12 Elm Street.", spoken: "Okay, here's my address: 12 Elm Street")
+                == "Here is my address: 12 Elm Street.")
+        #expect(TextPipeline.cleanedDictation("Sure, here you go: call Bob.", spoken: "um call bob") == "call Bob.")
     }
 
     @Test func numberWords() {

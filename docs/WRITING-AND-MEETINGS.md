@@ -69,10 +69,10 @@ Dictation on Mac and iPhone can turn spoken structure into plain text. Enable **
 | Untitled list | “Make a list: milk, eggs, bread.” Pause after “list”. |
 | Nested bullets | “Bullet point fruit. Sub bullet apples. Sub bullet pears. Bullet point bread.” |
 | Back to normal text | “End list.” or “New paragraph.” |
-| Drop the last item | “Scratch that.” Only the current item goes. |
+| Take back the last item or sentence | “Scratch that.” In a list only the current item goes. In a sentence, as in “two lamps, scratch that, three”, cleanup works out what you took back. Without cleanup, the sentence before it goes. |
 | Heading | “Heading: Budget. We spent $4,000.” or “New heading Budget.” |
 | Quotation | “She said quote we are ready end quote.” |
-| Parentheses and marks | “open paren … close paren”, “question mark”, “exclamation point”, “colon” |
+| Parentheses and marks | “open paren … close paren”, “question mark”, “exclamation point”, “colon”. A word that may be meant as a word, as in “a huge question mark”, stays, and cleanup decides. |
 
 **What stays as sentences.** A list needs a clear cue, because a wrong list is harder to fix than a missing one. “We need milk, eggs and bread” and a story told with “first” and “then” stay as written. So do amounts such as “two boxes”. “Make a list of milk, eggs and bread” stays too, because it may be a request to somebody else. Say “Make a bulleted list of …” to format it.
 

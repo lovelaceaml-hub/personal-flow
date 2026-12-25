@@ -451,13 +451,14 @@ public final class DictationCoordinator: Sendable {
         // Shield spoken triggers before formatting or vocabulary substitutions can change them.
         let rawShielded = TextPipeline.shieldSnippets(spoken, snippets: database.listSnippets())
         /// The words with their local formatting. An email gets its greeting and sign-off on lines of their own.
-        func formatted(for style: ToneProfile?) -> (text: String, structured: Bool) {
+        /// What the service gets may still hold a "scratch that" which only the meaning can resolve. What is pasted without it may not.
+        func formatted(for style: ToneProfile?, isForService: Bool = true) -> (text: String, structured: Bool) {
             TextPipeline.formattedPass(rawShielded.text, vocab: vocab, smart: profile.smartFormatting, isEmail: style?.baseID == "email",
-                                       destination: destination)
+                                       destination: destination, isForService: isForService)
         }
         let formatting = formatted(for: tone)
         let source = formatting.text, tokens = rawShielded.tokens
-        result.text = TextPipeline.restoreSnippets(source, tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(formatted(for: tone, isForService: false).text, tokens: tokens)
         // Without the AI prompt style, the cue works as it did before styles.
         let structurePrompt = profile.structurePrompts && promptStyle == nil && source.lowercased().hasPrefix("structure prompt:")
         if structurePrompt { limit = { _ in 30 } }
@@ -523,7 +524,7 @@ public final class DictationCoordinator: Sendable {
             if mayCleanUp, let light = database.resolveTone(forBundleID: context?.bundleID, overrideToneID: ToneProfile.automaticID), !light.rewrites {
                 // Laid out for the style that writes now.
                 let plain = formatted(for: light)
-                result.text = TextPipeline.restoreSnippets(plain.text, tokens: tokens)
+                result.text = TextPipeline.restoreSnippets(formatted(for: light, isForService: false).text, tokens: tokens)
                 // Nothing of a half rewrite is used.
                 result.model = nil
                 guard TextPipeline.shouldSkipPolish(plain.text, tone: light, structured: plain.structured, vocab: vocab, isAsked: !isPasteWaiting) == nil else { return result }
