@@ -56,7 +56,9 @@ enum StyleGuard {
         let (links, said) = TextPipeline.separatingAddresses(source), (writtenLinks, written) = TextPipeline.separatingAddresses(candidate)
         // One may end up in brackets.
         func bare(_ links: Set<String>) -> Set<String> { Set(links.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ")]>.,")) }) }
-        guard bare(links) == bare(writtenLinks) else { return .link }
+        // An address that was taken back may go: "to ann@example.com, no wait, joan@example.com".
+        guard bare(writtenLinks).isSubset(of: bare(links)),
+              bare(TextPipeline.separatingAddresses(withoutTakenBack(source)).addresses).isSubset(of: bare(writtenLinks)) else { return .link }
 
         let before = words(said), after = words(written), kept = withoutTakenBack(said)
         let spoken = numbers(in: said, beside: written), shownNumbers = numbers(in: written, beside: said)
@@ -93,7 +95,7 @@ enum StyleGuard {
 
     /// Around a pause, the two numbers have to be of one kind: "the 12th, uh, the 13th" or "at 3, um, at 4", and not "at 4, um, for 30 people".
     private static var correction: some RegexComponent {
-        (try! Regex(#"[,.] no,|\b(?:"# + SpokenCorrection.phrases + #")\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d"#)).ignoresCase().wordBoundaryKind(.simple)
+        (try! Regex(#"[,.!?] no,|[.!?] no\.|\b(?:"# + SpokenCorrection.phrases + #")\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d"#)).ignoresCase().wordBoundaryKind(.simple)
     }
 
     /// What was said without what the speaker took back: the words before "sorry" or "actually", back to the start of the sentence
@@ -195,7 +197,9 @@ enum StyleGuard {
 
     /// Words with a capital inside a sentence, also a "[Name]". One at the start may be any word.
     static func names(in text: String) -> [String] {
+        // "Hi Dana, Could you" begins a sentence after the comma.
         let text = text.replacing(#/\b(?:Mr|Mrs|Ms|Dr)\.? /#, with: "")
+            .replacingOccurrences(of: #"(?im)^((?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b[^,\n]{0,40}),"#, with: "$1.", options: .regularExpression)
         return text.matches(of: #/ [\[("]?(\p{Lu}\p{Ll}\p{L}*)/#)
             .filter { match in text[..<match.range.lowerBound].last.map { $0.isLetter || $0.isNumber || ",;)".contains($0) } == true }
             .map { String($0.output.1).lowercased() }

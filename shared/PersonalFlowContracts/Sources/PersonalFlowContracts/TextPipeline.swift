@@ -702,7 +702,8 @@ public enum TextPipeline {
 
         let quotePairs: [(Character, Character)] = [("\"", "\""), ("'", "'"), ("“", "”"), ("‘", "’")]
         for (open, close) in quotePairs {
-            if text.count >= 2, text.first == open, text.last == close {
+            // Marks around everything are the service's own, unless the text it got had them.
+            if text.count >= 2, text.first == open, text.last == close, spoken.first(where: { !$0.isWhitespace }) != open {
                 let inner = String(text.dropFirst().dropLast())
                 if !inner.contains(open) && !inner.contains(close) {
                     text = inner.trimmingCharacters(in: .whitespacesAndNewlines)

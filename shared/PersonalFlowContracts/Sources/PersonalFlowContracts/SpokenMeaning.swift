@@ -66,6 +66,13 @@ extension TextPipeline {
             run = []
         }
 
+        // A sentence nobody said, such as an answer: at least four of its words say something, and none of them was heard.
+        let spokenStarts = Set(before.map { String($0.prefix(4)) })
+        for sentence in written.split(whereSeparator: { ".!?\n".contains($0) }) {
+            let telling = spokenWords(String(sentence)).map(\.word).filter { SpokenCorrection.saysSomething($0) && $0.count > 3 }
+            if telling.count >= 4, telling.allSatisfy({ !spokenStarts.contains(String($0.prefix(4))) && !heard.contains($0) }) { changed.formUnion(telling) }
+        }
+
         // "What time does the library open?" may not become "The library opens at noon."
         if !written.contains("?") {
             for asked in source.matches(of: askedWords) where !left.contains(asked.output.1.lowercased()) && !isTakenBack(NSRange(asked.range, in: source).location) {

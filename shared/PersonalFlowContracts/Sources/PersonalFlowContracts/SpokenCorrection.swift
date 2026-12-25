@@ -88,6 +88,8 @@ enum SpokenCorrection {
             return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
                 // "The last 30 days, no, sorry, the last 90"
                 || tried.contains { isNumber($0) && !left.contains($0) } && after.contains(where: isNumber)
+                // "For May 3, I mean June 3"
+                || tried.contains { isDay($0) && !left.contains($0) } && after.contains(where: isDay)
         }
     }
 
@@ -96,6 +98,8 @@ enum SpokenCorrection {
     }
 
     private static func isNumber(_ word: String) -> Bool { word.contains(where: \.isNumber) || SpokenNumbers.isPart(word) }
+
+    private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
     static func saysSomething(_ word: String) -> Bool {
         word.count >= 3 && !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber) && !small.contains(word) && !word.hasSuffix("n't")

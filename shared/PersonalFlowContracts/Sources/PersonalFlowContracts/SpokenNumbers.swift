@@ -163,7 +163,8 @@ enum SpokenNumbers {
                 .allSatisfy { $0.isWhitespace || $0 == "-" }
         }
         while index < words.count {
-            let leadingPoint = words[index] == "point" && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
+            // "At this point five people have signed up"
+            let leadingPoint = words[index] == "point" && !(index > 0 && ["this", "that", "some", "which", "what", "any", "every", "my", "your"].contains(words[index - 1])) && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
             // "A hundred and five" is 105.
             let isOne = words[index] == "a" && continues(index + 1) && scales[words[index + 1]] != nil
             guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint || isOne else { index += 1; continue }
