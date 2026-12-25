@@ -3,48 +3,28 @@ import PersonalFlowContracts
 import PersonalFlowCore
 import SwiftUI
 
-/// The mouse button or shortcut that dictates by clicking, and a line that shows what arrives from it.
+/// The mouse buttons or shortcuts that dictate and control the Mac, and a line that shows what arrives from it.
 struct ClickTriggerRows: View {
     @Bindable var model: HubModel
-    @State private var choosing = false
+    @State private var choosing: ClickPurpose?
     @State private var monitor: Any?
-    @State private var refusal: String?
+    @State private var refusal: (purpose: ClickPurpose, words: String)?
     @State private var testing = false
     @State private var received: String?
 
-    private var trigger: ClickTrigger? { model.bindings.clickToDictate }
-
     var body: some View {
         Group {
-            LabeledContent {
-                if choosing {
-                    HStack(spacing: 8) {
-                        Text("Press a button or shortcut").foregroundStyle(.secondary)
-                        Button("Cancel") { stopChoosing() }
-                    }
-                } else {
-                    Menu(trigger?.displayName ?? "Off") {
-                        Button("Off") { choose(nil) }
-                        Button(ClickTrigger.middleButton.displayName) { choose(.middleButton) }
-                        Divider()
-                        Button("Other Button or Shortcut…") { startChoosing() }
-                    }
-                    .fixedSize()
-                    .accessibilityLabel("Click to dictate")
-                    .accessibilityValue(trigger?.displayName ?? "Off")
+            ForEach(ClickPurpose.allCases, id: \.self) { purpose in
+                row(purpose)
+                if let problem = problem(purpose) {
+                    Text(problem).font(.caption).foregroundStyle(FlowTheme.attention)
                 }
-            } label: {
-                Text("Click to dictate")
-                Text(explanation)
-            }
-            if let problem {
-                Text(problem).font(.caption).foregroundStyle(FlowTheme.attention)
             }
             LabeledContent {
                 HStack(spacing: 8) {
                     if testing { Text(received ?? "Press one now").foregroundStyle(.secondary).monospacedDigit() }
                     Button(testing ? "Done" : "Test") { testing ? stopTesting() : startTesting() }
-                        .disabled(choosing || model.hotkeysPaused)
+                        .disabled(choosing != nil || model.hotkeysPaused)
                 }
             } label: {
                 Text("Test the keys and button")
@@ -60,32 +40,73 @@ struct ClickTriggerRows: View {
         }
     }
 
-    private var explanation: String {
+    private func row(_ purpose: ClickPurpose) -> some View {
+        let trigger = model.bindings.trigger(for: purpose)
+        return LabeledContent {
+            if choosing == purpose {
+                HStack(spacing: 8) {
+                    Text("Press a button or shortcut").foregroundStyle(.secondary)
+                    Button("Cancel") { stopChoosing() }
+                }
+            } else {
+                Menu(trigger?.displayName ?? "Off") {
+                    Button("Off") { choose(nil, purpose) }
+                    if purpose == .dictate {
+                        Button(ClickTrigger.middleButton.displayName) { choose(.middleButton, purpose) }
+                    }
+                    Divider()
+                    Button("Other Button or Shortcut…") { startChoosing(purpose) }
+                }
+                .fixedSize()
+                .disabled(choosing != nil)
+                .accessibilityLabel(Self.title(purpose))
+                .accessibilityValue(trigger?.displayName ?? "Off")
+            }
+        } label: {
+            Text(Self.title(purpose))
+            Text(explanation(purpose, trigger))
+        }
+    }
+
+    private static func title(_ purpose: ClickPurpose) -> String {
+        switch purpose {
+        case .dictate: "Click to dictate"
+        case .control: "Control the Mac"
+        }
+    }
+
+    private func explanation(_ purpose: ClickPurpose, _ trigger: ClickTrigger?) -> String {
+        guard purpose == .dictate else {
+            let words = "Say one command, such as “open Notes”."
+            return model.bindings.clickToDictate == nil ? words : words + " A double click of the button above does the same."
+        }
         guard let trigger else { return "A mouse button, or a shortcut sent by Logi Options+." }
-        let words = "Click to start and stop, or hold it while you talk. A double click cancels."
+        let words = "Click to start and stop, or hold it while you talk."
         if case .mouse = trigger { return words + " Hold left Option for an ordinary click." }
         return words
     }
 
-    private var problem: String? {
-        if let refusal { return refusal }
-        guard model.clickShortcutTaken, let trigger else { return nil }
+    private func problem(_ purpose: ClickPurpose) -> String? {
+        if let refusal, refusal.purpose == purpose { return refusal.words }
+        guard model.takenShortcuts.contains(purpose), let trigger = model.bindings.trigger(for: purpose) else { return nil }
         return "\(trigger.displayName) does not work now, because another app uses it. Choose another."
     }
 
-    private func choose(_ trigger: ClickTrigger?) { refusal = model.setClickTrigger(trigger) }
+    private func choose(_ trigger: ClickTrigger?, _ purpose: ClickPurpose) {
+        refusal = model.setClickTrigger(trigger, for: purpose).map { (purpose, $0) }
+    }
 
     /// The triggers have to stop a recording that is running, so they are not taken away from it.
-    private func mayTakeTriggers() -> Bool {
+    private func mayTakeTriggers(_ purpose: ClickPurpose) -> Bool {
         let isFree = model.canCheckMicrophone?() ?? true
-        refusal = isFree ? nil : "Finish the recording first."
+        refusal = isFree ? nil : (purpose, "Finish the recording first.")
         return isFree
     }
 
-    private func startChoosing() {
+    private func startChoosing(_ purpose: ClickPurpose) {
         stopTesting()
-        guard mayTakeTriggers() else { return }
-        choosing = true
+        guard mayTakeTriggers(purpose) else { return }
+        choosing = purpose
         model.onChoosingTrigger?(true)
         // Local, so it only sees what is pressed while this window is in front.
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .otherMouseDown]) { event in
@@ -95,6 +116,7 @@ struct ClickTriggerRows: View {
     }
 
     private func pressed(_ event: NSEvent) {
+        guard let purpose = choosing else { return }
         let choice: ClickTrigger
         if event.type == .otherMouseDown {
             choice = .mouse(event.buttonNumber)
@@ -104,7 +126,7 @@ struct ClickTriggerRows: View {
             guard chord != KeyChord(keyCode: KeyCodes.escape) else { stopChoosing(); return }
             choice = .keys(chord)
         }
-        refusal = model.setClickTrigger(choice)
+        choose(.some(choice), purpose)
         // A refused one leaves the field open for the next try.
         if refusal == nil { stopChoosing() }
     }
@@ -112,13 +134,13 @@ struct ClickTriggerRows: View {
     private func stopChoosing() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
-        guard choosing else { return }
-        choosing = false
+        guard choosing != nil else { return }
+        choosing = nil
         model.onChoosingTrigger?(false)
     }
 
     private func startTesting() {
-        guard mayTakeTriggers() else { return }
+        guard mayTakeTriggers(.control) else { return }
         received = nil
         testing = true
         model.onTestingTriggers? { received = $0 }

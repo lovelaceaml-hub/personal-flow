@@ -13,6 +13,9 @@ final class HotkeyManager {
         case clickDown
         case clickUp
         case clickReleaseMissed
+        /// The trigger that listens for one command.
+        case controlDown
+        case controlUp
         case cancel
         case pasteLast
         case commandDown
@@ -25,6 +28,8 @@ final class HotkeyManager {
     var onAction: ((Action, Timestamp) -> Void)?
     var onTypingBoundary: ((Bool) -> Void)?
     var onPointerDown: (() -> Void)?
+    /// A key or a click that is not one of the triggers. Return is left out, because it may be an answer.
+    var onOtherInput: ((_ isPointer: Bool) -> Void)?
     /// Set while Settings tests the triggers. The presses go there and start nothing.
     var onTest: ((String) -> Void)? {
         didSet {
@@ -33,18 +38,18 @@ final class HotkeyManager {
             if onTest != nil { releaseHeldKeys() }
         }
     }
-    /// The chosen shortcut could not be had from macOS, or can be again.
-    var onShortcutTrouble: ((Bool) -> Void)?
+    /// The chosen shortcuts that could not be had from macOS.
+    var onShortcutTrouble: ((Set<ClickPurpose>) -> Void)?
 
     private var bindings: HotkeyBindings
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var lastTypingTime: TimeInterval?
     private var dictateKeyDown = false
-    private var clickDown = false
+    private var held: Set<ClickPurpose> = []
     private var report = PressReport()
-    private let shortcut = MappedShortcut()
-    private var shortcutTrouble = false
+    private let shortcuts: [ClickPurpose: MappedShortcut] = [.dictate: MappedShortcut(id: 1), .control: MappedShortcut(id: 3)]
+    private var shortcutTrouble: Set<ClickPurpose> = []
     private lazy var mouse = MouseButtonTap { [weak self] press in
         // In order, and without making the click wait for the main thread.
         DispatchQueue.main.async { MainActor.assumeIsolated { self?.mousePressed(press) } }
@@ -93,10 +98,8 @@ final class HotkeyManager {
             dictateKeyDown = false
             onAction?(.dictateUp, now)
         }
-        if clickDown {
-            clickDown = false
-            onAction?(.clickUp, now)
-        }
+        for purpose in held { onAction?(purpose == .dictate ? .clickUp : .controlUp, now) }
+        held = []
         if commandKeyDown {
             commandKeyDown = false
             onAction?(.commandUp, now)
@@ -132,17 +135,19 @@ final class HotkeyManager {
         let buttons = active ? bindings.clickButtons : []
         mouse.setButtons(buttons)
         if !buttons.isEmpty { mouse.start() } else if tap == nil || bindings.clickButtons.isEmpty { mouse.stop() }
-        let trouble = !shortcut.register(active ? bindings.clickChord : nil)
+        // All are let go first, so that two of them can trade places.
+        for (purpose, shortcut) in shortcuts where shortcut.chord != bindings.chord(for: purpose) { shortcut.unregister() }
+        let trouble = Set(shortcuts.filter { !$1.register(active ? bindings.chord(for: $0) : nil) }.keys)
         if trouble != shortcutTrouble {
             shortcutTrouble = trouble
-            if trouble { FlowLog.event("hotkey.shortcut_unavailable") }
+            if !trouble.isEmpty { FlowLog.event("hotkey.shortcut_unavailable") }
             onShortcutTrouble?(trouble)
         }
     }
 
     /// Whether another app holds the shortcut. Asked while Settings is choosing, when this app has let go of its own.
     func isFree(_ chord: KeyChord) -> Bool {
-        let probe = MappedShortcut()
+        let probe = MappedShortcut(id: 4)
         defer { probe.stop() }
         return probe.register(chord)
     }
@@ -151,15 +156,20 @@ final class HotkeyManager {
         // The listening tap does not see a click that was kept.
         lastTypingTime = nil
         if press.kind == .down { onPointerDown?() }
-        clicked(press.kind, name: ClickTrigger.mouse(press.button).displayName, at: press.time)
+        guard let purpose = bindings.purpose(ofButton: press.button) else { return }
+        clicked(press.kind, purpose, name: ClickTrigger.mouse(press.button).displayName, at: press.time)
     }
 
-    private func clicked(_ kind: MouseButtonTap.Press.Kind, name: String, at time: Timestamp) {
+    private func clicked(_ kind: MouseButtonTap.Press.Kind, _ purpose: ClickPurpose, name: String, at time: Timestamp) {
         // A trigger pressed just before a pause arrives after it. Its release was already reported.
         if isPaused || isChoosing { return }
         if kind == .down { notASingleTap() }
-        clickDown = kind == .down
+        if kind == .down { held.insert(purpose) } else { held.remove(purpose) }
         if reportTest(down: kind == .down, name: name, at: time) { return }
+        if purpose == .control {
+            onAction?(kind == .down ? .controlDown : .controlUp, time)
+            return
+        }
         switch kind {
         case .down: onAction?(.clickDown, time)
         case .up: onAction?(.clickUp, time)
@@ -211,10 +221,12 @@ final class HotkeyManager {
         CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         FlowLog.event("hotkey.tap_started")
-        shortcut.onPress = { [weak self] down, time in
-            guard let self, let chord = self.shortcut.chord else { return }
-            self.lastTypingTime = nil
-            self.clicked(down ? .down : .up, name: chord.displayName, at: time)
+        for (purpose, shortcut) in shortcuts {
+            shortcut.onPress = { [weak self, weak shortcut] down, time in
+                guard let self, let chord = shortcut?.chord else { return }
+                self.lastTypingTime = nil
+                self.clicked(down ? .down : .up, purpose, name: chord.displayName, at: time)
+            }
         }
         followClickTriggers()
         return true
@@ -231,6 +243,11 @@ final class HotkeyManager {
         runLoopSource = nil
         tap = nil
         notASingleTap()
+        // A shortcut that is let go of here may never report its release. The mouse tap reports its own.
+        let now = ProcessInfo.processInfo.systemUptime
+        for (purpose, shortcut) in shortcuts where held.contains(purpose) {
+            if let chord = shortcut.chord { clicked(.releaseMissed, purpose, name: chord.displayName, at: now) }
+        }
         followClickTriggers()
     }
 
@@ -282,9 +299,14 @@ final class HotkeyManager {
 
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown || type == .keyDown { notASingleTap() }
 
-        if type == .leftMouseDown || type == .otherMouseDown {
+        if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             lastTypingTime = nil
             onPointerDown?()
+            let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+            let isTrigger = type == .otherMouseDown && bindings.purpose(ofButton: button) != nil
+                && !event.flags.contains(.maskAlternate)
+            if !isTrigger { onOtherInput?(true) }
+            if type != .otherMouseDown { return }
         }
 
         if type == .otherMouseDown || type == .otherMouseUp {
@@ -292,10 +314,10 @@ final class HotkeyManager {
             let down = (type == .otherMouseDown)
             if case .mouseButton(let targetBtn) = bindings.commandAndPaste, btn == targetBtn {
                 handleCommandBinding(down: down, alone: false, at: now)
-            } else if bindings.clickButtons.contains(btn), !(down && event.flags.contains(.maskAlternate)) {
+            } else if let purpose = bindings.purpose(ofButton: btn), !(down && event.flags.contains(.maskAlternate)) {
                 // The mouse tap sits before this one, so a click seen here was not kept: macOS refused that tap, switched
                 // it off, or gives it no events. It still dictates, and also reaches the app underneath.
-                clicked(down ? .down : .up, name: ClickTrigger.mouse(btn).displayName, at: now)
+                clicked(down ? .down : .up, purpose, name: ClickTrigger.mouse(btn).displayName, at: now)
             } else if down, commandKeyDown, bindings.clickButtons.contains(btn) {
                 // Option for an ordinary click may be the voice edit key. Then the click is what it was held for.
                 gestures.interrupt()
@@ -317,11 +339,14 @@ final class HotkeyManager {
             onAction?(.cancel, now)
 
         case .keyDown:
+            let chord = KeyChord(keyCode: keyCode, flags: event.flags)
+            let isTrigger = ClickPurpose.allCases.contains { bindings.chord(for: $0) == chord }
+            if !isTrigger, chord != KeyChord(keyCode: 36) { onOtherInput?(false) }
             let modifiers = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn])
             let boundaryCodes: Set<UInt16> = [49, 43, 47, 41, 44, 18]
             let boundary = boundaryCodes.contains(keyCode) && (keyCode != 18 || event.flags.contains(.maskShift))
             let recentTyping = lastTypingTime.map { now - $0 < 2 } ?? false
-            let ordinary = modifiers.isEmpty && !dictateKeyDown && !clickDown && !commandKeyDown
+            let ordinary = modifiers.isEmpty && !dictateKeyDown && held.isEmpty && !commandKeyDown
             onTypingBoundary?(ordinary && boundary && recentTyping)
             // Retain timing only, and discard it for shortcuts, navigation and boundaries.
             let letterOrDigit = (keyCode <= 35 && ![10, 24, 27, 30, 33].contains(keyCode))
@@ -407,7 +432,7 @@ extension HotkeyManager {
         case .fnGlobe, .mouseButton: 0
         }
         let others = flags.rawValue & (0x207F | DeviceFlag.fnGlobe) & ~own
-        return own != 0 && others == 0 && !dictateKeyDown && !clickDown && NSEvent.pressedMouseButtons == 0 && !IsSecureEventInputEnabled()
+        return own != 0 && others == 0 && !dictateKeyDown && held.isEmpty && NSEvent.pressedMouseButtons == 0 && !IsSecureEventInputEnabled()
     }
 }
 
@@ -421,15 +446,42 @@ enum PersonalFlowInputEvent {
 
     /// ⌘ plus a key, sent to whatever is frontmost. Needs Accessibility.
     @discardableResult
-    static func postCommand(_ key: CGKeyCode) -> Bool {
+    static func postCommand(_ key: CGKeyCode) -> Bool { post(key: key, flags: .maskCommand) }
+
+    @discardableResult
+    static func post(key: CGKeyCode, flags: CGEventFlags) -> Bool {
         guard let source = CGEventSource(stateID: .combinedSessionState),
               let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return false }
-        down.flags = .maskCommand
-        up.flags = .maskCommand
+        down.flags = flags
+        up.flags = flags
         post(down)
         post(up)
         return true
+    }
+
+    /// Types the words without touching the clipboard. A line never contains Return.
+    static func type(_ text: String) -> Bool {
+        guard let source = CGEventSource(stateID: .combinedSessionState) else { return false }
+        var units: [UniChar] = []
+        // An event carries about 20 units, and a character must not be split between two.
+        func send() -> Bool {
+            guard !units.isEmpty else { return true }
+            for isDown in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: isDown) else { return false }
+                event.flags = []
+                event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                post(event)
+            }
+            units = []
+            return true
+        }
+        for character in text where !character.isNewline {
+            let next = Array(String(character).utf16)
+            if units.count + next.count > 20, !send() { return false }
+            units += next
+        }
+        return send()
     }
 
     static func isSynthetic(_ event: CGEvent) -> Bool {

@@ -40,7 +40,7 @@ The Mac window has five places.
 - When in doubt it keeps the words, so some background words still get in. While you speak, background words can show for a few seconds and then disappear.
 - It can still leave out your own words, most likely when you turn away, whisper or speak much more softly while a video or music plays, or when someone beside you does.
 - The recording keeps everything. The record says how many words were left out, and **Bring back** transcribes the recording again with every voice, for as long as the recording is kept. A note you edited, cleaned up or gave your own instruction keeps its text, and so does one whose style was refused. The full text is then under **Original**. In a dictation, undo or reset your edit first.
-- It works on the live words from Deepgram. When those fail, and in **Retry**, meetings, changing selected text by voice and a [continuous dictation](#keyboard-features) that went on without its keyboard, every voice is used.
+- It works on the live words from Deepgram. When those fail, and in **Retry**, meetings, changing selected text and controlling the Mac by voice, and a [continuous dictation](#keyboard-features) that went on without its keyboard, every voice is used.
 
 **How long things stay:** dictations 30 days, their recordings 14 days. A recording that failed stays until you retry or delete it. A cancelled one stays 14 days. Notes and meetings stay until you delete them.
 
@@ -80,7 +80,8 @@ Choose other keys under **Settings → Dictation → Keys**. A mouse button or s
 | Dictate | Click once and speak. It records from the press on |
 | Finish and paste | Click again |
 | Talk only while you hold it | Hold it, and release to paste |
-| Cancel | `Esc`, or a double click. A double click does nothing else yet |
+| Cancel | `Esc` |
+| Control the Mac | Double click. [What you can say](#control-the-mac-by-voice) |
 | Make an ordinary middle click | Hold the left **Option** key and click |
 
 While it is on, the click does not reach the app under the pointer, so it closes no tab and opens no link. A shortcut needs at least two of Control, Option and Command, or a key from F13 to F19. What macOS uses, and what another app holds for itself alone, is refused with the reason. Shortcuts in the menus of other apps are not checked: this one then wins.
@@ -99,6 +100,28 @@ While it is on, the click does not reach the app under the pointer, so it closes
 2. Choose **Keyboard shortcut** and press ⌃⌥⌘D.
 3. In Personal Flow, open **Click to dictate → Other Button or Shortcut…** and press the key on the keyboard. The field takes what really arrives. If it says that apps use **D**, Options+ sent only the last key. Then choose a different shortcut there.
 4. Press **Test** and hold the key for a second. **Held** means that holding to talk works with it. If it always says **click**, Options+ sends a short press: click to start and click to stop still work.
+
+### Control the Mac by voice
+
+Double click the button or shortcut of **Click to dictate**, or give **Control the Mac** in the same place one of its own. The pill says **Control the Mac**. Say one command. It ends after a second of silence, or with the next click. If you say nothing, it ends after 5 seconds, and always after 15. `Esc` cancels, also while it is looking for a button.
+
+| To do this | Say |
+| --- | --- |
+| Open or switch to an app | “Open Notes”, “Switch to Calendar” |
+| Press a button, link or menu item | “Click Show Details”. Say its whole name as it is written |
+| Move around | “Scroll down”, “Page up”, “Go to the top”, “Go back”, “Go forward” |
+| Tabs | “New tab”, “Next tab”, “Previous tab”, “Close tab” |
+| Windows | “Left half”, “Right half”, “Maximize”, “Minimize”, “Full screen”, “Close window”, “Quit” |
+| Press a key | “Press Return”, “Press Command S” |
+| Sound | “Louder”, “Quieter”, “Mute”, “Unmute”, “Next song”. “Play” and “Pause” are one key, which switches between the two |
+| Text | “Select all”, “Copy”, “Paste”, “Undo”, “Redo”, “Type see you at noon” |
+
+- **It asks first** before it closes or quits something, repeats something with “Redo”, presses a key that can change something, or clicks a button. Only a few buttons that look around, such as **Search**, **Inbox** and **Show More**, are clicked at once. In a terminal it also asks before “Type” and “Paste”.
+- **To say yes,** press Return or click **Do It**. Anything else takes the question away and does nothing: `Esc`, typing, a click elsewhere, another app, or 12 seconds.
+- **At once,** without a question: opening apps, moving around, new tabs, window sizes, sound, and “Select all”, “Copy”, “Paste”, “Undo” and “Type”.
+- **It does nothing** when it does not know the command, when the button is not there or is there twice, or when another app or window came to the front. The pill says why.
+- **It keeps out** of password fields, System Settings and permission windows. The same goes for the password managers it knows: Passwords, Keychain Access, 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Proton Pass, Strongbox and NordPass. “Type” needs a text field.
+- **What is sent:** the sound of the command goes to your speech service, like a dictation. The names on your screen stay on the Mac. The recording is deleted right away, and commands are not in Records.
 
 **Quick Note:** choose it in the menu bar or on Home. It records hands-free at once. Click the green checkmark to save the note, or press `Esc` to cancel. **Retry** in the alert keeps it a note. **Retry** in Records stores the text there and pastes nothing.
 

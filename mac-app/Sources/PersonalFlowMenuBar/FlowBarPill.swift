@@ -9,6 +9,8 @@ final class FlowPillModel {
         case hidden
         case recording(isHandsFree: Bool, appLabel: String, toneName: String, micName: String, elapsedSeconds: Int, maxSeconds: Int)
         case commandRecording(appLabel: String, selectionPreview: String, elapsedSeconds: Int, maxSeconds: Int, trouble: String?)
+        /// One command for the Mac. `question` is set while it waits for a yes.
+        case control(appLabel: String, question: String?)
         case processing(stage: String)
         case toast(message: String, actionTitle: String?, isError: Bool)
     }
@@ -26,6 +28,7 @@ final class FlowPillModel {
 
     var onStop: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onApprove: (() -> Void)?
     var onToastAction: (() -> Void)?
     var onPickStyle: ((String) -> Void)?
     var onUseSuited: (() -> Void)?
@@ -155,6 +158,46 @@ struct FlowPillView: View {
                     }
                     .buttonStyle(.plain)
 
+                case .control(let appLabel, let question):
+                    Image(systemName: "cursorarrow.rays")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(FlowTheme.accent.color(for: .dark))
+                    if let question {
+                        Text(question)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(5)
+                            .frame(width: Self.questionWidth(question), alignment: .leading)
+                        Button("Do It") { model.onApprove?() }
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(.white.opacity(0.18), in: Capsule())
+                            .foregroundStyle(.white)
+                            .buttonStyle(.plain)
+                            .help("Return")
+                    } else {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Control the Mac")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                            Text(appLabel.isEmpty ? "Say one command" : "Say one command · \(appLabel)")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.white.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: 220, alignment: .leading)
+                        WaveformBars(levels: model.levels, reduceMotion: reduceMotion, tint: FlowTheme.accent.color(for: .dark))
+                    }
+                    Button { model.onCancel?() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Cancel (Esc)")
+                    .accessibilityLabel("Cancel")
+
                 case .processing(let stage):
                     ProgressView()
                         .controlSize(.small)
@@ -239,9 +282,18 @@ struct FlowPillView: View {
         switch model.mode {
         case .recording, .commandRecording:
             return true
+        case .control(_, let question):
+            return question == nil
         case .hidden, .processing, .toast:
             return false
         }
+    }
+
+    /// A yes must not cover words that were cut off. The panel asks for the ideal size, which is one
+    /// line, so a long question needs a fixed width before it wraps.
+    private static func questionWidth(_ question: String) -> CGFloat? {
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        return (question as NSString).size(withAttributes: [.font: font]).width > 320 ? 320 : nil
     }
 
     private func formatTime(_ seconds: Int, maxSeconds: Int) -> String {
@@ -309,6 +361,10 @@ final class FlowBarPill {
     var onCancel: (() -> Void)? {
         get { model.onCancel }
         set { model.onCancel = newValue }
+    }
+    var onApprove: (() -> Void)? {
+        get { model.onApprove }
+        set { model.onApprove = newValue }
     }
     var onPickStyle: ((String) -> Void)? {
         get { model.onPickStyle }
@@ -378,6 +434,23 @@ final class FlowBarPill {
         presentPanel()
     }
 
+    /// The question is what the person sees now, not something that came over it.
+    func isShowing(question: String) -> Bool {
+        if case .control(_, let shown?) = model.mode { shown == question } else { false }
+    }
+
+    var isShowingControl: Bool {
+        if case .control = model.mode { true } else { false }
+    }
+
+    func contains(_ point: NSPoint) -> Bool { panel.map { $0.isVisible && $0.frame.contains(point) } ?? false }
+
+    func showControl(appLabel: String, question: String? = nil) {
+        hideWork?.cancel()
+        model.mode = .control(appLabel: appLabel, question: question)
+        presentPanel()
+    }
+
     func showProcessing(_ stage: String) {
         hideWork?.cancel()
         model.mode = .processing(stage: stage)
@@ -388,7 +461,7 @@ final class FlowBarPill {
     /// in progress comes back after the remark.
     func showNotice(_ message: String) {
         switch model.mode {
-        case .recording, .commandRecording:
+        case .recording, .commandRecording, .control:
             return
         case .processing(let stage):
             showToast(message, isError: true, duration: 1.6)
@@ -405,7 +478,7 @@ final class FlowBarPill {
     /// Says why a style was not used. What is already on the pill, such as "Copied", stays and comes first.
     func addNotice(_ message: String) {
         switch model.mode {
-        case .recording, .commandRecording:
+        case .recording, .commandRecording, .control:
             return
         case .toast(let shown, let title, let isError):
             showToast(shown + "\n" + message, actionTitle: title, isError: isError, duration: 6, onAction: model.onToastAction)
