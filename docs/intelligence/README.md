@@ -114,7 +114,7 @@ flowchart LR
 
 - **Q-1** What share of dictations does Anthony edit straight after they land?. The best single sign of quality. Nothing records it.
 - **Q-2** Does folding the phone while dictating keep the recording?. The simulator has no real microphone path for this.
-- **Q-3** How often does the iPhone keyboard type the wrong word?. It was never measured with a person typing. With a simulated finger the keyboard of release 2.16 made 39% of the mistyped words right and Apple's 87% (bench/typing-benchmark.md). That compares engines, it does not say how good typing feels on a phone.
+- **Q-3** How often does the iPhone keyboard type the wrong word?. It was never measured with a person typing. With a simulated finger the keyboard of December 25, 2026 made 40% of the mistyped words right and Apple's 87% (bench/typing-benchmark.md). That compares engines, it does not say how good typing feels on a phone.
 
 ## Decisions
 
