@@ -45,6 +45,8 @@ final class MeetingCapture {
     private(set) var current: MeetingRecording?
     /// The meeting being transcribed and saved.
     private(set) var saving: UUID?
+    /// The words on screen while it records, until it is saved. Nil while that switch is off.
+    private(set) var live: MeetingLiveTranscript?
     @ObservationIgnored private let recorder = DictationRecorder()
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var observers: [ObserverToken] = []
@@ -109,7 +111,7 @@ final class MeetingCapture {
         } catch { explanation = Self.resumeHint }
     }
 
-    func start(title: String) async throws {
+    func start(title: String, live: MeetingLiveTranscript? = nil) async throws {
         guard state == .idle else { throw CocoaError(.userCancelled) }
         guard await DictationRecorder.requestMicrophone() else {
             throw NSError(domain: "MeetingCapture", code: 1, userInfo: [NSLocalizedDescriptionKey: "Personal Flow can’t use the microphone. Allow it in iPhone Settings."])
@@ -117,11 +119,13 @@ final class MeetingCapture {
         let meeting = try MeetingRecording(title: title, root: root)
         current = meeting
         elapsed = 0
+        self.live = live
         do {
             try beginPart(of: meeting)
             MeetingAlert.requestPermission()
         } catch {
             current = nil
+            self.live = nil
             try? meeting.remove()
             throw error
         }
@@ -130,7 +134,15 @@ final class MeetingCapture {
     private func beginPart(of meeting: MeetingRecording) throws {
         let url = meeting.newPartURL()
         try meeting.beginPart(url, at: elapsed)
-        try recorder.start(to: url, use: .meeting)
+        live?.begin(at: elapsed)
+        // Called on the recorder's own queue, so it must not belong to the main actor.
+        let hear: (@Sendable (Data) -> Void)? = live.map { live in { @Sendable sound in live.hear(sound) } }
+        do {
+            try recorder.start(to: url, use: .meeting, onPCM16Chunk: hear)
+        } catch {
+            live?.pause()
+            throw error
+        }
         state = .recording
         explanation = nil
         startMeter()
@@ -161,6 +173,7 @@ final class MeetingCapture {
         level = 0
         guard state == .recording, let current else { return }
         let audio = recorder.finish()
+        live?.pause()
         // If this cannot be written down, the part is still on disk and named in the journal as open.
         try? current.finishPart(audio)
         elapsed = current.journal.activeStart
@@ -210,6 +223,8 @@ final class MeetingCapture {
         finish(meeting)
         defer {
             saving = nil
+            // An older recording can be saved while the next meeting runs, and those words are its own.
+            if current == nil { live = nil }
             refresh()
         }
         let unreadable = try await meeting.transcribe { try await coordinator.transcribeMeetingChunk(audioURL: $0) }
@@ -223,6 +238,8 @@ final class MeetingCapture {
             meter?.cancel()
             meter = nil
             recorder.cancel()
+            live?.pause()
+            live = nil
             current = nil
             explanation = nil
             announcing { state = .idle }
@@ -233,7 +250,8 @@ final class MeetingCapture {
 
     #if DEBUG
     /// Looks like a running meeting, for screenshots. The microphone stays off.
-    func pretend(title: String, seconds: TimeInterval) throws {
+    func pretend(title: String, seconds: TimeInterval, live: MeetingLiveTranscript? = nil) throws {
+        self.live = live
         current = try MeetingRecording(title: title, root: FileManager.default.temporaryDirectory)
         (state, elapsed, level) = (.recording, seconds, 0.7)
     }

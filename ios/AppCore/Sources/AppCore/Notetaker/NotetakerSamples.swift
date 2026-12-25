@@ -45,7 +45,7 @@ enum SampleNotetaker {
         case "start": notetaker.prepare(title: "Garden committee")
         case "recording", "transcript", "bar", "keep":
             notetaker.title = "Garden committee"
-            try? notetaker.capture.pretend(title: notetaker.title, seconds: page == "keep" ? 2 : 754)
+            try? notetaker.capture.pretend(title: notetaker.title, seconds: page == "keep" ? 2 : 754, live: page == "transcript" ? .sample() : nil)
             notetaker.thoughts = "South side is better.\nAsk about the water line before we dig."
             if page == "transcript" { notetaker.page = .transcript }
             if page != "bar" { notetaker.sheet = .recording }
