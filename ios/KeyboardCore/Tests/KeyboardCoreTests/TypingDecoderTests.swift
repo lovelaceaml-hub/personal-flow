@@ -108,4 +108,16 @@ struct TypingDecoderTests {
         #expect(rank("wrold", [], .balanced)?.words.first == "world")
         #expect(rank("wrold", ["grace"], .balanced)?.confident == true)
     }
+
+    @Test("A word is likelier after the words it often follows, and rarer after the others")
+    func wordPairs() throws {
+        let tree = WordTree(words: [("the", 7), ("tea", 5), ("cup", 5)], pairs: "<s>\t0\n<s> the\t-0.5\ncup\t-1\ncup tea\t-0.3\ncup saucer\t-0.2\n")
+        let tea = try #require(tree.id("tea")), the = try #require(tree.id("the"))
+        func chance(_ word: Int32, _ previous: String?) -> Double { Double(tree.likelihood(word, after: tree.place(after: previous))) / log(10) }
+        #expect(abs(chance(tea, "cup") - -0.3) < 0.001)
+        #expect(abs(chance(the, "cup") - -3) < 0.001)
+        #expect(abs(chance(the, nil) - -0.5) < 0.001)
+        // Only its own frequency counts after a word without pairs, or one that no list has.
+        for previous in ["the", "zorblat"] { #expect(abs(chance(tea, previous) - -4) < 0.001) }
+    }
 }

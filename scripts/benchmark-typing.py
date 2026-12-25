@@ -46,8 +46,9 @@ with tempfile.TemporaryDirectory(prefix="typing-benchmark-") as folder:
         (work / (name + ".swift")).write_bytes(data.replace(b"import PersonalFlowContracts\n", b""))
     for name in ("english-context.tsv", "english-swipe-lexicon.tsv"):
         (work / name).write_bytes(source(keyboard / "Resources" / name))
-    if exists(keyboard / "Resources/english-words.tsv"):
-        (work / "english-words.tsv").write_bytes(source(keyboard / "Resources/english-words.tsv"))
+    for name in ("english-words.tsv", "english-pairs.tsv"):
+        if exists(keyboard / "Resources" / name):
+            (work / name).write_bytes(source(keyboard / "Resources" / name))
     (work / "SmartFormatting.swift").write_bytes(source(shared / "SmartFormatting.swift"))
     (work / "main.swift").write_bytes((root / "scripts/typing-benchmark.swift").read_bytes())
     predictions = (work / "KeyboardPredictions.swift").read_text()

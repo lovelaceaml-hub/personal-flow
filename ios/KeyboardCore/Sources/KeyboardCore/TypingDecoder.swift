@@ -78,8 +78,7 @@ struct TypingDecoder: Sendable {
     /// The best readings of one run of letters, best first.
     func readings(_ taps: [TouchModel.Tap], after previous: String?, limit: Int = 4) -> [Reading] {
         guard !taps.isEmpty, taps.count <= 48 else { return [] }
-        let start = previous.flatMap { tree.id($0) } ?? -1
-        var history: [(word: Int32, before: Int32)] = [(start, -1)]
+        var history: [(word: Int32, before: Int32)] = [(tree.place(after: previous), -1)]
         var states = [State(node: 0, past: 0, score: 0)]
         var next = [(state: State, promise: Float)](), place = Places(), top = -Float.infinity
         next.reserveCapacity(1024)
@@ -175,7 +174,7 @@ struct TypingDecoder: Sendable {
     /// `known`: the checker accepts the word, though no list has it.
     func literal(_ word: String, _ taps: [TouchModel.Tap], after previous: String?, known: Bool = false) -> Float {
         let landed = taps.reduce(Float(0)) { $0 + TouchModel.likelihoods($1)[Int($1.key)] }
-        if let id = tree.id(word) { return landed + tree.likelihood(id, after: previous.flatMap { tree.id($0) } ?? -1) }
+        if let id = tree.id(word) { return landed + tree.likelihood(id, after: tree.place(after: previous)) }
         return landed + Self.unseen + Spelling.shared.likelihood(taps.map(\.key), known: known)
     }
     /// How often a person writes a word that no list has.

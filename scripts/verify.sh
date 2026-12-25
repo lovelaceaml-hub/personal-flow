@@ -171,7 +171,7 @@ if xcrun --sdk iphoneos --show-sdk-path >/dev/null 2>&1; then
      [ -d "$device_app/PlugIns/PersonalFlowKeyboard.appex" ] &&
      [ -d "$device_app/PlugIns/PersonalFlowWidgets.appex" ]; then
     ok "iOS app and both embedded extensions linked ($device_configuration)"
-    for resource in english-swipe-lexicon.tsv english-words.tsv english-context.tsv wordfreq-NOTICE.md emoji.tsv Unicode-LICENSE.txt; do
+    for resource in english-swipe-lexicon.tsv english-words.tsv english-pairs.tsv english-context.tsv wordfreq-NOTICE.md emoji.tsv Unicode-LICENSE.txt; do
       packaged="$(find "$device_app/PlugIns/PersonalFlowKeyboard.appex" -type f -name "$resource" -print -quit)"
       if [ -n "$packaged" ] && cmp -s "ios/KeyboardCore/Sources/KeyboardCore/Resources/$resource" "$packaged"; then
         ok "keyboard resource: $resource"

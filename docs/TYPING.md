@@ -35,7 +35,8 @@ The search replaced four separate ones: neighbor keys and two-letter slips in `T
 |---|---|---|
 | `english-swipe-lexicon.tsv` | wordfreq 3.1.1 | CC BY-SA 4.0 |
 | `english-words.tsv` | wordfreq 3.1.1, only words the iPhone's checker accepts, built by `scripts/keyboard-words.py` | CC BY-SA 4.0 |
-| `english-context.tsv` | Tatoeba sentences under CC0, export of December 12, 2026, built by `scripts/keyboard-context.py` | CC0 |
+| `english-pairs.tsv` | [Vertanen's word models](https://zenodo.org/records/24260892), the 50,000 pairs that tell the most, built by `scripts/keyboard-pairs.py` | CC BY 4.0 |
+| `english-context.tsv` | For swiping and the bar, not for this search. Tatoeba sentences under CC0, export of December 12, 2026, built by `scripts/keyboard-context.py` | CC0 |
 
 The credits are in [the notice](../ios/KeyboardCore/Sources/KeyboardCore/Resources/wordfreq-NOTICE.md).
 

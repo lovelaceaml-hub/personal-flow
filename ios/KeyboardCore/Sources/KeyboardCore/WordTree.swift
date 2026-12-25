@@ -15,25 +15,33 @@ struct WordTree: Sendable {
     private(set) var common: [Float] = []
     /// The best `common` at or below a node, so that a promising start is kept.
     private(set) var ahead: [Float] = []
-    private var pairs: [UInt64: Float] = [:]
-    private var follows: [Int32: (total: Float, seen: Float)] = [:]
+    /// The pairs that start with word n are `firstPair[n]..<firstPair[n + 1]`, by their second word.
+    /// The start of a sentence comes after the last word.
+    private var firstPair: [Int32] = []
+    private var seconds: [Int32] = []
+    /// Natural log of how likely the second word is after the first.
+    private var chances: [Float] = []
+    /// Added to `common` for a word that has no pair with the word before it.
+    private var rest: [Float] = []
     private var ids: [String: Int32] = [:]
 
     static let shared = WordTree(words: TypingLexicon.bundledWords + moreWords + TypingLexicon.everydayWords,
-                                 pairs: SwipeContext.counts)
+                                 pairs: text("english-pairs"))
+
+    private static func text(_ name: String) -> String {
+        Bundle.module.url(forResource: name, withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }
 
     /// Less common words that the iPhone's checker accepts, and the capital form of the names in the swipe list.
-    private static let moreWords: [(String, Double)] = {
-        guard let url = Bundle.module.url(forResource: "english-words", withExtension: "tsv"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").compactMap { line in
+    private static var moreWords: [(String, Double)] {
+        text("english-words").split(separator: "\n").compactMap { line in
             let parts = line.split(separator: "\t")
             return parts.count == 2 ? Double(parts[1]).map { (String(parts[0]), $0) } : nil
         }
-    }()
+    }
 
-    /// `words` with their Zipf frequency, `pairs` as "first second" with a count.
-    init(words list: [(String, Double)], pairs counts: [String: UInt16]) {
+    /// `words` with their Zipf frequency, `pairs` as in english-pairs.tsv.
+    init(words list: [(String, Double)], pairs: String) {
         var zipf: [String: Double] = ["i": 7.4, "a": 7.4]
         var written = ["i": "I", "i'm": "I'm", "i'll": "I'll", "i've": "I've", "i'd": "I'd"]
         for (word, frequency) in list where !Self.slips.contains(word) {
@@ -82,16 +90,30 @@ struct WordTree: Sendable {
         firstWord.append(Int32(words.count))
         ahead = level.map { $0.entries.reduce(-.infinity) { max($0, entries[$1].common) } }
 
-        for (phrase, count) in counts {
-            let parts = phrase.split(separator: " ")
-            guard parts.count == 2, let a = ids[String(parts[0])], let b = ids[String(parts[1])] else { continue }
-            pairs[Self.pair(a, b)] = Float(count)
-            follows[a, default: (0, 0)].seen += Float(count)
+        read(pairs)
+    }
+
+    /// Each line is "first second" with the log10 chance of the second word, or a first word alone with how much
+    /// rarer its pairs make every other word.
+    private mutating func read(_ lines: String) {
+        var found: [(first: Int32, second: Int32, chance: Float)] = []
+        rest = [Float](repeating: 0, count: words.count + 1)
+        for line in lines.split(separator: "\n") {
+            let parts = line.split(separator: "\t"), names = parts[0].split(separator: " ")
+            guard parts.count == 2, let value = Float(parts[1]),
+                  let first = names[0] == "<s>" ? Int32(words.count) : ids[String(names[0])] else { continue }
+            if names.count == 1 {
+                rest[Int(first)] = value * log(10)
+            } else if let second = ids[String(names[1])] {
+                found.append((first, second, value * log(10)))
+            }
         }
-        // The pairs come from about 1.6 million words of text.
-        for (id, value) in follows {
-            follows[id]?.total = max(value.seen * 1.4, 1.6e6 * exp(common[Int(id)]))
-        }
+        found.sort { ($0.first, $0.second) < ($1.first, $1.second) }
+        seconds = found.map(\.second)
+        chances = found.map(\.chance)
+        firstPair = [Int32](repeating: 0, count: words.count + 2)
+        for pair in found { firstPair[Int(pair.first) + 1] += 1 }
+        for n in 1..<firstPair.count { firstPair[n] += firstPair[n - 1] }
     }
 
     static let contractions: Set<String> = [
@@ -116,15 +138,25 @@ struct WordTree: Sendable {
         return result.isEmpty ? nil : result
     }
 
-    private static func pair(_ a: Int32, _ b: Int32) -> UInt64 { UInt64(UInt32(bitPattern: a)) << 32 | UInt64(UInt32(bitPattern: b)) }
-
     func id(_ word: String) -> Int32? { ids[word] }
 
-    /// Log of how likely `word` is after `previous`. Without a known previous word only its own frequency counts.
+    /// What stands before the first word of a sentence, and before a word that follows one we do not know.
+    static let sentenceStart: Int32 = -1, unknown: Int32 = -2
+
+    /// The word before, as `likelihood` wants it.
+    func place(after previous: String?) -> Int32 { previous.map { ids[$0] ?? Self.unknown } ?? Self.sentenceStart }
+
+    /// Log of how likely `word` is after `previous`. After an unknown word only its own frequency counts.
     func likelihood(_ word: Int32, after previous: Int32) -> Float {
         let alone = common[Int(word)]
-        guard previous >= 0, let after = follows[previous] else { return alone }
-        let together = (pairs[Self.pair(previous, word)] ?? 0) / after.total
-        return log(together * 0.75 + exp(alone) * (0.25 + 0.75 * max(0, 1 - after.seen / after.total)))
+        guard previous != Self.unknown else { return alone }
+        let first = previous == Self.sentenceStart ? words.count : Int(previous)
+        var low = Int(firstPair[first]), high = Int(firstPair[first + 1])
+        while low < high {
+            let middle = (low + high) / 2
+            if seconds[middle] == word { return chances[middle] }
+            if seconds[middle] < word { low = middle + 1 } else { high = middle }
+        }
+        return alone + rest[first]
     }
 }
