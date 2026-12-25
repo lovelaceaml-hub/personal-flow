@@ -23,18 +23,18 @@ enum AXFocus {
         return element(attribute(app, kAXFocusedUIElementAttribute))
     }
 
-    static func element(_ value: CFTypeRef?) -> AXUIElement? {
+    nonisolated static func element(_ value: CFTypeRef?) -> AXUIElement? {
         guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
         return unsafeDowncast(value as AnyObject, to: AXUIElement.self)
     }
 
-    static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    nonisolated static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var result: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, name as CFString, &result) == .success else { return nil }
         return result
     }
 
-    static func string(_ element: AXUIElement, _ name: String) -> String? {
+    nonisolated static func string(_ element: AXUIElement, _ name: String) -> String? {
         attribute(element, name) as? String
     }
 

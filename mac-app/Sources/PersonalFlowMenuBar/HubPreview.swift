@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PersonalFlowContracts
+import PersonalFlowCore
 import SwiftUI
 
 /// Draws the window's pages into pictures, from made-up records in a folder of its own.
