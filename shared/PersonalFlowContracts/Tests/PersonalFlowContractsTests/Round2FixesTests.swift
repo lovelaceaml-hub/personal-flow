@@ -165,8 +165,13 @@ struct NumericGuardTests {
             rawDeterministic: "Pay $45 tomorrow, no wait, Friday.",
             polishedCandidate: "Pay $450 Friday."
         )
-        #expect(res.triggered)
-        #expect(res.reason == "invented_protected_token")
+        // The $45 is missing as well, and that is found first.
+        #expect(res.reason == "dropped_protected_token")
+        let added = TextPipeline.evaluateSemanticInvariant(
+            rawDeterministic: "Pay $45 tomorrow, no wait, Friday.",
+            polishedCandidate: "Pay $45 Friday, or $450."
+        )
+        #expect(added.reason == "invented_protected_token")
     }
 
     @Test("a real dollar correction still passes")
