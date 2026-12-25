@@ -76,12 +76,12 @@ extension TextPipeline {
             (one, other) = (gap.said.upperBound, gap.cleaned.upperBound)
         }
         var edits: [(range: Range<String.Index>, text: String)] = [], putBack: [Word] = []
-        let staying = " " + cleaned.indices.filter { index in !whole.contains { sentences[$0].contains(index) } }.map { cleaned[$0].key }.joined(separator: " ") + " "
-        /// A sentence at the edge goes only when cleanup had none of it in these words, and it says nothing or stands in the text around them.
+        let staying = Set(sentences.indices.filter { !whole.contains($0) }.map { cleaned[sentences[$0]].map(\.key) })
+        /// A sentence at the edge goes only when cleanup had none of it in these words, and it says nothing or stays as a sentence beside them.
         func maySkip(_ part: Range<Int>, in words: Range<Int>) -> Bool {
             let keys = said[part].map(\.key)
             return !words.contains { partner[$0].map(part.contains) ?? false }
-                && (keys.allSatisfy(joining.contains) || staying.contains(" " + keys.joined(separator: " ") + " "))
+                && (keys.allSatisfy(joining.contains) || staying.contains(keys))
         }
         /// The spoken words of these sentences. When a neighbor was reworded where they meet, its own spoken words end at the full stop,
         /// and without one it goes back too, so that nothing is said twice. So does one whose end or beginning would stand alone here.
@@ -171,10 +171,12 @@ extension TextPipeline {
         guard !text.isEmpty else { return nil }
         // It may end inside a closing quote or bracket. A question stays one when it still begins like the one that cleanup wrote.
         let closing = text.reversed().prefix { "\"”)]".contains($0) }, last = text.dropLast(closing.count).last ?? " "
-        func start(_ keys: [String]) -> [String] {
-            keys.filter { $0 != "not" }.prefix(2).map { ["can't": "can", "won't": "will"][$0] ?? $0.replacingOccurrences(of: "n't", with: "") }
-        }
-        if written.last == "?", closing.isEmpty ? !".!?".contains(last) : last != "?", start(words(text).map(\.key)) == start(keys) {
+        func bare(_ key: String) -> String { ["can't": "can", "won't": "will"][key] ?? key.replacingOccurrences(of: "n't", with: "") }
+        let asked = words(text).prefix(2).map(\.key), first = asked.first ?? ""
+        let isTold = ["what", "when", "where", "who", "why", "how"].contains(first) && ["i", "you", "we", "they", "he", "she", "it"].contains(asked.last)
+        // "Can't you come" asks, "can't come today" does not.
+        let isAsked = bare(first) == keys.first.map(bare) && !isTold && (!first.hasSuffix("n't") || asked.last == keys.dropFirst().first)
+        if written.last == "?", closing.isEmpty ? !".!?".contains(last) : last != "?", isAsked {
             text += "?"
         } else if !".!?".contains(last) {
             text.insert(".", at: ["\"", "”"].contains(closing.first) ? text.index(before: text.endIndex) : text.endIndex)
@@ -343,11 +345,11 @@ extension TextPipeline {
         return text
     }
 
-    /// "We can't, um, we can't" and "I don't, I don't think" say it once.
-    static func withoutRepeats(_ text: String) -> String {
-        // "It wasn't, the light wasn't on" breaks off and starts again, "I can't, and Omar can't" says two things, and "I don't know,
-        // maybe" only says "maybe".
-        text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:[,…–—-]+|\.{2,})\s+(?!(?:and|but|or|so)\b)(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
+    /// "We can't, um, we can't" and "I don't, I don't think" say it once. "I can't, and Omar can't" says two things, except with `joined`.
+    static func withoutRepeats(_ text: String, joined: Bool = false) -> String {
+        let between = joined ? #"(?:(?:[,…–—-]+|\.{2,})\s+|\s+(?=(?:and|but|or|so)\b))"# : #"(?:[,…–—-]+|\.{2,})\s+(?!(?:and|but|or|so)\b)"#
+        // "It wasn't, the light wasn't on" breaks off and starts again, and "I don't know, maybe" only says "maybe".
+        return text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b"# + between + #"(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\bi don't know[,.]?\s+(?=(?:so\s+)?maybe\b)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b(?!not[.!?])(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
                                   with: "$1", options: .regularExpression)
@@ -356,11 +358,12 @@ extension TextPipeline {
     /// The words that say "no" or "maybe" which cleanup added, or lost. A repeat may go, and so may what a correction took back.
     static func changedDoubts(source: String, written: String) -> [String] {
         let source = plainQuotes(source), written = plainQuotes(written)
-        let firm = doubtCounts(withoutRepeats(source))
-        let after = doubtCounts(written), once = doubtCounts(withoutRepeats(written))
+        let firm = doubtCounts(withoutRepeats(source)), after = doubtCounts(written)
+        // "I can't, and I can't come" may become one "can't", and that makes no room for another.
+        let counts = [false, true].map { (doubtCounts(withoutRepeats(source, joined: $0)), doubtCounts(withoutRepeats(written, joined: $0))) }
         let takenBack = doubtCounts(SpokenCorrection.excused(meaningWords, in: source, by: written, withPhrase: false).joined(separator: "\n"))
-        return Set(firm.keys).union(after.keys).filter {
-            once[$0, default: 0] > firm[$0, default: 0] || firm[$0, default: 0] - after[$0, default: 0] > takenBack[$0, default: 0]
+        return Set(firm.keys).union(after.keys).filter { word in
+            counts.contains { $0.1[word, default: 0] > $0.0[word, default: 0] } || firm[word, default: 0] - after[word, default: 0] > takenBack[word, default: 0]
         }.sorted()
     }
 }

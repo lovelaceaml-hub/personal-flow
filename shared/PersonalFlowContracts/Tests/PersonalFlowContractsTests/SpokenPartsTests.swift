@@ -94,6 +94,10 @@ import Testing
         ("won't you need the chairs", "Will you need the chairs?", "Won't you need the chairs?"),
         ("can't come today", "Can you come today?", "Can't come today."),
         ("it's not raining is it", "It's raining, is it?", "It's not raining is it?"),
+        ("is that like 15 dollars", "Is it $50?", "Is that like 15 dollars?"),
+        // Its words stand in a longer sentence too, and it says something else.
+        ("The hall is free. Bring 15 chairs. The hall is free if Lena pays.", "Bring 50 chairs. The hall is free if Lena pays.",
+         "The hall is free. Bring 15 chairs. The hall is free if Lena pays."),
     ])
     func neighbors(_ said: String, _ written: String, _ kept: String) {
         #expect(refusal(said, written))
@@ -183,6 +187,9 @@ import Testing
         // Only the comma behind the word changed.
         #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't either, um, so ask Lena.", written: "I can't and Omar can't either, so ask Lena.").isEmpty)
         #expect(TextPipeline.changedDoubts(source: "I can't, and Omar can't come.", written: "I can't and Omar can come.") == ["not"])
+        // One "can't" that goes makes no room for another.
+        #expect(TextPipeline.changedDoubts(source: "I can't, and I can't come. Omar can.", written: "I can't come. Omar can't.") == ["not"])
+        #expect(TextPipeline.changedDoubts(source: "No, but no dogs please. Cats are fine.", written: "No dogs please. No cats are fine.") == ["no"])
         #expect(TextPipeline.changedDoubts(source: "Never mind, call Lena.", written: "Never call Lena.") == ["never"])
         #expect(TextPipeline.changedDoubts(source: "The kids can't, can't. Two can.", written: "The kids can't. Two can't.") == ["not"])
         // A stutter makes no room for another one.
