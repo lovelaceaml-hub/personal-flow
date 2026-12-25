@@ -233,9 +233,9 @@ final class MeetingCapture {
 
     #if DEBUG
     /// Looks like a running meeting, for screenshots. The microphone stays off.
-    func pretend(title: String) throws {
+    func pretend(title: String, seconds: TimeInterval) throws {
         current = try MeetingRecording(title: title, root: FileManager.default.temporaryDirectory)
-        (state, elapsed, level) = (.recording, 754, 0.7)
+        (state, elapsed, level) = (.recording, seconds, 0.7)
     }
     #endif
 }

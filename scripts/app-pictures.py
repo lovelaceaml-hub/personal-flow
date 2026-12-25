@@ -17,7 +17,8 @@ from pathlib import Path
 
 APP = "com.anthony.personalflow"
 PROFILE = "AFD8B936-502C-4E50-AC29-9C5C0D4D6E80"  # MeetingArchive.defaultProfileID
-PAGES = ["place", "meeting", "start", "recording", "bar", "search", "ask"]
+PAGES = ["place", "end", "meeting", "start", "recording", "bar", "keep", "search", "ask"]
+PICTURES = [(page, "light") for page in PAGES] + [(page, "dark") for page in ("place", "recording", "ask")]
 MEETINGS = [
     ("Garden committee", 0, 9, "South side is better. Ask about the water line before we dig.",
      ["We looked at three quotes for the shed.", "We decided to take the cedar shed from the second quote.",
@@ -71,8 +72,8 @@ def add_records(root: Path) -> None:
     source = {"kind": "meeting", "record": porch["id"], "passage": said["id"], "title": porch["title"],
               "date": porch["startedAt"], "quote": said["text"]}
     turns = [
-        {"id": name("first"), "question": "Which color did we choose for the porch?", "date": apple(moment(0, 12)),
-         "answer": "Sage green.", "sources": [source], "outcome": {"answered": {}}, "read": [f"meeting {porch['id']}"]},
+        {"id": name("first"), "question": "What did we agree about the porch?", "date": apple(moment(0, 12)),
+         "answer": "Two things were agreed:\n- The porch is painted sage green.\n- Alex brings paint samples on Tuesday.", "sources": [source], "outcome": {"answered": {}}, "read": [f"meeting {porch['id']}"]},
         {"id": name("second"), "question": "What did we say about the garage?", "date": apple(moment(0, 12)) + 60,
          "answer": "", "sources": [], "outcome": {"nothingFound": {}}, "read": []},
     ]
@@ -113,23 +114,22 @@ def main() -> int:
     add_records(library(device))
     until = time.monotonic() + 240
     taken = 0
-    for look in ("light", "dark"):
-        simctl("ui", device, "appearance", look)
-        for page in PAGES:
-            picture = f"notetaker-{page}-{look}.png"
-            if time.monotonic() > until:
-                print(f"No time left for {picture}")
-                continue
-            try:
-                simctl("launch", "--terminate-running-process", device, APP, "-pfNotetaker", page, "-pfCalendar", "sample")
-                time.sleep(6)
-                # On a phone with two screens, "internal" is the one that is on.
-                simctl("io", device, "screenshot", "--display=internal", str(folder / picture))
-                taken += 1
-            except subprocess.SubprocessError as error:
-                print(f"No {picture}: {(getattr(error, 'stderr', '') or str(error)).strip()[:200]}")
+    for page, look in PICTURES:
+        picture = f"notetaker-{page}-{look}.png"
+        if time.monotonic() > until:
+            print(f"No time left for {picture}")
+            continue
+        try:
+            simctl("ui", device, "appearance", look)
+            simctl("launch", "--terminate-running-process", device, APP, "-pfNotetaker", page, "-pfCalendar", "sample")
+            time.sleep(6)
+            # On a phone with two screens, "internal" is the one that is on.
+            simctl("io", device, "screenshot", "--display=internal", str(folder / picture))
+            taken += 1
+        except subprocess.SubprocessError as error:
+            print(f"No {picture}: {(getattr(error, 'stderr', '') or str(error)).strip()[:200]}")
     simctl("ui", device, "appearance", "light")
-    print(f"{taken} of {2 * len(PAGES)} pictures of Notetaker")
+    print(f"{taken} of {len(PICTURES)} pictures of Notetaker")
     return 0 if taken else 1
 
 

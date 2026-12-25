@@ -231,6 +231,41 @@ private struct QuestionBubble: View {
     }
 }
 
+/// An answer as the service writes it: plain lines, and points that start with a dash.
+struct AnswerLine: Equatable {
+    var text: String
+    var isPoint: Bool
+
+    static func lines(of answer: String) -> [AnswerLine] {
+        answer.split(whereSeparator: \.isNewline).compactMap { line in
+            let line = line.trimmingCharacters(in: .whitespaces)
+            guard let mark = ["- ", "• ", "* "].first(where: line.hasPrefix) else { return line.isEmpty ? nil : AnswerLine(text: line, isPoint: false) }
+            return AnswerLine(text: line.dropFirst(mark.count).trimmingCharacters(in: .whitespaces), isPoint: true)
+        }
+    }
+}
+
+private struct AnswerText: View {
+    let lines: [AnswerLine]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(lines.indices, id: \.self) { index in
+                if lines[index].isPoint {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("•").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Text(lines[index].text)
+                    }
+                    .padding(.leading, 4)
+                } else {
+                    Text(lines[index].text)
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+}
+
 /// A question, its answer and the records it came from.
 private struct AskTurnView: View {
     let turn: AskTurn
@@ -239,7 +274,7 @@ private struct AskTurnView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             QuestionBubble(text: turn.question)
-            if !turn.answer.isEmpty { Text(turn.answer).textSelection(.enabled) }
+            if !turn.answer.isEmpty { AnswerText(lines: AnswerLine.lines(of: turn.answer)) }
             if let words { Text(words).foregroundStyle(isProblem ? AnyShapeStyle(FlowTheme.attention) : AnyShapeStyle(.secondary)) }
             if !turn.sources.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {

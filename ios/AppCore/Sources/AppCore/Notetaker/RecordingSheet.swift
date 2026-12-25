@@ -218,7 +218,7 @@ extension View {
             Button("Discard", role: .destructive) { if let meeting = notetaker.capture.current { notetaker.discard(meeting) } }
             // Not the cancel button: closing the question leaves the meeting paused and the microphone off.
             Button("Continue recording") { notetaker.pauseOrResume() }
-        } message: { Text("It is only \(Int(notetaker.capture.elapsed)) seconds long.") }
+        } message: { Text("It is only \(Duration.seconds(Int(notetaker.capture.elapsed)).formatted(.units(allowed: [.seconds], width: .wide))) long.") }
     }
 
     fileprivate func pill() -> some View {

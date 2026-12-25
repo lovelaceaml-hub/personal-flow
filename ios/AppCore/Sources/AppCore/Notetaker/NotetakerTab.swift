@@ -61,7 +61,11 @@ struct NotetakerTab: View {
                 Button("Ask AI", systemImage: "sparkles") { notetaker.sheet = .ask }
             }
         }
+        // The list ends above the button, so its last row is never covered.
         .safeAreaInset(edge: .bottom, spacing: 0) { recordButton }
+        #if DEBUG
+        .defaultScrollAnchor(SampleNotetaker.showsEnd ? .bottom : nil)
+        #endif
         .refreshable {
             notetaker.calendar.refresh()
             await records.reloadMeetings()
