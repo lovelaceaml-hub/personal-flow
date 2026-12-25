@@ -72,7 +72,7 @@ extension Bundle { static var module: Bundle { .main } }
 
   init(checker: Checker, level: CorrectionLevel) { self.checker = checker; self.level = level }
 
-  func start(_ before: String) { last = nil; weights = []; text = before; token = nil; context = nil; spaceIsLast = false; bar = [] }
+  func start(_ before: String) { last = nil; text = before; token = nil; context = nil; spaceIsLast = false; bar = [] }
 
   private var document: KeyboardDocument {
     KeyboardDocument(id: id, revision: revision, before: text, after: "", hasSelection: false)
@@ -112,18 +112,6 @@ extension Bundle { static var module: Bundle { .main } }
     return result
   }
 
-  /// With WEIGHTS set: each typed word, what the decoder found and how sure it was. For tuning the margins.
-  var weights: [String] = []
-  private func weigh(_ literal: TypedToken, _ word: String) {
-    #if DECODER
-    guard ProcessInfo.processInfo.environment["WEIGHTS"] != nil else { return }
-    if let w = TapCorrection.weighed(word, before: String(text.suffix(112)), after: "", personalWords: [],
-                                     automaticInitial: literal.automaticInitial, evidence: literal.evidence, isKnownWord: checker.knows) {
-      weights.append("\(word)>\(w.readings.joined(separator: "|"))>\(w.lead)>\(w.kind)>\(w.onlyApostrophe)>\(w.mayReplace)")
-    } else { weights.append("\(word)>>>>>") }
-    #endif
-  }
-
   private func refresh() {
     let context = String(text.suffix(96))
     guard let word = KeyboardPredictions.prefix(before: text, after: "") else {
@@ -158,7 +146,7 @@ extension Bundle { static var module: Bundle { .main } }
     revision += 1
     text += output
     token = TypedToken.recording(output, before: before, revision: revision, previous: token, context: context,
-                                 evidence: evidence, automaticShift: shifted && !capital)
+                                 evidence: evidence, automaticShift: shifted)
     context = nil
     spaceIsLast = false
     refresh()
@@ -177,7 +165,6 @@ extension Bundle { static var module: Bundle { .main } }
     context = nil
     if let literal, literal.matches(current, beforeCursor: text),
        let word = TypingBehavior.suggestionWord(before: text, after: ""), word == literal.literal {
-      weigh(literal, word)
       let result = SentenceOrTap(literal, word)
       if let edit = result.edit {
         text = text.dropLast(edit.typed.count) + edit.replacement + " "
@@ -253,7 +240,7 @@ for line in try String(contentsOfFile: arguments[1], encoding: .utf8).split(sepa
       typed += " "
     }
   }
-  print(fields[0], typed, session.text, bars.joined(separator: "/"), session.weights.joined(separator: "/"), separator: "\t")
+  print(fields[0], typed, session.text, bars.joined(separator: "/"), separator: "\t")
 }
 for (name, times) in [("key", keyTimes.sorted()), ("space", spaceTimes.sorted())] where !times.isEmpty {
   func at(_ share: Double) -> Double { times[min(times.count - 1, Int(Double(times.count) * share))] }

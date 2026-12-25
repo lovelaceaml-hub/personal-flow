@@ -57,15 +57,15 @@ python3 scripts/typing-simulation.py score results.jsonl
 
 **Where the finger comes from.** A tap lands around the middle of its key. The spread is 0.23, 0.27 or 0.30 key widths across and 0.15, 0.17 or 0.19 row heights down, for careful, normal and fast typing. It follows [Fowler and others, 2015](https://research.google.com/pubs/archive/43272.pdf), [Yin and others, 2013](https://research.google.com/pubs/archive/41930.pdf) and [Bi and Zhai, 2013](https://research.google.com/pubs/archive/41644.pdf). The phone sessions with a full-size keyboard in [Vertanen and Kristensson's typing data](https://zenodo.org/records/24225302) have 0.25 to 0.32 across and 0.15 to 0.18 down. Six made-up people differ in steadiness and lean.
 
-**What is assumed.** The chances of a skipped, extra or swapped letter are close to published counts. The chance of a missed space (0.5%, 1.5% and 3%) is a guess. Use `--missed-spaces` to see how much the result depends on it.
+**What is assumed.** The chances of a skipped, extra or swapped letter and of a missed space (0.5%, 1.5% and 3%) are guesses. Use `--missed-spaces` to see how much the result depends on it.
 
-**What is counted.** A word counts as mistyped when the keys alone would give something else. It is made right when the finished text has the intended word. Good words broken are words whose keys were right and that the keyboard changed. The keep lists hold names, slang, codes and words of other languages that must stay. Capitals and punctuation are not typed.
+**What is counted.** A word counts as mistyped when the key nearest to each tap would give something else, so every keyboard gets the same list. It is made right when the finished text has the intended word. Good words broken are words whose keys were right and that the keyboard changed. The keep lists hold names, slang, codes and words of other languages that must stay. Capitals and punctuation are not typed in messages. A word on the keep lists that needs Shift is counted by itself, and not for another keyboard.
 
-**Held-out messages.** `bench/typing-messages-heldout.txt` and `bench/typing-keep-heldout.tsv` are for one final count. Do not read them, print their failures or tune with them. The script refuses to list their failures.
+**Held-out messages.** `bench/typing-messages-heldout.txt` and `bench/typing-keep-heldout.tsv` are only counted: once for the table below, and once when an engine is finished. Do not read them, print their failures or tune with them. The script refuses to list their failures.
 
 ### Before the decoder
 
-The first 80 messages, normal speed, December 24, 2026. This keyboard is release 2.16 at Balanced with the iPhone's checker. Apple's keyboard typed the same taps in the iPhone 17 simulator, iOS 27, without having learned anything.
+The first 80 sentences, normal speed, December 24, 2026. This keyboard is release 2.16 at Balanced with the iPhone's checker. Apple's keyboard typed the same taps in the iPhone 17 simulator, iOS 27, without having learned anything. A small test app sent the taps. It is not in this repository. This keyboard starts without saved words, and learns within each made-up person where their taps land, as it does on a phone.
 
 | Held-out messages | This keyboard | Apple's |
 |---|---|---|
