@@ -420,7 +420,7 @@ struct NearVoiceStreamTests {
 
     /// The whole way of a dictation, with a live service that heard the person and a video, and a saved
     /// recording in which every word is heard.
-    private func withCoordinator(on: Bool, whileListening: @escaping @Sendable () throws -> Void = {}, _ body: (DictationCoordinator, Data, URL) async throws -> Void) async throws {
+    private func withCoordinator(on: Bool, whileListening: @escaping @Sendable () throws -> Void = {}, _ body: (DictationCoordinator, Speaker, URL) async throws -> Void) async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("pf-near-voice-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         var scene = Scene(playing: -54)
@@ -431,6 +431,7 @@ struct NearVoiceStreamTests {
         let file = Data(#"{"results":{"channels":[{"alternatives":[{"transcript":"Pay $80 on Friday. Welcome back to the show."}]}]}}"#.utf8)
         var config = CloudConfig(deepgramKey: "d")
         config.nearVoiceOnly = on
+        let connection = SceneConnection(answers: [try answer(scene.words)], expected: pcm.count)
         let coordinator = DictationCoordinator(
             database: try FlowDatabase(rootDirectory: root), vault: KeychainVault(backend: FlakyKeychain(config), accessGroup: nil),
             transport: ScriptedTransport { request in
@@ -439,25 +440,33 @@ struct NearVoiceStreamTests {
                 return HTTPResponse(statusCode: 200, data: file)
             },
             polishLimit: { _ in 6 },
-            liveFactory: SceneFactory(connection: SceneConnection(answers: [try answer(scene.words)], expected: pcm.count))
+            liveFactory: SceneFactory(connection: connection)
         )
         let wav = root.appendingPathComponent("said.wav")
         try testWAV(seconds: 2).write(to: wav)
-        try await body(coordinator, pcm, wav)
+        try await body(coordinator, Speaker(pcm: pcm, connection: connection), wav)
     }
 
-    private func finish(_ streamer: (any RealtimeTranscriptionStreamer)?, _ pcm: Data) async throws -> TranscriptionResult {
-        let streamer = try #require(streamer)
-        streamer.enqueuePCM16_16kHz(pcm)
-        return try await streamer.finish()
+    private struct Speaker {
+        let pcm: Data
+        let connection: SceneConnection
+
+        /// Says the scene and returns once all of it was sent, because the connection starts by itself a moment later.
+        func speak(into streamer: (any RealtimeTranscriptionStreamer)?) async throws -> any RealtimeTranscriptionStreamer {
+            let streamer = try #require(streamer)
+            streamer.enqueuePCM16_16kHz(pcm)
+            let deadline = ContinuousClock.now + .seconds(20)
+            while connection.sent.count < pcm.count, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            return streamer
+        }
     }
 
     @Test("a dictation follows the switch, and changing selected text by voice always uses every voice")
     func whoLeavesOut() async throws {
         for (on, everyVoice, text) in [(true, false, "Pay $80 on Friday."), (true, true, "Pay $80 on Friday. Welcome back to the show."),
                                        (false, false, "Pay $80 on Friday. Welcome back to the show.")] {
-            try await withCoordinator(on: on) { coordinator, pcm, _ in
-                let result = try await finish(coordinator.startStreamingSession(keepsEveryVoice: everyVoice), pcm)
+            try await withCoordinator(on: on) { coordinator, speaker, _ in
+                let result = try await speaker.speak(into: coordinator.startStreamingSession(keepsEveryVoice: everyVoice)).finish()
                 #expect(result.text == text)
             }
         }
@@ -473,9 +482,8 @@ struct NearVoiceStreamTests {
 
     @Test("Retry brings the left-out words back into the dictation and its note, and is offered only while words are missing")
     func everyVoice() async throws {
-        try await withCoordinator(on: true) { coordinator, pcm, wav in
-            let streamer = try #require(coordinator.startStreamingSession())
-            streamer.enqueuePCM16_16kHz(pcm)
+        try await withCoordinator(on: true) { coordinator, speaker, wav in
+            let streamer = try await speaker.speak(into: coordinator.startStreamingSession())
             let first = try await coordinator.processRecording(requestID: "n", audioURL: wav, source: .iPhoneNote, durationMS: 2_000,
                                                                saveToNotes: true, activeStreamer: streamer)
             #expect(first.rawText == "Pay $80 on Friday.")
