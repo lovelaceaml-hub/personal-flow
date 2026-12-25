@@ -55,11 +55,13 @@ struct TodayTab: View {
         let items = attention
         let rows = ForEach(items) { AttentionRow(item: $0, isBusy: isBusy($0), act: act) }
         if isLow, items.count > 1 {
-            DisclosureGroup(isExpanded: $showsAll) { rows } label: {
-                AttentionLabel(text: "\(items.count) things need attention").frame(minHeight: 28)
+            Section {
+                DisclosureGroup(isExpanded: $showsAll) { rows } label: {
+                    AttentionLabel(text: "\(items.count) things need attention").frame(minHeight: 28)
+                }
             }
-        } else if isLow {
-            rows
+        } else if isLow, !items.isEmpty {
+            Section { rows }
         } else if !items.isEmpty {
             Section("Needs attention") { rows }
         }

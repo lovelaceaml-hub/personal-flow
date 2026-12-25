@@ -121,7 +121,7 @@ struct Panes<Side: View, Inner: View, Main: View>: View {
 
     var body: some View {
         GeometryReader { space in
-            let arrangement = arrangement(in: space)
+            let arrangement = PaneArrangement(in: space, isSearching: isSearching)
             let insets = arrangement.insets(beside: space.safeAreaInsets)
             let hasNoRoom = space.size.height < 1
             PaneLayout(arrangement: arrangement) {
@@ -157,11 +157,16 @@ struct Panes<Side: View, Inner: View, Main: View>: View {
         .background(Color(.systemGroupedBackground))
         .environment(\.flowCard, AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
     }
+}
 
-    private func arrangement(in space: GeometryProxy) -> PaneArrangement {
-        guard #available(iOS 27.1, *) else { return PaneArrangement(size: space.size, hinge: nil, isHalfOpen: false) }
+extension PaneArrangement {
+    @MainActor init(in space: GeometryProxy, isSearching: Bool = false) {
+        guard #available(iOS 27.1, *) else {
+            self.init(size: space.size, hinge: nil, isHalfOpen: false)
+            return
+        }
         let hinge = space.reservedRegions(kind: .division, options: .includeInactive).first
-        return PaneArrangement(size: space.size, hinge: hinge?.frame, isHalfOpen: hinge?.isActive == true, isSearching: isSearching)
+        self.init(size: space.size, hinge: hinge?.frame, isHalfOpen: hinge?.isActive == true, isSearching: isSearching)
     }
 }
 
