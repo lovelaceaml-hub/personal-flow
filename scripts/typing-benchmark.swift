@@ -49,9 +49,15 @@ for line in fixtureFile.split(separator: "\n") where !line.hasPrefix("#") {
     words = rank?.words ?? []
     confident = rank?.confident ?? false
   } else if mode == "checker" {
-    let rank = TapCorrection.ranked(
-      for: typed, before: before, after: nil, candidates: checkerGuesses[typed.lowercased()] ?? [],
-      automaticInitial: before == typed && typed.first?.isUppercase == true, isKnownWord: checkerKnown)
+    let automatic = before == typed && typed.first?.isUppercase == true
+    #if DECODER
+      let rank = TapCorrection.ranked(
+        for: typed, before: before, after: nil, automaticInitial: automatic, isKnownWord: checkerKnown)
+    #else
+      let rank = TapCorrection.ranked(
+        for: typed, before: before, after: nil, candidates: checkerGuesses[typed.lowercased()] ?? [],
+        automaticInitial: automatic, isKnownWord: checkerKnown)
+    #endif
     words = rank?.words ?? []
     confident = rank?.confident ?? false
   } else if mode == "punctuation" {
@@ -244,7 +250,12 @@ measure("prediction") { i in
       phrases: true, learned: custom
     ).count
   }
-  #if INDEX_ONLY
+  #if DECODER
+    let result = KeyboardPredictions.suggestionWords(
+      for: prefix, before: text, capitalized: false,
+      index: wordIndex, corrections: [], protected: protected,
+      completions: { [] }, learned: custom, phrases: true)
+  #elseif INDEX_ONLY
     let result = KeyboardPredictions.suggestionWords(
       for: prefix, before: text, capitalized: false,
       index: wordIndex, corrections: [], protected: protected,
