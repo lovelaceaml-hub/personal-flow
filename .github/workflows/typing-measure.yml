@@ -30,8 +30,8 @@ jobs:
           echo "== first 80, normal"; run --speed normal --limit 80 | tee out/tune-first80.txt
           # Every tuning word with the decoder's certainty, and today's engine with the same driver
           run --save out/tune-weights.tsv > /dev/null
-          git fetch -q --depth 1 origin claude/release-2.16:refs/remotes/origin/claude/release-2.16
-          echo "== release 2.16"; python3 scripts/typing-simulation.py run --revision origin/claude/release-2.16 --simulator "$U" --set tune | tee out/today-balanced.txt
+          git fetch -q --depth 1 origin main:refs/remotes/origin/main
+          echo "== today, main"; python3 scripts/typing-simulation.py run --revision origin/main --simulator "$U" --set tune | tee out/today-balanced.txt
           xcrun simctl shutdown "$U"
       - name: The package's tests
         if: always()
