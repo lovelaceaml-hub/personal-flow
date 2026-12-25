@@ -323,7 +323,7 @@ public final class KeyboardDictation {
     }
 
     private static func interruptedFailure(savedID: String?) -> DictationFailure {
-        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in Records.",
+        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in Today.",
                          retryID: savedID)
     }
 
@@ -564,7 +564,7 @@ public final class KeyboardDictation {
             self.activeStreamer?.cancel()
             let saved = self.retryable(reqID)
             self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(
-                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in Records.", retryID: saved)))
+                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in Today.", retryID: saved)))
         }
     }
 
@@ -581,7 +581,7 @@ public final class KeyboardDictation {
         phase = next
     }
 
-    /// Cancel, tapped by the person. A longer recording stays in Records with Retry, and nothing sends it unasked.
+    /// Cancel, tapped by the person. A longer recording stays in Today with Retry, and nothing sends it unasked.
     func cancelKeepingRecording() {
         // It may fail just as Cancel is tapped. Then that one is meant.
         let failedID: String? = if case .failed(let failure) = phase { failure.retryID } else { nil }

@@ -1560,7 +1560,7 @@ public final class FlowDatabase: @unchecked Sendable {
         let start = calendar.date(byAdding: .day, value: 1 - span, to: today) ?? today
         let end = calendar.date(byAdding: .day, value: 1, to: today) ?? now
         let dates = (0..<span).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
-        return try loadInsights(start: start, end: end, dates: dates, today: today, calendar: calendar)
+        return try loadInsights(start: start, end: end, dates: dates, calendar: calendar)
     }
 
     /// The same number of days just before those, up to the same time of day, so a day that is not over yet
@@ -1569,11 +1569,10 @@ public final class FlowDatabase: @unchecked Sendable {
         guard days > 0, days * 2 <= Self.historyRetentionDays,
               let end = calendar.date(byAdding: .day, value: -days, to: now),
               let start = calendar.date(byAdding: .day, value: 1 - days, to: calendar.startOfDay(for: end)) else { return nil }
-        return try loadInsights(start: start, end: end, dates: [], today: calendar.startOfDay(for: end), calendar: calendar)
+        return try loadInsights(start: start, end: end, dates: [], calendar: calendar)
     }
 
-    private func loadInsights(start: Date, end: Date, dates: [Date], today: Date,
-                              calendar: Calendar) throws -> FlowInsights {
+    private func loadInsights(start: Date, end: Date, dates: [Date], calendar: Calendar) throws -> FlowInsights {
         return try lock.withLock {
             let rows = try queryRowsLocked(
                 """
@@ -1632,26 +1631,6 @@ public final class FlowDatabase: @unchecked Sendable {
             }
             result.sources = groups(sourceCounts)
             result.apps = groups(appCounts)
-            // Streak is current across retained history, independent of the selected range.
-            func hasDictation(on day: Date) throws -> Bool {
-                guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return false }
-                return try queryIntLocked(
-                    """
-                    SELECT EXISTS(SELECT 1 FROM history_items
-                    WHERE deleted_at IS NULL AND state = 'delivered'
-                    AND source IN ('mac', 'iphone_app', 'iphone_keyboard') AND selection_original IS NULL
-                    AND created_at >= ? AND created_at < ?)
-                    """, params: [day.timeIntervalSince1970, next.timeIntervalSince1970]) != 0
-            }
-            var day = today
-            if try !hasDictation(on: day) {
-                day = calendar.date(byAdding: .day, value: -1, to: day) ?? day
-            }
-            while try hasDictation(on: day) {
-                result.streak += 1
-                guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-                day = previous
-            }
             return result
         }
     }

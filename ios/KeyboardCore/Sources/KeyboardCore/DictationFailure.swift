@@ -27,8 +27,8 @@ struct DictationFailure: Equatable, Sendable {
     static func cancelled(_ outcome: DictationCoordinator.CancelledRecording, id: String) -> DictationFailure? {
         switch outcome {
         case .dropped: nil
-        case .kept: DictationFailure(.cancelled, "Cancelled. Kept in Records.", retryID: id)
-        case .unsaved: DictationFailure(.cancelled, "Cancelled. Saved, but not in Records yet.")
+        case .kept: DictationFailure(.cancelled, "Cancelled. Kept in Today.", retryID: id)
+        case .unsaved: DictationFailure(.cancelled, "Cancelled. Saved, but not in Today yet.")
         }
     }
 

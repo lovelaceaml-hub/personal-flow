@@ -34,7 +34,7 @@ struct RecordingMessages: Equatable {
         var recordingID: String?
     }
 
-    static let cancelled = "Cancelled. Kept in Records."
+    static let cancelled = "Cancelled. Kept in Today."
 
     private(set) var problem: Message?
     private(set) var notice: Message?
@@ -94,6 +94,10 @@ private struct RecordingBarInset: ViewModifier {
     func body(content: Content) -> some View {
         let state = state
         content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // A meeting and a dictation never record at once, but one can still be saved while the other runs.
+                if isShown { MeetingBar(notetaker: host.notetaker) }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if state != .hidden {
                     RecordingBar(host: host, state: state)
@@ -209,6 +213,7 @@ private struct RecordingBar: View {
             EmptyView()
         case .recording:
             closeButton("Cancel recording") { host.cancelQuickNote() }
+            NoteStyleMenu(host: host)
             Button { host.finishQuickNote() } label: {
                 Text("Done").fontWeight(.semibold).frame(minWidth: 44, minHeight: 30)
             }

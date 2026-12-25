@@ -44,7 +44,7 @@ struct RecordingBarTests {
             messages.showProblem(offline, recordingID: "old")
             messages.clear() // A new note starts while the old one is tried again.
             messages.showProblem(offline, recordingID: "new")
-            messages.showNotice("Cancelled. Kept in Records.", recordingID: "newest")
+            messages.showNotice(RecordingMessages.cancelled, recordingID: "newest")
             let before = messages
             messages.retried("old", stillFailing: reason)
             #expect(messages == before)
@@ -57,7 +57,7 @@ struct RecordingBarTests {
 
     @Test func closingAProblemShowsTheNoticeBehindIt() {
         var messages = RecordingMessages()
-        messages.showNotice("Cancelled. Kept in Records.", recordingID: "new")
+        messages.showNotice(RecordingMessages.cancelled, recordingID: "new")
         messages.showProblem("Could not reach the service.", recordingID: "old")
         messages.dismiss()
         #expect(messages.problem == nil)

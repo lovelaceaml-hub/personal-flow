@@ -850,8 +850,8 @@ public final class DictationCoordinator: Sendable {
     }
 
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the
-    /// words the first one stored.
-    public func retryFailedItem(id: String) async throws -> DictationPipelineResult {
+    /// words the first one stored. `savesNote` is false for a voice note whose words go into another note.
+    public func retryFailedItem(id: String, savesNote: Bool = true) async throws -> DictationPipelineResult {
         let stored = database.historyItem(id: id)
         if let stored, stored.deletedAt == nil, FlowRequestState.finished.contains(stored.state) {
             return DictationPipelineResult(stored: stored, styles: database.listTones())
@@ -868,7 +868,7 @@ public final class DictationCoordinator: Sendable {
             durationMS: item.durationMS,
             context: FieldContext(appName: item.appName ?? "", bundleID: item.appBundleID ?? ""),
             toneOverrideID: item.toneID,
-            saveToNotes: item.source == .macNote || item.source == .iPhoneNote,
+            saveToNotes: savesNote && (item.source == .macNote || item.source == .iPhoneNote),
             activeStreamer: nil,
             askedAgain: true
         )

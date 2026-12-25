@@ -3,10 +3,11 @@ import PersonalFlowContracts
 import SwiftUI
 import UIKit
 
-/// What Personal Flow knows about the person's words and how it writes them.
-struct LibraryTab: View {
+/// What Personal Flow knows about the person's words and how it writes them: three rows, each with a list
+/// behind it. On two pages the list is there at once and the rows are the choice above it.
+struct MyVoiceTab: View {
     enum Part: String, CaseIterable, Identifiable {
-        case words = "Words", snippets = "Snippets", writing = "Writing"
+        case words = "Dictionary", snippets = "Snippets", styles = "Styles"
         var id: Self { self }
     }
 
@@ -20,6 +21,8 @@ struct LibraryTab: View {
 
     let host: SessionHost
     @State private var part: Part = .words
+    /// Its list is open. On two pages that changes nothing, because the list is always there.
+    @State private var showsPart = false
     @State private var search = ""
     @State private var snippetSearch = ""
     @State private var page: Page?
@@ -29,7 +32,28 @@ struct LibraryTab: View {
     @State private var problem: String?
 
     var body: some View {
-        Panes(host: host, showsMain: Binding(get: { page != nil }, set: { if !$0 { page = nil } })) { arrangement in
+        Panes(host: host, showsList: $showsPart,
+              showsMain: Binding(get: { page != nil }, set: { if !$0 { page = nil } })) { _ in
+            List(Part.allCases) { part in
+                Button { open(part) } label: {
+                    HStack(spacing: 8) {
+                        Text(part.rawValue)
+                        Spacer(minLength: 8)
+                        Text(count(part).formatted()).monospacedDigit().foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.plain)
+            }
+            .paneList()
+            .navigationTitle("My Voice")
+            .navigationBarTitleDisplayMode(.inline)
+            .sideMenuButton(host)
+            .refreshable { await refresh() }
+        } list: { arrangement in
             Group {
                 switch part {
                 case .words: words(arrangement)
@@ -38,49 +62,78 @@ struct LibraryTab: View {
                         database: host.database, entries: host.shownSnippets, selected: arrangement == .single ? nil : openSnippetID,
                         search: $snippetSearch, save: host.saveSnippet, willImport: host.records.finishSnippetDelete, delete: delete, reload: host.reloadAll, edit: {
                             UIApplication.endTyping()
-                            page = .snippet($0.id)
+                            show(.snippet($0.id))
                         }
                     )
-                case .writing:
+                case .styles:
                     List {
-                        StyleSections(model: host.records, styles: host.shownStyles, selected: arrangement == .single ? nil : openStyleID, delete: delete) {
+                        StyleSections(model: host.records, styles: host.shownStyles, selected: arrangement == .single ? nil : openStyleID,
+                                      current: .init(uses: host.stylesInUse, pick: host.useStyle), delete: delete) {
                             UIApplication.endTyping()
-                            page = .style($0.id)
+                            show(.style($0.id))
                         }
-                        WritingSections(database: host.database, problem: $problem)
                     }
                 }
             }
             .paneList()
             .safeAreaBar(edge: .top) {
                 ListHeader(search: listSearch, prompt: part == .words ? "Find a word" : "Find a snippet") {
-                    Picker("Show", selection: $part) {
-                        ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                }
-            }
-            .navigationTitle("Library")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(part.addTitle, systemImage: "plus") {
-                        page = switch part {
-                        case .words: .newWord
-                        case .snippets: .snippet(newSnippet.original.id)
-                        case .writing: .style(newStyle.original.id)
+                    if arrangement != .single {
+                        Picker("Show", selection: Binding(get: { part }, set: open)) {
+                            ForEach(Part.allCases) { Text($0.rawValue).tag($0) }
                         }
                     }
                 }
             }
-            .refreshable {
-                host.reloadLibrary()
-                await host.syncNow()
+            .navigationTitle(arrangement == .single ? part.rawValue : "My Voice")
+            .navigationBarTitleDisplayMode(.inline)
+            // On two pages this is the first page.
+            .navigationBarBackButtonHidden(arrangement != .single)
+            .sideMenuButton(host, isShown: arrangement != .single)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(part.addTitle, systemImage: "plus") {
+                        switch part {
+                        case .words: show(.newWord)
+                        case .snippets: show(.snippet(newSnippet.original.id))
+                        case .styles: show(.style(newStyle.original.id))
+                        }
+                    }
+                }
             }
+            .refreshable { await refresh() }
         } main: { arrangement in
             Lingering(value: page, isOn: arrangement == .single) { detail($0) }.paneList()
         }
         .problemAlert($problem)
         .onAppear(perform: host.reloadLibrary)
         .onChange(of: part) { page = nil }
+        // Folding the phone during a search stays with it.
+        .onChange(of: search + snippetSearch) { _, words in if !words.isEmpty { showsPart = true } }
+    }
+
+    private func open(_ part: Part) {
+        self.part = part
+        showsPart = true
+    }
+
+    /// Folding the phone leaves this page over the list it came from.
+    private func show(_ page: Page) {
+        showsPart = true
+        self.page = page
+    }
+
+    private func count(_ part: Part) -> Int {
+        switch part {
+        case .words: host.shownWords.count
+        case .snippets: host.shownSnippets.count
+        case .styles: host.shownStyles.count
+        }
+    }
+
+    private func refresh() async {
+        host.reloadLibrary()
+        await host.syncNow()
     }
 
     /// The one field every list uses, because it tells the pages that the keyboard belongs to the list.
@@ -88,7 +141,7 @@ struct LibraryTab: View {
         switch part {
         case .words: host.shownWords.isEmpty ? nil : $search
         case .snippets: host.shownSnippets.isEmpty ? nil : $snippetSearch
-        case .writing: nil
+        case .styles: nil
         }
     }
 
@@ -112,7 +165,7 @@ struct LibraryTab: View {
                 ForEach(matching) { entry in
                     Button {
                         UIApplication.endTyping()
-                        page = .word(entry)
+                        show(.word(entry))
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.correct)
@@ -165,7 +218,7 @@ struct LibraryTab: View {
         if openSnippetID == entry.id { page = nil } // The edit waits, so Undo brings it back too.
     }
 
-    // MARK: Writing
+    // MARK: Styles
 
     private var openStyleID: String? {
         if case .style(let id) = page { id } else { nil }
@@ -228,12 +281,12 @@ struct LibraryTab: View {
     }
 }
 
-private extension LibraryTab.Part {
+private extension MyVoiceTab.Part {
     var addTitle: String {
         switch self {
         case .words: "Add Word"
         case .snippets: "Add Snippet"
-        case .writing: "Add Style"
+        case .styles: "Add Style"
         }
     }
 
@@ -241,7 +294,7 @@ private extension LibraryTab.Part {
         switch self {
         case .words: "Choose a word"
         case .snippets: "Choose a snippet"
-        case .writing: "Choose a style"
+        case .styles: "Choose a style"
         }
     }
 }
@@ -294,41 +347,6 @@ private struct WordPage: View {
                     Button("Remove Word", role: .destructive, action: remove)
                 }
         }
-    }
-}
-
-/// How spoken layout is handled. Changes save themselves.
-private struct WritingSections: View {
-    @Environment(\.scenePhase) private var scenePhase
-    let database: FlowDatabase
-    @Binding var problem: String?
-    @State private var changes = 0
-
-    /// Read each time, because the keyboard's own settings change the same choices.
-    private var current: WritingProfile { database.resolveWritingProfile(forBundleID: nil) }
-
-    var body: some View {
-        // Draws again after a change here and when the person comes back from the keyboard.
-        let _ = (changes, scenePhase)
-        Section {
-            Toggle("Smart formatting and lists", isOn: value(\.smartFormatting))
-        } footer: {
-            Text("Say “new paragraph,” “bullet point” or “checklist item” while you dictate.")
-        }
-        Section {
-            Toggle("Listen for “structure prompt:”", isOn: value(\.structurePrompts))
-        } footer: {
-            Text("Say it first to write one dictation as an AI prompt.")
-        }
-    }
-
-    private func value<T>(_ key: WritableKeyPath<WritingProfile, T>) -> Binding<T> {
-        Binding(get: { current[keyPath: key] }, set: { new in
-            do {
-                try database.updateWritingProfile { $0[keyPath: key] = new }
-                changes += 1
-            } catch { problem = "Your writing settings could not be saved." }
-        })
     }
 }
 #endif

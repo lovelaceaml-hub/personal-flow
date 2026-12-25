@@ -23,7 +23,7 @@ How a version gets onto the devices, and what a person still has to try. Rules f
 | Simulator | GitHub, inside the pull request check when `scripts/ci_scope.py` asks for it. By hand, only when GitHub cannot: `bash scripts/verify.sh --simulator UDID`, on a simulator used for nothing else | The real keyboard over a test field, with a made-up tone and a fixed answer instead of a provider: recording, cancel and restart, insertion, Undo, review, emoji, corrections, 100 swipes in a row (at least 95 of 100 under 100 ms), Full Access switched off |
 | Release run | The **Verify** workflow by hand, with **release**. Add **duo** for the iPhone Duo simulator, **repeat** without **release** to test a commit again, **compatibility** for the macOS 26 runner and its own Xcode when the usual queue is not available | The simulator check, the iPhone release build, an unsigned Mac build and pictures of the keyboard (`keyboard-previews`) |
 
-GitHub deletes the pictures and the Mac build after one day. Look through the pictures the same day, beside the previous set if it is still there. Use only a successful run of the intended commit, and compare each SHA-256 with the one in its log before signing. To sign that build, set `PF_MAC_EXECUTABLE`, `PF_MAC_SHA256`, `PF_MCP_EXECUTABLE` and `PF_MCP_SHA256` for both commands of step 2, the one with `--build-only` first. The iPhone app is always built and signed on the Mac. Profiles and signing identities never leave it.
+In a release run the pictures also show Notetaker with made-up records, on the Duo in the one position its simulator starts in. GitHub deletes the pictures and the Mac build after one day. Look through the pictures the same day, beside the previous set if it is still there. Use only a successful run of the intended commit, and compare each SHA-256 with the one in its log before signing. To sign that build, set `PF_MAC_EXECUTABLE`, `PF_MAC_SHA256`, `PF_MCP_EXECUTABLE` and `PF_MCP_SHA256` for both commands of step 2, the one with `--build-only` first. The iPhone app is always built and signed on the Mac. Profiles and signing identities never leave it.
 
 **Before changing which provider comes first,** compare speed, accuracy and cost on the same recordings.
 
@@ -67,10 +67,10 @@ By hand:
 ## iPhone
 
 1. **Dictate** a short quiet sentence and a longer passage. Each arrives once, silence inserts nothing, and the microphone is off after you close the panel.
-2. **Cancel** while starting, after 1 second, after 5 seconds and while processing. The two longer ones are in Records with **Retry**, and nothing was inserted. Tap **Retry** in the keyboard once: the text arrives. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
-3. **Interrupt it:** hide the keyboard, or take a call. The speech is in Records with **Retry** and nothing was inserted. Then dictate again.
-4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Home.
-5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Compare the transcript around it.
+2. **Cancel** while starting, after 1 second, after 5 seconds and while processing. The two longer ones are in Today with **Retry**, and nothing was inserted. Tap **Retry** in the keyboard once: the text arrives. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
+3. **Interrupt it:** hide the keyboard, or take a call. The speech is in Today with **Retry** and nothing was inserted. Then dictate again.
+4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Today.
+5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Pull the page down, open another place and stop from the bar. Compare the transcript around the call.
 6. **Type and swipe** in one field. Fix a word from its suggestions, slide on the spacebar, change keyboards with the globe. Repeat common words with Full Access off.
 7. **The wand:** type a message with a mistake and tap it. The menu starts with **Clean up**, and all of it can be reached by scrolling. Double-tap the wand: the text is cleaned and nothing is sent. Choose a style, then **Replace text**, then **Undo**: your first words are back. In an empty field the menu shows the dictation styles with a check mark, and a double tap changes nothing. Open it while listening too, on a closed and an open Duo. With Private typing on, and with Full Access off, it offers no rewriting. On the page of a dictation and of a note, try Clean up, a style and **Undo**.
 8. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
@@ -104,7 +104,7 @@ By hand:
 The simulator cannot settle these. Use Notes and Safari's search field.
 
 - Type, swipe, delete, and open emoji and settings with the phone closed, open upright and open on its side. The outermost keys work.
-- Open, turn, half fold and close it while typing, in the middle of a swipe, with emoji open and while dictating. Text, cursor and draft stay. A finished dictation is inserted once or waits in Records.
+- Open, turn, half fold and close it while typing, in the middle of a swipe, with emoji open and while dictating. Text, cursor and draft stay. A finished dictation is inserted once or waits in Today.
 - Put the app beside Notes in Split View, swap the sides and move between them during a draft. Each insert lands once at the current cursor, and the other side stays as it was.
 - Repeat typing and dictation on the open phone with VoiceOver and the largest text. **Done** and **Cancel** are never cut off. Attach a hardware keyboard and take it off again.
 - Start a Quick Note from the Action Button and Control Center on both screens, and tap the Live Activity. Each opens the right recording.
@@ -112,5 +112,5 @@ The simulator cannot settle these. Use Notes and Safari's search field.
 
 ## Microphone check, both devices
 
-- Deny the microphone in a test profile, then allow it and start a check. Watch the level, cancel, start again. Close the page and dictate normally. No recording or text from the check is in Records.
+- Deny the microphone in a test profile, then allow it and start a check. Watch the level, cancel, start again. Close the page and dictate normally. No recording or text from the check is in Records or Today.
 - While something records or plays, the check does not start. Try a normal voice, a quiet one, one that is too loud, and a change of microphone. Pauses are not reported as missing sound. On iPhone, leave the app during a check.

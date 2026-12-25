@@ -28,6 +28,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     /// The style picked for one Quick Note. The next one uses the default again.
     private var pickedStyleID: String?
     private(set) var defaultStyleID = ToneProfile.automaticID
+    private(set) var keyboardStyleID = ToneProfile.automaticID
+    private let noteTargets = NoteTargets()
     private(set) var config = CloudConfig()
     /// The Keychain refused a read. The keys still exist, so nothing should ask for new ones.
     private(set) var keysUnavailable = false
@@ -36,8 +38,12 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private(set) var syncError: String?
     private(set) var profileExpiresAt: Date?
     public private(set) var playingHistoryID: String?
-    /// The app's visible tab. `personalflow://` links set it.
-    var selectedTab: AppTab = .home
+    private(set) var selectedTab: AppTab = .today
+    /// A page of the side menu, over the place it was opened from. `personalflow://settings` (the keyboard's gear key) sets it.
+    private(set) var sidePage: SidePage?
+    var showsSideMenu = false
+    /// Meetings: it lives as long as the app, so a recording outlives the page it was started on.
+    @ObservationIgnored private(set) lazy var notetaker = NotetakerModel(host: self)
     /// The open page in Settings.
     var settingsPage: SettingsPage?
 
@@ -77,11 +83,9 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         self.microphone = DictationRecorder.microphoneStatus()
         super.init()
         records.actions = self
+        records.enter(.dictations)
         records.cleaner = { text, protected in
             await Task.detached(priority: .userInitiated) { KeyboardCleanup.clean(text, protected: protected) }.value
-        }
-        records.beforeMeetingDelete = { id in
-            guard MeetingCapturePanel.canDeleteMeeting(id) else { throw RecordsModel.meetingInUse }
         }
         records.canFinishDelete = { [weak self] in self?.activity ?? .idle == .idle }
         records.onChange = { [weak self] in
@@ -139,15 +143,44 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     // MARK: - Places
 
+    func go(to place: AppPlace) {
+        showsSideMenu = false
+        switch place {
+        case .tab(let tab, let fromTop):
+            sidePage = nil
+            selectedTab = tab
+            guard let kind = tab.records else { return }
+            records.enter(kind)
+            if fromTop { records.show(kind) }
+        case .side(let page):
+            UIApplication.endTyping() // The place stays under the page, and would keep the keyboard.
+            settingsPage = nil
+            sidePage = page
+        }
+    }
+
+    func openSettings(_ page: SettingsPage) {
+        go(to: .side(.settings))
+        settingsPage = page
+    }
+
+    func closeSidePage() { sidePage = nil }
+
+    /// Goes where an opened record lives. In My Voice nothing opens one, so there it only changed by itself.
+    func follow(_ opened: FlowRecord.ID?) {
+        guard let opened, selectedTab.records != nil, selectedTab != AppTab(opened) else { return }
+        go(to: .tab(AppTab(opened)))
+    }
+
+    /// Opens a record found somewhere else, in the place where its kind lives.
     func open(_ record: FlowRecord) {
-        records.show(.all)
+        go(to: .tab(AppTab(record.id)))
         records.open(record.id)
-        selectedTab = .records
     }
 
     func showAttention() {
-        records.showAttention()
-        selectedTab = .records
+        go(to: .tab(.today))
+        records.showAttention(in: .dictations)
     }
 
     public func copyText(_ text: String) { UIPasteboard.general.string = text }
@@ -204,10 +237,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     public func handleIncomingURL(_ url: URL) {
         guard url.scheme == KeyboardAppRoute.scheme else { return }
         if let place = AppPlace(name: url.host ?? "") {
-            if let filter = place.filter { records.show(filter) }
-            if place.tab == .settings { settingsPage = nil }
-            selectedTab = place.tab
-            return
+            return go(to: place)
         }
         switch url.host {
         case "stop-flow":
@@ -256,7 +286,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
 
     // MARK: - Quick Note recording
 
-    func startQuickNote() async {
+    /// `note` gets the words when they are ready. Without one they become a note of their own.
+    func startQuickNote(into note: String? = nil) async {
         if let reason = NoteActivity.refusal(meeting: meetingCaptureActive, microphoneCheck: checkingMicrophone) {
             messages.showProblem(reason)
             UINotificationFeedbackGenerator().notificationOccurred(.error)
@@ -275,7 +306,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         guard !meetingCaptureActive, !checkingMicrophone, noteActivity.canRecord else { return }
         stopPlayback()
-        beginRecording()
+        beginRecording(into: note)
     }
 
     func finishQuickNote() { finishRecording(.asked) }
@@ -290,7 +321,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             messages.showNotice(RecordingMessages.cancelled, recordingID: requestID)
             reloadHistory()
         case .unsaved:
-            messages.showProblem("Cancelled. The recording is saved but could not be added to Records yet.")
+            messages.showProblem("Cancelled. The recording is saved but could not be added to Today yet.")
         }
         noteActivity.stopRecording(transcribing: false)
         endLiveActivity()
@@ -309,7 +340,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         database.recordingsDirectory.appendingPathComponent("\(requestID).wav")
     }
 
-    private func beginRecording() {
+    private func beginRecording(into note: String?) {
         let requestID = UUID().uuidString.lowercased()
         let streamer = coordinator.startStreamingSession()
         do {
@@ -322,6 +353,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         activeStreamer = streamer
         recordedSeconds = 0
         noteActivity.startRecording(requestID)
+        if let note { noteTargets.set(note, for: requestID) { database.historyItem(id: $0) != nil } }
         startMeter()
         startLiveActivity()
     }
@@ -372,7 +404,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
             reloadHistory()
         } catch {
             // The file stays on disk, and the recovery sweep adds it to History later.
-            messages.showProblem("The recording is on this iPhone but could not be added to Records. Check available storage.")
+            messages.showProblem("The recording is on this iPhone but could not be added to Today. Check available storage.")
         }
         return true
     }
@@ -380,7 +412,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     private func transcribe(_ requestID: String, audioURL: URL, seconds: Double,
                             streamer: (any RealtimeTranscriptionStreamer)?) {
         noteActivity.stopRecording(transcribing: true)
-        let styleID = pickedStyle?.id
+        let styleID = pickedStyle?.id, isNewNote = noteTargets.note(for: requestID) == nil
         updateLiveActivity(phase: "processing", statusText: "Transcribing…")
         let shownActivity = liveActivity?.id
         Task {
@@ -388,7 +420,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
                 try await coordinator.processRecording(
                     requestID: requestID, audioURL: audioURL, source: .iPhoneNote,
                     durationMS: max(200, Int(seconds * 1000)), toneOverrideID: styleID,
-                    saveToNotes: true, activeStreamer: streamer
+                    saveToNotes: isNewNote, activeStreamer: streamer
                 )
             }
             var tryAgain = true
@@ -420,9 +452,20 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         }
         defer { background.end() }
         let result = await work.result
+        if case .success(let done) = result { deliver(done, requestID) }
         // It ended after the person left, so nothing else will send it before they return.
         if UIApplication.shared.applicationState == .background { syncInBackground() }
         return result
+    }
+
+    /// Adds the words to the note they were spoken for, at the first try or a later one.
+    private func deliver(_ done: DictationPipelineResult, _ requestID: String) {
+        guard let note = noteTargets.take(requestID), !done.text.isEmpty else { return }
+        switch records.append(done.text, toNote: note) {
+        case .added: break
+        case .newNote: messages.showNotice("The note was no longer there, so your words are in a new one.", recordingID: requestID)
+        case .failed: messages.showNotice("The note could not be saved. Your words are in Today.", recordingID: requestID)
+        }
     }
 
     private func startMeter() {
@@ -485,7 +528,8 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     public func retryRecording(id: String) async -> RetryResult {
-        let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id) }
+        let isNewNote = noteTargets.note(for: id) == nil
+        let result = await finishInBackground(id) { [coordinator] in try await coordinator.retryFailedItem(id: id, savesNote: isNewNote) }
         reloadHistory()
         switch result {
         case .success(let done):
@@ -505,7 +549,10 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         let failed = coordinator.automaticRetryItems()
         // One may have been cancelled in the keyboard while the ones before it were sent.
         for item in failed where database.historyItem(id: item.id)?.state == .failedRetryable {
-            let result = await finishInBackground(item.id) { [coordinator] in try await coordinator.retryFailedItem(id: item.id) }
+            let isNewNote = noteTargets.note(for: item.id) == nil
+            let result = await finishInBackground(item.id) { [coordinator] in
+                try await coordinator.retryFailedItem(id: item.id, savesNote: isNewNote)
+            }
             // Only that a style was not used. News that is told once waits for a dictation the person is looking at.
             if case .success(let done) = result, let notice = done.styleNotice { messages.showNotice(notice, recordingID: item.id) }
         }
@@ -517,6 +564,7 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
         snippets = database.listSnippets()
         tones = database.listTones()
         defaultStyleID = database.defaultStyleID(for: .notes)
+        keyboardStyleID = database.defaultStyleID(for: .keyboard)
     }
 
     // MARK: - Styles
@@ -532,6 +580,20 @@ public final class SessionHost: NSObject, AVAudioPlayerDelegate, RecordActions {
     var noteStyleIsDefault: Bool { noteStyle.id == defaultStyleID }
 
     func pickNoteStyle(_ id: String) { pickedStyleID = id == defaultStyleID ? nil : id }
+
+    /// Where a style is in use on this iPhone, by its id. Without words it is in use everywhere.
+    var stylesInUse: [String: String] {
+        keyboardStyleID == defaultStyleID ? [defaultStyleID: ""] : [keyboardStyleID: "Keyboard", defaultStyleID: "Quick Notes"]
+    }
+
+    /// From now on the keyboard and Quick Notes both write in this style.
+    func useStyle(_ style: ToneProfile) {
+        do {
+            for place in [StylePlace.keyboard, .notes] { try database.setDefaultStyle(style.id, for: place) }
+            pickedStyleID = nil
+        } catch { messages.showProblem("This style could not be made the default. Check available storage.") }
+        reloadLibrary()
+    }
 
     func alwaysUseNoteStyle() {
         do {
@@ -703,15 +765,4 @@ struct NoteActivity: Equatable, Sendable {
         if microphoneCheck { return "No note was recorded. Finish the microphone check first." }
         return nil
     }
-}
-
-/// The app's tabs, so a URL can pick one.
-enum AppTab: Hashable, Sendable {
-    case home, records, library, insights, settings
-
-    #if os(iOS)
-    static func keyboardDestination(for url: URL) -> AppTab? {
-        KeyboardAppRoute(url: url).flatMap { AppPlace(name: $0.rawValue)?.tab }
-    }
-    #endif
 }

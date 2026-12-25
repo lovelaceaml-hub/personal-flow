@@ -76,7 +76,7 @@ struct RecordsHubView: View {
             }
             if records.filter == .meetings, !records.meetings.isEmpty {
                 Button { records.ask() } label: {
-                    Label("Ask about meetings", systemImage: "text.magnifyingglass")
+                    Label("Ask AI", systemImage: "sparkles")
                         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                         .contentShape(Rectangle())
                 }
