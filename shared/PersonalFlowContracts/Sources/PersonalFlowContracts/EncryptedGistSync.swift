@@ -240,6 +240,8 @@ public final class EncryptedGistSync: Sendable {
             styleArrangements: local.styleArrangements == nil && remote.styleArrangements == nil ? nil
                 : mergeByID(local.styleArrangements ?? [], remote.styleArrangements ?? [], id: \.id, updatedAt: \.updatedAt),
             appToneMappings: mergeByID(local.appToneMappings, remote.appToneMappings, id: \.bundleID, updatedAt: \.updatedAt),
+            // The four built-in ones that earlier versions sent stay in the shared file for now. Dropping them here
+            // while the other device still sends them would make the two rewrite the file in turn at every sync.
             transforms: mergeByID(local.transforms, remote.transforms, id: \.id, updatedAt: \.updatedAt),
             notes: mergeByID(local.notes, remote.notes, id: \.id, updatedAt: \.updatedAt),
             recentHistory: cappedHistory(mergeHistory(local.recentHistory, remote.recentHistory))
@@ -366,7 +368,9 @@ public final class EncryptedGistSync: Sendable {
             },
             styleArrangements: arrangements.isEmpty ? nil : arrangements,
             appToneMappings: db.listAppToneMappings(includeDeleted: true),
-            transforms: db.listTransforms(includeDeleted: true),
+            // The four that every version until now put there itself say nothing. What a person wrote, changed or
+            // removed is still sent, for a device that has not yet turned it into a style.
+            transforms: db.listTransforms(includeDeleted: true).filter { !$0.isUntouchedBuiltIn },
             notes: db.listNotes(includeDeleted: true),
             recentHistory: db.listHistory(limit: Self.liveHistoryLimit).filter { !leaving.contains($0.id) } + db.listDeletedHistory()
         ).withoutLocalAudio()

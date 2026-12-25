@@ -32,6 +32,8 @@ public enum DictationState: Equatable, Sendable {
 /// Everything the OS shell must do. The machine decides; the shell obeys and reports back.
 public enum DictationEffect: Equatable, Sendable {
     case startRecording(requestID: UUID)
+    /// A double click: listen for one command for the Mac. The dictation it began is gone already.
+    case startControl(at: Timestamp)
     /// Arm a timer that will feed `.maxDurationReached`, the stop at `maxRecordingSeconds`.
     case armMaxDuration(requestID: UUID, deadline: Timestamp)
     /// Arm the tap-tap window; feed `.tapWindowExpired` when it passes.
@@ -388,7 +390,7 @@ public struct DictationStateMachine: Sendable {
             if let clickStartedAt, now - clickStartedAt <= timing.doubleClickWindow {
                 state = .idle
                 clicksIgnoredUntil = now + timing.doubleClickWindow
-                return [.deleteRecording(requestID: requestID), .notify(Self.doubleClickMessage)]
+                return [.deleteRecording(requestID: requestID), .startControl(at: now)]
             }
             if awaitingSecondTap {
                 // The key was tapped just before. The click settles that the recording stays on.
@@ -588,6 +590,5 @@ public struct DictationStateMachine: Sendable {
         if lastDictation == nil { lastDictation = last }
     }
 
-    static let doubleClickMessage = "Cancelled. A double click does nothing yet."
     private static let busyMessage = "Still finishing the last dictation."
 }

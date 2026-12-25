@@ -26,14 +26,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 
 [RECORD.md](RECORD.md) holds what is not listed here:
 
-- Made, not yet verified: 32, each still waiting for someone to see the real result
+- Made, not yet verified: 43, each still waiting for someone to see the real result
 - Lessons: 21
 - Opportunities: 23
 - Verified or closed: 1
 
 ## Systems, privacy, cost and jobs
 
-47 findings, 37 not yet verified or closed. [All findings](FINDINGS.md)
+49 findings, 39 not yet verified or closed. [All findings](FINDINGS.md)
 
 ## Work
 
@@ -42,6 +42,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | W-1 | Split keyboard for the open iPhone Duo (iPhone 3.4) | In progress | Merged, installed on the iPhone and tried with two thumbs | Anthony types a paragraph with two thumbs on the open Duo |
 | W-9 | Pull requests test the real iPhone screens | In progress | The simulator check runs on changes to ios or shared, and a suite with too few tests fails | Done on December 24, 2026 in pull request 75: the simulator check runs on changes to ios or shared, and to the check's own files. Still open: a suite with too few tests must fail |
 | W-11 | Cleanup styles that rewrite for a purpose | In progress | One list of styles on the keyboard, the Mac and iPhone notes, with one small check of every rewrite, and a measured pass rate for every style | Mac 2.15 build 30 is installed with Professional, Email and AI prompt switched on (docs/HANDOFF.md). Next, change the instructions: a request about the text is followed, a request to somebody is only written down, facts around a request stay, and Precise, Friendly and Short do more. New words for the three released styles go out only after they were measured again, on new dictations from an independent writer. The dictations of the fifth and sixth measurements are known now and cannot release a style. When one of the other four passes, ask Anthony again. If the changed meanings stay over the limit, the second reader comes back (P-7) and no word rules are added. The iPhone comes later, once its screens have been seen |
+| W-16 | Notetaker with a calendar, one search and Ask AI | In progress | Released together with the new frame of the iPhone app, and a meeting, a search and a question were tried on the iPhone | Pictures, then release pull request 88 together with 86. Three choices wait for Anthony and do not hold up the release: explain once instead of asking before every question (it asks every time), let Ask AI read dictations and notes (a switch that is off), and show the transcript during a meeting (not built) |
+| W-17 | Four places and a side menu in the iPhone app | In progress | Released, nothing from the five places is lost, and Anthony finds a dictation, a note and a meeting without help | Merge pull request 86 with Notetaker (pull request 88), so one search over everything is never missing. Then pull request 93, the new pages. After the install Anthony dictates into an open note, listens to a page with VoiceOver, and folds the Duo with something half typed |
 | W-4 | Measurement ledger | Planned | Insights can say how often text landed and which provider was slow, each with a count | W-7 is released, so this can start |
 | W-8 | Analyst and strategist inside the app | Planned | Every suggestion shows its count and can be undone | Wait for W-4 |
 | W-12 | Measure one added safety instruction in Automatic | Planned | Automatic does at least as well with the instruction as without it on the same made-up dictations | Compare both on the same made-up dictations after W-11 is measured. scripts/check-styles.sh now asks only Claude, and Automatic is written by Groq first, so this needs a run of its own |
@@ -51,6 +53,8 @@ flowchart LR
   W1["W-1 Split keyboard for the open iPhone Duo (iPhone 3.4)"]
   W9["W-9 Pull requests test the real iPhone screens"]
   W11["W-11 Cleanup styles that rewrite for a purpose"]
+  W16["W-16 Notetaker with a calendar, one search and Ask AI"]
+  W17["W-17 Four places and a side menu in the iPhone app"]
   W4["W-4 Measurement ledger"]
   W8["W-8 Analyst and strategist inside the app"]
   W12["W-12 Measure one added safety instruction in Automatic"]
@@ -96,6 +100,7 @@ flowchart LR
 | D-29 | The app and the keyboard can both change the database after an update | Identified | reported |  | Make adding a column safe to do twice, before the next version that needs a new one |
 | D-31 | The family service counts every compressed recording as ten minutes | Identified | reported |  | Count the real length from the answer, with a test |
 | D-39 | The installed Mac app does not say which commit it was built from | Identified | confirmed |  | Let the Mac build write its commit and whether there were uncommitted changes into the app, and let the handoff page read it from there. No code yet |
+| D-48 | A sentence, a date or an amount can still go with a correction beside it | In progress | verified |  | Refuse all of them in the release after 2.16. The two number cases and the 5 chairs have a repair with tests, which is not released yet. A sentence may go only when what replaces it is there, an amount and a date or time count separately, and a "not" stays unless the same thing is said again. When in doubt, refuse: the spoken words are pasted then. Add the sentences as tests and compare the large made-up set with 2.16 |
 
 ## Risks and assumptions
 
@@ -126,3 +131,4 @@ flowchart LR
 - **C-9** Professional, Email and AI prompt rewrite on the Mac, and a request about the text may be followed. Anthony answered “Yes, all approved” on December 24, 2026, to this question: “Should the styles follow instructions about the text itself, such as ‘make that shorter’, and may I then switch on Professional, Email and AI prompt on your Mac?” The result of the sixth measurement was known then, so the rule was changed after the run and not before it. By the rule as it was fixed, none of the three passed (W-11). It covers neither the iPhone nor another style. A request to somebody, such as “tell him” or “write her a letter”, is still only written down.
 - **C-13** Cancel in the iPhone keyboard keeps a recording of 3 seconds or more. Anthony said yes on December 24, 2026. It stays 14 days with Retry, as on the Mac and in Quick Notes (D-17), and nothing sends it unasked. A shorter one is deleted.
 - **C-12** The loose check also holds for Automatic. On December 24, 2026 Anthony asked to find the other checks that throw away good cleanups, and the outdated instructions. Their words from the same day, "The check needs to be dramatically loosened" (C-8), were about the rewriting styles. The coordinating session applies them to Automatic too, with the same cleanup on the Mac and the iPhone. Still protected: a changed number, amount, day, name or link, a lost "not", an answer in place of the words, and a text that is cut off.
+- **C-14** The old cleanup strengths and the import from the first database version stay until old copies have a limit. Audit findings CODE-5 and CODE-9 called both leftover. The coordinating session decided on December 24, 2026 to keep them: 0 style ids starting with "kept-" were counted among 19 styles in the Mac's database and in both copies made before that day's installs, but the iPhone was not counted, the oldest copy in Drive was from October 2 when last read on December 23, which is before the second database version of November 30, and Anthony has not yet set a limit for old copies (G-20). The "structure prompt:" path (CODE-8) also stays until AI prompt is released on the iPhone.

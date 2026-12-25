@@ -9,6 +9,14 @@ public enum FlowRecord: Identifiable, Equatable, Sendable {
     /// Says which store an item is in. A voice note and the dictation it came from share their raw ID.
     public enum ID: Hashable, Sendable {
         case note(String), dictation(String), meeting(UUID)
+
+        public var kind: RecordFilter {
+            switch self {
+            case .note: .notes
+            case .dictation: .dictations
+            case .meeting: .meetings
+            }
+        }
     }
 
     public var id: ID {
@@ -104,6 +112,13 @@ public struct MeetingListing: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One day in a list of records.
+public struct RecordDay: Identifiable, Equatable, Sendable {
+    public let title: String
+    public internal(set) var records: [FlowRecord]
+    public var id: String { title }
+}
+
 /// Decides what Records shows and in what order.
 public enum RecordList {
     /// `complete` is false while older dictations are not loaded. All then stops at the oldest loaded
@@ -134,6 +149,21 @@ public enum RecordList {
         let found = notes.filter { matching.contains($0.id) || spokenIDs.contains($0.id) }
         let noteIDs = Set(found.map(\.id))
         return merged(found, dictations.filter { !noteIDs.contains($0.id) }, meetings)
+    }
+
+    /// The records under the day they are from, in the order they came. Pinned notes stay first, under "Pinned".
+    public static func byDay(_ rows: [FlowRecord], now: Date = Date(), calendar: Calendar = .current) -> [RecordDay] {
+        var days: [RecordDay] = []
+        for row in rows {
+            let isPinned = if case .note(let note) = row { note.pinned } else { false }
+            let title = isPinned ? "Pinned" : FlowWords.day(row.date, now: now, calendar: calendar)
+            if let day = days.lastIndex(where: { $0.title == title }) {
+                days[day].records.append(row)
+            } else {
+                days.append(RecordDay(title: title, records: [row]))
+            }
+        }
+        return days
     }
 
     private static func merged(_ notes: [QuickNote], _ dictations: [HistoryItem], _ meetings: [MeetingListing]) -> [FlowRecord] {

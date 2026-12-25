@@ -1,4 +1,5 @@
 import Foundation
+import PersonalFlowContracts
 import Testing
 @testable import KeyboardCore
 
@@ -34,6 +35,24 @@ struct WebMicDecisionTests {
         #expect(WebMicDecisions.hasSpeech(seconds: 1.2, speechSeconds: 0.6))
         #expect(!WebMicDecisions.hasSpeech(seconds: 30, speechSeconds: 0.1))
         #expect(!WebMicDecisions.hasSpeech(seconds: 0.2, speechSeconds: 0.2))
+    }
+
+    @Test("a recording whose keyboard is hidden ends by itself, and does what a keyboard asks first")
+    func hidden() {
+        func step(_ phase: ContinuousDictation.Phase? = .recording, seconds: Double = 20, silent: Double = 0.1,
+                  soundless: Double = 0.1, interrupted: Bool = false) -> WebMicDecisions.HiddenStep {
+            WebMicDecisions.hiddenStep(phase: phase, seconds: seconds, silent: silent, soundless: soundless, interrupted: interrupted)
+        }
+        #expect(step() == .goOn)
+        #expect(step(seconds: 233) == .goOn)
+        #expect(step(seconds: DictationLimits.maximumRecordingSeconds) == .end(.limit))
+        // Sound that stops arriving never leaves a recording that only looks alive.
+        #expect(step(silent: 2) == .end(.iPhoneStopped))
+        #expect(step(soundless: 9) == .goOn && step(soundless: 10) == .end(.iPhoneStopped))
+        #expect(step(interrupted: true) == .end(.interrupted))
+        #expect(step(.finishing, seconds: 300, silent: 9, interrupted: true) == .finish)
+        #expect(step(.cancelling, seconds: 300) == .cancel)
+        #expect(step(nil) == .letGo)
     }
 
     @Test("a mic page that failed to load or start is loaded again, without a loop")

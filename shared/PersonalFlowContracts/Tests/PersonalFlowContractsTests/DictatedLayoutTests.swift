@@ -806,15 +806,14 @@ struct DictatedLayoutTests {
         "a bullet point is useful and take 5 mg at 3:30 ",
     ])
     func longDictation(_ said: String) {
-        // About 20 minutes of speech. It takes about 0.2 seconds in release and must never take many.
+        // About 20 minutes of speech. The fastest of three tries counts, because a busy machine makes some of them slow.
         func seconds(_ characters: Int) -> Double {
             let text = String(repeating: said, count: characters / said.count)
-            return ContinuousClock().measure { _ = format(text) } / .seconds(1)
+            return (0..<3).map { _ in ContinuousClock().measure { _ = format(text) } / .seconds(1) }.min()!
         }
         let short = seconds(8_400), long = seconds(33_600)
-        #expect(long < 10)
-        // Four times the text. Reading it all again for every cue would take about sixteen times as long.
-        #expect(long < max(1, short * 10))
+        // Four times the text. Reading it all again for every cue would take about sixteen times as long. The 30 seconds only end an endless loop.
+        #expect(long < 30 && long < max(0.05, short * 8), "\(short) and \(long) seconds")
     }
 
     // MARK: Through the coordinator

@@ -53,6 +53,17 @@ struct SharedRetryTests {
         }
     }
 
+    @Test("A voice note for another note is not saved as a note of its own by Retry")
+    func retryForAnotherNote() async throws {
+        try await withBothSides(reply: { _ in noWords }) { app, _ in
+            var item = try #require(app.database.historyItem(id: "r"))
+            item.source = .iPhoneNote
+            try app.database.upsertHistory(item)
+            let done = try await app.coordinator.retryFailedItem(id: "r", savesNote: false)
+            #expect(!done.text.isEmpty && app.database.listNotes().isEmpty)
+        }
+    }
+
     @Test("Two retries at the same moment make one upload and both get the words")
     func simultaneousRetries() async throws {
         try await withBothSides(reply: { _ in

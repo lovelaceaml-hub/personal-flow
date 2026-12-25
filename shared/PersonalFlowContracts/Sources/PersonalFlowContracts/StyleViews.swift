@@ -31,16 +31,30 @@ public struct StyleSections: View {
     private let model: RecordsModel
     private let styles: [ToneProfile]
     private let selected: String?
+    private let current: Current?
     private let delete: (ToneProfile) -> Void
     private let open: (ToneProfile) -> Void
 
+    /// The styles in use, and what a tap on another one does. The page then opens from the arrow.
+    public struct Current {
+        let uses: [String: String]
+        let pick: (ToneProfile) -> Void
+
+        /// `uses` says where a style is in use, by its id. Empty words mean everywhere.
+        public init(uses: [String: String], pick: @escaping (ToneProfile) -> Void) {
+            self.uses = uses
+            self.pick = pick
+        }
+    }
+
     /// `styles` leaves out one that waits for its delete. `selected` marks the one open beside the list. `delete`
     /// also closes its page, so that nothing is saved over a style that is going.
-    public init(model: RecordsModel, styles: [ToneProfile], selected: String? = nil, delete: @escaping (ToneProfile) -> Void,
-                open: @escaping (ToneProfile) -> Void) {
+    public init(model: RecordsModel, styles: [ToneProfile], selected: String? = nil, current: Current? = nil,
+                delete: @escaping (ToneProfile) -> Void, open: @escaping (ToneProfile) -> Void) {
         self.model = model
         self.styles = styles
         self.selected = selected
+        self.current = current
         self.delete = delete
         self.open = open
     }
@@ -49,7 +63,9 @@ public struct StyleSections: View {
         Section {
             rows(styles.filter(\.isForSpeaking))
         } header: {
-            Text("Styles")
+            #if os(macOS)
+            Text("Styles") // On iPhone the page has this name already.
+            #endif
         } footer: {
             #if os(macOS)
             Text("Right-click a style to move, hide or edit it.").font(.footnote.weight(.regular))
@@ -67,16 +83,19 @@ public struct StyleSections: View {
             let isOwn = ToneProfile.original(id: style.id) == nil
             let hide = style.isShownInPickers ? "Hide from menus" : "Show in menus"
             // The menu belongs to the button. Around it, a long press only opens the style.
-            Button { open(style) } label: { label(style) }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    Button("Edit") { open(style) }
-                    // Also for VoiceOver and the keyboard, where nothing can be dragged.
-                    Button("Move Up") { move(style, in: part, by: -1) }.disabled(style.id == part.first?.id)
-                    Button("Move Down") { move(style, in: part, by: 1) }.disabled(style.id == part.last?.id)
-                    Button(hide) { model.setHidden(style, style.isShownInPickers) }
-                    if isOwn { Button("Delete", role: .destructive) { delete(style) } }
-                }
+            HStack(spacing: 0) {
+                Button { tap(style) } label: { label(style) }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Edit") { open(style) }
+                        // Also for VoiceOver and the keyboard, where nothing can be dragged.
+                        Button("Move Up") { move(style, in: part, by: -1) }.disabled(style.id == part.first?.id)
+                        Button("Move Down") { move(style, in: part, by: 1) }.disabled(style.id == part.last?.id)
+                        Button(hide) { model.setHidden(style, style.isShownInPickers) }
+                        if isOwn { Button("Delete", role: .destructive) { delete(style) } }
+                    }
+                if current != nil { OpenArrow(label: "Edit \(style.name)") { open(style) } }
+            }
                 .selectedRow(selected == style.id)
                 .swipeActions {
                     if isOwn { Button("Delete", role: .destructive) { delete(style) }.tint(FlowTheme.deleteSwipe) }
@@ -97,19 +116,74 @@ public struct StyleSections: View {
         model.reorderStyles(ids)
     }
 
+    private func tap(_ style: ToneProfile) {
+        if let current, style.isForSpeaking { current.pick(style) } else { open(style) }
+    }
+
     private func label(_ style: ToneProfile) -> some View {
-        HStack(spacing: 8) {
+        let use = current?.uses[style.id]
+        return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(style.name)
+                Text(style.name).fontWeight(current == nil ? .regular : .semibold)
                 Text(style.summary?.isEmpty == false ? style.summary! : style.instructions)
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                if current != nil, let example = style.exampleAfter, !example.isEmpty { StyleExample(before: style.exampleBefore ?? "", after: example) }
             }
             Spacer(minLength: 0)
             if !style.isShownInPickers { Text("Hidden").font(.footnote).foregroundStyle(.secondary) }
+            if let use {
+                HStack(spacing: 4) {
+                    if !use.isEmpty { Text(use).font(.footnote) }
+                    Image(systemName: "checkmark").fontWeight(.semibold).accessibilityLabel("In use")
+                }
+                .foregroundStyle(.tint)
+            }
         }
+        .padding(.vertical, current == nil ? 0 : 4)
         .frame(minHeight: 44)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(use == nil ? [] : .isSelected)
+    }
+}
+
+/// The same words, as they were said and as the style writes them.
+private struct StyleExample: View {
+    let before: String
+    let after: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if !before.isEmpty { Text("“\(before)”").foregroundStyle(.secondary).lineLimit(2).accessibilityLabel("You say: \(before)") }
+            Text(after).lineLimit(4).accessibilityLabel("It writes: \(after)")
+        }
+        .font(.footnote)
+        .padding(.leading, 10)
+        .overlay(alignment: .leading) { Capsule().fill(.separator).frame(width: 2) }
+        .padding(.top, 4)
+    }
+}
+
+/// Opens the page of a row whose tap does something else.
+public struct OpenArrow: View {
+    private let label: String
+    private let action: () -> Void
+
+    public init(label: String, action: @escaping () -> Void) {
+        self.label = label
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: FlowTheme.target, height: FlowTheme.target)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
     }
 }
 

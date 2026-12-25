@@ -68,6 +68,18 @@ final class MeetingRecording: Identifiable {
                                                 options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
+    // MARK: - What the person types
+
+    /// The title and the thoughts typed during the meeting. They are saved with it.
+    func write(title: String, thoughts: String) throws {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let kept = thoughts.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : thoughts
+        guard journal.record.title != title || journal.record.thoughts != kept else { return }
+        if !title.isEmpty { journal.record.title = title }
+        journal.record.thoughts = kept
+        try persist()
+    }
+
     // MARK: - Capture
 
     func newPartURL() -> URL { folder.appendingPathComponent(UUID().uuidString + ".wav") }
@@ -190,6 +202,11 @@ enum MeetingPolicy {
         default: .ignore
         }
     }
+
+    /// Below this a recording was probably started by mistake, so Stop asks whether to keep it.
+    static let shortSeconds = 20.0
+
+    static func asksToKeep(seconds: TimeInterval) -> Bool { seconds < shortSeconds }
 
     enum Alert: Equatable, Sendable {
         case none, recordingStopped, clear

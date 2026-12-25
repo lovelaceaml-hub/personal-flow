@@ -24,6 +24,15 @@ public enum FlowWords {
         return date.formatted(style.month(.defaultDigits).day().year(.twoDigits))
     }
 
+    /// Over the records of one day: "Today", "Yesterday", "Tuesday, December 22" or "December 22, 2025".
+    static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+        if days == 0 { return "Today" }
+        if days == 1 { return "Yesterday" }
+        let style = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).month(.wide).day()
+        return date.formatted(calendar.isDate(date, equalTo: now, toGranularity: .year) ? style.weekday(.wide) : style.year())
+    }
+
     /// "Dec 12 at 2:05 PM", with the year only when it is not this one.
     public static func moment(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let day = Date.FormatStyle(calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day().hour().minute()

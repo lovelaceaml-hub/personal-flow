@@ -83,7 +83,9 @@ public final class KeyboardDictation {
     private let credentials: KeychainVault
     private var database: FlowDatabase?
     private var coordinator: DictationCoordinator?
-    private let recorder: WebMicRecorder
+    private var recorder: WebMicRecorder
+    /// Where the hidden web view lives.
+    private weak var micHost: UIView?
     /// Processing that has not produced a result by this point is failed, so the keyboard can never wedge.
     static let processingDeadline: Duration = .seconds(120)
 
@@ -98,6 +100,19 @@ public final class KeyboardDictation {
     /// The request being processed sends a saved recording again.
     private var isRetry = false
     private var place = DictationPlace()
+    /// The Continuous dictation setting: a recording goes on when the keyboard hides.
+    private(set) var isContinuous = false
+    /// The running dictation this keyboard shows but did not start: the app records it, or a keyboard that has
+    /// hidden since. Nil for one of its own.
+    private(set) var continuousID: String?
+    /// Whether a keyboard records the one that is running, this one or another. The app's own may be longer.
+    private var keyboardRecords = true
+    /// This keyboard's own recording, once the shared file names it.
+    private var registeredID: String?
+    private var continuous: ContinuousDictationStore? { database.map(ContinuousDictationStore.init(database:)) }
+    private var continuousWatch: Task<Void, Never>?
+    private var requestExpiry: Task<Void, Never>?
+    private var cancelledOffer: Task<Void, Never>?
     private weak var target: (any KeyboardTextTarget)?
 
     private(set) var swipeWords: [String] = []
@@ -266,7 +281,7 @@ public final class KeyboardDictation {
 
     init(testing coordinator: DictationCoordinator, target: any KeyboardTextTarget) {
         self.hasFullAccess = true
-        self.appGroupProbe = AppGroup.probe()
+        self.appGroupProbe = AppGroup.probe(container: coordinator.database.rootDirectory)
         self.credentials = coordinator.vault
         self.target = target
         self.database = coordinator.database
@@ -275,6 +290,9 @@ public final class KeyboardDictation {
         self.recorder.syntheticToneHz = 440
         loadStyles()
     }
+
+    /// A tone of 0 Hz is silence, as from a microphone another app holds.
+    func testTone(_ hz: Double) { recorder.syntheticToneHz = hz }
 
     /// Shows a dictation surface with made-up words, without a microphone or a provider.
     func preview(_ phase: Phase, seconds: Double = 0, caption: String = "", style: String? = nil) {
@@ -289,17 +307,52 @@ public final class KeyboardDictation {
 
     /// The keyboard's view hosts the hidden web view that does the capturing.
     public func attachMicHost(_ view: UIView) {
-        recorder.attach(to: view)
+        micHost = view
+        attachRecorder()
     }
 
-    /// Speech already heard is kept in History when the keyboard hides, and never inserted.
-    /// Processing can finish in the background.
+    /// While a recording from before is live its web view comes here, and a second one would only cost memory.
+    private func attachRecorder() {
+        guard let micHost else { return }
+        (HiddenCapture.live?.recorder ?? recorder).attach(to: micHost)
+    }
+
+    /// Speech already heard is kept in History when the keyboard hides, and never inserted. With Continuous
+    /// dictation on the recording goes on instead. Processing can finish in the background.
     public func keyboardDidHide() {
         appLaunch.reset()
         clearFailure()
+        cancelledOffer?.cancel() // It is in Today. An old message would greet the next app.
+        cancelledOffer = nil
+        continuousWatch?.cancel()
+        continuousWatch = nil
+        requestExpiry?.cancel() // The app is opening.
+        requestExpiry = nil
         guard phase == .recording else { return }
+        if let continuousID {
+            continuous?.leave(continuousID)
+            HiddenCapture.live?.askForTime()
+            // It goes on without this keyboard. The next one shows it.
+            stopShowingContinuous()
+            return
+        }
+        if handOver() { return }
         saveUnfinishedCapture()
         cancelDictation()
+    }
+
+    /// Lets this keyboard's own recording outlive it. The live words end here, as they belong to this keyboard.
+    private func handOver() -> Bool {
+        guard !recorder.cannotGoOn, let registeredID, let coordinator,
+              HiddenCapture.adopt(recorder, id: registeredID, coordinator: coordinator) else { return false }
+        self.registeredID = nil
+        let next = WebMicRecorder()
+        #if DEBUG
+        next.syntheticToneHz = recorder.syntheticToneHz
+        #endif
+        recorder = next // `cancelDictation` cancels this one, which has nothing.
+        cancelDictation()
+        return true
     }
 
     /// Keeps the speech of a capture that cannot finish. Returns its History ID if it was kept.
@@ -323,7 +376,7 @@ public final class KeyboardDictation {
     }
 
     private static func interruptedFailure(savedID: String?) -> DictationFailure {
-        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in Records.",
+        DictationFailure(.microphone, savedID == nil ? "The mic was interrupted" : "Mic interrupted. Saved in Today.",
                          retryID: savedID)
     }
 
@@ -353,11 +406,161 @@ public final class KeyboardDictation {
         // The companion app can rotate or remove keys while iOS keeps this extension alive.
         guard hasFullAccess, appGroupProbe.isUsable, database != nil else {
             updateBlocker(provisioned: false)
+            isContinuous = false
             return
         }
         loadStyles()
         coordinator?.syncUnsentDictations()
         updateBlocker(provisioned: (try? credentials.loadConfigOrThrow().hasAnyTranscriptionKey) == true)
+        isContinuous = database?.getSettingBool(ContinuousDictation.enabledSetting, default: false) == true
+        attachRecorder()
+        watchContinuous()
+    }
+
+    // MARK: - Continuous dictation
+
+    /// Shown where the live words are.
+    var continuousWarning: String? {
+        guard isContinuous || continuousID != nil, phase == .recording,
+              ContinuousDictation.isNearEnd(recordedSeconds, byKeyboard: keyboardRecords) else { return nil }
+        // At the end this keyboard types its own recording. One from elsewhere is only saved.
+        return ContinuousDictation.endsSoon(byKeyboard: keyboardRecords) + (continuousID == nil ? "." : ". After that it waits in Today.")
+    }
+
+    /// Shows how long it has run, and says once that the end is near.
+    private func showProgress(level: Float, seconds: Double) {
+        let warned = continuousWarning != nil
+        inputLevel = level
+        recordedSeconds = seconds
+        if !warned, let continuousWarning {
+            UIAccessibility.post(notification: .announcement, argument: continuousWarning)
+        }
+    }
+
+    /// Leaves the request the app starts from. The link beside the message then opens the app.
+    func requestContinuousDictation() {
+        guard isContinuous, blocker == nil, !phase.isBusy, let continuous else { return }
+        if case .ready = phase { return }
+        coordinator?.rescueContinuousDictation(in: continuous)
+        // Nothing here may change the bar above the keys: that would remove the link under the finger, and
+        // it would not open.
+        guard let request = try? continuous.request() else { return }
+        // Still here after this long, so the app did not open. It must not start later by itself.
+        requestExpiry?.cancel()
+        requestExpiry = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            guard continuous.current?.id == request.id, continuous.current?.phase == .requested else { return }
+            continuous.withdrawRequest(request.id)
+            guard let self, !self.phase.isBusy else { return }
+            if case .ready = self.phase { return }
+            self.phase = .failed(DictationFailure(.microphone, "Personal Flow did not open. Open it from your Home Screen."))
+        }
+    }
+
+    /// Keeps up with whoever records while the keyboard is on screen.
+    private func watchContinuous() {
+        updateContinuous()
+        continuousWatch?.cancel()
+        // With the switch off there is nothing to wait for, except the end of one that is still running.
+        guard isContinuous || continuousID != nil else { return }
+        continuousWatch = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(self?.continuousID == nil ? 500 : 100)) } catch { return }
+                guard !Task.isCancelled, let self else { return }
+                self.updateContinuous()
+            }
+        }
+    }
+
+    func updateContinuous() {
+        guard let continuous, let coordinator, phase != .processing else { return }
+        coordinator.rescueContinuousDictation(in: continuous)
+        let current = continuous.current
+        if let id = continuousID {
+            if let current, current.id == id, current.isLive {
+                showProgress(level: current.level, seconds: current.seconds)
+                return
+            }
+            stopShowingContinuous()
+        }
+        guard !phase.isBusy else { return }
+        if case .ready = phase { return }
+        if let current, current.phase == .recording {
+            clearFailure()
+            resetCapturePresentation()
+            lastInsertedUndoInfo = nil
+            pickedStyleID = current.styleID
+            continuousID = current.id
+            keyboardRecords = current.byKeyboard
+            continuous.watch(current.id)
+            inputLevel = current.level
+            recordedSeconds = current.seconds
+            isMicrophoneReady = true
+            phase = .recording
+        } else if let news = continuous.takeNews() {
+            phase = .failed(Self.failure(news))
+        }
+    }
+
+    private func stopShowingContinuous() {
+        continuousID = nil
+        keyboardRecords = true
+        resetCapturePresentation()
+        phase = .warmIdle
+    }
+
+    private static func failure(_ news: ContinuousDictation) -> DictationFailure {
+        DictationFailure(.microphone, (news.ending ?? .stopped).message(saved: news.isSaved), retryID: news.isSaved ? news.id : nil)
+    }
+
+    /// Finish: whoever records closes the recording, and this keyboard turns it into words for the field it was tapped in.
+    private func finishContinuous(_ id: String, context: FieldContext?) {
+        guard let continuous, let coordinator else { return }
+        let style = pickedStyleID
+        guard continuous.finish(id, styleID: style) else {
+            updateContinuous() // It has just ended in another way, which is shown instead.
+            return
+        }
+        activeRequestID = id
+        place = DictationPlace(target?.document)
+        inputLevel = 0
+        isMicrophoneReady = false
+        phase = .processing
+        processingTask?.cancel()
+        processingTask = Task { @MainActor [weak self] in
+            guard let taken = await Self.collect(id, from: continuous, coordinator) else {
+                guard !Task.isCancelled, let self else { return }
+                self.continuousID = nil
+                self.keyboardRecords = true
+                self.endProcessing(reqID: id, phase: .failed(continuous.takeNews().map(Self.failure)
+                    ?? DictationFailure(.microphone, "The recording did not answer. Look in Today.")))
+                return
+            }
+            guard let self else { return }
+            self.continuousID = nil
+            self.keyboardRecords = true
+            self.recordedSeconds = taken.seconds
+            await self.deliver(reqID: id, complete: taken.isComplete) {
+                try await coordinator.processRecording(
+                    requestID: id, audioURL: coordinator.continuousRecording(id), source: .iPhoneKeyboard,
+                    durationMS: max(200, Int(taken.seconds * 1000)), context: context,
+                    toneOverrideID: style ?? taken.styleID, saveToNotes: false
+                )
+            }
+        }
+        startWatchdog(reqID: id)
+    }
+
+    /// Waits until the file is closed. Nil when it ended without anything to transcribe, or the recorder is gone.
+    private static func collect(_ id: String, from store: ContinuousDictationStore,
+                                _ coordinator: DictationCoordinator) async -> ContinuousDictation? {
+        for _ in 0..<160 {
+            if let taken = store.claim(id) { return taken }
+            coordinator.rescueContinuousDictation(in: store)
+            guard let current = store.current, current.id == id, current.phase != .ended else { return nil }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return nil }
+        }
+        return nil
     }
 
     private func updateBlocker(provisioned: Bool) {
@@ -374,6 +577,8 @@ public final class KeyboardDictation {
 
     func startDictation(context: FieldContext? = nil) {
         guard !phase.isBusy else { return }
+        cancelledOffer?.cancel()
+        cancelledOffer = nil
         if blocker != nil { refreshFromHost() }
         guard blocker == nil, hasFullAccess else { return }
         // An undelivered result stays visible until the user inserts or dismisses it.
@@ -383,6 +588,10 @@ public final class KeyboardDictation {
             return
         }
 
+        if isContinuous, continuous?.current?.isLive == true { return updateContinuous() } // Shown, not replaced.
+        attachRecorder()
+
+        let goesOn = isContinuous
         let reqID = UUID().uuidString.lowercased()
         let audioURL = database.recordingsDirectory.appendingPathComponent("\(reqID).wav")
         activeRequestID = reqID
@@ -427,31 +636,61 @@ public final class KeyboardDictation {
                     return
                 }
                 self.cancelDictation()
-                self.phase = .failed(DictationFailure(.microphone, error.localizedDescription))
+                var failure = DictationFailure(.microphone, error.localizedDescription)
+                if goesOn {
+                    if case WebMicRecorder.RecorderError.fileFailed = error {} else { failure = .noSoundHere }
+                }
+                self.phase = .failed(failure)
                 return
             }
 
             let startedAt = ProcessInfo.processInfo.systemUptime
             self.microphoneName = self.recorder.microphoneName
-            self.isMicrophoneReady = true
+            // Continuous dictation says "Listening" only once it hears something.
+            self.isMicrophoneReady = !goesOn
             self.trackCapture(reqID: reqID, startedAt: startedAt)
         }
     }
 
     private func trackCapture(reqID: String, startedAt: TimeInterval) {
         captureTask = Task { @MainActor [weak self] in
+            var reportedAt = 0.0
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }
                 guard !Task.isCancelled, let self, self.activeRequestID == reqID else { return }
                 if self.recorder.wasInterrupted {
+                    guard self.isMicrophoneReady else {
+                        self.cancelDictation()
+                        self.phase = .failed(.noSoundHere)
+                        return
+                    }
                     let saved = self.saveUnfinishedCapture()
                     self.cancelDictation()
                     self.phase = .failed(Self.interruptedFailure(savedID: saved))
                     return
                 }
-                self.inputLevel = self.recorder.inputLevel
-                self.recordedSeconds = ProcessInfo.processInfo.systemUptime - startedAt
-                if DictationLimits.reachedCap(elapsed: self.recordedSeconds) {
+                let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+                if !self.isMicrophoneReady {
+                    if self.recorder.hasSound {
+                        guard self.continuous?.register(reqID, styleID: self.pickedStyleID) == true else {
+                            self.cancelDictation() // The app has just started one, which is shown instead.
+                            self.updateContinuous()
+                            return
+                        }
+                        self.registeredID = reqID
+                        self.isMicrophoneReady = true
+                    } else if elapsed >= WebMicDecisions.soundWait {
+                        self.cancelDictation()
+                        self.phase = .failed(.noSoundHere)
+                        return
+                    }
+                }
+                if self.registeredID != nil, elapsed - reportedAt >= 0.5 {
+                    reportedAt = elapsed
+                    guard self.reportOwn(reqID) else { return }
+                }
+                self.showProgress(level: self.recorder.inputLevel, seconds: elapsed)
+                if DictationLimits.reachedCap(elapsed: elapsed) {
                     self.stopDictation()
                     return
                 }
@@ -459,12 +698,38 @@ public final class KeyboardDictation {
         }
     }
 
-    func stopDictation() {
+    /// Tells the shared file that this keyboard still records. False when it ended here: the Dictate control
+    /// asked for that, or this process was stopped for so long that somebody else saved it.
+    private func reportOwn(_ reqID: String) -> Bool {
+        guard let continuous else { return true }
+        let phase: ContinuousDictation.Phase?
+        do { phase = try continuous.report(reqID, level: recorder.inputLevel, seconds: recorder.capturedSeconds) } catch { return true }
+        switch phase {
+        case .recording:
+            return true
+        case nil:
+            registeredID = nil // What the file says about it is for the person to see.
+            if recorder.finishNow() != nil { _ = try? coordinator?.keepContinuousDictation(reqID) }
+            cancelDictation()
+            updateContinuous()
+        default:
+            let saved = saveUnfinishedCapture()
+            cancelDictation()
+            let ending = saved == nil ? ContinuousDictation.Ending.noSpeech : .stopped
+            self.phase = .failed(DictationFailure(.microphone, ending.message(saved: saved != nil), retryID: saved))
+        }
+        return false
+    }
+
+    /// `context` is the text around the cursor now. A continuous dictation may have started in another app.
+    func stopDictation(context finishContext: FieldContext? = nil) {
+        if phase == .recording, let continuousID { return finishContinuous(continuousID, context: finishContext) }
         guard phase == .recording, isMicrophoneReady, let reqID = activeRequestID else { return }
         captureTask?.cancel()
         captureTask = nil
         captionTask?.cancel()
         captionTask = nil
+        unregister()
 
         let streamer = activeStreamer
         let context = activeContext
@@ -564,7 +829,7 @@ public final class KeyboardDictation {
             self.activeStreamer?.cancel()
             let saved = self.retryable(reqID)
             self.endProcessing(reqID: reqID, phase: .failed(DictationFailure(
-                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in Records.", retryID: saved)))
+                .service, saved == nil ? "Transcription took too long" : "Took too long. Saved in Today.", retryID: saved)))
         }
     }
 
@@ -581,8 +846,18 @@ public final class KeyboardDictation {
         phase = next
     }
 
-    /// Cancel, tapped by the person. A longer recording stays in Records with Retry, and nothing sends it unasked.
+    /// This keyboard's own recording is over, or stays here to be sent.
+    private func unregister() {
+        if let registeredID { continuous?.drop(registeredID) }
+        registeredID = nil
+    }
+
+    /// Cancel, tapped by the person. A longer recording stays in Today with Retry, and nothing sends it unasked.
     func cancelKeepingRecording() {
+        if let continuousID {
+            cancelDictation()
+            return offerCancelled(continuousID)
+        }
         // It may fail just as Cancel is tapped. Then that one is meant.
         let failedID: String? = if case .failed(let failure) = phase { failure.retryID } else { nil }
         guard let reqID = activeRequestID ?? failedID, let coordinator, let database else { return cancelDictation() }
@@ -601,8 +876,29 @@ public final class KeyboardDictation {
         if let message = DictationFailure.cancelled(outcome, id: reqID) { phase = .failed(message) }
     }
 
+    /// The app or an earlier keyboard records this one, and saves it a moment after Cancel.
+    private func offerCancelled(_ id: String) {
+        cancelledOffer = Task { @MainActor [weak self] in
+            for _ in 0..<30 {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self, !Task.isCancelled, self.phase == .warmIdle else { return }
+                guard let item = self.database?.historyItem(id: id), item.state == .cancelled, item.canRetry else { continue }
+                if let message = DictationFailure.cancelled(.kept, id: id) { self.phase = .failed(message) }
+                return
+            }
+        }
+    }
+
     /// Ends whatever is running and deletes a recording that is still open.
     func cancelDictation() {
+        unregister()
+        if let continuousID, let continuous, !continuous.cancel(continuousID),
+           let taken = continuous.claim(continuousID) ?? (continuous.current?.id == continuousID ? continuous.takeNews() : nil) {
+            // It had just been saved, or ended by a call or the limit. Nothing may send it now.
+            coordinator?.dropContinuousDictation(taken.id, seconds: taken.seconds, styleID: taken.styleID)
+        }
+        continuousID = nil
+        keyboardRecords = true
         // Cancelling a retry stops this attempt. The recording stays in History.
         if isRetry, let activeRequestID { coordinator?.interrupt(requestID: activeRequestID) }
         isRetry = false
@@ -685,10 +981,14 @@ public final class KeyboardDictation {
         try? database?.setDefaultStyle(id, for: .keyboard)
         defaultStyleID = id
         pickedStyleID = nil
+        if let continuousID { continuous?.setStyle(nil, for: continuousID) }
     }
 
     /// For this dictation. The default stays as it is.
-    func pickStyle(_ id: String) { pickedStyleID = id }
+    func pickStyle(_ id: String) {
+        pickedStyleID = id
+        if let running = continuousID ?? registeredID { continuous?.setStyle(id, for: running) }
+    }
 
     func markInserted(text: String, rawText: String, styleNotice: String? = nil) {
         place = DictationPlace()

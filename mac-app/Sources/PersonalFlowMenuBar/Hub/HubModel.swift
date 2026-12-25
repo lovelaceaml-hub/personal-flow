@@ -106,8 +106,8 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     var isShortcutFree: ((KeyChord) -> Bool)?
     /// Hands the presses of the assigned triggers to Settings instead of acting on them. Nil ends it.
     var onTestingTriggers: ((((String) -> Void)?) -> Void)?
-    /// Another app holds the chosen shortcut.
-    var clickShortcutTaken = false
+    /// Another app holds these shortcuts.
+    var takenShortcuts: Set<ClickPurpose> = []
     var onTogglePause: ((Bool) -> Void)?
     var onRecordQuickNote: (() -> Void)?
     var onSoundCuesChanged: ((Bool) -> Void)?
@@ -321,8 +321,9 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
     }
 
     /// Why this trigger cannot be used, or nil once it is saved.
-    func setClickTrigger(_ trigger: ClickTrigger?) -> String? {
+    func setClickTrigger(_ trigger: ClickTrigger?, for purpose: ClickPurpose = .dictate) -> String? {
         if let trigger {
+            if bindings.isUsed(trigger, besides: purpose) { return "\(trigger.displayName) already does something else here." }
             var used: Set<KeyChord> = []
             if let key = transformShortcut.keyCode {
                 used.insert(KeyChord(keyCode: UInt16(key), modifiers: [.control, .option, .shift]))
@@ -333,7 +334,7 @@ final class HubModel: NSObject, AVAudioPlayerDelegate, RecordActions {
             }
         }
         var changed = bindings
-        changed.clickToDictate = trigger
+        changed.setTrigger(trigger, for: purpose)
         saveBindings(changed)
         return nil
     }

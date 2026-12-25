@@ -24,6 +24,16 @@ public enum FlowLog {
         """)
     }
 
+    /// The Accessibility role that had the focus. An app chooses its own role names, so only a role on one of
+    /// `PasteTarget`'s two fixed lists is written. Anything else logs nothing.
+    public static func role(_ event: StaticString, requestID: UUID?, role: String?) {
+        guard let role = PasteTarget.loggedRole(role) else { return }
+        logger.notice("""
+        \(String(describing: event), privacy: .public) \
+        id=\(shortID(requestID), privacy: .public) role=\(role, privacy: .public)
+        """)
+    }
+
     /// Measurements only: durations, byte counts, item counts.
     public static func measurement(_ event: StaticString, requestID: UUID? = nil, value: Int) {
         logger.notice("""

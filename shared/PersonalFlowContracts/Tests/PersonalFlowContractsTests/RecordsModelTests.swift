@@ -393,6 +393,175 @@ struct RecordsModelTests {
         }
     }
 
+    // MARK: Places
+
+    @Test func eachPlaceKeepsWhatWasOpenSearchedAndHalfTyped() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d", "The porch needs paint")
+            try add(database, "x", "Something else")
+            try database.upsertNote(QuickNote(id: "n", title: "Lamps", body: "Two warm ones"))
+            model.reload()
+            model.enter(.dictations)
+            model.query = "porch"
+            try await until { !model.isSearching && model.rows.count == 1 }
+            model.startTeaching(model.history.first { $0.id == "d" }!)
+            model.teaching?.heard = "portch"
+
+            model.enter(.notes)
+            #expect(model.query.isEmpty && model.page == nil && model.teaching == nil && model.rows.map(\.id) == [.note("n")])
+            // The place that was left still lists and says the same.
+            #expect(model.rows(in: .dictations).map(\.id) == [.dictation("d")] && model.query(in: .dictations) == "porch")
+            #expect(model.isOpen(in: .dictations) && !model.isOpen(in: .notes))
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Three warm ones"
+            model.editNote(draft)
+
+            model.enter(.dictations)
+            #expect(model.query == "porch" && model.selection == .dictation("d") && model.teaching?.heard == "portch")
+            try await until { !model.isSearching }
+            #expect(model.rows.map(\.id) == [.dictation("d")])
+            model.enter(.notes)
+            #expect(model.selection == .note("n") && model.draft(of: model.notes[0]).edited.body == "Three warm ones")
+        }
+    }
+
+    @Test func aBlankNoteWaitsWhileThePersonLooksElsewhere() async throws {
+        try await withModel { model, _, _ in
+            model.enter(.notes)
+            model.newNote()
+            let id = model.selection
+            model.enter(.dictations)
+            model.enter(.notes)
+            #expect(id != nil && model.selection == id && model.opened != nil)
+        }
+    }
+
+    @Test func aDictationSavedAsANoteOpensWithTheNotes() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d")
+            model.reload()
+            model.enter(.dictations)
+            model.open(.dictation("d"))
+            model.saveAsNote(model.history[0])
+            let note = try #require(model.selection)
+            #expect(note.kind == .notes)
+            model.enter(note.kind)
+            #expect(model.selection == note && model.outcome?.recordID == note && model.filter == .notes)
+            model.enter(.dictations)
+            #expect(model.selection == nil && model.outcome == nil)
+        }
+    }
+
+    @Test func meetingsKeepTheirQuestionAndADeleteLeavesEveryPlace() async throws {
+        try await withModel { model, database, _ in
+            try add(database, "d")
+            model.reload()
+            model.enter(.meetings)
+            model.ask()
+            model.enter(.dictations)
+            #expect(!model.asking && model.page == nil && model.isOpen(in: .meetings))
+            model.delete(.dictation(model.history[0]))
+            model.enter(.meetings)
+            #expect(model.page == .ask && model.rows(in: .dictations).isEmpty)
+            model.undoDelete()
+            #expect(model.rows(in: .dictations).count == 1)
+        }
+    }
+
+    @Test func recordingsThatWaitAreListedInTheirPlace() async throws {
+        try await withModel { model, database, _ in
+            for id in ["a", "b"] { try add(database, id, "", audio: "\(id).wav", state: .failedRetryable) }
+            try add(database, "d")
+            model.reload()
+            model.enter(.dictations)
+            model.showAttention(in: .dictations)
+            #expect(model.filter == .dictations && model.rows.count == 2)
+            model.enter(.notes)
+            model.enter(.dictations)
+            #expect(model.showsAttention && model.rows.count == 2)
+            // They were dealt with while the person was elsewhere, so the whole list comes back.
+            model.enter(.notes)
+            for id in ["a", "b"] { try add(database, id, "Now it has words") }
+            model.reload()
+            #expect(model.rows(in: .dictations).count == 3)
+            model.enter(.dictations)
+            #expect(!model.showsAttention && model.rows.count == 3)
+        }
+    }
+
+    @Test func aLateResultWaitsWithItsRecord() async throws {
+        try await withModel { model, database, actions in
+            try add(database, "d", "", audio: "d.wav", state: .failedRetryable)
+            model.reload()
+            model.enter(.dictations)
+            model.open(.dictation("d"))
+            actions.failure = "The service did not answer."
+            actions.duringRetry = { model.enter(.notes) }
+            await model.retry(model.history[0])
+            #expect(model.outcome == nil)
+            model.enter(.dictations)
+            #expect(model.outcome?.recordID == .dictation("d") && model.outcome?.isProblem == true)
+        }
+    }
+
+    @Test func aCopyOfANoteChangedElsewhereIsOpenWhenThePersonReturns() async throws {
+        try await withModel { model, database, _ in
+            let note = QuickNote(id: "n", title: "Lamps", body: "Two")
+            try database.upsertNote(note)
+            model.reload()
+            model.enter(.notes)
+            model.open(.note("n"))
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Three"
+            model.editNote(draft)
+            model.enter(.dictations)
+            try database.upsertNote(QuickNote(id: "n", title: "Lamps", body: "Four", updatedAt: Date().addingTimeInterval(60)))
+            model.saveEverything()
+            #expect(Set(database.listNotes().map(\.body)) == ["Three", "Four"])
+            model.enter(.notes)
+            guard case .note(let open)? = model.opened else { Issue.record("The copy is open"); return }
+            #expect(open.body == "Three")
+        }
+    }
+
+    @Test func dictatedWordsGoBelowWhatANoteSaysWhileItIsEdited() async throws {
+        try await withModel { model, database, _ in
+            try database.upsertNote(QuickNote(id: "n", title: "Lamps", body: "Two"))
+            model.reload()
+            var draft = model.draft(of: model.notes[0])
+            draft.edited.body = "Two warm ones"
+            model.editNote(draft)
+            #expect(model.append("And a timer.", toNote: "n") == .added)
+            #expect(database.listNotes().map(\.body) == ["Two warm ones\nAnd a timer."])
+            model.newNote()
+            guard case .note(let blank)? = model.selection else { return #expect(Bool(false), "A new note is open") }
+            #expect(model.append("First words.", toNote: blank) == .added)
+            #expect(database.listNotes().first { $0.id == blank }?.body == "First words.")
+            model.delete(.note(model.notes.first { $0.id == "n" }!))
+            #expect(model.append("Too late", toNote: "n") == .newNote)
+            // A new note that was left while its first words were still being transcribed.
+            model.newNote()
+            guard case .note(let left)? = model.selection else { return #expect(Bool(false), "A new note is open") }
+            model.close()
+            #expect(model.append("Late words", toNote: left) == .newNote)
+            #expect(Set(database.listNotes().map(\.body)).isSuperset(of: ["Too late", "Late words"]))
+        }
+    }
+
+    @Test func aListIsSplitByDayWithPinnedNotesFirst() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 0, minute: 30)))
+        func note(_ id: String, ago hours: Double, pinned: Bool = false) -> FlowRecord {
+            .note(QuickNote(id: id, title: id, body: "", pinned: pinned, updatedAt: now.addingTimeInterval(-hours * 3600)))
+        }
+        let rows = [note("p", ago: 90, pinned: true), note("a", ago: 0.2), note("b", ago: 1), note("c", ago: 50), note("d", ago: 24 * 400)]
+        let days = RecordList.byDay(rows, now: now, calendar: calendar)
+        #expect(days.map(\.title) == ["Pinned", "Today", "Yesterday", "Monday, December 21", "November 19, 2025"])
+        #expect(days.flatMap(\.records) == rows)
+    }
+
     // MARK: Deletes and transcriptions that cross
 
     private func pipelineNote(_ database: FlowDatabase, _ id: String, _ words: String) throws {
@@ -622,48 +791,6 @@ struct RecordsModelTests {
 
     private func meeting(_ title: String, _ words: String) -> MeetingRecord {
         MeetingRecord(title: title, segments: [MeetingSegment(start: 0, end: 5, text: words)])
-    }
-
-    @Test func anAnswerLeavesWithTheMeetingItQuotes() async throws {
-        try await withModel { model, _, _ in
-            let garden = meeting("Garden", "We plant hydrangeas by the wall."), porch = meeting("Porch", "Paint the boards.")
-            for record in [garden, porch] { try await model.archive.save(record) }
-            await model.reloadMeetings()
-            model.question.text = "hydrangeas"
-            model.answerHere()
-            #expect(model.question.answer?.text.contains("hydrangeas") == true)
-            try await model.deleteMeeting(porch.id)
-            #expect(model.question.answer != nil, "It quotes the other meeting")
-            try await model.deleteMeeting(garden.id)
-            #expect(model.question.answer == nil)
-
-            // One still on its way is dropped too, and a second is not sent meanwhile.
-            let shed = meeting("Shed", "Fix the shed roof.")
-            try await model.archive.save(shed)
-            await model.reloadMeetings()
-            model.question.text = "roof"
-            await model.ask { _, records in
-                #expect(records.map(\.id) == [shed.id])
-                try await model.deleteMeeting(shed.id)
-                return MeetingAnswer(text: "Fix the shed roof.", evidence: [], usedProvider: true)
-            }
-            #expect(model.question.answer == nil && !model.question.isAsking && model.question.problem != nil)
-
-            // A meeting that was not sent can go, before and after the answer comes.
-            let fence = meeting("Fence", "Mend the fence."), gate = meeting("Gate", "Oil the hinges."), wall = meeting("Wall", "Clean the bricks.")
-            for record in [fence, gate, wall] { try await model.archive.save(record) }
-            await model.reloadMeetings()
-            model.question.text = "fence"
-            await model.ask { _, _ in
-                try await model.deleteMeeting(gate.id)
-                return MeetingAnswer(text: "Mend it.", evidence: [], usedProvider: true)
-            }
-            #expect(model.question.answer != nil)
-            try await model.deleteMeeting(wall.id)
-            #expect(model.question.answer != nil)
-            try await model.deleteMeeting(fence.id)
-            #expect(model.question.answer == nil)
-        }
     }
 
     @Test func aPaidSummaryIsAskedForOnceAndItsEndIsKept() async throws {

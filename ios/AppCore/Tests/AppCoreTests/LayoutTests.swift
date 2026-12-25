@@ -67,18 +67,22 @@ struct LayoutTests {
     }
 
     @Test func everyLinkOpensItsPlace() {
-        #expect(AppPlace(name: "home")?.tab == .home)
-        #expect(AppPlace(name: "records") == AppPlace(name: "Records"))
-        for (name, filter) in [("notes", RecordFilter.notes), ("history", .dictations), ("meetings", .meetings), ("records", .all)] {
-            #expect(AppPlace(name: name)?.tab == .records)
-            #expect(AppPlace(name: name)?.filter == filter)
-        }
-        #expect(AppPlace(name: "library")?.tab == .library)
-        #expect(AppPlace(name: "insights")?.tab == .insights)
-        #expect(AppPlace(name: "settings")?.tab == .settings)
-        #expect(AppPlace(name: "setup")?.tab == .settings)
+        let places: [(String, AppPlace)] = [
+            ("home", .tab(.today)), ("today", .tab(.today)), ("Records", .tab(.today, fromTop: true)),
+            ("history", .tab(.today, fromTop: true)), ("notes", .tab(.scratchpad, fromTop: true)),
+            ("scratchpad", .tab(.scratchpad, fromTop: true)), ("meetings", .tab(.notetaker, fromTop: true)),
+            ("notetaker", .tab(.notetaker, fromTop: true)), ("library", .tab(.myVoice)), ("voice", .tab(.myVoice)),
+            ("insights", .side(.insights)), ("settings", .side(.settings)), ("setup", .side(.settings))
+        ]
+        for (name, place) in places { #expect(AppPlace(name: name) == place) }
+        // The app acts on these itself.
         #expect(AppPlace(name: "stop-flow") == nil)
         #expect(AppPlace(name: "quick-note") == nil)
+    }
+
+    @Test func everyKindOfRecordHasOnePlace() {
+        for id in [FlowRecord.ID.note("a"), .dictation("a"), .meeting(UUID())] { #expect(AppTab(id).records == id.kind) }
+        #expect(AppTab.allCases.compactMap(\.records).count == 3 && AppTab.myVoice.records == nil)
     }
 
     @Test func homeListsOnlyWhatNeedsAFix() {

@@ -55,6 +55,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var pageLoad: WKNavigation?
     private var pageLoading = false
     private var failedLoads = 0
+    /// How often the page was loaded. More than once means that a load failed or iOS ended the page's process.
+    private(set) var pageLoads = 0
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private var readyTimeout: Task<Void, Never>?
     private var startContinuation: CheckedContinuation<Void, Error>?
@@ -72,6 +74,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     private var onPCM: (@Sendable (Data) -> Void)?
     private var startedAt = Date()
     private var lastChunkAt: Date?
+    private var lastSoundAt: Date?
+    private var firstChunkAt: Date?
     private var maxGapMS = 0
     private var chunkCount = 0
     private var chunkRMS: [Double] = []
@@ -92,6 +96,20 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     /// audio suspended, or web process lost). The owner should stop and discard the capture.
     var wasInterrupted: Bool { interrupted || lostMidRecording }
 
+    /// Real sound has arrived. A blocked microphone delivers only zeros.
+    var hasSound: Bool { peak > 0 }
+    var capturedSeconds: Double { Double(bytesWritten) / 32_000 }
+    /// How long the microphone has been in use, also when some of the sound did not arrive or could not be written.
+    var secondsInUse: Double { max(capturedSeconds, Date().timeIntervalSince(firstChunkAt ?? startedAt)) }
+    /// Sound that never arrived between the first and the last of it.
+    var missingSeconds: Double {
+        guard let firstChunkAt, let lastChunkAt else { return 0 }
+        return max(0, lastChunkAt.timeIntervalSince(firstChunkAt) - capturedSeconds)
+    }
+    var cannotGoOn: Bool { wasInterrupted || writeFailed }
+    var secondsSinceAudio: Double { Date().timeIntervalSince(lastChunkAt ?? startedAt) }
+    var secondsSinceSound: Double { Date().timeIntervalSince(lastSoundAt ?? startedAt) }
+
     /// TEST ONLY: record a synthetic tone at this frequency instead of the microphone.
     #if DEBUG
     public var syntheticToneHz: Double?
@@ -102,9 +120,13 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
     public override init() { super.init() }
 
     /// Adds the hidden web view to the keyboard and preloads the page so the first tap is fast.
+    /// A recording that outlived its keyboard moves to the one on screen now.
     public func attach(to view: UIView) {
         host = view
-        guard webView == nil else { return }
+        if let webView {
+            if webView.superview !== view { view.addSubview(webView) }
+            return
+        }
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
@@ -120,9 +142,19 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         loadPage()
     }
 
+    /// Removes the web view for good. Without this each one would stay in the keyboard that showed it last.
+    func detach() {
+        webView?.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView?.removeFromSuperview()
+        webView = nil
+        pageReady = false
+        pageLoading = false
+    }
+
     private func loadPage() {
         pageReady = false
         pageLoading = true
+        pageLoads += 1
         pageLoad = webView?.loadHTMLString(Self.html, baseURL: URL(string: "https://localhost/"))
     }
 
@@ -130,6 +162,18 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         if WebMicDecisions.reloadsPage(after: event, ready: pageReady, loading: pageLoading,
                                        failedLoads: failedLoads) { loadPage() }
     }
+
+    #if DEBUG
+    /// TEST ONLY: waits for the page before the first start. A simulator that has just started can need longer for its
+    /// first page than the 6 seconds a person is made to wait. Never cuts a load short, and begins a new one only after one failed.
+    public func waitForPage(seconds: Int) async -> (isReady: Bool, loads: Int) {
+        for _ in 0..<(seconds * 20) where !pageReady {
+            reloadPage(after: .startRequested)
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return (pageReady, pageLoads)
+    }
+    #endif
 
     // MARK: Recording
 
@@ -173,6 +217,8 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         onPCM = onPCM16Chunk
         startedAt = Date()
         lastChunkAt = nil
+        lastSoundAt = nil
+        firstChunkAt = nil
         maxGapMS = 0
         chunkCount = 0
         chunkRMS = []
@@ -224,6 +270,9 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         guard gen == generation else { throw CancellationError() }
         isRecording = true
     }
+
+    /// The audio goes only to the file from here on. The live words ended with the keyboard that showed them.
+    func stopStreaming() { onPCM = nil }
 
     /// Stops capture, flushes the last chunk and finalizes the WAV. Returns nil if there is
     /// nothing to hand back. Safe to call once; a second call while a stop is pending returns nil.
@@ -374,6 +423,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         let now = Date()
         if let last = lastChunkAt { maxGapMS = max(maxGapMS, Int(now.timeIntervalSince(last) * 1000)) }
         lastChunkAt = now
+        if firstChunkAt == nil { firstChunkAt = now }
         chunkCount += 1
         // Count bytes only after a successful write, so the header never claims unwritten audio.
         if let handle = fileHandle, !writeFailed {
@@ -405,6 +455,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
         }
         let level = Float(chunkPeak) / Float(Int16.max)
         inputLevel = level
+        if level > 0 { lastSoundAt = now }
         peak = max(peak, level)
         onPCM?(data)
     }
@@ -497,7 +548,7 @@ public final class WebMicRecorder: NSObject, WKScriptMessageHandler, WKUIDelegat
             closeFile()
             resumeStop(flushed: false)
         }
-        resumeReadyWaiters()
+        // A start waiting for the page keeps waiting while it loads again, for its 6 seconds.
         loadPage()
     }
 

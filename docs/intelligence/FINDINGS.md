@@ -36,6 +36,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-35](#g-35) | The app this one replaces may still be paid for | Medium | Awaiting authorization | 2027-01-10 |
 | [G-45](#g-45) | The check for rewriting styles does not see most changed meanings | Medium | Identified | 2027-01-10 |
 | [G-46](#g-46) | No record says whether the family speech service runs the merged fixes | Medium | Identified | 2027-01-10 |
+| [G-49](#g-49) | A check that had already failed held a Mac for 20 more minutes | Medium | Implemented | 2027-01-10 |
 | [G-47](#g-47) | How the libraries on the devices are protected is not written down | Medium | Identified | 2027-01-31 |
 | [G-7](#g-7) | Signing and app identifiers are in the source | Low | Identified | 2027-01-23 |
 | [G-11](#g-11) | About 8.8 GiB of older leftovers remain on the Mac | Low | In progress | 2027-01-04 |
@@ -51,6 +52,7 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 | [G-42](#g-42) | A device on the last version lists styles it does not know as tones | Low | Closed | 2027-01-23 |
 | [G-43](#g-43) | Two differences from before styles are meant | Low | Closed | 2027-01-23 |
 | [G-44](#g-44) | “May expand text” switched off on a shipped transform is on again after the update to styles | Low | Identified | 2027-01-23 |
+| [G-50](#g-50) | Records were not updated in the same pull request, and nothing noticed | Low | Implemented | 2027-01-23 |
 
 ## G-1
 
@@ -511,6 +513,21 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Check: Read the version online and compare it with main. Result: Not checked
 - Next: Look at what runs. Add the commit and date to the installed table in docs/HANDOFF.md. Last review: 2026-12-24
 
+## G-49
+
+**A check that had already failed held a Mac for 20 more minutes**
+
+- Found: 2026-12-24. Where: scripts/verify.sh, run by the Verify workflow
+- Evidence: On pull request 95 on December 24, 2026 a test file did not compile. The shared suite reported it 6 minutes into the run, and the run went on for 20 minutes with the iPhone build and the simulator self-test while other pull requests waited for a Mac
+- Severity Medium, priority 2. Status: **Implemented**
+- Cause: Every step ran whatever the steps before it had found
+- Action: After a failed Swift suite, leave out the iPhone build and the simulator self-test, and keep the result red
+- Owner: Coordinating session. Due: 2027-01-10. Blocked by: None
+- Expected: A run whose suites fail ends within minutes and still names every failing test. Measured: Not yet measured on GitHub. The script's own test runs it with stand-ins and sees no iPhone build and no simulator call
+- Check: The length of the next red run whose Swift suite failed. Result: Not checked yet
+- Outcome: verify.sh prints SKIP for the iPhone build and the simulator self-test once a Swift suite has failed. All suites still run. A passing run is unchanged
+- Next: Read the time of the next such run. Last review: 2026-12-24
+
 ## G-47
 
 **How the libraries on the devices are protected is not written down**
@@ -724,3 +741,18 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Expected: The switch keeps its value through the update. Measured: 4 of 4 transforms affected. The result is still shown before it replaces anything
 - Check: One test for each of the four with the switch off. Result: Not fixed
 - Next: Fix it with the next change to styles. Last review: 2026-12-23
+
+## G-50
+
+**Records were not updated in the same pull request, and nothing noticed**
+
+- Found: 2026-12-24. Where: AGENTS.md, After, step 2, and the Quick checks
+- Evidence: Pull requests 75 and 83 changed no document and no register entry, and 84 only the user manual (audit finding DOC-8). The documents were out of date within hours, and pull request 96 had to catch up
+- Severity Low, priority 3. Status: **Implemented**
+- Cause: The rule was written down and nothing looked
+- Action: Let the quick check write a reminder into the run's summary, never a failure, and add no new written rule
+- Owner: Coordinating session. Due: 2027-01-23. Blocked by: None
+- Expected: A pull request that removes files or changes the checks and touches nothing under docs shows one line of reminder. Measured: Not yet seen on GitHub
+- Check: Whether the next such pull request shows the line, and whether records then follow. Result: Not checked yet
+- Outcome: scripts/ci_scope.py has a reminder mode with tests, and the Quick checks call it for pull requests
+- Next: Look at the summaries of the next pull requests that remove something. Last review: 2026-12-24

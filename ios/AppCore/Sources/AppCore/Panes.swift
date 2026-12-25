@@ -75,25 +75,45 @@ enum PaneArrangement: Equatable, Sendable {
 }
 
 #if os(iOS)
-/// The one page a list pushes.
-private struct Pushed: Hashable {}
+/// What a tab pushes: a list of its own, then the open item.
+private enum Pushed: Hashable { case list, item }
 
 /// A tab with a list and the item opened from it. On one page the item is pushed over the list. On two it
 /// stays beside it. The list is the same view either way, so its search and scroll position stay put.
-struct Panes<Side: View, Main: View>: View {
+struct Panes<Side: View, Inner: View, Main: View>: View {
     let host: SessionHost
+    /// A list between the first page and the item is open. On two pages it always is, so neither is empty.
+    private let showsList: Binding<Bool>?
     /// The item is open. On two pages this changes nothing, because its page is always there.
     @Binding var showsMain: Bool
     @State private var isSearching = false
-    @ViewBuilder let side: (PaneArrangement) -> Side
-    @ViewBuilder let main: (PaneArrangement) -> Main
+    private let side: (PaneArrangement) -> Side
+    private let inner: (PaneArrangement) -> Inner
+    private let main: (PaneArrangement) -> Main
 
-    init(host: SessionHost, showsMain: Binding<Bool> = .constant(false), @ViewBuilder side: @escaping (PaneArrangement) -> Side,
-         @ViewBuilder main: @escaping (PaneArrangement) -> Main) {
+    init(host: SessionHost, showsList: Binding<Bool>, showsMain: Binding<Bool>, @ViewBuilder side: @escaping (PaneArrangement) -> Side,
+         @ViewBuilder list: @escaping (PaneArrangement) -> Inner, @ViewBuilder main: @escaping (PaneArrangement) -> Main) {
         self.host = host
+        self.showsList = showsList
         _showsMain = showsMain
         self.side = side
+        inner = list
         self.main = main
+    }
+
+    private func path(_ arrangement: PaneArrangement) -> Binding<[Pushed]> {
+        Binding(
+            get: {
+                let list: [Pushed] = showsList.map { $0.wrappedValue || arrangement != .single ? [.list] : [] } ?? []
+                return list + (arrangement == .single && showsMain ? [.item] : [])
+            },
+            // Unfolding takes the page off the stack too, and that must not close the item.
+            set: { left in
+                guard arrangement == .single else { return }
+                if !left.contains(.item) { showsMain = false }
+                if !left.contains(.list) { showsList?.wrappedValue = false }
+            }
+        )
     }
 
     var body: some View {
@@ -102,15 +122,14 @@ struct Panes<Side: View, Main: View>: View {
             let insets = arrangement.insets(beside: space.safeAreaInsets)
             let hasNoRoom = space.size.height < 1
             PaneLayout(arrangement: arrangement) {
-                NavigationStack(path: Binding(
-                    get: { arrangement == .single && showsMain ? [Pushed()] : [] },
-                    // Unfolding takes the page off the stack too, and that must not close the item.
-                    set: { if $0.isEmpty, arrangement == .single { showsMain = false } }
-                )) {
+                NavigationStack(path: path(arrangement)) {
                     side(arrangement)
                         .page(insets.side)
-                        .navigationDestination(for: Pushed.self) { _ in
-                            main(.single).page(insets.main).navigationBarTitleDisplayMode(.inline)
+                        .navigationDestination(for: Pushed.self) { pushed in
+                            switch pushed {
+                            case .list: inner(arrangement).page(insets.side)
+                            case .item: main(.single).page(insets.main).navigationBarTitleDisplayMode(.inline)
+                            }
                         }
                 }
                 .recordingBar(host, isShown: !arrangement.barIsWithItem)
@@ -140,6 +159,18 @@ struct Panes<Side: View, Main: View>: View {
         guard #available(iOS 27.1, *) else { return PaneArrangement(size: space.size, hinge: nil, isHalfOpen: false) }
         let hinge = space.reservedRegions(kind: .division, options: .includeInactive).first
         return PaneArrangement(size: space.size, hinge: hinge?.frame, isHalfOpen: hinge?.isActive == true, isSearching: isSearching)
+    }
+}
+
+extension Panes where Inner == EmptyView {
+    init(host: SessionHost, showsMain: Binding<Bool> = .constant(false), @ViewBuilder side: @escaping (PaneArrangement) -> Side,
+         @ViewBuilder main: @escaping (PaneArrangement) -> Main) {
+        self.host = host
+        showsList = nil
+        _showsMain = showsMain
+        self.side = side
+        inner = { _ in EmptyView() }
+        self.main = main
     }
 }
 
@@ -266,6 +297,8 @@ private struct PaneList: ViewModifier {
         content
             .contentMargins(.leading, PaneArrangement.margin + insets.leading, for: .scrollContent)
             .contentMargins(.trailing, PaneArrangement.margin + insets.trailing, for: .scrollContent)
+            // Without a heading first, a list leaves a hole under the search.
+            .contentMargins(.top, 4, for: .scrollContent)
             .listSectionSpacing(.compact)
             .ignoresSafeArea(.container, edges: .horizontal)
     }

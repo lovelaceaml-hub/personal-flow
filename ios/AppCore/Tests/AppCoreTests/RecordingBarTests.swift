@@ -6,9 +6,9 @@ import Testing
 @Suite("Recording bar")
 struct RecordingBarTests {
     private func state(recording: Bool = false, transcribing: Bool = false, problem: String? = nil,
-                       notice: String? = nil, deleted: String? = nil) -> RecordingBarState {
+                       notice: String? = nil, deleted: String? = nil, keyboard: Double? = nil) -> RecordingBarState {
         RecordingBarState(isRecording: recording, isTranscribing: transcribing, seconds: 14, problem: problem, notice: notice,
-                          deleted: deleted)
+                          deleted: deleted, keyboardSeconds: keyboard)
     }
 
     @Test func showsTheMostUrgentThing() {
@@ -21,6 +21,8 @@ struct RecordingBarTests {
         #expect(state(transcribing: true, problem: "p") == .transcribing)
         // Cancel and Done must never be hidden by an older message.
         #expect(state(recording: true, problem: "p", notice: "n") == .recording(seconds: 14))
+        // Nor Stop for a keyboard that still listens.
+        #expect(state(transcribing: true, problem: "p", deleted: "d", keyboard: 5) == .keyboard(seconds: 5))
     }
 
     @Test func retryBelongsToTheRecordingThatFailed() {
@@ -44,7 +46,7 @@ struct RecordingBarTests {
             messages.showProblem(offline, recordingID: "old")
             messages.clear() // A new note starts while the old one is tried again.
             messages.showProblem(offline, recordingID: "new")
-            messages.showNotice("Cancelled. Kept in Records.", recordingID: "newest")
+            messages.showNotice(RecordingMessages.cancelled, recordingID: "newest")
             let before = messages
             messages.retried("old", stillFailing: reason)
             #expect(messages == before)
@@ -57,7 +59,7 @@ struct RecordingBarTests {
 
     @Test func closingAProblemShowsTheNoticeBehindIt() {
         var messages = RecordingMessages()
-        messages.showNotice("Cancelled. Kept in Records.", recordingID: "new")
+        messages.showNotice(RecordingMessages.cancelled, recordingID: "new")
         messages.showProblem("Could not reach the service.", recordingID: "old")
         messages.dismiss()
         #expect(messages.problem == nil)

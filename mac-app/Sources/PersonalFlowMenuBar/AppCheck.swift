@@ -172,7 +172,7 @@ enum AppCheck: String {
         )
         let elapsed = Int((ProcessInfo.processInfo.systemUptime - stop) * 1_000)
         let model = result.item.asrModel ?? ""
-        let live = model.hasSuffix("+realtime") || model.hasSuffix("+fullpass")
+        let live = model.hasSuffix("+realtime")
         let count = partials.withLock { $0 }
         let anchors = ["blue", "notebook", "table", "library", "friday"]
         let matched = anchors.allSatisfy {

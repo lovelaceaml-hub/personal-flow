@@ -8,7 +8,8 @@ private func makeMachine() -> DictationStateMachine { DictationStateMachine(make
 
 private let finalize = [DictationEffect.finalizeRecording(requestID: first)]
 private let locked = [DictationEffect.modeEngaged(requestID: first, mode: .handsFree)]
-private let dropped = [DictationEffect.deleteRecording(requestID: first), .notify(DictationStateMachine.doubleClickMessage)]
+/// The recording is gone before the command is listened to.
+private func dropped(at time: Double) -> [DictationEffect] { [.deleteRecording(requestID: first), .startControl(at: time)] }
 
 @Suite("The click trigger")
 struct ClickGestureTests {
@@ -50,7 +51,7 @@ struct ClickGestureTests {
         var machine = makeMachine()
         machine.handle(.clickDown(at: 10))
         machine.handle(.clickUp(at: 10.05))
-        #expect(machine.handle(.clickDown(at: 10 + gap)) == dropped)
+        #expect(machine.handle(.clickDown(at: 10 + gap)) == dropped(at: 10 + gap))
         #expect(machine.handle(.clickUp(at: 10.05 + gap)).isEmpty)
         #expect(machine.handle(.clickDown(at: 10.2 + gap)).isEmpty, "a third click is not a new dictation")
         #expect(machine.state == .idle && machine.retryableRequestID == nil)
@@ -306,16 +307,27 @@ struct TriggerRulesTests {
         #expect(later.clickToDictate == nil && later.dictate == .rightCommand)
 
         for trigger in [ClickTrigger.mouse(4), chord(79), chord(2, [.control, .option, .command])] {
-            let saved = HotkeyBindings(clickToDictate: trigger)
+            let saved = HotkeyBindings(clickToDictate: trigger, controlMac: .mouse(4))
             #expect(try JSONDecoder().decode(HotkeyBindings.self, from: JSONEncoder().encode(saved)) == saved)
         }
+    }
+
+    @Test("one trigger does one thing")
+    func oneTriggerOneThing() {
+        let bindings = HotkeyBindings(dictate: .mouseButton(3), clickToDictate: .middleButton, controlMac: chord(79),
+                                      commandAndPaste: .mouseButton(5))
+        #expect(bindings.purpose(ofButton: 2) == .dictate && bindings.purpose(ofButton: 3) == .dictate)
+        #expect(bindings.purpose(ofButton: 4) == nil)
+        for taken in [ClickTrigger.middleButton, .mouse(3), .mouse(5)] { #expect(bindings.isUsed(taken, besides: .control)) }
+        #expect(!bindings.isUsed(chord(79), besides: .control) && bindings.isUsed(chord(79), besides: .dictate))
+        #expect(!bindings.isUsed(.mouse(4), besides: .control))
     }
 
     @Test("a mouse button chosen as the dictation key in an older version clicks as well")
     func olderMouseKey() {
         #expect(HotkeyBindings(dictate: .mouseButton(3), clickToDictate: .middleButton).clickButtons == [2, 3])
         #expect(HotkeyBindings(clickToDictate: chord(79)).clickButtons.isEmpty)
-        #expect(HotkeyBindings(clickToDictate: chord(79)).clickChord?.keyCode == 79)
+        #expect(HotkeyBindings(clickToDictate: chord(79)).chord(for: .dictate)?.keyCode == 79)
     }
 }
 

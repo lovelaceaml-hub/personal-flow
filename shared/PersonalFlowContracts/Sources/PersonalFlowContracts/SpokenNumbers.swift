@@ -85,6 +85,13 @@ enum SpokenNumbers {
             guard let next, !linking.contains(next), !times.contains(next) else { return nil }
             return next.count > 3 && next.hasSuffix("s") ? String(next.dropLast()) : next
         }
+        /// What is said about "room 12": "is booked".
+        func statement(after location: Int, before end: Int) -> [String]? {
+            let clause = ns.substring(with: NSRange(location: location, length: max(0, end - location))).prefix { !",.;!?\n…–—".contains($0) }.lowercased()
+            let rest = clause.split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init).drop { isPart($0) || $0.contains(where: \.isNumber) }
+            guard let verb = rest.first, ["is", "isn't", "are", "aren't", "was", "wasn't", "were", "weren't", "has", "have", "needs", "will", "won't", "can", "can't"].contains(verb), rest.count > 1 else { return nil }
+            return Array(rest.dropFirst())
+        }
         var taken: Set<Int> = []
         for reach in SpokenCorrection.takenBack(in: text, by: candidate) {
             guard let first = numbers.last(where: { $0.location < reach.cue.location && $0.location >= reach.range.location }),
@@ -93,8 +100,20 @@ enum SpokenNumbers {
             let between = words(NSRange(location: NSMaxRange(reach.cue), length: second.location - NSMaxRange(reach.cue)))
             guard between.count <= 8, between.allSatisfy({ linking.contains($0) || tried.contains($0) }),
                   words(NSRange(location: first.location, length: reach.cue.location - first.location)).count <= 8 else { continue }
+            // "Room 12 is booked, sorry, room 14 is free" says two things.
+            if !reach.isSure, let one = statement(after: first.location, before: reach.cue.location), let other = statement(after: second.location, before: min(ns.length, second.location + 200)),
+               Set(one).isDisjoint(with: other) { continue }
             let one = kind(first, before: reach.cue.location), other = kind(second, before: min(ns.length, second.location + 200))
-            if one == nil || other == nil || one == other { taken.insert(first.location) }
+            // "2 pills at noon, wait no, at 1": a time does not stand for the pills.
+            if one != nil, other == nil, between.last == "at", words(NSRange(location: 0, length: first.location)).last != "at" { continue }
+            guard one == nil || other == nil || one == other else { continue }
+            taken.insert(first.location)
+            // "Ten dollars each, or should it be twelve, let's say twelve"
+            if first.value.filter(\.isNumber) == second.value.filter(\.isNumber),
+               let tried = numbers.last(where: { $0.location < first.location && $0.location >= reach.range.location }),
+               case let choice = words(NSRange(location: tried.location, length: first.location - tried.location)), choice.count <= 14, choice.contains("or") {
+                taken.insert(tried.location)
+            }
         }
         return taken
     }
@@ -160,7 +179,8 @@ enum SpokenNumbers {
                 .allSatisfy { $0.isWhitespace || $0 == "-" }
         }
         while index < words.count {
-            let leadingPoint = words[index] == "point" && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
+            // "At this point five people have signed up"
+            let leadingPoint = words[index] == "point" && !(index > 0 && ["this", "that", "some", "which", "what", "any", "every", "my", "your"].contains(words[index - 1])) && continues(index + 1) && (units[words[index + 1]] ?? 10) < 10
             // "A hundred and five" is 105.
             let isOne = words[index] == "a" && continues(index + 1) && scales[words[index + 1]] != nil
             guard units[words[index]] != nil || tens[words[index]] != nil || leadingPoint || isOne else { index += 1; continue }
