@@ -232,6 +232,63 @@ struct StabilityTests {
         }
     }
 
+    @Test("Cancel in the keyboard keeps 3 seconds or more, sends nothing unasked, and Retry works")
+    func keyboardCancel() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 200, data: Self.deepgramReply) }
+        try await withCoordinator(CloudConfig(deepgramKey: "d"), transport: transport) { coordinator, db, _ in
+            func cancel(_ id: String, _ seconds: Double) throws -> (DictationCoordinator.CancelledRecording, URL) {
+                let url = db.recordingsDirectory.appendingPathComponent("\(id).wav")
+                try testWAV(seconds: seconds).write(to: url)
+                return (coordinator.cancelRecording(requestID: id, audioURL: url, seconds: seconds, source: .iPhoneKeyboard), url)
+            }
+            let (short, shortURL) = try cancel("short", 2.9)
+            #expect(short == .dropped)
+            #expect(db.historyItem(id: "short") == nil)
+            #expect(!FileManager.default.fileExists(atPath: shortURL.path))
+
+            let (long, longURL) = try cancel("long", 3)
+            #expect(long == .kept)
+            let item = try #require(db.historyItem(id: "long"))
+            #expect(item.state == .cancelled && item.source == .iPhoneKeyboard && item.durationMS == 3000)
+            #expect(item.canRetry && !item.needsRetry)
+            #expect(item.errorMessage?.contains("The iPhone keeps the recording for 14 days") == true)
+            #expect(FileManager.default.fileExists(atPath: longURL.path))
+            #expect(coordinator.automaticRetryItems().isEmpty)
+            #expect(transport.requests.isEmpty)
+
+            let result = try await coordinator.retryFailedItem(id: "long")
+            #expect(result.item.state == .delivered && result.item.errorCode == nil)
+        }
+    }
+
+    @Test("Cancel after a failed attempt stops the app from sending it again")
+    func cancelAfterFailure() async throws {
+        let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 500, data: Data()) }
+        try await withCoordinator(CloudConfig(), transport: transport) { coordinator, db, audio in
+            _ = try coordinator.saveForRetry(requestID: "f", audioURL: audio, source: .iPhoneKeyboard, code: "interrupted", message: "")
+            #expect(coordinator.automaticRetryItems().map(\.id) == ["f"])
+            #expect(coordinator.cancelRecording(requestID: "f", audioURL: audio, seconds: 3, source: .iPhoneKeyboard) == .kept)
+            #expect(coordinator.automaticRetryItems().isEmpty)
+            #expect(db.historyItem(id: "f")?.canRetry == true)
+        }
+    }
+
+    @Test("A cancelled recording is deleted after 14 days")
+    func cancelledAudioExpires() async throws {
+        try await withDatabase { db in
+            for (id, days) in [("older", 15.0), ("newer", 13.0)] {
+                try testWAV(seconds: 3).write(to: db.recordingsDirectory.appendingPathComponent("\(id).wav"))
+                try db.upsertHistory(HistoryItem(id: id, source: .iPhoneKeyboard, state: .cancelled, audioRelPath: "\(id).wav",
+                                                 errorCode: HistoryItem.cancelledCode, createdAt: Date(timeIntervalSinceNow: -days * 86400)))
+            }
+            try db.runRetentionSweep()
+            #expect(db.historyItem(id: "older")?.canRetry == false)
+            #expect(db.historyItem(id: "newer")?.canRetry == true)
+            let left = try FileManager.default.contentsOfDirectory(atPath: db.recordingsDirectory.path).filter { $0.hasSuffix(".wav") }
+            #expect(left == ["newer.wav"])
+        }
+    }
+
     @Test("A capture that failed partway is saved for Retry, header and all")
     func partialCaptureIsSaved() async throws {
         let transport = ScriptedTransport { _ in HTTPResponse(statusCode: 500, data: Data()) }

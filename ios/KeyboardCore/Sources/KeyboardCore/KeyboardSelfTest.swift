@@ -614,6 +614,15 @@ public enum KeyboardSelfTest {
         input.keyboardDidHide()
         checks["hiddenRecordingSaved"] = db.listRetryableHistory().count == 1
             && input.phase == .warmIdle && target.field.text == beforeHide
+        // Cancel keeps 3 seconds or more for Retry, types nothing and does not send it.
+        input.startDictation()
+        _ = await waitFor { input.isMicrophoneReady || !input.phase.isBusy }
+        try? await Task.sleep(for: .milliseconds(3_400))
+        input.cancelKeepingRecording()
+        let offered: String? = if case .failed(let failure) = input.phase { failure.retryID } else { nil }
+        let kept = db.listHistory().filter { $0.state == .cancelled && $0.canRetry && !$0.needsRetry }
+        checks["cancelKeepsRecording"] = offered != nil && kept.map(\.id) == [offered] && target.field.text == beforeHide
+        input.clearFailure()
         input.refreshFromHost(hasFullAccess: false)
         input.startDictation()
         checks["accessRevoked"] = input.blocker == .fullAccessOff && !input.phase.isBusy

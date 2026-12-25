@@ -164,7 +164,7 @@ public final class DictationCoordinator: Sendable {
     /// cancelled recording in History instead of deleting it.
     public static let keepOnCancel: TimeInterval = 3
 
-    /// Esc on the Mac, or Cancel on an iPhone note. The recording stays in History with Retry, whether
+    /// Esc on the Mac, or Cancel on the iPhone. The recording stays in History with Retry, whether
     /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
     /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
@@ -172,9 +172,43 @@ public final class DictationCoordinator: Sendable {
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
-        if database.historyItem(id: requestID) != nil { return true }
+        if var item = database.historyItem(id: requestID) {
+            // This attempt had already failed, or was a Retry that had not begun. The app would send it again by itself.
+            if item.state == .failedRetryable {
+                item.state = reason.state
+                item.errorCode = reason.code
+                item.errorMessage = reason.message
+                item.updatedAt = Date()
+                try database.savePipelineHistory(item)
+            }
+            return true
+        }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
                         code: reason.code, message: reason.message, context: context, styleID: styleID) != nil
+    }
+
+    public enum CancelledRecording: Equatable, Sendable {
+        case dropped, kept
+        /// Kept as a file that could not be added to History.
+        case unsaved
+    }
+
+    /// Cancel on the iPhone, for the keyboard and for a Quick Note. It sits beside Done, so it follows the same
+    /// rule as Esc on the Mac while recording: from `keepOnCancel` on, the recording waits in History with Retry.
+    /// A shorter one is deleted, unless it is in History already.
+    public func cancelRecording(
+        requestID: String, audioURL: URL, seconds: Double, source: AudioSourceKind, styleID: String? = nil
+    ) -> CancelledRecording {
+        do {
+            if seconds >= Self.keepOnCancel,
+               try cancelKeepingRecording(requestID: requestID, audioURL: audioURL, source: source, styleID: styleID) {
+                return .kept
+            }
+        } catch {
+            return .unsaved
+        }
+        if database.historyItem(id: requestID) == nil { try? FileManager.default.removeItem(at: audioURL) }
+        return .dropped
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.

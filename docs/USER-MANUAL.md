@@ -140,8 +140,9 @@ For a long message, select all of it first, because some apps show the keyboard 
 
 ### Keyboard features
 
-**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes, **Cancel** discards. The keyboard finishes by itself after just under four minutes.
+**Dictate.** Tap the waveform and speak when the panel shows **Listening**. **Done** transcribes. The keyboard finishes by itself after just under four minutes.
 
+- **Cancel** inserts nothing. A recording of 3 seconds or more stays in Records for 14 days, and nothing sends it unless you tap **Retry**, there or in the bar above the keys. A shorter one is deleted.
 - If the cursor moved or the microphone was briefly muted, read the text under **Review dictation** and tap **Insert**.
 - Silence inserts nothing. If you hide the keyboard or a call comes in, your speech is kept, the app transcribes it when you open it, and nothing is inserted. If a dictation fails, the top bar says why and offers **Retry** when the audio was saved.
 - For 6 seconds after insertion, **Undo** takes the text back and **Use Raw** swaps in the words as you said them.

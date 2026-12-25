@@ -67,7 +67,7 @@ By hand:
 ## iPhone
 
 1. **Dictate** a short quiet sentence and a longer passage. Each arrives once, silence inserts nothing, and the microphone is off after you close the panel.
-2. **Cancel** while starting, listening and processing. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
+2. **Cancel** while starting, after 1 second, after 5 seconds and while processing. The two longer ones are in Records with **Retry**, and nothing was inserted. Tap **Retry** in the keyboard once: the text arrives. A new recording starts each time. Move the cursor while it processes: **Review dictation** lets you insert it yourself.
 3. **Interrupt it:** hide the keyboard, or take a call. The speech is in Records with **Retry** and nothing was inserted. Then dictate again.
 4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Home.
 5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Compare the transcript around it.
