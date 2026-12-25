@@ -290,7 +290,8 @@ def build(folder, revision, simulator):
         (folder / name).write_bytes(source(f"{KEYBOARD}/Resources/{name}"))
     (folder / "SmartFormatting.swift").write_bytes(
         source("shared/PersonalFlowContracts/Sources/PersonalFlowContracts/SmartFormatting.swift"))
-    (folder / "main.swift").write_bytes(source(DRIVER))
+    # The driver stays the same, so that two revisions are measured the same way.
+    (folder / "main.swift").write_bytes((ROOT / DRIVER).read_bytes())
     target = []
     if simulator:
         sdk = sp.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], text=True).strip()
