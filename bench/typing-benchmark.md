@@ -42,6 +42,43 @@ and timing environment with results. Timing is local engine latency and does
 not measure device typing speed or Apple's checker. Use the iPhone practice
 screen for actual paired keyboard runs.
 
+## The unsteady finger
+
+`scripts/typing-simulation.py` types made-up messages with a simulated finger and counts the words that are still wrong afterwards. The same taps can go to any revision of this keyboard and to another keyboard, so their numbers compare.
+
+```sh
+python3 scripts/typing-simulation.py run --speed normal
+python3 scripts/typing-simulation.py run --revision main --simulator SIMULATOR
+python3 scripts/typing-simulation.py taps taps.json
+python3 scripts/typing-simulation.py score results.jsonl
+```
+
+`--simulator` asks the iPhone's spelling checker. Without it the Mac's checker answers, which knows other words, so never compare one with the other.
+
+**Where the finger comes from.** A tap lands around the middle of its key. The spread is 0.23, 0.27 or 0.30 key widths across and 0.15, 0.17 or 0.19 row heights down, for careful, normal and fast typing. It follows [Fowler and others, 2015](https://research.google.com/pubs/archive/43272.pdf), [Yin and others, 2013](https://research.google.com/pubs/archive/41930.pdf) and [Bi and Zhai, 2013](https://research.google.com/pubs/archive/41644.pdf). The phone sessions with a full-size keyboard in [Vertanen and Kristensson's typing data](https://zenodo.org/records/24225302) have 0.25 to 0.32 across and 0.15 to 0.18 down. Six made-up people differ in steadiness and lean.
+
+**What is assumed.** The chances of a skipped, extra or swapped letter are close to published counts. The chance of a missed space (0.5%, 1.5% and 3%) is a guess. Use `--missed-spaces` to see how much the result depends on it.
+
+**What is counted.** A word counts as mistyped when the keys alone would give something else. It is made right when the finished text has the intended word. Good words broken are words whose keys were right and that the keyboard changed. The keep lists hold names, slang, codes and words of other languages that must stay. Capitals and punctuation are not typed.
+
+**Held-out messages.** `bench/typing-messages-heldout.txt` and `bench/typing-keep-heldout.tsv` are for one final count. Do not read them, print their failures or tune with them. The script refuses to list their failures.
+
+### Before the decoder
+
+The first 80 messages, normal speed, December 24, 2026. This keyboard is release 2.16 at Balanced with the iPhone's checker. Apple's keyboard typed the same taps in the iPhone 17 simulator, iOS 27, without having learned anything.
+
+| Held-out messages | This keyboard | Apple's |
+|---|---|---|
+| Mistyped words made right | 80 of 205 (39.0%) | 179 of 205 (87.3%) |
+| Under five letters | 21 of 73 | 63 of 72 |
+| Missed spaces | 2 of 14 | 12 of 14 |
+| One plain slip in a message | 45 of 80 | 74 of 80 |
+| Missing apostrophes put back | 14 of 17 | 17 of 17 |
+| Good words broken | 0 of 522 | 0 of 522 |
+| Names, slang, codes and other languages changed | 0 of 80 | 30 of 80 |
+
+A simulated finger is not a person. These numbers show which engine repairs more, not how a phone feels.
+
 ## Continuous checks
 
 Every verification runs the fixed cases and generated spelling and phrase samples. An incorrect automatic edit in the generated cases fails verification. A missing result also fails when a fixture explicitly requires a suggestion or correction. Unknown test groups or fewer evaluated cases are treated as coverage failures when comparing revisions.
