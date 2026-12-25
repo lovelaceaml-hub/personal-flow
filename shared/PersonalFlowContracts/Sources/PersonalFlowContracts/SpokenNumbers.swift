@@ -128,7 +128,9 @@ enum SpokenNumbers {
             guard !partOfLargerNumber.contains(next) else { continue }
             // "Ten fifteen minutes" is no time of day.
             let isAmount = ["minutes", "hours", "days", "weeks", "months", "years", "people", "times"].contains(next)
-            guard let value = decimal(of: run) ?? year(of: run) ?? (isAmount ? nil : clockTime(of: run)) else {
+            // "Number twelve oh five" is 1205 and "room four fifteen" is 415, never a time.
+            let isLabel = continues(start) && labels.contains(words[start - 1])
+            guard let value = (isLabel ? label(of: run) : nil) ?? decimal(of: run) ?? year(of: run) ?? (isAmount || isLabel ? nil : clockTime(of: run)) else {
                 // "One two three" and "five five people" are separate numbers.
                 for position in start..<(start + run.count) {
                     let word = words[position]
@@ -168,6 +170,21 @@ enum SpokenNumbers {
         if rest.count == 2, rest[0] == "oh", let minute = units[rest[1]], minute < 10 { return "\(hour):0\(minute)" }
         guard let minute = value(of: rest), (10...59).contains(minute) else { return nil }
         return "\(hour):\(minute)"
+    }
+
+    private static let labels: Set = ["number", "room", "house", "apartment", "unit", "suite", "extension", "flight", "bus", "gate", "code", "page"]
+
+    /// "twelve oh five" is 1205 and "two sixty" is 260, when it names something.
+    private static func label(of words: [String]) -> String? {
+        guard words.count >= 2, !words.contains("and"), !words.contains(where: { scales[$0] != nil || $0 == "point" }) else { return nil }
+        var digits = "", rest = words[...]
+        while !rest.isEmpty {
+            guard let size = (1...rest.count).reversed().first(where: { whole(Array(rest.prefix($0))) != nil }),
+                  let value = whole(Array(rest.prefix(size))) else { return nil }
+            digits += String(value)
+            rest = rest.dropFirst(size)
+        }
+        return digits
     }
 
     /// "nineteen eighty four" is 1984 and "twenty oh six" is 2006.

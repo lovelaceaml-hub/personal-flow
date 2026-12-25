@@ -28,6 +28,7 @@ extension TextPipeline {
             let before = text(said[gap.said], of: source), after = text(cleaned[gap.cleaned], of: written)
             let here = values(before), now = values(after)
             let isDoubt = doubts.contains { doubtCounts(before)[$0] != doubtCounts(after)[$0] }
+                || swapsPeople(said[gap.said], cleaned[gap.cleaned])
             guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isMoved && here != now else { continue }
             let number = numberPart(of: said[gap.said]), wrote = numberPart(of: cleaned[gap.cleaned])
             if !isDoubt, !isMoved, !number.isEmpty, !wrote.isEmpty,
@@ -180,6 +181,23 @@ extension TextPipeline {
             gaps.append((from.0..<one, from.1..<other))
         }
         return gaps
+    }
+
+    // MARK: - "I" and "you"
+
+    /// "Ask me what I think" may not become "what do you think".
+    static func swapsPeople(source: String, written: String) -> Bool {
+        let said = words(source), cleaned = words(written)
+        return gaps(said, cleaned).contains { swapsPeople(said[$0.said], cleaned[$0.cleaned]) }
+    }
+
+    private static func swapsPeople(_ said: ArraySlice<Word>, _ cleaned: ArraySlice<Word>) -> Bool {
+        func count(_ words: ArraySlice<Word>, _ people: Set<String>) -> Int {
+            words.count { people.contains($0.key.replacingOccurrences(of: "’", with: "'").split(separator: "'").first.map(String.init) ?? "") }
+        }
+        let me: Set = ["i", "me", "my", "mine", "myself"], you: Set = ["you", "your", "yours", "yourself"]
+        let mine = count(cleaned, me) - count(said, me), yours = count(cleaned, you) - count(said, you)
+        return mine < 0 && yours > 0 || mine > 0 && yours < 0
     }
 
     // MARK: - "Not" and "maybe"

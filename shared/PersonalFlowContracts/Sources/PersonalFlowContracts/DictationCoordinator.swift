@@ -584,7 +584,8 @@ public final class DictationCoordinator: Sendable {
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
         if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
-        if !TextPipeline.literalsIntact(source: source, candidate: written) || !TextPipeline.changedDoubts(source: source, written: written).isEmpty { return "writing_literal" }
+        if !TextPipeline.literalsIntact(source: source, candidate: written) || !TextPipeline.changedDoubts(source: source, written: written).isEmpty
+            || TextPipeline.swapsPeople(source: source, written: written) { return "writing_literal" }
         // Automatic lists what was said as one, and a style the person wrote may ask for it. The other light ones never do.
         let mayAddLists = style.map { $0.isAutomatic || $0.hasOwnInstructions } ?? false
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,

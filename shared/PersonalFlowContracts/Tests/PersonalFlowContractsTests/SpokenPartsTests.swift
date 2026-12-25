@@ -6,7 +6,7 @@ import Testing
 @Suite struct SpokenPartsTests {
     private func refusal(_ said: String, _ written: String) -> Bool {
         TextPipeline.evaluateSemanticInvariant(rawDeterministic: said, polishedCandidate: written).triggered
-            || !TextPipeline.changedDoubts(source: said, written: written).isEmpty
+            || !TextPipeline.changedDoubts(source: said, written: written).isEmpty || TextPipeline.swapsPeople(source: said, written: written)
     }
 
     @Test(arguments: [
@@ -36,7 +36,17 @@ import Testing
         #expect(!refusal(said, expected))
     }
 
+    @Test("Who thinks, and a house number, stay what they were", arguments: [
+        ("don't send it yet, ask me first what I think after you try it", "Don't send it yet. What do you think, after you try it?"),
+        ("it writes what I said, what I want is the clean one", "It writes what I said. What you want is the clean one."),
+        ("pick it up from the neighbor at number twelve oh five", "Pick it up from the neighbor at number 12:05."),
+        ("she is in room four fifteen", "She is in room 4:15."),
+    ])
+    func peopleAndLabels(_ said: String, _ written: String) { #expect(refusal(said, written)) }
+
     @Test("The same number in digits is no doubt", arguments: [
+        ("pick it up at number twelve oh five", "Pick it up at number 1205."), ("she is in room two oh six and he is in room two sixty", "She is in room 206 and he is in room 260."),
+        ("you know, I mean, I was thinking you could come", "I was thinking you could come."),
         ("a hundred people came in nineteen eighty four", "100 people came in 1984."), ("we got a hundred and five dollars", "We have $105."),
         ("give me ten fifteen minutes", "Give me 10 to 15 minutes."), ("see you at ten fifteen", "See you at 10:15."), ("in twenty twenty seven", "In 2027."),
         ("please ask everybody for ten dollars each by Friday, or should it be twelve, let's say twelve", "Please ask everybody for twelve dollars each by Friday."), ("it's ten dollars, no, make it twelve", "It's $12."),
