@@ -38,8 +38,11 @@
 }
 - (NSMutableDictionary *)readKeys:(XCUIApplication *)app raw:(NSMutableArray *)raw {
     NSMutableDictionary *m = [NSMutableDictionary dictionary]; NSError *e;
-    id<XCUIElementSnapshot> s = [app.keyboards.firstMatch snapshotWithError:&e];
-    XCTAssertNotNil(s, @"%@", e); [self walk:s into:m raw:raw]; return m;
+    BOOL ours = [[self env:@"PFT_OURS" or:@"0"] boolValue];
+    id<XCUIElementSnapshot> s = [(ours ? (XCUIElement *)app : app.keyboards.firstMatch) snapshotWithError:&e];
+    XCTAssertNotNil(s, @"%@", e); [self walk:s into:m raw:raw];
+    if (ours) for (NSArray *n in @[@[@"backspace", @"delete"], @[@"123", @"more"], @[@"abc", @"more"]]) if (m[n[0]] && !m[n[1]]) m[n[1]] = m[n[0]];
+    return m;
 }
 - (NSDictionary *)send:(NSString *)op { return [self send:op word:0]; }
 - (NSDictionary *)send:(NSString *)op word:(int)word {
@@ -113,8 +116,12 @@
     XCUIApplication *app = [XCUIApplication new];
     app.launchEnvironment = @{@"PFT_DIR": self.dir, @"HOST_NOLEARN": [self env:@"PFT_NOLEARN" or:@"0"]};
     [app launch];
-    BOOL up = [app.keyboards.firstMatch waitForExistenceWithTimeout:60];
-    XCTAssertTrue(up, @"on-screen keyboard did not appear"); if (!up) { [self shot:@"no-keyboard"]; return; }
+    BOOL ours = [[self env:@"PFT_OURS" or:@"0"] boolValue];
+    BOOL up = [ours ? app.buttons[@"Space"].firstMatch : app.keyboards.firstMatch waitForExistenceWithTimeout:60];
+    XCTAssertTrue(up, @"on-screen keyboard did not appear"); if (!up) {
+        [self shot:@"no-keyboard"];
+        [app.debugDescription writeToFile:[outPath stringByAppendingString:@".no-keyboard.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil]; return;
+    }
     sleep(2);
     NSMutableArray *raw = [NSMutableArray array], *raw2 = [NSMutableArray array];
     self.letters = [self readKeys:app raw:raw];
