@@ -64,6 +64,8 @@ jobs:
             !spikes/typing-measure/out/**/*.xcresult
           retention-days: 5
   ours:
+    needs: compare
+    if: always()
     runs-on: xcode-27
     timeout-minutes: 90
     steps:
