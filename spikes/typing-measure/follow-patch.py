@@ -29,3 +29,13 @@ if version != "main":
            ('        if expandQuickText(boundary: " ") { return }\n',
             '        if let shown = currentDocument { lateHost.trace(shown, target.editCount, typedToken?.literal, "Space") }\n'
             '        if expandQuickText(boundary: " ") { return }\n'))
+    change("KeyboardRootView.swift",
+           ("    private func replaceSuffix(_ old: String, with new: String) -> KeyboardEditReceipt? {\n",
+            "    private func replaceSuffix(_ old: String, with new: String) -> KeyboardEditReceipt? {\n"
+            "        if let shown = currentDocument { lateHost.trace(shown, target?.editCount ?? 0, old + \">\" + new, \"replace\") }\n"),
+           ("    private func undoCorrection() {\n",
+            "    private func undoCorrection() {\n"
+            "        fputs(\"UNDO has \\(pending.correction != nil) remove [\\(pending.correction?.remove ?? \"\")] text [\\(target?.textBeforeCursor ?? \"\")]\\n\", stderr)\n"),
+           ("    private func dismissCorrection() {\n",
+            "    private func dismissCorrection() {\n"
+            "        if pending.correction != nil { fputs(\"DISMISS\\n\" + Thread.callStackSymbols[1...4].joined(separator: \"\\n\") + \"\\n\", stderr) }\n"))

@@ -21,6 +21,6 @@ print(sys.argv[2], "| false:", sorted(k for k, v in d.items() if v is False and 
       "| quickTextPunctuation", d.get("quickTextPunctuation"), "| typedCallbacks", d.get("typedCallbacks"))
 P
     grep -hE "^(Late app|Older text|Not reached|Swipe after)" "$OUT/$1-$n.trace"
-    grep -h TRACE "$OUT/$1-$n.trace" | grep -A9 -E "BrB|canyou" | tail -30
+    grep -hE -A12 "reciev|UNDO" "$OUT/$1-$n.trace" | cut -c1-330 | tail -60
   done
 done
