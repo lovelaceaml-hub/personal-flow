@@ -167,7 +167,7 @@ public final class DictationCoordinator: Sendable {
     /// cancelled recording in History instead of deleting it.
     public static let keepOnCancel: TimeInterval = 3
 
-    /// Esc on the Mac, or Cancel on an iPhone note. The recording stays in History with Retry, whether
+    /// Esc on the Mac, or Cancel on the iPhone. The recording stays in History with Retry, whether
     /// or not transcription had started, and is never sent unasked. Call it just before cancelling the
     /// task. Returns false, leaving the file alone, when there is too little audio to be speech.
     public func cancelKeepingRecording(
@@ -175,9 +175,41 @@ public final class DictationCoordinator: Sendable {
     ) throws -> Bool {
         let reason = FlowDatabase.StopReason.cancelled(onMac: source.isMac)
         stop(requestID, reason)
-        if database.historyItem(id: requestID) != nil { return true }
+        if database.historyItem(id: requestID) != nil {
+            // It had just failed, or was a Retry that had not begun. The app would send it again by itself.
+            try database.markStopped(id: requestID, reason, afterFailure: true)
+            return true
+        }
         return try save(requestID: requestID, audioURL: audioURL, source: source, state: .cancelled,
                         code: reason.code, message: reason.message, context: context, styleID: styleID) != nil
+    }
+
+    public enum CancelledRecording: Equatable, Sendable {
+        case dropped, kept
+        /// Kept as a file that could not be added to History.
+        case unsaved
+    }
+
+    /// Cancel on the iPhone, for the keyboard and for a Quick Note. It sits beside Done, so it follows the same
+    /// rule as Esc on the Mac while recording: from `keepOnCancel` on, the recording waits in History with Retry.
+    /// A shorter one is deleted, unless it is in History already.
+    public func cancelRecording(
+        requestID: String, audioURL: URL, seconds: Double, source: AudioSourceKind, styleID: String? = nil
+    ) -> CancelledRecording {
+        do {
+            if seconds >= Self.keepOnCancel,
+               try cancelKeepingRecording(requestID: requestID, audioURL: audioURL, source: source, styleID: styleID) {
+                return .kept
+            }
+        } catch {
+            return .unsaved
+        }
+        if database.historyItem(id: requestID) == nil {
+            try? FileManager.default.removeItem(at: audioURL)
+        } else {
+            try? database.markStopped(id: requestID, .cancelled(onMac: source.isMac), afterFailure: true)
+        }
+        return .dropped
     }
 
     /// Takes the recording, or waits for whoever has it so that it is uploaded and paid for once.
@@ -291,13 +323,17 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = reason.message
         } else {
             item.state = .cancelled
+            item.errorCode = nil
+            item.errorMessage = nil
         }
         item.updatedAt = Date()
         try? database.savePipelineHistory(item)
     }
 
     private func stopIfCancelled(_ item: inout HistoryItem) throws {
-        guard Task.isCancelled else { return }
+        let id = item.id
+        // The reason is there a moment before the task is cancelled.
+        guard Task.isCancelled || stopReasons.withLock({ $0[id] != nil }) else { return }
         markCancelled(&item)
         throw CancellationError()
     }
@@ -331,6 +367,10 @@ public final class DictationCoordinator: Sendable {
         askedAgain: Bool
     ) async throws -> DictationPipelineResult {
         defer { activeStreamer?.cancel() }
+        // What stopped an earlier attempt does not stop this one. While that attempt is still ending, it needs its reason.
+        if !active.withLock({ $0.contains(requestID) }) {
+            stopReasons.withLock { _ = $0.removeValue(forKey: requestID) }
+        }
         try Task.checkCancellation()
         // Read before this attempt replaces what the last one stored.
         let askedAgain = askedAgain || database.historyItem(id: requestID)?.errorCode == Self.quietRecordingCode
@@ -382,6 +422,8 @@ public final class DictationCoordinator: Sendable {
             item.errorMessage = cloudErr.message
             item.updatedAt = Date()
             try? database.savePipelineHistory(item)
+            // Cancelled as it failed. A failure would be sent again without asking.
+            try stopIfCancelled(&item)
             throw cloudErr
         }
 
@@ -426,6 +468,7 @@ public final class DictationCoordinator: Sendable {
             item.errorCode = "storage_failed"
             item.errorMessage = error.localizedDescription
             try? database.savePipelineHistory(item)
+            try stopIfCancelled(&item)
             throw error
         }
 

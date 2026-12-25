@@ -70,7 +70,6 @@ public enum CommandEvent: Sendable {
     /// become a command hold.
     case pasteLastFired(at: Timestamp)
     case selectionCaptured(requestID: UUID, outcome: SelectionOutcome, at: Timestamp)
-    case savedTransformChosen(requestID: UUID)
     /// Another key went down while the command key was held.
     case triggerUsedInShortcut(at: Timestamp)
     case escPressed(at: Timestamp)
@@ -149,10 +148,6 @@ public struct CommandStateMachine: Sendable {
         case .pasteLastFired: return abandonPending()
         case .selectionCaptured(let id, let outcome, let now):
             return selectionCaptured(id, outcome, now)
-        case .savedTransformChosen(let id):
-            guard case .recording(let current, let selection) = state, current == id else { return [] }
-            state = .sending(requestID: id, selection: selection)
-            return [.showPill(.working)]
         case .triggerUsedInShortcut(let now):
             guard let keyDownAt, now - keyDownAt < DictationTiming.shortcutWindow else { return [] }
             switch state {

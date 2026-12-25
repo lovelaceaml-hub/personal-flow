@@ -31,5 +31,6 @@ struct QuickTextEditTests {
         #expect(clean.apply(to: once) == once)
         #expect(once.contains("not"))
         #expect(once.contains("12/17/2026"))
+        #expect(clean.apply(to: "please bring the blue notebook", endsText: true) == "Please bring the blue notebook.")
     }
 }

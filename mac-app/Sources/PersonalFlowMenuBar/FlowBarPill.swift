@@ -15,7 +15,7 @@ final class FlowPillModel {
 
     var mode: Mode = .hidden
     var levels: [Float] = Array(repeating: 0.08, count: 22)
-    /// The choices in the menu that is on screen: for a dictation, or for selected text.
+    /// The choices in the menu while dictating.
     var styles: [ToneProfile] = []
     var styleID = ToneProfile.automaticID
     var defaultStyleID = ToneProfile.automaticID
@@ -30,7 +30,7 @@ final class FlowPillModel {
     var onPickStyle: ((String) -> Void)?
     var onUseSuited: (() -> Void)?
     var onMakeDefault: (() -> Void)?
-    var onRewrite: ((ToneProfile) -> Void)?
+    var onWand: (() -> Void)?
 
     func pushLevel(_ level: Float) {
         var next = levels
@@ -115,9 +115,17 @@ struct FlowPillView: View {
                     .help("Cancel (Esc)")
 
                 case .commandRecording(let appLabel, let selectionPreview, let elapsed, let maxSec, let trouble):
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(FlowTheme.accent.color(for: .dark))
+                    Button { model.onWand?() } label: {
+                        Image(systemName: "wand.and.stars")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(FlowTheme.accent.color(for: .dark))
+                            .frame(width: 28, height: 28)
+                            .background(.white.opacity(0.12), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clean up or rewrite")
+                    .accessibilityLabel("Clean up or rewrite")
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(appLabel.isEmpty ? "Voice Edit" : "Edit · \(appLabel)")
@@ -137,24 +145,6 @@ struct FlowPillView: View {
                     Text(formatTime(elapsed, maxSeconds: maxSec))
                         .font(.system(size: 11, weight: .medium).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.75))
-
-                    if !model.styles.isEmpty {
-                        Menu {
-                            ForEach(model.styles) { style in
-                                Button(style.mayAddWords ? "\(style.name) (may add words)" : style.name) { model.onRewrite?(style) }
-                            }
-                        } label: {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 13))
-                                .foregroundStyle(FlowTheme.accent.color(for: .dark))
-                                .padding(5)
-                                .background(.white.opacity(0.12), in: Circle())
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .help("Rewrite in a style")
-                        .accessibilityLabel("Rewrite in a style")
-                    }
 
                     Button {
                         model.onCancel?()
@@ -332,9 +322,9 @@ final class FlowBarPill {
         get { model.onMakeDefault }
         set { model.onMakeDefault = newValue }
     }
-    var onRewrite: ((ToneProfile) -> Void)? {
-        get { model.onRewrite }
-        set { model.onRewrite = newValue }
+    var onWand: (() -> Void)? {
+        get { model.onWand }
+        set { model.onWand = newValue }
     }
 
     func setStyles(
