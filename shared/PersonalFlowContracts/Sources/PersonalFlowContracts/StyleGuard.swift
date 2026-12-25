@@ -93,7 +93,7 @@ enum StyleGuard {
 
     /// Around a pause, the two numbers have to be of one kind: "the 12th, uh, the 13th" or "at 3, um, at 4", and not "at 4, um, for 30 people".
     private static var correction: some RegexComponent {
-        #/[,.] no,|\b(?:no,? (?:wait|it|that|make|sorry|not)|wait|sorry|i mean|i meant|make (?:that|it)|scratch that|rather|actually|hang on|hold on|correction)\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d/#.ignoresCase().wordBoundaryKind(.simple)
+        (try! Regex(#"[,.] no,|\b(?:"# + SpokenCorrection.phrases + #")\b|\d\W+(?:uh|um|er|no)\W+\d|\d(?:st|nd|rd|th)\W+(?:uh|um|er|no)\W+(?:(?:the|on|by|for|until)\W+){0,2}\d+(?:st|nd|rd|th)\b|\b(the|a|at|on|to|by|for|from|about|until)\W+\d[\d:]*\W+(?:uh|um|er|no)\W+\1\W+\d"#)).ignoresCase().wordBoundaryKind(.simple)
     }
 
     private static func plain(_ text: String) -> String {
@@ -144,8 +144,14 @@ enum StyleGuard {
         return (ones.map { ("twenty[ -]" + $0.0, $0.1 + 20) } + [("thirty[ -]first", 31), ("thirtieth", 30)] + teens + ones.dropFirst(3)).map { ($0.0, String($0.1)) }
     }()
 
+    /// The numbers of "the twenty third" and "third floor".
+    static func ordinals(in text: String) -> Set<String> {
+        let small = [("(?<!\\ba )second", "2"), ("third", "3")]
+        return Set((ordinals + small).filter { text.range(of: "(?i)\\b\($0.0)\\b", options: .regularExpression) != nil }.map(\.1))
+    }
+
     /// "Twenty to nine" is 8:40 when the other text says so.
-    private static func clock(_ text: String, beside other: String) -> String {
+    static func clock(_ text: String, beside other: String) -> String {
         var text = text
         for (index, word) in ones.enumerated() {
             for (said, minutes) in [("half(?: past)?", 30), ("quarter past", 15), ("twenty[ -]five past", 25), ("twenty past", 20), ("ten past", 10), ("five past", 5),

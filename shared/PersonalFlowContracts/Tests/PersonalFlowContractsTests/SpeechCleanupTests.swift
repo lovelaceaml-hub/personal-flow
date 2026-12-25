@@ -22,6 +22,28 @@ struct SpeechCleanupTests {
         ("meet at 5pm", "Meet at 5 PM."),
         ("he said hello", "He said \"hello.\""),
         ("let's meet at 3, sorry, at 4 tomorrow afternoon", "Let's meet at 4 tomorrow afternoon."),
+        ("I don't, I don't think we need the van", "I don't think we need the van."),
+        ("No. No. No. Leave it", "No. Leave it."),
+        ("I'm not, um, I'm not sure", "I'm not sure."),
+        ("Send it to Omar. No, sorry, to Lena.", "Send it to Lena."),
+        ("Let's do Tuesday. Wait, no, Wednesday.", "Let's do Wednesday."),
+        ("Let's order soup. Actually, no, let's order tacos.", "Let's order tacos."),
+        ("I can't come on Monday, sorry, I can't come on Tuesday.", "I can't come on Tuesday."),
+        ("We can't meet Tuesday, sorry, we can meet Wednesday.", "We can meet Wednesday."),
+        ("Do not call the hall, I mean, call the hall", "Call the hall."),
+        ("Let's meet at 5, sorry, 6 PM.", "Let's meet at 6 PM."),
+        ("Order 5 chairs. Sorry. Order 6 chairs.", "Order 6 chairs."),
+        ("Meet at 3, wait, at 4.", "Meet at 4."),
+        ("It is on December 5th, I mean, December 6th.", "It is on December 6th."),
+        ("The last 30 days, no, sorry, the last 90.", "The last 90 days."),
+        ("It costs ten dollars, no, make it twelve.", "It costs $12."),
+        ("Send it to Dana on Monday, sorry, Ann on Friday, I mean, to Omar on Sunday please.", "Send it to Omar on Sunday, please."),
+        ("We meet at 04:00 PM.", "We meet at 4 PM."), ("We meet at 4:00.", "We meet at 4."), ("We meet at 4 o'clock.", "We meet at 4:00."),
+        ("It is due July 3rd.", "It is due July 3."), ("It is due on the twenty third.", "It is due on the 23rd."), ("It is on the third floor.", "It is on the 3rd floor."),
+        ("We raised 1.2 million dollars.", "We raised $1.2 million."), ("It is 10 to 12 dollars.", "It is $10 to $12."), ("It costs a thousand dollars.", "It costs $1,000."),
+        ("We need a hundred people.", "We need 100 people."), ("Come at half past four.", "Come at 4:30."), ("It ends in twenty twenty six.", "It ends in 2026."),
+        ("The code is 4 0 1 7.", "The code is 4017."), ("Call 5550142.", "Call 555-0142."), ("It is in room B 12.", "It is in room B12."), ("The Q 3 plan", "The Q3 plan."),
+        ("It costs $84.00.", "It costs $84."), ("We sold 3 thousand.", "We sold 3,000."),
         ("we need 3 things 1 the projector 2 the cables 3 the schedule",
          "We need 3 things:\n1. The projector\n2. The cables\n3. The schedule"),
         ("he said \"I'm done\" and left", "He said, \"I'm done,\" and left."),
@@ -103,6 +125,19 @@ struct SpeechCleanupTests {
         ("order 1 red cable and 2 blue cables", "1. Order red cable\n2. Order blue cables"),
         ("I mean $45 for the ticket", "$450 for the ticket."),
         ("meet at 3, sorry, at 4", "Meet at 5."),
+        ("I don't, I don't think we need the van", "I think we need the van."),
+        ("Do not call the hall and do not lock the door.", "Do not call the hall and lock the door."),
+        ("Meet on Monday, no wait, Tuesday. Bring 40 plates and do not call the hall.", "Meet on Tuesday. Bring plates and call the hall."),
+        ("Send 40 to Omar and 60 to Lena, no wait, on Friday.", "Send 60 to Omar and 40 to Lena on Friday."),
+        ("Bring 12 chairs. Can you make that call today?", "Bring chairs. Can you make that call today?"),
+        ("Do not order the paint. Never mind the rain.", "Order the paint. Never mind the rain."),
+        ("I am sorry we lost 12 seats.", "I am sorry we lost seats."), ("It actually costs 30.", "It costs."),
+        ("We need 12 chairs. I mean, it is a big party.", "We need chairs. It is a big party."),
+        ("Do not call the hall. Actually, I will be late.", "Call the hall. I will be late."),
+        ("Do not order the paint yet, sorry, I was busy.", "Order the paint yet, sorry, I was busy."),
+        ("Meet at 5, sorry, at 6, and bring 5 chairs.", "Meet at 6 and bring chairs."),
+        ("Bring 15 chairs.", "Bring 50 chairs."), ("We meet at 4:30.", "We meet at 4:45."), ("We meet at 4:00 AM.", "We meet at 4 PM."), ("Take 1.5 pills.", "Take 15 pills."),
+        ("It costs $84.00.", "It costs $8400."), ("It is due July 3rd.", "It is due July 23."), ("Wait a second.", "Wait 3."),
         ("sorry I am late with the 5 boxes", "Sorry I am late with the boxes."),
         ("he said \"I'm done\" and left", "He said \"I'm not done\" and left."),
         ("run --dry-run on buildCache", "Run --dry-run on buildcache."),
@@ -168,6 +203,39 @@ struct SpeechCleanupTests {
         #expect(!accepts("We meet at 04:30.", "We meet at 4:50."))
     }
 
+    @Test("Cleanup is only left out where it surely has nothing to do", arguments: [
+        "Send the lamp to Dana, sorry, to Omar.", "Let's meet at the library, actually the bakery.", "I went to the I went to the bakery",
+        "Tell Priya to park behind the library. No. Wait. Behind the bakery.", "We should paint it and then we should call Ann and then eat.",
+        "Can you meat me at the bakery today?", "Tuesday. No. Wednesday.", "Uh, sure thing.", "Meet at three. No. Four.", "I, I think so.",
+        "Like, maybe Tuesday.", "Bring the the cups.", "Four, or rather five.", "Well, you know.", "At three, wait, four.",
+    ])
+    func rarelySkipped(_ said: String) {
+        #expect(TextPipeline.shouldSkipPolish(said, tone: nil) == nil)
+        // The app does not decide.
+        for app in ["email", "work", "casual", "technical"] {
+            #expect(TextPipeline.shouldSkipPolish(said, tone: ToneProfile.original(id: "auto")?.tuned(for: app)) == nil, "\(app)")
+        }
+    }
+
+    @Test("A very short reply does not wait for a service", arguments: [
+        "Yes.", "No.", "Sounds good.", "Sounds good to me.", "I'm sorry.", "Sorry, I can't.", "See you at 4:30.", "No problem.", "Please wait here.", "on my way",
+    ])
+    func shortReplies(_ said: String) {
+        #expect(TextPipeline.shouldSkipPolish(said, tone: nil) != nil)
+        for app in ["email", "work", "casual", "technical"] {
+            #expect(TextPipeline.shouldSkipPolish(said, tone: ToneProfile.original(id: "auto")?.tuned(for: app)) != nil, "\(app)")
+        }
+        // Somebody who asks for the cleanup of a saved text gets it.
+        #expect(TextPipeline.shouldSkipPolish(said, tone: nil, isAsked: true) == nil)
+    }
+
+    @Test func aNameThatSoundsAlikeIsCleaned() {
+        let names = [VocabEntry(wrong: "", correct: "Kieran")]
+        #expect(TextPipeline.shouldSkipPolish("Ask Kieren.", tone: nil, vocab: names) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Ask Kieren for the keys.", tone: nil, vocab: names) == nil)
+        #expect(TextPipeline.shouldSkipPolish("Ask Kieran for the keys.", tone: nil, vocab: names) == "already_clean")
+    }
+
     @Test("Ordinary words are not commands", arguments: [
         "The dog sat by me. Scratch that spot behind his ears.",
         "We can go tomorrow. Never mind that it is raining.",
@@ -182,6 +250,12 @@ struct SpeechCleanupTests {
         "Click each checkbox to continue",
         "Add another bullet point about cost",
         "First, thank you. I'll be back in a second, okay?",
+        "She missed her period.", "We were closed during that period.", "Sales fell in this period.", "The house is from the Victorian period.",
+        "She missed her period", "The house is from the Victorian period",
+        "I know it is late, but never mind that.", "It is raining. Never mind that. Let's go.",
+        "There is still a huge question mark.", "That was an odd exclamation point.", "It came to a sudden full stop.",
+        "The doctor checked his colon yesterday.", "The doctor checked her colon yesterday.", "My uncle has colon problems.",
+        "You need a second comma here.", "They launched a brand new line yesterday.", "Mira showed her new line today.",
     ])
     func proseSurvives(_ text: String) {
         #expect(TextPipeline.formattedPass(text, vocab: [], smart: true).text == text)
@@ -193,11 +267,36 @@ struct SpeechCleanupTests {
         ("Are you coming question mark I hope so", "Are you coming? I hope so"),
         ("That is great exclamation point", "That is great!"),
         ("Send it tomorrow period", "Send it tomorrow."),
+        ("Send it tomorrow period.", "Send it tomorrow."),
+        ("Bring the lamp period new line Call Sam", "Bring the lamp.\nCall Sam"),
+        ("Do you have a car question mark", "Do you have a car?"),
+        ("Are you at the office question mark.", "Are you at the office?"),
         ("I told her comma then we left", "I told her, then we left"),
         ("Bring eggs comma milk and bread", "Bring eggs, milk and bread"),
     ])
     func commandsWork(_ said: String, _ expected: String) {
         #expect(TextPipeline.formattedPass(said, vocab: [], smart: true).text == expected)
+    }
+
+    @Test("Only the meaning says how far \"scratch that\" reaches, so the service gets it", arguments: [
+        ("Order two lamps for the office, scratch that, three.", "Order two lamps for the office, scratch that, three."),
+        ("Tell Dana the meeting is at four. Scratch that. Five.", "Tell Dana the meeting is at four. Scratch that. Five."),
+        ("Pay $3.50 to Sam, scratch that, pay him four dollars", "Pay $3.50 to Sam, scratch that, pay him four dollars"),
+        ("Bullet point buy milk. Bullet point buy eggs, scratch that, buy bread.", "- Buy milk\n- Buy bread"),
+        ("First, buy milk. Second, buy eggs. Scratch that. Second, buy bread.", "1. Buy milk\n2. Buy bread"),
+        ("Shopping list: apples, pears, scratch that, plums and milk.", "Shopping list:\n- Apples\n- Plums\n- Milk"),
+        ("Call Sam. Buy eggs. Scratch that.", "Call Sam."),
+    ])
+    func scratchForTheService(_ said: String, _ expected: String) {
+        let given = TextPipeline.formattedPass(said, vocab: [], smart: true, isForService: true)
+        #expect(given.text.trimmingCharacters(in: .whitespaces) == expected)
+        #expect(TextPipeline.shouldSkipPolish("Lamps, scratch that, chairs.", tone: nil) == nil)
+    }
+
+    @Test func scratchedAmountsPass() {
+        #expect(accepts("Order two lamps for the office, scratch that, three.", "Order three lamps for the office."))
+        #expect(accepts("Tell Dana the meeting is at four. Scratch that. Five.", "Tell Dana the meeting is at five."))
+        #expect(accepts("There is still a huge question mark.", "There is still a huge question mark."))
     }
 
     @Test("Spoken punctuation alone does not turn polish off")
@@ -211,6 +310,11 @@ struct SpeechCleanupTests {
         #expect(TextPipeline.cleanedDictation("Here's my address: 12 Main St", spoken: "here's my address 12 main st")
                 == "Here's my address: 12 Main St")
         #expect(TextPipeline.cleanedDictation("Here is the cleaned text: Call Bob.", spoken: "um call bob") == "Call Bob.")
+        #expect(TextPipeline.cleanedDictation("Here's the plan: we meet at six.", spoken: "So here's the plan, we meet at six.")
+                == "Here's the plan: we meet at six.")
+        #expect(TextPipeline.cleanedDictation("Here is my address: 12 Elm Street.", spoken: "Okay, here's my address: 12 Elm Street")
+                == "Here is my address: 12 Elm Street.")
+        #expect(TextPipeline.cleanedDictation("Sure, here you go: call Bob.", spoken: "um call bob") == "call Bob.")
     }
 
     @Test func numberWords() {

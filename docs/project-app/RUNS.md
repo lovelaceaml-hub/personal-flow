@@ -60,7 +60,7 @@ Only the morning run, and at most one a day.
 1. Pick the oldest of these whose id is not in `holds`: an item in `changes` that is not cancelled and has no document in `builds`, or a document in `builds` with a `request` whose status is Identified or Planned. If there is none, stop.
 2. Write `builds/<id>`: `In progress`, your session, the time and the branch name `claude/desk-<id in small letters>`.
 3. Make only that change, following `AGENTS.md`. Search for who else touches those files in open pull requests. If they overlap, write `Blocked` with the reason and stop.
-4. A cloud session cannot build Swift. Open a pull request that is not a draft, so GitHub's Verify check builds and tests it. The repository is public: write the title and description in your own neutral words about the code. Name the request only by its number. Say what is expected and what was not checked.
+4. A cloud session cannot build Swift. Open a draft pull request, push the last commit, wait until Quick checks have passed on it, and then mark it ready, so GitHub's Verify check builds and tests it once (`AGENTS.md`, Checks and merging). The repository is public: write the title and description in your own neutral words about the code. Name the request only by its number. Say what is expected and what was not checked.
 5. Wait for the check. If it fails, fix it at most twice. If it still fails, write `Blocked` and why.
 6. When it passes, write `builds/<id>` with `Awaiting authorization`, `pr`, `tip` (the full commit), `checks`, and `tried`: how Anthony can look at it. Add a D item, "Release <title>?", with `build` and the same `tip`, what yes costs and your recommendation.
 7. Add an Activity line. Never merge it.
