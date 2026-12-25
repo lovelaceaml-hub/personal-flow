@@ -660,7 +660,7 @@ public struct KeyboardRootView: View {
         Button {
             letterTouches.flushPendingTaps()
             swipeResult = nil
-            
+
             if preferences.keyboardHaptics { impactLight.impactOccurred() }
             dictation.startDictation(context: FieldContext(
                 surroundingText: ReferenceContextPolicy.keyboardWindow(
@@ -1203,7 +1203,7 @@ public struct KeyboardRootView: View {
         guard showingEmoji, canUseSwipeResults, let target, target.canInsert else { return false }
         keyClick()
         swipeResult = nil
-        
+
         target.insertText(glyph)
         shift.consumedByCharacter()
         return true
@@ -1725,7 +1725,7 @@ public struct KeyboardRootView: View {
 
     private func deleteWordBackward() {
         forgetTap()
-        
+
         pending.snippet = nil
         guard let target else { return }
         let reversed = (target.textBeforeCursor ?? "").reversed()
