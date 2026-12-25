@@ -4,12 +4,12 @@ What is installed, how a dictation is kept safe, and what to watch at the provid
 
 ## Installed
 
-Checked December 24, 2026 against the installed app and the signing receipt. Update this table with each release.
+Checked December 25, 2026 against the installed app and the signing receipt. Update this table with each release.
 
 | Device | Version | Notes |
 | --- | --- | --- |
 | Owner iPhone | 3.12 build 41 | Installed from `3e8ee70d` on December 24, 2026. Not tried by hand yet. The rewriting styles are switched off in it (W-11). New: four places with a side menu, Notetaker with a calendar, search and Ask AI, and two switches that are off at first: **Continuous dictation** (W-19) and **Leave out distant voices** (W-20). Free Apple team, 7-day profiles. The Mac checks at 8:00 AM and 11:30 PM from the main checkout and renews about every other day. |
-| Mac | 2.17 build 32 | `/Applications/Personal Flow.app`. Installed from `3e8ee70d` on December 24, 2026. The window check passed on the build before the install; no dictation tried in it yet. Three styles rewrite in it: Professional, Email and AI prompt (W-11). New: control the Mac with a double click and a spoken command (W-15), leaving out distant voices, off at first, and a cleanup that repairs one sentence instead of refusing everything. The newest four versions it replaced are in `~/.personal-flow/previous-apps`. |
+| Mac | 2.19 build 34 | `/Applications/Personal Flow.app`. Installed from `a238112f` on December 25, 2026, an hour after 2.18. The window check passed on the build before the install; no dictation tried in it yet. Three styles rewrite in it: Professional, Email and AI prompt (W-11). New since 2.17: a cleanup that changes a "not" behind a comma is refused (D-53), and four small repairs of the same check. Control the Mac with a double click and a spoken command (W-15). Leaving out distant voices is off at first. The newest four versions it replaced are in `~/.personal-flow/previous-apps`. |
 | Family iPhone | Its own build and renewal job | Lives on the `codex/family-signing-refresh` branch. Its library is local and never joins the owner's vault. |
 
 `~/.personal-flow/iphone-signing-status.json` holds the current profile expiry. If a renewal fails, or a device, key or database is lost, see [Recovery](RECOVERY.md).
