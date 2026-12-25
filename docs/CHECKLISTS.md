@@ -39,7 +39,7 @@ The window check needs no network and uses a temporary database and its own clip
 
 The same command with `/Applications` in place of `PRINTED-PATH` checks the installed app.
 
-To look at every screen without your own data, a debug build draws them with made-up content into an empty folder that already exists: `--pf-preview-hub FOLDER`, and `--pf-preview-styles FOLDER` for the style picker.
+To look at every screen without your own data, a debug build draws them with made-up content into an empty folder that already exists: `--pf-preview-hub FOLDER`, and `--pf-preview-styles FOLDER` for the style picker and the wand.
 
 The live check sends one fixed, computer-spoken sentence to the providers you have set up. **It may cost money, so run it only when a live check is meant.** It uses no microphone, words, history, clipboard or selection, and reports the time, the live captions and the words it recognized.
 
@@ -52,7 +52,11 @@ By hand:
 - Dictate into Notes, a browser and an app that changes pasted text. The text arrives once, and what was on the clipboard comes back.
 - Try hold to dictate, hands-free, cancel, paste last and Backtrack. A password field gets no dictated text.
 - Backtrack right after a dictation replaces it and adds no second copy. Where Undo is disabled there is no double text either. Switch fields, also just after the Undo: nothing is replaced there. A switch before Backtrack pastes the last dictation, and a switch just after the Undo leaves the original words on the clipboard.
-- Rewrite a selected sentence with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
+- **Click to dictate**, with the middle button over a link and over a browser tab: click, speak, click. The text arrives once, and the link and the tab stay as they were. Hold and release, a double click, `Esc`, and **Option** with a click, which does open the link. Then the same with the shortcut from Logi Options+, and compare with **Test** in Settings.
+- Change a selected sentence by voice with Right Option, and change the selection meanwhile. Nothing else may be replaced. If the app cannot confirm the selection, the rewrite is on the clipboard.
+- **The wand:** select a sentence in Notes, a browser and Mail, and tap Right Option once. The list opens beside the text. Press 1, then Undo in the app. Tap again, press 2, wait, press Return. Open the list once more: the style just used is marked, and Return picks it. Click elsewhere while the list is open: it closes and nothing changes. Go to another app while a style is written: the result shows with **Copy** and does not take the keys. On text of a web page, which cannot be edited, the button also says **Copy**.
+- The list never opens after a double tap, a hold, a special character typed with Right Option, a click or scrolling with the key, in a password field, or with nothing selected. Double tap and hold are as fast as before.
+- Click the wand on the bar while changing text by voice: the list opens, also when you then let go of the key.
 - Dictate with no text field open: the note is saved.
 - Speak the moment the key goes down and stop as it comes up. The first and last words are there.
 - During a dictation connect or disconnect AirPods, quit the app, and close the lid. Each time the speech is in Records with **Retry**.
@@ -68,8 +72,9 @@ By hand:
 4. **Quick Note:** record one in the app, one from Control Center with the app closed, and stop it from the Lock Screen. Repeat with a call, Siri and AirPods. Each leaves a saved note and frees the microphone. **Open App** in the keyboard opens Today.
 5. **Meeting:** record past twenty seconds with the phone locked. Decline a call: recording resumes. Compare the transcript around it.
 6. **Type and swipe** in one field. Fix a word from its suggestions, slide on the spacebar, change keyboards with the globe. Repeat common words with Full Access off.
-7. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
-8. **Sync:** dictate twice in a row with the keyboard and switch to another app. Wait five minutes, open the keyboard again, wait a minute and open the Mac window: both are there. Delete one on the iPhone, wait another minute and open the Mac window again: it is gone.
+7. **The wand:** type a message with a mistake and tap it. The menu starts with **Clean up**, and all of it can be reached by scrolling. Double-tap the wand: the text is cleaned and nothing is sent. Choose a style, then **Replace text**, then **Undo**: your first words are back. In an empty field the menu shows the dictation styles with a check mark, and a double tap changes nothing. Open it while listening too, on a closed and an open Duo. With Private typing on, and with Full Access off, it offers no rewriting. On the page of a dictation and of a note, try Clean up, a style and **Undo**.
+8. **Pins:** pin and unpin a note on each device. The order follows after a sync, and the clipboard is untouched. On the Mac, pin while editing and reopen the window.
+9. **Sync:** dictate twice in a row with the keyboard and switch to another app. Wait five minutes, open the keyboard again, wait a minute and open the Mac window: both are there. Delete one on the iPhone, wait another minute and open the Mac window again: it is gone.
 
 ### After a change to typing or swiping
 
@@ -78,7 +83,7 @@ By hand:
 - **Rounded and off-center swipes:** try `left` and `hello`. Choosing another word changes only the last one.
 - **The word before:** with **‹**, change the older of two swiped words, also when both are the same. The newer word, spaces and capitals stay. Undo ends after six seconds and leaves a restored typo alone.
 - **Nothing old may change new text:** move the cursor, change the field, select text or open a panel, then try an older suggestion or Undo. Also between two identical paragraphs.
-- **Panels:** swipe `hello`, open emoji or the gear, return, type `world`. Expect `Hello world`.
+- **Panels:** swipe `hello`, open emoji or the three lines, return, type `world`. Expect `Hello world`.
 - **Spacebar:** tap near each end. Hold a quarter second and slide to move the cursor.
 - **Fields without autocorrection:** a swipe still gives a word. Selecting `word` in `iword` and pressing Space gives `i `.
 - **Suggestions:** `Thank ` offers **you**, `as soon ` offers a phrase that goes away on Return, `helllo ` is corrected and can be undone. Each switch works alone: predictions, emoji, auto-insert, **Delete swipe by word**. With the last one on, one Backspace removes a fresh swipe, and after a cursor move it deletes a letter again.
@@ -91,7 +96,7 @@ By hand:
 ### After a change to emoji or the look
 
 - Search `heart` and insert one: the search words stay out of the text. Try a skin tone, a flag, a family, recents, **Clear** and **ABC**.
-- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the writing style from the gear and go back to **Automatic**: the waveform still starts a dictation.
+- `I love`, then the suggested ❤️, then `a` gives `I ❤️ a`. A heart from the picker is added at the cursor instead. An emoji is also offered after a swiped word. Change the dictation style from the wand and go back to **Automatic**: the waveform still starts a dictation.
 - Look at the rows in portrait and landscape, light and dark, with and without Full Access. Return shows an arrow in a note and the action in a search field.
 
 ## iPhone Duo
