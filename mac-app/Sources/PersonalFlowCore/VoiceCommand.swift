@@ -150,6 +150,14 @@ public enum VoiceCommandPolicy {
         "com.todesktop.230313mzl4w4u92", "dev.zed.zed"
     ]
 
+    /// ⌘[ and ⌘] go back and forward here. In editors, Notes and Mail the same keys move the text in and out.
+    private static let navigates: Set<String> = [
+        "com.apple.safari", "com.apple.safaritechnologypreview", "com.google.chrome", "com.google.chrome.beta", "com.google.chrome.canary",
+        "org.chromium.chromium", "com.microsoft.edgemac", "com.brave.browser", "company.thebrowser.browser", "company.thebrowser.dia",
+        "com.vivaldi.vivaldi", "com.operasoftware.opera", "com.kagi.kagimacos", "com.duckduckgo.macos.browser",
+        "org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "com.apple.finder", "com.apple.appstore"
+    ]
+
     private static let harmlessKeys: Set<KeyChord> = {
         let alone: [UInt16] = [53, 48, 115, 119, 116, 121, 123, 124, 125, 126]
         // Select all, copy, find, new tab, undo.
@@ -191,7 +199,13 @@ public enum VoiceCommandPolicy {
         }
         if secureInput { return "Not while a password is being typed." }
         guard let bundleID else { return "No app is in front." }
-        return permissionApps.contains(bundleID.lowercased()) || PasswordApps.contains(bundleID) ? "Not in this window. It holds passwords or permissions." : nil
+        if permissionApps.contains(bundleID.lowercased()) || PasswordApps.contains(bundleID) {
+            return "Not in this window. It holds passwords or permissions."
+        }
+        if command == .back || command == .forward, !navigates.contains(bundleID.lowercased()) {
+            return "Back and forward work in browsers, Finder and the App Store."
+        }
+        return nil
     }
 }
 

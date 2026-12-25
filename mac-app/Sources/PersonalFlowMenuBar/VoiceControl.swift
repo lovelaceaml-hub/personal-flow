@@ -75,7 +75,11 @@ final class VoiceControl {
         case .free: return false
         case .ignored: break
         case .endsListening: send(.stop(at: time))
-        case .dismisses: cancel()
+        // Whoever held it to talk must see that nothing was recorded.
+        case .dismisses:
+            cancel()
+            pill.showNotice("Command cancelled.")
+        case .mustWait: pill.showNotice(FlowGate.dictationBusyMessage)
         }
         return true
     }
@@ -93,6 +97,13 @@ final class VoiceControl {
     func distracted() { send(.distracted) }
 
     func cancel() { send(.cancel) }
+
+    /// Ends a command that listens or asks, so that a dictation or a voice edit can start. Returns false while one is
+    /// being carried out.
+    func makeWay() -> Bool {
+        send(.speechStarts)
+        return !isBusy
+    }
 
     private var now: Timestamp { ProcessInfo.processInfo.systemUptime }
 
@@ -168,7 +179,8 @@ final class VoiceControl {
         let coordinator = coordinator, url = url(id)
         limit = after(Self.answerLimit) { $0.send(.failed(requestID: id, message: "This took too long. Nothing was done.")) }
         work = Task { @MainActor [weak self] in
-            guard let self else { return }
+            // Something else may be recording by now.
+            guard let self, !Task.isCancelled else { streamer?.cancel(); return }
             let result = self.recorder.stopAndFinalize(requestID: id)
             self.soundCues.play(.stop)
             guard case .success(let recording) = result else {

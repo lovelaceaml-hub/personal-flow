@@ -354,7 +354,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if let refusal = FlowGate.dictationRefusal(
                 meeting: meetingCapture.holdsMicrophone, microphoneCheck: hubModel.checkingMicrophone,
-                commandBusy: commandMachine.isBusy || voice.isBusy
+                commandBusy: commandMachine.isBusy || !voice.makeWay()
             ) {
                 FlowLog.event("dictation.refused_busy")
                 pill.showNotice(refusal)
@@ -456,7 +456,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pill.showNotice(reason)
             return
         }
-        guard !machine.isBusy, !commandMachine.isBusy, !voice.isBusy else {
+        guard !machine.isBusy, !commandMachine.isBusy, voice.makeWay() else {
             // Nothing shows over a running recording, which already says what is happening.
             pill.showNotice("Still working on the last one. Try again in a moment.")
             return
@@ -852,7 +852,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 let refusal = self.microphoneInUse
                     ?? (FlowGate.mayStartCommand(dictationBusy: self.machine.isBusy) ? nil : FlowGate.commandBusyMessage)
-                    ?? (self.voice.isBusy ? FlowGate.dictationBusyMessage : nil)
+                    ?? (self.voice.makeWay() ? nil : FlowGate.dictationBusyMessage)
                 if let refusal {
                     self.sendCommand(.escPressed(at: self.now()))
                     self.pill.showNotice(refusal)
@@ -1369,7 +1369,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(item)
             return item
         }
-        let busy = meetingCapture.holdsMicrophone || machine.isBusy || commandMachine.isBusy || voice.isBusy
+        let recordingBusy = meetingCapture.holdsMicrophone || machine.isBusy || commandMachine.isBusy
+        let busy = recordingBusy || voice.isBusy
 
         // What needs fixing, only when something does.
         var problems: [NSMenuItem] = []
@@ -1409,7 +1410,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = add("Undo Last Quick Text", #selector(undoQuickTextMenu), enabled: quickText.canUndo)
         menu.addItem(.separator())
 
-        _ = add("Record Quick Note", #selector(recordQuickNoteMenu), key: "n", enabled: !busy)
+        _ = add("Record Quick Note", #selector(recordQuickNoteMenu), key: "n", enabled: !recordingBusy)
         _ = add("Clean Up or Rewrite Selection…", #selector(transformSelectionMenu), enabled: !busy && transformSession == nil)
         menu.addItem(.separator())
 

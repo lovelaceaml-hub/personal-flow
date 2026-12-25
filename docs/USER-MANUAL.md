@@ -90,7 +90,7 @@ Double click the button or shortcut of **Click to dictate**, or give **Control t
 | --- | --- |
 | Open or switch to an app | “Open Notes”, “Switch to Calendar” |
 | Press a button, link or menu item | “Click Show Details”. Say its whole name as it is written |
-| Move around | “Scroll down”, “Page up”, “Go to the top”, “Go back”, “Go forward” |
+| Move around | “Scroll down”, “Page up”, “Go to the top”. In browsers, Finder and the App Store also “Go back” and “Go forward” |
 | Tabs | “New tab”, “Next tab”, “Previous tab”, “Close tab” |
 | Windows | “Left half”, “Right half”, “Maximize”, “Minimize”, “Full screen”, “Close window”, “Quit” |
 | Press a key | “Press Return”, “Press Command S” |
@@ -101,6 +101,7 @@ Double click the button or shortcut of **Click to dictate**, or give **Control t
 - **To say yes,** press Return or click **Do It**. Anything else takes the question away and does nothing: `Esc`, typing, a click elsewhere, another app, or 12 seconds.
 - **At once,** without a question: opening apps, moving around, new tabs, window sizes, sound, and “Select all”, “Copy”, “Paste”, “Undo” and “Type”.
 - **It does nothing** when it does not know the command, when the button is not there or is there twice, or when another app or window came to the front. The pill says why.
+- **A dictation goes first.** Hold the dictation key while it listens or asks: the command ends, and your words are recorded. The same goes for a voice edit and a Quick Note. Only while a command is being carried out does the pill ask you to wait a moment.
 - **It keeps out** of password fields, System Settings and permission windows. The same goes for the password managers it knows: Passwords, Keychain Access, 1Password, Bitwarden, LastPass, Dashlane, KeePassXC, Enpass, Proton Pass, Strongbox and NordPass. “Type” needs a text field.
 - **What is sent:** the sound of the command goes to your speech service, like a dictation. The names on your screen stay on the Mac. The recording is deleted right away, and commands are not in Records.
 
