@@ -45,13 +45,9 @@ struct LateHost {
     /// This is enough to follow a word, but never to delete anything. That takes the exact text the app shows now.
     func expected(at live: KeyboardDocument, edits: Int,
                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> KeyboardDocument {
-        guard let latest, isOld(live, edits: edits, now: now, where: { !$0 }) else { return live }
+        guard edits == self.edits, let latest, !latest.sameInsertionPoint(as: live),
+              past.contains(where: { !$0.isOver && $0.until >= now && $0.document.sameInsertionPoint(as: live) }) else { return live }
         return latest
-    }
-
-    private func isOld(_ live: KeyboardDocument, edits: Int, now: TimeInterval, where counts: (_ isOver: Bool) -> Bool) -> Bool {
-        edits == self.edits && latest?.sameInsertionPoint(as: live) != true
-            && past.contains { counts($0.isOver) && $0.until >= now && $0.document.sameInsertionPoint(as: live) }
     }
 
     /// Return was typed. The field can be empty, unchanged or another one now, so nothing is expected.
@@ -67,10 +63,16 @@ struct LateHost {
         unsureUntil = now + Self.patience
     }
 
-    /// Whether the app may show a text from before one of our edits. Nothing may be deleted then. Reports may cross
-    /// here: a word left as typed is better than a letter lost.
+    /// Whether something may not be deleted now. For a second after our own edit, only the exact text it left is safe:
+    /// a letter can have been typed over older text, and then the real one is not known. A word left as typed is no
+    /// fault, a lost letter is.
     func isBehind(at live: KeyboardDocument, edits: Int,
                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        now < unsureUntil || isOld(live, edits: edits, now: now, where: { _ in true })
+        if now < unsureUntil { return true }
+        let recent = past.filter { $0.until >= now }
+        guard edits == self.edits, !recent.isEmpty else { return false }
+        // After Return the newest text is not known, only the older ones.
+        guard let latest else { return recent.contains { $0.document.sameInsertionPoint(as: live) } }
+        return !latest.sameInsertionPoint(as: live)
     }
 }

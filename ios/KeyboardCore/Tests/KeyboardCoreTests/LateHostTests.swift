@@ -72,6 +72,24 @@ struct LateHostTests {
         for text in ["", "a", "ab"] { #expect(host.expected(at: field(text), edits: 3, now: 10.5).before == text) }
     }
 
+    @Test("For a second after an edit, only the text it left may be replaced")
+    func onlyNewestText() {
+        let typed = typing("abc").host
+        for text in ["", "ab", "x", "abcd"] { #expect(typed.isBehind(at: field(text), edits: 3, now: 10.3)) }
+        #expect(!typed.isBehind(at: field("abc"), edits: 3, now: 10.3))
+        // An edit that was not followed, and one from long ago, say nothing.
+        #expect(!typed.isBehind(at: field("x"), edits: 4, now: 10.3))
+        #expect(!typed.isBehind(at: field("x"), edits: 3, now: 11.3))
+        // The f lands while the app shows the text before the i again, so "a i" was never remembered.
+        var host = LateHost(), edits = 0
+        for (old, new) in [("a", "a "), ("a ", "a i"), ("a ", "a f")] {
+            host.moved(from: field(old), to: field(new), start: edits, edits: edits + 1, now: 10)
+            host.saw(field(new), now: 10)
+            edits += 1
+        }
+        #expect(host.isBehind(at: field("a i"), edits: 3, now: 10.1))
+    }
+
     @Test("Text that is over says nothing about where the app is now")
     func sameTextLater() {
         var host = LateHost()
