@@ -112,7 +112,7 @@ The numbers cover what is still kept on the device, so two devices can differ. T
 
 On iPhone the page before a meeting has the switch **Transcript while recording**. It is off until you turn it on, and it is separate from live words for dictation. It needs a Deepgram key.
 
-- **What is sent:** while it is on, the sound of the meeting, with everyone's voices, goes to Deepgram as you record. Tell the others before you start. No word of your dictionary goes along. Deepgram is asked not to keep the sound or learn from it (`mip_opt_out=true`). While you pause, nothing is sent, and in Low Data Mode the app asks iOS not to connect.
+- **What is sent:** while it is on, the sound of the meeting, with everyone's voices, goes to Deepgram as you record. Tell the others before you start. No word of your dictionary goes along. Deepgram is asked not to keep the sound or learn from it (`mip_opt_out=true`). While you pause, nothing is sent, and in Low Data Mode the app opens no connection. If you turn that mode on during a meeting, the app closes the connection as soon as iOS reports it.
 - **What it costs:** about 30 US cents an hour, on top of the transcript after you stop. This is an estimate from Deepgram's public price of December 24, 2026. It ends by itself after 3 hours. The recording goes on.
 - **To end it during a meeting,** for example because somebody objects, tap **Stop sending** under **Transcript**. The recording goes on.
 - **What you see:** the words under **Transcript**, with their time. They are a preview, kept only in the memory of the app and never in a file, in sync or on the Lock Screen. The transcript that is saved comes from the recording after you stop.

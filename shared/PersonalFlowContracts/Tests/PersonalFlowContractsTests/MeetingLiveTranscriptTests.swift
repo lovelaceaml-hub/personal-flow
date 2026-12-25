@@ -236,6 +236,7 @@ struct MeetingLiveTranscriptTests {
     private final class Socket: RealtimeWebSocketConnection, @unchecked Sendable {
         private let inbox: OSAllocatedUnfairLock<[String]>
         private let closed = OSAllocatedUnfairLock(initialState: false)
+        var isClosed: Bool { closed.withLock { $0 } }
         let refusedStatus: Int?
         let answers: Bool
         /// The refusal reaches the sound first, and the answer never.
@@ -272,11 +273,12 @@ struct MeetingLiveTranscriptTests {
         }
     }
 
-    private func stream(_ socket: Socket, ping: TimeInterval = 10, answer: TimeInterval = 10) async -> (DeepgramRealtimeStreamer, OSAllocatedUnfairLock<([HeardPiece], [CloudError])>) {
+    private func stream(_ socket: Socket, ping: TimeInterval = 10, answer: TimeInterval = 10,
+                        lowDataMode: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(600)) }) async -> (DeepgramRealtimeStreamer, OSAllocatedUnfairLock<([HeardPiece], [CloudError])>) {
         let heard = OSAllocatedUnfairLock(initialState: ([HeardPiece](), [CloudError]()))
         let streamer = DeepgramRealtimeStreamer(
             apiKey: "test-key",
-            meeting: .init(onPiece: { piece in heard.withLock { $0.0.append(piece) } }, onStop: { error in heard.withLock { $0.1.append(error) } }, pingSeconds: ping, answerSeconds: answer),
+            meeting: .init(onPiece: { piece in heard.withLock { $0.0.append(piece) } }, onStop: { error in heard.withLock { $0.1.append(error) } }, pingSeconds: ping, answerSeconds: answer, lowDataMode: lowDataMode),
             factory: Sockets { socket }
         )
         await streamer.start()
@@ -321,6 +323,20 @@ struct MeetingLiveTranscriptTests {
         let (streamer, heard) = await stream(Socket(answers: false), ping: 0.05, answer: 0.1)
         try await until { heard.withLock { !$0.1.isEmpty } }
         #expect(heard.withLock { $0.1.map(\.retryable) } == [true])
+        streamer.cancel()
+    }
+
+    @Test func lowDataModeEndsAnOpenConnection() async throws {
+        let socket = Socket(), isOn = OSAllocatedUnfairLock(initialState: false)
+        let (streamer, heard) = await stream(socket, lowDataMode: {
+            while !isOn.withLock({ $0 }), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+        })
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(heard.withLock { $0.1.isEmpty } && !socket.isClosed)
+        isOn.withLock { $0 = true }
+        try await until { heard.withLock { !$0.1.isEmpty } }
+        #expect(heard.withLock { $0.1.map(\.retryable) } == [true], "It is tried again, for when the mode is off")
+        try await until { socket.isClosed }
         streamer.cancel()
     }
 
