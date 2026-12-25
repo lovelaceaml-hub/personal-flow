@@ -399,7 +399,7 @@ public enum TextPipeline {
         return nil
     }
 
-    private static func levenshtein(_ a: String, _ b: String) -> Int {
+    static func levenshtein(_ a: String, _ b: String) -> Int {
         let aChars = Array(a)
         let bChars = Array(b)
         if aChars.isEmpty { return bChars.count }

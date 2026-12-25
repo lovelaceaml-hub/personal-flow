@@ -170,10 +170,10 @@ enum StyleGuard {
         "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday", "january",
         "february", "april", "june", "july", "august", "september", "october", "november", "december",
     ]
-    private static func isDay(_ word: String) -> Bool { days.contains(word) || word.hasSuffix("s") && days.contains(String(word.dropLast())) }
+    static func isDay(_ word: String) -> Bool { days.contains(word) || word.hasSuffix("s") && days.contains(String(word.dropLast())) }
 
     /// Words with a capital inside a sentence, also a "[Name]". One at the start may be any word.
-    private static func names(in text: String) -> [String] {
+    static func names(in text: String) -> [String] {
         let text = text.replacing(#/\b(?:Mr|Mrs|Ms|Dr)\.? /#, with: "")
         return text.matches(of: #/ [\[("]?(\p{Lu}\p{Ll}\p{L}*)/#)
             .filter { match in text[..<match.range.lowerBound].last.map { $0.isLetter || $0.isNumber || ",;)".contains($0) } == true }

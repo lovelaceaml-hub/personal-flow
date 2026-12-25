@@ -571,7 +571,7 @@ public final class DictationCoordinator: Sendable {
             Self.objection(to: text, from: source, tokens: tokens, style: style, structured: structured, structurePrompt: structurePrompt, vocab: vocab)
         }
         guard let reason = objection(written) else { return (written, nil) }
-        guard style?.rewrites != true, let kept = TextPipeline.keepingSpokenParts(source: source, written: written), objection(kept) == nil else { return (written, reason) }
+        guard style?.rewrites != true, let kept = TextPipeline.keepingSpokenParts(source: source, written: written, vocab: vocab), objection(kept) == nil else { return (written, reason) }
         return (kept, nil)
     }
 
@@ -585,7 +585,12 @@ public final class DictationCoordinator: Sendable {
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
         if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
-        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) || TextPipeline.swapsPeople(source: source, written: written) { return "writing_literal" }
+        if !TextPipeline.literalsIntact(source: source, candidate: written) { return "writing_literal" }
+        if !TextPipeline.changedDoubts(source: source, written: written).isEmpty || TextPipeline.swapsPeople(source: source, written: written) { return StyleRefusal.meaning.rawValue }
+        // Somebody's own style may ask for other names or days, as in a translation.
+        if style?.hasOwnInstructions != true, case let changed = TextPipeline.changedMeaning(source: source, written: written, vocab: vocab), !changed.isEmpty {
+            return (changed.contains(where: StyleGuard.isDay) ? StyleRefusal.date : .meaning).rawValue
+        }
         // Automatic lists what was said as one, and a style the person wrote may ask for it. The other light ones never do.
         let mayAddLists = style.map { $0.isAutomatic || $0.hasOwnInstructions } ?? false
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,

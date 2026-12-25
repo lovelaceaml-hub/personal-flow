@@ -97,7 +97,7 @@ enum SpokenCorrection {
 
     private static func isNumber(_ word: String) -> Bool { word.contains(where: \.isNumber) || SpokenNumbers.isPart(word) }
 
-    private static func saysSomething(_ word: String) -> Bool {
+    static func saysSomething(_ word: String) -> Bool {
         word.count >= 3 && !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber) && !small.contains(word) && !word.hasSuffix("n't")
     }
 

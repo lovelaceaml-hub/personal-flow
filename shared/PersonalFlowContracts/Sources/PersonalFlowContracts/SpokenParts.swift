@@ -5,7 +5,7 @@ extension TextPipeline {
     /// The cleaned text with what is in doubt as it was spoken, or nil when nothing could be put back. A number goes back alone
     /// when both sides are ways to write the same one. Otherwise the whole spoken sentence goes back, with everything that was
     /// left out around it, because "ten, no, let's say twelve" may not become "ten". The caller checks the result again.
-    static func keepingSpokenParts(source: String, written: String) -> String? {
+    static func keepingSpokenParts(source: String, written: String, vocab: [VocabEntry] = []) -> String? {
         let said = words(source), cleaned = words(written)
         guard !said.isEmpty, !cleaned.isEmpty else { return nil }
         let cleanedValues = values(written)
@@ -17,7 +17,7 @@ extension TextPipeline {
             !takenBack.contains(number.location) && !corrections.contains { NSLocationInRange(number.location, $0.range) }
         }.map(\.value)).subtracting(cleanedValues)
         let isMoved = evaluateSemanticInvariant(rawDeterministic: source, polishedCandidate: written).reason == "reordered_numbers"
-        let doubts = changedDoubts(source: source, written: written)
+        let doubts = changedDoubts(source: source, written: written), meaning = changedMeaning(source: source, written: written, vocab: vocab)
         let sentences = sentences(of: cleaned, in: written)
 
         func text(_ words: ArraySlice<Word>, of whole: String) -> String {
@@ -27,12 +27,17 @@ extension TextPipeline {
         /// What to write instead of which words, and the sentences that go back as a whole.
         var numbers: [(cleaned: Range<Int>, spoken: String)] = [], whole = IndexSet()
         let gaps = gaps(said, cleaned)
+        func isIn(_ gap: (said: Range<Int>, cleaned: Range<Int>), _ changed: Set<String>) -> Bool {
+            !changed.isEmpty && (said[gap.said] + cleaned[gap.cleaned]).contains { word in
+                word.key.split { !($0.isLetter || $0.isNumber || $0 == "'") }.contains { part in changed.contains { part == $0 || part.hasPrefix($0 + "'") } }
+            }
+        }
         for gap in gaps {
             let before = text(said[gap.said], of: source), after = text(cleaned[gap.cleaned], of: written)
             let here = values(before), now = values(after)
             let isDoubt = doubts.contains { doubtCounts(before)[$0] != doubtCounts(after)[$0] }
-                || swapsPeople(said[gap.said], cleaned[gap.cleaned]) || losesPerson(said, gap)
-            guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isMoved && here != now else { continue }
+                || swapsPeople(said[gap.said], cleaned[gap.cleaned]) || losesPerson(said, gap) || isIn(gap, meaning.filter { !SpokenNumbers.isPart($0) })
+            guard isDoubt || now.contains(where: invented.contains) || here.contains(where: lost.contains) || isIn(gap, meaning) || isMoved && here != now else { continue }
             let number = numberPart(of: said[gap.said]), wrote = numberPart(of: cleaned[gap.cleaned])
             if !isDoubt, !isMoved, !number.isEmpty, !wrote.isEmpty,
                let digits = digits(wrote.map(\.key)), digits == Self.digits(number.map(\.key)) {
@@ -255,7 +260,7 @@ extension TextPipeline {
     }
 
     /// "We can't, um, we can't" and "I don't, I don't think" say it once.
-    private static func withoutRepeats(_ text: String) -> String {
+    static func withoutRepeats(_ text: String) -> String {
         // "It wasn't, the light wasn't on" breaks off and starts again, and "I don't know, maybe" only says "maybe".
         text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b[,.…–—-]+\s+(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\bi don't know[,.]?\s+(?=(?:so\s+)?maybe\b)"#, with: "", options: .regularExpression)

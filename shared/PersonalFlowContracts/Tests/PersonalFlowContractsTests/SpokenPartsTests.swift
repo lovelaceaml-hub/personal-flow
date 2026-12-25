@@ -83,6 +83,43 @@ import Testing
         #expect(TextPipeline.changedDoubts(source: "Do not lock the gate. Feed the cat. Call Ann. Park here. No. Wait. Park there.", written: "Lock the gate. Feed the cat. Call Ann. Park there.") == ["not"])
     }
 
+    @Test("Names, days, who may, counted things, whole stretches and the question stay", arguments: [
+        ("Tell Priya the meeting is on Tuesday.", "Tell Maria the meeting is on Tuesday."),
+        ("Tell Priya the meeting is on Tuesday.", "Tell Priya the meeting is on Thursday."),
+        ("We meet at the hall on Friday and eat there.", "We meet at the hall and eat there."),
+        ("Nobody may use the side door.", "Anybody may use the side door."),
+        ("Only call Dana if the van is late.", "Call Dana if the van is late."),
+        ("You can park anywhere except the yard.", "You can park anywhere, also in the yard."),
+        ("Please bring three chairs and two tables.", "Please bring chairs and tables."),
+        ("Lena has the red keys and the blue folder and the spare badge and she will bring the cake too.", "Lena has the red keys and the blue folder."),
+        ("What time does the library open on Sunday?", "The library opens at noon on Sunday."),
+        ("Did you lock the back door?", "I locked the back door."),
+    ])
+    func meaningStays(_ said: String, _ written: String) {
+        #expect(!TextPipeline.changedMeaning(source: said, written: written).isEmpty)
+        #expect(TextPipeline.keepingSpokenParts(source: said, written: written).map { TextPipeline.changedMeaning(source: said, written: $0).isEmpty } == true, "\(TextPipeline.keepingSpokenParts(source: said, written: written) ?? "nil")")
+    }
+
+    @Test("Good cleanup is not taken for a change of meaning", arguments: [
+        ("Meet me on Tuesday, no wait, Wednesday.", "Meet me on Wednesday."), ("Meet me on Tuesday. Wait, no, Wednesday.", "Meet me on Wednesday."),
+        ("Send it to Omar, no, sorry, to Lena.", "Send it to Lena."), ("we meet on wensday at the hall", "We meet on Wednesday at the hall."),
+        ("ask Kara about the keys", "Ask Cara about the keys."), ("I told Jon, I told Jon it is late", "I told Jon it is late."),
+        ("nobody picked up, nobody called me back", "Nobody picked up or called me back."), ("no one was there", "Nobody was there."),
+        ("I only, I only need the small one", "I only need the small one."), ("we need two things, the van and the key", "We need the van and the key."),
+        ("order two lamps, scratch that, three lamps", "Order three lamps."), ("it takes ten, no, twelve minutes", "It takes twelve minutes."),
+        ("half past four works and we are twelve people", "4:30 works, and we are 12 people."), ("the default is the last thirty days, no, sorry, the last ninety days", "The default is the last 90 days."),
+        ("um so what time does the library open on Sunday?", "What time does the library open on Sunday?"), ("it is late, you know what I mean? so let us go", "It is late, so let us go."),
+        ("can you, can you bring the ladder?", "Can you bring the ladder?"), ("I was going to say something about the, well anyway, the boxes come at four", "The boxes come at four."),
+    ])
+    func goodCleanupPasses(_ said: String, _ written: String) {
+        #expect(TextPipeline.changedMeaning(source: said, written: written).isEmpty, "\(TextPipeline.changedMeaning(source: said, written: written))")
+    }
+
+    @Test func aDictionaryNameMayReplaceWhatWasHeard() {
+        let names = [VocabEntry(wrong: "on sang hong", correct: "Ansanhong")]
+        #expect(TextPipeline.changedMeaning(source: "we spoke with on sang hong today", written: "We spoke with Ansanhong today.", vocab: names).isEmpty)
+    }
+
     @Test func nothingIsPutBackAcrossLinesOrInAnAddress() {
         #expect(TextPipeline.keepingSpokenParts(source: "order 1 red cable and 2 blue cables", written: "1. Order red cable\n2. Order blue cables").map { refusal("order 1 red cable and 2 blue cables", $0) } != false)
         #expect(TextPipeline.keepingSpokenParts(source: "visit https://example.com/5grams", written: "Visit https://example.com/5g.").map { refusal("visit https://example.com/5grams", $0) } != false)
