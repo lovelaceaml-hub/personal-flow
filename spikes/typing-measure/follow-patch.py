@@ -15,21 +15,11 @@ def change(name, *pairs):
 
 
 version = sys.argv[1]
-if version == "alone":
-    # Nothing typed before can still count, so each check stands by itself.
-    pause = "        try? await Task.sleep(for: .milliseconds(1600))\n"
-    change("KeyboardSelfTest.swift",
-           ('        checks["quickTextUndo"] = await waitFor { target.field.text == "BrB " }\n',
-            '        checks["quickTextUndo"] = await waitFor { target.field.text == "BrB " }\n' + pause),
-           ('        input.testAction = .typeExample("canyou")\n', pause + '        input.testAction = .typeExample("canyou")\n'))
-if version == "drop":
-    # Once the app has shown the newest text, no older text counts any more.
-    change("LateHost.swift", ("            end = past.count\n", "            past = []\n            return\n"))
 if version != "main":
     change("LateHost.swift", ("    private var unsureUntil = -TimeInterval.infinity\n", '''    private var unsureUntil = -TimeInterval.infinity
     func trace(_ live: KeyboardDocument, _ edits: Int, _ word: String?, _ key: String) {
         let now = ProcessInfo.processInfo.systemUptime
-        fputs("TRACE \\(key) at \\(String(format: "%.3f", now)) shows [\\(live.before)] expects [\\(expected(at: live, edits: edits).before)] word [\\(word ?? "none")] behind \\(isBehind(at: live, edits: edits)) unsure \\(now < unsureUntil) old \\(past.filter { $0.until >= now }.map { "[\\($0.document.before)] \\(String(format: "%.2f", now - $0.leftAt))" })\\n", stderr)
+        fputs("TRACE \\(key) at \\(String(format: "%.3f", now)) shows [\\(live.before)] expects [\\(expected(at: live, edits: edits).before)] word [\\(word ?? "none")] behind \\(isBehind(at: live, edits: edits)) unsure \\(now < unsureUntil) old \\(past.filter { $0.until >= now }.map { "[\\($0.document.before)]\\($0.isOver ? " over" : "") \\(String(format: "%.2f", now - $0.until + Self.patience))" })\\n", stderr)
     }
 '''))
     change("KeyboardRootView.swift",
