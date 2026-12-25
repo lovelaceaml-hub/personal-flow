@@ -89,7 +89,7 @@ struct StylesByClaudeTests {
             #expect(writers(sent) == ["api.anthropic.com", "api.groq.com"], "\(claude)")
             // The request for cleanup is the one Automatic sends, not the style's.
             let system = try #require((sent.bodies(host: "api.groq.com").first?["messages"] as? [[String: Any]])?.first?["content"] as? String)
-            #expect(system.hasPrefix(TextPipeline.dictationSystemPrompt) && !system.contains("Professional"))
+            #expect(system.hasPrefix(TextPipeline.automaticSystemPrompt) && !system.contains("Professional"))
             #expect(result.item.deliveredText == cleaned && result.item.toneID == "work" && result.item.rawText == said)
         }
     }
@@ -162,7 +162,7 @@ struct StylesByClaudeTests {
             #expect(writers(sent) == ["api.anthropic.com", "api.groq.com", "api.groq.com"])
             // It keeps the words, so it is not asked to arrange them.
             let system = try #require((sent.bodies(host: "api.groq.com").first?["messages"] as? [[String: Any]])?.first?["content"] as? String)
-            #expect(system.hasPrefix(TextPipeline.dictationSystemPrompt) && !system.contains("structured AI prompt"))
+            #expect(system.hasPrefix(TextPipeline.automaticSystemPrompt) && !system.contains("structured AI prompt"))
             let asked = try #require(sent.bodies(host: "api.anthropic.com").first?["system"] as? String)
             #expect(asked.contains("structured AI prompt"))
         }
