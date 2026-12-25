@@ -27,7 +27,7 @@ enum TouchModel {
     }()
 
     /// The taps of a word. A letter without a recorded point counts as hit in its middle.
-    static func taps(_ letters: [UInt8], evidence: [TapCalibration.Evidence]) -> [Tap] {
+    static func taps(_ letters: [UInt8], evidence: [TouchEvidence]) -> [Tap] {
         let aligned = evidence.count == letters.count && zip(evidence, letters).allSatisfy {
             $0.letter.utf8.first == $1 + 97 && $0.x.isFinite && $0.y.isFinite
         }

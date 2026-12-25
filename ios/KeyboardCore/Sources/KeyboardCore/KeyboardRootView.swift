@@ -957,7 +957,7 @@ public struct KeyboardRootView: View {
             .onChange(of: geo.size, initial: true) { _, size in dictation.testGridSize = size }
             #endif
             .overlay {
-                if plane == .letters && (preferences.swipeTypingEnabled || preferences.automaticCorrection || personalizingTaps) {
+                if plane == .letters && (preferences.swipeTypingEnabled || preferences.automaticCorrection) {
                     let landscape = sizeClass == .compact || geo.size.width > 600
                     let geometry = SwipeGeometry(grid, landscape: landscape,
                                                  profile: calibrating ? calibration : nil)
@@ -968,9 +968,7 @@ public struct KeyboardRootView: View {
                         let spaced = typeHeldSpace()
                         cancelPendingLift()
                         return spaced ?? swipeStartDocument
-                    }, swiping: preferences.swipeTypingEnabled, calibration: personalizingTaps ? adaptation.taps : nil,
-                    typingLayout: arrangement == .split ? .split : (landscape ? .landscape : .portrait),
-                    link: letterTouches,
+                    }, swiping: preferences.swipeTypingEnabled, link: letterTouches,
                     onTap: { letter, evidence, source in
                         // A key held across a change of field must not type into the new one.
                         guard target?.documentID == source.id else { return }
@@ -1253,8 +1251,6 @@ public struct KeyboardRootView: View {
         !preferences.privateTyping && target?.allowsSpellingCorrections == true && target?.allowsSwipeTyping == true
     }
 
-    private var personalizingTaps: Bool { preferences.personalizeTaps && canPersonalizeTyping }
-
     private var learningWords: Bool {
         preferences.learnFrequentWords && canPersonalizeTyping && target?.allowsWordLearning == true
     }
@@ -1402,9 +1398,6 @@ public struct KeyboardRootView: View {
                 }
                 adaptation.observe(Array(phrase.reversed()))
             }
-            if personalizingTaps, !token.evidence.isEmpty, TypingLexicon.frequency(word) != nil {
-                adaptation.observeTaps(token.evidence)
-            }
             return nil
         }
         let edit = choice.edit
@@ -1423,7 +1416,7 @@ public struct KeyboardRootView: View {
         return receipt
     }
 
-    private func tapCharacter(_ ch: String, evidence: TapCalibration.Evidence? = nil) {
+    private func tapCharacter(_ ch: String, evidence: TouchEvidence? = nil) {
         clearUndo()
         keyClick()
         let punctuation = ".!?,;:".contains(ch)
@@ -1452,7 +1445,7 @@ public struct KeyboardRootView: View {
         let trackSnippet = !preferences.privateTyping && !leadingSpace && (ch == ";" || priorSnippet != nil)
         let insertionDocument = trackSnippet ? currentDocument : nil
         let prior = typedToken
-        let trackWord = ((preferences.automaticCorrection || personalizingTaps || learningWords) && target?.allowsSwipeTyping == true && target?.allowsSpellingCorrections == true)
+        let trackWord = ((preferences.automaticCorrection || learningWords) && target?.allowsSwipeTyping == true && target?.allowsSpellingCorrections == true)
             || (!preferences.privateTyping && target?.allowsQuickText == true)
         let wordDocument = trackWord ? before.map {
             leadingSpace ? $0.afterInserting(" ", revision: $0.revision) : $0
@@ -2022,7 +2015,6 @@ public struct KeyboardRootView: View {
     }
 
     /// The visible grid with what has been learned for it when the swipe started.
-    /// Tap adjustment is independent of swipe calibration.
     private struct SwipeGeometry {
         let grid: KeyboardGrid
         let layout: SwipeCalibration.Layout

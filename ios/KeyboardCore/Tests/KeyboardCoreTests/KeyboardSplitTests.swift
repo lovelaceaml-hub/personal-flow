@@ -168,22 +168,15 @@ struct KeyboardSplitTests {
         for arrangement in Self.open {
             for width in Self.widths {
                 let grid = grid(arrangement, width: width)
-                let layout = TapCalibration.layout(grid), edge = 60 * width / 951
-                // Keys learned as far toward the edge as they can be must not reach out either.
-                var learned = TapCalibration()
-                for letter in ["q", "a", "p", "l"] {
-                    let x = letter == "q" || letter == "a" ? -0.2 : 0.2
-                    for _ in 0..<16 { _ = learned.observe(.init(layout: layout, letter: letter, x: x, y: 0), intended: letter) }
-                }
+                let edge = 60 * width / 951
                 for row in grid.rows {
                     let y = row[0].face.midY
                     for x in [0, 20, edge - 1, width - edge + 1, width - 20, width - 0.5] {
                         let point = CGPoint(x: x, y: y)
                         #expect(!grid.rows.joined().contains { $0.hit.contains(point) })
                         #expect(grid.letter(at: point) == nil && grid.letterCell(at: point) == nil)
-                        #expect(learned.letter(at: point, in: grid) == nil)
                         for letter in ["q", "a", "p", "l"] {
-                            #expect(TapCalibration.touchEvidence(letter: letter, point: point, grid: grid) == nil)
+                            #expect(TouchEvidence(letter: letter, point: point, grid: grid) == nil)
                         }
                     }
                 }
@@ -191,7 +184,6 @@ struct KeyboardSplitTests {
                 for (letter, x) in [("q", edge + 1), ("a", edge + 1), ("p", width - edge - 1), ("l", width - edge - 1)] as [(Character, CGFloat)] {
                     let point = CGPoint(x: x, y: try face(letter, in: grid).midY)
                     #expect(grid.letter(at: point) == String(letter))
-                    #expect(learned.letter(at: point, in: grid) == String(letter))
                 }
             }
         }
@@ -324,12 +316,10 @@ struct KeyboardSplitTests {
                 let point = center(face)
                 #expect(grid.letter(at: point) == letter)
                 #expect(grid.cell(for: letter, near: point)?.face == face)
-                #expect(TapCalibration().letter(at: point, in: grid) == letter)
-                let evidence = try #require(TapCalibration.touchEvidence(letter: letter, point: point, grid: grid))
-                #expect(abs(evidence.x) < 0.001 && evidence.layout == .split)
+                let evidence = try #require(TouchEvidence(letter: letter, point: point, grid: grid))
+                #expect(abs(evidence.x) < 0.001)
             }
         }
-        #expect(TapCalibration.layout(self.grid(.wide)) == .landscape)
     }
 
     @Test("Each letter is matched where it is drawn, and Full spaces letters like every iPhone")
@@ -418,15 +408,7 @@ struct KeyboardSplitTests {
 
     @Test("Calibration from one arrangement never moves a key on the other")
     func separateCalibration() throws {
-        let split = grid(.split), full = Self.phone
-        var profile = TapCalibration()
-        for _ in 0..<16 { _ = profile.observe(.init(layout: .split, letter: "g", x: -0.2, y: 0), intended: "g") }
-        let f = try #require(full.hitAreas["f"]), splitF = try #require(split.hitAreas["f"])
-        let edge = CGPoint(x: f.maxX - full.pitch.width * 0.015, y: f.midY)
-        let splitEdge = CGPoint(x: splitF.maxX - split.pitch.width * 0.015, y: splitF.midY)
-        #expect(profile.letter(at: edge, in: full) == "f")
-        #expect(profile.letter(at: splitEdge, in: split) == "g")
-
+        let split = grid(.split)
         var swipes = SwipeCalibration()
         let anchor = SwipeCalibration.Anchor(key: 6, dx: 0.1, dy: 0)
         for _ in 0..<4 { swipes.observe(anchors: [anchor], layout: .split, weight: 4) }
@@ -441,26 +423,17 @@ struct KeyboardSplitTests {
         let suite = "KeyboardSplitTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        var taps = TapCalibration()
-        for _ in 0..<8 { _ = taps.observe(.init(layout: .portrait, letter: "e", x: 0.1, y: 0), intended: "e") }
         var swipes = SwipeCalibration()
         for _ in 0..<4 { swipes.observe(anchors: [.init(key: 4, dx: 0.1, dy: 0)], layout: .portrait, weight: 4) }
-        taps.saveLocal(defaults: defaults)
         swipes.saveLocal(to: defaults)
-        for key in [TapCalibration.storageKey, SwipeCalibration.defaultsKey] {
-            let saved = try #require(defaults.data(forKey: key))
-            let fields = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
-            // Nothing new is written until the split keyboard has learned something.
-            #expect(Set(fields.keys) == ["portrait", "landscape"])
-        }
-        #expect(TapCalibration.loadLocal(defaults: defaults) == taps)
+        let saved = try #require(defaults.data(forKey: SwipeCalibration.defaultsKey))
+        let fields = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        // Nothing new is written until the split keyboard has learned something.
+        #expect(Set(fields.keys) == ["portrait", "landscape"])
         #expect(SwipeCalibration.loadLocal(from: defaults) == swipes)
 
-        _ = taps.observe(.init(layout: .split, letter: "e", x: 0.1, y: 0), intended: "e")
         swipes.observe(anchors: [.init(key: 4, dx: 0.1, dy: 0)], layout: .split, weight: 4)
-        taps.saveLocal(defaults: defaults)
         swipes.saveLocal(to: defaults)
-        #expect(TapCalibration.loadLocal(defaults: defaults) == taps)
         #expect(SwipeCalibration.loadLocal(from: defaults) == swipes)
     }
 

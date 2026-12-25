@@ -243,12 +243,11 @@ All of this is under **Three lines → Privacy**, stays on the phone and can be 
 | --- | --- |
 | **Private typing** | Pauses learning, saved words, snippets, rewriting in a style and recent emoji. A small shield stands on the three lines. Dictation still uses your provider, and some of the text around the cursor still goes with it |
 | **Learn frequent words and phrases** | Starts off. Suggests words and short phrases you typed at least three times. **Review learned words** forgets one or all |
-| **Personalize taps** | Moves the edges of the letter keys to suit your taps. The keys stay where they are |
 | **Learn from Undo** | After you undo the same correction twice, it stops for good. Choosing the suggestion brings it back |
 | **Adaptive swipe calibration** | Adjusts to where your swipes really go. A correction by hand counts four times. **Learn from accepted swipes** also counts words you left as they were |
 | **Learn swipe corrections** | Starts off. A word you chose instead of another moves ahead next time, and after two such choices also in suggestions. Up to 64 pairs. **Review corrections** forgets one or all |
 
-**Reset typing adjustments** clears tap and Undo learning. **Reset calibration** clears swipe calibration. Upright, sideways and Split have their own values, and a reset clears all of them. Your words and snippets stay.
+**Reset typing adjustments** clears what the keyboard learned from Undo. **Reset calibration** clears swipe calibration. Upright, sideways and Split have their own values, and a reset clears all of them. Your words and snippets stay.
 
 #### Your own words
 

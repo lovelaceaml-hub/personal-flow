@@ -277,8 +277,8 @@ public enum KeyboardSelfTest {
                                                transport: offline)
         let defaults = UserDefaults.standard
         let keys = [LearnedVocabulary.storageKey, "smartPunctuation", "continueLists",
-                    "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, TapCalibration.storageKey, "learnFromUndo",
-                    "personalizeTaps", "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
+                    "correctionLevel", "phraseSuggestions", "learnFrequentWords", CorrectionPreferences.storageKey, "learnFromUndo",
+                    "sentenceCorrections", SwipeCalibration.defaultsKey, "adaptiveSwipe", "learnAccepted", "privateTyping",
                     "automaticCorrection", "correctionUndoEnabled", "keyboardAlignment", "predictWords", KeyboardArrangement.splitKey]
         let saved = keys.map { defaults.object(forKey: $0) }
         keys.forEach { defaults.removeObject(forKey: $0) }
@@ -1217,13 +1217,6 @@ public enum KeyboardSelfTest {
         let resumed = await waitFor { target.field.text == "that " }
         checks["acceptedAgain"] = accepted && resumed
 
-        await freshField()
-        for letter in "hello" {
-            _ = replaySwipe(String(letter), in: host.view, offset: CGPoint(x: 0.16, y: 0))
-        }
-        input.testAction = .typeSpace
-        let typed = await waitFor { target.field.text?.lowercased() == "hello " }
-        checks["tapLearning"] = typed && !TapCalibration.loadLocal().isEmpty
         await freshField()
         _ = replaySwipe("g", in: host.view, beforeLift: { target.documentID = UUID() })
         let heldTapDiscarded = target.field.text.isEmpty

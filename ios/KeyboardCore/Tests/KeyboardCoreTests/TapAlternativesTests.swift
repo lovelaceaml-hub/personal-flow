@@ -8,11 +8,10 @@ struct TapAlternativesTests {
                      size: CGSize(width: width, height: 260))
     }
 
-    private func tap(_ letter: String, edge: Bool = false, grid: KeyboardGrid,
-                     layout: TapCalibration.Layout = .portrait) -> TapCalibration.Evidence? {
+    private func tap(_ letter: String, edge: Bool = false, grid: KeyboardGrid) -> TouchEvidence? {
         guard let hit = grid.hitAreas[letter] else { return nil }
         let point = CGPoint(x: edge ? hit.maxX - grid.pitch.width * 0.01 : hit.midX, y: hit.midY)
-        return TapCalibration.touchEvidence(letter: letter, point: point, grid: grid, layout: layout)
+        return TouchEvidence(letter: letter, point: point, grid: grid)
     }
 
     @Test func spatialSupportChangesRankingOnlyForAnAlignedWord() throws {
@@ -21,7 +20,7 @@ struct TapAlternativesTests {
         let samples = try letters.map { letter in
             try #require(tap(letter, edge: letter == "i", grid: keys))
         }
-        func ranking(_ trace: [TapCalibration.Evidence], protected: Set<String> = [],
+        func ranking(_ trace: [TouchEvidence], protected: Set<String> = [],
                      level: CorrectionLevel = .balanced) -> TapCorrection.Ranking? {
             TapCorrection.ranked(for: "hime", before: "go hime", after: "", personalWords: protected,
                                  level: level, evidence: trace, isKnownWord: { ["home", "hike"].contains($0) })
