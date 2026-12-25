@@ -731,21 +731,21 @@ public enum TextPipeline {
         let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
         let outputValues = inOrder(outputNumbers)
         let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers, by: output)
+        func mayGo(_ location: Int) -> Bool {
+            takenBack.contains(location) || corrections.contains { SpokenCorrection.mayGo(location, in: $0, of: raw, by: output) }
+        }
 
         // Every number the speaker gave in digits must survive.
         // "The twenty third" may become "the 23rd" and back, but nobody has to keep the 2 of "second".
         let said = Set(rawValues).union(StyleGuard.ordinals(in: raw)), written = Set(outputValues).union(StyleGuard.ordinals(in: output))
         for (location, token) in rawTokens where !written.contains(token) {
-            // A correction may drop a number the speaker took back.
-            if takenBack.contains(location) || corrections.contains(where: { $0.isSure && NSLocationInRange(location, $0.range) }) { continue }
+            if mayGo(location) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // "4 chairs on July 4th" are two numbers, and the date does not stand in for the chairs.
         let plain = SpokenNumbers.normalize(joinedRaw.replacing(SpokenNumbers.dated, with: " ")), plainOutput = SpokenNumbers.normalize(joinedOutput.replacing(SpokenNumbers.dated, with: " "))
         let datedValues = Set(joinedRaw.matches(of: SpokenNumbers.dated).map { String($0.output.1) }), ordinals = StyleGuard.ordinals(in: rawText)
-        for value in Set(locatedTokens(in: plain).map(\.value)) where !rawNumbers.contains(where: { number in
-            number.value == value && (takenBack.contains(number.location) || corrections.contains { NSLocationInRange(number.location, $0.range) })
-        }) {
+        for value in Set(locatedTokens(in: plain).map(\.value)) where !rawNumbers.contains(where: { $0.value == value && mayGo($0.location) }) {
             let isLost = datedValues.contains(value) ? outputValues.count { $0 == value } + (StyleGuard.ordinals(in: outputText).contains(value) ? 1 : 0) < 2
                 : ordinals.contains(value) && !(locatedTokens(in: plainOutput) + SpokenNumbers.spelled(in: plainOutput)).contains { $0.value == value }
             if isLost { return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token") }
