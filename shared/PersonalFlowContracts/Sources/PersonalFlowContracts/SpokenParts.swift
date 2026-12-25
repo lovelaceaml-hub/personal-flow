@@ -77,13 +77,14 @@ extension TextPipeline {
         }
         var edits: [(range: Range<String.Index>, text: String)] = [], putBack: [Word] = []
         let staying = " " + cleaned.indices.filter { index in !whole.contains { sentences[$0].contains(index) } }.map { cleaned[$0].key }.joined(separator: " ") + " "
-        /// Words at the edge go only when they say nothing or stand in the text around it.
-        func maySkip(_ part: Range<Int>) -> Bool {
+        /// A sentence at the edge goes only when cleanup had none of it in these words, and it says nothing or stands in the text around them.
+        func maySkip(_ part: Range<Int>, in words: Range<Int>) -> Bool {
             let keys = said[part].map(\.key)
-            return keys.allSatisfy(joining.contains) || staying.contains(" " + keys.joined(separator: " ") + " ")
+            return !words.contains { partner[$0].map(part.contains) ?? false }
+                && (keys.allSatisfy(joining.contains) || staying.contains(" " + keys.joined(separator: " ") + " "))
         }
         /// The spoken words of these sentences. When a neighbor was reworded where they meet, its own spoken words end at the full stop,
-        /// and without one it goes back too, so that nothing is said twice.
+        /// and without one it goes back too, so that nothing is said twice. So does one whose end or beginning would stand alone here.
         func spokenPart(of run: Range<Int>) -> (part: Range<Int>, neighbor: Int?) {
             let words = sentences[run.lowerBound].lowerBound..<sentences[run.upperBound - 1].upperBound
             var start = (0..<words.lowerBound).reversed().lazy.compactMap { partner[$0] }.first.map { $0 + 1 } ?? 0
@@ -96,24 +97,23 @@ extension TextPipeline {
                 let from = (shared.last ?? start) + 1
                 if let stop = (from..<max(from, end)).last(where: isStop) { end = stop } else if !isStop(end) { return (start..<end, run.upperBound) }
             }
-            return (start..<max(start, end), nil)
+            var part = start..<max(start, end)
+            if let stop = part.dropFirst().first(where: isStop), maySkip(part.lowerBound..<stop, in: words) { part = stop..<part.upperBound }
+            if let stop = part.dropFirst().last(where: isStop), maySkip(stop..<part.upperBound, in: words) { part = part.lowerBound..<stop }
+            if part.dropFirst().contains(where: isStop) {
+                if !isStop(part.lowerBound), run.lowerBound > 0 { return (part, run.lowerBound - 1) }
+                if !isStop(part.upperBound), run.upperBound < sentences.count { return (part, run.upperBound) }
+            }
+            return (part, nil)
         }
-        while let neighbor = whole.rangeView.lazy.compactMap({ spokenPart(of: $0).neighbor }).first { whole.insert(neighbor) }
+        while case let neighbors = whole.rangeView.compactMap({ spokenPart(of: $0).neighbor }), !neighbors.isEmpty { neighbors.forEach { whole.insert($0) } }
         for run in whole.rangeView {
-            let words = sentences[run.lowerBound].lowerBound..<sentences[run.upperBound - 1].upperBound, spoken = spokenPart(of: run).part
+            let words = sentences[run.lowerBound].lowerBound..<sentences[run.upperBound - 1].upperBound, part = spokenPart(of: run).part
             let line = written[..<cleaned[words.lowerBound].range.lowerBound].split(omittingEmptySubsequences: false) { $0 == "\n" }.last ?? ""
             // Several items of a list would become one.
-            guard !spoken.isEmpty, !words.contains(where: { index in !run.contains { sentences[$0].contains(index) } }) else { return nil }
-            var part = spoken
-            // The last words of the sentence before and the first of the next one stay with those. Torn off, they would stand alone.
-            if let stop = part.dropFirst().first(where: isStop), stop - part.lowerBound <= 3 {
-                if maySkip(part.lowerBound..<stop) { part = stop..<part.upperBound } else if !isStop(part.lowerBound) { return nil }
-            }
-            if let stop = part.dropFirst().last(where: isStop), part.upperBound - stop <= 3 {
-                if maySkip(stop..<part.upperBound) { part = part.lowerBound..<stop } else if !isStop(part.upperBound) { return nil }
-            }
+            guard !part.isEmpty, !words.contains(where: { index in !run.contains { sentences[$0].contains(index) } }) else { return nil }
             guard let sentence = asSentence(text(said[part], of: source), insteadOf: text(cleaned[words], of: written), isNumbered: line.contains(/^\s*\d{1,2}[.)]\s*$/)) else { return nil }
-            putBack += said[spoken]
+            putBack += said[part]
             edits.append((cleaned[words.lowerBound].range.lowerBound..<cleaned[words.upperBound - 1].range.upperBound, sentence))
         }
         for number in numbers where !whole.contains(where: { sentences[$0].overlaps(number.cleaned) }) {
@@ -169,10 +169,15 @@ extension TextPipeline {
         // "And then the colors, the" belongs to what follows.
         text = text.replacingOccurrences(of: #"(?i)[,\s]+(?:the|a|an|my|your)$"#, with: "", options: .regularExpression)
         guard !text.isEmpty else { return nil }
-        if text.last.map({ !".!?".contains($0) }) ?? false {
-            let asked = words(text).prefix(2).map { $0.key.replacingOccurrences(of: "n't", with: "") }
-            let isTold = ["what", "when", "where", "who", "why", "how"].contains(asked[0]) && ["i", "you", "we", "they", "he", "she", "it"].contains(asked.last)
-            text += written.last == "?" && asked[0] == keys.first?.replacingOccurrences(of: "n't", with: "") && !isTold ? "?" : "."
+        // It may end inside a closing quote or bracket. A question stays one when it still begins like the one that cleanup wrote.
+        let closing = text.reversed().prefix { "\"”)]".contains($0) }, last = text.dropLast(closing.count).last ?? " "
+        func start(_ keys: [String]) -> [String] {
+            keys.filter { $0 != "not" }.prefix(2).map { ["can't": "can", "won't": "will"][$0] ?? $0.replacingOccurrences(of: "n't", with: "") }
+        }
+        if written.last == "?", closing.isEmpty ? !".!?".contains(last) : last != "?", start(words(text).map(\.key)) == start(keys) {
+            text += "?"
+        } else if !".!?".contains(last) {
+            text.insert(".", at: ["\"", "”"].contains(closing.first) ? text.index(before: text.endIndex) : text.endIndex)
         }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
@@ -340,8 +345,9 @@ extension TextPipeline {
 
     /// "We can't, um, we can't" and "I don't, I don't think" say it once.
     static func withoutRepeats(_ text: String) -> String {
-        // "It wasn't, the light wasn't on" breaks off and starts again, and "I don't know, maybe" only says "maybe".
-        text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:[,…–—-]+|\.{2,})\s+(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
+        // "It wasn't, the light wasn't on" breaks off and starts again, "I can't, and Omar can't" says two things, and "I don't know,
+        // maybe" only says "maybe".
+        text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:[,…–—-]+|\.{2,})\s+(?!(?:and|but|or|so)\b)(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\bi don't know[,.]?\s+(?=(?:so\s+)?maybe\b)"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\b(?!not[.!?])(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
                                   with: "$1", options: .regularExpression)
