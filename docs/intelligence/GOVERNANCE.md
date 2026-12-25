@@ -59,7 +59,7 @@ Update this table in each review. When a job is added, switched off or moved, ch
 | Actions on December 23 | 573 Mac minutes in 84 jobs by 11:25 PM: 399 passed, 99 failed, 75 cancelled | Measured, GitHub job times |
 | Mac minutes in failed or cancelled jobs, December | 32 percent (603 of 1,898, each job rounded up) | Measured |
 | One passing pull request check | 6.9 minutes on average | Measured |
-| One passing pull request check with the simulator self-test, December 24 | 23 to 32 minutes in 7 runs, and about 11 without it | Measured, GitHub job times |
+| One passing pull request check with the simulator self-test, December 24 | 23 to 32 minutes in 7 runs, and 11 to 12 without it in 4 | Measured, GitHub job times |
 | Mac free disk | 18 GiB before the clean-up, 30 GiB at 3:41 PM, 56 GiB at 4:35 PM, 75 GiB at 8:41 PM, 74 GiB at 11:25 PM | Measured |
 | Build folders of this project on the Mac | 0.5 GiB for the main checkout and 2.1 GiB for the styles worktree at 11:25 PM | Measured |
 | Mac load average, 10 cores | 611 at the first reading, 15 at 3:41 PM | Measured, two moments |
@@ -82,7 +82,7 @@ Update this table in each review. When a job is added, switched off or moved, ch
 | `~/.personal-flow/previous-apps`, newest four | Going back must not need a build | No end planned |
 | `~/.personal-flow/backups`, last two database copies, none older than 30 days | A bad install must be undone without losing text | No end planned |
 | Provider keys in Keychain | Secrets stay in a secret store | No end planned |
-| A code change takes about 11 Mac minutes to check, and 23 to 32 when it touches `ios/` or `shared/` | Swift for iPhone builds only on Apple machines, and the keyboard self-test needs a simulator | A cheaper Apple runner exists |
+| A code change takes 11 to 12 Mac minutes to check, and 23 to 32 when it touches `ios/`, `shared/` or the check itself | Swift for iPhone builds only on Apple machines, and the keyboard self-test needs a simulator | A cheaper Apple runner exists |
 
 A cloud session cannot read the Mac's jobs, disk, signing receipts or keychain, and may not be able to read GitHub billing. It reports those as **not available from the cloud** and never guesses.
 
@@ -110,10 +110,11 @@ python3 scripts/project_intelligence.py due
 ```
 
 ```bash
-# Actions minutes since a date, by runner and result. Each job is rounded up, as GitHub bills it
+# Actions minutes since a date, by runner and result. Each job is rounded up, as GitHub bills it.
+# One call at a time: every assistant shares the account's limit
 export R=repos/lovelaceaml-hub/personal-flow SINCE=2026-12-24
 gh api --paginate "$R/actions/workflows/verify.yml/runs?created=%3E%3D$SINCE&per_page=100" --jq '.workflow_runs[].id' |
-  xargs -P 6 -I{} gh api "$R/actions/runs/{}/jobs?filter=all&per_page=100" --jq '.jobs[]
+  xargs -P 1 -I{} gh api "$R/actions/runs/{}/jobs?filter=all&per_page=100" --jq '.jobs[]
     | select(.completed_at and .conclusion != "skipped")
     | [(.labels | join(",")), .conclusion, (((.completed_at | fromdate) - (.started_at | fromdate)) / 60 | ceil)] | @tsv' |
   awk -F'\t' '{k = $1 " " $2; n[k]++; m[k] += $3} END {for (k in n) print m[k] " minutes, " n[k] " jobs, " k}' | sort -rn

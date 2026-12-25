@@ -299,14 +299,14 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 **Copilot merges main into pull requests by itself**
 
 - Found: 2026-12-23. Where: GitHub: Agent Merge
-- Evidence: 12 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established
+- Evidence: 12 runs on December 23, one of which pushed a second merge beside a session's own. What starts it is not established. On December 24 at 4:23 PM it merged main into the branches of pull requests 87, 91 and 92 after another merge. Those three new heads had no check at all, so the pass of each no longer covered its last commit
 - Severity Medium, priority 2. Status: **Awaiting authorization**
 - Cause: Not established
 - Action: Find the setting, then keep it with a rule or switch it off
 - Owner: Anthony. Due: 2027-01-04. Blocked by: None
 - Expected: No duplicate merges and no surprise pushes. Measured: 15 Linux minutes and 0 USD, read on December 23 when there were 8 runs
 - Check: The next branch that falls behind main gets one merge or none. Result: Read December 23, 2026. At 11:46 PM that day pull request 23 was marked ready for review and Copilot was assigned to it two seconds later, through the project's own account. Neither the coordinating nor the governance session did it. Who or what did is not established
-- Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. Each push it makes starts a new check. Recommended: Switch it off. Sessions already merge main
+- Choice: Keep Copilot Agent Merge or switch it off? Cost: 0 USD so far. A merge it makes can leave the last commit of a pull request with no check, as on December 24. Recommended: Switch it off. Sessions already merge main
 - Next: Anthony looks at Copilot's settings on GitHub, and says whether Copilot should work on pull request 23. Last review: 2026-12-24
 
 ## G-16
@@ -450,9 +450,9 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: OpenAI retires the model
 - Action: Remove the path. Without a Deepgram key the saved recording is transcribed instead
 - Owner: Refactor thread. Due: 2027-01-15. Blocked by: None
-- Expected: 616 fewer lines and nothing to migrate. Measured: 959 lines removed and 168 added in pull request 84. 0 uses since December 12
+- Expected: 616 fewer lines and nothing to migrate. Measured: 960 lines removed and 156 added in 10 files in pull request 84. 0 uses since December 12
 - Check: A dictation without a Deepgram key still returns text. Result: Merged on December 24, 2026 as pull request 84. Tests show that a device with an OpenAI key and no Deepgram key starts no live stream and sends the saved recording as a file, and that every saved model name still works. Not yet tried in an installed app
-- Next: After the next install, dictate once on a device without a Deepgram key. Then this is Verified and R-2 can close. Last review: 2026-12-24
+- Next: After the next install, dictate once on a device without a Deepgram key. Then this is Verified. R-2 closes with the install. Last review: 2026-12-24
 
 ## G-34
 

@@ -180,7 +180,8 @@ def render(items):
                                              for i in of("defect", *WORK)]),
             "## Risks and assumptions", "", *table(["", "What", "State", "Look again"],
                                                      [[i["id"], i["title"], i["status"], i["review_by"]]
-                                                      for i in of("risk", "watching") + of("assumption")])]
+                                                      for i in of("risk", "watching") + of("assumption")
+                                                      if i["status"] not in CLOSED])]
     for heading, kind, statuses, field in (("Experiments", "experiment", ("running",), "expected"),
                                            ("Opportunities", "opportunity", ("proposed", "accepted"), "evidence"),
                                            ("Open questions", "question", ("open",), "why"),
