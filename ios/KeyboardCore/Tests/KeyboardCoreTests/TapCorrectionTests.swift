@@ -29,7 +29,7 @@ struct TapCorrectionTests {
         #expect(decide("wrold")?.replacement == "world")
         #expect(decide("helllo")?.replacement == "hello")
         #expect(decide("gppd")?.replacement == "good")
-        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, isKnownWord: { ["home", "hike"].contains($0) })?.replacement == "home")
+        #expect(TapCorrection.decision(for: "hime", before: "hime", after: nil, isKnownWord: { ["home", "hike"].contains($0) }) == nil)
         #expect(TapCorrection.decision(for: "wrold", before: "wrold", after: nil, isKnownWord: { $0 == "wrold" }) == nil)
         #expect(decide("something") == nil)
     }

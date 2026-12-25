@@ -183,12 +183,15 @@ struct TypingDecoder: Sendable {
     /// How often a person writes a word that no list has.
     private static let unseen = Float(log(0.01))
 
-    /// The same for a reading that only adds an apostrophe. "Were" and "hell" are words, so "we're" and "he'll" must
-    /// be clearly better.
-    static func apostropheMargin(_ kind: Kind, _ level: CorrectionLevel) -> Float {
-        let extra: Float = level == .conservative ? 2 : 0
-        return (kind == .listed ? 1 : -2) + extra
+    /// The same for a reading that only adds an apostrophe. "Were", "ill" and "wont" are words themselves, so the word
+    /// before must make "I'll" certain, as in "I won't". Otherwise `SentenceCorrection` waits for the next word.
+    static func apostropheMargin(_ kind: Kind, _ level: CorrectionLevel) -> Float? {
+        if kind == .listed { return level == .conservative ? nil : 5 }
+        return level == .conservative ? 0 : -2
     }
+
+    /// How far it must be ahead of the next reading. Between two that are close, the bar asks.
+    static let clear: Float = 3.5
 
     /// How far the best reading must be ahead of what was typed. A word that the checker knows needs far more.
     static func margin(_ kind: Kind, _ level: CorrectionLevel) -> Float? {

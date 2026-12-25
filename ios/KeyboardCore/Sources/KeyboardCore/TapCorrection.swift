@@ -56,9 +56,12 @@ enum TapCorrection {
                                   automaticInitial: automaticInitial, evidence: evidence, isKnownWord: isKnownWord) else { return nil }
         let margin = found.onlyApostrophe ? TypingDecoder.apostropheMargin(found.kind, level) : TypingDecoder.margin(found.kind, level)
         let confident = margin.map { found.lead > $0 } == true && found.mayReplace
+            && found.gap > TypingDecoder.clear
         // A word that was left as typed still gets its likely repairs in the bar.
-        guard confident || (!found.chosenCapital && (found.kind == .unknown || found.onlyApostrophe || found.lead > 0)) else { return nil }
+        guard confident || (found.chosenCapital ? found.starts && found.lead > 0
+            : found.kind == .unknown || found.onlyApostrophe || found.lead > 0) else { return nil }
         let words = found.readings.prefix(3).map { text in
+            if typed.count > 1, typed == typed.uppercased() { return text.uppercased() }
             let styled = typed.first?.isUppercase == true ? text.prefix(1).uppercased() + text.dropFirst() : text
             return typed.contains("’") ? styled.replacingOccurrences(of: "'", with: "’") : styled
         }
@@ -70,10 +73,13 @@ enum TapCorrection {
         let readings: [String]
         /// How far the best reading is ahead of "exactly what was typed".
         let lead: Float
+        /// How far it is ahead of the next reading that competes with it.
+        let gap: Float
         let kind: TypingDecoder.Kind
         let onlyApostrophe: Bool
         /// The person asked for this capital with Shift, so the word is probably a name.
         let chosenCapital: Bool
+        let starts: Bool
         let mayReplace: Bool
     }
 
@@ -86,9 +92,9 @@ enum TapCorrection {
               !isProtectedContext(source, before: context, after: after),
               !personalWords.contains(source), !chat.contains(source) else { return nil }
         let capital = source.prefix(1).uppercased() + source.dropFirst()
-        // Capitals inside a word mean a name or a code.
+        // Capitals inside a word mean a name or a code. Two long words without their space are only offered.
         let title = normalized != source
-        guard !title || normalized == capital else { return nil }
+        guard !title || normalized == capital else { return isKnownWord(normalized) ? nil : joined(source) }
         let starts = title && isSentenceStart(before: context, typed: typed)
         let chosen = title && !(starts && (automaticInitial || source.count >= 8))
 
@@ -117,11 +123,30 @@ enum TapCorrection {
             && (TypingLexicon.frequency(best.text) ?? 0) < 6
         // Three words or more in one, with a rare word among them, are more often a handle or a tag.
         let handle = best.words.count > 2 && best.words.contains { (TypingLexicon.frequency($0) ?? 0) < 4.5 }
+        // When every letter is right, only another way to space them competes: "the sea" and "these a".
+        let right = bare(best.text) == source
+        let next = found.first { plain($0.text) != plain(best.text) && (!right || bare($0.text) == source) }
+        // "Toher" is "to her" without its space at least as often as a slip for "other", so the bar asks.
+        let twoWords = !right && found.contains { reading in
+            reading.words.count == 2 && bare(reading.text) == source
+                && reading.words.allSatisfy { $0.count == 1 || (TypingLexicon.frequency($0) ?? 0) >= 6 }
+        }
         return Weighed(readings: readings.map(\.text), lead: best.score - decoder.literal(source, taps, after: previous, known: kind == .accepted),
-                       kind: kind,
-                       onlyApostrophe: apostrophe, chosenCapital: chosen,
+                       gap: next.map { best.score - $0.score } ?? .infinity, kind: kind,
+                       onlyApostrophe: apostrophe, chosenCapital: chosen, starts: starts,
                        mayReplace: (!chosen || (apostrophe && (starts || best.text.hasPrefix("I'")))) && !stretched(source, best.text)
-                           && !mayBeName && !handle && !isPersonal(likeliest.text))
+                           && !mayBeName && !handle && !twoWords && !isPersonal(likeliest.text))
+    }
+
+    /// Offers "Keyboards work" for "KeyboardsWork".
+    private static func joined(_ source: String) -> Weighed? {
+        guard source.count >= 8, let letters = WordTree.letters(source) else { return nil }
+        let found = TypingDecoder(tree: .shared).readings(TouchModel.taps(letters, evidence: []), after: nil).filter { reading in
+            reading.words.count > 1 && bare(reading.text) == source && reading.words.allSatisfy { $0.count > 3 }
+        }
+        guard !found.isEmpty else { return nil }
+        return Weighed(readings: found.map(\.text), lead: 1, gap: 0, kind: .unknown, onlyApostrophe: false, chosenCapital: false,
+                       starts: false, mayReplace: false)
     }
 
     /// The word before the one being typed, or nil at the start of a sentence or after other punctuation.
@@ -132,6 +157,9 @@ enum TapCorrection {
             return TypingLexicon.normalized(String(last))
         }
     }
+
+    private static func plain(_ text: String) -> String { text.lowercased().filter { $0 != "'" } }
+    private static func bare(_ text: String) -> String { plain(text).filter { $0 != " " } }
 
     /// Whether two spellings differ only in their apostrophes.
     private static func onlyApostrophe(_ a: String, _ b: String) -> Bool {

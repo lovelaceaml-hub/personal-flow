@@ -65,6 +65,18 @@ struct TypingDecoderTests {
                              isKnownWord: { TypingLexicon.frequency($0) != nil })
     }
 
+    @Test("A word that is right without its apostrophe changes only when the word before makes it certain")
+    func realWordsAreOffered() {
+        for (typed, offer) in [("wont", "won't"), ("ill", "I'll"), ("lets", "let's"), ("were", "we're"), ("its", "it's"), ("well", "we'll")] {
+            let result = rank(typed, before: "so ")
+            #expect(result?.confident != true, "\(typed)")
+            if typed != "well" { #expect(result?.words.contains(offer) == true, "\(typed)") }
+        }
+        #expect(rank("wont", before: "I ")?.confident == true)
+        #expect(rank("cant", before: "so ")?.confident == true)
+        #expect(rank("wont", before: "I ", level: .conservative)?.confident != true)
+    }
+
     @Test func missingSpacesArePutBack() {
         for (typed, meant) in [
             ("thankyou", "thank you"), ("howareyou", "how are you"), ("goodmorning", "good morning"), ("inthe", "in the"),
@@ -78,6 +90,10 @@ struct TypingDecoderTests {
             let result = rank(typed, before: "Hello ")
             #expect(result?.words.first == meant && result?.confident == true, "\(typed)")
         }
+        // Two ways to space the same letters, or two words that are as likely: the bar asks.
+        for typed in ["thesea", "gathrr", "interet", "becomea"] { #expect(rank(typed)?.confident == false, "\(typed)") }
+        // The letters as typed make two common words, so another word is only offered.
+        for typed in ["thata", "toher"] { #expect(rank(typed)?.confident == false, "\(typed)") }
         // Offered first, whether or not Space puts it in.
         for (typed, meant) in [("sendthefile", "send the file"), ("theupdatedfile", "the updated file"), ("keyboardswork", "keyboards work"),
                                ("leaveearly", "leave early"), ("ontheway", "on the way"), ("worktoday", "work today")] {

@@ -91,7 +91,7 @@ A simulated finger is not a person. These numbers show which engine repairs more
 
 ## Continuous checks
 
-Every verification runs the fixed cases and generated spelling and phrase samples. An incorrect automatic edit in the generated cases fails verification. A missing result also fails when a fixture explicitly requires a suggestion or correction. Unknown test groups or fewer evaluated cases are treated as coverage failures when comparing revisions.
+Every verification runs the fixed cases and generated spelling and phrase samples. An incorrect automatic edit in the generated cases fails verification. The generated cases expect small letters, so a capital passes only where the dictionary writes the word with it, as in "American". A missing result also fails when a fixture explicitly requires a suggestion or correction. Unknown test groups or fewer evaluated cases are treated as coverage failures when comparing revisions.
 
 The simulator check, in a release run and in the pull request check for iPhone and shared changes, runs the spelling probes through the simulator's English `UITextChecker` and the mounted app’s ranking logic. The simulator report shows under `spellingReference` how many of the nine probes the keyboard offers and how many it corrects.
 
