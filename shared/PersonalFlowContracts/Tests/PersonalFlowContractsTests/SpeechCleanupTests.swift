@@ -250,6 +250,36 @@ struct SpeechCleanupTests {
     ])
     func mistakesOfTheService(_ said: String, _ written: String) { #expect(!accepts(said, written)) }
 
+    @Test("An amount beside a correction stays, or another one stands for it", arguments: [
+        ("Bring 12 chairs on Friday, PHRASE, on Saturday.", "Bring 12 chairs on Saturday.", "Bring chairs on Saturday."),
+        ("Pick up 3 cakes from Lena, PHRASE, from Omar.", "Pick up 3 cakes from Omar.", "Pick up cakes from Omar."),
+        ("Pay Ruben 40 dollars on Monday, PHRASE, on Tuesday.", "Pay Ruben $40 on Tuesday.", "Pay Ruben on Tuesday."),
+        ("Pay Ruben 40 dollars, PHRASE, pay Omar 40 dollars.", "Pay Omar $40.", "Pay Omar."),
+        ("Give Omar 2 pills at noon, PHRASE, at 1.", "Give Omar 2 pills at 1.", "Give Omar pills at 1."),
+        ("The van leaves at 7 on Friday, PHRASE, on Saturday.", "The van leaves at 7 on Saturday.", "The van leaves on Saturday."),
+        ("The rent is $900 before 9 on Monday, PHRASE, before 10 on Monday.", "The rent is $900 before 10 on Monday.", "The rent is due before 10 on Monday."),
+        ("Bring 12 chairs, PHRASE, 14.", "Bring 14 chairs.", "Bring chairs."),
+        ("We meet from 3 to 5, PHRASE, from 4 to 6.", "We meet from 4 to 6.", "We meet from 4."),
+        ("Let's meet at 3, PHRASE, let's do Friday.", "Let's do Friday.", "Let's meet."),
+        ("I'll bring 5 chairs, PHRASE, I'll bring the table.", "I'll bring the table.", "I'll bring chairs and the table."),
+    ])
+    func amountsBesideCorrections(_ said: String, _ good: String, _ lost: String) {
+        for phrase in ["no wait", "wait no", "actually no", "scratch that"] {
+            let said = said.replacing("PHRASE", with: phrase)
+            #expect(accepts(said, good))
+            #expect(!accepts(said, lost))
+        }
+    }
+
+    @Test("Two numbered things are not a correction", arguments: [
+        ("Room 12 is booked, sorry, room 14 is free.", "Room 14 is free."), ("Gate 4 is closed, actually gate 5 is open.", "Gate 5 is open."),
+        ("Bring 5 chairs on July 4th, sorry, July 5th.", "Bring chairs on July 5th."),
+    ])
+    func twoNumberedThings(_ said: String, _ written: String) {
+        #expect(!accepts(said, written))
+        #expect(accepts(said, said))
+    }
+
     @Test("What was really taken back may go", arguments: [
         ("Dana is not coming on Friday, sorry, Saturday.", "Dana is not coming on Saturday."), ("Bring 4 chairs on July 4th, please.", "Please bring four chairs on July 4."),
         ("We need 3 people on the third floor.", "We need three people on the 3rd floor."), ("Meet at 4:00, not 4:30.", "Meet at 4, not 4:30."),

@@ -86,7 +86,7 @@ flowchart LR
 | D-29 | The app and the keyboard can both change the database after an update | Identified | reported |  | Make adding a column safe to do twice, before the next version that needs a new one |
 | D-31 | The family service counts every compressed recording as ten minutes | Identified | reported |  | Count the real length from the answer, with a test |
 | D-39 | The installed Mac app does not say which commit it was built from | Identified | confirmed |  | Let the Mac build write its commit and whether there were uncommitted changes into the app, and let the handoff page read it from there. No code yet |
-| D-48 | A sentence, a date or an amount can still go with a correction beside it | Identified | verified |  | Refuse all four in the release after 2.16. A sentence may go only when what replaces it is there, an amount and a date or time count separately, and a "not" stays unless the same thing is said again. When in doubt, refuse: the spoken words are pasted then. Add the sentences as tests and compare the large made-up set with 2.16 |
+| D-48 | A sentence, a date or an amount can still go with a correction beside it | In progress | verified |  | Refuse all of them in the release after 2.16. The two number cases and the 5 chairs have a repair with tests, which is not released yet. A sentence may go only when what replaces it is there, an amount and a date or time count separately, and a "not" stays unless the same thing is said again. When in doubt, refuse: the spoken words are pasted then. Add the sentences as tests and compare the large made-up set with 2.16 |
 
 ## Risks and assumptions
 

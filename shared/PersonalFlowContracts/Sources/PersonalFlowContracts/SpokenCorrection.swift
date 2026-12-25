@@ -132,6 +132,21 @@ enum SpokenCorrection {
         }.map { ns.substring(with: $0.range) }
     }
 
+    /// Whether a number inside `reach` may go without another one in its place. What it counted must be gone too, because in "Bring 12 chairs
+    /// on Friday, no wait, on Saturday" the chairs are still there. A time or date right before the phrase may go: "at 7, no wait, on Friday".
+    static func mayGo(_ location: Int, in reach: Reach, of text: String, by candidate: String) -> Bool {
+        let ns = text as NSString, from = max(0, location - 40), said = words(text), written = words(candidate)
+        guard reach.isSure, NSLocationInRange(location, reach.range), location < reach.cue.location else { return false }
+        let rest = ns.substring(with: NSRange(location: location, length: reach.cue.location - location)), clause = rest.prefix { !",;.!?\n".contains($0) }
+        if let counted = words(String(clause)).first(where: { !isNumber($0) }), saysSomething(counted), !isDay(counted), !places.contains(counted) {
+            return written.count { $0 == counted } < said.count { $0 == counted }
+        }
+        guard words(rest).allSatisfy({ isNumber($0) || ["am", "pm", "a", "p", "m", "o'clock", "to", "no"].contains($0) }),
+              let before = words(ns.substring(with: NSRange(location: from, length: location - from))).last else { return false }
+        return isDay(before) || places.contains(before)
+    }
+
+    private static let places: Set = ["at", "by", "before", "after", "until", "till", "around", "from", "to", "past", "the", "behind", "near", "during", "between"]
     private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
     private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
