@@ -92,6 +92,31 @@ class RegisterTests(unittest.TestCase):
         self.assertIn("G-99: closed without a result", tool.problems([{**FINDING, "status": "Closed"}]))
         self.assertIn("- Outcome: Moved", tool.render_findings([{**FINDING, "status": "Closed", "result": "Moved"}]))
 
+    def test_the_status_page_holds_what_is_open_and_the_record_the_rest(self):
+        made = {**WORK, "id": "W-98", "title": "Made thing", "status": "Implemented", "result": "It is in"}
+        seen = {**WORK, "id": "W-97", "title": "Seen thing", "status": "Verified", "result": "Seen working",
+                "checked": "Read on the device on December 24"}
+        lesson = {"id": "L-9", "type": "lesson", "title": "Learned thing", "status": "kept", "why": "x",
+                  "apply": "Do it this way", "added": "2026-12-23"}
+        idea = {"id": "P-9", "type": "opportunity", "title": "Idea thing", "status": "proposed", "evidence": "It would help",
+                "size": "S", "added": "2026-12-23"}
+        items = [WORK, made, seen, lesson, idea, RISK]
+        self.assertEqual(tool.problems(items), [])
+        status, record = tool.render(items), tool.render_record(items)
+        self.assertIn("| W-99 | Test | In progress |", status)
+        self.assertIn("| R-9 | Test | watching |", status)
+        for words in ("Made thing", "Seen thing", "Learned thing", "Idea thing"):
+            self.assertNotIn(words, status)
+        # The status page says how much the record holds, so nothing drops out of sight.
+        for line in ("- Made, not yet verified: 1", "- Lessons: 1", "- Opportunities: 1", "- Verified or closed: 1"):
+            self.assertIn(line, status)
+        self.assertIn("- **W-98** Made thing. It is in. Next: x.", record)
+        self.assertIn("- **W-97** Seen thing (Verified). Seen working.", record)
+        self.assertIn("- **L-9** Learned thing. Do it this way.", record)
+        self.assertIn("- **P-9** Idea thing. It would help.", record)
+        self.assertNotIn("W-99", record)
+        self.assertNotIn("On the record page", tool.render([WORK]))
+
     def test_a_question_for_anthony_gives_the_choice_cost_and_advice(self):
         asking = {**FINDING, "status": "Awaiting authorization"}
         self.assertEqual(tool.problems([asking]), [f"G-99: missing {f}" for f in ("choice", "cost", "recommend")])

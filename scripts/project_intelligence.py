@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Check docs/intelligence/register.jsonl and write the status page from it.
+"""Check docs/intelligence/register.jsonl and write the status page and the record from it.
 
   check   exit 1 if the register is malformed or the status page is out of date
-  render  rewrite docs/intelligence/README.md and docs/intelligence/FINDINGS.md
+  render  rewrite README.md (status), RECORD.md and FINDINGS.md in docs/intelligence
   due     list what needs another look (--on YYYY-MM-DD for another day)
 
 Work, defects and governance findings use Anthony's nine status words. Implemented means the change was
@@ -150,7 +150,7 @@ def render(items):
     findings = of("governance")
     out = ["# Project intelligence", "",
            "Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page.", "",
-           "[Governance](GOVERNANCE.md) · [Findings](FINDINGS.md) · [Project map](world-model.md) · [Directive](DIRECTIVE.md) · [Research](research/)", ""]
+           "[Record](RECORD.md) · [Governance](GOVERNANCE.md) · [Findings](FINDINGS.md) · [Project map](world-model.md) · [Directive](DIRECTIVE.md) · [Research](research/)", ""]
     waiting = [i for i in items if i["status"] == "Awaiting authorization"]
     if waiting:
         waiting.sort(key=lambda i: urgency(i) if i["type"] == "governance" else (0, 0, number(i)))
@@ -183,21 +183,42 @@ def render(items):
                                                       for i in of("risk", "watching") + of("assumption")
                                                       if i["status"] not in CLOSED])]
     for heading, kind, statuses, field in (("Experiments", "experiment", ("running",), "expected"),
-                                           ("Opportunities", "opportunity", ("proposed", "accepted"), "evidence"),
                                            ("Open questions", "question", ("open",), "why"),
-                                           ("Decisions", "decision", ("decided",), "why"),
-                                           ("Lessons", "lesson", ("kept",), "apply")):
+                                           ("Decisions", "decision", ("decided",), "why")):
         rows = of(kind, *statuses)
         if rows:
             out += [f"## {heading}", "", *(f"- **{i['id']}** {i['title']}. {i[field]}." for i in rows), ""]
-    made = of("initiative", "Implemented") + of("defect", "Implemented")
-    if made:
-        out += ["## Made, not yet verified", "", "The change is in. Nobody has yet seen the real result it was for.", "",
-                *(f"- **{i['id']}** {i['title']}. {i['result']}. Next: {i['next']}." for i in made), ""]
+    kept = {name: len(rows) for name, rows in record_parts(items) if rows}
+    if kept:
+        out += ["## On the record page", "", "[RECORD.md](RECORD.md) holds what this page leaves out:", "",
+                *(f"- {name}: {count}" for name, count in kept.items()), ""]
+    return page(out)
+
+
+def record_parts(items):
+    """What the status page leaves out: work that is in but unseen, what was learned, ideas, and what is finished."""
+    def of(kind, *statuses):
+        return [i for i in items if i["type"] == kind and i["status"] in statuses]
+
     done = [i for i in items if i["type"] in ("initiative", "defect", "experiment") and i.get("result") and i["status"] in CLOSED]
-    if done:
-        out += ["## Verified or closed", "",
-                *(f"- **{i['id']}** {i['title']} ({i['status']}). {i['result']}." for i in done), ""]
+    return (("Made, not yet verified", of("initiative", "Implemented") + of("defect", "Implemented")),
+            ("Lessons", of("lesson", "kept")),
+            ("Opportunities", of("opportunity", "proposed", "accepted")),
+            ("Verified or closed", done))
+
+
+def render_record(items):
+    lines = {"Made, not yet verified": lambda i: f"- **{i['id']}** {i['title']}. {i['result']}. Next: {i['next']}.",
+             "Lessons": lambda i: f"- **{i['id']}** {i['title']}. {i['apply']}.",
+             "Opportunities": lambda i: f"- **{i['id']}** {i['title']}. {i['evidence']}.",
+             "Verified or closed": lambda i: f"- **{i['id']}** {i['title']} ({i['status']}). {i['result']}."}
+    notes = {"Made, not yet verified": "The change is in. Nobody has yet seen the real result it was for."}
+    out = ["# Record", "",
+           "Written by `python3 scripts/project_intelligence.py render`. Change [register.jsonl](register.jsonl), not this page. "
+           "What is waiting, in work or open is on the [status page](README.md).", ""]
+    for name, rows in record_parts(items):
+        if rows:
+            out += [f"## {name}", "", *([notes[name], ""] if name in notes else []), *(lines[name](i) for i in rows), ""]
     return page(out)
 
 
@@ -236,7 +257,8 @@ def main():
     if found:
         print("\n".join(found))
         return 1
-    pages = {FOLDER / "README.md": render(items), FOLDER / "FINDINGS.md": render_findings(items)}
+    pages = {FOLDER / "README.md": render(items), FOLDER / "RECORD.md": render_record(items),
+             FOLDER / "FINDINGS.md": render_findings(items)}
     for path, text in pages.items():
         if options.action == "render":
             path.write_text(text, encoding="utf-8")
