@@ -7,7 +7,7 @@ Usage: iphone_signing.py hours RECEIPT
        iphone_signing.py udid DEVICES_JSON DEVICE
        iphone_signing.py phones PHONES
        iphone_signing.py phone PHONES ID
-       iphone_signing.py add-phone PHONES OWNER_RECEIPT DEVICES_JSON TEAM NAME
+       iphone_signing.py add-phone PHONES OWNER_RECEIPT OLD_RECEIPT DEVICES_JSON TEAM NAME
        iphone_signing.py remove-phone PHONES ID
        iphone_signing.py move-phone PHONES OWNER_RECEIPT OLD_RECEIPT OLD_XCCONFIG NAME
        iphone_signing.py profiles APP ROOT BUILD VERSION
@@ -177,12 +177,15 @@ def enter(path, phones, name, device_id, member):
     return member
 
 
-def add_phone(path, owner_receipt, devices, team, name):
+def add_phone(path, owner_receipt, old_receipt, devices, team, name):
     """Put the one new iPhone in reach on the list and print its id. A phone already on it keeps its id."""
     phones = listed(path)
     owner = receipt(owner_receipt).get("device_id")
     if not owner:
         sys.exit("Install Personal Flow on your own iPhone first, so that the two are not mixed up.")
+    if "bundle" not in phones and Path(old_receipt).exists():
+        # The list takes the ids of its first phone. With new ones, the phone that has a family app could never move.
+        sys.exit("Move the iPhone with the earlier family app first: scripts/add-family-phone.sh --move NAME")
     family = {phone["device"]: phone["id"] for phone in phones["phones"]}
     others = [device for device in in_reach(devices) if owner not in names(device)]
     new = [device for device in others if not names(device) & family.keys()]

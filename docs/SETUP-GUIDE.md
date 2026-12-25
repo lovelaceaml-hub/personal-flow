@@ -45,7 +45,11 @@ From then on the renewal below does every phone: yours first, then each family i
 
 The names and the phones are only in `~/.personal-flow/phones.json` on this Mac, and each phone's receipt is in `~/.personal-flow/phones`. All family iPhones share one set of app ids, because a free Apple team may make only a few. A free team also has room for a limited number of iPhones and for three apps on each.
 
-**The iPhone that had a family app of its own:** `bash scripts/add-family-phone.sh --move NAME` installs this app over that one under the same ids, so the history, words, settings and connection stay. Do not delete the old app first. That would delete its library.
+**The iPhone that had a family app of its own** goes first, before **Add iPhone** for anyone else. Do not delete the old app. That would delete its library.
+
+1. Choose **Update Service**. The list must then show a **Family phone** with an amount for this month. If it says **Needs a code**, stop: the service does not know that iPhone any more.
+2. With that iPhone near the Mac, run `bash scripts/add-family-phone.sh --move NAME`. It installs this app over the old one under the same ids, so the history, words, settings and connection stay.
+3. On that iPhone, make one live dictation first. Then look at its history and words.
 
 ## 4. Automated 7-Day Renewal
 

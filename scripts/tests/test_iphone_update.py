@@ -66,7 +66,7 @@ def make_app(app, build, expiry, bid="com.example.flow", group="group.com.exampl
 def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
         built=None, build="", install="", away=False, readback=True,
         branch="main", edit=None, locked=False, busy=False, phones=None, family=None, wrong=None,
-        reach="owner other", script="resign-iphone.sh", env_more=None):
+        reach="owner other", script="resign-iphone.sh", env_more=None, old_app=True):
     """Run the installer once. `build` is shell run by the fake xcodebuild and `edit` is a file to dirty.
 
     `phones` is the list of family phones, `family` their receipts by id and `wrong` the ids of a bad family build.
@@ -114,8 +114,9 @@ def run(*args, target="25", receipt="24", phone=None, hours=130, new_hours=168,
                 device_id=name, version="3.1", build=build_there, expires_at=(now + timedelta(hours=left)).isoformat() + "Z")))
         old = home / "Library/Application Support/Personal Flow Family Renewal"
         (old / "Source-30/ios/Config").mkdir(parents=True)
-        (old / "iphone-signing-status.json").write_text(json.dumps(dict(
-            device_id="sister", version="3.1", build="30", expires_at=(now + timedelta(hours=150)).isoformat() + "Z")))
+        if old_app:
+            (old / "iphone-signing-status.json").write_text(json.dumps(dict(
+                device_id="sister", version="3.1", build="30", expires_at=(now + timedelta(hours=150)).isoformat() + "Z")))
         (old / "Source-30/ios/Config/Shared.xcconfig").write_text(
             "DEVELOPMENT_TEAM = TESTTEAM02\nPF_BUNDLE_ID_PREFIX = com.example.family\nPF_APP_GROUP = group.com.example.family\n")
 
@@ -364,9 +365,15 @@ class FamilyPhoneTests(InstallerTests):
         self.assertFalse(run("--remove", "ffffffff", script="add-family-phone.sh", phones=PHONES).ok)
 
     def test_the_first_family_phone_gets_ids_that_say_nothing_about_a_person(self):
-        result = run("Brother", script="add-family-phone.sh", reach="owner brother")
+        result = run("Brother", script="add-family-phone.sh", reach="owner brother", old_app=False)
         self.assertRegex(result.phones["bundle"], r"^app\.personalflow\.family[0-9a-f]{10}$")
         self.assertEqual((result.phones["group"], result.phones["team"]), ("group." + result.phones["bundle"], "TESTTEAM01"))
+
+    def test_the_phone_with_the_earlier_family_app_goes_first(self):
+        # New ids on the list would shut it out for good.
+        result = self.check(dict(ok=False, built=False, phones=None), "Brother", script="add-family-phone.sh",
+                            phones=None, reach="owner brother")
+        self.assertIn("--move", result.output)
 
     def test_the_phone_with_the_earlier_family_app_keeps_its_ids(self):
         move = dict(script="add-family-phone.sh", phones=None, reach="owner sister")

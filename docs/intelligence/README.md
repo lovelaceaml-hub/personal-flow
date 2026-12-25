@@ -102,6 +102,9 @@ flowchart LR
 | D-51 | A repaired cleanup can still drop two small words or tear off a half sentence | Planned | confirmed |  | Skip words only when the cleaned text had none of them there, and drop the limit of three words at a torn edge |
 | D-54 | A "not", a day or a name that moves to another person gets through | Identified | verified |  | Count in the real answers of the comparison from December 25, 2026 how often a service moves a "not" from one person to another at all. That number decides whether a rule is needed |
 | D-55 | A second "no" right behind the first, and one of two equal numbers, can be lost | In progress | verified |  | Released with Mac 2.20 and iPhone 3.15: 24 of 252 made-up cleanups had two units, and none of those has now. Still open: "30 dollars, I mean euros" can become "30 dollars euros", a unit can be lost, and "five below" can lose its minus. A repair that puts the number back with its unit is being measured. Before a rule for the rest, count in the real answers of the comparison from December 25, 2026 how often a service does any of this |
+| D-59 | At the monthly limit a family phone can name the wrong reason | Identified | reported |  | Keep the answer about the limit when a later try fails too, with a test |
+| D-60 | Offline English hides that a family phone's access has ended | Identified | reported |  | Keep delivering the text and say in the app that a new code is needed, with a test |
+| D-61 | A failure on a family phone marks the whole renewal as failed | Identified | reported |  | Report the owner's phone and the family phones apart in the job's result, with a test |
 
 ## Risks and assumptions
 

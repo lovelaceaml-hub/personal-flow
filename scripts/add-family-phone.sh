@@ -37,7 +37,8 @@ else
   trap 'rm -f "$DEVICES"' EXIT
   xcrun devicectl list devices --timeout 20 --json-output "$DEVICES" >/dev/null
   TEAM="$(awk '$1 == "DEVELOPMENT_TEAM" {print $3}' "$ROOT/ios/Config/Shared.xcconfig")"
-  ID="$(decide add-phone "$STATUS_DIR/phones.json" "$STATUS_DIR/iphone-signing-status.json" "$DEVICES" "$TEAM" "$1")"
+  ID="$(decide add-phone "$STATUS_DIR/phones.json" "$STATUS_DIR/iphone-signing-status.json" \
+    "$OLD/iphone-signing-status.json" "$DEVICES" "$TEAM" "$1")"
 fi
 status=0
 PF_PHONE="$ID" /bin/bash "$ROOT/scripts/resign-iphone.sh" --force || status=$?
