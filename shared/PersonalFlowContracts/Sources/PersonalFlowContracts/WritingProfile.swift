@@ -127,24 +127,27 @@ extension TextPipeline {
     }
 
     /// For styles that keep the speaker's wording: the literals, and every word that says "no" or "maybe".
-    /// A repeated word and a correction the speaker made ("no wait") are cleanup, not a change of meaning.
+    /// A repeated word and a correction the speaker made ("No. Wait.") are cleanup, not a change of meaning.
     static func protectedWritingLiteralsIntact(source: String, candidate: String) -> Bool {
         guard literalsIntact(source: source, candidate: candidate) else { return false }
         func meaning(_ text: String) -> [String: Int] {
-            let text = text.lowercased()
-                .replacingOccurrences(of: #"\bno,?\s+wait\b"#, with: " ", options: .regularExpression)
-                .replacingOccurrences(of: #"\b(\w+(?:'\w+)?)(?:[\s,]+\1\b)+"#, with: "$1", options: .regularExpression)
-            var counts: [String: Int] = [:]
-            for word in matches(meaningWords, text) {
-                // "do not" and "don't" say the same thing.
-                counts[word == "cannot" || word.hasSuffix("n't") ? "not" : word, default: 0] += 1
-            }
-            return counts
+            // "do not" and "don't" say the same thing.
+            // "May 5th" and "in May" are the month. "This may" is not.
+            let text = text.lowercased().replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|early|late)\s)may\b"#, with: " ", options: .regularExpression)
+            return Dictionary(matches(meaningWords, text).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : $0, 1) }, uniquingKeysWith: +)
         }
-        let before = meaning(plainQuotes(source)), after = meaning(plainQuotes(candidate))
-        guard hasCorrectionCue(source) else { return before == after }
-        // A correction may take back a word like these. It never adds one.
-        return after.allSatisfy { $1 <= before[$0, default: 0] }
+        func withoutRepeats(_ text: String) -> String {
+            // "I don't, I don't think", "no. No. No." and "I'm not, um, I'm not sure".
+            text.replacingOccurrences(of: #"(?i)\b(?!not[.!?])(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
+                                      with: "$1", options: .regularExpression)
+        }
+        let source = plainQuotes(source)
+        let before = meaning(withoutRepeats(source)), after = meaning(withoutRepeats(plainQuotes(candidate)))
+        // A correction may take back a word like these, and brings its own "no". It never adds one, and leaves the rest alone.
+        let takenBack = meaning(SpokenCorrection.excused(meaningWords, in: source, by: plainQuotes(candidate)).joined(separator: "\n"))
+        return Set(before.keys).union(after.keys).allSatisfy { word in
+            (0...takenBack[word, default: 0]).contains(before[word, default: 0] - after[word, default: 0])
+        }
     }
 }
 

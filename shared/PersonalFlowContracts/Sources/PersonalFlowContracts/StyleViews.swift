@@ -4,40 +4,22 @@ import SwiftUI
 public struct StyleMenuItems: View {
     private let styles: [ToneProfile]
     private let selected: String
-    private let first: Int
     private let pick: (String) -> Void
     private let makeDefault: (() -> Void)?
 
-    /// `makeDefault` adds "Always use …" while the picked style is not the default yet. `first` is how many
-    /// show at once, for a menu that has to fit inside the keyboard. The rest are under "More styles".
-    public init(styles: [ToneProfile], selected: String, first: Int = .max, pick: @escaping (String) -> Void, makeDefault: (() -> Void)? = nil) {
+    /// `makeDefault` adds "Always use …" while the picked style is not the default yet.
+    public init(styles: [ToneProfile], selected: String, pick: @escaping (String) -> Void, makeDefault: (() -> Void)? = nil) {
         self.styles = styles
         self.selected = selected
-        self.first = first
         self.pick = pick
         self.makeDefault = makeDefault
     }
 
-    /// The styles to show at once and the rest. The one in use is always in sight.
-    static func split(_ styles: [ToneProfile], selected: String, first: Int) -> (shown: [ToneProfile], more: [ToneProfile]) {
-        // "More" with a single style in it saves nothing.
-        guard styles.count > first, styles.count - first > 1 else { return (styles, []) }
-        var shown = Array(styles.prefix(first)), more = Array(styles.dropFirst(first))
-        if let index = more.firstIndex(where: { $0.id == selected }) { shown.append(more.remove(at: index)) }
-        return (shown, more)
-    }
-
     public var body: some View {
-        let (shown, more) = Self.split(styles, selected: selected, first: first)
         if let makeDefault, let name = styles.first(where: { $0.id == selected })?.name {
             Button("Always use \(name)", systemImage: "pin", action: makeDefault)
             Divider()
         }
-        rows(shown)
-        if !more.isEmpty { Menu("More styles") { rows(more) } }
-    }
-
-    private func rows(_ styles: [ToneProfile]) -> some View {
         ForEach(styles) { style in
             Toggle(style.name, isOn: Binding(get: { style.id == selected }, set: { _ in pick(style.id) }))
         }

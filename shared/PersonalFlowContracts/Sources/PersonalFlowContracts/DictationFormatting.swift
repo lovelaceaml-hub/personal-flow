@@ -13,11 +13,13 @@ extension SmartFormatting {
         /// Put the greeting and the sign-off of an email on their own lines.
         var isEmail = false
         var destination = FormattingDestination.plain
+        /// The writing service reads the text next, so "scratch that" stays where only the meaning says how far it reaches.
+        var isForService = false
     }
 
     static func format(_ text: String, options: Options = Options()) -> String {
         guard !isCode(text), let masked = Masked(SpokenCommands.applyQuotations(text)) else { return text }
-        let spoken = SpokenCommands.applyPunctuation(SpokenCommands.applyBacktracking(masked.text))
+        let spoken = SpokenCommands.applyPunctuation(SpokenCommands.applyBacktracking(masked.text, onlyWhenSure: options.isForService))
         var options = options
         // Implied lists have nowhere to go in a one-line field, so the sentence is left alone.
         if options.destination == .singleLine { options.infersStructure = false; options.isEmail = false }
