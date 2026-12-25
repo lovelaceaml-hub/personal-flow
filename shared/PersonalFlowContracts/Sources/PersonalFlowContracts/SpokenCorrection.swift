@@ -93,13 +93,41 @@ enum SpokenCorrection {
         }
     }
 
+    /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. The phrase that corrects brings its own "no". Any other
+    /// one may go only with what it belongs to: "I'm not going, sorry, I'm staying", or when that is said again: "do not call the hall,
+    /// I mean, call the hall". In "Dana is not coming on Friday, sorry, Saturday" only the day was taken back.
+    static func excused(_ regex: NSRegularExpression, in text: String, by candidate: String, withPhrase: Bool = true) -> [String] {
+        let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate)
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
+            corrections.contains { reach in
+                if NSIntersectionRange(match.range, reach.cue).length > 0 { return withPhrase }
+                // "And delete the paragraph, actually no, not delete, just move it"
+                let gap = match.range.location - NSMaxRange(reach.cue)
+                if (0...3).contains(gap), !ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: gap)).contains(where: \.isLetter),
+                   let denied = words(ns.substring(from: NSMaxRange(match.range)).prefix(60).description).first, saysSomething(denied) {
+                    return words(ns.substring(with: reach.range)).contains(denied)
+                }
+                guard NSLocationInRange(match.range.location, reach.range) else { return false }
+                let from = NSMaxRange(match.range), rest = ns.substring(from: NSMaxRange(reach.cue)).drop { !$0.isLetter && !$0.isNumber }
+                let after = words(String(rest.prefix { !".!?\n".contains($0) }))
+                guard let next = words(ns.substring(with: NSRange(location: from, length: max(0, reach.cue.location - from)))).first(where: { !linking.contains($0) })
+                else { return true }
+                if after.contains(next) { return true }
+                if left.contains(next) || isDay(next) && after.contains(where: isDay) || isNumber(next) && after.contains(where: isNumber) { return false }
+                return reach.isSure || after.count >= 3
+            }
+        }.map { ns.substring(with: $0.range) }
+    }
+
+    private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
+    private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
+
     private static func words(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "’", with: "'").split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init)
     }
 
     private static func isNumber(_ word: String) -> Bool { word.contains(where: \.isNumber) || SpokenNumbers.isPart(word) }
 
-    private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
     static func saysSomething(_ word: String) -> Bool {
         word.count >= 3 && !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber) && !small.contains(word) && !word.hasSuffix("n't")

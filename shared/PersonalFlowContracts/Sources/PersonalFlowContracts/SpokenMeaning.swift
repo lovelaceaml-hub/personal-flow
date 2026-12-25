@@ -35,8 +35,8 @@ extension TextPipeline {
         func count(_ text: String) -> [String: Int] { Dictionary(matches(limitWords, text.lowercased()).map { ($0 == "no one" ? "nobody" : $0, 1) }, uniquingKeysWith: +) }
         // "Nobody picked up, nobody called me back" may become "nobody picked up or called me back".
         let joined = withoutRepeats(source).replacingOccurrences(of: #"(?i)\b(nobody|no one|none|nothing|nowhere|only|unless|except)\b(?=[^.!?\n]*\b\1\b)"#, with: "", options: .regularExpression)
-        let taken = corrections.reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }
-        let all = count(source), once = count(joined), now = count(written), back = count(taken.rangeView.map { ns.substring(with: NSRange($0)) }.joined(separator: "\n"))
+        let all = count(source), once = count(joined), now = count(written)
+        let back = count(SpokenCorrection.excused(limitWords, in: source.lowercased(), by: written).joined(separator: "\n"))
         for word in Set(all.keys).union(now.keys) {
             let isSwapped = word == "only" && after.count { $0.word == "just" } > said.count { $0.word == "just" }
             if now[word, default: 0] > all[word, default: 0] || once[word, default: 0] - now[word, default: 0] > back[word, default: 0] && !isSwapped { changed.insert(word) }
@@ -44,7 +44,7 @@ extension TextPipeline {
 
         // "Three chairs and two tables" may not become "chairs and tables". "One" is mostly a word.
         let normal = SpokenNumbers.normalize(StyleGuard.clock(source, beside: written).replacing(#/\b\w+ (?=(?:\w+ )?(?:things|points|reasons)\b)/#.ignoresCase(), with: ""))
-        let numbers = SpokenNumbers.spelled(in: normal), tried = SpokenNumbers.takenBack(in: normal, among: locatedTokens(in: normal) + numbers)
+        let numbers = SpokenNumbers.spelled(in: normal), tried = SpokenNumbers.takenBack(in: normal, among: locatedTokens(in: normal) + numbers, by: written)
         let normalCorrections = SpokenCorrection.takenBack(in: normal, by: written)
         let normalWritten = SpokenNumbers.normalize(written)
         let values = Set(StyleGuard.numbers(in: written, beside: source) + (locatedTokens(in: normalWritten) + SpokenNumbers.spelled(in: normalWritten)).map { $0.value.filter(\.isNumber) })

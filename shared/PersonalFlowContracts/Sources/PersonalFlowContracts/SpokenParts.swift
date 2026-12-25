@@ -11,7 +11,7 @@ extension TextPipeline {
         let cleanedValues = values(written)
         let normal = SpokenNumbers.normalize(source), numbered = locatedTokens(in: normal)
         let corrections = SpokenCorrection.takenBack(in: normal, by: written).filter(\.isSure)
-        let takenBack = SpokenNumbers.takenBack(in: normal, among: numbered + SpokenNumbers.spelled(in: normal))
+        let takenBack = SpokenNumbers.takenBack(in: normal, among: numbered + SpokenNumbers.spelled(in: normal), by: written)
         let invented = Set(cleanedValues).subtracting(values(source)).subtracting(values(StyleGuard.clock(source, beside: written)))
         let lost = Set(numbered.filter { number in
             !takenBack.contains(number.location) && !corrections.contains { NSLocationInRange(number.location, $0.range) }
@@ -265,9 +265,9 @@ extension TextPipeline {
     /// "We can't, um, we can't" and "I don't, I don't think" say it once.
     static func withoutRepeats(_ text: String) -> String {
         // "It wasn't, the light wasn't on" breaks off and starts again, and "I don't know, maybe" only says "maybe".
-        text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b[,.…–—-]+\s+(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
+        text.replacingOccurrences(of: #"(?i)\b(\w+n't|not|no|never|maybe)\b(?:[,…–—-]+|\.{2,})\s+(?:[\w']+\s+){0,3}?\1\b"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"(?i)\bi don't know[,.]?\s+(?=(?:so\s+)?maybe\b)"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"(?i)\b(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
+            .replacingOccurrences(of: #"(?i)\b(?!not[.!?])(\w+(?:'\w+)?(?:\s+\w+(?:'\w+)?){0,4})(?:[\s,.…–—-]+(?:(?:um+|uh+|er|like|you know|i mean)[\s,.…–—-]+)*\1\b)+"#,
                                   with: "$1", options: .regularExpression)
     }
 
@@ -276,8 +276,8 @@ extension TextPipeline {
         let source = plainQuotes(source), written = plainQuotes(written), ns = source as NSString
         let before = doubtCounts(source), firm = doubtCounts(withoutRepeats(source))
         let after = doubtCounts(written), once = doubtCounts(withoutRepeats(written))
-        let taken = SpokenCorrection.takenBack(in: source, by: written).reduce(into: IndexSet()) { $0.insert(integersIn: $1.range.location..<NSMaxRange($1.range)) }
-        let takenBack = doubtCounts(taken.rangeView.map { ns.substring(with: NSRange($0)) }.joined(separator: "\n"))
+        let phrases = SpokenCorrection.takenBack(in: source, by: written).map { ns.substring(with: $0.cue) }
+        let takenBack = doubtCounts((phrases + SpokenCorrection.excused(meaningWords, in: source, by: written, withPhrase: false)).joined(separator: "\n"))
         // "No what I mean?" is "Know what I mean?"
         func knows(_ text: String) -> Int { text.lowercased().split { !($0.isLetter || $0 == "'") }.count { $0 == "know" } }
         let known = knows(written) - knows(source)
