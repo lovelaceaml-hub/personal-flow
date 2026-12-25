@@ -101,6 +101,61 @@ extension TypedCorrectionTests {
 }
 
 extension TypedCorrectionTests {
+    @Test func spaceCorrectsAWordTypedBetweenTwoOthers() throws {
+        let token = try taps("teh")
+        let rank = TapCorrection.Ranking(words: ["the"], confident: true)
+        for after in ["", " cat", "\n"] {
+            #expect(TypedCorrection(token: token, before: "teh", after: after, boundary: " ", sentence: true,
+                                    protected: [], preferences: nil, ranking: rank)?.edit
+                == .init(typed: "teh", replacement: "the"))
+        }
+    }
+
+    @Test func wordsStartWhereAppleCorrectsThem() {
+        for text in ["", "see ", "see\n", "(", "\"", "“", "this—", "this…", "this...", "😀", "❤️"] {
+            #expect(TypedToken.wordMayStart(after: text), "\(text)")
+        }
+        for text in ["this", "this.", "this,", "...", "(...", "1...", "well-", "one/", "#", "@", "*", "5", "this:", "it'"] {
+            #expect(!TypedToken.wordMayStart(after: text), "\(text)")
+        }
+    }
+
+    /// Names, codes and slips get the same answer in the middle of a text as at its end.
+    @Test func aWordInTheMiddleIsAsSafeAsOneAtTheEnd() {
+        let words = ["okta", "Okta", "kynlee", "Xiu", "Jhon", "Heyy", "idx", "usr", "kwh", "api", "lmk", "teh", "wrold", "dont", "alot"]
+        func answer(_ word: String, _ before: String, _ after: String) -> [String] {
+            let found = TapCorrection.ranked(for: word, before: before + word, after: after, personalWords: ["kynlee"],
+                                             isKnownWord: { TypingLexicon.frequency($0) != nil })
+            return (found?.words ?? []) + [found?.confident == true ? "replaced" : "kept"]
+        }
+        for word in words {
+            let end = answer(word, "go, ", "")
+            for after in [" cat", " cat.", "\nNext", ")", "\"", ", then"] { #expect(answer(word, "go, ", after) == end, "\(word)\(after)") }
+            for before in ["(", "\"", "“", "go—", "go😀"] {
+                for after in ["", " cat"] {
+                    let there = answer(word, before, after)
+                    #expect(there == end || there == answer(word, "", ""), "\(before)\(word)\(after)")
+                }
+            }
+            for after in ["cat", "5", "-2", "/etc", "@home", "_id", ".com", "=1"] {
+                #expect(answer(word, "go, ", after) == ["kept"], "\(word)\(after)")
+            }
+            for before in ["go-", "go/", "go.", "a5", "@", "#", "`", "...", "x = {"] {
+                #expect(answer(word, before, " cat") == ["kept"], "\(before)\(word)")
+            }
+        }
+    }
+
+    @Test func closingMarksEndAWord() {
+        for text in ["\"whihc", "say \"see whihc", "(littel", "see (one littel"] {
+            #expect(TypingBehavior.closesWord("\"", after: text) && TypingBehavior.closesWord(")", after: text), "\(text)")
+        }
+        for text in ["", "see ", "see 5", "run(littel", "f2(littel"] {
+            #expect(!TypingBehavior.closesWord(")", after: text), "\(text)")
+        }
+        #expect(!TypingBehavior.closesWord("/", after: "theri") && !TypingBehavior.closesWord("-", after: "anotehr"))
+    }
+
     @Test func returnCorrectsTheLastWord() throws {
         let token = try taps("teh")
         let rank = TapCorrection.Ranking(words: ["the"], confident: true)

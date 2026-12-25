@@ -167,7 +167,7 @@ enum TapCorrection {
         guard before.lowercased().replacingOccurrences(of: "’", with: "'").hasSuffix(word) else { return true }
         let prefix = String(before.dropLast(word.count)).lowercased().replacingOccurrences(of: "’", with: "'")
         if LiteralContext.protects(before: before, after: after) { return true }
-        if let previous = prefix.last, previous.isLetter || previous.isNumber || ".-".contains(previous) {
+        if let previous = prefix.last, previous.isLetter || previous.isNumber || (".-".contains(previous) && !TypedToken.afterDots(prefix)) {
             return true
         }
         if let after, let next = after.first {

@@ -1363,12 +1363,16 @@ public struct KeyboardRootView: View {
         }
         guard let token = typedToken, let target, target.canInsert, target.allowsSpellingCorrections,
               target.allowsSwipeTyping, let current = currentDocument, let before = target.textBeforeCursor,
-              token.matches(current, beforeCursor: before),
-              let word = TypingBehavior.suggestionWord(before: before, after: current.after),
+              token.matches(current, beforeCursor: before) else { return nil }
+        // A space separates the word from a word the cursor stands right in front of. A period or a colon does not.
+        let touchesNext = [" ", "\n"].contains(boundary) && current.after.first.map { $0.isLetter || $0.isNumber } == true
+        let judged = touchesNext ? KeyboardDocument(id: current.id, revision: current.revision, before: current.before,
+                                                    after: boundary + current.after, hasSelection: false) : current
+        guard let word = TypingBehavior.suggestionWord(before: before, after: judged.after),
               token.literal == word else { return nil }
         let protected = protection(for: word)
         let ranking = preferences.automaticCorrection ? spelling.ranking(
-            for: word, before: before, document: current, automaticInitial: token.automaticInitial,
+            for: word, before: before, document: judged, automaticInitial: token.automaticInitial,
             evidence: token.evidence, privateTyping: preferences.privateTyping,
             protected: protected, level: preferences.correctionLevel
         ) : nil
@@ -1409,7 +1413,7 @@ public struct KeyboardRootView: View {
                                  restore: edit.typed + ending, automaticPair: choice.pair,
                                  backspaceRestore: edit.typed))
         pending.space = ending == " " ? (ProcessInfo.processInfo.systemUptime, receipt) : nil
-        if boundary != " " && preferences.smartPunctuation { pending.punctuation = receipt }
+        if ".!?,;:\n".contains(boundary) && preferences.smartPunctuation { pending.punctuation = receipt }
         if boundary == " " { plane = .letters }
         shift.consumedByCharacter()
         refreshAfterEdit()
@@ -1422,7 +1426,7 @@ public struct KeyboardRootView: View {
         let punctuation = ".!?,;:".contains(ch)
         if punctuation && expandQuickText(boundary: ch) { return }
         noteShownText()
-        if punctuation && correctTappedWord(boundary: ch) != nil { return }
+        if punctuation || TypingBehavior.closesWord(ch, after: target?.textBeforeCursor), correctTappedWord(boundary: ch) != nil { return }
         let live = currentDocument
         let before = live.map { expectedDocument(at: $0) }
         let adjustment = punctuationEdit(for: ch, in: live)

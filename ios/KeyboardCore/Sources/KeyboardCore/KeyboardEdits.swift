@@ -21,7 +21,8 @@ struct TypedCorrection {
     init?(token: TypedToken, before: String, after: String, boundary: String,
           sentence: Bool, protected: Set<String>, preferences: CorrectionPreferences?,
           level: CorrectionLevel = .balanced, ranking: @autoclosure () -> TapCorrection.Ranking?) {
-        guard before.hasSuffix(token.literal), after.first != boundary.first else { return nil }
+        // Space also corrects a word typed between two others, where a space already follows.
+        guard before.hasSuffix(token.literal), boundary == " " || after.first != boundary.first else { return nil }
         if sentence, !token.preceding.isEmpty,
            let contextual = SentenceCorrection.completed(tokens: token.preceding + [token.literal],
                before: String(before.suffix(160)), after: after, boundary: boundary, personalWords: protected) {
