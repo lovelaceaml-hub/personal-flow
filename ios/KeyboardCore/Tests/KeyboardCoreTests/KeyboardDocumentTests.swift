@@ -27,15 +27,10 @@ struct KeyboardDocumentTests {
         #expect(TypedToken.recording(" ", before: snapshot(before: "Br"), revision: 3, previous: second) == nil)
     }
 
-    @Test func callbacksCanLagButNeverAuthorizeAPrematureReplacement() throws {
+    @Test func anOldReportNeverAuthorizesAReplacement() throws {
         let start = snapshot(before: "")
-        let token = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
-        let lag = snapshot(revision: 4, before: "")
-        #expect(token.isCurrentOrPending(lag, now: 1.05))
-        #expect(!token.matches(lag, beforeCursor: ""))
-        #expect(!token.isCurrentOrPending(lag, now: 1.2))
-        #expect(!token.isCurrentOrPending(snapshot(revision: 5, before: ""), now: 1.05))
-        #expect(!token.isCurrentOrPending(snapshot(id: UUID(), revision: 2, before: ""), now: 1.05))
+        let token = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil))
+        #expect(!token.matches(snapshot(revision: 4, before: ""), beforeCursor: ""))
         let complete = snapshot(revision: 5, before: "a")
         #expect(token.matches(complete, beforeCursor: "a"))
         let next = try #require(TypedToken.recording("b", before: complete, revision: 6, previous: token))
@@ -43,26 +38,6 @@ struct KeyboardDocumentTests {
         #expect(next.removingLast(at: end, result: complete)?.literal == "a")
         #expect(next.removingLast(at: end, result: snapshot(before: "x")) == nil)
         #expect(next.removingLast(at: end, result: snapshot(id: UUID(), before: "a")) == nil)
-    }
-
-    @Test func twoPendingTapsKeepTheOriginalDeadlineAndRequireLiveTextForEdits() throws {
-        let start = snapshot(before: "")
-        let first = try #require(TypedToken.recording("a", before: start, revision: 2, previous: nil, now: 1))
-        let second = try #require(TypedToken.recording("b", before: snapshot(revision: 2, before: ""), revision: 3, previous: first, now: 1.08))
-        let lag = snapshot(revision: 3, before: "")
-        let intermediate = snapshot(revision: 3, before: "a")
-        #expect(second.isCurrentOrPending(lag, now: 1.11))
-        #expect(second.isCurrentOrPending(intermediate, now: 1.11))
-        #expect(!second.matches(lag, beforeCursor: ""))
-        #expect(!second.matches(intermediate, beforeCursor: "a"))
-        #expect(second.matches(snapshot(revision: 4, before: "ab"), beforeCursor: "ab"))
-        #expect(!second.isCurrentOrPending(lag, now: 1.13))
-        #expect(!second.isCurrentOrPending(snapshot(revision: 6, before: ""), now: 1.11))
-        #expect(!second.isCurrentOrPending(snapshot(id: UUID(), revision: 3, before: ""), now: 1.11))
-        #expect(!second.isCurrentOrPending(snapshot(revision: 3, before: "", selected: true), now: 1.11))
-        #expect(TypedToken.recording("c", before: lag, revision: 4, previous: second, now: 1.11) == nil)
-        let third = try #require(TypedToken.recording("c", before: intermediate, revision: 4, previous: second, now: 1.11))
-        #expect(!third.isCurrentOrPending(intermediate, now: 1.13))
     }
 
     @Test func initialShiftBelongsToTheTappedWord() throws {

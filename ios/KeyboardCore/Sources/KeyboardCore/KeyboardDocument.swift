@@ -73,6 +73,7 @@ struct TypedContext {
 /// A word produced only by taps in this field. Host revisions can change
 /// independently of the text and selection. Never use an earlier projection
 /// to authorize deletion. Only an exact live suffix and caret can do that.
+/// `LateHost` says which text to expect while the app has not shown the latest letters.
 struct TypedToken {
     let literal: String
     let document: KeyboardDocument
@@ -80,24 +81,11 @@ struct TypedToken {
     let previousSplit: String?
     let evidence: [TapCalibration.Evidence]
     let automaticInitial: Bool
-    private let prior: KeyboardDocument?
-    private let older: KeyboardDocument?
-    private let recordedAt: TimeInterval
-
-    func isCurrentOrPending(_ live: KeyboardDocument,
-                            now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        if document.sameInsertionPoint(as: live) { return true }
-        // A callback can expose one of the last two pre-insertion states.
-        return now >= recordedAt && now - recordedAt <= 0.12 &&
-            live.revision >= document.revision && live.revision - document.revision <= 2 &&
-            (prior?.sameInsertionPoint(as: live) == true || older?.sameInsertionPoint(as: live) == true)
-    }
 
     static func recording(_ character: String, before: KeyboardDocument,
                           revision: Int, previous: TypedToken?,
                           context: TypedContext? = nil, evidence: TapCalibration.Evidence? = nil,
-                          automaticShift: Bool = false,
-                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TypedToken? {
+                          automaticShift: Bool = false) -> TypedToken? {
         guard character.count == 1, let key = character.first, !before.hasSelection else { return nil }
         let apostrophe = key == "'" || key == "’"
         guard key.isLetter || key.isNumber || apostrophe else { return nil }
@@ -106,19 +94,8 @@ struct TypedToken {
         let preceding: [String]
         var previousSplit: String?
         var automaticInitial = automaticShift && key.isUppercase
-        var pendingPrior = before
-        var pendingOlder: KeyboardDocument?
-        var pendingSince = now
         var samples = [TapCalibration.Evidence]()
-        if let previous, previous.isCurrentOrPending(before, now: now), previous.literal.count < 80 {
-            // Keep at most two outstanding insertions. A lagging proxy must
-            // never renew the deadline for the first unresolved tap.
-            if !previous.document.sameInsertionPoint(as: before) {
-                guard previous.prior?.sameInsertionPoint(as: before) == true else { return nil }
-                pendingPrior = previous.document
-                pendingOlder = previous.prior
-                pendingSince = previous.recordedAt
-            }
+        if let previous, previous.document.sameInsertionPoint(as: before), previous.literal.count < 80 {
             automaticInitial = previous.automaticInitial
             start = previous.document
             literal = previous.literal + character
@@ -140,8 +117,7 @@ struct TypedToken {
         }
         return TypedToken(literal: literal, document: start.afterInserting(character, revision: revision),
                           preceding: preceding, previousSplit: previousSplit,
-                          evidence: samples, automaticInitial: automaticInitial,
-                          prior: pendingPrior, older: pendingOlder, recordedAt: pendingSince)
+                          evidence: samples, automaticInitial: automaticInitial)
     }
 
     func removingLast(at current: KeyboardDocument, result: KeyboardDocument) -> TypedToken? {
@@ -151,9 +127,13 @@ struct TypedToken {
               result.before.hasSuffix(literal.dropLast().suffix(24)) else { return nil }
         return TypedToken(literal: String(literal.dropLast()), document: result,
                           preceding: preceding, previousSplit: nil,
-                          evidence: [], automaticInitial: automaticInitial,
-                          prior: nil, older: nil,
-                          recordedAt: ProcessInfo.processInfo.systemUptime)
+                          evidence: [], automaticInitial: automaticInitial)
+    }
+
+    /// The same letters after the text in front of them changed.
+    func moved(to document: KeyboardDocument) -> TypedToken {
+        TypedToken(literal: literal, document: document, preceding: [], previousSplit: nil,
+                   evidence: evidence, automaticInitial: automaticInitial)
     }
 
     func matches(_ current: KeyboardDocument, beforeCursor: String?) -> Bool {

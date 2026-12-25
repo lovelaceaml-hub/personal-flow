@@ -964,6 +964,53 @@ public enum KeyboardSelfTest {
         input.testAction = .typeSpace
         checks["typedCallbacks"] = await waitFor { target.field.text == "can you " }
 
+        // A busy app shows each letter late, at any typing speed. The word is still corrected, and only once it is shown.
+        func typeSlowly(_ text: String, every pause: Int) async {
+            for letter in text {
+                input.testAction = .typeExample(String(letter))
+                try? await Task.sleep(for: .milliseconds(pause))
+            }
+        }
+        var lateKept = true
+        for (delay, pause) in [(60, 90), (180, 90), (320, 90), (180, 150), (450, 150)] {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(delay)
+            await typeSlowly("So reducndancy ovbiously helps", every: pause)
+            if !(await waitFor { target.field.text == "So redundancy obviously helps" }) {
+                fputs("Late app \(delay)/\(pause): got [\(target.field.text ?? "")]\n", stderr)
+                lateKept = false
+            }
+            target.showsEditsAfter = nil
+            hostChanged()
+        }
+        checks["lateHostCorrection"] = lateKept
+        await freshField()
+        target.showsEditsAfter = .milliseconds(180)
+        await typeSlowly("ovbiously ", every: 90)
+        let lateFix = await waitFor { target.field.text == "obviously " }
+        try? await Task.sleep(for: .milliseconds(400))
+        input.testAction = .typeExample("\u{8}")
+        let lateBack = await waitFor { target.field.text == "ovbiously" }
+        checks["lateHostBackspace"] = lateFix && lateBack
+        target.showsEditsAfter = nil
+        // The cursor moved before the app showed the word, so nothing may be replaced.
+        await freshField()
+        target.showsEditsAfter = .milliseconds(320)
+        await typeSlowly("So reducndancy ", every: 20)
+        target.moveCursor(by: -3)
+        try? await Task.sleep(for: .milliseconds(700))
+        checks["lateHostMoved"] = target.field.text == "So reducndancy "
+        target.showsEditsAfter = nil
+        // An app that refuses letters never shows them, so nothing before them may be deleted.
+        await freshField()
+        target.showsEditsAfter = .milliseconds(60)
+        target.limit = 9
+        await typeSlowly("So reducndancy ovbiously ", every: 90)
+        try? await Task.sleep(for: .milliseconds(1300))
+        checks["lateHostRefusal"] = target.field.text == "So reducn"
+        target.limit = .max
+        target.showsEditsAfter = nil
+
         await freshField()
         input.testAction = .typeExample("Your going to ")
         checks["contextualCorrection"] = await waitFor { target.field.text == "You're going to " }
@@ -1194,8 +1241,18 @@ public enum KeyboardSelfTest {
             hasSelection ? (field.text as NSString).substring(with: field.selectedRange) : nil
         }
         var laggingBefore: String?
+        /// A busy app shows each edit only this long after it. Until then it shows older text.
+        var showsEditsAfter: Duration? {
+            didSet {
+                shown = showsEditsAfter == nil ? nil : field.text
+                reports += 1
+            }
+        }
+        /// Reports from before the last change of this setting are dropped.
+        private var reports = 0
+        private var shown: String?
         var textBeforeCursor: String? {
-            laggingBefore ?? (field.text as NSString).substring(to: field.selectedRange.location)
+            laggingBefore ?? shown ?? (field.text as NSString).substring(to: field.selectedRange.location)
         }
         var textAfterCursor: String? { (field.text as NSString).substring(from: NSMaxRange(field.selectedRange)) }
 
@@ -1204,6 +1261,18 @@ public enum KeyboardSelfTest {
         var echoes = 2
         private func edited() {
             documentRevision += 1
+            if let showsEditsAfter {
+                let text = (field.text as NSString).substring(to: field.selectedRange.location)
+                let mine = reports
+                Task { [weak self] in
+                    try? await Task.sleep(for: showsEditsAfter)
+                    guard let self, self.reports == mine else { return }
+                    self.shown = text
+                    self.documentRevision += 1
+                    self.onHostChange?()
+                }
+                return
+            }
             Task { [weak self] in
                 for _ in 0..<(self?.echoes ?? 0) {
                     self?.documentRevision += 1
@@ -1214,9 +1283,11 @@ public enum KeyboardSelfTest {
         }
 
         private(set) var lastInsert = ""
+        /// An app may refuse more text than this.
+        var limit = Int.max
         func insertText(_ text: String) {
             lastInsert = text
-            field.insertText(text)
+            if field.text.count + text.count <= limit { field.insertText(text) }
             edited()
         }
         func deleteBackward() {

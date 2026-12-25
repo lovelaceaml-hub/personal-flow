@@ -23,21 +23,20 @@ struct PendingEditsTests {
         edits.correction = CorrectionUndo(receipt: receipt, remove: before, restore: "")
         edits.replacement = .init(original: ";ab ", replacement: before, receipt: receipt)
         edits.dictation = receipt
-        edits.key = (field(""), receipt)
         return edits
     }
 
     private func count(_ edits: PendingEdits) -> Int {
         [edits.space != nil, edits.suggestedSpace != nil, edits.emoji != nil, edits.punctuation != nil,
          edits.listMarker != nil, edits.snippet != nil, edits.correction != nil, edits.replacement != nil,
-         edits.dictation != nil, edits.key != nil].filter { $0 }.count
+         edits.dictation != nil].filter { $0 }.count
     }
 
     @Test("One or two host reports of the same text keep every edit")
     func echoes() {
         var edits = everything("hello ", at: 10)
         for revision in [2, 3] { edits.reconcile(at: field("hello ", revision: revision), now: 20) }
-        #expect(count(edits) == 10)
+        #expect(count(edits) == 9)
         #expect(edits.space?.receipt.isCurrent(at: field("hello ", revision: 3)) == true)
     }
 
@@ -55,7 +54,7 @@ struct PendingEditsTests {
     func lagging() {
         var edits = everything("hello ", at: 10)
         edits.reconcile(at: field("hello", revision: 2), now: 10.05)
-        #expect(count(edits) == 10)
+        #expect(count(edits) == 9)
         #expect(edits.space?.receipt.isCurrent(at: field("hello", revision: 2)) == false)
         edits.reconcile(at: field("hello", revision: 3), now: 10.2)
         #expect(count(edits) == 0)
@@ -87,15 +86,6 @@ struct PendingEditsTests {
         edits.suggestedSpace = KeyboardEditReceipt(live)
         let next = edits.absorbSpace(at: live)
         #expect(next, "A new suggestion starts over.")
-    }
-
-    @Test("Capitals follow the text the host is about to show")
-    func projectedText() {
-        var edits = PendingEdits()
-        edits.key = (field(""), KeyboardEditReceipt(field("H", revision: 2), at: 10))
-        #expect(edits.textBefore(at: field("", revision: 2), full: "", now: 10.05) == "H")
-        #expect(edits.textBefore(at: field("", revision: 2), full: "", now: 11) == "")
-        #expect(edits.textBefore(at: field("H", revision: 3), full: "H", now: 10.05) == "H")
     }
 
     @Test("Shift turned off by hand stays off until something changes")
