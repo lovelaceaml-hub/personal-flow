@@ -120,9 +120,9 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Cause: Xcode did not return a longer profile, and the old script had no way to make it
 - Action: Renewal fixes merged in pull request 29
 - Owner: Coordinating session. Due: 2026-12-27. Blocked by: None
-- Expected: The phone app never stops opening. Measured: Profile ends December 30, 2026 at 12:00 AM. Read again after iPhone 3.8 was installed: the install did not move it
-- Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: Not checked. No scheduled run has needed to renew since the fix
-- Next: Read the job's log and receipt after 11:30 PM on December 24, the first scheduled run inside the new window of 126 hours. It installs what main then holds. If it failed, the next check tries again. By hand: bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-24
+- Expected: The phone app never stops opening. Measured: The profile of iPhone 3.12 ends December 31, 2026 at 10:17 PM
+- Check: A scheduled run logs a later profile expiry and the receipt changes at that time. Result: December 24, 2026, 11:30 PM: the scheduled run found 166 hours left and rightly did nothing. No scheduled run has needed to renew since the fix
+- Next: Read the job's log and receipt after 8:00 AM on December 25, when it should install iPhone 3.14, and after 11:30 PM on December 26, the first run with fewer than 126 hours left if nothing was installed before. By hand: bash scripts/resign-iphone.sh --force with the phone unlocked. Last review: 2026-12-25
 
 ## G-13
 
@@ -425,8 +425,8 @@ Written by `python3 scripts/project_intelligence.py render`. Change [register.js
 - Action: Correct the table, and let the install script ask for it each time
 - Owner: Governance thread. Due: 2027-01-10. Blocked by: None
 - Expected: The first page someone opens is right. Measured: 8 corrections on December 23. On December 24 the Mac line was four versions behind again
-- Check: The table matches the app's version and the signing receipt. Result: December 24, 2026: the table was compared with the installed app and the signing receipt. Mac 2.13 build 28 and iPhone 3.8 build 37
-- Next: After the next two Mac installs, see whether the table was right within the hour. Last review: 2026-12-24
+- Check: The table matches the app's version and the signing receipt. Result: December 25, 2026: the table was compared with the installed Mac app, 2.19 build 34, within the hour after its install. The iPhone line still says 3.12 build 41, which is what the phone has
+- Next: Do the same after iPhone 3.14 is installed. Last review: 2026-12-25
 
 ## G-29
 
