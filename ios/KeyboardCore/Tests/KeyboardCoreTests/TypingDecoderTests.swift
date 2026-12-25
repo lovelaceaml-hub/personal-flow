@@ -120,4 +120,14 @@ struct TypingDecoderTests {
         // Only its own frequency counts after a word without pairs, or one that no list has.
         for previous in ["the", "zorblat"] { #expect(abs(chance(tea, previous) - -4) < 0.001) }
     }
+
+    @Test("The checker decides what is a word, also for a common slip that the list has")
+    func listedSlip() {
+        func replacement(knows: Set<String>) -> String? {
+            TapCorrection.decision(for: "te", before: "turn off te", after: nil, isKnownWord: { knows.contains($0) })?.replacement
+        }
+        #expect(TypingLexicon.frequency("te") != nil)
+        #expect(replacement(knows: ["the"]) == "the")
+        #expect(replacement(knows: ["the", "te"]) == nil)
+    }
 }

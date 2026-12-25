@@ -106,8 +106,9 @@ enum TapCorrection {
         guard let best = readings.first, let likeliest = found.first else { return nil }
         // "Dont" and "alot": the letters are right and only the spelling is not.
         let apostrophe = !source.contains("'") && onlyApostrophe(best.text, source) || WordTree.slips.contains(source)
-        let kind: TypingDecoder.Kind = decoder.tree.id(source) != nil ? .listed : WordTree.slips.contains(source) ? .unknown
-            : isKnownWord(source) ? .accepted : isKnownWord(capital) ? .name : .unknown
+        // The checker decides what is a word. The list has common slips too, such as "te", and only says how common.
+        let kind: TypingDecoder.Kind = WordTree.slips.contains(source) ? .unknown
+            : isKnownWord(source) ? (decoder.tree.id(source) != nil ? .listed : .accepted) : isKnownWord(capital) ? .name : .unknown
         // The checker knows it with the capital it was typed with.
         if title && kind == .name { return nil }
         // A short first word can be a name or slang that no checker knows, such as Kye or Heyy. Only a very common
