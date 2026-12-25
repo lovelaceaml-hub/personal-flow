@@ -186,7 +186,7 @@ private struct EventRow: View {
                         .foregroundStyle(isNow ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                 }
                 .frame(minWidth: 72, alignment: .leading)
-                Text(event.title).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Text(event.title).lineLimit(typeSize.isAccessibilitySize ? nil : 2).frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: FlowTheme.target)
             .contentShape(Rectangle())

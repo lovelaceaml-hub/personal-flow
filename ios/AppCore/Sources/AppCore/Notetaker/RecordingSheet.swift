@@ -59,7 +59,8 @@ struct RecordingSheet: View {
     }
 
     private func symbol(_ name: String) -> some View {
-        Image(systemName: name).font(.body.weight(.medium)).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+        Image(systemName: name).font(.body.weight(.medium)).foregroundStyle(Color.secondary).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
     }
 
     // MARK: Before
@@ -177,11 +178,12 @@ struct RecordingControls: View {
             .accessibilityElement(children: .combine)
             .accessibilityActions { if let open { Button("Open meeting", action: open) } }
             Button { notetaker.pauseOrResume() } label: {
-                Image(systemName: isOn ? "pause.fill" : "play.fill").font(.title3).frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: isOn ? "pause.fill" : "play.fill").font(.title3).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel(isOn ? "Pause" : "Resume")
             Button { notetaker.stop() } label: {
-                Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 44, height: 44).background(FlowTheme.deleteSwipe, in: Circle())
+                Image(systemName: "stop.fill").foregroundStyle(.white).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(width: 44, height: 44).background(FlowTheme.deleteSwipe, in: Circle())
             }
             .accessibilityLabel("Stop and save")
         }
