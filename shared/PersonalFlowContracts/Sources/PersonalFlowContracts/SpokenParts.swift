@@ -240,7 +240,7 @@ extension TextPipeline {
         let text = plainQuotes(text.lowercased())
             .replacingOccurrences(of: SpokenCorrection.pattern + #"|\bno,?\s+(?:sorry|actually|make|i mean)\b"#, with: " ", options: .regularExpression)
             // The month.
-            .replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|this|early|late)\s)may\b"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|early|late)\s)may\b"#, with: " ", options: .regularExpression)
         let group: Set = ["maybe", "perhaps", "possibly", "may", "might"]
         return Dictionary(matches(meaningWords, text).map { ($0 == "cannot" || $0.hasSuffix("n't") ? "not" : group.contains($0) ? "maybe" : $0, 1) }, uniquingKeysWith: +)
     }

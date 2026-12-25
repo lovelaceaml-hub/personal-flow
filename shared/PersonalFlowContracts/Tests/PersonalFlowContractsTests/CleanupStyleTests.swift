@@ -1637,19 +1637,17 @@ struct CleanupStyleTests {
     /// Whether the last request asked Claude for a rewrite.
     private func askedForRewrite(_ bench: Bench) throws -> Bool { try sentRequest(bench).system.contains("dictated speech to rewrite") }
 
-    @Test("On the Mac, an app from the shipped list that nobody changed still gets Automatic, tuned and light", .stylesOnMac, arguments: [
-        ("com.apple.mail", "Email", "Format as polished email prose with clear paragraph breaks."),
-        ("com.microsoft.Outlook", "Email", "Format as polished email prose with clear paragraph breaks."),
-        ("com.microsoft.teams2", "Work & Direct", "Write clearly, concisely, and professionally without unnecessary fluff."),
+    @Test("On the Mac, an app from the shipped list that nobody changed gets the one light instruction", .stylesOnMac, arguments: [
+        "com.apple.mail", "com.microsoft.Outlook", "com.microsoft.teams2",
     ], [false, true])
-    func macLeavesUnchosenAppsAlone(app: (bundle: String, name: String, instructions: String), migrated: Bool) async throws {
+    func macLeavesUnchosenAppsAlone(app: String, migrated: Bool) async throws {
         try await withBench(fumbled, replies: [tidy]) { bench in
             let bench = migrated ? try asBeforeStyles(bench) : bench
-            let style = try #require(bench.db.resolveTone(forBundleID: app.bundle, overrideToneID: nil))
+            let style = try #require(bench.db.resolveTone(forBundleID: app, overrideToneID: nil))
             #expect(style.id == "auto" && style.tuning != nil && style.allowedFreedom == .light)
-            let context = FieldContext(appName: "Example", bundleID: app.bundle, surroundingText: "The boxes are blue.")
+            let context = FieldContext(appName: "Example", bundleID: app, surroundingText: "The boxes are blue.")
             let result = try await bench.dictate(nil, context: context)
-            #expect(try sentRequest(bench).system == earlierRequest(name: app.name, instructions: app.instructions, level: nil, context: context, said: fumbled).system)
+            #expect(try sentRequest(bench).system == earlierRequest(name: "Smart Auto", instructions: auto, level: nil, context: context, said: fumbled).system)
             #expect(try !askedForRewrite(bench) && result.text == tidy && bench.coordinator.notice(for: result) == nil)
         }
     }
