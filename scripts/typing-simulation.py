@@ -26,6 +26,8 @@ SOURCES = """TypingBehavior SmartPunctuation TypingLexicon TapCorrection JoinedW
 SwipeLearning KeyboardPredictions PhrasePredictions LearnedVocabulary KeyboardLayout KeyboardArrangement KeyboardGrid
 SwipeCalibration TapCalibration SentenceCorrection LiteralContext KeyboardDocument KeyboardEdits PendingEdits SwipeResult
 CorrectionPreferences""".split()
+# Only in revisions that have the decoder.
+LATER = [f"{KEYBOARD}/{name}" for name in ("WordTree.swift", "TouchModel.swift", "TypingDecoder.swift", "Resources/english-words.tsv")]
 
 # Spread is the standard deviation of a tap, in key widths across and row heights down. The other numbers are
 # chances: a skipped or extra letter per letter, a swapped pair per word, a missed space per space.
@@ -288,6 +290,9 @@ def build(folder, revision, simulator):
         (folder / f"{name}.swift").write_bytes(source(f"{KEYBOARD}/{name}.swift").replace(b"import PersonalFlowContracts\n", b""))
     for name in ("english-context.tsv", "english-swipe-lexicon.tsv"):
         (folder / name).write_bytes(source(f"{KEYBOARD}/Resources/{name}"))
+    present = sp.check_output(["git", "ls-tree", "-r", "--name-only", revision or "HEAD", "--", *LATER], cwd=ROOT, text=True)
+    for path in present.splitlines():
+        (folder / Path(path).name).write_bytes(source(path))
     (folder / "SmartFormatting.swift").write_bytes(
         source("shared/PersonalFlowContracts/Sources/PersonalFlowContracts/SmartFormatting.swift"))
     # The driver stays the same, so that two revisions are measured the same way.
