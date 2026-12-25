@@ -275,7 +275,13 @@ def show(totals, times=()):
         print("  good words broken           ", share(c["good broken"], c["good"]))
         print("  apostrophe put back         ", share(c["apostrophe put back"], c["apostrophe left out"]))
         print("  names, slang, codes changed ", share(c["kept words changed"], c["kept words"]))
-    for name, number, *values in times:
+    for kind, name, *values in times:
+        if kind == "LOAD":
+            empty, loaded, highest = map(float, values)
+            print(f"\nWord lists ready after {float(name):.0f} ms. Memory: {empty:.1f} MB before, {loaded:.1f} MB with the lists,"
+                  f" {highest:.1f} MB at its highest")
+            continue
+        number, *values = values
         half, most, nearly, worst = (float(value) / 1000 for value in values)
         print(f"\nTime per {name}: median {half:.2f} ms, 95% under {most:.2f}, 99% under {nearly:.2f}, worst {worst:.1f}"
               f" ({number} taps)")
@@ -324,8 +330,8 @@ def run(args, items):
     results, times = {}, []
     for line in output.splitlines():
         fields = line.split("\t")
-        if fields[0] == "TIME":
-            times.append(fields[1:])
+        if fields[0] in ("TIME", "LOAD"):
+            times.append(fields)
         else:
             results[fields[0]] = dict(typed=fields[1], text=fields[2], bars=fields[3].split("/"))
     return results, times

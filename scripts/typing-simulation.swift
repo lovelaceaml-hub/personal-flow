@@ -211,10 +211,21 @@ extension Bundle { static var module: Bundle { .main } }
   }
 }
 
+/// What the system counts against a keyboard, now and at its highest, in megabytes.
+func memory() -> (now: Double, highest: Double) {
+  var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+  let result = withUnsafeMutablePointer(to: &info) {
+    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+  }
+  guard result == KERN_SUCCESS else { return (0, 0) }
+  return (Double(info.phys_footprint) / 1_048_576, Double(info.ledger_phys_footprint_peak) / 1_048_576)
+}
+let emptyMemory = memory().now, loadStart = DispatchTime.now().uptimeNanoseconds
 TypingLexicon.prepare(); SwipeContext.prepare(); PhrasePredictions.prepare()
 #if !DECODER
 JoinedWords.prepare()
 #endif
+let loadTime = Double(DispatchTime.now().uptimeNanoseconds - loadStart) / 1_000_000, loadedMemory = memory().now
 let arguments = CommandLine.arguments
 guard arguments.count == 4, let level = CorrectionLevel(rawValue: arguments[2]) else {
   fatalError("usage: simulation TAPS LEVEL checker|none")
@@ -248,3 +259,4 @@ for (name, times) in [("key", keyTimes.sorted()), ("space", spaceTimes.sorted())
   func at(_ share: Double) -> Double { times[min(times.count - 1, Int(Double(times.count) * share))] }
   print("TIME", name, times.count, at(0.5), at(0.95), at(0.99), times.last!, separator: "\t")
 }
+print("LOAD", loadTime, emptyMemory, loadedMemory, memory().highest, separator: "\t")
