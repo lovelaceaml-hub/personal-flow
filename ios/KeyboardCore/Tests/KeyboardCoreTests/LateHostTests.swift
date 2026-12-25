@@ -86,6 +86,21 @@ struct LateHostTests {
         #expect(!host.isBehind(at: field("abc"), edits: 4, now: 11.4))
     }
 
+    @Test("After Return nothing is expected, but text from before it is still old")
+    func afterReturn() {
+        var host = typing("abc").host
+        host.returned(edits: 4, now: 10.3)
+        for text in ["ab", "abc"] {
+            #expect(host.expected(at: field(text), edits: 4, now: 10.3).before == text)
+            #expect(host.isBehind(at: field(text), edits: 4, now: 10.3))
+        }
+        #expect(!host.isBehind(at: field("abc\n"), edits: 4, now: 10.3))
+        // The first letter of the next message is followed from the empty field.
+        host.moved(from: field(""), to: field("x"), start: 4, edits: 5, now: 10.3)
+        #expect(host.expected(at: field(""), edits: 5, now: 10.4).before == "x")
+        #expect(host.isLatest(field("x"), edits: 5, now: 10.4))
+    }
+
     @Test("After an edit that was not followed, nothing is expected and no word may wait")
     func otherEdits() {
         var host = typing("abc").host

@@ -1628,12 +1628,11 @@ public struct KeyboardRootView: View {
         plane = .letters
     }
 
-    /// Apps submit, move on or dismiss only when Return arrives by itself. The field can be empty, unchanged or
-    /// another one after it, so nothing typed before it says what to expect.
+    /// Apps submit, move on or dismiss only when Return arrives by itself.
     private func insertReturn(_ text: String = "\n", afterCorrection corrected: Bool = false) {
         guard let target else { return }
         target.insertText(text)
-        lateHost = LateHost()
+        lateHost.returned(edits: target.editCount)
         if corrected {
             pending.correction = pending.correction?.followed(by: "\n", revision: target.documentRevision)
         }
@@ -2223,7 +2222,8 @@ public struct KeyboardRootView: View {
             if contextual, candidates.first?.word == ranked.first?.word, shift.state != .locked {
                 result.allowContextReview(candidates)
             }
-            if contextual, currentDocument?.sameInsertionPoint(as: current) == true, candidates.first?.usedRecovery == false,
+            if contextual, candidates.first?.usedRecovery == false,
+               let live = currentDocument, live.sameInsertionPoint(as: current), !lateHost.isBehind(at: live, edits: target.editCount),
                let change = result.contextualEdit(at: current, beforeCursor: target.textBeforeCursor,
                                                   protected: preferences.privateTyping ? [] : dictation.protectedWords) {
                 guard applySwipe(change.edit, to: &result) else { return }

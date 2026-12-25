@@ -44,9 +44,20 @@ struct LateHost {
     /// This is enough to follow a word, but never to delete anything. That takes the exact text the app shows now.
     func expected(at live: KeyboardDocument, edits: Int,
                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> KeyboardDocument {
-        guard edits == self.edits, let latest, !latest.sameInsertionPoint(as: live),
-              past.contains(where: { $0.until >= now && $0.document.sameInsertionPoint(as: live) }) else { return live }
-        return latest
+        isOld(live, edits: edits, now: now) ? latest ?? live : live
+    }
+
+    private func isOld(_ live: KeyboardDocument, edits: Int, now: TimeInterval) -> Bool {
+        edits == self.edits && latest?.sameInsertionPoint(as: live) != true
+            && past.contains { $0.until >= now && $0.document.sameInsertionPoint(as: live) }
+    }
+
+    /// Return was typed. The field can be empty, unchanged or another one now, so nothing is expected.
+    /// The texts before it still count as old.
+    mutating func returned(edits: Int, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let latest { past.append((latest, now, now + Self.patience)) }
+        latest = nil
+        self.edits = edits
     }
 
     /// A letter was deleted that the app did not show yet, so for a while its text may be older than it seems.
@@ -57,7 +68,7 @@ struct LateHost {
     /// Whether the app may still show a text from before one of our edits. Nothing may be deleted then.
     func isBehind(at live: KeyboardDocument, edits: Int,
                   now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        now < unsureUntil || !expected(at: live, edits: edits, now: now).sameInsertionPoint(as: live)
+        now < unsureUntil || isOld(live, edits: edits, now: now)
     }
 
     /// Whether this is the text after every edit the keyboard made.

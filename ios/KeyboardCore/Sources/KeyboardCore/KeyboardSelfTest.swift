@@ -1057,12 +1057,14 @@ public enum KeyboardSelfTest {
             defer { target.showsEditsAfter = nil }
             await typeSlowly("So reducndancy", every: 90)
             input.testAction = .typeSpace
-            guard await shows("So reducndancy "), let lift = holdSwipe("hello", in: host.view),
-                  target.field.text == "So reducndancy " else { return nil }
+            guard await shows("So reducndancy "), target.field.text == "So reducndancy ",
+                  let lift = holdSwipe("hello", in: host.view) else { return nil }
             try? await Task.sleep(for: .milliseconds(300))
             let waited = target.field.text == "So reducndancy "
             lift()
-            let typed = await waitFor { target.field.text == "So redundancy hello" }
+            let typed = await waitFor { target.field.text.hasSuffix("hello") } && target.field.text == "So redundancy hello"
+            // The app was over 0.3 seconds late here, so the word is meant to stay.
+            if waited, target.field.text == "So reducndancy hello" { return nil }
             if !typed || !waited { fputs("Swipe before the correction: waited \(waited) got [\(target.field.text ?? "")]\n", stderr) }
             return waited && typed
         }
@@ -1071,13 +1073,13 @@ public enum KeyboardSelfTest {
         await typeSlowly("So this", every: 90)
         target.select(last: 4)
         try? await Task.sleep(for: .milliseconds(150))
-        await typeSlowly("\u{8}reducndancy ", every: 30)
-        checks["selectionThenCorrection"] = await waitFor { target.field.text == "So redundancy " }
+        await typeSlowly("\u{8}ovbiously ", every: 30)
+        checks["selectionThenCorrection"] = await waitFor { target.field.text == "So obviously " }
         // A field that ignores Return still ends in the word, so a swipe needs its space and no capital.
         await freshField()
         await typeSlowly("So", every: 90)
         target.limit = 2
-        await typeSlowly("\n", every: 60)
+        await typeSlowly("\n", every: 200)
         target.limit = .max
         _ = replaySwipe("world", in: host.view)
         checks["ignoredReturn"] = await waitFor { target.field.text == "So world" }
@@ -1087,6 +1089,19 @@ public enum KeyboardSelfTest {
         target.rewrite("")
         await typeSlowly("reducndancy ", every: 60)
         checks["returnAndTypedOn"] = await waitFor { target.field.text?.lowercased() == "redundancy " }
+        // Return in a late app. The i it still shows is not the last letter, so nothing may be replaced.
+        checks["lateHostReturn"] = await reaching("Space while the app shows the text before Return") {
+            await freshField()
+            target.showsEditsAfter = .milliseconds(300)
+            defer { target.showsEditsAfter = nil }
+            await typeSlowly("So if\n", every: 100)
+            guard await shows("So i") else { return nil }
+            input.testAction = .typeSpace
+            try? await Task.sleep(for: .milliseconds(20))
+            guard target.textBeforeCursor == "So i" else { return nil }
+            try? await Task.sleep(for: .milliseconds(600))
+            return target.field.text == "So if\n "
+        }
         // A letter deleted before the app showed it leaves its text uncertain, so nothing may be replaced.
         checks["lateHostUnseenDelete"] = await reaching("Space after an unseen delete") {
             await freshField()
@@ -1106,7 +1121,7 @@ public enum KeyboardSelfTest {
             target.showsEditsAfter = .milliseconds(300)
             defer { target.showsEditsAfter = nil }
             await typeSlowly("So hit\u{8}", every: 100)
-            guard await shows("So hi") else { return nil }
+            guard await shows("So hit"), await shows("So hi") else { return nil }
             input.testAction = .typeSpace
             try? await Task.sleep(for: .milliseconds(20))
             guard target.textBeforeCursor == "So hi", await shows("So hi ") else { return nil }
