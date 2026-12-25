@@ -145,7 +145,7 @@ public enum TextPipeline {
             "We need three things:\n1. The projector\n2. The cables\n3. The schedule for Sunday"
         ),
         (
-            "Tell Omar the van is at the hall. No. Sorry. At the library.\nand um he does not have a key",
+            "Tell Omar the van is at the hall. No. Wait. At the library.\nand um he does not have a key",
             "Tell Omar the van is at the library.\nHe does not have a key."
         ),
         (

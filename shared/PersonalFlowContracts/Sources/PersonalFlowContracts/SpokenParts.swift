@@ -238,7 +238,7 @@ extension TextPipeline {
     private static func doubtCounts(_ text: String) -> [String: Int] {
         // "No wait" and "no, sorry" correct something. They deny nothing.
         let text = plainQuotes(text.lowercased())
-            .replacingOccurrences(of: SpokenCorrection.pattern + #"|\bno,?\s+(?:sorry|actually|make|i mean)\b"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: SpokenCorrection.pattern, with: " ", options: .regularExpression)
             // The month.
             .replacingOccurrences(of: #"\bmay\b(?=,?\s+\d)|(?<=\b(?:in|of|by|until|till|since|last|next|early|late)\s)may\b"#, with: " ", options: .regularExpression)
         let group: Set = ["maybe", "perhaps", "possibly", "may", "might"]
@@ -276,7 +276,7 @@ extension TextPipeline {
         let source = plainQuotes(source), written = plainQuotes(written), ns = source as NSString
         let before = doubtCounts(source), firm = doubtCounts(withoutRepeats(source))
         let after = doubtCounts(written), once = doubtCounts(withoutRepeats(written))
-        let phrases = SpokenCorrection.takenBack(in: source, by: written).map { ns.substring(with: $0.cue) }
+        let phrases = SpokenCorrection.takenBack(in: source, by: written).filter(\.isSure).map { ns.substring(with: $0.cue) }
         let takenBack = doubtCounts((phrases + SpokenCorrection.excused(meaningWords, in: source, by: written, withPhrase: false)).joined(separator: "\n"))
         // "No what I mean?" is "Know what I mean?"
         func knows(_ text: String) -> Int { text.lowercased().split { !($0.isLetter || $0 == "'") }.count { $0 == "know" } }

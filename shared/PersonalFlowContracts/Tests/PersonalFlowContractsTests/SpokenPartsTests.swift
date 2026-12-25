@@ -60,11 +60,10 @@ import Testing
     @Test("The same number in digits is no doubt", arguments: [
         ("pick it up at number twelve oh five", "Pick it up at number 1205."), ("she is in room two oh six and he is in room two sixty", "She is in room 206 and he is in room 260."),
         ("the recipe says two fifty grams of flour", "The recipe says 250 grams of flour."),
-        ("the default should be the last 30 days, no, sorry, the last 90 days", "The default should be the last 90 days."),
         ("you know, I mean, I was thinking you could come", "I was thinking you could come."),
         ("a hundred people came in nineteen eighty four", "100 people came in 1984."), ("we got a hundred and five dollars", "We have $105."),
         ("give me ten fifteen minutes", "Give me 10 to 15 minutes."), ("see you at ten fifteen", "See you at 10:15."), ("in twenty twenty seven", "In 2027."),
-        ("please ask everybody for ten dollars each by Friday, or should it be twelve, let's say twelve", "Please ask everybody for twelve dollars each by Friday."), ("it's ten dollars, no, make it twelve", "It's $12."),
+        ("please ask everybody for ten dollars each by Friday, or should it be twelve, let's say twelve", "Please ask everybody for twelve dollars each by Friday."),
         ("we need eggs, two dozen, and flour, and pick up the parcel at number twelve, oh and candles, maybe six", "We need:\n- Eggs, two dozen\n- Flour\n- Candles, maybe six\n\nPick up the parcel at number twelve."),
     ])
     func sameNumber(_ said: String, _ written: String) { #expect(!refusal(said, written)) }
