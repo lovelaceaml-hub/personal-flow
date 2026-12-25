@@ -72,6 +72,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var captureStyle = ToneProfile.builtInDefaults[0]
     private var cachedMicRouteName = "Default Microphone"
     private var commandBundleID: String?
+    /// What to look at in the last voice edit, once it is in place.
+    private var commandNotice: String?
     private var commandStartTime: Date?
     private var capturedCommandSelection: String?
 
@@ -924,9 +926,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             capturedCommandSelection = nil
             if case .copyOnly(let refusal) = outcome {
                 pill.showToast(SelectionCapturePolicy.message(for: refusal), isError: true, duration: 5)
+            } else if let commandNotice {
+                pill.showToast(commandNotice, isError: true, duration: 5)
             } else {
                 pill.hide()
             }
+            commandNotice = nil
 
         case .presentError(let error):
             stopPillMeter()
@@ -1044,6 +1049,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard !Task.isCancelled else { return }
                 defer { self.hubModel.reloadHistory() }
                 if res.verdict.ok {
+                    self.commandNotice = res.unchanged ? nil : res.notice
                     let resp = CommandResponse(
                         requestID: requestID,
                         rewrittenText: res.rewrittenText,
@@ -1536,14 +1542,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let current = mapping.map(database.styleID(of:))
             let inApp = submenu(current, none: ("Use the Default", .appDefault(own)), choice: choice)
-            // Automatic does not do what the suited style does, so say that it is tuned and offer the style.
+            // Automatic does not do what the suited style does, so say so and offer the style.
             if let kind = database.resolveTone(forBundleID: bundleID, overrideToneID: nil)?.tuning,
                let suited = database.listTones().first(where: { $0.id == kind }) {
                 let offer = NSMenuItem(title: "Always Use \(suited.name) in \(name)", action: #selector(chooseStyle(_:)), keyEquivalent: "")
                 offer.target = self
                 offer.representedObject = choice(kind)
                 offer.toolTip = suited.summary
-                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic is tuned for \(name)"), at: 0)
+                inApp.insertItem(NSMenuItem.sectionHeader(title: "Automatic Only Cleans Up"), at: 0)
                 inApp.insertItem(offer, at: 1)
                 inApp.insertItem(.separator(), at: 2)
             }

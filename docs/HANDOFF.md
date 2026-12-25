@@ -33,4 +33,4 @@ For keyboard recording problems, read `Library/Caches/webmic-stats.json` in the 
 
 - OpenAI reasoning models take `max_completion_tokens` and reject `max_tokens` and temperature. Current Claude models reject any temperature except 1.
 - Saved audio tries Groq, then OpenAI, then Deepgram. A rejected key moves on to the next service. Cancellation and confirmed silence stop.
-- Saved legacy model selections still migrate to current defaults. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)
+- The models are part of each version and are not saved with the keys, so changing one in `CloudConfig` reaches every device with the update. [OpenAI deprecations](https://developers.openai.com/api/docs/deprecations)

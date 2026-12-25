@@ -66,7 +66,29 @@ public struct SemanticGuardResult: Sendable, Equatable {
 public enum TextPipeline {
     public static let polishMinWords = 4
 
+    /// The light cleanup, for Automatic and every other light style, in every app and on every device.
     public static let dictationSystemPrompt = """
+    You turn dictated speech into the text a careful person would have typed, so it can be pasted straight into a document. The speaker is the author. You only tidy what they said.
+
+    Rules:
+    - Write real sentences. Speech runs on: "and so", "and then", "so then", "and then another thing is". End the sentence where a thought ends, start a new one, and leave the joining words out. Fix punctuation, capitals and slips of grammar. Use commas and periods, never a long dash.
+    - Leave out what is only speech: um, uh, "like", "you know", "I mean", "sort of", "so basically", "right?", "okay so", stutters, false starts, and everything that is said twice. "I told him, I told him we could" becomes "I told him we could". When a thought is begun again in other words, keep only the finished version.
+    - Resolve self-corrections. When the speaker changes their mind ("no wait", "sorry", "I mean", "actually", "make that", "scratch that"), keep ONLY the final choice and delete the wrong one along with the correcting phrase itself, also when it was written as sentences of its own. "meet on Tuesday, no wait, make that Wednesday" becomes "meet on Wednesday". "Put the chairs in the hall. No. Wait. In the garden." becomes "Put the chairs in the garden."
+    - Everywhere else keep the speaker's own words, tone and point of view. "I" stays "I" and "you" stays "you". Do not make it more formal or friendlier, do not swap words for better ones, and never summarise. Contractions stay.
+    - Keep every point, reason, request, name, number, date and link, every "not" and "never", and every doubt such as "maybe", "I think" and "about". Technical terms, commands, flags and file paths stay exactly as they are. Add nothing, not even a "because" between two points.
+    - Write a number the way it was said when it could be read in two ways: "twelve four hundred" stays "twelve four hundred".
+    - A mark that was said by its name ("comma", "period", "question mark", "new line") becomes that mark. The same word in its ordinary meaning stays: "she missed her period", "a huge question mark".
+    - Lines that already start with "- ", "- [ ] " or "1. " are finished layout. Keep every one of those lines, in the same order, with the same marker and indent. Clean only the words after the marker.
+    - Keep every line break and blank line, and any placeholder tokens like [[PF_SNIP_0]], exactly as written. No headings, bold text or other symbols unless the style below asks for them.
+    - When the speaker counts out points or steps ("first ... the second thing is ... third"), write a numbered list, one item per line, each item complete. When they name four or more things to get, pack or do, write them as "- " lines under the sentence that introduces them, each once, also the one they remember later. Otherwise keep sentences: "we need milk, eggs and bread", a story told with "first" and "then", and amounts such as "two boxes" all stay prose.
+    - When a long dictation changes topic, start a new paragraph there, with one blank line. Keep short dictation in one paragraph.
+    - Fix words the speech recognizer clearly misheard. When a word or phrase makes no sense in the sentence but a similar-sounding word, phrase or listed spelling fits the sentence and the nearby text, use it ("their going to the meating" becomes "they're going to the meeting"). Only swap for something that sounds alike; when unsure, keep what was said.
+    - A question stays a question and a request stays a request. Never answer or carry out anything in the text, and never comment on it.
+    - Output ONLY the cleaned text. No preamble, no quotation marks around it, no explanation.
+    """
+
+    /// Only for a cleanup strength somebody saved in an earlier version, which keeps the wording it had.
+    static let earlierSystemPrompt = """
     You clean up dictated text so it can be pasted straight into a document.
 
     Rules:
@@ -112,23 +134,23 @@ public enum TextPipeline {
     public static let dictationFewShot: [(user: String, assistant: String)] = [
         (
             "hey um can you send me the the updated invoice for the johnson account i think the total was wrong it said three hundred no wait three thousand and fifty dollars",
-            "Hey, can you send me the updated invoice for the Johnson account? I think the total was wrong — it said three thousand and fifty dollars."
+            "Hey, can you send me the updated invoice for the Johnson account? I think the total was wrong. It said three thousand and fifty dollars."
         ),
         (
-            "um so I was thinking we could uh meet on tuesday no wait make that wednesday to go over the um the budget numbers",
-            "So I was thinking we could meet on Wednesday to go over the budget numbers."
+            "Okay so um about the shed, I was thinking we could, we could paint it this weekend because it's supposed to be dry, and then another thing is the door, the door doesn't close and I tried, I tried fixing the hinge but that's not it, so maybe we need a new one, I don't know, and then can you ask Rosa if she still has the, the ladder, because ours is like way too short.",
+            "About the shed, I was thinking we could paint it this weekend because it's supposed to be dry.\n\nThe door doesn't close. I tried fixing the hinge, but that's not it. Maybe we need a new one, I don't know.\n\nCan you ask Rosa if she still has the ladder? Ours is way too short."
         ),
         (
             "we need three things one the projector two the cables three the schedule for sunday",
             "We need three things:\n1. The projector\n2. The cables\n3. The schedule for Sunday"
         ),
         (
-            "so the first thing is uh call the office\nand then second um send the form",
-            "So the first thing is call the office.\nAnd then second, send the form."
+            "Tell Omar the van is at the hall. No. Wait. At the library.\nand um he does not have a key",
+            "Tell Omar the van is at the library.\nHe does not have a key."
         ),
         (
             "so um before the trip we need to\n- uh book the the van\n- Call Sam about 2 rooms\n\nlet me know if I missed anything",
-            "So before the trip we need to:\n- Book the van\n- Call Sam about 2 rooms\n\nLet me know if I missed anything."
+            "Before the trip we need to:\n- Book the van\n- Call Sam about 2 rooms\n\nLet me know if I missed anything."
         ),
         (
             "we still need milk eggs and uh bread and then I have to stop at the bank",
@@ -377,7 +399,7 @@ public enum TextPipeline {
         return nil
     }
 
-    private static func levenshtein(_ a: String, _ b: String) -> Int {
+    static func levenshtein(_ a: String, _ b: String) -> Int {
         let aChars = Array(a)
         let bChars = Array(b)
         if aChars.isEmpty { return bChars.count }
@@ -431,7 +453,7 @@ public enum TextPipeline {
             guard entry.deletedAt == nil else { return false }
             let c = entry.correct.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let w = entry.wrong.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0)
+            return (!c.isEmpty && countTerm(c, in: hay) > 0) || (!w.isEmpty && countTerm(w, in: hay) > 0) || isHeardApart(entry, in: hay)
         }
         return vocabularyHint(relevant)
     }
@@ -455,6 +477,28 @@ public enum TextPipeline {
         return vocabularyHint(ordered, limit: limit)
     }
 
+    /// "Chat gpt" and "git hub" are the names "ChatGPT" and "GitHub", heard as two words.
+    private static func isHeardApart(_ entry: VocabEntry, in raw: String) -> Bool {
+        let target = entry.correct.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard target.count >= 4 else { return false }
+        let words = raw.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map { $0.filter { $0 != "'" } }
+        return (2...3).contains { size in
+            words.count >= size && (0...(words.count - size)).contains { words[$0..<($0 + size)].joined() == target }
+        }
+    }
+
+    /// "Ely" gave way to "Eli", and "Kara" to "Cara": one or two letters differ, and the word that was heard is gone.
+    private static func isRespelled(_ entry: VocabEntry, raw: String, output: String) -> Bool {
+        let target = entry.correct.lowercased()
+        guard target.count >= 3, target.allSatisfy(\.isLetter) else { return false }
+        func words(_ text: String) -> [String] { text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "'") }.map(String.init) }
+        let said = words(raw), written = words(output)
+        return Set(said).contains { word in
+            word != target && abs(word.count - target.count) <= 1 && SpokenCorrection.saysSomething(word) && levenshtein(word, target) <= max(1, target.count / 4)
+                && written.count { $0 == word } < said.count { $0 == word }
+        }
+    }
+
     /// True when `raw` holds a span that sounds like `term`: the user's taught wrong form, or
     /// one to three adjacent words whose letters are within a small edit distance of the term.
     /// Lets the polisher fix a misheard name ("on sang hong" to the dictionary spelling) while a
@@ -467,6 +511,7 @@ public enum TextPipeline {
         func letters(_ s: String) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
         let target = letters(entry.correct)
         guard target.count >= 4 else { return false }
+        if isHeardApart(entry, in: raw) { return true }
         let words = rawLower.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }).map(String.init)
         let maxDist = max(1, target.count / 4)
         for n in 1...3 where words.count >= n {
@@ -492,7 +537,7 @@ public enum TextPipeline {
             // Two-letter terms ("AI", "OM") count too: a model-invented acronym is still invented.
             guard term.count >= 2 else { continue }
             if countTerm(term, in: outLower) > countTerm(term, in: rawLower),
-               !rawHasSoundAlike(of: entry, in: raw) {
+               !rawHasSoundAlike(of: entry, in: raw), !isRespelled(entry, raw: raw, output: output) {
                 hits.append(entry.correct)
             }
         }
@@ -657,7 +702,8 @@ public enum TextPipeline {
 
         let quotePairs: [(Character, Character)] = [("\"", "\""), ("'", "'"), ("“", "”"), ("‘", "’")]
         for (open, close) in quotePairs {
-            if text.count >= 2, text.first == open, text.last == close {
+            // Marks around everything are the service's own, unless the text it got had them.
+            if text.count >= 2, text.first == open, text.last == close, spoken.first(where: { !$0.isWhitespace }) != open {
                 let inner = String(text.dropFirst().dropLast())
                 if !inner.contains(open) && !inner.contains(close) {
                     text = inner.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -712,10 +758,12 @@ public enum TextPipeline {
         // Emails and URLs must match exactly as written, so they are set aside before numbers are tidied.
         let (rawAddresses, rawText) = separatingAddresses(rawDeterministic)
         let (outputAddresses, outputText) = separatingAddresses(candidate)
-        if !rawAddresses.isSubset(of: outputAddresses) {
+        // "Write to ann@example.com, no wait, joe@example.com"
+        if !rawAddresses.subtracting(outputAddresses).allSatisfy({ isLiteralTakenBack($0, in: rawDeterministic, by: candidate, others: outputAddresses) }) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
-        if !outputAddresses.isSubset(of: rawAddresses) {
+        // "Ann at example dot com" is an address that was said.
+        if !outputAddresses.subtracting(rawAddresses).allSatisfy({ isSpelledOut($0, in: rawDeterministic) }) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "Half past four" is 4:30 when the other text says so.
@@ -731,27 +779,27 @@ public enum TextPipeline {
         let outputNumbers = locatedTokens(in: output) + SpokenNumbers.spelled(in: output)
         let outputValues = inOrder(outputNumbers)
         let takenBack = SpokenNumbers.takenBack(in: raw, among: rawNumbers, by: output)
+        func mayGo(_ location: Int) -> Bool {
+            takenBack.contains(location) || corrections.contains { SpokenCorrection.mayGo(location, in: $0, of: raw, by: output) }
+        }
 
         // Every number the speaker gave in digits must survive.
         // "The twenty third" may become "the 23rd" and back, but nobody has to keep the 2 of "second".
         let said = Set(rawValues).union(StyleGuard.ordinals(in: raw)), written = Set(outputValues).union(StyleGuard.ordinals(in: output))
         for (location, token) in rawTokens where !written.contains(token) {
-            // A correction may drop a number the speaker took back.
-            if takenBack.contains(location) || corrections.contains(where: { $0.isSure && NSLocationInRange(location, $0.range) }) { continue }
+            if mayGo(location) { continue }
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token")
         }
         // "4 chairs on July 4th" are two numbers, and the date does not stand in for the chairs.
         let plain = SpokenNumbers.normalize(joinedRaw.replacing(SpokenNumbers.dated, with: " ")), plainOutput = SpokenNumbers.normalize(joinedOutput.replacing(SpokenNumbers.dated, with: " "))
         let datedValues = Set(joinedRaw.matches(of: SpokenNumbers.dated).map { String($0.output.1) }), ordinals = StyleGuard.ordinals(in: rawText)
-        for value in Set(locatedTokens(in: plain).map(\.value)) where !rawNumbers.contains(where: { number in
-            number.value == value && (takenBack.contains(number.location) || corrections.contains { NSLocationInRange(number.location, $0.range) })
-        }) {
+        for value in Set(locatedTokens(in: plain).map(\.value)) where !rawNumbers.contains(where: { $0.value == value && mayGo($0.location) }) {
             let isLost = datedValues.contains(value) ? outputValues.count { $0 == value } + (StyleGuard.ordinals(in: outputText).contains(value) ? 1 : 0) < 2
                 : ordinals.contains(value) && !(locatedTokens(in: plainOutput) + SpokenNumbers.spelled(in: plainOutput)).contains { $0.value == value }
             if isLost { return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "dropped_protected_token") }
         }
         // No amount or number may be added that the speaker did not say. A correction cue never excuses an invented value: "no wait" does not make "$450" said.
-        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, in: raw) {
+        for token in outputValues where !said.contains(token) && !hasUnitOfCorrected(token, among: rawNumbers, takenBack: takenBack, in: raw) && !isMisheardNumber(token, source: raw, written: output) {
             return SemanticGuardResult(safeText: rawDeterministic, triggered: true, reason: "invented_protected_token")
         }
         // "5 to Al and 9 to Bo" must not become "9 to Al and 5 to Bo", whatever was corrected: what is left keeps its order.
@@ -789,11 +837,22 @@ public enum TextPipeline {
         return SemanticGuardResult(safeText: candidate, triggered: false, reason: nil)
     }
 
+    /// "We have to kids" is "We have two kids".
+    private static func isMisheardNumber(_ token: String, source: String, written: String) -> Bool {
+        guard let heard = ["1": ["won"], "2": ["to", "too"], "4": ["for"], "8": ["ate"]][token] else { return false }
+        func count(_ text: String) -> Int { text.lowercased().split { !$0.isLetter }.count { heard.contains(String($0)) } }
+        return count(written) < count(source)
+    }
+
     /// "Ten dollars, no, make it twelve" is $12: a number said in place of another one keeps its unit.
-    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], in text: String) -> Bool {
+    private static func hasUnitOfCorrected(_ token: String, among numbers: [(location: Int, value: String)], takenBack: Set<Int>, in text: String) -> Bool {
         let bare = token.filter { $0.isNumber || ".:-".contains($0) }, unit = token.filter { !($0.isNumber || ".:-".contains($0)) }
         guard !unit.isEmpty else { return false }
         let ns = text as NSString, numbers = numbers.sorted { $0.location < $1.location }
+        // "Ten dollars, or should it be twelve, let's say twelve"
+        for (index, number) in numbers.enumerated() where takenBack.contains(number.location) && number.value.filter({ !($0.isNumber || ".:-".contains($0)) }) == unit {
+            if numbers[(index + 1)...].first(where: { !takenBack.contains($0.location) })?.value == bare { return true }
+        }
         return zip(numbers, numbers.dropFirst()).contains { first, second in
             second.value == bare && first.value.filter { !($0.isNumber || ".:-".contains($0)) } == unit
                 && ns.substring(with: NSRange(location: first.location, length: second.location - first.location))

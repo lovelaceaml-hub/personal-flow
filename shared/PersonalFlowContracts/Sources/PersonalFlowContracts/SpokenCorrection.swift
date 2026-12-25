@@ -40,7 +40,7 @@ enum SpokenCorrection {
     /// Those phrases after a pause, where they stand between a first try and a second one. "Sorry", "I meant" and "or rather" are
     /// also said without a pause: "tell Ruben sorry tell Ines".
     static let likely = #"(?:(?<=[\p{L}\p{N}%'’][,.;…–—-]{1,3}\s{1,2})|(?<=[\p{L}\p{N}%'’]\s[–—-]\s))(?:(?:oh|um|uh)[,.]?\s+)?(?:"#
-        + #"(?:no[,.…]*\s+)?(?:sorry|i meant?|actually|(?:or\s+)?rather|wait|hang on|hold on|correction)\b|no\b(?=[,.…–—-]*\s+[\p{L}\p{N}$]))"#
+        + #"(?:no[,.…]*\s+)?(?:sorry|i meant?|actually|(?:or\s+)?rather|wait|hang on|hold on|correction|let['’]s (?:say|make it))\b|no\b(?=[,.…–—-]*\s+[\p{L}\p{N}$]))"#
         + #"|(?<=\w\s)(?<!\b(?:i'm|i’m|am|we're|we’re|are|is|was|be|so|very|really|say|said|feel|and|but)\s)(?:sorry|i meant|or rather)\b(?=[,.…–—-]*\s+[\p{L}\p{N}$])"#
         + #"|(?<=[\p{N}%]\s)no\b(?=\s+[\p{N}$])"#
     private static let likelyPhrase = try! NSRegularExpression(pattern: likely, options: .caseInsensitive)
@@ -99,17 +99,19 @@ enum SpokenCorrection {
             return before.contains { !left.contains($0) } || Set(before).intersection(after).count >= 2
                 // "The last 30 days, no, sorry, the last 90"
                 || tried.contains { isNumber($0) && isFewer([$0]) } && after.contains(where: isNumber)
+                // "For May 3, I mean June 3"
+                || tried.contains { isDay($0) && !left.contains($0) } && after.contains(where: isDay)
         }
     }
 
     /// Which of the words that `regex` finds ("not", "maybe") a correction excuses. Only a sure phrase does: after "sorry" and the others
     /// a lost "not" says the opposite too easily. The phrase brings its own "no". Any other one may go only with what it belongs to, or
     /// when that is said again. In "Dana is not coming on Friday, no wait, Saturday" only the day was taken back.
-    static func excused(_ regex: NSRegularExpression, in text: String, by candidate: String) -> [String] {
+    static func excused(_ regex: NSRegularExpression, in text: String, by candidate: String, withPhrase: Bool = true) -> [String] {
         let ns = text as NSString, left = Set(words(candidate)), corrections = takenBack(in: text, by: candidate).filter(\.isSure)
         return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).filter { match in
             corrections.contains { reach in
-                if NSIntersectionRange(match.range, reach.cue).length > 0 { return true }
+                if NSIntersectionRange(match.range, reach.cue).length > 0 { return withPhrase }
                 // "And delete the paragraph, actually no, not delete, just move it"
                 let gap = match.range.location - NSMaxRange(reach.cue)
                 if (0...3).contains(gap), !ns.substring(with: NSRange(location: NSMaxRange(reach.cue), length: gap)).contains(where: \.isLetter),
@@ -130,6 +132,21 @@ enum SpokenCorrection {
         }.map { ns.substring(with: $0.range) }
     }
 
+    /// Whether a number inside `reach` may go without another one in its place. What it counted must be gone too, because in "Bring 12 chairs
+    /// on Friday, no wait, on Saturday" the chairs are still there. A time or date right before the phrase may go: "at 7, no wait, on Friday".
+    static func mayGo(_ location: Int, in reach: Reach, of text: String, by candidate: String) -> Bool {
+        let ns = text as NSString, from = max(0, location - 40), said = words(text), written = words(candidate)
+        guard reach.isSure, NSLocationInRange(location, reach.range), location < reach.cue.location else { return false }
+        let rest = ns.substring(with: NSRange(location: location, length: reach.cue.location - location)), clause = rest.prefix { !",;.!?\n".contains($0) }
+        if let counted = words(String(clause)).first(where: { !isNumber($0) }), saysSomething(counted), !isDay(counted), !places.contains(counted) {
+            return written.count { $0 == counted } < said.count { $0 == counted }
+        }
+        guard words(rest).allSatisfy({ isNumber($0) || ["am", "pm", "a", "p", "m", "o'clock", "to", "no"].contains($0) }),
+              let before = words(ns.substring(with: NSRange(location: from, length: location - from))).last else { return false }
+        return isDay(before) || places.contains(before)
+    }
+
+    private static let places: Set = ["at", "by", "before", "after", "until", "till", "around", "from", "to", "past", "the", "behind", "near", "during", "between"]
     private static let linking: Set = ["to", "the", "a", "an", "be", "been", "have", "at", "on", "in", "for", "of", "by", "that", "it", "um", "uh", "like", "really", "even", "i", "we", "you", "they", "he", "she", "is", "are"]
     private static func isDay(_ word: String) -> Bool { word == "may" || StyleGuard.isDay(word) }
 
@@ -139,7 +156,8 @@ enum SpokenCorrection {
 
     private static func isNumber(_ word: String) -> Bool { word.contains(where: \.isNumber) || SpokenNumbers.isPart(word) }
 
-    private static func saysSomething(_ word: String) -> Bool {
+
+    static func saysSomething(_ word: String) -> Bool {
         word.count >= 3 && !SpokenNumbers.isPart(word) && !word.contains(where: \.isNumber) && !small.contains(word) && !word.hasSuffix("n't")
     }
 

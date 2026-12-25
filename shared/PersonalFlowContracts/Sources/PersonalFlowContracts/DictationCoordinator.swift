@@ -43,8 +43,11 @@ public struct CommandPipelineResult: Sendable, Equatable {
     public let rewrittenText: String
     public let verdict: GuardVerdict
     public let unchanged: Bool
+    /// What to look at after a spoken edit, in one short sentence.
+    public let notice: String?
 
-    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool) {
+    public init(item: HistoryItem, rewrittenText: String, verdict: GuardVerdict, unchanged: Bool, notice: String? = nil) {
+        self.notice = notice
         self.item = item
         self.rewrittenText = rewrittenText
         self.verdict = verdict
@@ -636,28 +639,44 @@ public final class DictationCoordinator: Sendable {
                 let (cleaned, failed, _) = try await ask(light, plain.text, config: !isTooLong && others.hasPolishKey ? others : config,
                                                          within: max(whole * 0.4, whole - Self.seconds(since: started)), isInstead: true)
                 if let cleaned, failed == nil,
-                   Self.objection(to: cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab) == nil {
-                    result.text = TextPipeline.restoreSnippets(fitted(cleaned.text), tokens: tokens)
+                   case let checked = Self.checked(cleaned.text, from: plain.text, tokens: tokens, style: light, structured: plain.structured, structurePrompt: false, vocab: vocab),
+                   checked.objection == nil {
+                    result.text = TextPipeline.restoreSnippets(fitted(checked.text), tokens: tokens)
                     result.model = cleaned.model
                     result.durationMS += cleaned.durationMS
                 }
             }
             return result
         }
-        result.written = TextPipeline.restoreSnippets(answer.text, tokens: tokens)
-        if let reason = Self.objection(to: answer.text, from: source, tokens: tokens, style: tone,
-                                       structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab) {
+        let checked = Self.checked(answer.text, from: source, tokens: tokens, style: tone,
+                                   structured: formatting.structured && !structurePrompt, structurePrompt: structurePrompt, vocab: vocab)
+        result.written = TextPipeline.restoreSnippets(checked.text, tokens: tokens)
+        if let reason = checked.objection {
             result.skippedReason = reason
             result.refusedByGuard = true
             return result
         }
-        result.text = TextPipeline.restoreSnippets(fitted(answer.text), tokens: tokens)
+        result.text = TextPipeline.restoreSnippets(fitted(checked.text), tokens: tokens)
         return result
     }
 
     private static func seconds(since start: ContinuousClock.Instant) -> TimeInterval {
         let time = start.duration(to: .now).components
         return Double(time.seconds) + Double(time.attoseconds) / 1e18
+    }
+
+    /// The text that may replace the spoken words, or why none may. When light cleanup got one number or one "not" wrong, that
+    /// part goes back to what was said, and the rest of the cleanup stays.
+    private static func checked(
+        _ written: String, from source: String, tokens: [TextPipeline.ShieldToken], style: ToneProfile?,
+        structured: Bool, structurePrompt: Bool, vocab: [VocabEntry]
+    ) -> (text: String, objection: String?) {
+        func objection(_ text: String) -> String? {
+            Self.objection(to: text, from: source, tokens: tokens, style: style, structured: structured, structurePrompt: structurePrompt, vocab: vocab)
+        }
+        guard let reason = objection(written) else { return (written, nil) }
+        guard style?.rewrites != true, let kept = TextPipeline.keepingSpokenParts(source: source, written: written, vocab: vocab), objection(kept) == nil else { return (written, reason) }
+        return (kept, nil)
     }
 
     /// Why a style's text may not replace the spoken words, or nil when it may.
@@ -670,9 +689,14 @@ public final class DictationCoordinator: Sendable {
         // It wrote dictionary names that were never said.
         if !TextPipeline.insertedVocabularyTerms(vocab, raw: source, output: written).isEmpty { return "inserted_terms" }
         if style?.rewrites == true { return StyleGuard.refusal(source: source, candidate: written, vocabulary: vocab)?.rawValue }
-        if !TextPipeline.protectedWritingLiteralsIntact(source: source, candidate: written) { return "writing_literal" }
-        // A style the person wrote may ask for lists. The built-in ones that may not reorder never do.
-        let mayAddLists = style?.hasOwnInstructions ?? false
+        if !TextPipeline.literalsIntact(source: source, candidate: written) { return "writing_literal" }
+        if !TextPipeline.changedDoubts(source: source, written: written).isEmpty || TextPipeline.swapsPeople(source: source, written: written) { return StyleRefusal.meaning.rawValue }
+        // Somebody's own style may ask for other names or days, as in a translation.
+        if style?.hasOwnInstructions != true, case let changed = TextPipeline.changedMeaning(source: source, written: written, vocab: vocab), !changed.isEmpty {
+            return (changed.contains(where: StyleGuard.isDay) ? StyleRefusal.date : .meaning).rawValue
+        }
+        // Automatic lists what was said as one, and a style the person wrote may ask for it. The other light ones never do.
+        let mayAddLists = style.map { $0.isAutomatic || $0.hasOwnInstructions } ?? false
         let verdict = TextPipeline.evaluatePolish(source: source, candidate: written, structured: structured,
                                                   mayAddLists: mayAddLists || structurePrompt, allowExpansion: structurePrompt)
         return verdict.triggered ? verdict.reason : nil
@@ -723,14 +747,21 @@ public final class DictationCoordinator: Sendable {
     private static func verdict(
         on answer: PolishOutput, selection: String, instruction: String, style: ToneProfile?, vocab: [VocabEntry], isShownFirst: Bool
     ) -> GuardVerdict {
+        // Somebody's own words decide how long the result is: "summarize this in one sentence", "translate it".
         let mayGrow = style.map {
-            $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
-        } ?? false
+            $0.hasOwnInstructions || $0.allowedFreedom == .extend || ($0.allowedFreedom == .reshape && !["writing-organize", "action-bullets"].contains($0.id))
+        } ?? true
         let verdict = TextPipeline.evaluateRewrite(selection: selection, instruction: instruction, output: answer.text,
                                                    truncated: answer.isTruncated, guard: mayGrow ? .expanding : .rewrite)
         guard verdict.ok, let style else { return verdict }
-        // The rewrites from before styles keep the check they had.
-        if WritingTransformPreset.allCases.contains(where: { $0.spec.id == style.id }),
+        // The rewrites from before styles keep the check they had where nobody sees the result first.
+        let isPreset = WritingTransformPreset.allCases.contains { $0.spec.id == style.id }
+        if isPreset, isShownFirst {
+            guard let refusal = StyleGuard.refusal(source: selection, candidate: answer.text, vocabulary: vocab),
+                  [.number, .name, .date, .link].contains(refusal) else { return verdict }
+            return GuardVerdict(ok: false, reason: refusal.rawValue)
+        }
+        if isPreset,
            !TextPipeline.protectedWritingLiteralsIntact(source: selection, candidate: answer.text)
             || !TextPipeline.protectedValuesIntact(source: selection, candidate: answer.text) {
             return GuardVerdict(ok: false, reason: "writing_literal")
@@ -747,6 +778,16 @@ public final class DictationCoordinator: Sendable {
             }
         }
         return verdict
+    }
+
+    /// What a spoken edit did to a number, a name, a day or a link that the instruction did not speak of. The text is replaced at
+    /// once, so the person is told. "Change 3 to 4" is a normal request, and a summary leaves things out.
+    static func sideEffect(selection: String, instruction: String, output: String, vocab: [VocabEntry]) -> String? {
+        let said = selection + "\n" + instruction
+        let isShorter = output.split(whereSeparator: \.isWhitespace).count * 10 < selection.split(whereSeparator: \.isWhitespace).count * 7
+        let refusal = StyleGuard.refusal(source: said, candidate: output + "\n" + (isShorter ? said : instruction), vocabulary: vocab)
+        guard let refusal, [.number, .name, .date, .link].contains(refusal) else { return nil }
+        return "The edit \(refusal.happened). Check it."
     }
 
     /// Shared selection rewrite entry point. A rejected result always carries the original text. `isShownFirst` says that the
@@ -855,7 +896,8 @@ public final class DictationCoordinator: Sendable {
 
         if verdict.ok { syncAfterDictation() }
         return CommandPipelineResult(item: item, rewrittenText: verdict.ok ? polishOut.text : selectionText,
-                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true)
+                                     verdict: verdict, unchanged: verdict.ok ? unchanged : true,
+                                     notice: style == nil && verdict.ok ? Self.sideEffect(selection: selectionText, instruction: instruction, output: polishOut.text, vocab: vocab) : nil)
     }
 
     /// Safe to call from the app and the keyboard for the same item. Whoever comes second gets the

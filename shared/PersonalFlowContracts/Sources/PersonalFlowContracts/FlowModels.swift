@@ -279,7 +279,7 @@ public struct ToneProfile: Codable, Sendable, Identifiable, Equatable, Hashable 
     public var isHidden: Bool?
     /// For text that is already written. Never offered while speaking.
     public var isForSelections: Bool?
-    /// The kind of app Automatic is tuned for right now, as the id of the style that suits it. Never stored.
+    /// The kind of app Automatic is used in right now, as the id of the style that suits it. Never stored.
     public internal(set) var tuning: String?
 
     private enum CodingKeys: String, CodingKey {

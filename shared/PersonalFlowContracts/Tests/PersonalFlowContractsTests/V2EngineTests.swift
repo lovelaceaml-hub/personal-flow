@@ -116,7 +116,6 @@ struct V2EngineTests {
             return HTTPResponse(statusCode: 200, data: Data(#"{"text":"A synthetic transcript.","languages":[{"code":"en"}]}"#.utf8))
         }
         let config = try JSONDecoder().decode(CloudConfig.self, from: Data(#"{"openAIKey":"test","openAIASRModel":"gpt-4o-transcribe"}"#.utf8))
-        #expect(config.openAIASRModel == "gpt-4o-transcribe")
         let result = try await OpenAITranscriber(transport: transport).transcribeWithConfig(audioURL: file, config: config)
         #expect(result.model == "gpt-transcribe")
         #expect(result.text == "A synthetic transcript.")
@@ -647,11 +646,13 @@ struct V2EngineTests {
         #expect(res.item.polishSkippedReason == "already_clean")
     }
 
-    @Test("CloudConfig upgrades claude-haiku-4-5 to claude-haiku-5-5 and FlowDatabase seeds smart app tones")
+    @Test("Saved keys never bring an old model back and FlowDatabase seeds smart app tones")
     func haiku55AndSeededAppTones() throws {
-        let legacyJSON = #"{"openAIKey":"sk-oai","anthropicPolishModel":"claude-haiku-4-5"}"#
+        let legacyJSON = #"{"openAIKey":"sk-oai","anthropicKey":"sk-ant","anthropicPolishModel":"claude-haiku-4-5","anthropicCommandModel":"a","openAIFallbackPolishModel":"b","openAIFallbackCommandModel":"c","groqTurboEnabled":false}"#
         let decoded = try JSONDecoder().decode(CloudConfig.self, from: Data(legacyJSON.utf8))
-        #expect(decoded.anthropicPolishModel == "claude-haiku-5-5")
+        // Whatever models an older version saved, this one uses its own, and the keys and switches stay.
+        #expect(decoded == CloudConfig(openAIKey: "sk-oai", anthropicKey: "sk-ant", groqTurboEnabled: false))
+        #expect(try !String(decoding: JSONEncoder().encode(decoded), as: UTF8.self).contains("Model"))
 
         let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("pf-tones-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmpDir) }
