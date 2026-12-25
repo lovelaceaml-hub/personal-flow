@@ -51,6 +51,7 @@ final class VoiceControl {
             }
         }
         mac.onLateFailure = { [weak self] message in
+            FlowLog.event("control.refused")
             guard let self, !self.isBusy else { return }
             self.pill.showNotice(message)
         }
@@ -89,7 +90,7 @@ final class VoiceControl {
         send(.approve(requestID: id, at: time))
     }
 
-    func distracted() { send(.distracted(at: now)) }
+    func distracted() { send(.distracted) }
 
     func cancel() { send(.cancel) }
 
@@ -259,15 +260,20 @@ final class VoiceControl {
 private extension VoiceCommand {
     func question(in app: String) -> String {
         switch self {
-        case .click(let name): "Click “\(name.prefix(40))” in \(app)?"
+        case .click(let name): "Click “\(name.shortened(to: 100))” in \(app)?"
         case .closeTab: "Close this tab in \(app)?"
         case .closeWindow: "Close this window of \(app)?"
         case .quit: "Quit \(app)?"
         case .redo: "Redo in \(app)?"
         case .paste: "Paste into \(app)?"
-        case .type(let words): "Type “\(words.count > 100 ? String(words.prefix(100)) + "…" : words)” in \(app)?"
+        case .type(let words): "Type “\(words.shortened(to: 100))” in \(app)?"
         case .press(let chord): "Press \(chord.displayName) in \(app)?"
         default: "Do this in \(app)?"
         }
     }
+}
+
+private extension String {
+    /// A yes must show when it covers more than can be read.
+    func shortened(to limit: Int) -> String { count > limit ? prefix(limit) + "…" : self }
 }

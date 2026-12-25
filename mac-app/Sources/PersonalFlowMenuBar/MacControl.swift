@@ -139,7 +139,7 @@ final class MacControl {
 
     private func launch(_ url: URL, _ spoken: String) {
         let message = "“\(spoken.prefix(40))” did not open."
-        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { [weak self] _, error in
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { @Sendable [weak self] _, error in
             guard error != nil else { return }
             Task { @MainActor in self?.onLateFailure?(message) }
         }

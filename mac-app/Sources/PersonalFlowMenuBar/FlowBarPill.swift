@@ -176,7 +176,7 @@ struct FlowPillView: View {
                         Text(question)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.white)
-                            .lineLimit(3)
+                            .lineLimit(5)
                             .frame(width: Self.questionWidth(question), alignment: .leading)
                         Button("Do It") { model.onApprove?() }
                             .font(.system(size: 11, weight: .semibold))
