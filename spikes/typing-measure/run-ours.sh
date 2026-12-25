@@ -1,9 +1,10 @@
 #!/bin/bash
-# Types plain slips on this repository's own keyboard, at several speeds, in a fresh simulator. $1 = output folder.
+# Types plain slips on this repository's own keyboard, at several speeds, in a fresh simulator. $1 = output folder,
+# $2 = the checkout to build the keyboard from, when it is not this one.
 set -u; HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd); OUT=$1; mkdir -p "$OUT/shots" "$HERE/state"; OUT=$(cd "$OUT" && pwd)
 ID=com.anthony.personalflow
 U=$(xcrun simctl create PF-Ours com.apple.CoreSimulator.SimDeviceType.iPhone-17); trap 'xcrun simctl shutdown "$U"; xcrun simctl delete "$U"' EXIT
-cd "$ROOT" && xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration Release -sdk iphonesimulator \
+cd "${2:-$ROOT}" && xcodebuild -project ios/PersonalFlow.xcodeproj -scheme PersonalFlow -configuration Release -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$HERE/ours" ARCHS=arm64 \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
   SWIFT_COMPILATION_MODE=wholemodule build > "$OUT/build-app.log" 2>&1 || { grep error: "$OUT/build-app.log" | head; exit 1; }
@@ -24,6 +25,9 @@ import importlib, json, sys
 sys.path.insert(0, sys.argv[1] + "/scripts"); m = importlib.import_module("typing-simulation")
 json.dump([dict(id=t["id"], taps=t["taps"]) for t in m.trials("tune", ["normal"], 50) if t["kind"] == "slip"], open(sys.argv[2], "w"))
 P
+# The keyboard's own process: what iOS counts against it, once a second, while it types.
+( while :; do P=$(pgrep -f PersonalFlowKeyboard.appex | head -1); [ -n "$P" ] && footprint "$P" 2>/dev/null | grep -E "phys_footprint" | tr '\n' ' ' && echo; sleep 1; done ) > "$OUT/memory.txt" 2>/dev/null & WATCH=$!
+trap 'kill $WATCH; xcrun simctl shutdown "$U"; xcrun simctl delete "$U"' EXIT
 for ms in 300 150 90; do
   export TEST_RUNNER_PFT_INTERVAL_MS=$ms TEST_RUNNER_PFT_CONTACT_MS=50 TEST_RUNNER_PFT_IN=$HERE/slips.json TEST_RUNNER_PFT_OUT=$OUT/ours-$ms.jsonl
   rm -f state/ack.json state/cmd.json

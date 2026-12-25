@@ -53,7 +53,9 @@ jobs:
       - name: Type on this keyboard
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          bash "$H"/run-ours.sh ours-out
+          git fetch -q --depth 1 origin claude/typing-decoder:refs/remotes/origin/claude/typing-decoder
+          git worktree add -q ../keyboard origin/claude/typing-decoder
+          bash "$H"/run-ours.sh ours-out "$PWD/../keyboard"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: ours, path: ours-out, retention-days: 5}
